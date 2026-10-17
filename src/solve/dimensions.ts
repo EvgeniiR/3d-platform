@@ -10,7 +10,7 @@ import {
   type MeasureScale,
 } from '../math/dimension';
 import type { CoordinateSymbols } from '../math/format';
-import type { Solution, SolutionStep, TaskKind } from './types';
+import { isPerpendicularTaskKind, type Solution, type SolutionStep, type TaskKind } from './types';
 
 const RESULT_DIMENSION: Partial<Record<TaskKind, DimensionPower>> = {
   'distance-point-plane': 1,
@@ -62,13 +62,19 @@ export function coordinateSymbols(scale?: MeasureScale | null): CoordinateSymbol
  * start, so exactly a label is added to the answer, with no filler steps.
  */
 export function applyMeasureScale(solution: Solution, kind: TaskKind, scale: MeasureScale): Solution {
-  if (!hasLabel(scale)) return solution;
+  // Perpendicularity proofs and volume ratios contain no scale-dependent quantity.
+  if (!hasLabel(scale) || isPerpendicularTaskKind(kind) || kind === 'volume-ratio') return solution;
   const power = RESULT_DIMENSION[kind] ?? 0;
+  const unscaledAnswer = solution.answerDefinitions?.unscaledAnswerTex ?? solution.answerTex;
+  const answerDefinitions =
+    solution.answerDefinitions && power > 0
+      ? { answerDefinitions: { ...solution.answerDefinitions, scale: { measure: { ...scale }, power } } }
+      : {};
 
   if (!needsNormalization(scale)) {
     // A plane equation is not a length: there is nothing to label it with a unit and no reason to.
     if (power === 0) return solution;
-    return { ...solution, answerTex: dimensionalEquationTex(solution.answerTex, power, scale) };
+    return { ...solution, ...answerDefinitions, answerTex: dimensionalEquationTex(unscaledAnswer, power, scale) };
   }
 
   const symbol = scale.kind === 'symbol' ? scale.symbol : 'a';
@@ -111,7 +117,7 @@ export function applyMeasureScale(solution: Solution, kind: TaskKind, scale: Mea
     return { ...solution, steps: [normalization, ...solution.steps] };
   }
 
-  const answerTex = dimensionalEquationTex(solution.answerTex, power, scale);
+  const answerTex = dimensionalEquationTex(unscaledAnswer, power, scale);
   // A kind without a fixed name of its own — a segment `AB` — names the answer by its left side.
   const bare = RESULT_NAME[kind] ?? (solution.answerTex.split('=')[0].trim() || 'q');
   const name = /[_{}\\]/.test(bare) ? `{${bare}}` : bare;
@@ -130,6 +136,7 @@ export function applyMeasureScale(solution: Solution, kind: TaskKind, scale: Mea
 
   return {
     ...solution,
+    ...answerDefinitions,
     steps: [normalization, ...solution.steps, restore],
     answerTex,
   };

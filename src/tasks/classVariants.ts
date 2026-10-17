@@ -104,6 +104,7 @@
  * (`AFFINE_KINDS`) so that the board can hide the entry point.
  */
 import { tr } from '../i18n/messages';
+import type { AnswerDefinitions } from '../solve/answerDefinitions';
 import { storedStatement, type StatementState } from '../app/document';
 import type { AppState } from '../app/store';
 import { PLAIN_SCALE, dimensionalPlain } from '../math/dimension';
@@ -718,6 +719,7 @@ function readLengths(plan: Plan, params: Record<string, string>): Frac[] | null 
 
 interface Evaluation {
   key: string;
+  definitions?: AnswerDefinitions;
   tex: string;
   text?: string;
   steps: number;
@@ -738,6 +740,7 @@ function evaluate(task: ClassVariantsTask, input: SolveInput, method: SolutionMe
       key: answerKey(solution),
       tex: solution.answerTex,
       text: solution.answerText,
+      ...(solution.answerDefinitions ? { definitions: solution.answerDefinitions } : {}),
       steps: solution.steps.length,
       stepLines: solution.steps.map((step) => ({ id: step.id, lines: step.lines })),
       shape: answerShape(solution.answerTex, solution.answerText),
@@ -871,6 +874,7 @@ export interface ClassVariant {
   /** The answer in the document's quantity, as written when the search ran. `solveVariant` writes it again for the language in force. */
   answerTex: string;
   answerText?: string;
+  answerDefinitions?: AnswerDefinitions;
   balance: ClassVariantBalance;
   /**
    * The finer class of the answer (`AnswerShape.fine`) of the variant and of the original, taken from the method
@@ -897,7 +901,7 @@ function balanceOf(context: Context, quick: Evaluation, main: Evaluation): Class
 }
 
 /** The answer of a task as a card prints it: in the document's quantity, while the checks ran on bare coefficients. */
-function writtenAnswer(context: Context, built: Built, main: Evaluation): { tex: string; text?: string } {
+function writtenAnswer(context: Context, built: Built, main: Evaluation): WarningValue {
   const { task } = context;
   const written =
     task.scale.kind === 'plain'
@@ -905,7 +909,12 @@ function writtenAnswer(context: Context, built: Built, main: Evaluation): { tex:
       : solveTaskWith(built.task, built.input, context.primary, { scale: task.scale, route: task.solutionRoute });
   const solution = written && written.ok ? written.solution : null;
   const text = solution ? solution.answerText : main.text;
-  return { tex: solution ? solution.answerTex : main.tex, ...(text !== undefined ? { text } : {}) };
+  const definitions = solution ? solution.answerDefinitions : main.definitions;
+  return {
+    tex: solution ? solution.answerTex : main.tex,
+    ...(text !== undefined ? { text } : {}),
+    ...(definitions ? { definitions } : {}),
+  };
 }
 
 /** The variant of a candidate that cleared its checks. */
@@ -928,6 +937,7 @@ function makeVariant(context: Context, built: Built, params: Record<string, stri
     task: built.task,
     answerTex: answer.tex,
     ...(answerText !== undefined ? { answerText } : {}),
+    ...(answer.definitions ? { answerDefinitions: answer.definitions } : {}),
     balance: balanceOf(context, quick, main),
     answerFine,
   };
@@ -1242,6 +1252,7 @@ export type ClassVariantCheckFailure = { ok: false; code: ClassVariantCheckCode;
 /** An answer as a warning quotes it: TeX, and the words that go before it when the answer is a statement of facts. */
 interface WarningValue {
   tex: string;
+  definitions?: AnswerDefinitions;
   text?: string;
 }
 
@@ -1325,14 +1336,14 @@ export function classVariantFromParams(
  * balance rules — those are warnings — but never where the figure does not build or a method the board offers
  * refuses the task (D-069). `existing` is the set the variant would join: the same lengths twice are refused, and
  * an answer that another variant of the set has already is a warning (`same-answer-as-other`). `known` are those
- * answers when the caller has them (`ClassVariant.answerTex` and `answerText` of the set's variants): they are compared
+ * answers when the caller has them (the complete printed answers of the set's variants): they are compared
  * as they stand and nothing of the set is solved again; without them the set's variants are solved here.
  */
 export function checkTeacherVariant(
   task: ClassVariantsTask,
   params: Record<string, string>,
   existing: readonly Record<string, string>[] = [],
-  known?: readonly Pick<ClassVariant, 'answerTex' | 'answerText'>[],
+  known?: readonly Pick<ClassVariant, 'answerTex' | 'answerText' | 'answerDefinitions'>[],
 ): TeacherVariantCheck {
   const solved = solveParams(task, params, true);
   if (!solved.ok) return solved;
@@ -1352,7 +1363,11 @@ export function checkTeacherVariant(
     [originalCheap.shape, quick.shape],
     [originalPrimary.shape, main.shape],
   ] as const;
-  const answer: WarningValue = { tex: variant.answerTex, ...(variant.answerText !== undefined ? { text: variant.answerText } : {}) };
+  const answer: WarningValue = {
+    tex: variant.answerTex,
+    ...(variant.answerText !== undefined ? { text: variant.answerText } : {}),
+    ...(variant.answerDefinitions ? { definitions: variant.answerDefinitions } : {}),
+  };
   const original = (): WarningValue =>
     writtenAnswer(context, { task: context.task, input: taskSolveInput(context.task)! }, originalPrimary);
   if (pairs.some(([before, after]) => after.kind !== before.kind || after.kind === 'unknown')) {
@@ -1526,7 +1541,7 @@ export function variantGivens(variant: ClassVariant): { label: string; text: str
 }
 
 /** The answer of the variant written now: the words of an answer in words follow the language in force. */
-export function solveVariant(variant: ClassVariant): { answerTex: string; answerText?: string } | null {
+export function solveVariant(variant: ClassVariant): Pick<ClassVariant, 'answerTex' | 'answerText' | 'answerDefinitions'> | null {
   const input = taskSolveInput(variant.task);
   if (!input) return null;
   const outcome = solveTaskWith(variant.task, input, variant.task.solutionMethod, {
@@ -1534,8 +1549,8 @@ export function solveVariant(variant: ClassVariant): { answerTex: string; answer
     route: variant.task.solutionRoute,
   });
   if (!outcome.ok) return null;
-  const { answerTex, answerText } = outcome.solution;
-  return { answerTex, ...(answerText !== undefined ? { answerText } : {}) };
+  const { answerTex, answerText, answerDefinitions } = outcome.solution;
+  return { answerTex, ...(answerText !== undefined ? { answerText } : {}), ...(answerDefinitions ? { answerDefinitions } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1745,7 +1760,13 @@ function plainTex(tex: string): string {
 /** The caution about a teacher's own numbers as one line of plain text. */
 export function teacherVariantWarningText(warning: TeacherVariantWarning): string {
   return teacherVariantWarningParts(warning)
-    .map((part) => (typeof part === 'string' ? part : `${part.text !== undefined ? `${part.text} ` : ''}${plainTex(part.tex)}`))
+    .map((part) => {
+      if (typeof part === 'string') return part;
+      const definitions = part.definitions
+        ? ` (${tr('Обозначения')}: ${part.definitions.blocks.flatMap((block) => block.rows.map((row) => plainTex(row.tex))).join('; ')})`
+        : '';
+      return `${part.text !== undefined ? `${part.text} ` : ''}${plainTex(part.tex)}${definitions}`;
+    })
     .join('');
 }
 

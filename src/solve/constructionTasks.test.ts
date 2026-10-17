@@ -350,7 +350,7 @@ describe('the trace method builds what the coordinate method answers', () => {
         expect(last.note, task.id).toContain('Она содержит сторону');
       } else {
         crossings += 1;
-        expect(last.lines[1], task.id).toContain('\\partial');
+        expect(last.lines[1], task.id).toContain('\\cup');
       }
     }
     expect(sides).toBeGreaterThan(0);

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "refusals": [
+    {
+      "task": "school-box-diagonal-base",
+      "method": "volume",
+      "tag": "honest-method",
+      "reason": "The distance from the end of the diagonal to the base is the box edge the figure gives; the volume method would derive the height it starts from."
+    },
+    {
+      "task": "school-pyramid4-edge-base",
+      "method": "volume",
+      "tag": "honest-method",
+      "reason": "The distance from the apex to the base is the height the figure gives; the volume method would derive the height it starts from."
+    }
+  ]
+}

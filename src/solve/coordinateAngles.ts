@@ -108,9 +108,12 @@ export function solveAngleLines(input: SolveInput): SolveOutcome {
             'Скалярное произведение отрицательно: берём противоположный вектор {{0}} той же прямой и переносим его к началу первого, чтобы отметить угол φ ≤ 90°.',
             [transferredName],
           )
-        : tr('Вектор {{0}} переносим к началу первого; его направление сохраняется, исходная прямая показана пунктиром.', [
-            transferredName,
-          ])) +
+        : // Vectors that already start at one point need no transfer.
+          vEq(a1.position, b1.position)
+          ? ''
+          : tr('Вектор {{0}} переносим к началу первого; его направление сохраняется, исходная прямая показана пунктиром.', [
+              transferredName,
+            ])) +
       tangentNote('arccos', cos),
     cues: [
       { kind: 'vector', from: a1.position, to: a2.position, color: 'a', label: `${displayName(a1.name)}${displayName(a2.name)}` },

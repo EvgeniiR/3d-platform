@@ -4,21 +4,23 @@ import { tr } from '../i18n/messages';
 import { displayName, escapeName, radToTex, vecToTex, valueInContextTex } from '../math/format';
 import { type V3, vAdd, vCentroid, vCross, vDot, vEq, vLenSq, vScale, vScaleRat, vSub } from '../math/vec3';
 import { parseExact } from '../math/parse';
-import { RAD_ONE, type Rad, radAbs, radAdd, radDiv, radEq, radFromInt, radMul, radSign, radSqrt } from '../math/rad';
+import { RAD_ONE, type Rad, radAbs, radAdd, radDiv, radEq, radFromInt, radIsZero, radMul, radSign, radSqrt, radSub } from '../math/rad';
 import { rat } from '../math/rational';
 import { templateCoordinateSteps } from './templateCoordinates';
 import { roundPointCoordinates } from './roundPointCoordinates';
 import { isBodySurfaceDef } from '../model/bodySurface';
+import { faceRefsForDisplay } from '../model/sceneNames';
+import { namedPlane } from './planeNames';
 import type { PointDef, ScenePoint } from '../model/types';
 import { givenPlane } from './givenPlane';
 import { cuttingPlaneStep } from './planeSteps';
 import { coordinateListSteps } from './coordinateLists';
 import { meetingLines, relateLines } from './lineMeeting';
 import { planeMeetingLines, segmentMeetsPlane } from './segmentPlane';
-import { approximateWidth, CHAIN_GLYPHS, equalityChainTex, quotientSubstitutionTex, vectorTex } from './helpers';
+import { approximateWidth, CHAIN_GLYPHS, equalityChainTex, quotientSubstitutionTex, quotientValueTex, vectorTex } from './helpers';
 import { coordinateSymbols } from './dimensions';
 
-import type { Cue, Pt, SolutionStep, SolveInput } from './types';
+import type { Cue, GivenPlane, Pt, SolutionStep, SolveInput } from './types';
 
 type Derived = Exclude<PointDef, { kind: 'coords' }>;
 
@@ -71,6 +73,64 @@ function firstLine(
   };
 }
 
+/**
+ * A point on a line and in a plane parallel to a coordinate plane (a base, a face of a box in the frame
+ * of its edges): the plane is `axis = c`, so the parameter comes from one coordinate and no normal is needed.
+ */
+function coordinatePlaneMeeting(
+  point: Pt,
+  first: NonNullable<ReturnType<typeof firstLine>>,
+  given: GivenPlane,
+  t: Rad,
+  input: SolveInput,
+): Built | null {
+  const { normal, point: onPlane } = given.plane;
+  const axes = (['x', 'y', 'z'] as const).filter((axis) => !radIsZero(normal[axis]));
+  if (axes.length !== 1 || given.form !== 'points') return null;
+  const axis = axes[0];
+  // The plane is `axis = c` because the points that name it all stand at that level.
+  if (given.through.some((through) => !radEq(through.position[axis], onPlane[axis]))) return null;
+  const symbol = coordinateSymbols(input.scale)[['x', 'y', 'z'].indexOf(axis)];
+  const start = first.origin.position[axis],
+    step = first.direction.vec[axis],
+    level = onPlane[axis];
+  const name = displayName(point.name),
+    nameTex = escapeName(point.name),
+    from = escapeName(first.origin.name);
+  const signed = (value: Rad): string => (radSign(value) < 0 ? `(${radToTex(value)})` : radToTex(value));
+  const lines = [
+    `${nameTex}=${from}+t\\,${first.direction.tex}`,
+    `${symbol}_{${nameTex}}=${radToTex(start)}+${signed(step)}\\,t=${radToTex(level)}`,
+    `t=${quotientValueTex([{ tex: radToTex(radSub(level, start)) }], [radToTex(step)], radToTex(t))}`,
+    `${nameTex}=${from}+t\\,${first.direction.tex}=${vecToTex(point.position)}`,
+  ];
+  return {
+    refs: first.refs,
+    step: {
+      id: `derive-${point.id}`,
+      title: tr('Точка {{0}}', [name]),
+      lines,
+      note: tr(
+        'У точек {{0}} плоскости {{1}} координата {{2}} равна {{3}}, поэтому в выбранной системе координат плоскость задана уравнением {{2}} = {{3}}. Точка {{4}} лежит на {{5}} и в этой плоскости: подставляем {{4}} = {{6}} + t·{{7}} в уравнение и находим t.',
+        [
+          given.through.map((through) => displayName(through.name)).join(', '),
+          given.name.display,
+          symbol,
+          radToTex(level),
+          name,
+          first.words,
+          displayName(first.origin.name),
+          first.label,
+        ],
+      ),
+      cues: [
+        { kind: 'line', through: first.origin.position, direction: first.direction.vec, color: 'a', label: first.label },
+        { kind: 'point', at: point.position, label: name, color: 'b' },
+      ],
+    },
+  };
+}
+
 function buildDerivation(
   point: Pt,
   def: Derived,
@@ -88,16 +148,18 @@ function buildDerivation(
   const pointCue: Cue = { kind: 'point', at: point.position, label: name, color: 'b' };
 
   if (def.kind === 'cross-plane') {
-    const given = givenPlane({ refs: def.refs, form: def.form }, byId);
+    const given = givenPlane({ refs: def.refs, form: def.form }, byId, undefined, true);
     if (typeof given === 'string') return null;
+    const meeting = segmentMeetsPlane(first.origin.position, vAdd(first.origin.position, first.direction.vec), given.plane);
+    if (!meeting.ok || !vEq(meeting.point, point.position)) return null;
+    const flat = coordinatePlaneMeeting(point, first, given, meeting.t, input);
+    if (flat) return flat;
     const cutting = cuttingPlaneStep(given, input.scale, undefined, {
       id: 'cutting-plane',
       title: tr('Плоскость {{0}}', [given.name.display]),
       pointsNote: tr('Плоскость задаём уравнением — по нему находим точку пересечения с прямой.'),
     });
     if (!cutting) return null;
-    const meeting = segmentMeetsPlane(first.origin.position, vAdd(first.origin.position, first.direction.vec), given.plane);
-    if (!meeting.ok || !vEq(meeting.point, point.position)) return null;
     return {
       refs: [...first.refs, ...cutting.points],
       before: cutting.steps.map((step, index) => ({ ...step, id: `derive-${point.id}-plane${index === 0 ? '-normal' : ''}` })),
@@ -105,10 +167,11 @@ function buildDerivation(
         id: `derive-${point.id}`,
         title: tr('Точка {{0}}', [name]),
         lines: [...planeMeetingLines(first.origin, first.direction, given.through[0], cutting.normal, meeting, nameTex)],
-        note: tr(
-          'Точка {{0}} задана как пересечение {{1}} с плоскостью {{2}}. Её координаты находим здесь, из уравнения плоскости, а не берём готовыми.',
-          [name, first.words, given.name.display],
-        ),
+        note: tr('Точка {{0}} — пересечение {{1}} с плоскостью {{2}}: подставляем точку прямой в уравнение плоскости и находим t.', [
+          name,
+          first.words,
+          given.name.display,
+        ]),
         cues: [cutting.step.cues[0], lineCue, pointCue],
       },
     };
@@ -172,12 +235,12 @@ function simpleDerivation(
       const value = radDiv(m, radAdd(m, n));
       if (!value) return null;
       t = value;
-      lines.push(`t=${quotientSubstitutionTex([{ tex: radToTex(m) }], [`${radToTex(m)}+${radToTex(n)}`])}=${radToTex(t)}`);
+      lines.push(`t=${quotientValueTex([{ tex: radToTex(m) }], [`${radToTex(m)}+${radToTex(n)}`], radToTex(t))}`);
     }
     position = vAdd(a.position, vScale(vSub(b.position, a.position), t));
     lines.push(
       def.kind === 'midpoint'
-        ? equalityChainTex([name, `\\dfrac{${text(a)}+${text(b)}}2`, midpointSubstitutionTex(coord(a), coord(b)), coord(point)])
+        ? equalityChainTex([name, `\\dfrac{${text(a)}+${text(b)}}2`, averageSubstitutionTex([coord(a), coord(b)]), coord(point)])
         : equalityChainTex([
             name,
             `${text(a)}+${valueInContextTex(t, 'factor')}\\,\\overrightarrow{${text(a)}${text(b)}}`,
@@ -197,32 +260,84 @@ function simpleDerivation(
     refs = def.refs.map(at).filter((p): p is Pt => !!p);
     if (refs.length !== def.refs.length || !refs.length) return null;
     position = vCentroid(refs.map((p) => p.position));
-    lines = [
-      `${name}=\\dfrac{1}{${refs.length}}\\sum_{j=1}^{${refs.length}}(${coordinateSymbols(input.scale)
-        .map((symbol) => `${symbol}_j`)
-        .join(';')})`,
-      ...(['x', 'y', 'z'] as const).map((axis, index) => {
-        const groups: { value: Rad; count: number }[] = [];
-        for (const ref of refs) {
-          const value = ref.position[axis];
-          const group = groups.find((group) => radEq(group.value, value));
-          if (group) group.count += 1;
-          else groups.push({ value, count: 1 });
-        }
-        const sum = groups.map((group) => ({
-          tex:
-            group.count === 1 ? radToTex(radAbs(group.value)) : `${group.count}\\cdot${valueInContextTex(radAbs(group.value), 'factor')}`,
-          negative: radSign(group.value) < 0,
-        }));
-        return `${coordinateSymbols(input.scale)[index]}_{${name}}=${quotientSubstitutionTex(sum, [String(refs.length)])}=${radToTex(point.position[axis])}`;
-      }),
-      `${name}=${coord(point)}`,
-    ];
-    note = tr(
-      'В центре симметрии противоположные вершины попарно дают одну и ту же середину; в правильном многоугольнике и правильном тетраэдре центр совпадает со средним координат вершин.',
-    );
-    if (def.kind === 'face-center' && def.definition === 'triangle-medians')
-      note = tr('Точка пересечения медиан треугольника имеет координаты, равные среднему координат трёх вершин.');
+    // A face is named by the traversal the whole platform names it by, not by the order the hull happened to list its corners.
+    // A face the task itself names is written in the order the task gives.
+    const named =
+      namedPlane(
+        refs.map((p) => p.position),
+        input.planeNames,
+      ) ?? (input.scene ? faceRefsForDisplay(input.scene, def.refs) : def.refs).map(at).filter((p): p is Pt => !!p);
+    const names = named.map((p) => displayName(p.name)).join('');
+    // A centre of symmetry is the midpoint of any segment between opposite vertices: the diagonal of a parallelogram face or of the figure.
+    const opposite =
+      def.kind === 'face-center' && def.definition === 'parallelogram-diagonals'
+        ? ([refs[0], refs[2]] as const)
+        : def.kind === 'polyhedron-center' && def.definition === 'center-of-symmetry'
+          ? (refs
+              .slice(1)
+              .map((other) => [refs[0], other] as const)
+              .find(([first, second]) => vEq(vScaleRat(vAdd(first.position, second.position), rat(1n, 2n)), position!)) ?? null)
+          : null;
+    if (opposite) {
+      const [first, second] = opposite;
+      lines = [
+        equalityChainTex([
+          name,
+          `\\dfrac{${text(first)}+${text(second)}}2`,
+          averageSubstitutionTex([coord(first), coord(second)]),
+          coord(point),
+        ]),
+      ];
+      const diagonal = `${displayName(first.name)}${displayName(second.name)}`;
+      note =
+        def.kind === 'face-center'
+          ? tr(
+              '{{0}} — центр грани {{1}}, точка пересечения диагоналей параллелограмма. Она делит диагональ {{2}} пополам, поэтому её координаты — полусуммы координат вершин {{3}} и {{4}}.',
+              [displayName(point.name), names, diagonal, displayName(first.name), displayName(second.name)],
+            )
+          : tr(
+              '{{0}} — центр симметрии многогранника: середина диагонали {{1}}. Её координаты — полусуммы координат вершин {{2}} и {{3}}.',
+              [displayName(point.name), diagonal, displayName(first.name), displayName(second.name)],
+            );
+    } else if (def.kind === 'face-center' && def.definition === 'triangle-medians') {
+      lines = [equalityChainTex([name, `\\dfrac{${refs.map(text).join('+')}}3`, averageSubstitutionTex(refs.map(coord)), coord(point)])];
+      note = tr(
+        '{{0}} — центр треугольника {{1}}, точка пересечения его медиан. Медианы делятся ею в отношении 2 : 1, поэтому её координаты — среднее координат трёх вершин.',
+        [displayName(point.name), names],
+      );
+    } else {
+      lines = [
+        `${name}=\\dfrac{1}{${refs.length}}\\sum_{j=1}^{${refs.length}}(${coordinateSymbols(input.scale)
+          .map((symbol) => `${symbol}_j`)
+          .join(';')})`,
+        ...(['x', 'y', 'z'] as const).map((axis, index) => {
+          const groups: { value: Rad; count: number }[] = [];
+          for (const ref of refs) {
+            const value = ref.position[axis];
+            const group = groups.find((group) => radEq(group.value, value));
+            if (group) group.count += 1;
+            else groups.push({ value, count: 1 });
+          }
+          const sum = groups.map((group) => ({
+            tex:
+              group.count === 1 ? radToTex(radAbs(group.value)) : `${group.count}\\cdot${valueInContextTex(radAbs(group.value), 'factor')}`,
+            negative: radSign(group.value) < 0,
+          }));
+          return `${coordinateSymbols(input.scale)[index]}_{${name}}=${quotientSubstitutionTex(sum, [String(refs.length)])}=${radToTex(point.position[axis])}`;
+        }),
+        `${name}=${coord(point)}`,
+      ];
+      note =
+        def.kind === 'polyhedron-center'
+          ? tr(
+              '{{0}} — центр правильного тетраэдра {{1}}, точка пересечения его высот. Её координаты — среднее координат четырёх вершин.',
+              [displayName(point.name), names],
+            )
+          : tr(
+              '{{0}} — центр правильного многоугольника {{1}}: он переходит в себя при повороте вокруг центра, поэтому центр — среднее арифметическое вершин, а координаты — среднее их координат.',
+              [displayName(point.name), names],
+            );
+    }
   } else if (def.kind === 'face-circumcenter' || def.kind === 'face-incenter' || def.kind === 'face-common-circle-center') {
     refs = def.refs.map(at).filter((p): p is Pt => !!p);
     if (refs.length !== def.refs.length || refs.length < 3) return null;
@@ -265,7 +380,7 @@ function simpleDerivation(
         `\\vec u=|${text(a)}${text(previous)}|${vectorTex(a, b)}+|${text(a)}${text(b)}|${vectorTex(a, previous)}=${vecToTex(u)}`,
         `\\vec v=|${text(b)}${text(c)}|${vectorTex(b, a)}+|${text(b)}${text(a)}|${vectorTex(b, c)}=${vecToTex(v)}`,
         `${name}=${text(a)}+t\\vec u=${text(b)}+s\\vec v`,
-        `t=\\dfrac{(\\overrightarrow{${text(a)}${text(b)}}\\times\\vec v)\\cdot(\\vec u\\times\\vec v)}{|\\vec u\\times\\vec v|^2}=${quotientSubstitutionTex([{ tex: radToTex(numerator) }], [radToTex(denominator)])}=${radToTex(t)}`,
+        `t=\\dfrac{(\\overrightarrow{${text(a)}${text(b)}}\\times\\vec v)\\cdot(\\vec u\\times\\vec v)}{|\\vec u\\times\\vec v|^2}=${quotientValueTex([{ tex: radToTex(numerator) }], [radToTex(denominator)], radToTex(t))}`,
         `${name}=${text(a)}+${valueInContextTex(t, 'factor')}\\vec u=${coord(point)}`,
       ];
       note = tr(
@@ -327,7 +442,7 @@ function simpleDerivation(
     position = vAdd(a.position, vScale(direction, t));
     lines = [
       `${name}=${text(a)}+t\\,${vectorTex(a, b)},\\quad\\overrightarrow{${name}${text(p)}}\\cdot${vectorTex(a, b)}=0`,
-      `t=\\dfrac{${vectorTex(a, p)}\\cdot${vectorTex(a, b)}}{|${vectorTex(a, b)}|^2}=${quotientSubstitutionTex([{ tex: radToTex(numerator) }], [radToTex(denominator)])}=${radToTex(t)}`,
+      `t=\\dfrac{${vectorTex(a, p)}\\cdot${vectorTex(a, b)}}{|${vectorTex(a, b)}|^2}=${quotientValueTex([{ tex: radToTex(numerator) }], [radToTex(denominator)], radToTex(t))}`,
       `${name}=${coord(a)}+${valueInContextTex(t, 'factor')}\\,${vecToTex(direction)}=${coord(point)}`,
     ];
     note = tr(
@@ -356,7 +471,7 @@ function simpleDerivation(
     position = def.kind === 'foot-plane' ? foot : vSub(vScaleRat(foot, rat(2n)), p.position);
     before = cutting.steps.map((step, index) => ({ ...step, id: `derive-${point.id}-plane${index === 0 ? '-normal' : ''}` }));
     lines = [
-      `t=\\dfrac{\\vec n\\cdot${vectorTex(origin, p)}}{|\\vec n|^2}=${quotientSubstitutionTex([{ tex: radToTex(numerator) }], [radToTex(denominator)])}=${radToTex(t)}`,
+      `t=\\dfrac{\\vec n\\cdot${vectorTex(origin, p)}}{|\\vec n|^2}=${quotientValueTex([{ tex: radToTex(numerator) }], [radToTex(denominator)], radToTex(t))}`,
       `${name}=${text(p)}-${def.kind === 'reflect-plane' ? '2t' : 't'}\\vec n=${coord(point)}`,
     ];
     note = tr(
@@ -393,10 +508,11 @@ function hangingSumTex(first: string, second: string): string {
   return approximateWidth(`${first}+${second}`) > CHAIN_GLYPHS ? `${first}\\\\&{}+${second}` : `${first}+${second}`;
 }
 
-/** The substituted midpoint: the half of a sum of two triples, the sum hanging when it is wide. */
-function midpointSubstitutionTex(first: string, second: string): string {
-  const sum = hangingSumTex(first, second);
-  return sum.includes('\\\\') ? `\\bigl(${sum}\\bigr):2` : quotientSubstitutionTex([{ tex: sum }], ['2']);
+/** The substituted mean of coordinate triples: their sum over the count, the sum hanging when it is wide. */
+function averageSubstitutionTex(parts: string[]): string {
+  const sum = parts.join('+');
+  if (approximateWidth(sum) <= CHAIN_GLYPHS) return quotientSubstitutionTex([{ tex: sum }], [String(parts.length)]);
+  return `\\bigl(${parts.join('\\\\&{}+')}\\bigr):${parts.length}`;
 }
 
 export function coordinateSteps(input: SolveInput, points: readonly Pt[]): SolutionStep[] {

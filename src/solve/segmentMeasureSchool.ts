@@ -1,6 +1,7 @@
 import { tr } from '../i18n/messages';
 import { displayName, lengthAnswer, radToTex, rootValue } from '../math/format';
-import { radIsZero, radToNumber } from '../math/rad';
+import { RAD_ONE, radCmp, radDiv, radIsZero, radSign, radToNumber } from '../math/rad';
+import { type V3, vDot, vLenSq, vSub } from '../math/vec3';
 import { type ExactOrApprox, divideRoots, ratioAnswerTex } from './helpers';
 import { meetingRatio } from './meetingRatioSchool';
 import { projectionRatio } from './projectionRatioSchool';
@@ -28,15 +29,21 @@ const segmentLength: KindSolver = {
     const [a, b] = s.segment,
       fact = proof.length(a, b),
       cues = [segmentCue(a, b, 'result')];
-    const conclusion = proof.step(
-      tr('Длина отрезка {{0}}', [segmentTitle(a, b)]),
-      [`${texSegment(a, b)}=${rootValue(fact.sq).tex}`],
-      tr('Длина отрезка найдена из условия и доказанных выше равенств и подобий.'),
-      cues,
-    );
+    // A length the steps above end on is not stated a second time; one the figure gives outright has no step before it.
+    const conclusion =
+      fact.steps.length > 0
+        ? []
+        : [
+            proof.step(
+              tr('Длина отрезка {{0}}', [segmentTitle(a, b)]),
+              [`${texSegment(a, b)}=${rootValue(fact.sq).tex}`],
+              tr('Длина отрезка найдена из условия и доказанных выше равенств и подобий.'),
+              cues,
+            ),
+          ];
     return solution(
       getTaskSpec(kind).title,
-      combineSteps(fact.steps, [conclusion]),
+      combineSteps(fact.steps, conclusion),
       `${texSegment(a, b)} = ${lengthAnswer(rootValue(fact.sq))}`,
       cues,
     );
@@ -143,18 +150,31 @@ const pointLine = planned<Slots, Foot>({
       : proof.step(
           tr('Расстояние до прямой'),
           [`d=${texSegment(s.point[0], result.foot)}=${rootValue(result.height.sq).tex}`],
-          tr(
-            'Расстояние от точки до прямой равно длине перпендикуляра, включая случай, когда его основание лежит на продолжении выбранного отрезка.',
-          ),
+          // The extension is spoken of only when the foot is outside the segment the line is named by.
+          footOutside(s.line[0].position, s.line[1].position, result.foot.position)
+            ? tr(
+                'Расстояние от точки до прямой равно длине перпендикуляра, включая случай, когда его основание лежит на продолжении выбранного отрезка.',
+              )
+            : tr('Расстояние от точки до прямой равно длине опущенного на неё перпендикуляра.'),
           cues,
         );
+    // The step above that ends on `AH = value` has said it: the answer line carries `d`, and a step repeating the length adds nothing.
+    const stated =
+      !radIsZero(result.height.sq) &&
+      result.steps.at(-1)?.lines.at(-1) === `${texSegment(s.point[0], result.foot)}=${rootValue(result.height.sq).tex}`;
     return solution(
       getTaskSpec(kind).title,
-      combineSteps(result.steps, [conclusion]),
+      combineSteps(result.steps, stated ? [] : [conclusion]),
       `d = ${lengthAnswer(rootValue(result.height.sq))}`,
       cues,
     );
   },
 });
+
+/** Whether the foot lies outside the segment `ab` of its line. */
+function footOutside(a: V3, b: V3, foot: V3): boolean {
+  const t = radDiv(vDot(vSub(foot, a), vSub(b, a)), vLenSq(vSub(b, a)));
+  return t === null || radSign(t) < 0 || radCmp(t, RAD_ONE) > 0;
+}
 
 export const segmentMeasureSolvers: readonly KindSolver[] = [segmentLength, segmentRatio, pointLine, triangleAreaSolver, tetrahedronVolume];

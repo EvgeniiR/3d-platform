@@ -187,7 +187,7 @@ export function solveDistancePointPlane(input: SolveInput): SolveOutcome {
             displayName(p.name),
             displayName(m.name),
           ]) +
-          tr('делим на |n| и берём модуль. Уравнение плоскости не выписываем: его коэффициенты не приводятся к целым числам.') +
+          tr('делим на |n| и берём модуль.') +
           (radIsZero(numerator) ? tr(' Числитель равен нулю: точка лежит в плоскости, расстояние равно нулю.') : ''),
         cues: resultCues,
       });

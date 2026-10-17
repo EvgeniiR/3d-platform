@@ -5,6 +5,7 @@
 
 import {
   type Rad,
+  RAD_ONE,
   RAD_ZERO,
   radAdd,
   radAsRat,
@@ -15,6 +16,7 @@ import {
   radIsZero,
   radMul,
   radMulRat,
+  radNeg,
   radSign,
   radSqrt,
   radSub,
@@ -593,11 +595,29 @@ export function reduceByRationalFactor(values: readonly Rad[]): Rad[] | null {
  */
 export function simplifyDirection(v: V3): { vector: V3; changed: boolean } {
   const ints = toSmallestIntegers([v.x, v.y, v.z]);
-  const reduced = ints ? ints.map(radFromInt) : reduceByRationalFactor([v.x, v.y, v.z]);
+  // A vector along one axis, `(0; 0; 18√3)`, is the axis direction: the root is no part of a direction.
+  const axis = [v.x, v.y, v.z].filter((c) => !radIsZero(c));
+  const alongAxis = ints === null && axis.length === 1 ? [v.x, v.y, v.z].map((c) => (radIsZero(c) ? RAD_ZERO : RAD_ONE)) : null;
+  const reduced = ints ? ints.map(radFromInt) : (alongAxis ?? reduceByRationalFactor([v.x, v.y, v.z]));
   if (!reduced) return { vector: v, changed: false };
   const simplified: V3 = { x: reduced[0], y: reduced[1], z: reduced[2] };
   const changed = !(radEq(simplified.x, v.x) && radEq(simplified.y, v.y) && radEq(simplified.z, v.z));
   return { vector: simplified, changed };
+}
+
+/**
+ * A normal cut by the common positive factor of its coordinates: the smallest integers, or, where roots stand in the
+ * way, the common rational factor. Unlike `simplifyDirection` it keeps the orientation, so a boundary traversed
+ * against the normal stays traversed against it.
+ */
+export function reducedNormal(v: V3): V3 {
+  const parts = [v.x, v.y, v.z];
+  const ints = toSmallestIntegers(parts);
+  const reduced = ints ? ints.map(radFromInt) : reduceByRationalFactor(parts);
+  if (!reduced) return v;
+  const flip = radSign(parts.find((c) => !radIsZero(c))!) < 0;
+  const [x, y, z] = flip ? reduced.map(radNeg) : reduced;
+  return { x, y, z };
 }
 
 /** The three coordinate variables an equation is written in. */

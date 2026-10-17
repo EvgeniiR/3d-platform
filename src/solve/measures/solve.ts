@@ -1,0 +1,101 @@
+/** One bounded competition, independent replay, and an actual measure root. */
+import { RAD_ZERO, radEq } from '../../math/rad';
+import { factKey, immutable, stableKey } from '../claim/identity';
+import { compete, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import type { Claim, GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
+import { focusRules } from '../planning/focus';
+import { FIGURE_AUTHORITY } from '../rules/figureSources';
+import type { Solution, SolveInput } from '../types';
+import { prepareMeasure } from './prepare';
+import { MEASURE_RULES } from './registry';
+import { MEASURE_RENDER_POLICY } from './renderPolicy';
+import { renderMeasureSolution } from './templates';
+import type { MeasureKind, MeasurePreparation, MeasureQuestion, MeasureValue, PreparedMeasureTask } from './types';
+
+export interface MeasureSolveOptions {
+  readonly rules?: RuleRegistry;
+  readonly limits?: Partial<SearchLimits>;
+}
+type Certificate = CompetitionCertificate<MeasureValue>;
+export type MeasureOutcome =
+  | Exclude<MeasurePreparation, PreparedMeasureTask>
+  | Exclude<CompetitionResult<MeasureValue>, { status: 'proved' }>
+  | (Certificate & {
+      readonly status: 'proved';
+      readonly finish: 'semantic-proof';
+      readonly solution: Solution;
+      readonly rendered: RenderedProof;
+      readonly proofBlocks: number;
+      readonly visibleSteps: number;
+    })
+  | (Certificate & { readonly status: 'render-error'; readonly reason: 'presentation'; readonly error: string });
+
+export function measureGoal(question: MeasureQuestion) {
+  const identity = factKey(
+    question.kind === 'segment-ratio'
+      ? { kind: 'length-ratio-sq', numerator: question.numerator, denominator: question.denominator, value: RAD_ZERO }
+      : question.kind === 'segment-length'
+        ? { kind: 'length-sq', segment: question.segment, value: RAD_ZERO }
+        : question.kind === 'triangle-area'
+          ? { kind: 'triangle-area-sq', triangle: question.triangle, value: RAD_ZERO }
+          : { kind: 'tetra-volume-sq', tetra: question.tetra, value: RAD_ZERO },
+  );
+  return (claim: Claim): claim is Extract<Claim, { kind: 'length-ratio-sq' | 'length-sq' | 'triangle-area-sq' | 'tetra-volume-sq' }> =>
+    (claim.kind === 'length-ratio-sq' ||
+      claim.kind === 'length-sq' ||
+      claim.kind === 'triangle-area-sq' ||
+      claim.kind === 'tetra-volume-sq') &&
+    factKey({ ...claim, value: RAD_ZERO }) === identity;
+}
+/** The replayed root itself measures the target; there is no borrowed distance/volume subsolver. */
+export function measureGoalPolicy(snapshot: ProofSnapshot, question: MeasureQuestion): GoalProofPolicy {
+  const target = immutable(question),
+    goal = measureGoal(target),
+    snapshotId = snapshot.id;
+  return Object.freeze<GoalProofPolicy>({
+    id: `measure-root:${stableKey({ snapshot: snapshotId, target })}`,
+    accept(candidate, proof) {
+      const root = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
+      return candidate.id === snapshotId && !!root && goal(root);
+    },
+  });
+}
+export function solveMeasure(kind: MeasureKind, input: SolveInput, options: MeasureSolveOptions = {}): MeasureOutcome {
+  const task = prepareMeasure(kind, input);
+  return task.status === 'ready' ? solvePreparedMeasure(task, options) : task;
+}
+export function solvePreparedMeasure(task: PreparedMeasureTask, options: MeasureSolveOptions = {}): MeasureOutcome {
+  if (task.context.method !== 'synthetic') return { status: 'outside-framework', reason: 'method' };
+  const registry = options.rules ?? MEASURE_RULES,
+    goal = measureGoal(task.question);
+  const found = compete<MeasureValue>({
+    plans: task.plans.map(({ recipe, snapshot }) => ({
+      id: recipe.id,
+      snapshot,
+      rules: focusRules(snapshot, recipe.demands, registry, recipe.ruleIds),
+      goal,
+      goalPolicy: measureGoalPolicy(snapshot, task.question),
+    })),
+    context: task.context,
+    authority: FIGURE_AUTHORITY,
+    registry,
+    renderPolicy: MEASURE_RENDER_POLICY,
+    limits: options.limits,
+    readValue: (_plan, claim) => (goal(claim) ? { squared: claim.value } : null),
+    equalValues: (a, b) => radEq(a.squared, b.squared),
+  });
+  if (found.status !== 'proved') return found;
+  try {
+    const rendered = renderMeasureSolution(found.snapshot, found.proof, registry, task.question, found.renderPlan);
+    return {
+      ...found,
+      finish: 'semantic-proof',
+      solution: rendered.solution,
+      rendered: rendered.rendered,
+      proofBlocks: rendered.plan.blocks.length,
+      visibleSteps: rendered.solution.steps.length,
+    };
+  } catch (error) {
+    return { ...found, status: 'render-error', reason: 'presentation', error: error instanceof Error ? error.message : String(error) };
+  }
+}

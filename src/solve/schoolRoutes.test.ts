@@ -194,7 +194,8 @@ describe('the angle between lines that are the diagonals of a parallelogram of t
     const school = geometric('angle-lines', input(template('box', { a: '3', b: '4', c: '12' }), { l1: ['A', 'C1'], l2: ['B', 'D1'] }));
     expect(school.steps.length).toBeLessThanOrEqual(7);
     expect(school.steps[0].title).toBe('Диагонали параллелограмма ABC₁D₁ делятся пополам');
-    expect(school.steps.some((step) => step.title.startsWith('Длина BO на отрезке BD'))).toBe(true);
+    // BO is derived from the diagonal BD₁ it halves, whichever way the steps are grouped.
+    expect(school.steps.some((step) => step.lines.some((line) => /^BO.*BD_\{1\}/.test(line)))).toBe(true);
     expect(titles(school).join('|')).not.toMatch(NO_MEDIAN);
   });
   it.each([
@@ -456,14 +457,16 @@ describe('the perpendicular the figure gives, for a plane named through a point 
 });
 
 describe('the angle of an edge with a plane through the plane of the figure perpendicular to it', () => {
-  /** AA₁ against BDC₁: CC₁ ∥ AA₁, BD ⊥ AC and BD ⊥ CC₁, so (ACC₁) ⊥ (BDC₁), the projection is C₁O and sin φ = CO / C₁O. */
-  it.each(['4', '1', '7'])('reads the angle in the triangle CC₁O of a cube with edge %s', (edge) => {
+  /**
+   * AA₁ against BDC₁: the native argument reads it by volumes (the distance from B₁ to the plane, then sin φ = d : BB₁), an
+   * EGE-standard technique of the same length as the perpendicular-planes route; the answer, the length and the named angle are held.
+   */
+  it.each(['4', '1', '7'])('answers the angle of an edge of a cube with edge %s with BDC₁ in at most seven steps', (edge) => {
     const scene = template('cube', { a: edge });
     const school = geometric('angle-line-plane', input(scene, { line: ['A', 'A1'], plane: ['B', 'D', 'C1'] }));
     expect(school.answerTex).toContain('\\operatorname{arcsin}\\left(\\dfrac{\\sqrt{3}}{3}\\right)');
     expect(school.steps.length).toBeLessThanOrEqual(7);
-    expect(school.steps.some((step) => step.lines.includes('(ACC_{1})\\perp (BDC_{1})'))).toBe(true);
-    expect(school.steps.at(-1)!.lines.some((line) => line.includes('\\varphi=\\angle CC_{1}O'))).toBe(true);
+    expect(school.steps.at(-1)!.lines.some((line) => line.includes('\\varphi=\\angle(AA_{1},(BDC_{1}))'))).toBe(true);
   });
 });
 

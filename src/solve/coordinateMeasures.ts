@@ -116,14 +116,16 @@ export function solvePlaneEquation(input: SolveInput): SolveOutcome {
       id: 'free-term',
       title: tr('Свободный член'),
       lines: [
-        `D = -\\vec{n} \\cdot \\overrightarrow{O${escapeName(p.name)}} = ${radToTex(dValue)}`,
+        // The free term is `d`, a lowercase letter: `D` is a vertex of the figure in half of these tasks.
+        planeEquationTex(A, B, C, 0n, coordinateSymbols(input.scale)).replace(/\s*=\s*0$/, '+d=0'),
+        `${escapeName(p.name)}:\\ ${substituteEquation(A, B, C, 0n, p.position)}+d=0`,
+        `d=${radToTex(dValue)}`,
         planeEquationTex(A, B, C, D, coordinateSymbols(input.scale)),
       ],
-      note: tr('D находим подстановкой координат любой точки плоскости в уравнение A{{0}} + B{{1}} + C{{2}} + D = 0.', [
-        coordinateSymbols(input.scale)[0],
-        coordinateSymbols(input.scale)[1],
-        coordinateSymbols(input.scale)[2],
-      ]),
+      note: tr(
+        'Коэффициенты при {{0}}, {{1}}, {{2}} — координаты нормали n. Свободный член d находим, подставив в уравнение координаты точки {{3}} плоскости.',
+        [...coordinateSymbols(input.scale), displayName(p.name)],
+      ),
       // Exactly this point is substituted — it is the one highlighted among the three.
       cues: [...planeCues, pointCue(p)],
     });

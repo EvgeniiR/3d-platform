@@ -153,16 +153,37 @@ export function lengthBetween(proof: SchoolProof, a: Pt, b: Pt): LengthFact {
     if (similarity) {
       const base = lengthBetween(proof, similarity.a, similarity.b),
         sq = radMul(radSquare(similarity.t), base.sq);
-      const step = proof.step(
-        tr('Подобие треугольников'),
-        [
-          `\\dfrac{${texSegment(similarity.origin, a)}}{${texSegment(similarity.origin, similarity.a)}}=\\dfrac{${texSegment(similarity.origin, b)}}{${texSegment(similarity.origin, similarity.b)}}=${radToTex(radAbs(similarity.t))}`,
-          `${texSegment(a, b)}=${valueInContextTex(radAbs(similarity.t), 'factor')}\\,${texSegment(similarity.a, similarity.b)}=${productSubstitutionTex([radAbs(similarity.t), rootValue(base.sq)])}=${rootValue(sq).tex}`,
-          `${texSegment(a, b)}\\parallel ${texSegment(similarity.a, similarity.b)}`,
-        ],
-        similarityNote(similarity, a, b),
-        [segmentCue(similarity.a, similarity.b), segmentCue(a, b, 'result')],
-      );
+      const midline = radSign(similarity.t) > 0 && radEq(similarity.t, HALF);
+      const o = similarity.origin,
+        x = similarity.a,
+        y = similarity.b;
+      const ratioLine = `\\dfrac{${texSegment(o, a)}}{${texSegment(o, x)}}=\\dfrac{${texSegment(o, b)}}{${texSegment(o, y)}}=${radToTex(radAbs(similarity.t))}`;
+      const lengthLine = `${texSegment(a, b)}=${valueInContextTex(radAbs(similarity.t), 'factor')}\\,${texSegment(x, y)}=${productSubstitutionTex([radAbs(similarity.t), rootValue(base.sq)])}=${rootValue(sq).tex}`;
+      // A midline is cited by its theorem: the similarity of the triangles is not proved again for it.
+      const step = midline
+        ? proof.step(
+            tr('Длина средней линии {{0}}', [segmentTitle(a, b)]),
+            [ratioLine, lengthLine, `${texSegment(a, b)}\\parallel ${texSegment(x, y)}`],
+            tr(
+              '{{0}} и {{1}} — середины сторон {{2}} и {{3}} треугольника {{4}}. По теореме о средней линии {{5}} ∥ {{6}} и {{5}} равна половине {{6}}.',
+              [
+                displayName(a.name),
+                displayName(b.name),
+                segmentTitle(o, x),
+                segmentTitle(o, y),
+                `${displayName(o.name)}${displayName(x.name)}${displayName(y.name)}`,
+                segmentTitle(a, b),
+                segmentTitle(x, y),
+              ],
+            ),
+            [segmentCue(x, y), segmentCue(a, b, 'result')],
+          )
+        : proof.step(
+            tr('Длина {{0}} из подобия', [segmentTitle(a, b)]),
+            [ratioLine, lengthLine, `${texSegment(a, b)}\\parallel ${texSegment(x, y)}`],
+            similarityNote(similarity, a, b),
+            [segmentCue(x, y), segmentCue(a, b, 'result')],
+          );
       return proof.addFact(a, b, sq, combineSteps(base.steps, similarity.steps, [step]));
     }
     for (const [point, other] of [
@@ -552,10 +573,12 @@ function boxDiagonal(proof: SchoolProof, a: Pt, b: Pt): { sq: Rad; steps: Soluti
  * into the step: their lines open it and their sentences open its note, while the note keeps
  * within the budget. What does not fit stays a step of its own, as before.
  */
-function foldShares(
+export function foldShares(
   proof: SchoolProof,
   facts: readonly LengthFact[],
   tail: string,
+  /** Only the lines are folded, the sentences are left out: the formula of a share explains itself. */
+  linesOnly = false,
 ): { lines: string[]; note: string; steps: SolutionStep[][]; folded: NonNullable<SolutionStep['folded']> } {
   const lines: string[] = [],
     leads: string[] = [],
@@ -564,11 +587,15 @@ function foldShares(
   for (const fact of facts) {
     const share = fact.steps.at(-1),
       text = share && proof.state.shareSteps.has(share.id) && share.lines.length === 1 ? (share.note ?? '') : '';
-    if (share && text && fitsNote([...leads, text, tail].join(' '))) {
+    if (share && text && !linesOnly && fitsNote([...leads, text, tail].join(' '))) {
       lines.push(...share.lines);
       leads.push(text);
       steps.push(fact.steps.slice(0, -1));
       folded.push({ id: share.id, line: share.lines[0], sentence: text });
+    } else if (share && text && linesOnly) {
+      lines.push(...share.lines);
+      steps.push(fact.steps.slice(0, -1));
+      folded.push({ id: share.id, line: share.lines[0], sentence: '' });
     } else steps.push(fact.steps);
   }
   return { lines, note: [...leads, tail].join(' '), steps, folded };

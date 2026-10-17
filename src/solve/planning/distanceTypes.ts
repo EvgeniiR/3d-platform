@@ -1,0 +1,37 @@
+/** Immutable data contracts for finite distance recipes and their preparation boundary. */
+import type { LineRef, PlaneRecord, PointId, PointRecord, ProofContext, ProofSnapshot, RuleId } from '../claim/types';
+import type { RuleDemand } from './demandTypes';
+import type { RouteCode } from '../routes';
+
+export type { ClaimDemand, RuleDemand } from './demandTypes';
+
+export type DistanceQuestion =
+  | { readonly kind: 'distance-point-line'; readonly point: PointId; readonly line: LineRef }
+  | { readonly kind: 'distance-point-plane'; readonly point: PointId; readonly plane: string };
+
+export interface DistanceRecipe {
+  readonly id: string;
+  readonly argument: 'geometry' | 'volume';
+  readonly auxiliaries: Readonly<Record<PointId, Omit<PointRecord, 'origin'> & { readonly origin: 'auxiliary' }>>;
+  readonly planes: Readonly<Record<string, PlaneRecord>>;
+  readonly witnesses: readonly PointId[];
+  readonly ruleIds: readonly RuleId[];
+  readonly demands: readonly RuleDemand[];
+  readonly route?: RouteCode;
+  /** Reserved for the named generic point-plane projection; other recipes retain three. */
+  readonly auxiliaryAllowance?: 4;
+}
+
+export interface DistanceStrategyInput {
+  readonly question: DistanceQuestion;
+  readonly base: ProofSnapshot;
+  readonly context: ProofContext;
+  readonly route?: RouteCode;
+}
+
+export interface PreparedDistancePlan {
+  readonly recipe: DistanceRecipe;
+  readonly snapshot: ProofSnapshot;
+}
+
+export type DistancePlanner = (input: DistanceStrategyInput) => readonly DistanceRecipe[];

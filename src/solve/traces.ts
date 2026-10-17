@@ -48,7 +48,16 @@ import { meetingPointName, segmentMeetsPlane } from './segmentPlane';
 import { constructedSection } from './sectionKind';
 import { carrierName, type CarrierRef } from './planarRatio';
 import { chooseRoute, compareRoutes, routeCost, routeKey, routeLabels, type RouteCode, type RouteOption, type StepKind } from './routes';
-import { alphaCorners, constructedPair, pairCues, pairLabels, pairPlaneTitle, parallelSectionsGate, retinted } from './parallelSections';
+import {
+  alphaCorners,
+  constructedPair,
+  pairCues,
+  pairLabels,
+  pairPlaneTitle,
+  parallelPlanesByLinesStep,
+  parallelSectionsGate,
+  retinted,
+} from './parallelSections';
 
 import { planeOfSlot } from './givenPlane';
 import { solveSegmentPlane } from './segmentPlaneCoordinates';
@@ -73,6 +82,7 @@ import {
   TraceMeasure,
   TraceOutcome,
   TraceRoute,
+  TraceSegmentMeasure,
   TraceVertexProofs,
   Work,
   mismatchFor,
@@ -158,6 +168,8 @@ export function tracesOnPlane(
       steps: option.steps,
       line: option.line,
       points: option.points,
+      known: option.known,
+      built: option.built,
       shape: option.shape,
       carrier: option.carrier,
       route: option.code,
@@ -231,6 +243,8 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
         steps,
         line: run.plane!.line,
         points: run.plane!.points,
+        known: run.known,
+        built: run.built,
         carrier,
       })),
     };
@@ -273,7 +287,11 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
  * not on an edge has no such corner to build, and the method says so instead of answering by
  * other means (D-091).
  */
-function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment-plane-length', input: SolveInput): SolveOutcome {
+function solveSegmentPlaneByTraces(
+  kind: 'segment-plane-ratio' | 'segment-plane-length',
+  input: SolveInput,
+  measureSegment?: TraceSegmentMeasure,
+): SolveOutcome {
   const chooseCoordinate = otherMethodsTail(kind, 'traces');
   const fieldOrError = planeOfSlot(input, 'plane');
   if (typeof fieldOrError === 'string') return { ok: false, error: fieldOrError };
@@ -342,8 +360,16 @@ function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment-plane-
     for (const trace of traced.traces) {
       // The trace must reach the meeting itself, as a point it names.
       if (!trace.points.some((entry) => vEq(entry.point.position, meeting.point))) continue;
-      const tail = solveSegmentPlane(input, kind, { before: trace.steps, prefix: 'traces-' });
-      if (!tail.ok) return tail;
+      const coordinates = solveSegmentPlane(input, kind, { before: trace.steps, prefix: 'traces-' });
+      if (!coordinates.ok) return coordinates;
+      // The share the construction established finishes the solution; the coordinates only certify it (D-069).
+      const school =
+        trace.known && trace.built
+          ? measureSegment?.(kind, input, { route: { steps: trace.steps, known: trace.known, built: trace.built }, meeting: meeting.point })
+          : null;
+      const tail: Extract<SolveOutcome, { ok: true }> = school
+        ? { ok: true, solution: { ...coordinates.solution, steps: [...trace.steps, ...school] } }
+        : coordinates;
       const option: RouteOption = {
         code: trace.route,
         label: trace.label,
@@ -407,14 +433,26 @@ class UnmeasuredRoute extends Error {
 }
 
 /** The trace method as a solver: the construction, then the same measurement every method ends with. */
-export function solveTraces(kind: TaskKind, input: SolveInput, measure: TraceMeasure, proveVertices: TraceVertexProofs): SolveOutcome {
-  const outcome = solveTracesFor(kind, input, measure, proveVertices);
+export function solveTraces(
+  kind: TaskKind,
+  input: SolveInput,
+  measure: TraceMeasure,
+  proveVertices: TraceVertexProofs,
+  measureSegment?: TraceSegmentMeasure,
+): SolveOutcome {
+  const outcome = solveTracesFor(kind, input, measure, proveVertices, measureSegment);
   return outcome.ok ? outcome : { ok: false, error: bindRefusalKind(outcome.error, kind) };
 }
 
-function solveTracesFor(kind: TaskKind, input: SolveInput, measure: TraceMeasure, proveVertices: TraceVertexProofs): SolveOutcome {
+function solveTracesFor(
+  kind: TaskKind,
+  input: SolveInput,
+  measure: TraceMeasure,
+  proveVertices: TraceVertexProofs,
+  measureSegment?: TraceSegmentMeasure,
+): SolveOutcome {
   if (input.surfaceError) return { ok: false, error: input.surfaceError };
-  if (kind === 'segment-plane-ratio' || kind === 'segment-plane-length') return solveSegmentPlaneByTraces(kind, input);
+  if (kind === 'segment-plane-ratio' || kind === 'segment-plane-length') return solveSegmentPlaneByTraces(kind, input, measureSegment);
   if (kind === 'construct-parallel-sections') return solveParallelSections(input, proveVertices);
   const construction = traceConstruction(input);
   if (!construction.ok) return construction;
@@ -445,7 +483,7 @@ function solveTracesFor(kind: TaskKind, input: SolveInput, measure: TraceMeasure
     if (!measured) return null;
     return {
       question: getTaskSpec(kind === 'section-kind' ? kind : 'section').title,
-      steps: [...route.steps, ...measured.steps],
+      steps: measured.steps,
       answerTex: measured.answerTex,
       ...(measured.answerText === undefined ? {} : { answerText: measured.answerText }),
       cues: measured.cues,
@@ -536,7 +574,19 @@ function solveParallelSections(input: SolveInput, proveVertices: TraceVertexProo
     ok: true,
     solution: {
       question: getTaskSpec('construct-parallel-sections').title,
-      steps: [heading(alpha, false, alphaPolygon), ...block(first, false), heading(beta, true, betaPolygon), ...block(second, true)],
+      steps: [
+        heading(alpha, false, alphaPolygon),
+        ...block(first, false),
+        heading(beta, true, betaPolygon),
+        ...block(second, true),
+        parallelPlanesByLinesStep(
+          alpha,
+          beta,
+          { alpha: alphaPolygon, beta: betaPolygon },
+          labels,
+          pairCues(alphaPolygon, labels.alpha, betaPolygon, labels.beta),
+        ),
+      ],
       ...constructedPair(labels.alpha, labels.beta),
       cues: pairCues(alphaPolygon, labels.alpha, betaPolygon, labels.beta),
       warnings: [],

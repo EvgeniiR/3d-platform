@@ -200,10 +200,6 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
      */
     const baseLines = [`\\ell=${name(0)}${name(1)}=${value('a')},\\quad n=${n},\\quad\\theta=\\dfrac{360^\\circ}{n}=${360 / n}^\\circ`];
     if (shifted) baseLines.push(centreLine);
-    const walked = (index: number) =>
-      index === 1
-        ? '(\\ell;0;0)'
-        : `\\ell\\left(\\sum_{j=0}^{${index - 1}}\\cos j\\theta;\\ \\sum_{j=0}^{${index - 1}}\\sin j\\theta;\\ 0\\right)`;
     const header = baseLines.length;
     /*
      * A prism's top vertex is written as its base vertex lifted by the height, so that base vertex is
@@ -214,9 +210,14 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
     const liftedUpper = state.id === 'prism' ? upper.filter(isUsed) : [];
     const liftedHere = liftedUpper.length <= TABLE_ROWS ? liftedUpper : liftedUpper.slice(0, 1);
     const isListed = (point: Pt, index: number) => isUsed(point) || liftedHere.includes(upper[index]);
+    // Each vertex is the previous one plus the next side, `C = B + ℓ(cos 60°; sin 60°; 0)`: the sides are walked one at a time, so every vertex up to the last one the solution reads is written.
+    const lastListed = base.reduce((last, point, index) => (isListed(point, index) ? index : last), -1);
     base.forEach((point, index) => {
-      if (!isListed(point, index) || (index === 0 && !shifted)) return;
-      const expression = index === 0 ? '-\\vec c' : shifted ? `${walked(index)}-\\vec c` : walked(index);
+      if (index > lastListed || (index === 0 && !shifted)) return;
+      const previous = base[index - 1];
+      const side = `\\ell\\left(\\cos ${(360 / n) * (index - 1)}^\\circ;\\ \\sin ${(360 / n) * (index - 1)}^\\circ;\\ 0\\right)`;
+      const expression =
+        index === 0 ? '-\\vec c' : index === 1 ? (shifted ? '(\\ell;0;0)-\\vec c' : '(\\ell;0;0)') : `${escapeName(previous.name)}+${side}`;
       baseLines.push(equalityChainTex([escapeName(point.name), expression, vecToTex(point.position)]));
     });
     const basePicture: Cue[] = base
@@ -228,11 +229,11 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
       lines: baseLines,
       note:
         tr(
-          'ℓ — сторона основания. Каждая следующая сторона повёрнута на внешний угол θ, поэтому вершина — сумма проекций пройденных сторон ℓ(cos jθ; sin jθ); первая сторона идёт вдоль Ox.',
+          'ℓ — сторона основания, первая сторона лежит на Ox; каждая следующая повёрнута на θ, поэтому следующая вершина — предыдущая плюс вектор стороны ℓ(cos φ; sin φ), где φ последовательно равен 0°, θ, 2θ и так далее.',
         ) +
         (shifted
           ? tr(
-              ' Вектор c ведёт из первой вершины в центр {{0}}: его компоненты — половина стороны и радиус вписанной окружности основания. Начало в центре, поэтому вычитаем c.',
+              ' Вектор c из первой вершины в центр {{0}}: половина стороны и радиус вписанной окружности; начало в центре, поэтому вычитаем c.',
               [displayName(originRaw)],
             )
           : ''),
@@ -256,7 +257,8 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
     };
     const heightStep: SolutionStep = {
       id: 'coordinate-height',
-      title: tr('Координаты верхних вершин'),
+      // A prism lifts a whole base; a pyramid has the one apex.
+      title: state.id === 'prism' ? tr('Координаты верхних вершин') : tr('Координаты вершины {{0}}', [displayName(upper[0].name)]),
       lines:
         state.id === 'prism'
           ? [

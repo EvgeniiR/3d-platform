@@ -60,7 +60,8 @@ focus. Converting to plain text is one undo step.
 A reference to a task field is the field itself, not a copy: clicking it arms the field and the value goes
 in through the same actions as a click on the drawing (`src/app/slotFill.ts`), and
 `replace-statement-reference` never applies to it, so the text cannot name one object while another is
-solved for. The remove button follows the field's value, not its label. In linked mode "Problem data"
+solved for. Volume ratios retain ordered body fields: an explicit numerator and a visible main-figure
+default denominator. The remove button follows the field's value, not its label. In linked mode "Problem data"
 collapses once the text names every field, never in plain text, and a field counts as named when the text
 names its chosen object. While a step is on screen a field token carries the accent of its object in the
 drawing (one colour per field, none for a field drawn in several colours; pinned to the

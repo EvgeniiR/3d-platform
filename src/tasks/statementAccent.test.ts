@@ -26,6 +26,7 @@ import { cssColor, themePalette } from '../scene/palette';
 import { color } from '../ui/themeTokens.testSupport';
 import { solve } from '../solve/solvers';
 import { TASK_SPECS, type Cue, type Pt, type SlotSpec, type TaskKind } from '../solve/types';
+import { KIND_METHODS } from '../solve/methodSupport';
 import { createInitialState, reducer, type Action, type AppState } from '../app/store';
 import { getTaskSpec } from '../solve/types';
 import { resolveStatementReference, taskFieldAccent, type FieldAccent } from './statement';
@@ -189,8 +190,10 @@ function accentsShown(kind: TaskKind, field: SlotSpec, input: Parameters<typeof 
 }
 
 describe('accent of a task field', () => {
-  it('the corpus fills every kind of task', () => {
-    expect(new Set(CORPUS.map((entry) => entry.kind))).toEqual(new Set(TASK_SPECS.map((spec) => spec.kind)));
+  it('the coordinate corpus fills every kind that has a coordinate argument', () => {
+    expect(new Set(CORPUS.map((entry) => entry.kind))).toEqual(
+      new Set(TASK_SPECS.filter((spec) => KIND_METHODS[spec.kind].includes('coordinate')).map((spec) => spec.kind)),
+    );
   });
 
   it('is the colour its own object carries in the solution', () => {

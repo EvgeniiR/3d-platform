@@ -3,6 +3,7 @@
 import type { Dispatch, ReactNode } from 'react';
 import { tr } from '../i18n/messages';
 import { Button, Formula } from '../ui/atoms';
+import { AnswerDefinitions } from '../ui/AnswerDefinitions';
 import { StepRemote } from '../ui/Walkthrough';
 import { stepStatusText } from '../ui/stepProgress';
 import type { SceneReport } from '../ui/ScenePanel';
@@ -67,6 +68,12 @@ export function CenterStatus({
           {tr('Ответ: ')}
           {readSolution.answerText !== undefined ? `${readSolution.answerText} ` : null}
           <Formula tex={readSolution.answerTex} />
+          <AnswerDefinitions
+            key={JSON.stringify([state.taskKind, state.solutionMethod, state.solutionRoute, readSolution.question])}
+            definitions={readSolution.answerDefinitions}
+            revision={readSolution}
+            preserveOpen={state.exploring}
+          />
         </span>
       )
     ) : cardShown && readSolution ? (

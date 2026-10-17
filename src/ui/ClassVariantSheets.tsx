@@ -19,6 +19,7 @@ import type { ClassVariantsPrint } from '../app/document';
 import type { Projection } from '../geometry/project';
 import type { StatementPart } from '../tasks/statement';
 import type { ClassVariant } from '../tasks/classVariants';
+import { AnswerDefinitions } from './AnswerDefinitions';
 import { Formula } from './atoms';
 import { FigureDrawing } from './TaskFigurePreview';
 
@@ -29,7 +30,7 @@ export interface SheetEntry {
   /** `null` when the figure has nothing to draw. */
   drawing: Projection | null;
   givens: { label: string; text: string }[];
-  answer: { answerTex: string; answerText?: string } | null;
+  answer: Pick<ClassVariant, 'answerTex' | 'answerText' | 'answerDefinitions'> | null;
 }
 
 export type CardsPerPage = 2 | 4;
@@ -80,13 +81,14 @@ export function ClassCard({
 }
 
 /** The answer of a variant: the words of an answer in words, then the formula. */
-export function AnswerCell({ answer }: { answer: SheetEntry['answer'] }): ReactNode {
+export function AnswerCell({ answer, print = false }: { answer: SheetEntry['answer']; print?: boolean }): ReactNode {
   if (!answer) return '—';
   return (
     <>
       {/* Text-size fractions: a display fraction doubles the height of the row. */}
       {answer.answerText !== undefined ? <span>{answer.answerText} </span> : null}
       <Formula tex={answer.answerTex.replace(/\\dfrac/g, '\\tfrac')} />
+      <AnswerDefinitions definitions={answer.answerDefinitions} print={print} />
     </>
   );
 }
@@ -140,7 +142,7 @@ export function ClassVariantSheets({
                   <th scope="row">{entry.variant.number}</th>
                   <td>{entry.givens.map((given) => `${given.label} = ${given.text}`).join('; ')}</td>
                   <td>
-                    <AnswerCell answer={entry.answer} />
+                    <AnswerCell answer={entry.answer} print />
                   </td>
                 </tr>
               ))}

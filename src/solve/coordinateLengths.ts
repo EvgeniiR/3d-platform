@@ -191,15 +191,17 @@ export function solveLinesPosition(input: SolveInput): SolveOutcome {
 
   const directions = vCross(u, v);
   const collinear = vIsZero(directions);
-  steps.push({
-    id: 'directions-cross',
-    title: tr('Коллинеарны ли направления'),
-    lines: [`\\vec{a}\\times\\vec{b}=${crossDeterminantTex(u, v)}`, `\\vec{a}\\times\\vec{b}=${vecToTex(directions)}`],
-    note: collinear
-      ? tr('Векторное произведение равно нулю: направляющие векторы коллинеарны, прямые параллельны или совпадают.')
-      : tr('Векторное произведение не равно нулю: направляющие векторы не коллинеарны, поэтому прямые не параллельны и не совпадают.'),
-    cues: lineCues,
-  });
+  // Lines that are not in one plane are skew whatever their directions: the mixed product alone settles it.
+  if (relation.kind !== 'skew')
+    steps.push({
+      id: 'directions-cross',
+      title: tr('Коллинеарны ли направления'),
+      lines: [`\\vec{a}\\times\\vec{b}=${crossDeterminantTex(u, v)}`, `\\vec{a}\\times\\vec{b}=${vecToTex(directions)}`],
+      note: collinear
+        ? tr('Векторное произведение равно нулю: направляющие векторы коллинеарны, прямые параллельны или совпадают.')
+        : tr('Векторное произведение не равно нулю: направляющие векторы не коллинеарны, поэтому прямые не параллельны и не совпадают.'),
+      cues: lineCues,
+    });
 
   const known = [...(input.allPoints ?? []), ...Object.values(input.slots).flat()];
   const answer = positionAnswer(a1, a2, c1, c2, relation, known);
@@ -236,7 +238,7 @@ export function solveLinesPosition(input: SolveInput): SolveOutcome {
         `\\left(${between},\\vec{a},\\vec{b}\\right)=${tripleDeterminantTex(ac, u, v)}=${radToTex(relation.triple)}`,
       ],
       note: tr(
-        'Смешанное произведение не равно нулю: три вектора не лежат в одной плоскости, поэтому и прямые {{0}} и {{1}} не лежат в одной плоскости. Не параллельные и не пересекающиеся прямые скрещиваются.',
+        'Смешанное произведение не равно нулю: три вектора не лежат в одной плоскости, поэтому и прямые {{0}} и {{1}} не лежат в одной плоскости. Значит, они скрещиваются.',
         [first, second],
       ),
       cues: [...lineCues, ...betweenCue('aux')],

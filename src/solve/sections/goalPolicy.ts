@@ -1,0 +1,129 @@
+/** Final argument obligations complement source admission and independent theorem replay. */
+import { factKey, hasSnapshotIdentity, immutable, stableKey } from '../claim/identity';
+import type { Application, Claim, EvidenceRef, GoalProofPolicy, ProofContext, ProofSnapshot } from '../claim/types';
+import { SECTION_AUTHORITY, homotheticSectionCycle, sectionCapability } from '../rules/sectionSources';
+
+export function sectionGoalPolicy(snapshot: ProofSnapshot, context: ProofContext): GoalProofPolicy {
+  const request = immutable(snapshot.section),
+    expectedContext = immutable(context);
+  return Object.freeze({
+    id: `section-method:${stableKey({ snapshot: snapshot.id, request, context })}`,
+    accept(candidate: ProofSnapshot, proof) {
+      if (
+        !request ||
+        candidate.id !== snapshot.id ||
+        !hasSnapshotIdentity(candidate) ||
+        stableKey(candidate.section) !== stableKey(request) ||
+        proof.snapshot !== snapshot.id ||
+        stableKey(proof.context) !== stableKey(expectedContext) ||
+        !['synthetic', 'traces'].includes(proof.context.method) ||
+        !SECTION_AUTHORITY.validate(candidate)
+      )
+        return false;
+      const apps = new Map<string, Application>(proof.applications.map((app) => [app.id, app]));
+      if (apps.size !== proof.applications.length) return false;
+      const output = (ref: EvidenceRef): Claim | undefined => {
+        const app = apps.get(ref.app),
+          claim = app?.outputs[ref.output];
+        return app?.snapshot === snapshot.id && claim && factKey(claim) === ref.fact ? claim : undefined;
+      };
+      const root = output(proof.root),
+        rootApp = apps.get(proof.root.app);
+      if (
+        !root ||
+        !rootApp ||
+        (request.kind === 'section'
+          ? root.kind !== 'section-area-sq' || rootApp.rule !== 'section.area-goal'
+          : root.kind !== 'section-kind' || rootApp.rule !== 'section.kind-goal')
+      )
+        return false;
+      if ((root.kind !== 'section-area-sq' && root.kind !== 'section-kind') || root.plane !== request.plane) return false;
+      const capability = sectionCapability(candidate);
+      const expectedCycle =
+        capability?.family === 'homothetic-section'
+          ? homotheticSectionCycle(capability, request.goalCorners)
+          : capability?.family === 'native-section'
+            ? capability.cycle
+            : root.cycle;
+      if (
+        !expectedCycle ||
+        !capability ||
+        factKey({ kind: 'convex-polygon', cycle: root.cycle }) !== factKey({ kind: 'convex-polygon', cycle: expectedCycle })
+      )
+        return false;
+      const boundaryKey = factKey({ kind: 'section-boundary', plane: request.plane, cycle: root.cycle });
+      function ancestors(app: Application): Set<string> | null {
+        const result = new Set<string>(),
+          visiting = new Set<string>();
+        function visit(current: Application): boolean {
+          if (visiting.has(current.id)) return false;
+          if (result.has(current.id)) return true;
+          visiting.add(current.id);
+          for (const ref of current.premises) {
+            const parent = apps.get(ref.app);
+            if (!parent || !output(ref) || !visit(parent)) return false;
+          }
+          visiting.delete(current.id);
+          result.add(current.id);
+          return true;
+        }
+        return visit(app) ? result : null;
+      }
+      const rootAncestors = ancestors(rootApp);
+      if (!rootAncestors || rootAncestors.size !== apps.size) return false;
+      const boundaryRef = rootApp.premises.find((ref) => ref.fact === boundaryKey);
+      const boundary = boundaryRef && output(boundaryRef)?.kind === 'section-boundary' ? apps.get(boundaryRef.app) : undefined;
+      if (!boundary || boundary.rule !== 'section.boundary') return false;
+      if (
+        (capability.family === 'native-section' || capability.family === 'homothetic-section') &&
+        !root.cycle.every((point) =>
+          boundary.premises.some((ref) => ref.fact === factKey({ kind: 'in-plane', point, plane: request.plane })),
+        )
+      )
+        return false;
+      const chain = ancestors(boundary);
+      if (!chain) return false;
+      const inChain = proof.applications.filter((app) => chain.has(app.id));
+      if (!inChain.some((app) => app.binding.kind === 'section.plane-definition' && app.binding.plane === request.plane)) return false;
+      const facts = new Set(inChain.flatMap((app) => app.outputs.map(factKey)));
+      for (const placement of request.goalCorners) {
+        if (!root.cycle.includes(placement.point)) return false;
+        const introduction = inChain.find((app) => app.introduces.includes(placement.point));
+        if (
+          !introduction ||
+          ![
+            'construction.line-intersection',
+            'construction.parallel-intersection',
+            'construction.midpoint',
+            'construction.division',
+          ].includes(introduction.rule)
+        )
+          return false;
+        if (
+          !facts.has(factKey({ kind: 'on-line', point: placement.point, line: placement.edge })) ||
+          !facts.has(factKey({ kind: 'in-plane', point: placement.point, plane: request.plane }))
+        )
+          return false;
+        // The division certificate establishes an actual edge placement, not just its infinite supporting line.
+        if (
+          !inChain.some((app) =>
+            app.outputs.some(
+              (claim) =>
+                claim.kind === 'division' &&
+                claim.point === placement.point &&
+                ((claim.a === placement.edge[0] && claim.b === placement.edge[1]) ||
+                  (claim.a === placement.edge[1] && claim.b === placement.edge[0])),
+            ),
+          )
+        )
+          return false;
+      }
+      // An introduced role cannot be hidden in a metric tail outside the certified boundary ancestry.
+      for (const app of proof.applications)
+        for (const point of app.introduces) {
+          if (SECTION_AUTHORITY.goalCorner!(candidate, point) && (!chain.has(app.id) || !root.cycle.includes(point))) return false;
+        }
+      return true;
+    },
+  } satisfies GoalProofPolicy);
+}

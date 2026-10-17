@@ -8,7 +8,7 @@ import { parseExact } from '../math/parse';
 import { rat } from '../math/rational';
 import { radAbs, radDiv, radEq, radFromInt, radIsZero, radMul, radMulRat, radSign, radSub, radToNumber } from '../math/rad';
 import { lengthAnswer, radToTex, rootValue } from '../math/format';
-import { vDot, vEq, vLenSq, vMid, vSub } from '../math/vec3';
+import { vAdd, vDot, vEq, vLenSq, vScale, vSub } from '../math/vec3';
 import { LIBRARY, loadLibraryTask } from '../tasks/library';
 import { SchoolProof } from './schoolProof';
 import { solve } from './solvers';
@@ -60,7 +60,7 @@ describe('signed positions of feet on regular-base edges', () => {
                 );
                 expect(radToNumber(radAbs(t))).toBeCloseTo(distanceRatio, 10);
                 if (radIsZero(foot.height.sq) || radIsZero(t) || radEq(t, radFromInt(1))) continue;
-                const position = (foot.positionSteps ?? foot.steps).find((step) => step.title === 'Положение основания высоты');
+                const position = (foot.positionSteps ?? foot.steps).find((step) => step.title.startsWith('Основание перпендикуляра из'));
                 if (!position) continue;
                 const last = position.lines.at(-1)!;
                 // A foot with a right angle is placed by the ratio of the right triangle, any other by the length of the projection; no step names the share `t`.
@@ -87,7 +87,7 @@ describe('signed positions of feet on regular-base edges', () => {
     const interiorScene = make('prism', { n: '3', a: '6', h: '8', origin: 'vertex' }),
       interiorProof = new SchoolProof(interiorScene, input(interiorScene, {}).allPoints);
     const interior = interiorProof.footLine(interiorProof.point('A'), interiorProof.point('B'), interiorProof.point('C1'));
-    const interiorPosition = interior.positionSteps!.find((step) => step.title === 'Положение основания высоты')!;
+    const interiorPosition = interior.positionSteps!.find((step) => step.title.startsWith('Основание перпендикуляра из'))!;
     expect(interiorPosition.note).toContain('между');
     expect(interiorPosition.lines.join(' ')).not.toContain('|t|');
     locations.add('between');
@@ -150,9 +150,9 @@ it('uses incidence and parallel bases for every external hexagonal-base foot wit
           // The title names its own objects now — «X в плоскости A₁B₁C₁ по построению».
           expect(actual.steps.some((step) => step.title.endsWith('по построению'))).toBe(true);
           expect(actual.steps.some((step) => step.title === 'Расстояние между параллельными плоскостями')).toBe(true);
-          expect(actual.steps.some((step) => step.title === 'Положение основания высоты' || step.title.includes('по формуле Герона'))).toBe(
-            false,
-          );
+          expect(
+            actual.steps.some((step) => step.title.startsWith('Основание перпендикуляра из') || step.title.includes('по формуле Герона')),
+          ).toBe(false);
           expect(actual.steps.length).toBeLessThanOrEqual(6);
         }
 });
@@ -217,21 +217,24 @@ it('takes the right angles of a regular octahedron from its squares, not from th
     ).toBe(true);
   }
 });
-it('draws the midpoint and auxiliary altitude in the exact step that uses them', () => {
+it('draws the foot of the perpendicular and the segment AH in the step that computes AH', () => {
   const task = LIBRARY.find((task) => task.id === 'school-prism3-point-face-diagonal')!,
     loaded = loadLibraryTask(task);
   if (!loaded.ok) throw Error(loaded.error);
   const data = input(loaded.loaded.scene, loaded.loaded.slots),
     actual = result(task.kind, data),
     points = data.allPoints!;
-  const midpoint = vMid(points.find((p) => p.id === 'A')!.position, points.find((p) => p.id === 'B')!.position),
-    apex = points.find((p) => p.id === 'C1')!.position;
-  const step = actual.steps.find((step) => step.title === 'Высота через площадь равнобедренного треугольника')!;
-  expect(step.cues.some((cue) => cue.kind === 'point' && vEq(cue.at, midpoint) && cue.label === 'M')).toBe(true);
-  expect(step.cues.some((cue) => cue.kind === 'segment' && vEq(vMid(cue.from, cue.to), midpoint) && Boolean(cue.label))).toBe(false);
+  const at = (id: string) => points.find((p) => p.id === id)!.position;
+  // The foot H of the perpendicular from A on the line BC₁, by the projection of A on it.
+  const direction = vSub(at('C1'), at('B')),
+    along = radDiv(vDot(vSub(at('A'), at('B')), direction), vLenSq(direction))!,
+    foot = vAdd(at('B'), vScale(direction, along));
+  const step = actual.steps.find((step) => step.lines.some((line) => /^AH=/.test(line)))!;
+  expect(step, actual.steps.map((step) => step.title).join(' | ')).toBeDefined();
+  expect(step.cues.some((cue) => cue.kind === 'point' && vEq(cue.at, foot) && cue.label === 'H')).toBe(true);
   expect(
     step.cues.some(
-      (cue) => cue.kind === 'segment' && ((vEq(cue.from, midpoint) && vEq(cue.to, apex)) || (vEq(cue.to, midpoint) && vEq(cue.from, apex))),
+      (cue) => cue.kind === 'segment' && ((vEq(cue.from, at('A')) && vEq(cue.to, foot)) || (vEq(cue.to, at('A')) && vEq(cue.from, foot))),
     ),
   ).toBe(true);
 });

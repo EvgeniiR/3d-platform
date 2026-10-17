@@ -12,7 +12,7 @@ import { plural } from '../i18n/plural';
 
 import { classifyPolyhedron, polyhedronKindLabel, type PolyhedronKind } from '../geometry/polyhedronKind';
 import { classifyPolygon } from '../geometry/polygonKind';
-import { displayName, vecToTex, radToTex } from '../math/format';
+import { displayName, vecToTex, radToTex, valueInContextTex } from '../math/format';
 import { type Rad, radEq, radIsZero } from '../math/rad';
 import { type V3, vDot, vEq, vLenSq, vSub } from '../math/vec3';
 import { abbreviatedLabel, abbreviatedName, dotSubstitutionLines, relationChain, sectionLabels, type PolygonLabel } from './helpers';
@@ -87,7 +87,7 @@ export function polyhedronKindSteps(
     title: tr('Грани многогранника'),
     lines: listed,
     note: tr(
-      'Грани найдены по вершинам: плоскость каждой грани выпуклого многогранника оставляет все его вершины по одну сторону. У многогранника {{0}}, {{1}} и {{2}}.',
+      'Грань выпуклого многогранника лежит в плоскости, по одну сторону от которой находятся все его вершины; перечислены все такие грани. У многогранника {{0}}, {{1}} и {{2}}.',
       [counted.vertices, counted.edges, counted.faces],
     ),
     cues: faceCues('aux'),
@@ -98,6 +98,8 @@ export function polyhedronKindSteps(
   const squares = (pairs: readonly (readonly [number, number])[]): { lines: string[]; equal: boolean } => {
     const first = lenSq(pairs[0][0], pairs[0][1]);
     const other = pairs.find(([a, b]) => !radEq(lenSq(a, b), first));
+    // A long chain would hide most of its members behind an ellipsis: every square is written, three to a line.
+    if (!other && pairs.length > 3) return { lines: listedSquares(pairs), equal: true };
     if (!other)
       return {
         lines: [
@@ -115,6 +117,13 @@ export function polyhedronKindSteps(
       equal: false,
     };
   };
+  // Each square is computed from the coordinates, one edge to a line: a claim "all twelve are 9" is checked, not announced.
+  const listedSquares = (pairs: readonly (readonly [number, number])[]): string[] =>
+    pairs.map(([a, b]) => {
+      const d = vSub(vertices[b], vertices[a]);
+      const part = (c: Rad) => `${valueInContextTex(c, 'power-base')}^2`;
+      return `${edgeSq(a, b)}=${part(d.x)}+${part(d.y)}+${part(d.z)}=${radToTex(lenSq(a, b))}`;
+    });
   const ring = (indices: readonly number[]): [number, number][] => indices.map((a, at) => [a, indices[(at + 1) % indices.length]]);
   const dotLines = (name1: string, u: V3, name2: string, v: V3): string[] =>
     dotSubstitutionLines(`${name1}\\cdot${name2}`, u, v, vDot(u, v));
@@ -168,14 +177,7 @@ export function polyhedronKindSteps(
       break;
     }
     case 'tetrahedron':
-      for (let at = 0; at < edges.length; at += 3) {
-        lines.push(
-          edges
-            .slice(at, at + 3)
-            .map(([a, b]) => `${edgeSq(a, b)}=${radToTex(lenSq(a, b))}`)
-            .join(',\\ '),
-        );
-      }
+      lines = listedSquares(edges);
       note = tr(
         'Рёбра не равны, и нет грани — равностороннего треугольника — с вершиной, равноудалённой от её углов: это произвольный тетраэдр.',
       );
@@ -229,14 +231,7 @@ export function polyhedronKindSteps(
           '=',
         );
       } else {
-        for (let at = 0; at < edges.length; at += 3) {
-          lines.push(
-            edges
-              .slice(at, at + 3)
-              .map(([a, b]) => `${edgeSq(a, b)}=${radToTex(lenSq(a, b))}`)
-              .join(',\\ '),
-          );
-        }
+        lines = listedSquares(edges);
       }
       note =
         kind.code === 'regular-octahedron'

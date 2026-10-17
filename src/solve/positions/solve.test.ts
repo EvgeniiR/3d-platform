@@ -1,0 +1,278 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { deserialize, serialize } from 'node:v8';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setAppLocale } from '../../i18n/locale';
+import { templateScene } from '../../test/scenes';
+import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
+import { assembleSolveInput, taskSolveInput } from '../../tasks/taskSolveInput';
+import { factKey, stableKey } from '../claim/identity';
+import { buildRenderPlan } from '../claim/render';
+import { replay, searchLimits } from '../claim/replay';
+import { holds } from '../claim/truth';
+import type { Candidate } from '../claim/types';
+import * as competition from '../claim/competition';
+import { FIGURE_AUTHORITY } from '../rules/figureSources';
+import type { SolveInput } from '../types';
+import { preparePosition } from './prepare';
+import { POSITION_ADAPTER_RULES } from './registry';
+import { positionRenderPolicy } from './renderPolicy';
+import { positionGoalPolicy, solvePosition, solvePreparedPosition, type PositionOutcome } from './solve';
+import { renderPositionSolution } from './templates';
+import * as templates from './templates';
+import { requestedPosition, type PositionKind } from './types';
+import { divisionParallelProof } from './divisionParallelPresentation';
+
+function ready(kind: PositionKind, input: SolveInput) {
+  const task = preparePosition(kind, input);
+  if (task.status !== 'ready') throw new Error(JSON.stringify(task));
+  return task;
+}
+function book(id: string) {
+  const task = findLibraryTask(id)!,
+    loaded = loadLibraryTask(task);
+  if (!loaded.ok) throw new Error(loaded.error);
+  const { scene, slots, statement } = loaded.loaded;
+  const value = taskSolveInput({
+    scene,
+    slots,
+    taskKind: task.kind,
+    scale: { kind: 'plain' },
+    statement: { mode: 'scene', nodes: statement, edited: false, generator: { kind: 'library', taskId: id } },
+  });
+  if (!value) throw new Error('Missing book input');
+  return { kind: task.kind as PositionKind, input: { ...value, method: 'synthetic' as const } };
+}
+function certify(id: string, kind: PositionKind, input: SolveInput, auxiliaryCount = 0, blocks = 2) {
+  const prepared = ready(kind, input),
+    directory = process.env.POSITION_CERTIFICATES;
+  const cached = process.env.POSITION_REPLAY_CERTIFICATES && directory ? deserialize(readFileSync(join(directory, `${id}.bin`))) : null;
+  if (cached) expect(stableKey(cached.prepared)).toBe(stableKey(prepared));
+  const outcome: PositionOutcome = cached?.outcome ?? solvePreparedPosition(prepared, { rules: POSITION_ADAPTER_RULES });
+  const save = (goals: unknown = [], presented?: PositionOutcome) => {
+    if (!directory) return;
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, `${id}.bin`), serialize({ id, kind, input, prepared, outcome, goals, presented }));
+  };
+  save();
+  expect(['proved', 'render-error'], JSON.stringify('stats' in outcome ? outcome.stats : outcome)).toContain(outcome.status);
+  if (outcome.status !== 'proved' && outcome.status !== 'render-error') throw new Error(outcome.status);
+  // A checked winner can coexist with the fixed per-fact alternatives cap; retain that bounded diagnostic.
+  expect(outcome.stats.caps.filter((cap) => cap !== 'alternatives')).toEqual([]);
+  expect(outcome.proof.context).toEqual(prepared.context);
+  expect(outcome.proof.applications.flatMap((app) => app.introduces)).toHaveLength(auxiliaryCount);
+  if (auxiliaryCount === 0) expect(outcome.proof.applications.some((app) => app.rule === 'position.native-outside')).toBe(true);
+  expect(
+    outcome.proof.applications
+      .filter((app) => app.rule === 'source.admit')
+      .every((app) => app.outputs.every((claim) => claim.kind === 'in-plane' || claim.kind === 'division')),
+  ).toBe(true);
+  for (const cap of ['proposals', 'facts', 'applications', 'combinations', 'expansions', 'goals'] as const)
+    expect(outcome.attempts.reduce((sum, attempt) => sum + attempt.allocatedLimits[cap], 0)).toBe(searchLimits()[cap]);
+  expect(outcome.attempts.every((attempt) => attempt.allocatedLimits.auxiliaries === 3)).toBe(true);
+  const options = { context: prepared.context, goalPolicy: positionGoalPolicy(outcome.snapshot, prepared.question) };
+  expect(replay(outcome.snapshot, outcome.candidate, outcome.store, POSITION_ADAPTER_RULES, undefined, FIGURE_AUTHORITY, options).ok).toBe(
+    true,
+  );
+  expect(holds(outcome.snapshot, outcome.value)).toBe(true);
+  expect(
+    replay(outcome.snapshot, outcome.candidate, outcome.store, POSITION_ADAPTER_RULES, undefined, FIGURE_AUTHORITY, {
+      ...options,
+      context: { ...prepared.context, method: 'volume' },
+    }).ok,
+  ).toBe(false);
+  for (const app of outcome.proof.applications) {
+    const { [app.id]: _removed, ...remaining } = outcome.store;
+    expect(replay(outcome.snapshot, outcome.candidate, remaining, POSITION_ADAPTER_RULES, undefined, FIGURE_AUTHORITY, options).ok).toBe(
+      false,
+    );
+    if (!app.rule.startsWith('position.')) continue;
+    const rule = POSITION_ADAPTER_RULES.find((rule) => rule.id === app.rule)!,
+      premises = app.premises.map((ref) => outcome.store[ref.app].outputs[ref.output]);
+    for (let i = 0; i < premises.length; i++)
+      expect(
+        rule.check(
+          outcome.snapshot,
+          app.binding,
+          premises.filter((_, at) => at !== i),
+        ),
+      ).toBeNull();
+  }
+  expect(
+    replay(
+      outcome.snapshot,
+      outcome.candidate,
+      outcome.store,
+      POSITION_ADAPTER_RULES,
+      undefined,
+      { ...FIGURE_AUTHORITY, validate: () => false },
+      options,
+    ).ok,
+  ).toBe(false);
+  const stale = structuredClone(outcome.snapshot);
+  stale.admission!.scene.template!.params.a = '19';
+  expect(FIGURE_AUTHORITY.validate(stale)).toBe(false);
+  const goals = [];
+  for (const attempt of outcome.attempts) {
+    const snapshot = prepared.plans.find((plan) => plan.recipe.id === attempt.id)!.snapshot,
+      store = attempt.found.store;
+    for (const app of Object.values(store))
+      for (let output = 0; output < app.outputs.length; output++) {
+        if (!requestedPosition(prepared.question, app.outputs[output])) continue;
+        const ids = new Set<string>();
+        const visit = (id: string) => {
+          if (ids.has(id)) return;
+          ids.add(id);
+          store[id].premises.forEach((ref) => visit(ref.app));
+        };
+        visit(app.id);
+        const candidate: Candidate = { root: { app: app.id, output, fact: factKey(app.outputs[output]) }, applications: [...ids] };
+        const checked = replay(snapshot, candidate, store, POSITION_ADAPTER_RULES, undefined, FIGURE_AUTHORITY, {
+          context: prepared.context,
+          goalPolicy: positionGoalPolicy(snapshot, prepared.question),
+        });
+        expect(checked.ok).toBe(true);
+        if (!checked.ok) throw new Error(checked.error);
+        const plan = buildRenderPlan(snapshot, checked.proof, POSITION_ADAPTER_RULES, { policy: positionRenderPolicy(snapshot) });
+        const locales = [];
+        for (const locale of ['ru', 'en'] as const) {
+          setAppLocale(locale);
+          const rendered = renderPositionSolution(snapshot, checked.proof, POSITION_ADAPTER_RULES, prepared.question, plan);
+          expect(rendered.solution.method).toBe('synthetic');
+          expect(rendered.solution.steps.length).toBeLessThanOrEqual(blocks);
+          expect(new Set(rendered.solution.steps.map((step) => step.title)).size).toBe(rendered.solution.steps.length);
+          for (const step of rendered.solution.steps) {
+            expect(step.cues.length).toBeGreaterThan(0);
+            expect(step.note!.length).toBeGreaterThan(0);
+            expect(step.note!.length).toBeLessThanOrEqual(340);
+            expect(step.lines.reduce((sum, line) => sum + line.split('\\\\').length, 0)).toBeLessThanOrEqual(9);
+            expect(step.view).toBeUndefined();
+            if (locale === 'en' && divisionParallelProof(checked.proof)) expect(step.note).not.toMatch(/[А-Яа-я]/);
+          }
+          locales.push({ locale, solution: rendered.solution });
+        }
+        goals.push({ planId: attempt.id, candidate, proof: checked.proof, renderPlan: plan, locales });
+      }
+  }
+  save(goals);
+  expect(goals.length).toBeGreaterThan(0);
+  expect(outcome.proof.cost).toBe(Math.min(...goals.map((goal) => goal.proof.cost)));
+  const currentPlan = buildRenderPlan(outcome.snapshot, outcome.proof, POSITION_ADAPTER_RULES, {
+    policy: positionRenderPolicy(outcome.snapshot),
+  });
+  const execute = vi.spyOn(competition, 'compete').mockReturnValue({ ...outcome, status: 'proved', renderPlan: currentPlan });
+  const presented = solvePreparedPosition(prepared, { rules: POSITION_ADAPTER_RULES });
+  expect(presented.status).toBe('proved');
+  if (presented.status !== 'proved') throw new Error(JSON.stringify(presented));
+  expect(presented.proofBlocks).toBeLessThanOrEqual(blocks);
+  expect(presented.stats).toBe(outcome.stats);
+  save(goals, presented);
+  execute.mockClear();
+  const render = vi.spyOn(templates, 'renderPositionSolution').mockImplementation(() => {
+    throw new Error('Presentation boundary fixture');
+  });
+  try {
+    const failed = solvePreparedPosition(prepared, { rules: POSITION_ADAPTER_RULES });
+    expect(failed.status).toBe('render-error');
+    if (failed.status !== 'render-error') throw new Error(failed.status);
+    expect(failed.reason).toBe('presentation');
+    expect(failed.error).toContain('Presentation boundary fixture');
+    expect(failed.candidate).toBe(outcome.candidate);
+    expect(failed.proof).toBe(outcome.proof);
+    expect(failed.stats).toBe(outcome.stats);
+    expect(failed.attempts).toBe(outcome.attempts);
+    expect(execute).toHaveBeenCalledOnce();
+  } finally {
+    render.mockRestore();
+    execute.mockRestore();
+  }
+  return { prepared, outcome, goals };
+}
+
+afterEach(() => {
+  setAppLocale('ru');
+  vi.restoreAllMocks();
+});
+describe('native strict-position certificates', () => {
+  it.each([
+    ['supplement1-tetrahedron-proof-skew-an-dm', 0],
+    ['supplement1-cube-diagonals-meet', 1],
+    ['supplement1-pyramid-proof-mn-cd', 0],
+  ] as const)('proves the finite P1 pattern %s', (id, auxiliaryCount) => {
+    const { kind, input } = book(id);
+    certify(id, kind, input, auxiliaryCount);
+  });
+  it('passes each original chapter and explicit quota envelope to competition without rewriting them', () => {
+    const { kind, input } = book('supplement1-box-proof-aa1-dd1c1'),
+      execute = vi.spyOn(competition, 'compete').mockImplementation(() => {
+        throw new Error('Competition boundary fixture');
+      });
+    for (const chapter of ['parallelism', 'perpendicularity', 'volumes'] as const) {
+      const task = ready(kind, { ...input, chapter }),
+        limits = { proposals: 37, combinations: 11 };
+      expect(() => solvePreparedPosition(task, { rules: POSITION_ADAPTER_RULES, limits })).toThrow('Competition boundary fixture');
+      const request = execute.mock.calls.at(-1)![0];
+      expect(request.context).toBe(task.context);
+      expect(request.context.chapter).toBe(chapter);
+      expect(request.context.method).toBe('synthetic');
+      expect(request.limits).toBe(limits);
+      expect(request.plans).toHaveLength(1);
+      expect(request.plans[0].snapshot).toBe(task.plans[0].snapshot);
+    }
+    expect(execute).toHaveBeenCalledTimes(3);
+  });
+  it.each(['supplement1-box-proof-aa1-dd1c1', 'supplement1-cube-proof-planes-add1-bcc1'])(
+    'proves and caches the complete native book orbit %s',
+    (id) => {
+      const { kind, input } = book(id);
+      certify(id, kind, input);
+    },
+  );
+  it.each([
+    [
+      'rotated-box-line-plane',
+      'box',
+      { a: '2/3', b: '7', c: 'sqrt(2)' },
+      'prove-line-plane-parallel',
+      { line: ['B1', 'B'], plane: ['D1', 'A', 'D'] },
+    ],
+    [
+      'scaled-prism-bases',
+      'prism',
+      { n: '3', a: '5', h: '1/3' },
+      'prove-planes-parallel',
+      { plane1: ['B1', 'A1', 'C1'], plane2: ['C', 'A', 'B'] },
+    ],
+    ['strict-native-lines', 'box', { a: '3/2', b: '2', c: '9' }, 'lines-position', { l1: ['C1', 'C'], l2: ['A', 'A1'] }],
+  ] as const)('replays the dimension and role variant %s', (id, shape, dimensions, kind, slots) => {
+    const scene = templateScene(shape, dimensions);
+    scene.points.reverse();
+    scene.points.forEach((point, i) => {
+      point.name = `Teacher${i}`;
+    });
+    certify(id, kind, {
+      ...assembleSolveInput({ scene, slots: Object.fromEntries(Object.entries(slots).map(([key, points]) => [key, [...points]])) }),
+      method: 'synthetic',
+    });
+  });
+  it('retains bounded failure, original context and explicit quotas without retry', () => {
+    const { kind, input } = book('supplement1-box-proof-aa1-dd1c1'),
+      task = ready(kind, { ...input, chapter: 'parallelism' });
+    const execute = vi.spyOn(competition, 'compete');
+    const result = solvePreparedPosition(task, { rules: POSITION_ADAPTER_RULES, limits: { proposals: 0 } });
+    expect(result.status).toBe('not-found');
+    expect(execute).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[0][0].context).toBe(task.context);
+    expect(execute.mock.calls[0][0].authority).toBe(FIGURE_AUTHORITY);
+    if (result.status !== 'not-found') throw new Error(result.status);
+    expect(result.reason).toBe('budget');
+    expect(result.stats.caps).toContain('proposals');
+    const outside = solvePosition(
+      'lines-position',
+      assembleSolveInput({ scene: templateScene('cube'), slots: { l1: ['A', 'B'], l2: ['A', 'D'] } }),
+      { rules: POSITION_ADAPTER_RULES },
+    );
+    expect(outside.status).toBe('outside-framework');
+    expect(execute).toHaveBeenCalledOnce();
+  });
+});

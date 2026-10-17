@@ -1,0 +1,212 @@
+import { writeFileSync } from 'node:fs';
+import { serialize } from 'node:v8';
+import { describe, expect, it, vi } from 'vitest';
+import { parseExact } from '../../math/parse';
+import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
+import { assembleSolveInput } from '../../tasks/taskSolveInput';
+import { templateScene } from '../../test/scenes';
+import { application, ref } from '../claim/core.testSupport';
+import { factKey } from '../claim/identity';
+import { replay } from '../claim/replay';
+import * as searchModule from '../claim/search';
+import type { ApplicationStore, Candidate, EvidenceRef, FactEntry } from '../claim/types';
+import { focusRules } from '../planning/focus';
+import { FIGURE_AUTHORITY } from '../rules/figureSources';
+import { prepareMeasure } from './prepare';
+import { measureGoal, measureGoalPolicy, solveMeasure } from './solve';
+import { MEASURE_RULES } from './registry';
+import type { MeasureKind, PreparedMeasurePlan, PreparedMeasureTask } from './types';
+
+function book(id: string) {
+  const source = findLibraryTask(id)!,
+    loaded = loadLibraryTask(source);
+  if (!loaded.ok) throw Error(loaded.error);
+  const input = assembleSolveInput({
+    ...loaded.loaded,
+    taskKind: source.kind,
+    statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false, generator: { kind: 'library', taskId: id } },
+  });
+  return { input, source, task: prepareMeasure(source.kind as MeasureKind, input) };
+}
+
+/** Executes only the declared bindings to test the original proposers. This is not a solver search or a cost-ranking gate. */
+function declaredProof(task: PreparedMeasureTask, plan: PreparedMeasurePlan) {
+  const { snapshot, recipe } = plan,
+    rules = focusRules(snapshot, recipe.demands, MEASURE_RULES, recipe.ruleIds),
+    facts = new Map<string, FactEntry>(),
+    evidence = new Map<string, EvidenceRef>(),
+    store: Record<string, ApplicationStore[string]> = {};
+  let spent = 0;
+  for (let round = 0; round < recipe.demands.length; round++) {
+    const before = facts.size;
+    for (const rule of rules)
+      for (const proposal of rule.propose({ snapshot, facts: [...facts.values()], spend: () => ++spent <= 100000 })) {
+        const premises = proposal.premises.map((key) => facts.get(key)!.claim),
+          result = rule.check(snapshot, proposal.binding, premises);
+        if (!result || result.outputs.every((claim) => facts.has(factKey(claim)))) continue;
+        const app = application(
+          snapshot,
+          proposal.binding,
+          proposal.premises.map((key) => evidence.get(key)!),
+          result.outputs,
+          result.introduces,
+        );
+        store[app.id] = app;
+        result.outputs.forEach((claim, output) => {
+          const key = factKey(claim);
+          if (!facts.has(key)) {
+            facts.set(key, { key, claim });
+            evidence.set(key, ref(app, output));
+          }
+        });
+      }
+    if (facts.size === before) break;
+  }
+  expect(spent).toBeLessThan(100000);
+  const goal = [...facts.values()].find(({ claim }) => measureGoal(task.question)(claim));
+  if (!goal)
+    throw Error(
+      `Declared recipe does not reach its target: ${recipe.id}; produced ${[...facts.values()].map(({ claim }) => claim.kind).join(',')}`,
+    );
+  const root = evidence.get(goal.key)!,
+    used = new Set<string>();
+  const visit = (id: string) => {
+    if (used.has(id)) return;
+    used.add(id);
+    store[id].premises.forEach((parent) => visit(parent.app));
+  };
+  visit(root.app);
+  const candidate: Candidate = { root, applications: [...used].sort() };
+  const options = { context: task.context, goalPolicy: measureGoalPolicy(snapshot, task.question) };
+  const checked = replay(snapshot, candidate, store, MEASURE_RULES, undefined, FIGURE_AUTHORITY, options);
+  if (!checked.ok) throw Error(checked.error);
+  for (const app of checked.proof.applications) {
+    const missing = { ...store };
+    delete missing[app.id];
+    expect(replay(snapshot, candidate, missing, MEASURE_RULES, undefined, FIGURE_AUTHORITY, options).ok).toBe(false);
+    const rule = MEASURE_RULES.find((rule) => rule.id === app.rule)!;
+    const premises = app.premises.map((parent) => store[parent.app].outputs[parent.output]);
+    for (const omitted of new Set(premises.map(factKey)))
+      expect(
+        rule.check(
+          snapshot,
+          app.binding,
+          premises.filter((claim) => factKey(claim) !== omitted),
+        ),
+      ).toBeNull();
+  }
+  return { snapshot, candidate, store, proof: checked.proof, goal: goal.claim, proposalWork: spent };
+}
+
+describe('bounded native residual declarations', () => {
+  it.each([
+    ['supplement1-tetrahedron-centroids', '1/9'],
+    ['school-prism6-alternate-vertices-area', '540'],
+    ['school-pyramid6-axial-triangle', '144'],
+    ['school-tetrahedron-median-plane-area', '162'],
+  ])('replays focused rule declarations for %s without calling search', (id, squared) => {
+    const search = vi.spyOn(searchModule, 'search');
+    try {
+      const data = book(id),
+        { task } = data;
+      if (task.status !== 'ready') throw Error(task.reason);
+      expect(task.plans.length).toBeLessThanOrEqual(2);
+      const certificates = task.plans.map((plan) => {
+        expect(Object.keys(plan.recipe.auxiliaries).length).toBeLessThanOrEqual(3);
+        expect(FIGURE_AUTHORITY.validate(plan.snapshot)).toBe(true);
+        const result = declaredProof(task, plan);
+        expect('value' in result.goal && result.goal.value).toEqual(parseExact(squared));
+        if (id === 'supplement1-tetrahedron-centroids') {
+          expect(result.proof.applications.filter((app) => app.rule === 'centre.triangle-median')).toHaveLength(2);
+          expect(result.proof.applications.flatMap((app) => app.outputs).some((claim) => claim.kind === 'length-sq')).toBe(false);
+          expect(result.proof.applications.flatMap((app) => app.introduces)).toHaveLength(1);
+          const centroidSources = Object.entries(plan.snapshot.sources).filter(([, source]) => source.claim.kind === 'triangle-centroid');
+          expect(centroidSources).toHaveLength(2);
+          for (const [id] of centroidSources) {
+            const sources = { ...plan.snapshot.sources };
+            delete sources[id];
+            const withoutSource = { ...plan.snapshot, sources };
+            expect(
+              replay(withoutSource, result.candidate, result.store, MEASURE_RULES, undefined, FIGURE_AUTHORITY, {
+                context: task.context,
+                goalPolicy: measureGoalPolicy(withoutSource, task.question),
+              }).ok,
+            ).toBe(false);
+          }
+        }
+        return { planId: plan.recipe.id, ...result };
+      });
+      if (process.env.MEASURE_RESIDUAL_CACHE)
+        writeFileSync(
+          `${process.env.MEASURE_RESIDUAL_CACHE}/measures-residual-unit-${id}.bin`,
+          serialize({ ...data, certificates, validation: 'focused-declarations-no-search' }),
+        );
+      expect(search).not.toHaveBeenCalled();
+    } finally {
+      search.mockRestore();
+    }
+  });
+  it('preserves source-centre identity and reversed ratio roles', () => {
+    const scene = templateScene('tetrahedron', { a: '7' });
+    scene.points.push(
+      { id: 'K', name: 'First centre', role: 'aux', def: { kind: 'face-center', refs: ['D', 'B', 'C'], definition: 'triangle-medians' } },
+      { id: 'L', name: 'Second centre', role: 'aux', def: { kind: 'face-center', refs: ['C', 'A', 'D'], definition: 'triangle-medians' } },
+    );
+    for (const [s1, s2] of [
+      [
+        ['K', 'L'],
+        ['A', 'B'],
+      ],
+      [
+        ['B', 'A'],
+        ['L', 'K'],
+      ],
+    ]) {
+      const input = assembleSolveInput({ scene, taskKind: 'segment-ratio', slots: { s1, s2 } }),
+        task = prepareMeasure('segment-ratio', { ...input, chapter: 'volumes' });
+      if (task.status !== 'ready') throw Error(task.reason);
+      expect(task.context.chapter).toBe('volumes');
+      for (const point of ['K', 'L'])
+        expect(task.plans[0].snapshot.points[point]).toMatchObject({ origin: 'given', definition: { kind: 'face-center' } });
+      expect(task.plans[0].recipe.ruleIds).not.toContain('section.scale-length');
+    }
+  });
+  it('selects the native area roles under a rotated cycle and reversed triangle order', () => {
+    const prism = templateScene('prism', { n: '6', a: '5', h: '7' }),
+      pyramid = templateScene('pyramid', { n: '6', a: '5', h: '7' }),
+      tetra = templateScene('tetrahedron', { a: '5' });
+    tetra.points.push({ id: 'M', name: 'Teacher midpoint', role: 'aux', def: { kind: 'midpoint', a: 'C', b: 'A' } });
+    for (const [scene, triangle] of [
+      [prism, ['B', 'D', 'F1']],
+      [pyramid, ['S', 'B', 'E']],
+      [tetra, ['B', 'M', 'D']],
+    ] as const) {
+      for (const tri of [[...triangle], [...triangle].reverse()]) {
+        const task = prepareMeasure('triangle-area', assembleSolveInput({ scene, taskKind: 'triangle-area', slots: { tri } }));
+        if (task.status !== 'ready') throw Error(task.reason);
+        expect(task.plans).toHaveLength(2);
+        expect(task.context.chapter).toBe('perpendicularity');
+        for (const { snapshot, recipe } of task.plans) {
+          expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
+          expect(Object.keys(recipe.auxiliaries).length).toBeLessThanOrEqual(3);
+        }
+      }
+    }
+  });
+  it('keeps general-source book rows and unsupported centre carriers outside before search', () => {
+    const search = vi.spyOn(searchModule, 'search');
+    try {
+      for (const id of ['supplement1-tetrahedron-face-centres-volume', 'supplement1-prism-face-centres-triangle']) {
+        const { input, source, task } = book(id);
+        expect(task).toEqual({ status: 'outside-framework', reason: 'source-mode' });
+        expect(solveMeasure(source.kind as MeasureKind, input)).toEqual(task);
+      }
+      const { input } = book('supplement1-tetrahedron-centroids');
+      const bad = { ...input, slots: { ...input.slots, s2: [input.slots.s1[0], input.slots.s2[0]] } };
+      expect(solveMeasure('segment-ratio', bad)).toEqual({ status: 'outside-framework', reason: 'configuration' });
+      expect(search).not.toHaveBeenCalled();
+    } finally {
+      search.mockRestore();
+    }
+  });
+});

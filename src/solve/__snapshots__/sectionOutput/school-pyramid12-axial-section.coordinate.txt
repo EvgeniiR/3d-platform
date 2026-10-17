@@ -12,18 +12,18 @@ warnings: none
    \begin{aligned}\vec c&=\left(\dfrac{\ell}{2};\dfrac{\ell}{2\operatorname{tg} 15^\circ};0\right)\\&=\left(1;\ 2+\sqrt{3};\ 0\right)\end{aligned}
    A=-\vec c=\left(-1;\ -2-\sqrt{3};\ 0\right)
    \begin{aligned}B&=(\ell;0;0)-\vec c\\&=\left(1;\ -2-\sqrt{3};\ 0\right)\end{aligned}
-   \begin{aligned}C&=\ell\left(\sum_{j=0}^{1}\cos j\theta;\ \sum_{j=0}^{1}\sin j\theta;\ 0\right)-\vec c\\&=\left(1+\sqrt{3};\ -1-\sqrt{3};\ 0\right)\end{aligned}
-   \begin{aligned}D&=\ell\left(\sum_{j=0}^{2}\cos j\theta;\ \sum_{j=0}^{2}\sin j\theta;\ 0\right)-\vec c\\&=\left(2+\sqrt{3};\ -1;\ 0\right)\end{aligned}
-   \begin{aligned}E&=\ell\left(\sum_{j=0}^{3}\cos j\theta;\ \sum_{j=0}^{3}\sin j\theta;\ 0\right)-\vec c\\&=\left(2+\sqrt{3};\ 1;\ 0\right)\end{aligned}
-   \begin{aligned}F&=\ell\left(\sum_{j=0}^{4}\cos j\theta;\ \sum_{j=0}^{4}\sin j\theta;\ 0\right)-\vec c\\&=\left(1+\sqrt{3};\ 1+\sqrt{3};\ 0\right)\end{aligned}
-   \begin{aligned}G&=\ell\left(\sum_{j=0}^{5}\cos j\theta;\ \sum_{j=0}^{5}\sin j\theta;\ 0\right)-\vec c\\&=\left(1;\ 2+\sqrt{3};\ 0\right)\end{aligned}
-   \begin{aligned}H&=\ell\left(\sum_{j=0}^{6}\cos j\theta;\ \sum_{j=0}^{6}\sin j\theta;\ 0\right)-\vec c\\&=\left(-1;\ 2+\sqrt{3};\ 0\right)\end{aligned}
-   \begin{aligned}K&=\ell\left(\sum_{j=0}^{7}\cos j\theta;\ \sum_{j=0}^{7}\sin j\theta;\ 0\right)-\vec c\\&=\left(-1-\sqrt{3};\ 1+\sqrt{3};\ 0\right)\end{aligned}
-   \begin{aligned}L&=\ell\left(\sum_{j=0}^{8}\cos j\theta;\ \sum_{j=0}^{8}\sin j\theta;\ 0\right)-\vec c\\&=\left(-2-\sqrt{3};\ 1;\ 0\right)\end{aligned}
-   \begin{aligned}M&=\ell\left(\sum_{j=0}^{9}\cos j\theta;\ \sum_{j=0}^{9}\sin j\theta;\ 0\right)-\vec c\\&=\left(-2-\sqrt{3};\ -1;\ 0\right)\end{aligned}
-   \begin{aligned}N&=\ell\left(\sum_{j=0}^{10}\cos j\theta;\ \sum_{j=0}^{10}\sin j\theta;\ 0\right)-\vec c\\&=\left(-1-\sqrt{3};\ -1-\sqrt{3};\ 0\right)\end{aligned}
-   note: ℓ — сторона основания. Каждая следующая сторона повёрнута на внешний угол θ, поэтому вершина — сумма проекций пройденных сторон ℓ(cos jθ; sin jθ); первая сторона идёт вдоль Ox. Вектор c ведёт из первой вершины в центр O: его компоненты — половина стороны и радиус вписанной окружности основания. Начало в центре, поэтому вычитаем c.
-3. Координаты верхних вершин  [coordinate-height]
+   \begin{aligned}C&=B+\ell\left(\cos 30^\circ;\ \sin 30^\circ;\ 0\right)\\&=\left(1+\sqrt{3};\ -1-\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}D&=C+\ell\left(\cos 60^\circ;\ \sin 60^\circ;\ 0\right)\\&=\left(2+\sqrt{3};\ -1;\ 0\right)\end{aligned}
+   \begin{aligned}E&=D+\ell\left(\cos 90^\circ;\ \sin 90^\circ;\ 0\right)\\&=\left(2+\sqrt{3};\ 1;\ 0\right)\end{aligned}
+   \begin{aligned}F&=E+\ell\left(\cos 120^\circ;\ \sin 120^\circ;\ 0\right)\\&=\left(1+\sqrt{3};\ 1+\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}G&=F+\ell\left(\cos 150^\circ;\ \sin 150^\circ;\ 0\right)\\&=\left(1;\ 2+\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}H&=G+\ell\left(\cos 180^\circ;\ \sin 180^\circ;\ 0\right)\\&=\left(-1;\ 2+\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}K&=H+\ell\left(\cos 210^\circ;\ \sin 210^\circ;\ 0\right)\\&=\left(-1-\sqrt{3};\ 1+\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}L&=K+\ell\left(\cos 240^\circ;\ \sin 240^\circ;\ 0\right)\\&=\left(-2-\sqrt{3};\ 1;\ 0\right)\end{aligned}
+   \begin{aligned}M&=L+\ell\left(\cos 270^\circ;\ \sin 270^\circ;\ 0\right)\\&=\left(-2-\sqrt{3};\ -1;\ 0\right)\end{aligned}
+   \begin{aligned}N&=M+\ell\left(\cos 300^\circ;\ \sin 300^\circ;\ 0\right)\\&=\left(-1-\sqrt{3};\ -1-\sqrt{3};\ 0\right)\end{aligned}
+   note: ℓ — сторона основания, первая сторона лежит на Ox; каждая следующая повёрнута на θ, поэтому следующая вершина — предыдущая плюс вектор стороны ℓ(cos φ; sin φ), где φ последовательно равен 0°, θ, 2θ и так далее. Вектор c из первой вершины в центр O: половина стороны и радиус вписанной окружности; начало в центре, поэтому вычитаем c.
+3. Координаты вершины S  [coordinate-height]
    S=(0;0;h)=\left(0;\ 0;\ 3\right)
    note: Вершина правильной пирамиды проектируется в центр основания, поэтому её x и y — координаты центра, а z равна высоте h.
 4. Нормаль плоскости  [cutting-plane-normal]

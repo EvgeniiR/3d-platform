@@ -6,7 +6,7 @@ import type { RouteCode } from '../solve/routes';
 import type { SlotValue, SolutionMethod, TaskKind } from '../solve/types';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 22 as const;
+export const DOCUMENT_VERSION = 24 as const;
 
 /**
  * What the central column shows. How many panels is a separate question, `withFigure`.

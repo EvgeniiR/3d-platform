@@ -11,11 +11,10 @@ import { polyhedronSolveInputs } from '../model/polyhedronInputs';
 import { resolveScene } from '../model/resolveScene';
 import type { ResolvedScene, Scene } from '../model/types';
 import type { RouteCode } from '../solve/routes';
+import type { Chapter } from '../solve/claim/types';
 import { solve } from '../solve/solvers';
 import {
-  FIGURE_TARGET,
-  getTaskSpec,
-  slotIds,
+  taskTargets,
   type Pt,
   type SlotValue,
   type SolutionMethod,
@@ -24,6 +23,7 @@ import {
   type SolveInput,
 } from '../solve/types';
 import { planeNamingSources } from './planeNaming';
+import { findLibraryTask } from './library';
 import { resolveStatementReference, type StatementSource } from './statement';
 
 /** What the input is read from: the part of a document that decides the question. */
@@ -65,6 +65,13 @@ export function solveParts(scene: Scene): SolveParts {
 }
 
 const EMPTY_STATEMENT: StatementState = { mode: 'plain', text: '', edited: false };
+
+/** Curriculum context follows a task's structural source identity, never its wording. */
+function taskChapter(statement: StatementState): Chapter {
+  const topic =
+    statement.mode === 'scene' && statement.generator?.kind === 'library' ? findLibraryTask(statement.generator.taskId)?.topic : undefined;
+  return topic === 'volumes' ? 'volumes' : 'perpendicularity';
+}
 
 /** The round bodies as the solver and the task column read them: the caption comes from the statement. */
 export function solveBodiesOf(
@@ -124,14 +131,16 @@ export function assembleSolveInput(source: SolveSource, options: { parts?: Solve
   const { slots, planes, unresolved } = slotsToPoints(source.slots, points, parts.resolved);
   const targets: Record<string, string> = {};
   const { taskKind } = source;
-  for (const slot of taskKind ? getTaskSpec(taskKind).slots : []) {
-    if (slot.target) targets[taskKind!] = slotIds(source.slots[slot.key])[0] ?? FIGURE_TARGET;
-  }
+  const selectedTargets = taskKind ? taskTargets(taskKind, source.slots) : [];
+  const targetSlots = Object.fromEntries(selectedTargets.flatMap(({ key, target }) => (target === null ? [] : [[key, target]])));
+  if (taskKind && selectedTargets.length === 1 && selectedTargets[0].target !== null) targets[taskKind] = selectedTargets[0].target;
   const statement = source.statement ?? EMPTY_STATEMENT;
   return {
     slots,
+    chapter: taskChapter(statement),
     planes,
     targets,
+    targetSlots,
     bodies,
     polyhedra,
     faces: parts.geometry.faces.map((face) => face.positions),

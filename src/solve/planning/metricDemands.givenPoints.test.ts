@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import { parseExact } from '../../math/parse';
+import { templateScene } from '../../test/scenes';
+import { auxiliaryId, stableKey } from '../claim/identity';
+import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
+import { MetricSpine } from './metricDemands';
+
+describe('metric auxiliary lookup among given-only definitions', () => {
+  it('skips admitted triangular centroids while reusing an authored reversed half-division', () => {
+    const scene = templateScene('tetrahedron', { a: 'sqrt(2)' });
+    scene.points.push(
+      { id: 'G', name: 'Given centroid', role: 'aux', def: { kind: 'face-center', definition: 'triangle-medians', refs: ['A', 'B', 'C'] } },
+      { id: 'Z', name: 'Given midpoint', role: 'aux', def: { kind: 'on-line', a: 'D', b: 'C', t: '1/2' } },
+    );
+    const base = createFigureSnapshot(scene, ['G', 'Z'], {}, {})!;
+    expect(base).not.toBeNull();
+    expect(FIGURE_AUTHORITY.validate(base)).toBe(true);
+    expect(base.sources['definition.G'].claim.kind).toBe('triangle-centroid');
+    const before = stableKey(base),
+      spine = new MetricSpine(base);
+    expect(spine.addAux({ kind: 'midpoint', a: 'C', b: 'D' })).toBe('Z');
+    expect(spine.addAux({ kind: 'division', a: 'C', b: 'D', t: parseExact('1/2') })).toBe('Z');
+    expect(spine.auxiliaries).toEqual({});
+    const definition = { kind: 'midpoint', a: 'A', b: 'D' } as const;
+    const created = spine.addAux(definition);
+    expect(created).toBe(auxiliaryId(definition));
+    expect(spine.addAux({ kind: 'midpoint', a: 'D', b: 'A' })).toBe(created);
+    expect(Object.keys(spine.auxiliaries)).toEqual([created]);
+    expect(stableKey(base)).toBe(before);
+    expect(() => spine.addAux(base.points.G.definition)).toThrow('given-only');
+    expect(() => spine.addAux(base.points.A.definition)).toThrow('semantic construction');
+  });
+
+  it('does not alias a given parallelogram centre to a diagonal midpoint at the same position', () => {
+    const scene = templateScene('box', { a: '2', b: '3', c: '4' });
+    scene.points.push({
+      id: 'G',
+      name: 'Given face centre',
+      role: 'aux',
+      def: { kind: 'face-center', definition: 'parallelogram-diagonals', refs: ['A', 'B', 'C', 'D'] },
+    });
+    const base = createFigureSnapshot(scene, ['G'], {}, {})!;
+    expect(base).not.toBeNull();
+    expect(base.sources['definition.G'].claim.kind).toBe('parallelogram-centre');
+    const spine = new MetricSpine(base),
+      definition = { kind: 'midpoint', a: 'A', b: 'C' } as const;
+    expect(spine.addAux(definition)).toBe(auxiliaryId(definition));
+    expect(Object.keys(spine.auxiliaries)).toHaveLength(1);
+    expect(spine.snapshot.points.G).toBe(base.points.G);
+    scene.points.push({ id: 'Z', name: 'Authored diagonal midpoint', role: 'aux', def: { kind: 'midpoint', a: 'C', b: 'A' } });
+    const withMidpoint = createFigureSnapshot(scene, ['G', 'Z'], {}, {})!,
+      reuse = new MetricSpine(withMidpoint);
+    expect(reuse.addAux(definition)).toBe('Z');
+    expect(reuse.auxiliaries).toEqual({});
+  });
+});

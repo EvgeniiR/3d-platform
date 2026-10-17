@@ -10,7 +10,7 @@ import { tr } from '../i18n/messages';
 
 import { displayName, escapeName, radToTex, vecToTex } from '../math/format';
 import { RAD_ONE, type Rad, radDiv, radIsOne, radIsZero, radSub, radToNumber } from '../math/rad';
-import { type V3, vCross, vDot, vEq, vScale, vSub, vTriple } from '../math/vec3';
+import { type V3, vCross, vDot, vEq, vIsZero, vScale, vSub, vTriple } from '../math/vec3';
 import { concurrency, concurrencyAnswer, concurrencyPointName, type ClaimKind } from './claims';
 import { coordinateSteps } from './constructedPoints';
 import { planeOfSlot } from './givenPlane';
@@ -18,7 +18,7 @@ import { dotSubstitutionLines, factorTex, quotientSubstitutionTex, tripleDetermi
 import { meetingLines } from './lineMeeting';
 import { cuttingPlaneStep, vectorLine } from './planeSteps';
 
-import type { Cue, Pt, SolutionStep, SolveOutcome, SolveInput } from './types';
+import type { Cue, Pt, SolutionStep, SolveOutcome, SolveInput, PerpendicularTaskKind } from './types';
 
 const label = (a: Pt, b: Pt): string => `${displayName(a.name)}${displayName(b.name)}`;
 const tex = (a: Pt, b: Pt): string => `${escapeName(a.name)}${escapeName(b.name)}`;
@@ -49,7 +49,7 @@ function recolour(step: SolutionStep, color: 'a' | 'b'): SolutionStep {
   return { ...step, cues: step.cues.map((cue) => (cue.kind === 'plane' ? { ...cue, color } : cue)) };
 }
 
-export function solveProof(kind: ClaimKind, input: SolveInput): SolveOutcome {
+export function solveProof(kind: Exclude<ClaimKind, PerpendicularTaskKind>, input: SolveInput): SolveOutcome {
   switch (kind) {
     case 'prove-lines-parallel':
       return solveLinesParallel(input);
@@ -335,6 +335,12 @@ function solveConcurrent(input: SolveInput): SolveOutcome {
   }));
   const pointCue: Cue = { kind: 'point', at: found.point, label: display, color: 'result' };
   const [w, wEnd] = ends[2];
+  const ab = vSub(b.position, a.position);
+  const u = vSub(a1.position, a.position);
+  const v = vSub(b1.position, b.position);
+  const onSecond = vSub(found.point, b.position);
+  // The claim holds, so the first two lines meet: the proof shows exactly that, and a pair that does not is refused.
+  if (vIsZero(vCross(u, v)) || !radIsZero(vTriple(ab, u, v))) return notExact(tr('Точку пересечения отрезков'));
   const cg = vSub(found.point, w.position);
   const cc1 = vSub(wEnd.position, w.position);
   const ratio = (t: Rad): ExactOrApprox | null => {
@@ -348,15 +354,34 @@ function solveConcurrent(input: SolveInput): SolveOutcome {
   const steps: SolutionStep[] = [
     ...coordinateSteps(input, ends.flat()),
     {
+      id: 'lines-coplanar',
+      title: tr('Прямые {{0}} и {{1}} лежат в одной плоскости и не параллельны', [labels[0], labels[1]]),
+      lines: [
+        vectorLine(a, a1, u),
+        vectorLine(b, b1, v),
+        `${vectorTex(a, a1)}\\times${vectorTex(b, b1)}=${vecToTex(vCross(u, v))}\\ne\\vec{0}`,
+        vectorLine(a, b, ab),
+        // The determinant and its value on two lines: on one the row overflows a phone's column.
+        `\\left(${vectorTex(a, b)},${vectorTex(a, a1)},${vectorTex(b, b1)}\\right)=${tripleDeterminantTex(ab, u, v)}`,
+        `\\left(${vectorTex(a, b)},${vectorTex(a, a1)},${vectorTex(b, b1)}\\right)=0`,
+      ],
+      note: tr(
+        'Векторное произведение направляющих векторов не равно нулю, поэтому прямые {{0}} и {{1}} не параллельны. Смешанное произведение равно нулю: три вектора лежат в одной плоскости, поэтому и прямые лежат в одной плоскости и пересекаются.',
+        [labels[0], labels[1]],
+      ),
+      cues: [segmentCues[0], segmentCues[1]],
+    },
+    {
       id: 'meeting-point',
       title: tr('Точка пересечения {{0}} и {{1}}', [labels[0], labels[1]]),
       lines: [
         ...meetingLines(a, a1, b, b1, { t: found.ts[0], point: found.point }, nameTex),
+        vectorLine(b, g, onSecond),
         `${vectorTex(b, g)}=t_2\\,${vectorTex(b, b1)},\\ t_2=${radToTex(found.ts[1])}`,
       ],
       note: tr(
-        'Общая точка прямых {{0}} и {{1}}: умножив уравнение {{2}} + t·a = {{3}} + s·b векторно на b, находим t = t₁ (параметр на {{4}}) и подставляем в уравнение первой прямой. Параметр на {{5}} — t₂.',
-        [labels[0], labels[1], displayName(a.name), displayName(b.name), labels[0], labels[1]],
+        'Прямые пересекаются: умножив уравнение {{2}} + t·a = {{3}} + s·b векторно на b, находим t = t₁ (параметр на {{0}}) и подставляем в уравнение первой прямой. Вектор {{4}} пропорционален вектору {{5}} с коэффициентом t₂: точка лежит и на прямой {{1}}.',
+        [labels[0], labels[1], displayName(a.name), displayName(b.name), `${displayName(b.name)}${display}`, labels[1]],
       ),
       cues: [segmentCues[0], segmentCues[1], pointCue],
       ...(fromScene ? {} : { defines: display }),

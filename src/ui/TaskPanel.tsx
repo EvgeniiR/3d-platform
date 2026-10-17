@@ -356,7 +356,7 @@ export function TaskPanel({
                   const offeredPolyhedra = targetTakes(field.target, 'polyhedron') ? polyhedra : [];
                   const options = [
                     ...(figureOption ? [{ value: FIGURE_TARGET, label: tr('многогранник') }] : []),
-                    ...(figureOption
+                    ...(figureOption && field.defaultTarget !== null
                       ? []
                       : [
                           {

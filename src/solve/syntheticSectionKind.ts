@@ -73,8 +73,16 @@ function nativeParallelReason(context: PointBodyContext, first: [Pt, Pt], second
 function sideFact(context: PointBodyContext, a: Pt, b: Pt): Side {
   const { proof } = context;
   const midline = midlineSegment(context, a, b);
-  if (midline)
+  if (midline) {
+    // The trace lemma that placed the corner may have proved the similar triangles of this side already: the length cites it.
+    if (proof.recordedSimilarity(a, b)) {
+      proof.state.facts.delete(proof.key(a, b));
+      const cited = proof.length(a, b);
+      if (radEq(cited.sq, midline.sq))
+        return { a, b, sq: midline.sq, over: midline.over, midline, steps: combineSteps(midline.placement, cited.steps) };
+    }
     return { a, b, sq: midline.sq, over: midline.over, midline, steps: combineSteps(midline.placement, midline.premises, midline.lemma) };
+  }
   return { ...proof.length(a, b), over: [a, b] };
 }
 
@@ -228,7 +236,12 @@ function cubeHexagonAngles(context: PointBodyContext, points: readonly Pt[], sid
 }
 
 /** A rectangle's school direction proof is shorter than deriving its two diagonals. */
-function rectangleAngles(context: PointBodyContext, points: readonly Pt[], sides: readonly Side[], cues: Cue[]): SolutionStep[] | null {
+function rectangleAngles(
+  context: PointBodyContext,
+  points: readonly Pt[],
+  sides: readonly Side[],
+  cues: Cue[],
+): { steps: SolutionStep[]; angle: string; statesEqualities?: boolean } | null {
   const { proof } = context;
   if (radEq(sides[0].sq, sides[2].sq) && radEq(sides[1].sq, sides[3].sq)) {
     for (let index = 0; index < 4; index += 1) {
@@ -236,19 +249,20 @@ function rectangleAngles(context: PointBodyContext, points: readonly Pt[], sides
         proof.templateRightInFace(points[index], points[(index + 3) % 4], points[(index + 1) % 4]) ??
         proof.templateRightInFace(points[index], points[(index + 1) % 4], points[(index + 3) % 4]);
       if (!right) continue;
+      const angle = angleTex(proof, points[(index + 3) % 4], points[index], points[(index + 1) % 4]);
       const step = proof.step(
         tr('Параллельные стороны и прямой угол'),
         [
           `${texSegment(points[0], points[1])}=${texSegment(points[2], points[3])},\\quad ${texSegment(points[1], points[2])}=${texSegment(points[3], points[0])}`,
           `${texSegment(points[0], points[1])}\\parallel ${texSegment(points[2], points[3])},\\quad ${texSegment(points[1], points[2])}\\parallel ${texSegment(points[3], points[0])}`,
-          `${angleTex(proof, points[(index + 3) % 4], points[index], points[(index + 1) % 4])}=90^\\circ`,
+          `${angle}=90^\\circ`,
         ],
         tr(
           'Противоположные стороны плоского четырёхугольника попарно равны, значит, это параллелограмм. Один из его углов доказанно прямой, поэтому сечение — прямоугольник.',
         ),
         cues,
       );
-      return combineSteps(right, [step]);
+      return { steps: combineSteps(right, [step]), angle, statesEqualities: true };
     }
   }
   if (
@@ -284,9 +298,32 @@ function rectangleAngles(context: PointBodyContext, points: readonly Pt[], sides
           ),
           cues,
         );
-        return [perpendicular, step];
+        return { steps: [perpendicular, step], angle: angleTex(proof, points[3], points[0], points[1]) };
       }
   return null;
+}
+
+/**
+ * Sides that are all midlines of triangles of the figure: one step states the theorem for every side, where six steps of the
+ * same shape would say it six times. Null when a side is measured another way.
+ */
+function midlineSides(proof: SchoolProof, sides: readonly Side[], cues: Cue[], equal: string | null): SolutionStep[] | null {
+  if (sides.length < 3 || sides.some((side) => !side.midline || !radEq(side.midline.factor, HALF) || side.midline.lemma.length !== 1))
+    return null;
+  const step = proof.step(
+    tr('Стороны сечения — средние линии'),
+    sides
+      .map(
+        (side) =>
+          `${texSegment(side.a, side.b)}\\parallel ${texSegment(side.over[0], side.over[1])},\\quad ${texSegment(side.a, side.b)}=\\dfrac12\\,${texSegment(side.over[0], side.over[1])}=\\dfrac12\\cdot ${rootValue(radMulRat(side.sq, rat(4n, 1n))).tex}=${rootValue(side.sq).tex}`,
+      )
+      .concat(equal ? [equal] : []),
+    tr(
+      'Каждая сторона сечения соединяет середины двух сторон треугольника, лежащего в грани фигуры. По теореме о средней линии она параллельна третьей стороне треугольника и равна её половине.',
+    ),
+    cues,
+  );
+  return combineSteps(...sides.map((side) => combineSteps(side.midline!.placement, side.midline!.premises)), [step]);
 }
 
 /** Classify only polygons for which every displayed fact has a bounded school derivation. */
@@ -306,32 +343,46 @@ export function syntheticSectionKind(proof: SchoolProof, points: readonly Pt[], 
   const sideName = (index: number): string => texSegment(points[(index + n) % n], points[(index + n + 1) % n]);
   const angleName = (index: number): string => angleTex(proof, points[(index + n - 1) % n], points[index], points[(index + 1) % n]);
   let steps = similarBase(proof, points, cues) ?? translatedBase(proof, points, cues);
+  // The right angle the answer names is the one the argument proved.
+  let provedAngle: string | null = null;
   if (!steps) {
     const context = pointBodyContext(proof, input);
     const sides = points.map((point, index) => sideFact(context, point, points[(index + 1) % n]));
     // The classifier proposes a name; the school facts certify the proposal independently.
     if (sides.some((side, index) => !radEq(side.sq, vLenSq(vSub(polygon[(index + 1) % n], polygon[index])))))
       throw new SchoolProofError(tr('Школьный вывод сторон сечения не подтвердился в точной модели.'));
-    steps = combineSteps(...sides.map((side) => side.steps));
-    steps.push(
-      proof.step(
-        tr('Равенства сторон сечения'),
-        kind.code === 'rectangle'
-          ? [`${sideName(0)}=${sideName(2)}=${rootValue(sides[0].sq).tex}`, `${sideName(1)}=${sideName(3)}=${rootValue(sides[1].sq).tex}`]
-          : [
-              `${relationChain(
-                points.map((_, index) => sideName(index)),
-                '=',
-              )}=${rootValue(sides[0].sq).tex}`,
-            ],
-        tr('Длины сторон найдены выше из размеров фигуры. Сравниваем их, чтобы определить вид сечения.'),
-        cues,
-      ),
-    );
+    const allEqual = sides.every((side) => radEq(side.sq, sides[0].sq));
+    const chain = `${relationChain(
+      points.map((_, index) => sideName(index)),
+      '=',
+    )}=${rootValue(sides[0].sq).tex}`;
+    // Sides that are all midlines are measured by one step, which also states that they are equal.
+    const midlines = midlineSides(proof, sides, cues, allEqual ? chain : null);
+    steps = midlines ?? combineSteps(...sides.map((side) => side.steps));
+    // A rectangle's argument states the equal opposite sides itself, beside the parallels and the right angle.
+    const directionProof = n === 4 ? rectangleAngles(context, points, sides, cues) : null;
+    if (!directionProof?.statesEqualities && !(midlines && allEqual)) {
+      steps.push(
+        proof.step(
+          tr('Равенства сторон сечения'),
+          kind.code === 'rectangle'
+            ? [`${sideName(0)}=${sideName(2)}=${rootValue(sides[0].sq).tex}`, `${sideName(1)}=${sideName(3)}=${rootValue(sides[1].sq).tex}`]
+            : [
+                `${relationChain(
+                  points.map((_, index) => sideName(index)),
+                  '=',
+                )}=${rootValue(sides[0].sq).tex}`,
+              ],
+          tr('Длины сторон найдены выше из размеров фигуры. Сравниваем их, чтобы определить вид сечения.'),
+          cues,
+        ),
+      );
+    }
     if (n === 4) {
-      const directionProof = rectangleAngles(context, points, sides, cues);
-      if (directionProof) steps = combineSteps(steps, directionProof);
-      else {
+      if (directionProof) {
+        steps = combineSteps(steps, directionProof.steps);
+        provedAngle = directionProof.angle;
+      } else {
         const diagonals = [proof.length(points[0], points[2]), proof.length(points[1], points[3])];
         const sum = radAdd(sides[0].sq, sides[1].sq);
         if (!radEq(sides[0].sq, sides[2].sq) || !radEq(sides[1].sq, sides[3].sq) || diagonals.some((diagonal) => !radEq(diagonal.sq, sum)))
@@ -371,11 +422,15 @@ export function syntheticSectionKind(proof: SchoolProof, points: readonly Pt[], 
     n === 3
       ? `${sideName(0)}=${sideName(1)}=${sideName(2)}`
       : n === 6
-        ? relationChain(
+        ? `${relationChain(
             points.map((_, index) => sideName(index)),
             '=',
-          )
-        : `${sideName(0)}\\parallel ${sideName(2)},\\ ${sideName(1)}\\parallel ${sideName(3)}${kind.code === 'square' ? `,\\ ${sideName(0)}=${sideName(1)}` : ''},\\ ${angleName(0)}=90^\\circ`;
-  const conclusion = proof.step(tr('Вид сечения'), answerTex.split(',\\ '), answerText + '.', cues);
+          )},\\ ${relationChain(
+            points.map((_, index) => angleName(index)),
+            '=',
+          )}=120^\\circ`
+        : `${sideName(0)}\\parallel ${sideName(2)},\\ ${sideName(1)}\\parallel ${sideName(3)}${kind.code === 'square' ? `,\\ ${sideName(0)}=${sideName(1)}` : ''},\\ ${provedAngle ?? angleName(0)}=90^\\circ`;
+  // The verdict restates the facts the steps before it proved: it is the section-kind step, which the repeated-line rule leaves out.
+  const conclusion = { ...proof.step(tr('Вид сечения'), answerTex.split(',\\ '), answerText + '.', cues), id: 'section-kind' };
   return { steps: combineSteps(steps, [conclusion]), answerText, answerTex, cues };
 }

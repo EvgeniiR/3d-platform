@@ -33,6 +33,12 @@ export function solutionQuestion(kind: TaskKind, input: SolveInput, fallback: st
       return tr('Отношение длин отрезков {{0}} и {{1}}', [name('s1'), name('s2')]);
     case 'lines-position':
       return tr('Взаимное расположение прямых {{0}} и {{1}}', [name('l1'), name('l2')]);
+    case 'prove-lines-perpendicular':
+      return tr('Доказательство: прямые {{0}} и {{1}} перпендикулярны', [name('l1'), name('l2')]);
+    case 'prove-line-plane-perpendicular':
+      return tr('Доказательство: прямая {{0}} перпендикулярна плоскости {{1}}', [name('line'), plane('plane')]);
+    case 'prove-planes-perpendicular':
+      return tr('Доказательство: плоскости {{0}} и {{1}} перпендикулярны', [plane('plane1'), plane('plane2')]);
     case 'prove-lines-parallel':
       return tr('Доказательство: прямые {{0}} и {{1}} параллельны', [name('l1'), name('l2')]);
     case 'prove-line-plane-parallel':
@@ -63,6 +69,13 @@ export function solutionQuestion(kind: TaskKind, input: SolveInput, fallback: st
       return tr('Площадь треугольника {{0}}', [name('tri')]);
     case 'tetrahedron-volume':
       return tr('Объём тетраэдра {{0}}', [name('tetra')]);
+    case 'volume-ratio': {
+      const targetName = (key: string) => {
+        const id = input.targetSlots?.[key];
+        return id === 'figure' ? tr('основной многогранник') : (input.polyhedra?.find((body) => body.id === id)?.label ?? '');
+      };
+      return tr('Отношение объёмов: {{0}} / {{1}}', [targetName('numerator'), targetName('denominator')]);
+    }
     case 'construct-section':
       return tr('Сечение плоскостью {{0}}: построение', [plane('plane')]);
     case 'construct-parallel-line':

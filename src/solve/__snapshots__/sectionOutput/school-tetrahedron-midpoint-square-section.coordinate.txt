@@ -10,9 +10,9 @@ warnings: none
 2. Координаты вершин основания  [coordinate-base]
    \ell=AB=6,\quad n=3,\quad\theta=\dfrac{360^\circ}{n}=120^\circ
    B=(\ell;0;0)=\left(6;\ 0;\ 0\right)
-   \begin{aligned}C&=\ell\left(\sum_{j=0}^{1}\cos j\theta;\ \sum_{j=0}^{1}\sin j\theta;\ 0\right)\\&=\left(3;\ 3\sqrt{3};\ 0\right)\end{aligned}
-   note: ℓ — сторона основания. Каждая следующая сторона повёрнута на внешний угол θ, поэтому вершина — сумма проекций пройденных сторон ℓ(cos jθ; sin jθ); первая сторона идёт вдоль Ox.
-3. Координаты верхних вершин  [coordinate-height]
+   \begin{aligned}C&=B+\ell\left(\cos 120^\circ;\ \sin 120^\circ;\ 0\right)\\&=\left(3;\ 3\sqrt{3};\ 0\right)\end{aligned}
+   note: ℓ — сторона основания, первая сторона лежит на Ox; каждая следующая повёрнута на θ, поэтому следующая вершина — предыдущая плюс вектор стороны ℓ(cos φ; sin φ), где φ последовательно равен 0°, θ, 2θ и так далее.
+3. Координаты вершины D  [coordinate-height]
    \begin{aligned}\vec c&=\left(\dfrac{\ell}{2};\dfrac{\ell}{2\operatorname{tg} 60^\circ};0\right)\\&=\left(3;\ \sqrt{3};\ 0\right)\end{aligned}
    R=\dfrac{\ell}{\sqrt3}
    h^2=\ell^2-R^2=\dfrac{2\ell^2}{3}=24

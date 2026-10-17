@@ -7,7 +7,9 @@ import { solvePolyhedronKind, solveSolidMeasure } from './coordinateSolids';
 import { solveConstructionCoordinate } from './constructionTasks';
 import { solveProof } from './proofSolvers';
 import { solveSegmentPlane } from './segmentPlaneCoordinates';
-import type { SolveInput, SolveOutcome, TaskKind } from './types';
+import type { SolveInput, SolveOutcome, TaskKind, PerpendicularTaskKind } from './types';
+import { scopeRefusal } from './methodScope';
+import { wordRefusal } from './methodSupport';
 
 type CoordinateSolver = (input: SolveInput) => SolveOutcome;
 
@@ -32,6 +34,9 @@ const COORDINATE_SOLVERS: { [Kind in TaskKind]: CoordinateSolver } = {
   'segment-length': solveSegmentLength,
   'segment-ratio': solveSegmentRatio,
   'lines-position': solveLinesPosition,
+  'prove-lines-perpendicular': (input) => unsupportedCoordinate('prove-lines-perpendicular', input),
+  'prove-line-plane-perpendicular': (input) => unsupportedCoordinate('prove-line-plane-perpendicular', input),
+  'prove-planes-perpendicular': (input) => unsupportedCoordinate('prove-planes-perpendicular', input),
   'prove-lines-parallel': (input) => solveProof('prove-lines-parallel', input),
   'prove-line-plane-parallel': (input) => solveProof('prove-line-plane-parallel', input),
   'prove-planes-parallel': (input) => solveProof('prove-planes-parallel', input),
@@ -42,6 +47,7 @@ const COORDINATE_SOLVERS: { [Kind in TaskKind]: CoordinateSolver } = {
   'plane-equation': solvePlaneEquation,
   'triangle-area': solveTriangleArea,
   'tetrahedron-volume': solveTetrahedronVolume,
+  'volume-ratio': (input) => unsupportedCoordinate('volume-ratio', input),
   'solid-volume': (input) => solveSolidMeasure(input, 'volume'),
   'solid-surface-area': (input) => solveSolidMeasure(input, 'surface'),
   'polyhedron-kind': solvePolyhedronKind,
@@ -55,4 +61,11 @@ const COORDINATE_SOLVERS: { [Kind in TaskKind]: CoordinateSolver } = {
 
 export function solveCoordinate(kind: TaskKind, input: SolveInput): SolveOutcome {
   return COORDINATE_SOLVERS[kind](input);
+}
+
+/** Exhaustive entries refuse until a coordinate proof adapter exists (D-091). */
+function unsupportedCoordinate(kind: PerpendicularTaskKind | 'volume-ratio', input: SolveInput): SolveOutcome {
+  const error = scopeRefusal(kind, { ...input, method: 'coordinate' });
+  if (error === null) throw new Error('Missing unsupported coordinate method refusal');
+  return { ok: false, error: wordRefusal(error, null) };
 }

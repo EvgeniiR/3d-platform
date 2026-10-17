@@ -1,3 +1,4 @@
+import { stepDefinedLabels } from './solutionLabels';
 /**
  * Every step of every advertised solution says, in words, what it is doing.
  *
@@ -197,9 +198,10 @@ describe('the linear angle of a dihedral angle', () => {
   it('offers the supplementary angle only where the angle between planes is asked for', () => {
     const wrong: string[] = [];
     for (const solved of found) {
-      const step = solved.steps.find((candidate) => candidate.title === LINEAR_ANGLE)!;
+      // The choice of the smaller adjacent angle is the step that closes an angle between planes, after the linear angle.
+      const offered = solved.steps.some((step) => /не больший из двух смежных/.test(step.note ?? ''));
       const betweenPlanes = /плоскостями/.test(solved.question);
-      if (/не больший из двух смежных/.test(step.note ?? '') !== betweenPlanes) wrong.push(solved.question);
+      if (offered !== betweenPlanes) wrong.push(solved.question);
     }
     expect(wrong.slice(0, 5)).toEqual([]);
     expect(found.some((solved) => /плоскостями/.test(solved.question))).toBe(true);
@@ -258,10 +260,10 @@ it('states where a constructed point lies before any step names it', () => {
       const steps = solution(task, method).steps;
       // A point can be stated twice — two isosceles triangles over one base both land on
       // its midpoint — so the question is about the first of its definitions, not each.
-      const names = new Set(steps.flatMap((step) => (step.defines === undefined ? [] : [step.defines])));
+      const names = new Set(steps.flatMap(stepDefinedLabels));
       for (const name of names) {
         defined += 1;
-        const built = steps.findIndex((step) => step.defines === name);
+        const built = steps.findIndex((step) => stepDefinedLabels(step).includes(name));
         const used = steps.findIndex((step) => step.cues.some((cue) => cue.kind === 'point' && cue.label === name));
         if (used >= 0 && used < built) {
           early.push(`${task.id}/${method}: ${name} named at step ${used + 1}, built at ${built + 1}`);

@@ -1063,7 +1063,7 @@ function orderedPairs(ids: readonly string[]): Seg[] {
   ]);
 }
 
-function carrierNormal(carrier: CarrierRef): V3 | null {
+export function carrierNormal(carrier: CarrierRef): V3 | null {
   const [p, ...rest] = carrier.points.map((point) => point.position);
   for (let i = 0; i < rest.length; i += 1) {
     for (let j = i + 1; j < rest.length; j += 1) {
@@ -1152,6 +1152,86 @@ class Writer {
     return radEq(coef, RAD_ONE) ? this.engine.segTex(s) : `${valueInContextTex(coef, 'factor')}\\,${this.engine.segTex(s)}`;
   }
 
+  /** What the paths evaluated since `startScale` rest on, for `scaleLines`. */
+  private scale: { relations: { x: Seg; y: Seg; c: Rad }[]; sums: string[] } | null = null;
+  /** The segment the lengths of the last `scaleLines` were expressed in. */
+  private scaleRoot: Seg | null = null;
+
+  /**
+   * The lines of a long list of chains, written once against one segment: the sums and differences of segments of a line, then
+   * every segment as a multiple of the unit (equal ones together). Null when the chains do not all lead to one segment.
+   */
+  private scaleLines(relations: readonly { x: Seg; y: Seg; c: Rad }[], sums: readonly string[]): string[] | null {
+    const nodes = new Map<string, Seg>();
+    for (const { x, y } of relations) {
+      nodes.set(segKey(x), x);
+      nodes.set(segKey(y), y);
+    }
+    let best: { root: Seg; coefs: Map<string, Rad>; score: number } | null = null;
+    for (const root of nodes.values()) {
+      const coefs = new Map<string, Rad>([[segKey(root), RAD_ONE]]);
+      let grew = true;
+      while (grew) {
+        grew = false;
+        for (const { x, y, c } of relations) {
+          const kx = segKey(x),
+            ky = segKey(y);
+          const known = coefs.get(ky),
+            other = coefs.get(kx);
+          if (known && !other) {
+            coefs.set(kx, coefTimes(c, known));
+            grew = true;
+          } else if (other && !known) {
+            const over = coefOver(other, c);
+            if (over === null) return null;
+            coefs.set(ky, over);
+            grew = true;
+          }
+        }
+      }
+      if (coefs.size < nodes.size) return null;
+      const score = [...coefs.values()].filter((value) => radToTex(value).includes('frac')).length;
+      if (!best || score < best.score) best = { root, coefs, score };
+    }
+    if (!best) return null;
+    const groups: { coef: Rad; segs: Seg[] }[] = [];
+    for (const [key, seg] of nodes) {
+      const coef = best.coefs.get(key)!;
+      const group = groups.find((candidate) => radEq(candidate.coef, coef));
+      if (group) group.segs.push(seg);
+      else groups.push({ coef, segs: [seg] });
+    }
+    groups.sort((p, q) => Number(radEq(q.coef, RAD_ONE)) - Number(radEq(p.coef, RAD_ONE)) || radSign(radSub(p.coef, q.coef)));
+    this.scaleRoot = best.root;
+    return [
+      ...new Set(sums),
+      ...groups
+        .filter((group) => group.segs.length > 1 || !radEq(group.coef, RAD_ONE))
+        .map((group) => {
+          const names = group.segs
+            .slice()
+            .sort((p, q) => Number(segKey(q) === segKey(best!.root)) - Number(segKey(p) === segKey(best!.root)))
+            .map((seg) => this.engine.segTex(seg));
+          return radEq(group.coef, RAD_ONE) ? names.join('=') : `${names.join('=')}=${this.term(group.coef, best!.root)}`;
+        }),
+    ];
+  }
+
+  /** `build()` is the plain lines of the chains; a long list is written once against one segment instead, and `unit` names it. */
+  private scaled(build: () => string[]): { lines: string[]; unit: Seg | null } {
+    const recorded: { relations: { x: Seg; y: Seg; c: Rad }[]; sums: string[] } = { relations: [], sums: [] };
+    this.scale = recorded;
+    this.scaleRoot = null;
+    let plain: string[];
+    try {
+      plain = build();
+    } finally {
+      this.scale = null;
+    }
+    const lines = plain.length < 6 ? null : this.scaleLines(recorded.relations, recorded.sums);
+    return lines ? { lines, unit: this.scaleRoot } : { lines: plain, unit: null };
+  }
+
   /**
    * The lines that evaluate a path: each sum it passes (L5, after what that sum rests on),
    * then the chain `BP = D₁C₁ = CD = 2\,CM` when the path has more than one hop.
@@ -1170,7 +1250,9 @@ class Writer {
         this.ratio(edge.a, edge.b, edge.coef);
         const third = segKey(edge.a) === segKey(path.from) ? path.from : edge.a;
         lines.push(`${this.engine.segTex(third)}=${source.expr()}=${this.term(edge.coef, edge.b)}`);
+        this.scale?.sums.push(`${this.engine.segTex(third)}=${source.expr()}`);
       }
+      this.scale?.relations.push({ x: edge.a, y: edge.b, c: edge.coef });
       const next = forward ? edge.b : edge.a;
       const step = forward ? edge.coef : coefOver(RAD_ONE, edge.coef);
       if (step === null) throw new Defect(MISMATCH);
@@ -1283,9 +1365,15 @@ class Writer {
     let lines: string[];
     let note: string;
     let arithmetic: string[];
+    const scale: { unit: Seg | null } = { unit: null };
+    const scaledArithmetic = (build: () => string[]): string[] => {
+      const result = this.scaled(build);
+      scale.unit = result.unit;
+      return result.lines;
+    };
     if (use.second) {
       // Two sides and the angle between them: the parallel is the conclusion, not a premise.
-      arithmetic = [...premiseLines(use.premise!), ...premiseLines(use.second)];
+      arithmetic = scaledArithmetic(() => [...premiseLines(use.premise!), ...premiseLines(use.second!)]);
       lines = [ratioLine([0, 1]), similarTex, parallelTex];
       if (use.used.has(2)) lines.push(ratioLine([2]));
       const sidesPlain = congruent
@@ -1311,7 +1399,7 @@ class Writer {
     } else {
       const premise = use.premise!;
       const known = config.pairs.findIndex(([p, q]) => segKey(p) === segKey(premise.from) && segKey(q) === segKey(premise.to));
-      arithmetic = premiseLines(premise);
+      arithmetic = scaledArithmetic(() => premiseLines(premise));
       lines = [parallelTex, similarTex, ratioLine([...use.used, known])];
       const why = config.why ? this.whyWords(config.why, [a, b], [a2, b2]) : tr('доказано выше');
       const noteWith = (reason: string): string =>
@@ -1363,9 +1451,14 @@ class Writer {
             id: `planar-lengths-${config.id}`,
             title: tr('Отрезки для подобия треугольников {{0}} и {{1}}', [tri1, tri2]),
             lines: arithmetic,
-            note: tr(
-              'Выражаем длины нужных отрезков через уже известные равные отрезки и их части. На одной прямой складываем соседние отрезки или вычитаем часть из целого.',
-            ),
+            note: scale.unit
+              ? tr(
+                  'Выражаем длины нужных отрезков через {{0}}: равные отрезки совпадают, а на одной прямой отрезки складываем или вычитаем.',
+                  [e.segPlain(scale.unit)],
+                )
+              : tr(
+                  'Выражаем длины нужных отрезков через уже известные равные отрезки и их части. На одной прямой складываем соседние отрезки или вычитаем часть из целого.',
+                ),
             cues: [
               { kind: 'polygon', points: config.carrier.points.map((point) => point.position), color: 'aux' },
               ...[use.premise!, ...(use.second ? [use.second] : [])].flatMap((path) =>

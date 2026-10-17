@@ -105,7 +105,7 @@ test('the trace method builds the hexagonal section step by step and answers lik
   await expect(page.locator('.steps')).not.toContainText('Продолжаем ребро');
 
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  await expect(page.locator('.step__title').last()).toHaveText('Площадь сечения');
+  await expect(page.locator('.step__title').last()).toHaveText('Площадь через равносторонние треугольники');
   await expect(page.locator('.steps')).toContainText('Замыкаем многоугольник сечения');
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   const traced = await page.locator('.answer__value').textContent();

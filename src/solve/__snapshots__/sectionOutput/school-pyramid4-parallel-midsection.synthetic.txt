@@ -2,17 +2,14 @@ question: Сечение плоскостью MNK
 answer: S = 9
 warnings: none
 
-1. Стороны основания  [school-step-3]
-   AB=AD=6
-   note: Все стороны правильного основания равны заданной стороне.
-2. BADC — квадрат  [school-step-22]
+1. BADC — квадрат  [school-step-22]
    BA\parallel CD,\qquad BA\perp AD
    note: Основание правильной четырёхугольной пирамиды — квадрат: все его стороны равны, а соседние стороны перпендикулярны.
-3. Площадь квадрата BADC  [school-step-23]
+2. Площадь квадрата BADC  [school-step-23]
    S_{BADC}=BA^2
    S_{BADC}=6^2=36
    note: Площадь квадрата равна квадрату его стороны.
-4. Параллельное сечение пирамиды  [school-step-24]
+3. Параллельное сечение пирамиды  [school-step-24]
    \dfrac{SN}{SB}=\dfrac{1}{2}
    \dfrac{SM}{SA}=\dfrac{1}{2}
    \dfrac{SP_{1}}{SD}=\dfrac{1}{2}

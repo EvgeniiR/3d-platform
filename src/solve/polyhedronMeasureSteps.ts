@@ -574,7 +574,17 @@ export function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 
   steps.push({
     id: 'polyhedron-pyramids',
     title: tr('Разбиение на пирамиды'),
-    lines: ['V=\\sum_i V_i,\\qquad V_i=\\dfrac13 S_i h_i'],
+    // The pieces are named, so the split is a statement the class can check against the faces, not a rule left to the reader.
+    lines: [
+      'V=\\sum_i V_i,\\qquad V_i=\\dfrac13 S_i h_i',
+      ...(orderedPyramids.length <= 6
+        ? sumLines(
+            'V',
+            orderedPyramids.map((piece) => `V_{${apex.tex}${faceName(piece.face.polygon)}}`),
+            null,
+          )
+        : []),
+    ],
     note: tr(
       'Берём вершину {{0}}: каждая грань, которой она не принадлежит, даёт с ней пирамиду; вместе эти пирамиды без наложений заполняют выпуклый многогранник.',
       [apex.display],
@@ -607,13 +617,22 @@ export function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 
       lines: [
         `${names[0]}=\\dfrac16\\left|${vector}\\cdot${toCorner}\\right|`,
         `${names[0]}=${quotientSubstitutionTex([{ tex: radToTex(radAbs(piece.sixTimesVolume)) }], ['6'])}=${radToTex(piece.volume)}`,
-        ...(names.length > 1
-          ? [`${names.length > 2 ? `${names[0]} = \\ldots ` : `${names[0]} `}= ${names.at(-1)} = ${radToTex(piece.volume)}`]
-          : []),
+        // The other pyramids of the group are computed the same way, each with the modulus of its own mixed product.
+        ...group.pieces
+          .slice(1)
+          .map(
+            (other, at) =>
+              `${names[at + 1]}=${quotientSubstitutionTex([{ tex: radToTex(radAbs(other.sixTimesVolume)) }], ['6'])}=${radToTex(other.volume)}`,
+          ),
       ],
-      note: tr(
-        'Длина вектора u равна удвоенной площади грани. Скалярное произведение с вектором к вершине умножает её на высоту, поэтому шестая часть модуля даёт объём. Пирамиды с равным объёмом вычислены так же и объединены.',
-      ),
+      note:
+        group.pieces.length > 1
+          ? tr(
+              'Длина вектора u равна удвоенной площади грани. Скалярное произведение с вектором к вершине умножает её на высоту, поэтому шестая часть модуля даёт объём. Остальные пирамиды группы считаются так же — по своим векторам.',
+            )
+          : tr(
+              'Длина вектора u равна удвоенной площади грани. Скалярное произведение с вектором к вершине умножает её на высоту, поэтому шестая часть модуля даёт объём.',
+            ),
       cues: [
         { kind: 'point', at: measures.apex, label: apex.display, color: 'b' },
         ...measuredFaceCues([

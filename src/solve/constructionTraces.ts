@@ -14,7 +14,7 @@ import { tr } from '../i18n/messages';
  * points to the coordinate one (D-091).
  */
 
-import { displayName, escapeName } from '../math/format';
+import { displayName, escapeName, plainName } from '../math/format';
 import { radIsZero, radSign } from '../math/rad';
 import { type V3, vCross, vDot, vEq, vIsZero, vMid, vSub } from '../math/vec3';
 import type { Plane } from '../geometry/section';
@@ -35,6 +35,7 @@ import { nameLabel, sectionLabels, type PolygonLabel } from './helpers';
 import { planeLabel } from './planeNames';
 import { standardSections, type StandardSection } from './standardSections';
 import { faceView } from './stepViews';
+import { pointNamesIn } from './schoolFinish';
 import { withVertexProofs } from './sectionVertexRatios';
 import { traceConstruction } from './traces';
 import { wordRefusal } from './methodSupport';
@@ -381,13 +382,52 @@ function solveLineTraces(input: SolveInput): SolveOutcome {
     ok: true,
     solution: {
       question: getTaskSpec('construct-parallel-line').title,
-      steps: [...aux.steps, parallelInLine(built, aux)],
+      steps: [...(endsAreSide(built, aux.polygon) ? stepsOfTheLine(aux.steps, built) : aux.steps), parallelInLine(built, aux)],
       answerText: built.answerText,
       answerTex: built.answerTex,
       cues: lineCues(built),
       warnings: [],
     },
   };
+}
+
+/**
+ * What the line needs of the section's construction: the plane, the trace that draws the line through the point parallel to the given
+ * one, and the traces that trace cites. The rest of the section (the other sides and the closing of the polygon) draws nothing the line
+ * is built from.
+ */
+function stepsOfTheLine(steps: SolutionStep[], built: LineConstruction): SolutionStep[] {
+  if (steps.length < 4) return steps;
+  const ends = built.ends.map((end) => plainName(end.name));
+  const mentions = (step: SolutionStep, names: readonly string[]) =>
+    step.lines.some((line) => names.every((name) => pointNamesIn(line).includes(name)));
+  const root = steps.findIndex((step) => step.lines.some((line) => /\\alpha\\cap.*=.*\\parallel/.test(line)) && mentions(step, ends));
+  if (root < 0) return steps;
+  const keep = new Set<number>([0, root]);
+  for (let again = true; again;) {
+    again = false;
+    for (const at of [...keep]) {
+      const step = steps[at];
+      for (let before = 0; before < at; before += 1) {
+        if (keep.has(before)) continue;
+        const earlier = steps[before];
+        const cited = step.lines.some((line) => line.startsWith('\\alpha\\cap') && earlier.lines.includes(line));
+        const defined =
+          earlier.defines !== undefined && step.lines.some((line) => pointNamesIn(line).includes(plainName(earlier.defines!)));
+        if (cited || defined) {
+          keep.add(before);
+          again = true;
+        }
+      }
+    }
+  }
+  return steps.filter((_, at) => keep.has(at));
+}
+
+/** The boundary of the section as the union of its sides, `SB\\cup BD\\cup DS`. */
+function sidesUnion(aux: AuxPlane): string {
+  const corners = aux.labels.map((label) => label.tex);
+  return corners.map((corner, index) => `${corner}${corners[(index + 1) % corners.length]}`).join('\\cup ');
 }
 
 /** The two ends are neighbouring vertices of the polygon: the line contains one of its sides instead of crossing its boundary. */
@@ -416,13 +456,16 @@ function parallelInLine(built: LineConstruction, aux: AuxPlane): SolutionStep {
       lines: [given, `\\ell=${built.ends.map((end) => escapeName(end.name)).join('')}`],
       note: built.edge
         ? tr(
-            'В плоскости {{0}} через {{1}} есть ровно одна прямая, параллельная {{2}}. Она содержит сторону {{3}} многоугольника {{4}}; это ребро {{5}} фигуры.',
-            [aux.how.display, displayName(built.point.name), lineName, side, aux.name.display, built.segment.display],
+            'В плоскости {{0}} через {{1}} есть ровно одна прямая, параллельная {{2}}. Она содержит сторону {{3}} сечения; это ребро {{4}} фигуры.',
+            [aux.how.display, displayName(built.point.name), lineName, side, built.segment.display],
           )
-        : tr(
-            'В плоскости {{0}} через {{1}} есть ровно одна прямая, параллельная {{2}}. Она содержит сторону {{3}} многоугольника {{4}}: {{5}}.',
-            [aux.how.display, displayName(built.point.name), lineName, side, aux.name.display, built.places],
-          ),
+        : tr('В плоскости {{0}} через {{1}} есть ровно одна прямая, параллельная {{2}}. Она содержит сторону {{3}} сечения: {{4}}.', [
+            aux.how.display,
+            displayName(built.point.name),
+            lineName,
+            side,
+            built.places,
+          ]),
       cues,
     };
   }
@@ -432,7 +475,7 @@ function parallelInLine(built: LineConstruction, aux: AuxPlane): SolutionStep {
   return {
     id: 'parallel-in-plane',
     title,
-    lines: [given, `\\ell\\cap\\partial(${aux.name.tex})=\\{${built.ends.map((end) => escapeName(end.name)).join(',\\ ')}\\}`],
+    lines: [given, `\\ell\\cap(${sidesUnion(aux)})=\\{${built.ends.map((end) => escapeName(end.name)).join(',\\ ')}\\}`],
     note: tr('В плоскости {{0}} через {{1}} есть ровно одна прямая, параллельная {{2}}. {{3}}', [
       aux.how.display,
       displayName(built.point.name),

@@ -62,7 +62,7 @@ function buildLibraryInput(task: LibraryTask): Prepared {
       scene,
       taskKind: task.kind,
       slots: loaded.loaded.slots,
-      statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false },
+      statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false, generator: { kind: 'library', taskId: task.id } },
     },
     { parts },
   );
@@ -111,4 +111,14 @@ export function librarySolutions(only?: ReadonlySet<string>): LibraryCase[] {
   });
   if (!only) solved.set(key, cases);
   return cases;
+}
+
+/** An angle is the same written from either arm: `\\angle ABC` and `\\angle CBA` are one claim, and the methods differ in which they print. */
+export function armsAlike(tex: string): string {
+  // A rectangle has four right angles: each method names the one its argument proves.
+  const right = tex.replace(/\\angle (?:[A-Z](?:_\{\d+\})?){3}=90\^\\circ/g, '\\angle RIGHT=90^\\circ');
+  return right.replace(/\\angle ((?:[A-Z](?:_\{\d+\})?){3})/g, (_whole, points: string) => {
+    const [first, vertex, last] = points.match(/[A-Z](?:_\{\d+\})?/g)!;
+    return `\\angle ${[first, last].sort().join('')}|${vertex}`;
+  });
 }

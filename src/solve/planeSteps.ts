@@ -73,7 +73,12 @@ function normalOfVectors(
     const axis = (['x', 'y', 'z'] as const).find((axis) => !radIsZero(raw[axis]))!;
     // A changed simplifyDirection result has rational components; the chosen divisor is nonzero.
     const factor = radDiv(vector[axis], raw[axis])!;
-    lines.push(`${nameTex} = ${valueInContextTex(factor, 'factor')}\\cdot ${productTex}`, `${nameTex} = ${vecToTex(vector)}`);
+    // A product along one axis with a root, `(0; 0; 18√3)`, is the axis direction itself: no factor to print.
+    const rational = factor.terms.every((term) => term.r === 1n);
+    lines.push(
+      ...(rational ? [`${nameTex} = ${valueInContextTex(factor, 'factor')}\\cdot ${productTex}`] : []),
+      `${nameTex} = ${vecToTex(vector)}`,
+    );
     return {
       normal: vector,
       lines,
@@ -196,7 +201,10 @@ export function cuttingPlaneStep(
       title: options.title,
       lines: [
         ...derived.lines,
-        ...(integers ? [planeEquationTex(integers[0], integers[1], integers[2], integers[3], coordinateSymbols(scale))] : []),
+        // The equation in integers when there are some; otherwise the vector form, which is still the equation the note speaks of.
+        integers
+          ? planeEquationTex(integers[0], integers[1], integers[2], integers[3], coordinateSymbols(scale))
+          : `\\vec{${options.normal ?? 'n'}}\\cdot((${coordinateSymbols(scale).join(';')})-${vecToTex(p.position)})=0`,
       ],
       note,
       cues: [{ kind: 'plane', plane: given.plane, ...(cueOutline ? { outline: cueOutline } : {}), color: 'a' }],

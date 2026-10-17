@@ -1,0 +1,195 @@
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { addPoint } from '../../model/sceneObjects';
+import { templateScene } from '../../test/scenes';
+import { assembleSolveInput } from '../../tasks/taskSolveInput';
+import { SYMBOL_SCALE } from '../../math/dimension';
+import { radDiv, radEq, radSub, radSquare } from '../../math/rad';
+import { vDot, vSub } from '../../math/vec3';
+import { setAppLocale } from '../../i18n/locale';
+import { replay } from '../claim/replay';
+import { application, candidate, ref } from '../claim/core.testSupport';
+import { factKey, freezeSnapshot } from '../claim/identity';
+import * as competition from '../claim/competition';
+import { FIGURE_AUTHORITY } from '../rules/figureSources';
+import type { Application, Claim, SearchLimits } from '../claim/types';
+import { NOTE_BUDGET, type SolveInput } from '../types';
+import { preparePointLine } from './prepare';
+import { POINT_LINE_RULES } from './registry';
+import { pointLineGoalPolicy, solvePointLine, solvePreparedPointLine, type PointLineOutcome } from './solve';
+import { POINT_LINE_RENDER_POLICY } from './renderPolicy';
+import * as templates from './templates';
+
+function input(point: string, line: string[] = ['B', 'C']): SolveInput {
+  return {
+    ...assembleSolveInput({ scene: templateScene('cube', { a: '4' }), slots: { point: [point], line } }),
+    method: 'synthetic',
+    scale: SYMBOL_SCALE,
+  };
+}
+function proved(result: PointLineOutcome) {
+  if (result.status !== 'proved')
+    throw new Error(
+      JSON.stringify({
+        status: result.status,
+        reason: 'reason' in result ? result.reason : undefined,
+        error: 'error' in result ? result.error : undefined,
+        stats: 'stats' in result ? result.stats : undefined,
+      }),
+    );
+  return result;
+}
+function ready(value: SolveInput) {
+  const task = preparePointLine(value);
+  if (task.status !== 'ready') throw new Error(JSON.stringify(task));
+  return task;
+}
+function squaredDistance(value: SolveInput) {
+  const [a, b] = value.slots.line,
+    displacement = vSub(value.slots.point[0].position, a.position),
+    direction = vSub(b.position, a.position);
+  return radSub(vDot(displacement, displacement), radDiv(radSquare(vDot(displacement, direction)), vDot(direction, direction))!);
+}
+
+describe('standalone point-line assembly', () => {
+  let positive: ReturnType<typeof proved>, zero: ReturnType<typeof proved>;
+  beforeAll(() => {
+    positive = proved(solvePointLine(input('A1'), { rules: POINT_LINE_RULES }));
+    zero = proved(solvePointLine(input('A', ['A', 'B']), { rules: POINT_LINE_RULES }));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    setAppLocale('ru');
+  });
+
+  it('returns an independently replayable target certificate and unscaled, unviewed semantic output', () => {
+    const task = ready(input('A1'));
+    expect(radEq(positive.value, squaredDistance(input('A1')))).toBe(true);
+    expect(positive.finish).toBe('semantic-proof');
+    expect(positive.solution.method).toBe('synthetic');
+    expect(positive.solution.answerTex).not.toContain('\\,a');
+    expect(positive.solution.steps.every((step) => !step.view)).toBe(true);
+    expect(positive.proofBlocks).toBe(positive.visibleSteps);
+    const checked = replay(positive.snapshot, positive.candidate, positive.store, POINT_LINE_RULES, undefined, FIGURE_AUTHORITY, {
+      context: task.context,
+      goalPolicy: pointLineGoalPolicy(positive.snapshot, task.question),
+    });
+    expect(checked.ok).toBe(true);
+    const root = positive.proof.applications.find((app) => app.id === positive.proof.root.app)!.outputs[positive.proof.root.output];
+    expect(root).toMatchObject({ kind: 'distance-to-line-sq', point: 'A1', line: ['B', 'C'] });
+    const seen = new Set<string>();
+    for (const step of positive.solution.steps) {
+      expect(step.title.trim()).toBeTruthy();
+      expect(step.note!.length).toBeLessThanOrEqual(NOTE_BUDGET);
+      expect(step.cues.length).toBeGreaterThan(0);
+      expect(step.lines.length).toBeLessThanOrEqual(9);
+      expect(step.dependsOn!.every((id) => seen.has(id))).toBe(true);
+      seen.add(step.id);
+    }
+  });
+
+  it('keeps source authority mandatory for an incidence-only zero proof', () => {
+    expect(zero.proof.applications.some((app) => app.rule === 'distance.to-line')).toBe(true);
+    expect(zero.proof.applications.every((app) => !app.rule.startsWith('metric.'))).toBe(true);
+    const source = structuredClone(zero.snapshot);
+    source.admission!.scene.template!.params.a = '9';
+    const tampered = freezeSnapshot(source);
+    expect(FIGURE_AUTHORITY.validate(tampered)).toBe(false);
+    // Rebind the actual incidence-only rules to this snapshot, so stale application IDs
+    // cannot be the reason the independent admission boundary rejects the certificate.
+    const mapped = new Map<string, Application>();
+    for (const app of zero.proof.applications) {
+      const premises = app.premises.map((premise) => ref(mapped.get(premise.app)!, premise.output));
+      const claims = app.premises.map((premise) => mapped.get(premise.app)!.outputs[premise.output]);
+      const rule = POINT_LINE_RULES.find((rule) => rule.id === app.rule)!;
+      const checked = rule.check(tampered, app.binding, claims);
+      expect(checked).not.toBeNull();
+      mapped.set(app.id, application(tampered, app.binding, premises, checked!.outputs, checked!.introduces));
+    }
+    const rebound = candidate([...mapped.values()], mapped.get(zero.proof.root.app)!);
+    const task = ready(input('A', ['A', 'B']));
+    expect(
+      replay(tampered, rebound.candidate, rebound.store, POINT_LINE_RULES, undefined, FIGURE_AUTHORITY, {
+        context: task.context,
+        goalPolicy: pointLineGoalPolicy(tampered, task.question),
+      }).ok,
+    ).toBe(false);
+  });
+
+  it('audits the semantic target identity, accepts line reversal and rejects another point or carrier', () => {
+    const task = ready(input('A1')),
+      snapshot = positive.snapshot,
+      proof = positive.proof;
+    expect(pointLineGoalPolicy(snapshot, task.question).accept(snapshot, proof)).toBe(true);
+    expect(pointLineGoalPolicy(snapshot, { ...task.question, line: ['C', 'B'] }).accept(snapshot, proof)).toBe(true);
+    expect(pointLineGoalPolicy(snapshot, { ...task.question, point: 'D1' }).accept(snapshot, proof)).toBe(false);
+    expect(pointLineGoalPolicy(snapshot, { ...task.question, line: ['A', 'D'] }).accept(snapshot, proof)).toBe(false);
+    const root = proof.applications.find((app) => app.id === proof.root.app)!;
+    const output: Claim = { kind: 'distance-to-line-sq', point: 'D1', line: ['B', 'C'], value: positive.value };
+    const forged = {
+      ...proof,
+      root: { ...proof.root, fact: factKey(output) },
+      applications: proof.applications.map((app) =>
+        app === root ? { ...app, outputs: app.outputs.map((claim, index) => (index === proof.root.output ? output : claim)) } : app,
+      ),
+    };
+    expect(pointLineGoalPolicy(snapshot, task.question).accept(snapshot, forged)).toBe(false);
+  });
+
+  it('passes the same policy, explicit context, original authority and exact identity reader to the one executor', () => {
+    const task = ready(input('A1'));
+    const execute = vi.spyOn(competition, 'compete').mockReturnValue(positive);
+    solvePreparedPointLine(task, { rules: POINT_LINE_RULES });
+    expect(execute).toHaveBeenCalledOnce();
+    const request = execute.mock.calls[0][0];
+    expect(request.authority).toBe(FIGURE_AUTHORITY);
+    expect(request.context).toBe(task.context);
+    expect(request.renderPolicy).toBe(POINT_LINE_RENDER_POLICY);
+    const root = positive.proof.applications.find((app) => app.id === positive.proof.root.app)!.outputs[positive.proof.root.output];
+    expect(request.readValue(request.plans[0], root)).toEqual(positive.value);
+    if (root.kind !== 'distance-to-line-sq') throw new Error('Expected checked line distance');
+    expect(request.readValue(request.plans[0], { ...root, point: 'D1' })).toBeNull();
+    expect(request.readValue(request.plans[0], { ...root, line: ['A', 'B'] })).toBeNull();
+  });
+
+  it('preserves every replay certificate field when presentation throws', () => {
+    vi.spyOn(competition, 'compete').mockReturnValue(positive);
+    vi.spyOn(templates, 'renderPointLineSolution').mockImplementation(() => {
+      throw new Error('Injected presentation failure');
+    });
+    const result = solvePreparedPointLine(ready(input('A1')), { rules: POINT_LINE_RULES });
+    expect(result.status).toBe('render-error');
+    if (result.status !== 'render-error') throw new Error(result.status);
+    for (const key of ['snapshot', 'candidate', 'store', 'proof', 'renderPlan', 'value', 'attempts', 'stats', 'search'] as const)
+      expect(result[key]).toBe(positive[key]);
+    expect(result.error).toContain('Injected presentation failure');
+  });
+
+  it('retains a bounded failure and the executor quota allocation without a second search', () => {
+    const task = ready(input('A1')),
+      limits: Partial<SearchLimits> = { proposals: 0 };
+    const execute = vi.spyOn(competition, 'compete');
+    const result = solvePreparedPointLine(task, { rules: POINT_LINE_RULES, limits });
+    expect(result.status).toBe('not-found');
+    if (result.status !== 'not-found') throw new Error(result.status);
+    expect(result.reason).toBe('budget');
+    expect(execute).toHaveBeenCalledOnce();
+    expect(result.attempts.every((attempt) => attempt.allocatedLimits.auxiliaries === 3)).toBe(true);
+    expect(result.attempts.reduce((total, attempt) => total + attempt.allocatedLimits.proposals, 0)).toBe(0);
+    expect(result.stats.caps).toContain('proposals');
+  });
+
+  it('uses authored incidence for distinct coincident endpoint IDs without zero-ray constructions', () => {
+    let scene = templateScene('cube', { a: '4' });
+    scene = addPoint(scene, { name: 'P', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'B', t: '1' } }).scene;
+    const value = proved(
+      solvePointLine(assembleSolveInput({ scene, slots: { point: ['P'], line: ['A', 'B'] } }), { rules: POINT_LINE_RULES }),
+    );
+    expect(value.snapshot.points.P.origin).toBe('given');
+    const root = value.proof.applications.find((app) => app.id === value.proof.root.app)!.outputs[value.proof.root.output];
+    expect(root).toMatchObject({ kind: 'distance-to-line-sq', point: 'P' });
+    expect(
+      value.proof.applications.every((app) => !['construction.foot-line', 'projection.foot-line', 'metric.pythagoras'].includes(app.rule)),
+    ).toBe(true);
+    expect(value.rendered.names.P).toBe('P');
+  });
+});

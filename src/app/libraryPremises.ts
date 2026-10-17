@@ -50,6 +50,8 @@ const UNORDERED_FIELDS: Partial<Record<TaskKind, readonly string[]>> = {
   'segment-length': ['segment'],
   'segment-ratio': ['s1', 's2'],
   'lines-position': ['l1', 'l2'],
+  'prove-lines-perpendicular': ['l1', 'l2'],
+  'prove-line-plane-perpendicular': ['line'],
   'prove-lines-parallel': ['l1', 'l2'],
   'prove-line-plane-parallel': ['line'],
   'prove-lines-skew': ['l1', 'l2'],

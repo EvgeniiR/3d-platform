@@ -483,7 +483,13 @@ describe('school proof parameter invariants', () => {
         const measuresOnlyTheHeight = kind === 'distance-point-line' && template === 'prism' && result.solution.answerTex === 'd = 5';
         // The area of a regular hexagonal base states its side in its own step, so the volume or the surface of a hexagonal prism or pyramid may have no step named by a dimension.
         const sideInBaseArea = (kind === 'solid-volume' || kind === 'solid-surface-area') && params.n === '6';
-        if (!measuresNothing && !measuresOnlyTheHeight && !sideInBaseArea) expect(named.length, label).toBeGreaterThan(0);
+        // A checked proof has no homogeneous steps: it writes each dimension it uses as a line (`AB=AD=2`) or in the chain that reads it (`d(D,AB)=DA=2`).
+        const givenDimension = result.solution.steps.some((step) =>
+          step.lines.some((line) => /(?:^|=)(?:[A-Z](?:_\{\d+\})?){2}=\d+$/.test(line)),
+        );
+        const checked = result.solution.steps.every((step) => step.id.startsWith('proof-'));
+        if (!measuresNothing && !measuresOnlyTheHeight && !sideInBaseArea)
+          expect(named.length > 0 || (checked && givenDimension), label).toBe(true);
         expect(new Set(named.map((step) => `${step.group!.code}|${step.group!.computation ?? ''}`)).size, label).toBe(named.length);
         expect(new Set(named.map((step) => step.title)).size, label).toBe(named.length);
         // A perpendicular the figure's own definition gives states its own length, so the
@@ -607,7 +613,10 @@ describe('a premise the figure gives is not rediscovered', () => {
     for (const { label, scene, points, steps } of corpus) {
       const metric = steps.filter(
         (step) =>
-          step.title === 'Обратная теорема Пифагора' || step.title.startsWith('Прямой угол') || step.title.startsWith('Теорема косинусов'),
+          step.title === 'Обратная теорема Пифагора' ||
+          step.title.startsWith('Прямой угол') ||
+          step.title.startsWith('Теорема косинусов') ||
+          step.title.startsWith('Косинус угла'),
       );
       if (!metric.length) continue;
       let proof: SchoolProof;

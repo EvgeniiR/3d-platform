@@ -1,8 +1,7 @@
 /**
- * The geometric solution of a section is shown only while it is at most one and a half times as long as the
- * coordinate-vector solution of the same task (`limitGeometricSection` in `solvers.ts`), counted in printed steps.
- * The yardstick is the coordinate method because the trace method is being shortened and must not take the
- * geometric method away from sections it solved before.
+ * The 1.5 printed-step limit compares geometric sections only with legacy coordinate solutions.
+ * A checked coordinate proof has a separate presentation partition and must not remove an
+ * independently supported geometric method (`limitGeometricSection` in `solvers.ts`).
  */
 import { describe, expect, it } from 'vitest';
 import { LIBRARY } from '../tasks/library';
@@ -25,8 +24,12 @@ function lengths(task: (typeof SECTIONS)[number]) {
 describe('the length limit of the geometric section', () => {
   const rows = SECTIONS.map((task) => ({ id: task.id, ...lengths(task) }));
 
-  it('shows a geometric solution only when it is at most 1.5 times as long as the coordinate-vector solution', () => {
-    for (const { id, geometric, coordinate } of rows) {
+  it('limits legacy comparisons while preserving school support beside checked coordinate proofs', () => {
+    for (const { id, geometric, coordinate, unlimited } of rows) {
+      if (coordinate.ok && coordinate.diagnostics?.kind === 'coordinate-proof') {
+        if (unlimited.ok) expect(geometric.ok, id).toBe(true);
+        continue;
+      }
       if (!geometric.ok || !coordinate.ok) continue;
       expect(geometric.solution.steps.length * 2, id).toBeLessThanOrEqual(coordinate.solution.steps.length * 3);
     }

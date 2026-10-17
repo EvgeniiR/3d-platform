@@ -106,8 +106,9 @@ it('teaches the equilateral median as an altitude and bisector independently of 
           line2 = reversed ? ['B', 'A'] : ['A', 'B'];
         const answer = result('angle-lines', input(scene, swap ? { l1: line2, l2: line } : { l1: line, l2: line2 }));
         expect(answer.answerTex).toBe('\\varphi = 30^\\circ');
-        const step = answer.steps.find((s) => s.title === 'Медиана, высота и биссектриса')!;
-        expect(step.note).toContain('равны по трём сторонам');
+        // The equal sides are proved, and the median to the base is taken as the altitude; no cosine theorem is needed.
+        const step = answer.steps.find((s) => s.note?.includes('Медиана к основанию равнобедренного треугольника является высотой'))!;
+        expect(step.note).toContain('Равенство боковых сторон доказано');
         expect(step.lines.join(' ')).toContain('\\perp');
         expect(answer.steps.some((s) => s.title.startsWith('Теорема косинусов'))).toBe(false);
       }
@@ -123,15 +124,21 @@ it('constructs the tetrahedron base centre and proves its perpendicular height f
         const coordinate = solve('distance-point-plane', data);
         expect(coordinate.ok).toBe(true);
         if (coordinate.ok) expect(answer.answerTex).toBe(coordinate.solution.answerTex);
-        const titles = answer.steps.map((s) => s.title),
-          center = titles.indexOf('Центр равностороннего основания'),
-          perpendicular = titles.indexOf('Высота проходит через центр основания'),
-          radius = titles.indexOf('Радиус основания по медиане'),
-          height = titles.indexOf('Теорема Пифагора для высоты тетраэдра');
-        expect(center).toBeGreaterThanOrEqual(0);
-        expect(perpendicular).toBeGreaterThan(center);
-        expect(radius).toBeGreaterThan(perpendicular);
-        expect(height).toBeGreaterThan(radius);
+        // The centre of the base is built first and carries the perpendicular height; the last step takes the radius
+        // along the median, then the height by the Pythagorean theorem.
+        const centre = answer.steps.findIndex((s) =>
+            s.lines.some((line) => /^\\dfrac\{\\overline\{[A-D]O\}\}\{\\overline\{[A-D]H\}\}=\\dfrac\{2\}\{3\}$/.test(line)),
+          ),
+          perpendicular = answer.steps.findIndex((s) => s.lines.some((line) => /^[A-D]O\\perp \([A-D]{3}\)$/.test(line))),
+          height = answer.steps.length - 1,
+          lines = answer.steps[height].lines,
+          radius = lines.findIndex((line) => /^O[A-D]\^\{2\}=\\dfrac49/.test(line)),
+          pythagoras = lines.findIndex((line) => /^O[A-D]\^\{2\}=[A-D]{2}\^\{2\}-O[A-D]\^\{2\}$/.test(line));
+        expect(centre).toBeGreaterThanOrEqual(0);
+        expect(perpendicular).toBeGreaterThanOrEqual(centre);
+        expect(height).toBeGreaterThan(perpendicular);
+        expect(radius).toBeGreaterThanOrEqual(0);
+        expect(pythagoras).toBeGreaterThan(radius);
         const cue = answer.steps[height].cues.find((c) => c.kind === 'segment' && c.color === 'result');
         expect(cue?.kind).toBe('segment');
         if (cue?.kind !== 'segment') throw Error('Missing altitude');

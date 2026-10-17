@@ -10,6 +10,7 @@ import { sceneFromTemplate } from '../model/sceneTemplate';
 import { computeFigure, faceBoundaryEdges, toSolvePoints } from '../model/figure';
 import { solve } from './solvers';
 import { NOTE_BUDGET, TASK_SPECS, type Pt, type SolveOutcome, type TaskKind } from './types';
+import { KIND_METHODS } from './methodSupport';
 import { templateScene } from '../test/scenes';
 
 function P(name: string, x: string, y: string, z: string): Pt {
@@ -1106,8 +1107,10 @@ describe('step drawing', () => {
   const solved = (entry: (typeof corpus)[number], scale?: MeasureScale): SolveOutcome =>
     solve(entry.kind, scale ? { ...entry.input, scale } : entry.input);
 
-  it('covers every kind of task', () => {
-    expect(new Set(corpus.map((entry) => entry.kind))).toEqual(new Set(TASK_SPECS.map((spec) => spec.kind)));
+  it('covers every kind that has a coordinate argument', () => {
+    expect(new Set(corpus.map((entry) => entry.kind))).toEqual(
+      new Set(TASK_SPECS.filter((spec) => KIND_METHODS[spec.kind].includes('coordinate')).map((spec) => spec.kind)),
+    );
   });
 
   it('covers every solver step, including both branches of those that diverge', () => {

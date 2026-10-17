@@ -56,17 +56,24 @@ function runs(base: string[]): string[][] {
   return base.map((_, i) => [0, 1, 2].map((k) => base[(i + k) % base.length]));
 }
 
+/** The TeX of a point name as the step lines write it: `H₁` is `H_{1}`. */
+const texName = (name: string) => name.replace(/[₀-₉]/g, (digit) => `_{${'₀₁₂₃₄₅₆₇₈₉'.indexOf(digit)}}`);
+
 /**
- * The order of the argument: the foot `H` is not named before the step that draws the line through
- * `M` and meets the base at it, and that step says "parallel", then "perpendicular", then "similar", in this order.
+ * The order of the argument: the foot is not named before the step that draws the line through `M` and meets
+ * the base at it (the letter is read from the step, whichever the figure leaves free), and that step says "parallel",
+ * then "perpendicular", then "similar", in this order.
  */
-function expectArguedInOrder(steps: { title: string; lines: string[]; note?: string }[], where: string): void {
+function expectArguedInOrder(steps: { title: string; lines: string[]; note?: string; defines?: string }[], where: string): void {
   const at = steps.findIndex((step) => step.title === TITLE);
   expect(at, `${where}: ${steps.map((step) => step.title).join(' | ')}`).toBeGreaterThan(0);
+  // A native step defines the foot; the textbook step of the legacy argument names it in its own sentence.
+  const foot = steps[at].defines ?? steps[at].note?.match(/пересекает прямую \S+ в точке ([^\s.,]+)/)?.[1];
+  expect(foot, `${where}: the step draws the foot`).toBeTruthy();
   for (const earlier of steps.slice(0, at))
-    expect(earlier.lines.join(' '), `${where}: the foot is named before it is drawn`).not.toMatch(/MH/);
+    expect(earlier.lines.join(' '), `${where}: the foot is named before it is drawn`).not.toContain(`M${texName(foot!)}`);
   const note = steps[at].note ?? '';
-  const order = ['параллельную', 'в точке H', 'тоже перпендикулярна', 'подобны'].map((word) => note.indexOf(word));
+  const order = ['параллельную', `в точке ${foot}`, 'тоже перпендикулярна', 'подобны'].map((word) => note.indexOf(word));
   expect(
     order.every((index) => index >= 0),
     `${where}: ${note}`,

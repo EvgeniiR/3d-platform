@@ -1,0 +1,421 @@
+/** Elementary angle and directed-translation fragments from the checked proof only. */
+import { tr } from '../../i18n/messages';
+import { preferredAngle, radToTex, rootValue, valueInContextTex } from '../../math/format';
+import { radAdd, radDiv, radEq, radFromInt, radNeg, radSqrt, radSub, type Rad } from '../../math/rad';
+import type { AngleValue, Application, Claim, LineRef, ProofSnapshot, ReplayedProof } from '../claim/types';
+import {
+  angleFromValue,
+  equalityChainTex,
+  quotientSubstitutionTex,
+  ratioSubstitutionTex,
+  substitutedTerm,
+  substitutionLines,
+  tangentLines,
+  tangentNote,
+} from '../helpers';
+import type { AngleFragmentRenderer, AngleMathFragment, MathRuntime } from './angleTypes';
+import { createMathNames } from './math';
+import { vCross, vIsZero, vSub } from '../../math/vec3';
+
+const OWNED = new Set([
+  'angle.cosine',
+  'angle.right-ratio',
+  'angle.right-tangent',
+  'angle.lines',
+  'angle.lines-directions',
+  'angle.rays-directions',
+  'construction.translation',
+  'incidence.translation',
+  'metric.translation-length',
+  'parallel.on-line',
+]);
+
+export function angleMetricProfile(app: Application, consumed: ReadonlyMap<string, ReadonlySet<number>>): number | null {
+  if (!OWNED.has(app.rule)) return null;
+  switch (app.rule) {
+    case 'angle.cosine':
+      return 9;
+    case 'angle.right-ratio':
+      return 5;
+    case 'angle.right-tangent':
+      return 3;
+    case 'angle.lines':
+      return 4;
+    case 'angle.lines-directions':
+    case 'angle.rays-directions':
+      return 1;
+    case 'construction.translation':
+      return Math.max(1, app.outputs.filter((claim, i) => consumed.get(app.id)?.has(i) && claim.kind === 'equal-directed-segments').length);
+    case 'incidence.translation':
+    case 'parallel.on-line':
+      return 0;
+    case 'metric.translation-length':
+      return 7;
+    default:
+      throw new Error('Unprofiled elementary angle fragment');
+  }
+}
+
+/**
+ * The `angle.right-tangent` application whose angle this application concludes unchanged (the value passes through rays, a
+ * carrier change or a linear angle without change), or null.
+ */
+export function legTangentProducer(applications: readonly Application[], app: Application): Application | null {
+  const archive = new Map(applications.map((member) => [member.id, member]));
+  const angle = (member: Application) => member.outputs.find((claim): claim is Extract<Claim, { kind: 'angle' }> => claim.kind === 'angle');
+  const value = angle(app)?.value;
+  if (!value || value.cosSign < 0) return null;
+  const seen = new Set<string>();
+  const reach = (member: Application): Application | null => {
+    if (seen.has(member.id)) return null;
+    seen.add(member.id);
+    if (member.rule === 'angle.right-tangent') return member;
+    for (const ref of member.premises) {
+      const producer = archive.get(ref.app);
+      const produced = producer?.outputs[ref.output];
+      if (producer && produced?.kind === 'angle' && produced.value.cosSign >= 0 && radEq(produced.value.cosSquared, value.cosSquared)) {
+        const found = reach(producer);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  return reach(app);
+}
+/**
+ * `tg φ = opposite : adjacent = t`: the angle of the legs is the answer's angle, closed by its tangent. Empty where the
+ * answer is not written with `arctg`.
+ */
+export function legTangentLine(producer: Application, cosine: { readonly exact: Rad | null }, line: (edge: LineRef) => string): string[] {
+  const binding = producer.binding;
+  const tangent = cosine.exact && preferredAngle('arccos', cosine.exact);
+  if (binding.kind !== 'angle.right-tangent' || !tangent || tangent.fn !== 'arctg') return [];
+  const far = [binding.a, binding.b].find((point) => point !== binding.right)!;
+  return [
+    `\\operatorname{tg}\\varphi=\\dfrac{${line([binding.right, far])}}{${line([binding.at, binding.right])}}=${radToTex(tangent.value)}`,
+  ];
+}
+
+function cosine(value: AngleValue) {
+  const magnitude = rootValue(value.cosSquared);
+  return value.cosSign < 0
+    ? { exact: magnitude.exact && radNeg(magnitude.exact), tex: `-${magnitude.tex}`, approx: -magnitude.approx }
+    : magnitude;
+}
+
+export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: ReplayedProof, math: MathRuntime): AngleFragmentRenderer {
+  const archive = new Map(proof.applications.map((app) => [app.id, app]));
+  return (app, { block, naming, title: initialTitle = '', onUse }): AngleMathFragment | null => {
+    if (!OWNED.has(app.rule)) return null;
+    if (app.snapshot !== snapshot.id || archive.get(app.id) !== app)
+      throw new Error('Angle fragment application is outside its checked proof');
+    const names = createMathNames(naming, onUse),
+      { plain, tex, line, plainLine, plane, plainPlane } = names;
+    const lines: string[] = [],
+      notes: string[] = [],
+      segments: LineRef[] = [],
+      planes: string[] = [];
+    const angles: { at: string; first: string; second: string }[] = [];
+    let title = initialTitle;
+    const inputs = math.premises(app),
+      binding = app.binding;
+    const angle = () => {
+      const output = app.outputs.find((claim): claim is Extract<Claim, { kind: 'angle' }> => claim.kind === 'angle');
+      if (!output) throw new Error('Angle fragment needs its checked angle output');
+      return output;
+    };
+    const measured = (a: string, b: string): Rad | undefined =>
+      inputs.find(
+        (claim): claim is Extract<Claim, { kind: 'length-sq' }> =>
+          claim.kind === 'length-sq' && claim.segment.includes(a) && claim.segment.includes(b),
+      )?.value;
+    const rayLabel = (at: string, a: string, b: string) => {
+      lines.push(`\\theta=\\angle ${tex(a)}${tex(at)}${tex(b)}`);
+      segments.push([at, a], [at, b]);
+      angles.push({ at, first: a, second: b });
+    };
+    /**
+     * The sentence that ties a ray of the measured angle to the given line it replaces: the ray is parallel to the line
+     * or lies on it. Empty where the rays are the given lines themselves, or where both are replaced.
+     */
+    const replacedLineTie = (): string => {
+      if (binding.kind !== 'angle.lines') return '';
+      const ray = inputs.find((claim): claim is Extract<Claim, { kind: 'angle' }> => claim.kind === 'angle')?.target;
+      if (ray?.kind !== 'rays') return '';
+      const position = (id: string) => naming.point(id).position;
+      const same = (x: LineRef, y: LineRef) => x.every((point) => y.includes(point));
+      const collinear = (x: LineRef, y: LineRef) =>
+        !vIsZero(vSub(position(x[0]), position(x[1]))) &&
+        vIsZero(vCross(vSub(position(x[1]), position(x[0])), vSub(position(y[1]), position(y[0])))) &&
+        vIsZero(vCross(vSub(position(x[1]), position(x[0])), vSub(position(y[0]), position(x[0]))));
+      const rays: LineRef[] = [
+        [ray.at, ray.first],
+        [ray.at, ray.second],
+      ];
+      for (const [kept, replaced] of [
+        [binding.first, binding.second],
+        [binding.second, binding.first],
+      ] as const) {
+        const keptRay = rays.find((candidate) => same(candidate, kept)),
+          other = rays.find((candidate) => candidate !== keptRay);
+        if (!keptRay || !other || same(other, replaced)) continue;
+        return collinear(other, replaced)
+          ? tr('{{0}} лежит на прямой {{1}}, поэтому угол между прямыми {{2}} и {{1}} — это угол между {{2}} и {{0}}. ', [
+              plainLine(...other),
+              plainLine(...replaced),
+              plainLine(...kept),
+            ])
+          : tr('{{0}} ∥ {{1}}, поэтому угол между прямыми {{2}} и {{1}} равен углу между {{2}} и {{0}}. ', [
+              plainLine(...other),
+              plainLine(...replaced),
+              plainLine(...kept),
+            ]);
+      }
+      return '';
+    };
+    switch (binding.kind) {
+      case 'angle.cosine': {
+        const { at, a, b } = binding,
+          first = measured(at, a),
+          second = measured(at, b),
+          opposite = measured(a, b);
+        if (!first || !second || !opposite) throw new Error('Cosine fragment needs three checked sides');
+        title ||= tr('Косинус угла {{0}}', [plain(a) + plain(at) + plain(b)]);
+        rayLabel(at, a, b);
+        const x = line([at, a]),
+          y = line([at, b]),
+          z = line([a, b]);
+        const lhs = `2${x}\\cdot ${y}\\cos\\theta`,
+          numerator = radSub(radAdd(first, second), opposite);
+        lines.push(`\\begin{aligned}${lhs}&=${x}^{2}+${y}^{2}\\\\&\\quad-${z}^{2}\\end{aligned}`);
+        lines.push(
+          ...substitutionLines(
+            lhs,
+            [substitutedTerm(first), substitutedTerm(second), substitutedTerm(opposite, radFromInt(-1))],
+            radToTex(numerator),
+          ),
+        );
+        lines.push(
+          equalityChainTex([
+            '\\cos\\theta',
+            quotientSubstitutionTex(
+              [substitutedTerm(numerator)],
+              ['2', valueInContextTex(rootValue(first), 'factor'), valueInContextTex(rootValue(second), 'factor')],
+            ),
+            cosine(angle().value).tex,
+          ]),
+        );
+        segments.push([a, b]);
+        notes.push(
+          tr('Три доказанные стороны невырожденного треугольника позволяют применить теорему косинусов; знак косинуса сохраняем.'),
+        );
+        break;
+      }
+      case 'angle.right-ratio': {
+        const { at, a, b, right } = binding;
+        title ||= tr('Угол в прямоугольном треугольнике {{0}}', [[a, at, b].map(plain).join('')]);
+        rayLabel(at, a, b);
+        if (at === right) lines.push('\\theta=90^\\circ');
+        else {
+          const far = [at, a, b].find((point) => point !== at && point !== right)!;
+          let adjacent = measured(at, right),
+            opposite = measured(right, far),
+            hypotenuse = measured(at, far);
+          const knownAdjacent = adjacent,
+            knownHypotenuse = hypotenuse;
+          hypotenuse ??= adjacent && opposite ? radAdd(adjacent, opposite) : undefined;
+          adjacent ??= hypotenuse && opposite ? radSub(hypotenuse, opposite) : undefined;
+          if (!adjacent || !hypotenuse) throw new Error('Ratio fragment needs two sufficient checked sides');
+          const adjacentName = line([at, right]),
+            hypotenuseName = line([at, far]);
+          lines.push(
+            !knownHypotenuse
+              ? `\\cos\\theta=\\dfrac{${adjacentName}}{\\sqrt{${adjacentName}^{2}+${line([right, far])}^{2}}}`
+              : !knownAdjacent
+                ? `\\cos\\theta=\\dfrac{\\sqrt{${hypotenuseName}^{2}-${line([right, far])}^{2}}}{${hypotenuseName}}`
+                : `\\cos\\theta=\\dfrac{${adjacentName}}{${hypotenuseName}}`,
+          );
+          const substituted = ratioSubstitutionTex([rootValue(adjacent)], rootValue(hypotenuse)),
+            value = cosine(angle().value).tex;
+          // Where the numbers already stand as the value, the Pythagorean sum that gave the missing side is the substitution.
+          const sum = !opposite
+            ? null
+            : !knownHypotenuse
+              ? `\\dfrac{${valueInContextTex(rootValue(adjacent), 'factor')}}{\\sqrt{${radToTex(adjacent)}+${radToTex(opposite)}}}`
+              : !knownAdjacent
+                ? `\\dfrac{\\sqrt{${radToTex(hypotenuse)}-${radToTex(opposite)}}}{${rootValue(hypotenuse).tex}}`
+                : null;
+          lines.push(
+            equalityChainTex(
+              ['\\cos\\theta', ...(substituted === value && sum ? [sum] : []), substituted, value].filter(
+                (part, at, all) => at === 0 || part !== all[at - 1],
+              ),
+            ),
+          );
+        }
+        segments.push([right, a === right ? b : a]);
+        notes.push(
+          at === right
+            ? tr('Доказанная перпендикулярность сторон даёт прямой угол при их общей вершине.')
+            : tr(
+                'При доказанном прямом угле применяем теорему Пифагора к недостающей стороне; косинус острого угла равен отношению прилежащего катета к гипотенузе.',
+              ),
+        );
+        break;
+      }
+      case 'angle.right-tangent': {
+        const { at, a, b, right } = binding;
+        title ||= tr('Угол в прямоугольном треугольнике {{0}}', [[a, at, b].map(plain).join('')]);
+        rayLabel(at, a, b);
+        const far = [a, b].find((point) => point !== right)!,
+          adjacent = measured(at, right),
+          opposite = measured(right, far),
+          tangent = adjacent && opposite && radSqrt(radDiv(opposite, adjacent) ?? radFromInt(0));
+        if (!adjacent || !opposite || !tangent) throw new Error('Tangent fragment needs two checked legs and a rational ratio');
+        lines.push(`\\operatorname{tg}\\theta=\\dfrac{${line([right, far])}}{${line([at, right])}}`);
+        lines.push(
+          equalityChainTex(
+            ['\\operatorname{tg}\\theta', ratioSubstitutionTex([rootValue(opposite)], rootValue(adjacent)), radToTex(tangent)].filter(
+              (part, at, all) => at === 0 || part !== all[at - 1],
+            ),
+          ),
+        );
+        segments.push([right, far]);
+        notes.push(tr('В прямоугольном треугольнике тангенс острого угла равен отношению противолежащего катета к прилежащему.'));
+        break;
+      }
+      case 'angle.lines': {
+        const premise = inputs.find((claim): claim is Extract<Claim, { kind: 'angle' }> => claim.kind === 'angle');
+        if (!premise) throw new Error('Line angle fragment needs its checked ray angle');
+        title = tr('Угол между прямыми {{0}} и {{1}}', [plainLine(...binding.first), plainLine(...binding.second)]);
+        const c = cosine(angle().value);
+        // An angle read from the legs of a right triangle is closed by its tangent, not by a cosine nobody computed.
+        const legs = legTangentProducer(proof.applications, app),
+          byLegs = legs ? legTangentLine(legs, c, line) : [];
+        lines.push(
+          ...(byLegs.length ? byLegs : [`\\cos\\varphi=|\\cos\\theta|=${c.tex}`, ...tangentLines('arccos', c)]),
+          `\\varphi=${angleFromValue('arccos', c).tex}`,
+        );
+        segments.push(binding.first, binding.second);
+        // The intermediate theta arc belongs to its ray application. The result uses actual carriers.
+        notes.push(
+          replacedLineTie() +
+            (premise.value.cosSign < 0
+              ? tr(
+                  'Доказанные принадлежность и параллельность задают направления прямых. Угол между прямыми не больше 90°, поэтому берём модуль косинуса найденного угла между лучами.',
+                )
+              : tr(
+                  'Доказанные принадлежность и параллельность задают направления прямых; найденный угол между лучами даёт угол между прямыми.',
+                )) +
+            (byLegs.length ? '' : tangentNote('arccos', c)),
+        );
+        break;
+      }
+      case 'angle.lines-directions': {
+        title = tr('Угол между прямыми {{0}} и {{1}}', [plainLine(...binding.first), plainLine(...binding.second)]);
+        segments.push(binding.first, binding.second);
+        lines.push(`\\varphi=${angle().value.cosSign === 0 ? '90' : '0'}^\\circ`);
+        notes.push(
+          angle().value.cosSign === 0
+            ? tr('Направления прямых доказанно перпендикулярны; угол между ними равен 90°.')
+            : tr('Направления прямых доказанно параллельны; угол между ними равен нулю.'),
+        );
+        break;
+      }
+      case 'angle.rays-directions': {
+        const value = angle().value;
+        title ||= tr('Угол между лучами {{0}} и {{1}}', [plainLine(binding.at, binding.a), plainLine(binding.at, binding.b)]);
+        segments.push([binding.at, binding.a], [binding.at, binding.b]);
+        lines.push(`\\theta=${value.cosSign === 0 ? '90' : value.cosSign < 0 ? '180' : '0'}^\\circ`);
+        if (value.cosSign === 0) angles.push({ at: binding.at, first: binding.a, second: binding.b });
+        notes.push(
+          value.cosSign === 0
+            ? tr('Направления лучей доказанно перпендикулярны.')
+            : tr(
+                'Доказанные направленные доли или равные направленные отрезки определяют совпадающие либо противоположные направления лучей.',
+              ),
+        );
+        break;
+      }
+      case 'construction.translation': {
+        title = tr('Параллельный перенос в точку {{0}}', [plain(binding.origin)]);
+        const used = math.neededOutputs(app).filter((claim) => claim.kind === 'equal-directed-segments');
+        const equalities = used.length ? used : app.outputs.filter((claim) => claim.kind === 'equal-directed-segments').slice(0, 1);
+        for (const claim of equalities)
+          if (claim.kind === 'equal-directed-segments') {
+            lines.push(`\\overrightarrow{${line(claim.first)}}=\\overrightarrow{${line(claim.second)}}`);
+            segments.push(claim.first, claim.second);
+          }
+        notes.push(
+          tr('Построим {{0}} параллельным переносом: направленный отрезок {{1}} равен направленному отрезку {{2}}.', [
+            plain(binding.point),
+            plainLine(binding.origin, binding.point),
+            plainLine(binding.from, binding.to),
+          ]),
+        );
+        break;
+      }
+      case 'incidence.translation':
+        planes.push(binding.plane);
+        for (const point of [binding.point, binding.origin, binding.from, binding.to]) plain(point);
+        notes.push(
+          tr('Все три точки переноса лежат в плоскости ({{0}}), поэтому построенная точка также лежит в ней.', [plainPlane(binding.plane)]),
+        );
+        break;
+      case 'parallel.on-line':
+        segments.push(binding.first, binding.second);
+        notes.push(tr('Две доказанные различные точки на прямой определяют её направление.'));
+        break;
+      case 'metric.translation-length': {
+        const { point, origin, from, to, vertex, midpoint } = binding;
+        const vm = measured(vertex, midpoint),
+          bm = measured(from, midpoint),
+          vb = measured(vertex, from);
+        if (!vm || !bm || !vb) throw new Error('Translation metric fragment needs three checked lengths');
+        const output = app.outputs.find((claim): claim is Extract<Claim, { kind: 'length-sq' }> => claim.kind === 'length-sq');
+        if (!output) throw new Error('Translation metric fragment needs its checked result');
+        title ||= tr('Длина отрезка {{0}}', [plainLine(vertex, point)]);
+        const vx = line([vertex, point]),
+          vM = line([vertex, midpoint]),
+          bM = line([from, midpoint]),
+          vB = line([vertex, from]);
+        lines.push(`${line([from, midpoint])}=${line([midpoint, point])}`);
+        lines.push(`\\begin{aligned}${vx}^{2}&=2${vM}^{2}+2${bM}^{2}\\\\&\\quad-${vB}^{2}\\end{aligned}`);
+        lines.push(
+          ...substitutionLines(
+            `${vx}^{2}`,
+            [substitutedTerm(vm, radFromInt(2)), substitutedTerm(bm, radFromInt(2)), substitutedTerm(vb, radFromInt(-1))],
+            radToTex(output.value),
+          ),
+        );
+        lines.push(`${vx}=${rootValue(output.value).tex}`);
+        segments.push([origin, to], [from, point], [vertex, midpoint], [vertex, from], [vertex, point]);
+        notes.push(
+          tr(
+            'Диагонали построенного параллелограмма делятся пополам в {{0}}. Применяем формулу медианы к невырожденному треугольнику {{1}} и выражаем искомую сторону.',
+            [plain(midpoint), [vertex, from, point].map(plain).join('')],
+          ),
+        );
+        break;
+      }
+      default:
+        throw new Error('Owned elementary angle rule has no fragment');
+    }
+    for (const segment of segments) for (const point of segment) plain(point);
+    for (const carrier of planes) plane(carrier);
+    for (const cue of angles) for (const point of [cue.at, cue.first, cue.second]) plain(point);
+    // Preserve semantic cues from consumed shared claims without asking them for angle interpretation.
+    const shared = math.semanticCues(app, block);
+    for (const segment of shared.segments) for (const point of segment) plain(point);
+    for (const carrier of shared.planes) plane(carrier);
+    return {
+      title,
+      lines,
+      notes,
+      segments: [...segments, ...shared.segments],
+      planes: [...planes, ...shared.planes],
+      uses: names.uses(),
+      angles,
+    };
+  };
+}

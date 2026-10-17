@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { drawingPicks } from './drawingPicks';
 import { createInitialState, reducer } from './store';
+import { getTaskSpec } from '../solve/types';
 
 function setup(overrides: Partial<Parameters<typeof drawingPicks>[0]> = {}) {
   const calls = { dispatch: vi.fn(), selectObject: vi.fn(), pickStatementReference: vi.fn(() => true), clear: vi.fn(), menu: vi.fn() };
@@ -38,6 +39,36 @@ function setup(overrides: Partial<Parameters<typeof drawingPicks>[0]> = {}) {
 }
 
 describe('drawingPicks', () => {
+  it.each(['numerator', 'denominator'])(
+    'fills the %s with the figure from a native face or edge, and with a selected body from its side',
+    (key) => {
+      const state = reducer(createInitialState(), { type: 'set-task-kind', kind: 'volume-ratio' });
+      const activeSlotSpec = getTaskSpec('volume-ratio').slots.find((field) => field.key === key)!;
+      const { scenePicks, calls } = setup({ state, activeSlotSpec, bodyTargetPickActive: true, taskPickActive: true });
+      scenePicks.onPickFace?.(
+        ['A', 'B', 'C'],
+        {
+          corners: [
+            [0, 0, 0],
+            [6, 0, 0],
+            [6, 8, 0],
+          ],
+          at: [1, 1, 0],
+        },
+        false,
+      );
+      expect(calls.dispatch).toHaveBeenLastCalledWith({ type: 'set-slot-target', key, value: 'figure' });
+      scenePicks.onPickSegment?.(['B', 'A'], [0, 0, 0], false);
+      expect(calls.dispatch).toHaveBeenLastCalledWith({ type: 'set-slot-target', key, value: 'figure' });
+      scenePicks.onPickSegment?.(['A', 'B'], [0, 0, 0], false, 'polyhedron-selected');
+      expect(calls.dispatch).toHaveBeenLastCalledWith({ type: 'set-slot-target', key, value: 'polyhedron-selected' });
+      calls.dispatch.mockClear();
+      scenePicks.onPickSegment?.(['P', 'Q'], [0, 0, 0], false);
+      expect(calls.dispatch.mock.calls.some(([action]) => action.type === 'set-slot-target')).toBe(false);
+      expect(calls.selectObject).not.toHaveBeenCalled();
+    },
+  );
+
   it('selects a point and lets the construction see the press in the select tool', () => {
     const { scenePicks, calls } = setup();
     scenePicks.onPickPoint?.('A', false);

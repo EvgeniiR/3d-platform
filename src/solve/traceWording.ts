@@ -8,7 +8,7 @@ import { type StepKind } from './routes';
 import { NOTE_BUDGET, type Cue, type SolutionStep, fitNote, fitsNote } from './types';
 import { Face, FaceEdge, Introduced, PremiseDirection, Trace, TraceLine, WalkState } from './traceTypes';
 import { onLine, pointKey, withinSegment } from './traceFaces';
-import { carrierWords, edgeMembership, membershipLine, onFace, reasonText } from './traceSentences';
+import { carrierWords, edgeMembership, meetingLine, membershipLine, onFace, reasonText } from './traceSentences';
 import { inAlpha } from './traceDirections';
 import { faceOf } from './traceReach';
 import { extremes, introduce, outline, pointCue, previousSides, stamp } from './traceBoard';
@@ -143,7 +143,7 @@ export function continueEdge(w: WalkState, source: Face, edge: FaceEdge, at: V3,
     title: inside
       ? tr('След {{0}} пересекает {{1}}', [traceDisplay, edge.name.display])
       : tr('Продолжаем {{0}} {{1}}', [line, edge.name.display]),
-    lines: [`${trace}\\cap ${edge.name.tex}=${point.label.tex}`, `${edgeMembership(edge, point.label, at)}\\subset(${other.name.tex})`],
+    lines: [meetingLine(trace, edge, point.label), `${edgeMembership(edge, point.label, at)}\\subset(${other.name.tex})`],
     note: tr(
       'Прямые {{0}} и {{1}} лежат в плоскости {{2}} и не параллельны, поэтому {{3}}. Прямая {{4}} лежит и в плоскости {{5}}, значит {{6}} — точка секущей плоскости в плоскости {{7}}.',
       [
@@ -227,7 +227,7 @@ export function drawSection(
   const trace = `${ends[0].label.tex}${ends[1].label.tex}`;
   const traceDisplay = `${ends[0].label.display}${ends[1].label.display}`;
   const name = section.name;
-  const marks = hits.map((hit) => edgeMembership(hit.edge, hit.point.label, hit.point.at));
+  const marks = hits.map((hit) => meetingLine(trace, hit.edge, hit.point.label));
   const where = hits.map((hit) => `${hit.inside ? '' : tr('прямой ')}${hit.edge.name.display}`);
   const letters = hits.map((hit) => hit.point.label.display);
   const reach =
@@ -390,7 +390,9 @@ export function writeFaceTrace(w: WalkState, drawn: FaceTrace): void {
       : vertexEnds.length === 1
         ? tr('{{0}} — вершина грани {{1}}', [vertexEnds[0], face.name.display])
         : tr('{{0}} — вершины грани {{1}}', [vertexEnds.join(tr(' и ')), face.name.display]),
-    ...fresh.filter((p) => !p.vertex).map((p) => tr('{{0}} на ребре {{1}}', [p.label.display, edgeIn(p, face)!.name.display])),
+    ...fresh
+      .filter((p) => !p.vertex)
+      .map((p) => tr('{{0}} — пересечение следа с ребром {{1}}', [p.label.display, edgeIn(p, face)!.name.display])),
   ]
     .filter(Boolean)
     .join(', ');
@@ -429,7 +431,7 @@ export function writeFaceTrace(w: WalkState, drawn: FaceTrace): void {
       membershipLine(a, face),
       membershipLine(b, face),
       `\\alpha\\cap(${face.name.tex})=${trace}`,
-      ...fresh.map((p) => (p.vertex ? `${p.label.tex}\\in ${trace}` : `${trace}\\cap ${edgeIn(p, face)!.name.tex}=${p.label.tex}`)),
+      ...fresh.map((p) => (p.vertex ? `${p.label.tex}\\in ${trace}` : meetingLine(trace, edgeIn(p, face)!, p.label))),
     ];
     note =
       tr('{{0}}, {{1}}: обе точки лежат в секущей плоскости и в плоскости грани {{2}}, поэтому прямая {{3}} — след α на этой грани.', [
@@ -451,7 +453,7 @@ export function writeFaceTrace(w: WalkState, drawn: FaceTrace): void {
       membershipLine(a, face),
       ...premised.lines,
       ...(landing?.lines ?? []),
-      ...fresh.filter((p) => !p.vertex).map((p) => edgeMembership(edgeIn(p, face)!, p.label, p.at)),
+      ...fresh.filter((p) => !p.vertex).map((p) => meetingLine(trace, edgeIn(p, face)!, p.label)),
     ];
     // The theorem sentence goes first; the side's own sentence yields to it when the two do not fit.
     const tail = (room: number) => (side ? shortSideText : meetingSentence(marked!, face, room));
@@ -481,7 +483,7 @@ export function writeFaceTrace(w: WalkState, drawn: FaceTrace): void {
           ]),
       `\\alpha\\cap(${face.name.tex})=${trace}\\parallel ${reference.tex}`,
       ...(landing?.lines ?? []),
-      ...fresh.filter((p) => !p.vertex).map((p) => edgeMembership(edgeIn(p, face)!, p.label, p.at)),
+      ...fresh.filter((p) => !p.vertex).map((p) => meetingLine(trace, edgeIn(p, face)!, p.label)),
     ];
     note =
       (parallel.kind === 'line'

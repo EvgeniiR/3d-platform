@@ -27,6 +27,9 @@ export const KIND_METHODS: Record<TaskKind, readonly SolutionMethod[]> = {
   'lines-position': BOTH,
   // Proofs: the school criteria of parallel lines and planes and of skew lines (`parallelProof.ts`);
   // the concurrency of three segments by two meetings on one of them (`concurrencySchool.ts`).
+  'prove-lines-perpendicular': ['synthetic'],
+  'prove-line-plane-perpendicular': ['synthetic'],
+  'prove-planes-perpendicular': ['synthetic'],
   'prove-lines-parallel': BOTH,
   'prove-line-plane-parallel': BOTH,
   'prove-planes-parallel': BOTH,
@@ -40,6 +43,7 @@ export const KIND_METHODS: Record<TaskKind, readonly SolutionMethod[]> = {
   'triangle-area': BOTH,
   'tetrahedron-volume': BOTH,
   'solid-volume': BOTH,
+  'volume-ratio': ['synthetic'],
   'solid-surface-area': BOTH,
   // The geometric argument names a polyhedron on points built on a template figure (`pointBodySchool.ts`).
   'polyhedron-kind': BOTH,

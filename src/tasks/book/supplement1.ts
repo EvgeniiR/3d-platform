@@ -1455,7 +1455,7 @@ const ENTRIES: BookEntry[] = [
       [],
       'ru',
     ),
-    expected: 'LK=KP_{1}=\\ldots=ML',
+    expected: 'LK=KP_{1}=\\ldots=ML,\\ \\angle KLM=\\angle LKP_{1}=\\ldots=\\angle P_{3}ML=120^\\circ',
     expectedText: tr('Сечение LKP₁P₂P₃M — правильный шестиугольник', [], 'ru'),
   },
   {
@@ -1543,7 +1543,7 @@ const ENTRIES: BookEntry[] = [
       [],
       'ru',
     ),
-    expected: 'P_{1}A_{1}\\parallel D_{1}K,\\ A_{1}D_{1}\\parallel KP_{1},\\ \\angle KP_{1}A_{1}=90^\\circ',
+    expected: 'P_{1}A_{1}\\parallel D_{1}K,\\ A_{1}D_{1}\\parallel KP_{1},\\ \\angle P_{1}A_{1}D_{1}=90^\\circ',
     expectedText: tr('Сечение P₁A₁D₁K — прямоугольник', [], 'ru'),
   },
   {

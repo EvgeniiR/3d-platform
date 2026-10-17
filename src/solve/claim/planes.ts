@@ -1,0 +1,68 @@
+import type { PlaneRef } from '../../model/planeRef';
+import type { PlaneId, PlaneRecord, PointId, ProofSnapshot, Triple } from './types';
+
+type PlaneRegistry = Pick<ProofSnapshot, 'planes'>;
+/** The retained semantic reference; direction witnesses are not asserted plane members. */
+export function planeReference(record: PlaneRecord): Readonly<PlaneRef> {
+  if ('triple' in record) return { refs: record.displayOrder ?? record.triple };
+  const def = record.definition;
+  switch (def.form) {
+    case 'parallel-line':
+      return { form: def.form, refs: [...def.points, ...def.line] };
+    case 'parallel-lines':
+      return { form: def.form, refs: [def.point, ...def.lines[0], ...def.lines[1]] };
+    case 'parallel-plane':
+      return { form: def.form, refs: [def.point, ...def.reference] };
+  }
+}
+export function planeDependencies(snapshot: PlaneRegistry, id: PlaneId): readonly PointId[] {
+  const record = snapshot.planes[id];
+  return record ? planeReference(record).refs : [];
+}
+export function planeAnchors(snapshot: PlaneRegistry, id: PlaneId): readonly PointId[] {
+  const record = snapshot.planes[id];
+  if (!record) return [];
+  if ('triple' in record) return record.triple;
+  return record.definition.form === 'parallel-line' ? record.definition.points : [record.definition.point];
+}
+export function planeTriple(snapshot: PlaneRegistry, id: PlaneId): Triple | null {
+  const record = snapshot.planes[id];
+  return record && 'triple' in record ? record.triple : null;
+}
+/** Existing consumers explicitly require the through-points capability. Never invent a basis. */
+export function requirePlaneTriple(snapshot: PlaneRegistry, id: PlaneId): Triple {
+  const triple = planeTriple(snapshot, id);
+  if (!triple) throw new Error('A through-points plane is required');
+  return triple;
+}
+/** Reject mixed forms and undeclared payloads before any relative-plane admission. */
+export function validPlaneRecord(record: PlaneRecord): boolean {
+  const keys = (value: object, allowed: readonly string[]) => Object.keys(value).every((key) => allowed.includes(key));
+  const tuple = (value: readonly string[], size: number) =>
+    Array.isArray(value) && value.length === size && value.every((id) => typeof id === 'string') && new Set(value).size === size;
+  if ('triple' in record)
+    return (
+      keys(record, ['triple', 'displayOrder']) &&
+      tuple(record.triple, 3) &&
+      (record.displayOrder === undefined ||
+        (tuple(record.displayOrder, 3) && record.displayOrder.every((id) => record.triple.includes(id))))
+    );
+  if (!keys(record, ['definition']) || !record.definition) return false;
+  const d = record.definition;
+  switch (d.form) {
+    case 'parallel-line':
+      return keys(d, ['form', 'points', 'line']) && tuple(d.points, 2) && tuple(d.line, 2);
+    case 'parallel-lines':
+      return (
+        keys(d, ['form', 'point', 'lines']) &&
+        typeof d.point === 'string' &&
+        Array.isArray(d.lines) &&
+        d.lines.length === 2 &&
+        d.lines.every((line) => tuple(line, 2))
+      );
+    case 'parallel-plane':
+      return keys(d, ['form', 'point', 'reference']) && typeof d.point === 'string' && tuple(d.reference, 3);
+    default:
+      return false;
+  }
+}

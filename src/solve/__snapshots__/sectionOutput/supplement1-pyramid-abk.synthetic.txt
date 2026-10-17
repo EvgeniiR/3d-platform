@@ -18,8 +18,8 @@ warnings: none
    AB\subset\alpha
    AB\parallel CD
    \alpha\cap(CDS)=KP_{1}\parallel CD
-   P_{1}\in DS
-   note: Плоскость сечения проходит через прямую AB, параллельную CD (ABCD — квадрат), поэтому она пересекает плоскость грани CDS по прямой, параллельной CD, — проводим её через K. Сторона сечения — KP₁; P₁ на ребре DS.
+   KP_{1}\cap DS=P_{1}
+   note: Плоскость сечения проходит через прямую AB, параллельную CD (ABCD — квадрат), поэтому она пересекает плоскость грани CDS по прямой, параллельной CD, — проводим её через K. Сторона сечения — KP₁; P₁ — пересечение следа с ребром DS.
 4. Подобие треугольников SKP₁ и SCD  [trace-similarity-P1]
    KP_{1}\parallel CD
    \triangle SKP_{1}\sim\triangle SCD
@@ -37,44 +37,41 @@ warnings: none
 7. BA ∥ CD  [school-step-22]
    BA\parallel CD
    note: Концы каждой из хорд BA и CD симметричны относительно одной и той же оси симметрии правильного многоугольника, поэтому обе хорды перпендикулярны этой оси, а значит, параллельны.
-8. Стороны основания  [school-step-3]
-   AB=CD=BC=AD=6
-   note: Все стороны правильного основания равны заданной стороне.
-9. Длина P₁K из подобия  [school-step-21]
+8. Длина P₁K из подобия  [school-step-21]
    P_{1}K=\dfrac{1}{3}\,CD=\dfrac{1}{3}\cdot 6=2
    note: Треугольники SKP₁ и SCD подобны с коэффициентом 1/3 (доказано выше), поэтому P₁K = 1/3·CD.
-10. Радиус основания  [school-step-4]
+9. Радиус основания  [school-step-4]
    R=\dfrac{AB\sqrt{2}}{2}
    R=\dfrac{6\cdot \sqrt{2}}{2}=3\sqrt{2}
    OA=R=3\sqrt{2}
    note: Центр квадрата — середина его диагонали, поэтому он равноудалён от вершин. По теореме Пифагора диагональ квадрата равна a√2, а радиус описанной окружности — её половина: R = a√2/2.
-11. Боковые рёбра  [school-step-14]
+10. Боковые рёбра  [school-step-14]
    BS^2=R^2+h^2=18+36=54
    BS=CS=AS=DS=3\sqrt{6}
    note: Боковое ребро — гипотенуза прямоугольного треугольника, катеты которого равны высоте пирамиды и радиусу описанной окружности основания.
-12. Косинус угла S в треугольнике BSC  [school-step-23]
+11. Косинус угла S в треугольнике BSC  [school-step-23]
    \cos\angle BSC=\dfrac{BS^2+SC^2-BC^2}{2\,BS\cdot SC}
    \cos\angle BSC=\dfrac{54+54-36}{2\cdot 3\sqrt{6}\cdot 3\sqrt{6}}=\dfrac{2}{3}
    note: Теорема косинусов в треугольнике BSC: все три его стороны уже найдены.
-13. Длина BK по теореме косинусов  [school-step-24]
+12. Длина BK по теореме косинусов  [school-step-24]
    SK=\dfrac{1}{3}\cdot SC=\dfrac{1}{3}\cdot 3\sqrt{6}=\sqrt{6}
    BK^{2}=BS^2+SK^2-2\,BS\cdot SK\cdot\cos\angle BSK
    \begin{aligned}BK^{2}={}&54+6\\&-2\cdot 3\sqrt{6}\cdot \sqrt{6}\cdot \dfrac{2}{3}\end{aligned}
    BK^{2}=36
    BK=6
    note: Теорема косинусов в треугольнике BSK. Точка K лежит на луче SC, поэтому ∠BSK = ∠BSC.
-14. Косинус угла D в треугольнике ADS  [school-step-25]
+13. Косинус угла D в треугольнике ADS  [school-step-25]
    \cos\angle ADS=\dfrac{AD^2+DS^2-AS^2}{2\,AD\cdot DS}
    \cos\angle ADS=\dfrac{36+54-54}{2\cdot 6\cdot 3\sqrt{6}}=\dfrac{\sqrt{6}}{6}
    note: Теорема косинусов в треугольнике ADS: все три его стороны уже найдены.
-15. Длина AP₁ по теореме косинусов  [school-step-26]
+14. Длина AP₁ по теореме косинусов  [school-step-26]
    DP_{1}=\dfrac{2}{3}\cdot DS=\dfrac{2}{3}\cdot 3\sqrt{6}=2\sqrt{6}
    AP_{1}^{2}=AD^2+DP_{1}^2-2\,AD\cdot DP_{1}\cdot\cos\angle ADP_{1}
    \begin{aligned}AP_{1}^{2}={}&36+24\\&-2\cdot 6\cdot 2\sqrt{6}\cdot \dfrac{\sqrt{6}}{6}\end{aligned}
    AP_{1}^{2}=36
    AP_{1}=6
    note: Теорема косинусов в треугольнике ADP₁. Точка P₁ лежит на луче DS, поэтому ∠ADP₁ = ∠ADS.
-16. Площадь равнобедренной трапеции BAP₁K  [school-step-27]
+15. Площадь равнобедренной трапеции BAP₁K  [school-step-27]
    h^2=BK^2-\left(\dfrac{BA-P_{1}K}2\right)^2
    h^2=36-\dfrac{1}{4}\cdot 16=32
    S_{BAP_{1}K}=\dfrac{BA+P_{1}K}2\,h

@@ -1,0 +1,93 @@
+/** Whole-native-solid formulas; topology authorizes the theorem, never a numerical premise. */
+import { radDiv, radFromInt, radMul, radSign } from '../../math/rad';
+import { compare, factKey } from '../claim/identity';
+import type { Claim, Cycle, FigureSource, RuleBinding, RuleRegistry, RuleView } from '../claim/types';
+import { validateFigureSource } from './figureSources';
+import { findClaim, line, makeRule, result, sameLine } from './pilotIncidence';
+import { sectionNativeFaces } from './sectionIncidence';
+
+type SolidId = 'solid.prism-volume' | 'solid.pyramid-volume';
+type SolidBinding = Extract<RuleBinding, { kind: SolidId }>;
+const cycleKey = (cycle: Cycle) => factKey({ kind: 'convex-polygon', cycle });
+const nativeVertices = (figure: FigureSource) => [...new Set(sectionNativeFaces(figure).flat())].sort(compare);
+const sameVertices = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && new Set(a).size === a.length && a.every((point) => b.includes(point));
+
+/** The complete vertex set and the actual native base exclude selected hulls and diagonal sections. */
+function nativeShape(figure: FigureSource, binding: SolidBinding): boolean {
+  const vertices = nativeVertices(figure);
+  if (!sameVertices(binding.vertices, vertices) || binding.base.length < 3 || new Set(binding.base).size !== binding.base.length)
+    return false;
+  const key = cycleKey(binding.base);
+  if (binding.kind === 'solid.prism-volume') {
+    if (figure.kind !== 'box' && figure.kind !== 'regular-prism') return false;
+    const bases = figure.kind === 'box' ? sectionNativeFaces(figure) : [figure.bottom, figure.top];
+    return bases.some((base) => cycleKey(base) === key) && vertices.includes(binding.apex) && !binding.base.includes(binding.apex);
+  }
+  if (figure.kind === 'regular-pyramid') return binding.apex === figure.apex && key === cycleKey(figure.base);
+  return (
+    figure.kind === 'regular-tetrahedron' &&
+    figure.vertices.includes(binding.apex) &&
+    sectionNativeFaces(figure).some((base) => !base.includes(binding.apex) && cycleKey(base) === key)
+  );
+}
+
+function* bindings(kind: SolidId, view: RuleView): Iterable<SolidBinding> {
+  const figure = view.snapshot.figure;
+  if (!figure) return;
+  const areas: Extract<Claim, { kind: 'polygon-area-sq' }>[] = [];
+  const normals: Extract<Claim, { kind: 'line-perp-plane' }>[] = [];
+  for (const { claim } of view.facts) {
+    if (!view.spend()) return;
+    if (claim.kind === 'polygon-area-sq' && radSign(claim.value) > 0) areas.push(claim);
+    if (claim.kind === 'line-perp-plane') normals.push(claim);
+  }
+  const vertices = nativeVertices(figure);
+  for (const area of areas)
+    for (const normal of normals)
+      for (const foot of normal.line) {
+        if (!view.spend()) return;
+        const apex = normal.line[0] === foot ? normal.line[1] : normal.line[0];
+        const binding: SolidBinding = { kind, vertices, base: area.cycle, basePlane: normal.plane, apex, foot };
+        if (nativeShape(figure, binding)) yield binding;
+      }
+}
+function hypotheses(snapshot: RuleView['snapshot'], binding: SolidBinding, facts: readonly Claim[]): readonly Claim[] | null {
+  const figure = validateFigureSource(snapshot);
+  if (!figure || !nativeShape(figure, binding) || binding.apex === binding.foot) return null;
+  const area = findClaim(facts, 'polygon-area-sq', (claim) => cycleKey(claim.cycle) === cycleKey(binding.base) && radSign(claim.value) > 0);
+  const height = findClaim(
+    facts,
+    'length-sq',
+    (claim) => sameLine(claim.segment, [binding.apex, binding.foot]) && radSign(claim.value) > 0,
+  );
+  if (!area || !height) return null;
+  return [
+    area,
+    ...[...new Set([...binding.base, binding.foot])].map((point): Claim => ({ kind: 'in-plane', point, plane: binding.basePlane })),
+    { kind: 'line-perp-plane', line: line(binding.apex, binding.foot), plane: binding.basePlane },
+    height,
+  ];
+}
+function formula(kind: SolidId) {
+  return makeRule({
+    id: kind,
+    family: 'formula',
+    chapter: 'volumes',
+    cost: 3,
+    print: 'step',
+    bindings: (view) => bindings(kind, view),
+    hypotheses,
+    conclude(_snapshot, binding, premises) {
+      const area = premises[0],
+        height = premises.at(-1)!;
+      if (area.kind !== 'polygon-area-sq' || height.kind !== 'length-sq') return null;
+      const product = radMul(area.value, height.value);
+      const value = kind === 'solid.prism-volume' ? product : radDiv(product, radFromInt(9))!;
+      return result({ kind: 'solid-volume-sq', vertices: binding.vertices, value });
+    },
+  });
+}
+export const solidPrismVolume = formula('solid.prism-volume');
+export const solidPyramidVolume = formula('solid.pyramid-volume');
+export const SOLID_RULES: RuleRegistry = Object.freeze([solidPrismVolume, solidPyramidVolume]);

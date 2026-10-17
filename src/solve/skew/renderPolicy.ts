@@ -1,0 +1,207 @@
+/** Complete checked fragments use the same physical row envelopes in ranking and display. */
+import { factKey } from '../claim/identity';
+import { equalIsoscelesCalculations, equalIsoscelesProfile } from '../templates/equalIsosceles';
+import { rootValue } from '../../math/format';
+import { equalityChainTex } from '../helpers';
+import type { Application, LineRef, RenderBlock, RenderPolicy, ReplayedProof } from '../claim/types';
+import { renderTopologicalOrder } from '../claim/renderGraph';
+import { equalPythagoreanCalculations } from '../angles/renderPolicy';
+import { consumedSlots } from '../templates/math';
+import { distanceFormulaProfile } from '../templates/distanceMath';
+import { givenLengthRows } from '../templates/givenLengths';
+import { skewDistanceFormulaProfile } from '../templates/skewDistance';
+import { sectionShapesProfile } from '../templates/sectionShapes';
+import { linearAngleProfile } from '../templates/linearAngle';
+import { equalSideCosineProfile } from '../templates/equalSideCosine';
+
+/** Literal givens appear only in an otherwise explanatory standalone block. */
+export const standaloneSkewGivens = (applications: readonly Application[]): boolean =>
+  applications.every((app) => app.rule === 'source.admit' || app.rule.startsWith('definition.') || app.rule.startsWith('incidence.'));
+
+export function skewFormulaProfile(app: Application, consumed: ReadonlyMap<string, ReadonlySet<number>>): number {
+  return (
+    skewDistanceFormulaProfile(app, consumed) ??
+    sectionShapesProfile(app, consumed) ??
+    linearAngleProfile(app, consumed) ??
+    distanceFormulaProfile(app, consumed)
+  );
+}
+
+/** The emitted equality chain and its optional exact profile use the same wrapping helper. */
+export function sharedPythagoreanResult(group: readonly Application[], name: (line: LineRef) => string): string {
+  const results = group.map((app) => app.outputs.find((claim) => claim.kind === 'length-sq')!);
+  return equalityChainTex([...results.map((claim) => name(claim.segment)), rootValue(results[0].value).tex]);
+}
+
+export const skewIsoscelesCalculations = (applications: readonly Application[], proof: ReplayedProof) =>
+  equalIsoscelesCalculations(applications, proof).filter((group) => equalIsoscelesProfile(group, proof) !== null);
+
+/** The collector's actual midpoint premise also displays this construction's equality. */
+export function sharedMidpointRow(app: Application, groups: readonly (readonly Application[])[]): boolean {
+  return (
+    app.binding.kind === 'construction.midpoint' &&
+    app.outputs.some(
+      (claim) =>
+        claim.kind === 'division' &&
+        groups.some((group) => group.some((member) => member.premises.some((ref) => ref.fact === factKey(claim)))),
+    )
+  );
+}
+
+/** Shared calculation requires identical checked inputs and outputs, never equal coordinates. */
+export function skewBlockProfile(applications: readonly Application[], proof: ReplayedProof, name?: (line: LineRef) => string): number {
+  const consumed = consumedSlots(proof);
+  const medians = skewIsoscelesCalculations(applications, proof);
+  const raw =
+    applications.reduce((sum, app) => sum + (equalSideCosineProfile(app, proof) ?? skewFormulaProfile(app, consumed)), 0) +
+    givenLengthRows(applications, consumed);
+  // equalityChainTex wraps to at most one equality per result, including arbitrary long labels.
+  return (
+    raw -
+    medians.reduce(
+      (saved, group) =>
+        saved + group.reduce((rows, app) => rows + skewFormulaProfile(app, consumed), 0) - equalIsoscelesProfile(group, proof)!,
+      0,
+    ) -
+    applications.filter((app) => sharedMidpointRow(app, medians)).length -
+    equalPythagoreanCalculations(applications, proof).reduce(
+      (saved, group) => saved + 3 * group.length - (2 + (name ? sharedPythagoreanResult(group, name).split('\\\\').length : group.length)),
+      0,
+    )
+  );
+}
+
+/** Whole-block unions retain one introduction and an acyclic quotient before any split. */
+function semanticGroups(blocks: readonly RenderBlock[], proof: ReplayedProof): string[][] {
+  let groups = blocks.map((block) => block.applications.map((app) => app.id));
+  const apps = new Map(proof.applications.map((app) => [app.id, app]));
+  const merge = (first: string, second: string): boolean => {
+    const a = groups.find((group) => group.includes(first))!,
+      b = groups.find((group) => group.includes(second))!;
+    if (a === b) return true;
+    const merged = [...a, ...b];
+    if (merged.flatMap((id) => apps.get(id)!.introduces).length > 1) return false;
+    const candidate = [...groups.filter((group) => group !== a && group !== b), merged];
+    const owner = new Map(candidate.flatMap((group, index) => group.map((id) => [id, index] as const)));
+    const dependencies = new Map(
+      candidate.map((group, index) => [
+        index,
+        new Set(
+          group.flatMap((id) =>
+            apps
+              .get(id)!
+              .premises.map((ref) => owner.get(ref.app)!)
+              .filter((parent) => parent !== index),
+          ),
+        ),
+      ]),
+    );
+    if (
+      !renderTopologicalOrder(
+        candidate.map((_group, i) => i),
+        dependencies,
+        String,
+      )
+    )
+      return false;
+    groups = candidate;
+    return true;
+  };
+  // A midpoint and its median-as-altitude argument are one construction, when contraction is legal.
+  let before: number;
+  do {
+    before = groups.length;
+    for (const app of proof.applications) {
+      if (app.binding.kind !== 'metric.isosceles-altitude') continue;
+      const midpoint = app.binding.midpoint;
+      const constructor = proof.applications.find((member) => member.introduces.includes(midpoint));
+      if (constructor) merge(constructor.id, app.id);
+    }
+    // An earlier legal union can remove an intervening quotient node and enable the next median.
+  } while (groups.length < before);
+  // One construction stage can own the remaining calculations, then split them semantically.
+  // Foot constructions remain distinct; no temporary group is allowed two introductions.
+  const centre = proof.applications.find((app) => app.rule === 'regular.centre');
+  const median = proof.applications.find((app) => app.rule === 'metric.isosceles-altitude');
+  const main = centre?.id ?? median?.id ?? blocks[0].applications[0].id;
+  for (const group of [...groups]) if (!group.some((id) => apps.get(id)!.introduces.length)) merge(main, group[0]);
+  return groups;
+}
+
+/** Mathematical stages depend on checked rule structure, never task IDs or source coordinates. */
+function stages(applications: readonly Application[], proof: ReplayedProof): Application[][] {
+  const volume = proof.applications.some((app) => app.rule === 'distance.lines-volume');
+  const statedHeight = proof.applications.some((app) => app.rule === 'pyramid.stated-height');
+  const foot = proof.applications.some((app) => app.rule === 'metric.foot-line-lengths');
+  const hasIntroductions = proof.applications.some((app) => app.introduces.length);
+  const initialMedian = proof.applications.find((app) => app.binding.kind === 'metric.isosceles-altitude')?.binding;
+  const category = (app: Application): number | undefined => {
+    const r = app.rule,
+      b = app.binding;
+    if (!hasIntroductions) {
+      if (r === 'section.parallelogram') return volume ? 1 : 0;
+      if (r.startsWith('volume.') || r === 'area.right-triangle') return volume ? 0 : 1;
+      if (r === 'metric.pythagoras') return 2;
+      if (r.startsWith('angle.')) return 3;
+      if (r.startsWith('area.') || r === 'distance.from-volume') return volume ? 0 : 4;
+      if (r.startsWith('distance.lines-')) return volume ? 4 : 5;
+      return undefined;
+    }
+    if (!volume) {
+      if (r.startsWith('construction.') || r === 'regular.centre' || r === 'metric.division-length') return 0;
+      if (b.kind === 'metric.isosceles-altitude')
+        return initialMedian?.kind === 'metric.isosceles-altitude' && b.midpoint === initialMedian.midpoint ? 0 : 1;
+      if (r === 'pyramid.stated-height' || r === 'pyramid.height-direction' || r === 'metric.pythagoras') return 1;
+      if (r === 'metric.foot-line-lengths') return 2;
+      if (r === 'perpendicular.two-directions' || r.startsWith('distance.lines-')) return foot ? 3 : 2;
+      return undefined;
+    }
+    if (r.startsWith('construction.') || r === 'regular.centre') return 0;
+    if (r === 'metric.division-length') return statedHeight ? 0 : 1;
+    if (r === 'pyramid.height-direction') return statedHeight ? 1 : 0;
+    if (r === 'pyramid.stated-height' || r === 'metric.pythagoras' || r === 'metric.pythagoras-leg') return 1;
+    if (r === 'metric.isosceles-altitude')
+      return app.outputs.some((claim, i) => claim.kind === 'length-sq' && consumedSlots(proof).get(app.id)?.has(i)) ? 0 : 2;
+    if (r.startsWith('angle.') || r === 'perpendicular.two-directions') return 3;
+    if (r.startsWith('area.') || r.startsWith('volume.')) return 4;
+    if (r.startsWith('distance.lines-')) return 5;
+    return undefined;
+  };
+  const levels = new Map<string, number>();
+  const children = new Map<string, string[]>();
+  for (const app of applications) for (const ref of app.premises) children.set(ref.app, [...(children.get(ref.app) ?? []), app.id]);
+  // Sources and incidence belong to their earliest actual consumer, including shared native metrics.
+  for (const app of [...applications].reverse()) {
+    const later = (children.get(app.id) ?? []).map((id) => levels.get(id)!).filter((n) => n !== undefined);
+    levels.set(app.id, category(app) ?? (later.length ? Math.min(...later) : 0));
+  }
+  const result = new Map<number, Application[]>();
+  for (const app of applications) {
+    const level = Math.max(levels.get(app.id)!, ...app.premises.map((ref) => levels.get(ref.app) ?? 0));
+    levels.set(app.id, level);
+    result.set(level, [...(result.get(level) ?? []), app]);
+  }
+  return [...result].sort(([a], [b]) => a - b).map(([, members]) => members);
+}
+
+export const SKEW_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>({
+  id: 'skew-school-fragments-v2',
+  group: semanticGroups,
+  split(block, proof) {
+    const groups: string[][] = [];
+    for (const applications of stages(block.applications, proof)) {
+      let current: Application[] = [];
+      for (const app of applications) {
+        const count = skewBlockProfile([app], proof);
+        if (!Number.isSafeInteger(count) || count < 0 || count > 9) throw new Error(`Invalid skew physical row profile: ${app.rule}`);
+        if (current.length && skewBlockProfile([...current, app], proof) > 9) {
+          groups.push(current.map((member) => member.id));
+          current = [];
+        }
+        current.push(app);
+      }
+      if (current.length) groups.push(current.map((member) => member.id));
+    }
+    return groups;
+  },
+});

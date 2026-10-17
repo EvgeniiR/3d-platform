@@ -10,20 +10,20 @@ import { radToNumber } from '../math/rad';
 import { concurrency, claimRefusal, type ClaimKind } from './claims';
 import { CLAIM_FIGURES, claimCases } from './claims.testSupport';
 import { solve } from './solvers';
-import { getTaskSpec, type Pt } from './types';
+import { getTaskSpec, type Pt, type PerpendicularTaskKind } from './types';
 
 const WRONG = 'Утверждение неверно';
 
-const FLOORS: Record<ClaimKind, { holds: number; fails: number }> = {
+const FLOORS = {
   'prove-lines-parallel': { holds: 40, fails: 40 },
   'prove-lines-skew': { holds: 40, fails: 40 },
   'prove-line-plane-parallel': { holds: 100, fails: 100 },
   'prove-planes-parallel': { holds: 100, fails: 100 },
   'prove-segments-concurrent': { holds: 200, fails: 200 },
-};
+} satisfies Record<Exclude<ClaimKind, PerpendicularTaskKind>, { holds: number; fails: number }>;
 
 describe('the claim gate passes exactly the true claims, over the whole space of five figures', () => {
-  for (const kind of Object.keys(FLOORS) as ClaimKind[]) {
+  for (const kind of Object.keys(FLOORS) as (keyof typeof FLOORS)[]) {
     it(kind, () => {
       const cases = claimCases(kind);
       const failures: string[] = [];

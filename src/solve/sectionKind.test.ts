@@ -207,4 +207,21 @@ describe('sectionKindSteps on a shape the templates never cut', () => {
     expect(result.answerTex).toBe('MK=KL,\\ \\angle MKL=90^\\circ');
     expect(result.steps.at(-1)?.lines.join('\n')).toContain('\\overrightarrow{MK}\\cdot\\overrightarrow{KL}');
   });
+
+  const labelsOf = (names: string): { tex: string; display: string }[] => [...names].map((name) => ({ tex: name, display: name }));
+
+  it('shows that neither leg of a trapezoid is perpendicular to its bases', () => {
+    // Bases KL and NM, legs LM and NK, none of the four angles right.
+    const polygon = [v3int(0, 0, 0), v3int(6, 0, 0), v3int(4, 2, 0), v3int(1, 2, 0)];
+    const lines = sectionKindSteps(polygon, labelsOf('KLMN')).steps.at(-1)!.lines.join('\n');
+    expect(lines).toContain('\\overrightarrow{KL}\\cdot\\overrightarrow{LM}');
+    expect(lines).toContain('\\overrightarrow{NK}\\cdot\\overrightarrow{KL}');
+    expect(lines.match(/\\ne 0/g)).toHaveLength(2);
+  });
+
+  it('names the equal angles of a regular polygon beside its equal sides', () => {
+    const polygon = [v3int(0, 0, 0), v3int(1, 0, 0), v3int(1, 1, 0), v3int(0, 1, 0)];
+    const result = sectionKindSteps(polygon, labelsOf('ABCD'));
+    expect(result.answerTex).toMatch(/\\angle/);
+  });
 });

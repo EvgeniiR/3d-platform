@@ -14,6 +14,7 @@ import { getTaskSpec, usesBodyFormulas } from '../solve/types';
 import { statementParts } from '../tasks/statement';
 import { Button, Callout, Formula, Switch } from './atoms';
 import type { FullscreenControl } from './fullscreen';
+import { AnswerDefinitions } from './AnswerDefinitions';
 import { MethodChooser } from './MethodChooser';
 import { StatementView } from './StatementEditor';
 import { stepProgress } from './stepProgress';
@@ -173,9 +174,9 @@ export interface WalkthroughCardProps {
  * The solution walkthrough (D-099): the statement and the steps on a large card beside the
  * drawing, which stays fully editable.
  *
- * Like the step remote it keeps no state of its own. What it shows and presses is the reveal
- * the store holds (`revealed`, `revealedStage`, `activeStepId`), the answer's `hideAnswer` and
- * the drawings' `labelScale`, so folding the card or leaving the walkthrough loses nothing.
+ * Its answer notation disclosure is local and reopens closed. Lesson progress remains in the
+ * store (`revealed`, `revealedStage`, `activeStepId`), together with the answer's `hideAnswer`
+ * and the drawing's `labelScale`, so folding the card preserves the lesson progress.
  *
  * The type size follows “View → Labels → Size” rather than a setting of its own: one choice
  * for the one complaint, “cannot be seen from the back desk”. The scale is the step's factor
@@ -491,6 +492,15 @@ export function WalkthroughCard({
               </span>
             )}
           </div>
+
+          {refusal === null && solution && !state.hideAnswer ? (
+            <AnswerDefinitions
+              key={JSON.stringify([state.taskKind, state.solutionMethod, state.solutionRoute, solution.question])}
+              definitions={solution.answerDefinitions}
+              revision={solution}
+              preserveOpen={state.exploring}
+            />
+          ) : null}
 
           {followOffered ? (
             <div className="answer-follow">

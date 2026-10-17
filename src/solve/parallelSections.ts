@@ -10,9 +10,9 @@ import { tr } from '../i18n/messages';
  */
 
 import { crossSection, type SectionResult } from '../geometry/section';
-import { displayName, plainName, radToTex, valueInContextTex } from '../math/format';
+import { displayName, escapeName, plainName, radToTex, valueInContextTex } from '../math/format';
 import { radDiv, radIsZero } from '../math/rad';
-import { type V3, vCross, vDot, vEq, vIsZero, vSub } from '../math/vec3';
+import { type V3, vCross, vDot, vEq, vIsZero, vParallel, vSub } from '../math/vec3';
 import { abbreviatedLabel, abbreviatedName, sectionLabels, vectorTex, type PolygonLabel } from './helpers';
 import { parallelSectionPlanes } from './givenPlane';
 import { faceRefsForDisplay } from '../model/sceneNames';
@@ -197,5 +197,85 @@ export function parallelPlanesStep(
       [displayName(c.name)],
     ),
     cues: [alphaCue, betaCue, ...polygons],
+  };
+}
+
+/**
+ * «Плоскости параллельны» by the criterion of parallel planes: two intersecting lines of one plane are
+ * parallel to two intersecting lines of the other. α holds the first line `l₁` and is parallel to the second
+ * `l₂`; β holds `l₂` and is parallel to `l₁`. So α holds a line through a point of `l₁` parallel to `l₂` (a
+ * side of the section when one passes through that point, else an auxiliary line `m`), and β holds one
+ * through a point of `l₂` parallel to `l₁`. Both pass through the point of the other line they are drawn from.
+ */
+export function parallelPlanesByLinesStep(
+  alpha: GivenPlane,
+  beta: GivenPlane,
+  polygons: { alpha: readonly V3[]; beta: readonly V3[] },
+  labels: { alpha: readonly PolygonLabel[]; beta: readonly PolygonLabel[] },
+  cues: Cue[],
+): SolutionStep {
+  const l1: readonly [Pt, Pt] = [alpha.through[0], alpha.through[1]];
+  const l2: readonly [Pt, Pt] = [beta.through[0], beta.through[1]];
+  const direction = (line: readonly [Pt, Pt]): V3 => vSub(line[1].position, line[0].position);
+  const lineTex = (line: readonly [Pt, Pt]): string => `${escapeName(line[0].name)}${escapeName(line[1].name)}`;
+  const lineName = (line: readonly [Pt, Pt]): string => `${displayName(line[0].name)}${displayName(line[1].name)}`;
+  /** The line of a plane through a point of `own` parallel to `other`: a side of its section, or an auxiliary line named `aux`. */
+  const through = (
+    own: readonly [Pt, Pt],
+    other: readonly [Pt, Pt],
+    polygon: readonly V3[],
+    polygonLabels: readonly PolygonLabel[],
+    aux: string,
+    symbol: string,
+  ) => {
+    for (let i = 0; i < polygon.length; i += 1) {
+      const next = (i + 1) % polygon.length;
+      const from = own.find((point) => vEq(point.position, polygon[i]));
+      const to = own.find((point) => vEq(point.position, polygon[next]));
+      const end = from ?? to;
+      if (!end || (from && to) || !vParallel(vSub(polygon[next], polygon[i]), direction(other))) continue;
+      const tex = `${polygonLabels[i].tex}${polygonLabels[next].tex}`;
+      return { tex, display: `${polygonLabels[i].display}${polygonLabels[next].display}`, point: end, side: true, symbol };
+    }
+    return { tex: aux, display: aux, point: own[0], side: false, symbol };
+  };
+  const m = through(l1, l2, polygons.alpha, labels.alpha, 'm', '\\alpha');
+  const n = through(l2, l1, polygons.beta, labels.beta, 'n', '\\beta');
+  const lines = [
+    ...[
+      { own: l1, drawn: m, plane: '\\alpha', other: l2 },
+      { own: l2, drawn: n, plane: '\\beta', other: l1 },
+    ].map(({ own, drawn, plane, other }) =>
+      drawn.side
+        ? `${lineTex(own)}\\subset${plane},\\quad ${drawn.tex}\\subset${plane},\\quad ${lineTex(own)}\\cap ${drawn.tex}=${escapeName(drawn.point.name)}`
+        : `${escapeName(drawn.point.name)}\\in ${drawn.tex},\\quad ${drawn.tex}\\parallel ${lineTex(other)},\\quad ${plane}\\parallel ${lineTex(other)}\\ \\Rightarrow\\ ${drawn.tex}\\subset${plane}`,
+    ),
+    `${lineTex(l1)}\\parallel ${n.tex},\\quad ${m.tex}\\parallel ${lineTex(l2)}`,
+    '\\alpha\\parallel\\beta',
+  ];
+  const parts = [m, n].filter((drawn) => !drawn.side);
+  return {
+    id: 'planes-parallel',
+    title: tr('Плоскости α и β параллельны'),
+    lines,
+    note:
+      tr('В α лежат пересекающиеся прямые {{0}} и {{1}}, в β — {{2}} и {{3}}; {{0}} ∥ {{3}}, {{1}} ∥ {{2}}. ', [
+        lineName(l1),
+        m.display,
+        lineName(l2),
+        n.display,
+      ]) +
+      parts
+        .map((drawn) =>
+          tr('Прямая {{0}} через {{1}} параллельна {{2}} и лежит в {{3}}: эта плоскость параллельна {{2}} и содержит {{1}}. ', [
+            drawn.display,
+            displayName(drawn.point.name),
+            drawn === m ? lineName(l2) : lineName(l1),
+            drawn === m ? 'α' : 'β',
+          ]),
+        )
+        .join('') +
+      tr('По признаку параллельности плоскостей α ∥ β.'),
+    cues,
   };
 }

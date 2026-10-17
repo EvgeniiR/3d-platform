@@ -6,9 +6,13 @@ import { getMethodOptions } from './methods';
 import { TASK_SPECS, answerKey, type SolutionMethod } from './types';
 
 describe('the method table', () => {
-  it('lists every task kind, with the coordinate method for all of them', () => {
+  it('lists every task kind, with the coordinate method for all of them but the perpendicularity proofs', () => {
     expect(Object.keys(KIND_METHODS).sort()).toEqual(TASK_SPECS.map((spec) => spec.kind).sort());
-    for (const methods of Object.values(KIND_METHODS)) expect(methods).toContain('coordinate');
+    // Perpendicularity proofs are answered by the geometric family only; the coordinate table refuses them explicitly.
+    const geometricOnly = ['prove-lines-perpendicular', 'prove-line-plane-perpendicular', 'prove-planes-perpendicular'];
+    for (const [kind, methods] of Object.entries(KIND_METHODS))
+      if (geometricOnly.includes(kind)) expect(methods, kind).toEqual(['synthetic']);
+      else expect(methods, kind).toContain('coordinate');
   });
 
   it('keeps the arguments the gates of the three methods used to hard-code', () => {

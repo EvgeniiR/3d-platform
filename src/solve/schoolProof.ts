@@ -171,7 +171,23 @@ export class SchoolProof {
         const refs = def.refs.map((id) => this.point(id));
         if (refs.length === 3) {
           const middle = this.divide(refs[0], refs[1], HALF, 'M');
-          this.registerDivision(p, refs[2], middle, radRatio(2, 3), tr('Точка пересечения медиан'));
+          const face = this.written(refs)
+            .map((q) => displayName(q.name))
+            .join('');
+          this.registerDivision(
+            p,
+            refs[2],
+            middle,
+            radRatio(2, 3),
+            tr('Точка пересечения медиан'),
+            [],
+            undefined,
+            false,
+            tr(
+              '{{0}} — точка пересечения медиан треугольника {{1}}, а {{2}} — его медиана; медианы делятся точкой пересечения в отношении 2 : 1, считая от вершины.',
+              [displayName(p.name), face, `${displayName(refs[2].name)}${displayName(middle.name)}`],
+            ),
+          );
         } else if (refs.length % 2 === 0) {
           // The centre is where the diagonals meet, and the step that says so is where the class meets its name; the halves come after it.
           const diagonals = refs

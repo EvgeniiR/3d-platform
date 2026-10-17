@@ -123,9 +123,11 @@ describe('a section whose plane the task names by its corners', () => {
       const outcome = solve('section', { ...input, method });
       if (!outcome.ok) throw new Error(`${method}: ${outcome.error}`);
       const shown = text(outcome.solution.steps);
-      // The coordinate argument writes the section through its vectors: from B, not from D.
-      expect(shown, method).toContain(method === 'coordinate' ? '\\overrightarrow{BD}' : 'BDA₁');
-      expect(shown, method).not.toContain(method === 'coordinate' ? '\\overrightarrow{DB}' : 'DBA₁');
+      // The coordinate argument names the section in the task's order too; its vectors start from the corner
+      // the checked proof is canonical in (the proof does not depend on how the plane was written).
+      expect(shown, method).toContain('BDA₁');
+      expect(shown, method).not.toContain('DBA₁');
+      if (method === 'coordinate') expect(shown, method).not.toContain('A₁BD');
     }
   });
 });

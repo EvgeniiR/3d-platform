@@ -6,15 +6,7 @@ import { solve } from '../solve/solvers';
 import { getTaskSpec } from '../solve/types';
 import { LIBRARY, libraryStatementText, loadLibraryTask, type LibraryTask } from './library';
 import { isPlaneSlotValue } from '../solve/types';
-import { libraryInput } from './libraryCorpus.testSupport';
-
-/** An angle is the same written from either arm: `\\angle ABC` and `\\angle CBA` are one claim, and the methods differ in which they print. */
-function armsAlike(tex: string): string {
-  return tex.replace(/\\angle ((?:[A-Z](?:_\{\d+\})?){3})/g, (_whole, points: string) => {
-    const [first, vertex, last] = points.match(/[A-Z](?:_\{\d+\})?/g)!;
-    return `\\angle ${[first, last].sort().join('')}|${vertex}`;
-  });
-}
+import { armsAlike, libraryInput } from './libraryCorpus.testSupport';
 
 describe('authored task collection', () => {
   it('keeps stable unique identifiers', () => {

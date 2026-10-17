@@ -17,12 +17,20 @@ import { planeOfSlot } from './givenPlane';
 import { relateLines } from './lineMeeting';
 import { segmentMeetsPlane } from './segmentPlane';
 
-import type { Pt, TaskKind, SolveInput } from './types';
+import type { Pt, TaskKind, SolveInput, PerpendicularTaskKind } from './types';
 
 export type ClaimKind =
-  'prove-lines-parallel' | 'prove-line-plane-parallel' | 'prove-planes-parallel' | 'prove-lines-skew' | 'prove-segments-concurrent';
+  | PerpendicularTaskKind
+  | 'prove-lines-parallel'
+  | 'prove-line-plane-parallel'
+  | 'prove-planes-parallel'
+  | 'prove-lines-skew'
+  | 'prove-segments-concurrent';
 
 const CLAIM_KINDS: ReadonlySet<TaskKind> = new Set<TaskKind>([
+  'prove-lines-perpendicular',
+  'prove-line-plane-perpendicular',
+  'prove-planes-perpendicular',
   'prove-lines-parallel',
   'prove-line-plane-parallel',
   'prove-planes-parallel',
@@ -155,6 +163,31 @@ function ratioText(value: Rad): string | null {
 /** null when the claim holds; otherwise the sentence (D-069). */
 export function claimRefusal(kind: ClaimKind, input: SolveInput): string | null {
   switch (kind) {
+    case 'prove-lines-perpendicular': {
+      const [a, b] = input.slots.l1;
+      const [c, d] = input.slots.l2;
+      // Spatial perpendicularity concerns directions, including skew lines.
+      return radIsZero(vDot(vSub(b.position, a.position), vSub(d.position, c.position)))
+        ? null
+        : tr('{{0}}прямые {{1}} и {{2}} не перпендикулярны.', [WRONG, label(a, b), label(c, d)]);
+    }
+    case 'prove-line-plane-perpendicular': {
+      const given = planeOfSlot(input, 'plane');
+      if (typeof given === 'string') return given;
+      const [a, b] = input.slots.line;
+      return vIsZero(vCross(vSub(b.position, a.position), given.plane.normal))
+        ? null
+        : tr('{{0}}прямая {{1}} не перпендикулярна плоскости {{2}}.', [WRONG, label(a, b), given.name.display]);
+    }
+    case 'prove-planes-perpendicular': {
+      const one = planeOfSlot(input, 'plane1');
+      if (typeof one === 'string') return one;
+      const two = planeOfSlot(input, 'plane2');
+      if (typeof two === 'string') return two;
+      return radIsZero(vDot(one.plane.normal, two.plane.normal))
+        ? null
+        : tr('{{0}}плоскости {{1}} и {{2}} не перпендикулярны.', [WRONG, one.name.display, two.name.display]);
+    }
     case 'prove-lines-parallel':
     case 'prove-lines-skew':
       return linesRefusal(kind, input);

@@ -178,7 +178,7 @@ export function footLine(
       return { foot, height: own, steps: combineSteps(own.steps, holder.steps) };
     }
     const step = proof.step(
-      tr('Прямой угол у основания {{0}} к {{1}}', [segmentTitle(point, foot), segmentTitle(a, b)]),
+      tr('{{0}} ⊥ {{1}}', [segmentTitle(point, foot), segmentTitle(a, b)]),
       [`${texSegment(point, foot)}\\perp ${texSegment(a, b)},\\qquad ${texSegment(point, foot)}=${rootValue(sq).tex}`],
       tr(
         'Из трёх найденных сторон по обратной теореме Пифагора следует, что угол у основания прямой. Нужный перпендикуляр уже является стороной треугольника.',
@@ -227,10 +227,17 @@ export function footLine(
         // square a second time by a second route; the line below reads it as a check
         // against the known value instead of solving for it again.
         ...(folded ? premise!.lines : []),
+        // With the right angle given the sum of squares is the Pythagorean theorem and finds the hypotenuse; without it the
+        // hypotenuse was found independently and the sum is a check against it (the converse must not prove its own premise).
         ...(given && baseKnown
           ? []
-          : baseKnown
+          : given
             ? [
+                `${texSegment(a, b)}^2=${texSegment(point, a)}^2+${texSegment(point, b)}^2`,
+                ...substitutionLines(`${texSegment(a, b)}^2`, [substitutedTerm(pa.sq), substitutedTerm(pb.sq)], radToTex(base.sq)),
+                `${texSegment(a, b)}=${rootValue(base.sq).tex}`,
+              ]
+            : [
                 `${texSegment(point, a)}^2+${texSegment(point, b)}^2=${texSegment(a, b)}^2`,
                 // The check closes on its own line: four equalities in one — the named sum, the
                 // substitution, the value and the known square — ran past the 309 px column.
@@ -240,11 +247,6 @@ export function footLine(
                   radToTex(base.sq),
                 ),
                 `${radToTex(base.sq)}=${texSegment(a, b)}^2`,
-              ]
-            : [
-                `${texSegment(a, b)}^2=${texSegment(point, a)}^2+${texSegment(point, b)}^2`,
-                ...substitutionLines(`${texSegment(a, b)}^2`, [substitutedTerm(pa.sq), substitutedTerm(pb.sq)], radToTex(base.sq)),
-                `${texSegment(a, b)}=${rootValue(base.sq).tex}`,
               ]),
         `\\dfrac12${texSegment(point, a)}\\cdot ${texSegment(point, b)}=\\dfrac12${texSegment(a, b)}\\cdot ${texSegment(point, foot)}`,
         `${texSegment(point, foot)}=${ratioSubstitutionTex([rootValue(pa.sq), rootValue(pb.sq)], rootValue(base.sq))}=${rootValue(sq).tex}`,
@@ -263,14 +265,10 @@ export function footLine(
                 segmentTitle(a, b),
               ],
             )
-        : baseKnown
-          ? tr(
-              'Сумма квадратов двух других сторон равна квадрату уже найденной стороны {{0}}, значит, угол при вершине {{1}} прямой. Выражаем площадь этого прямоугольного треугольника двумя способами: через катеты и через гипотенузу с искомой высотой.',
-              [texSegment(a, b), texPoint(point)],
-            )
-          : tr(
-              'По обратной теореме Пифагора треугольник прямоугольный. Выражаем его площадь двумя способами: через катеты и через гипотенузу с высотой.',
-            ),
+        : tr(
+            'Сумма квадратов двух других сторон равна квадрату уже найденной стороны {{0}}, значит, угол при вершине {{1}} прямой. Выражаем площадь этого прямоугольного треугольника двумя способами: через катеты и через гипотенузу с искомой высотой.',
+            [segmentTitle(a, b), displayName(point.name)],
+          ),
       cues,
     );
     const steps = combineSteps(pa.steps, pb.steps, base.steps, folded ? right!.slice(0, -1) : (given ?? []), [step]);
@@ -434,22 +432,24 @@ function footPosition(
   cues: Cue[],
   again = false,
 ): SolutionStep {
+  // Where the foot lies, with the reason the numerator of the projection and the lengths give.
+  const triangle = proof
+    .written([point, a, b])
+    .map((p) => displayName(p.name))
+    .join('');
+  const names = [displayName(foot.name), displayName(a.name), displayName(b.name), triangle];
   const location =
     radSign(t) < 0
-      ? tr('{{0}} лежит на продолжении {{1}}{{2}} за {{3}}.', [
-          displayName(foot.name),
-          displayName(a.name),
-          displayName(b.name),
-          displayName(a.name),
-        ])
+      ? tr('Числитель отрицателен — угол {{1}} треугольника {{3}} тупой, поэтому {{0}} лежит на продолжении {{1}}{{2}} за {{1}}.', names)
       : radSign(radSub(t, RAD_ONE)) > 0
-        ? tr('{{0}} лежит на продолжении {{1}}{{2}} за {{3}}.', [
-            displayName(foot.name),
-            displayName(a.name),
-            displayName(b.name),
-            displayName(b.name),
-          ])
-        : tr('{{0}} лежит между {{1}} и {{2}}.', [displayName(foot.name), displayName(a.name), displayName(b.name)]);
+        ? tr(
+            'Угол {{1}} треугольника {{3}} острый, но {{1}}{{0}} больше {{1}}{{2}}, поэтому {{0}} лежит на продолжении {{1}}{{2}} за {{2}}.',
+            names,
+          )
+        : tr(
+            'Числитель положителен — угол {{1}} треугольника {{3}} острый, и {{1}}{{0}} меньше {{1}}{{2}}: {{0}} лежит между {{1}} и {{2}}.',
+            names,
+          );
   /*
    * Another perpendicular onto the same line lands at a foot that is already on the page: the
    * dihedral angle of two faces drops one perpendicular from each, and both reach the same
@@ -460,7 +460,7 @@ function footPosition(
   return proof.step(
     again
       ? tr('Перпендикуляр из {{0}} на {{1}} тоже попадает в {{2}}', [displayName(point.name), segmentTitle(a, b), displayName(foot.name)])
-      : tr('Положение основания высоты'),
+      : tr('Основание перпендикуляра из {{0}} на {{1}}', [displayName(point.name), segmentTitle(a, b)]),
     [...lines],
     again
       ? tr(

@@ -176,8 +176,6 @@ describe('geometric angles and explicit positional premises', () => {
 describe('elementary strategies and valid theorem domains', () => {
   it.each([
     ['school-prism6-three-perpendiculars', 'Теорема о трёх перпендикулярах'],
-    ['school-box-vertex-base-line', 'BA₁ ⊥ BC'],
-    ['school-prism3-point-face-diagonal', 'Высота через площадь равнобедренного треугольника'],
     ['school-pyramid4-diagonal-triangle', 'Площадь через высоту пирамиды'],
     ['school-pyramid6-parallel-section', 'Шесть равносторонних треугольников'],
   ])('teaches the actual advertised objective for %s', (id, title) => {
@@ -187,6 +185,32 @@ describe('elementary strategies and valid theorem domains', () => {
     const result = get(task.kind, data(loaded.loaded.scene, loaded.loaded.slots, task.kind));
     expect(result.steps.map((s) => s.title)).toContain(title);
     if (id.includes('pyramid')) expect(result.steps.some((s) => s.title.includes('по формуле Герона'))).toBe(false);
+  });
+  it('proves the vertex-to-base-line perpendicular of school-box-vertex-base-line by a named theorem in two steps', () => {
+    const task = LIBRARY.find((t) => t.id === 'school-box-vertex-base-line')!,
+      loaded = loadLibraryTask(task);
+    if (!loaded.ok) throw Error(loaded.error);
+    const result = get(task.kind, data(loaded.loaded.scene, loaded.loaded.slots, task.kind));
+    // A step prints the perpendicular, and a note names the theorem that proves it: the criterion of a line perpendicular
+    // to a plane (BC is perpendicular to the plane of the face and the line in it) or the three perpendiculars.
+    expect(result.steps.some((step) => step.lines.some((line) => /^(?:A_\{1\}B|BA_\{1\})\\perp BC$/.test(line)))).toBe(true);
+    const criterion = /BC ⟂ \([^)]+\), (?:A₁B|BA₁) ⊂ \([^)]+\) ⇒ BC ⟂ (?:A₁B|BA₁)\./;
+    const threePerpendiculars = /по теореме о трёх перпендикулярах/;
+    expect(result.steps.some((step) => criterion.test(step.note ?? '') || threePerpendiculars.test(step.note ?? ''))).toBe(true);
+    expect(result.steps.length).toBeLessThanOrEqual(2);
+  });
+  it('computes the distance of school-prism3-point-face-diagonal through the foot of the perpendicular in at most four steps', () => {
+    const task = LIBRARY.find((t) => t.id === 'school-prism3-point-face-diagonal')!,
+      loaded = loadLibraryTask(task);
+    if (!loaded.ok) throw Error(loaded.error);
+    const result = get(task.kind, data(loaded.loaded.scene, loaded.loaded.slots, task.kind));
+    expect(result.steps.length).toBeLessThanOrEqual(4);
+    const at = result.steps.findIndex((step) => step.lines.some((line) => /^AH=/.test(line)));
+    expect(at, result.steps.map((step) => step.title).join(' | ')).toBeGreaterThan(0);
+    // The foot H is drawn before the step that measures AH from it, and the projection of the side is a line of that step.
+    expect(result.steps.slice(0, at).some((step) => step.defines === 'H')).toBe(true);
+    expect(result.steps[at].lines.some((line) => /BH=/.test(line))).toBe(true);
+    expect(result.steps.flatMap((step) => step.lines).join(' ')).not.toMatch(/(?<![A-Za-z\\])t(?![A-Za-z])/);
   });
   it.each(['4', '6', '8', '12'])('uses the axis and central symmetry in midpoint sections of n=%s pyramids', (n) => {
     for (const a of ['2', '6'])

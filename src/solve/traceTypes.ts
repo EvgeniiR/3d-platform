@@ -181,7 +181,7 @@ export interface TraceRoute {
   known: KnownPoint[];
 }
 
-/** What the trace method says after its construction: the steps that measure the section, and the answer they end in. */
+/** The solution of a section by traces: the construction's steps, those that measure the section, and the answer they end in. */
 export interface TraceMeasurement {
   steps: SolutionStep[];
   answerTex: string;
@@ -199,6 +199,17 @@ export type TraceMeasure = (
   input: SolveInput,
   section: { route: TraceRoute; polygon: V3[]; labels: PolygonLabel[] },
 ) => TraceMeasurement | null;
+
+/**
+ * What the trace method says after the trace that draws the meeting of an edge with the cutting plane, for «the ratio in which
+ * the plane divides the edge» and «the length up to the meeting»: the ratio the construction established, as school steps.
+ * Null when the construction does not establish it (the coordinate way then finishes the solution).
+ */
+export type TraceSegmentMeasure = (
+  kind: 'segment-plane-ratio' | 'segment-plane-length',
+  input: SolveInput,
+  trace: { route: Pick<TraceRoute, 'steps' | 'known' | 'built'>; meeting: V3 },
+) => SolutionStep[] | null;
 
 /** The proofs that the traces of a route pass through the vertices its steps say they pass through (`traceMeasurement.ts`), set after the steps that claim them. */
 export type TraceVertexProofs = (input: SolveInput, route: TraceRoute) => SolutionStep[];
@@ -238,6 +249,9 @@ interface PartialTrace {
   steps: SolutionStep[];
   line: [Pt, Pt];
   points: KnownPoint[];
+  /** Every point the route put on the board and the auxiliary ones it built: the input of the ratio engine, as for a whole section. */
+  known: KnownPoint[];
+  built: BuiltPoint[];
   carrier: CarrierRef;
 }
 
@@ -247,6 +261,9 @@ export type PlaneTrace =
       steps: SolutionStep[];
       line: [Pt, Pt];
       points: KnownPoint[];
+      /** The whole route's points, when the trace is the construction's own (`tracesOnPlane`); the ratio engine reads them. */
+      known?: KnownPoint[];
+      built?: BuiltPoint[];
       shape: StepKind[];
       carrier: CarrierRef;
       route: RouteCode;
@@ -352,6 +369,8 @@ export interface TraceContext {
    */
   alphaChords: { chord: Segment; owners: Face[] }[];
   sections: Face[];
+  /** The parallelogram sections the cutting plane is itself: no carrier of a trace, the reason a trace lands on a vertex. */
+  alphaSections: Face[];
   chained: Side[] | null;
   /** How soon the faces alone reach each face plane: a section route must do better somewhere. */
   faceRounds: Map<number, number> | null;

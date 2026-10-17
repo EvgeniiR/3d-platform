@@ -89,7 +89,14 @@ function tracesScope(kind: TaskKind, input: SolveInput): string | null {
 export function scopeRefusal(kind: TaskKind, input: SolveInput): string | null {
   const method = input.method ?? 'coordinate';
   if (method === 'traces') return tracesScope(kind, input);
-  if (method === 'coordinate') return null;
+  if (method === 'coordinate')
+    return KIND_METHODS[kind].includes(method)
+      ? null
+      : (kind === 'volume-ratio'
+          ? tr('Для отношения объёмов тел координатно-векторный метод пока недоступен.')
+          : tr('Для доказательств перпендикулярности координатно-векторный метод пока недоступен.')) +
+          ' ' +
+          otherMethodsTail(kind, method);
   const refusal = schoolScope(kind, input, method);
   return refusal === null ? null : retargetable(refusal, kind, method);
 }

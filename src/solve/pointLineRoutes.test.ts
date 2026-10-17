@@ -97,10 +97,12 @@ describe('the distance from a point to a line', () => {
     for (const { where, steps } of all) {
       const last = steps.at(-1)!;
       if (last.lines.some((line) => line.startsWith('d=0')) || last.lines.some((line) => /\\in /.test(line))) continue;
-      const segment = /^d=(\S+?)=/.exec(last.lines[0])?.[1];
+      // The last step either converts the segment into `d`, or is the step that found the perpendicular and ends on its length.
+      const converts = /^d=(\S+?)=/.exec(last.lines[0])?.[1];
+      const segment = converts ?? /^(\S+?)=[^=]+$/.exec(last.lines.at(-1)!)?.[1];
       expect(segment, `${where}: the answer names the perpendicular`).toBeDefined();
       const [from, to] = tokens(segment!);
-      const argues = steps.slice(0, -1).some((step) => {
+      const argues = (converts ? steps.slice(0, -1) : steps).some((step) => {
         const says = /перпендикуляр|⊥|высот|прям(?:ой|ым|ого)/i.test(`${step.title} ${step.note}`);
         return says && step.lines.some((line) => line.includes(`${from}${to}`) || line.includes(`${to}${from}`));
       });
@@ -115,7 +117,7 @@ describe('the distance from a point to a line', () => {
     const name = /[A-Z][₁₂₃]?/g;
     for (const { where, steps } of all)
       steps.forEach((step, index) => {
-        const converse = /^Прямой угол у основания (\S+) к (\S+)$/.exec(step.title);
+        const converse = /^(\S+) ⊥ (\S+)$/.exec(step.title);
         if (!converse) return;
         const first = converse[1].match(name)!,
           second = converse[2].match(name)!;

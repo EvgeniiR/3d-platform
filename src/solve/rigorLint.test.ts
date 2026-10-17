@@ -1,3 +1,4 @@
+import { stepDefinedLabels } from './solutionLabels';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { displayName, plainName } from '../math/format';
 import { radIsZero } from '../math/rad';
@@ -98,7 +99,25 @@ const RULES: readonly Rule[] = [
   // A refusal is worded after solving (`wordRefusal`); a private-use placeholder that reaches the reader was never worded.
   { id: 'unworded-refusal', stage: 'A3', where: 'any', pattern: /[\uE000-\uF8FF]/u, allowed: 0 },
   { id: 'hourglass', stage: 'A2', where: 'title', pattern: /Песочные часы/, allowed: 0 },
+  // The free term of a plane equation is a lowercase d: D is a vertex of the figure in most of the library.
+  { id: 'free-term-named-D', stage: 'B1', where: 'line', pattern: /[xyz]\s*[+-]\s*D\s*=\s*0/, allowed: 0 },
   { id: 'script-P', stage: 'A2', where: 'line', pattern: /\\mathcal P/, allowed: 0 },
+  // Wording that describes the program or the bookkeeping instead of the mathematics of the step.
+  { id: 'ratio-written-in-equality', stage: 'B1', where: 'note', pattern: /записано в равенстве/, allowed: 0 },
+  {
+    id: 'program-describing-note',
+    stage: 'B1',
+    where: 'note',
+    pattern: /Грани найдены по вершинам|не выписываем|координаты находим здесь/,
+    allowed: 0,
+  },
+  {
+    id: 'right-angle-title-prose',
+    stage: 'B1',
+    where: 'title',
+    pattern: /^Прямой угол у |^Положение основания высоты|^Подобие треугольников$/,
+    allowed: 0,
+  },
   { id: 'vertex-of-figure', stage: 'A2', where: 'note', pattern: /— вершина фигуры/, allowed: 0 },
   // A4: derivations that lean on the school programme or on an undefined parameter.
   { id: 'school-programme', stage: 'A4', where: 'any', pattern: /школьной программ|школьными средствами|школьными теоремами/, allowed: 0 },
@@ -255,6 +274,47 @@ const RULES: readonly Rule[] = [
     pattern: /параллельной грани [^)]*\), поэтому след α на плоскости грани/,
     allowed: 0,
   },
+  // Textbook audit (sections): a point of a trace on the line of an edge is shown by the meeting of the trace with that line, and an
+  // extension point is said to lie on the line, not circularly «D₁ ∈ DX» (it claims that the end of the edge lies between the start and the point it is meant to place).
+  {
+    id: 'extension-membership-circular',
+    stage: 'T1',
+    where: 'line',
+    pattern: /^[A-Z](?:_\{\d\})?\\in [A-Z](?:_\{\d\})?X(?:\\subset|$)/,
+    allowed: 0,
+  },
+  {
+    id: 'trace-meeting-asserted',
+    stage: 'T1',
+    where: 'line',
+    methods: ['traces', 'synthetic'],
+    pattern: /^P(?:_\{\d\})?\\in [A-Z](?:_\{\d\})?[A-Z](?:_\{\d\})?$/,
+    allowed: 0,
+  },
+  // The answer line of a regular polygon states the equal angles beside the equal sides: equal sides alone do not make it regular.
+  {
+    id: 'regular-answer-sides-only',
+    stage: 'T1',
+    where: 'line',
+    check: ({ tag, text }) =>
+      tag.endsWith('/answer-tex') &&
+      !tag.includes('polyhedron-kind') &&
+      /^[A-Z](?:_\{\d\})?[A-Z](?:_\{\d\})?=[^,]*\\ldots=[A-Z](?:_\{\d\})?[A-Z](?:_\{\d\})?$/.test(text),
+    allowed: 0,
+  },
+  // The centre of a face or of a figure is the mean of the vertices for the reason of that figure, not for «a regular polygon or a regular tetrahedron» in general.
+  {
+    id: 'centre-premise-generic',
+    stage: 'T1',
+    where: 'note',
+    pattern: /в правильном многоугольнике и правильном тетраэдре центр совпадает/,
+    allowed: 0,
+  },
+  // Textbook audit (sections, wording): a note says what the mathematics does, not what the program does; an evaluation is not
+  // repeated after a value that already reads as the result; a plane boundary is written with school notation, not ∂.
+  { id: 'program-narration', stage: 'T2', where: 'note', pattern: /находим здесь|а не берём готовыми/, allowed: 0 },
+  { id: 'repeated-value', stage: 'T2', where: 'line', pattern: /^[a-z]=(\\dfrac\{\d+\}\{\d+\})=\1$/, allowed: 0 },
+  { id: 'boundary-notation', stage: 'T2', where: 'line', pattern: /\\partial\(/, allowed: 0 },
 ];
 
 let texts: Text[] = [];
@@ -403,8 +463,7 @@ describe('the steps of a section solution, read as a whole', () => {
       return [[sorted(match[1]), sorted(match[2])].sort().join('|')];
     });
 
-  // The two that remain: the length of a side of the section, found afterwards by the older proof that its ratio gives a parallel (`pointBodySchool.ts`), in a section-kind solution of a prism.
-  const PAIRS_ALLOWED = 2;
+  const PAIRS_ALLOWED = 0;
   it('proves one pair of triangles similar once', () => {
     const found: string[] = [];
     for (const entry of sections()) {
@@ -475,10 +534,42 @@ describe('the steps of a section solution, read as a whole', () => {
     }
     expect(found, found.join('\n')).toEqual([]);
   });
+
+  it('meets the numbered corners P₁, P₂, … of a coordinate solution in the order of the polygon', () => {
+    const found: string[] = [];
+    for (const entry of swept.filter((one) => (one.kind === 'section' || one.kind === 'section-kind') && one.method === 'coordinate')) {
+      const order: number[] = [];
+      for (const step of entry.steps)
+        for (const match of [step.title, ...step.lines, step.note ?? ''].join('\n').matchAll(/P_\{(\d)\}|P([₁-₉])/g)) {
+          const number = match[1] ? Number(match[1]) : '₀₁₂₃₄₅₆₇₈₉'.indexOf(match[2]);
+          if (!order.includes(number)) order.push(number);
+        }
+      if (order.some((number, index) => index > 0 && number < order[index - 1])) found.push(`${entry.tag}: ${order.join(',')}`);
+    }
+    expect(found, found.join('\n')).toEqual([]);
+  });
+});
+
+describe('the points a solution introduces', () => {
+  it('introduces a letter once in a solution, whatever the method', () => {
+    expect(swept.length).toBeGreaterThan(100);
+    const found: string[] = [];
+    for (const entry of swept) {
+      if (entry.kind === 'section' || entry.kind === 'section-kind') continue;
+      const seen = new Map<string, number>();
+      entry.steps.forEach((step, index) => {
+        for (const letter of stepDefinedLabels(step)) {
+          if (seen.has(letter)) found.push(`${entry.tag}: ${letter} is introduced by steps ${seen.get(letter)! + 1} and ${index + 1}`);
+          else seen.set(letter, index);
+        }
+      });
+    }
+    expect(found, found.join('\n')).toEqual([]);
+  });
 });
 
 /** The repeats that remain are older than the vertex-position work (a right angle stated by two steps, a share said in two standalone steps); a fix lowers the count in the same diff. */
-const REPEATED_LINES_ALLOWED = 16;
+const REPEATED_LINES_ALLOWED = 11;
 
 /** The rules read what they are meant to read: each wording is caught, and its corrected form is not. */
 describe('the patterns of the lint', () => {
@@ -495,6 +586,24 @@ describe('the patterns of the lint', () => {
     expect(hits('incidence-letters', 'AB=BC')).toBe(false);
     expect(hits('incidence-letters', 'CC_{1}=6')).toBe(false);
     expect(hits('incidence-letters', 'ABB_{1}')).toBe(false);
+  });
+
+  it('catches a free term named D and not one named d', () => {
+    expect(hits('free-term-named-D', 'x+y-z+D=0')).toBe(true);
+    expect(hits('free-term-named-D', 'B: 4+0-0+D=0')).toBe(false);
+    expect(hits('free-term-named-D', 'x+y-z+d=0')).toBe(false);
+    expect(hits('free-term-named-D', 'x+y-z-4=0')).toBe(false);
+  });
+
+  it('catches notes that describe the program and titles that name no result', () => {
+    expect(hits('ratio-written-in-equality', 'Отношение BK : BM записано в равенстве.', 'note')).toBe(true);
+    expect(hits('ratio-written-in-equality', 'Отношение BK : BM равно 2 : 3.', 'note')).toBe(false);
+    expect(hits('program-describing-note', 'Уравнение плоскости не выписываем: коэффициенты не сокращаются.', 'note')).toBe(true);
+    expect(hits('program-describing-note', 'Плоскость задаётся уравнением 2x + z = 0.', 'note')).toBe(false);
+    expect(hits('right-angle-title-prose', 'Прямой угол у основания AB к MB', 'title')).toBe(true);
+    expect(hits('right-angle-title-prose', 'Подобие треугольников', 'title')).toBe(true);
+    expect(hits('right-angle-title-prose', 'AB ⊥ MB', 'title')).toBe(false);
+    expect(hits('right-angle-title-prose', 'Средняя линия MN треугольника ABC', 'title')).toBe(false);
   });
 
   it('catches a control character left by a lost backslash', () => {
@@ -628,6 +737,43 @@ describe('the patterns of the lint', () => {
         'refusal',
       ),
     ).toBe(false);
+  });
+
+  it('catches the circular membership of an extension point and the asserted meeting of a trace, not their corrected forms', () => {
+    expect(hits('extension-membership-circular', 'D_{1}\\in DX\\subset(AA_{1}D_{1}D)')).toBe(true);
+    expect(hits('extension-membership-circular', 'C\\in DX')).toBe(true);
+    expect(hits('extension-membership-circular', 'X\\in\\overleftrightarrow{DD_{1}}\\subset(AA_{1}D_{1}D)')).toBe(false);
+    expect(hits('extension-membership-circular', 'KX\\cap AD=P_{1}')).toBe(false);
+    expect(hits('trace-meeting-asserted', 'P_{2}\\in AD')).toBe(true);
+    expect(hits('trace-meeting-asserted', 'P_{2}\\in AD\\subset(ABD)')).toBe(false);
+    expect(hits('trace-meeting-asserted', 'LP_{2}\\cap AD=P_{2}')).toBe(false);
+  });
+
+  it('catches an answer that lists the equal sides of a polygon and not its angles', () => {
+    const answer = (text: string) => rule('regular-answer-sides-only').check!({ tag: 'task/synthetic/answer-tex', field: 'line', text });
+    expect(answer('LK=KP_{1}=\\ldots=ML')).toBe(true);
+    expect(answer('LK=KP_{1}=\\ldots=ML,\\ \\angle MLK=\\ldots=\\angle LMP_{3}')).toBe(false);
+    expect(answer('AB\\parallel CD')).toBe(false);
+  });
+
+  it('catches program narration, a value repeated as its own evaluation and the boundary sign', () => {
+    expect(hits('program-narration', 'Её координаты находим здесь, из уравнения плоскости, а не берём готовыми.', 'note')).toBe(true);
+    expect(hits('program-narration', 'Параметр t находим из уравнения плоскости.', 'note')).toBe(false);
+    expect(hits('repeated-value', 't=\\dfrac{3}{4}=\\dfrac{3}{4}')).toBe(true);
+    expect(hits('repeated-value', 't=\\dfrac{6}{8}=\\dfrac{3}{4}')).toBe(false);
+    expect(hits('boundary-notation', '\\ell\\cap\\partial(SBD)')).toBe(true);
+    expect(hits('boundary-notation', '\\ell\\cap(SB\\cup BD\\cup DS)')).toBe(false);
+  });
+
+  it('catches a centre said to be the mean of the vertices for any regular figure', () => {
+    expect(
+      hits(
+        'centre-premise-generic',
+        'В центре симметрии противоположные вершины попарно дают одну и ту же середину; в правильном многоугольнике и правильном тетраэдре центр совпадает со средним координат вершин.',
+        'note',
+      ),
+    ).toBe(true);
+    expect(hits('centre-premise-generic', 'Центр параллелограмма — середина его диагонали.', 'note')).toBe(false);
   });
 
   it('flags a recommendation of a method that does not answer', () => {

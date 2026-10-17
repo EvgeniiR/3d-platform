@@ -346,14 +346,16 @@ export function solveConstructParallelSections(input: SolveInput): SolveOutcome 
   });
   const steps: SolutionStep[] = [
     ...first.steps,
-    ...sectionCoordinateSteps(input, alpha.plane, alphaPolygon, labels.alpha).map((step) => owned(retinted(step, 'a'), false)),
+    ...sectionCoordinateSteps(input, alpha.plane, alphaPolygon, labels.alpha, { given: alpha }).map((step) =>
+      owned(retinted(step, 'a'), false),
+    ),
     {
       ...retinted(sectionPolygonStep(alphaPolygon, labels.alpha, first.section.coincidesWithFace), 'a'),
       title: tr('Вершины первого сечения'),
     },
     { ...second.cutting.step, cues: [betaCue] },
-    ...sectionCoordinateSteps(input, beta.plane, betaPolygon, labels.beta, { idPrefix: 'beta-', planeSymbol: '\\beta' }).map((step) =>
-      owned(retinted(step, 'b'), true),
+    ...sectionCoordinateSteps(input, beta.plane, betaPolygon, labels.beta, { idPrefix: 'beta-', planeSymbol: '\\beta', given: beta }).map(
+      (step) => owned(retinted(step, 'b'), true),
     ),
     {
       ...retinted(sectionPolygonStep(betaPolygon, labels.beta, second.section.coincidesWithFace), 'b'),
@@ -407,7 +409,7 @@ function polyhedronSectionCues(section: SectionResult, color: 'result' | 'aux', 
  * complete geometry. A plane through a cube and its inscribed sphere intersects both.
  * Other intersections therefore use a muted color as context rather than as results.
  */
-function otherSections(input: SolveInput, plane: Plane, exceptId: string | null): { cues: Cue[]; warnings: string[] } {
+export function otherSections(input: SolveInput, plane: Plane, exceptId: string | null): { cues: Cue[]; warnings: string[] } {
   const cues: Cue[] = [];
   const warnings: string[] = [];
 

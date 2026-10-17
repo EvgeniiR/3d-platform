@@ -183,6 +183,10 @@
   font-size: calc(22px * var(--walkthrough-scale));
 }
 
+.walkthrough .answer-definitions .formula {
+  font-size: calc(20px * var(--walkthrough-scale));
+}
+
 .walkthrough .answer__value {
   font-size: inherit;
 }

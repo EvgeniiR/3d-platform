@@ -27,7 +27,16 @@ import { presentTemplate } from '../model/templatePresentation';
 import { templateNativeSlots } from '../model/templateNativeSlots';
 import type { Scene, SceneBody, ScenePoint } from '../model/types';
 import type { CueColor, TaskKind } from '../solve/types';
-import { FIGURE_TARGET, getTaskSpec, isPlaneSlotValue, slotFilled, isPolyhedronId, slotIds, targetTakes, taskTarget } from '../solve/types';
+import {
+  FIGURE_TARGET,
+  getTaskSpec,
+  isPlaneSlotValue,
+  slotFilled,
+  isPolyhedronId,
+  slotIds,
+  taskTarget,
+  taskTargetAt,
+} from '../solve/types';
 
 /**
  * What a statement is read from: the scene, the task and the quantity of the document. The
@@ -91,6 +100,9 @@ const FIELD_ACCENT: Record<TaskKind, Readonly<Record<string, FieldAccent>>> = {
   'segment-length': {},
   'segment-ratio': { s1: 'a', s2: 'b' },
   'lines-position': { l1: 'a', l2: 'b' },
+  'prove-lines-perpendicular': { l1: 'a', l2: 'b' },
+  'prove-line-plane-perpendicular': { plane: 'a', line: 'b' },
+  'prove-planes-perpendicular': { plane1: 'a', plane2: 'b' },
   'prove-lines-parallel': { l1: 'a', l2: 'b' },
   'prove-line-plane-parallel': { plane: 'a', line: 'b' },
   'prove-planes-parallel': { plane1: 'a', plane2: 'b' },
@@ -103,6 +115,7 @@ const FIELD_ACCENT: Record<TaskKind, Readonly<Record<string, FieldAccent>>> = {
   'triangle-area': {},
   'tetrahedron-volume': {},
   'solid-volume': { body: 'result' },
+  'volume-ratio': { numerator: 'a', denominator: 'b' },
   'solid-surface-area': { body: 'result' },
   // The kind is a word, not a picture: the faces are drawn as auxiliary polygons, no single accent to promise.
   'polyhedron-kind': {},
@@ -142,7 +155,12 @@ export function taskFieldAccent(kind: TaskKind, key: string, target?: string | n
 function accentOf(state: StatementSource, key: string): FieldAccent | undefined {
   // The solution is visible only in the walkthrough: outside it no token promises a colour.
   if (!state.solved || !state.revealed || state.walkthrough === null) return undefined;
-  return taskFieldAccent(state.taskKind, key, taskTarget(state.taskKind, state.slots));
+  if (
+    state.taskKind === 'volume-ratio' &&
+    taskTargetAt(state.taskKind, state.slots, 'numerator') === taskTargetAt(state.taskKind, state.slots, 'denominator')
+  )
+    return undefined;
+  return taskFieldAccent(state.taskKind, key, taskTargetAt(state.taskKind, state.slots, key));
 }
 
 export type StatementPart =
@@ -483,7 +501,7 @@ export function resolveStatementReference(
       const ids = slotIds(state.slots[reference.key]);
       const accent = accentOf(state, reference.key);
       if (field?.target) {
-        const target = ids[0] ?? (targetTakes(field.target, 'figure') ? 'figure' : null);
+        const target = taskTargetAt(state.taskKind, state.slots, reference.key);
         if (target === 'figure') {
           const resolved = resolveStatementReference(state, { kind: 'figure' }, validFaces);
           return {
@@ -627,6 +645,27 @@ const TASK_CLAUSES: Record<TaskKind, TemplateChunk[]> = {
     { kind: 'taskField', key: 'l2' },
     '.',
   ],
+  'prove-lines-perpendicular': [
+    tr(' докажите, что прямые '),
+    { kind: 'taskField', key: 'l1' },
+    tr(' и '),
+    { kind: 'taskField', key: 'l2' },
+    tr(' перпендикулярны.'),
+  ],
+  'prove-line-plane-perpendicular': [
+    tr(' докажите, что прямая '),
+    { kind: 'taskField', key: 'line' },
+    tr(' перпендикулярна плоскости '),
+    { kind: 'taskField', key: 'plane' },
+    '.',
+  ],
+  'prove-planes-perpendicular': [
+    tr(' докажите, что плоскости '),
+    { kind: 'taskField', key: 'plane1' },
+    tr(' и '),
+    { kind: 'taskField', key: 'plane2' },
+    tr(' перпендикулярны.'),
+  ],
   'prove-lines-parallel': [
     tr(' докажите, что прямые '),
     { kind: 'taskField', key: 'l1' },
@@ -695,6 +734,13 @@ const TASK_CLAUSES: Record<TaskKind, TemplateChunk[]> = {
    * scene, and that is not a stale hint but a false statement.
    */
   'solid-volume': [tr(' найдите объём тела.')],
+  'volume-ratio': [
+    tr(' найдите отношение объёмов '),
+    { kind: 'taskField', key: 'numerator' },
+    tr(' и '),
+    { kind: 'taskField', key: 'denominator' },
+    tr(' (первого тела ко второму).'),
+  ],
   'solid-surface-area': [tr(' найдите площадь полной поверхности тела.')],
   'polyhedron-kind': [tr(' определите вид многогранника '), { kind: 'taskField', key: 'body' }, '.'],
   section: [tr(' постройте сечение плоскостью '), { kind: 'taskField', key: 'plane' }, tr(' и найдите его площадь.')],

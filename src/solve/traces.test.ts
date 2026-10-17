@@ -40,7 +40,10 @@ describe('the parallel traces of the textbook sections', () => {
     if (!result.ok || !coordinate.ok) return [];
     expect(result.solution.answerTex).toBe(coordinate.solution.answerTex);
     expect(result.solution.answerTex).toContain(area);
-    return constructionSteps(result.solution.steps).map((step) => step.title);
+    // The proofs that a trace passes through a vertex stand between the traces; the list names the traces.
+    return constructionSteps(result.solution.steps)
+      .filter((step) => !step.id.startsWith('trace-'))
+      .map((step) => step.title);
   }
 
   it('draws the trace on CSD through K parallel to CD, since the plane ABK holds AB ∥ CD', () => {
@@ -60,7 +63,7 @@ describe('the parallel traces of the textbook sections', () => {
     if (!step.ok) return;
     const parallel = step.solution.steps.find((candidate) => candidate.title.endsWith('параллелен CD'))!;
     expect(parallel.note).toBe(
-      'Плоскость сечения проходит через прямую AB, параллельную CD (ABCD — квадрат), поэтому она пересекает плоскость грани CDS по прямой, параллельной CD, — проводим её через K. Сторона сечения — KP₁; P₁ на ребре DS.',
+      'Плоскость сечения проходит через прямую AB, параллельную CD (ABCD — квадрат), поэтому она пересекает плоскость грани CDS по прямой, параллельной CD, — проводим её через K. Сторона сечения — KP₁; P₁ — пересечение следа с ребром DS.',
     );
     expect(parallel.lines).toEqual(expect.arrayContaining(['AB\\subset\\alpha', 'AB\\parallel CD']));
     // Its drawing: the known point, the two parallel lines, and the new side with its end.
@@ -253,14 +256,14 @@ describe('the trace method from the parallels of a plane given by parallelism', 
     expect(steps[0].lines[0]).toBe('\\alpha=(K, L \\parallel SC)');
     const parallel = steps[1];
     expect(parallel.note).toBe(
-      'Плоскость α параллельна SC по условию, а SC лежит в плоскости грани BCS, поэтому α пересекает её по прямой, параллельной SC, — проводим её через L. Сторона сечения — LP₁; P₁ на ребре BC.',
+      'Плоскость α параллельна SC по условию, а SC лежит в плоскости грани BCS, поэтому α пересекает её по прямой, параллельной SC, — проводим её через L. Сторона сечения — LP₁; P₁ — пересечение следа с ребром BC.',
     );
     expect(parallel.lines).toEqual([
       'L\\in BS\\subset(BCS)',
       'SC\\parallel\\alpha',
       'SC\\subset(BCS)',
       '\\alpha\\cap(BCS)=LP_{1}\\parallel SC',
-      'P_{1}\\in BC',
+      'LP_{1}\\cap BC=P_{1}',
     ]);
     // The premise is drawn beside the trace, named, and the new side with its end.
     expect(parallel.cues.some((cue) => cue.kind === 'segment' && cue.color === 'b' && cue.label === 'SC')).toBe(true);
@@ -381,8 +384,8 @@ describe('the trace method from the parallels of a plane given by parallelism', 
     );
     expect(paired.steps[1].lines).toContain('\\alpha\\cap(ACD)=DX\\parallel AN');
     expect(paired.steps[1].defines).toBe('X');
-    // A point beyond an end of the edge is written the way a class writes it: A lies on the segment CX.
-    expect(paired.steps[2].lines).toContain('A\\in CX\\subset(ABC)');
+    // A point beyond an end of the edge lies on the line of the edge, and the formula says so.
+    expect(paired.steps[2].lines).toContain('X\\in\\overleftrightarrow{AC}\\subset(ABC)');
   });
 
   it('§7, exercise 7b: through A₁ parallel to AD₁ the trace runs on the plane of AA₁D₁D outside the face', () => {
@@ -436,7 +439,7 @@ describe('the trace method from the parallels of a plane given by parallelism', 
       'K\\in DD_{1}\\subset(BDD_{1}B_{1})',
       'BD_{1}\\subset(BDD_{1}B_{1}),\\ \\alpha\\parallel BD_{1}',
       '\\alpha\\cap(BDD_{1}B_{1})=KX\\parallel BD_{1}',
-      'X\\in BD',
+      'KX\\cap BD=X',
       'KX\\cap BB_{1}=X_{1}',
     ]);
     expect(steps[0].note).toBe(
@@ -502,7 +505,9 @@ describe('the trace method on the task book', () => {
     expect(base.cues.some((cue) => cue.kind === 'point' && cue.label === 'X')).toBe(true);
     // The step declares what it built itself; X is marked where it is first shown.
     expect(base.defines).toBeUndefined();
-    expect(result.solution.steps.find((step) => step.title === 'След на грани CC₁D₁D')!.lines).toContain('C\\in DX\\subset(CC_{1}D_{1}D)');
+    expect(result.solution.steps.find((step) => step.title === 'След на грани CC₁D₁D')!.lines).toContain(
+      'X\\in\\overleftrightarrow{CD}\\subset(CC_{1}D_{1}D)',
+    );
     const close = result.solution.steps.findIndex((step) => step.id === 'traces-close');
     expect(titles[close]).toBe('Замыкаем многоугольник сечения');
     // Every corner, and the auxiliary point X, is placed by one lemma about the trace that drew it: no plane equation is written for any of them.
@@ -515,13 +520,13 @@ describe('the trace method on the task book', () => {
     ]);
     expect(result.solution.steps.findIndex((step) => step === lemmas[0])).toBeGreaterThan(close);
     expect(titles.filter((title) => title.startsWith('Пересечение с ребром'))).toEqual([]);
-    expect(titles.filter((title) => title === 'Вершина сечения из построения' || title === 'Вершины сечения из построения')).toHaveLength(
-      1,
-    );
-    expect(titles.at(-1)).toBe('Площадь сечения');
+    // The section is measured from the ratios the construction proved: no frame, no corner is read from coordinates.
+    expect(titles.filter((title) => title.startsWith('Вершин') && title.endsWith('сечения из построения'))).toEqual([]);
+    expect(titles).not.toContain('Система координат');
+    expect(titles.at(-1)).toBe('Площадь через равносторонние треугольники');
     // The signs of every vertex and the crossings that similarity settled are not repeated.
     expect(result.solution.steps.map((step) => step.id)).not.toContain('traces-section-signs');
-    // Seven steps of construction, four lemmas, the frame and the points it needs, the corners from their shares, the area.
+    // Seven steps of construction, four lemmas, the centre of the figure and the area.
     expect(result.solution.steps.length).toBeLessThanOrEqual(20);
     expect(result.solution.answerTex).toBe('S = 12\\sqrt{3} \\approx 20,7846');
     // A step that builds a point is the first step to show it.
@@ -552,13 +557,13 @@ describe('the trace method on the task book', () => {
     // One construction on CC₁D₁D: the trace through M parallel to KL, its end on CC₁ and its meeting with DD₁.
     const parallel = construction[1];
     expect(parallel.lines).toEqual(
-      expect.arrayContaining(['\\alpha\\cap(CC_{1}D_{1}D)=MP_{3}\\parallel KL', 'P_{3}\\in CC_{1}', 'MP_{3}\\cap DD_{1}=X']),
+      expect.arrayContaining(['\\alpha\\cap(CC_{1}D_{1}D)=MP_{3}\\parallel KL', 'MP_{3}\\cap CC_{1}=P_{3}', 'MP_{3}\\cap DD_{1}=X']),
     );
     expect(parallel.note).toContain('Продолжим DD₁ до пересечения со следом — точка X.');
     expect(parallel.cues.filter((cue) => cue.kind === 'point').map((cue) => cue.kind === 'point' && cue.label)).toEqual(
       expect.arrayContaining(['M', 'P₃', 'X']),
     );
-    expect(construction[2].lines).toContain('D_{1}\\in DX\\subset(AA_{1}D_{1}D)');
+    expect(construction[2].lines).toContain('X\\in\\overleftrightarrow{DD_{1}}\\subset(AA_{1}D_{1}D)');
   });
 
   it('is offered with the same letters and the same answer as the other arguments', () => {
@@ -946,7 +951,10 @@ describe('the plane and a segment on an edge, by traces', () => {
     const ids = traced.solution.steps.map((step) => step.id);
     // Only the trace that reaches the point is drawn, not the whole section, and the number is not found twice.
     expect(ids).not.toContain('traces-close');
-    expect(ids.at(-1)).toBe(kind === 'segment-plane-ratio' ? 'traces-division-ratio' : 'traces-meeting-distance');
+    // The share of the edge comes from the similar triangles of the construction (school steps), or from the coordinates where they do not reach it.
+    expect(ids.at(-1)).toMatch(
+      kind === 'segment-plane-ratio' ? /^(traces-division-ratio|school-step-\d+)$/ : /^(traces-meeting-distance|school-step-\d+)$/,
+    );
     // The trace is the construction; the number is the coordinate method's own steps less the line's parametric form, which the trace has drawn.
     const drawn = traced.solution.steps.filter((step) => /^traces-(face|section)-/.test(step.id)).length;
     expect(drawn).toBeGreaterThan(0);
@@ -1082,7 +1090,8 @@ describe('the measurement of a section after its construction (no second derivat
         result.solution.steps.some((step) => step.id.startsWith('trace-similarity-')),
         id,
       ).toBe(true);
-      expect(titles, id).toContain('Вершина сечения из построения');
+      // The vertices come from the ratios either in the school steps (no coordinate frame at all) or, where the school argument is longer, in the coordinates' own step.
+      expect(titles.includes('Вершина сечения из построения') || !titles.includes('Система координат'), id).toBe(true);
       expect(
         titles.filter((title) => /^(Секущая плоскость|Нормаль плоскости|Пересечение с ребром .+|Вершины сечения на рёбрах)$/.test(title)),
         id,

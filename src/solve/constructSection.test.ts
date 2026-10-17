@@ -223,6 +223,9 @@ describe('“Construct parallel sections”: the pair through two lines', () => 
         if (byTraces.ok) {
           traced += 1;
           expect(answerKey(byTraces.solution)).toBe(answerKey(outcome.solution));
+          // The planes are parallel by the criterion: two intersecting lines of one parallel to two of the other.
+          expect(byTraces.solution.steps.at(-1)?.id).toBe('planes-parallel');
+          expect(byTraces.solution.steps.at(-1)?.lines.at(-1)).toBe('\\alpha\\parallel\\beta');
           const traceIds = byTraces.solution.steps.map((step) => step.id);
           expect(new Set(traceIds).size).toBe(traceIds.length);
           for (const step of byTraces.solution.steps) {

@@ -639,20 +639,55 @@ function interleave(route: ConstructionRoute, result: ConstructionRatios): Solut
   };
   for (const item of result.derived) place(item.point, item.steps, item.stepId);
   for (const group of result.continuation) place(group.point, group.steps);
-  // A trace step that says «C ∈ MX» points at the proof that follows it, where the sentence fits.
+  // A trace step does not claim «C ∈ MX» for a vertex the proof that follows it places on the trace: it points at that proof,
+  // where the sentence fits.
   const proved = route.steps.map((step, index) =>
     result.derived
       .filter((item) => item.stepId === step.id && item.steps[0]?.id.startsWith('trace-vertex-'))
-      .map((item) => ({ index, name: displayName(item.point.name) })),
+      .map((item) => ({ index, point: item.point, name: displayName(item.point.name) })),
   );
   proved.forEach((items, index) => {
-    for (const { name } of items) {
+    for (const { point, name } of items) {
+      const claim = new RegExp(`^${texPoint(point).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\\\in (?:[A-Z](?:_\\{\\d\\})?'?){2}$`);
       const hint = tr(' Почему след проходит через {{0}}, — в следующем шаге.', [name]);
       const own = placed[index][0];
-      if (own.note !== undefined && fitsNote(own.note + hint)) placed[index][0] = { ...own, note: own.note + hint };
+      placed[index][0] = { ...own, lines: own.lines.filter((line) => !claim.test(line)) };
+      if (own.note !== undefined && fitsNote(own.note + hint)) placed[index][0] = { ...placed[index][0], note: own.note + hint };
     }
   });
   return combineSteps(...placed);
+}
+
+/**
+ * The route's steps with the proof that each trace passes through a vertex set right after the trace step that claims it
+ * (with the lemmas that proof reads), and the rest of the derivation left for the caller to place after the construction.
+ */
+export function withTraceVertexProofs(
+  route: ConstructionRoute,
+  result: ConstructionRatios,
+): { steps: SolutionStep[]; rest: ConstructionRatios } {
+  const at = (item: DerivedItem) => route.steps.findIndex((step) => step.id === item.stepId);
+  /** The items set early, each with the trace step it stands after: the lemmas a proof reads stand with it, where the trace has met the line they place. */
+  const early = new Map<DerivedItem, string | undefined>();
+  const need = (item: DerivedItem, after: string | undefined = item.stepId): boolean => {
+    if (early.has(item)) return true;
+    const wanted = item.steps.flatMap((step) => step.dependsOn ?? []);
+    const before = result.derived.filter((other) => other !== item && other.steps.some((step) => wanted.includes(step.id)));
+    // A lemma that reads a point derived after the trace step stays with the rest of the derivation.
+    if (at(item) < 0 || before.some((other) => at(other) < 0 || at(other) > at(item) || !need(other, after))) return false;
+    early.set(item, after);
+    return true;
+  };
+  for (const item of result.derived) if (item.steps[0]?.id.startsWith('trace-vertex-')) need(item);
+  const placed = {
+    ...result,
+    continuation: [],
+    derived: result.derived.filter((item) => early.has(item)).map((item) => ({ ...item, stepId: early.get(item) })),
+  };
+  return {
+    steps: interleave(route, placed),
+    rest: { ...result, derived: result.derived.filter((item) => !early.has(item)) },
+  };
 }
 
 /**

@@ -95,7 +95,7 @@ export function withOnlyBody(slots: Record<string, SlotValue>, kind: TaskKind, s
   const bodyOnly = !scene.points.some((point) => point.role === 'vertex');
   const filled = { ...slots };
   for (const slot of getTaskSpec(kind).slots) {
-    if (slot.target === 'body' || (bodyOnly && targetTakes(slot.target, 'figure'))) {
+    if (slot.defaultTarget !== null && targetTakes(slot.target, 'body') && (slot.target === 'body' || bodyOnly)) {
       filled[slot.key] = [scene.bodies[0].id];
     }
   }

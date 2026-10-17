@@ -2294,6 +2294,11 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   // Dynamic figure-kind and point-construction statement references also use this
   // boundary, so an older client cannot save them back as plain object names.
   21: (raw) => ({ ...raw, version: 22 }),
+  // v23 protects the three perpendicularity proof task codes from older clients (D-076).
+  // Existing tasks, authored fields and explicitly prepared methods keep their meanings.
+  22: (raw) => ({ ...raw, version: 23 }),
+  // v24 protects the ordered volume-ratio task code; existing lessons keep their fields and method (D-076).
+  23: (raw) => ({ ...raw, version: 24 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {

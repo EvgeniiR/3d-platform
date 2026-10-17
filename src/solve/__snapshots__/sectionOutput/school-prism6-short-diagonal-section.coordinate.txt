@@ -10,11 +10,11 @@ warnings: none
 2. Координаты вершин основания  [coordinate-base]
    \ell=AB=4,\quad n=6,\quad\theta=\dfrac{360^\circ}{n}=60^\circ
    B=(\ell;0;0)=\left(4;\ 0;\ 0\right)
-   \begin{aligned}C&=\ell\left(\sum_{j=0}^{1}\cos j\theta;\ \sum_{j=0}^{1}\sin j\theta;\ 0\right)\\&=\left(6;\ 2\sqrt{3};\ 0\right)\end{aligned}
-   \begin{aligned}D&=\ell\left(\sum_{j=0}^{2}\cos j\theta;\ \sum_{j=0}^{2}\sin j\theta;\ 0\right)\\&=\left(4;\ 4\sqrt{3};\ 0\right)\end{aligned}
-   \begin{aligned}E&=\ell\left(\sum_{j=0}^{3}\cos j\theta;\ \sum_{j=0}^{3}\sin j\theta;\ 0\right)\\&=\left(0;\ 4\sqrt{3};\ 0\right)\end{aligned}
-   \begin{aligned}F&=\ell\left(\sum_{j=0}^{4}\cos j\theta;\ \sum_{j=0}^{4}\sin j\theta;\ 0\right)\\&=\left(-2;\ 2\sqrt{3};\ 0\right)\end{aligned}
-   note: ℓ — сторона основания. Каждая следующая сторона повёрнута на внешний угол θ, поэтому вершина — сумма проекций пройденных сторон ℓ(cos jθ; sin jθ); первая сторона идёт вдоль Ox.
+   \begin{aligned}C&=B+\ell\left(\cos 60^\circ;\ \sin 60^\circ;\ 0\right)\\&=\left(6;\ 2\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}D&=C+\ell\left(\cos 120^\circ;\ \sin 120^\circ;\ 0\right)\\&=\left(4;\ 4\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}E&=D+\ell\left(\cos 180^\circ;\ \sin 180^\circ;\ 0\right)\\&=\left(0;\ 4\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}F&=E+\ell\left(\cos 240^\circ;\ \sin 240^\circ;\ 0\right)\\&=\left(-2;\ 2\sqrt{3};\ 0\right)\end{aligned}
+   note: ℓ — сторона основания, первая сторона лежит на Ox; каждая следующая повёрнута на θ, поэтому следующая вершина — предыдущая плюс вектор стороны ℓ(cos φ; sin φ), где φ последовательно равен 0°, θ, 2θ и так далее.
 3. Координаты верхних вершин  [coordinate-height]
    h=3
    A_{1}=A+(0;0;h)=\left(0;\ 0;\ 3\right)

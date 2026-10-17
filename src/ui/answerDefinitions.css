@@ -1,0 +1,56 @@
+.answer-definitions {
+  display: block;
+  min-width: 0;
+  margin-block: 6px;
+}
+
+/* The collapsed walkthrough keeps the labelled control on the answer's line in its fixed strip. */
+.center-status .answer-definitions {
+  display: inline;
+  margin-inline-start: 8px;
+}
+
+.answer-definitions__toggle {
+  min-height: 40px;
+  min-width: 40px;
+}
+
+.answer-definitions__rows:not([hidden]),
+.answer-definitions__block,
+.answer-definitions__row {
+  display: block;
+}
+
+.answer-definitions__block + .answer-definitions__block {
+  margin-top: 12px;
+}
+
+.answer-definitions__row {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.answer-definitions__row .formula {
+  text-align: left;
+}
+
+@media (pointer: coarse) {
+  .answer-definitions__toggle {
+    min-height: 48px;
+    min-width: 48px;
+  }
+}
+
+@media print {
+  /* A complete answer may span pages; keep only its bounded numeric blocks together. */
+  .class-answers__table tr:has(.answer-definitions) {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+  .answer-definitions__block {
+    break-inside: avoid;
+  }
+  .answer-definitions__row {
+    overflow: visible;
+  }
+}

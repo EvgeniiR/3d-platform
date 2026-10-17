@@ -3,6 +3,7 @@ import { tr } from '../../i18n/messages';
 import { looseAnswerText, teacherVariantWarningParts, type TeacherVariantWarning, type WarningPart } from '../../tasks/classVariants';
 import type { SetEntry } from '../../tasks/classVariantsSet';
 import { Button, Callout, Formula } from '../atoms';
+import { AnswerDefinitions } from '../AnswerDefinitions';
 import { AnswerCell, ClassCard, type SheetEntry } from '../ClassVariantSheets';
 
 /** A warning of an own variant: the words, and the answers and values of its steps set as formulas. */
@@ -16,6 +17,7 @@ function WarningLine({ parts }: { parts: readonly WarningPart[] }): ReactNode {
           <span key={index}>
             {part.text !== undefined ? `${part.text} ` : ''}
             <Formula tex={part.tex} />
+            <AnswerDefinitions definitions={part.definitions} />
           </span>
         ),
       )}

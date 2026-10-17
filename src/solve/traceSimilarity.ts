@@ -1197,7 +1197,8 @@ export function placeByTrace(ctx: SimilarityContext, target: SimilarityTarget, i
     const here = frame.indexOf(target.point);
     for (const alternative of frame.from(here)) {
       if (sameEdge(alternative, q)) continue;
-      const ends = frame.ends(alternative);
+      // The ends in the edge's own order: the lemmas count the share from `alternative.a`.
+      const ends: [Pt, Pt] = [frame.vertex(alternative.a), frame.vertex(alternative.b)];
       const t = vEq(ends[0].position, target.point.position) ? RAD_ZERO : RAD_ONE;
       const other = via(alternative, ends, t);
       if (other && (!found || other.weight < found.weight)) found = other;

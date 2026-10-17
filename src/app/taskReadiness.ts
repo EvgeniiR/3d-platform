@@ -1,12 +1,12 @@
 import { tr } from '../i18n/messages';
 import type { SolutionMethodOption } from '../solve/methods';
-import { FIGURE_TARGET, getTaskSpec, slotFilled, slotIds, targetTakes, type SlotSpec } from '../solve/types';
+import { getTaskSpec, slotFilled, slotIds, targetDefault, type SlotSpec } from '../solve/types';
 import type { AppState } from './store';
 
 /**
  * What a field that takes an object (a body, a polyhedron, the figure) holds right now.
  *
- * An empty field means the polyhedron — but only on a scene that has one. On a scene of
+ * An empty field uses its declared figure default unless it requires an explicit choice. On a scene of
  * round bodies alone there is nothing for that default to point at, the reducer refuses
  * `figure` there, and the field must ask for a body instead of offering an object the scene
  * does not contain.
@@ -14,7 +14,7 @@ import type { AppState } from './store';
 export function targetFieldValue(state: Pick<AppState, 'scene' | 'slots'>, field: SlotSpec): string {
   if (field.target === undefined) return '';
   const hasFigure = state.scene.points.some((point) => point.role === 'vertex');
-  return slotIds(state.slots[field.key])[0] ?? (targetTakes(field.target, 'figure') && hasFigure ? FIGURE_TARGET : '');
+  return slotIds(state.slots[field.key])[0] ?? (hasFigure ? (targetDefault(field) ?? '') : '');
 }
 
 /** Whether every field of the task holds what it needs: the one answer for the problem column and the walkthrough. */

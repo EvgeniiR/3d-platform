@@ -25,6 +25,7 @@ import type { TaskKind, SolveInput } from './types';
 type Part = 'object' | 'value' | 'method' | 'route' | 'scale';
 const PARTS: { [Field in keyof SolveInput]-?: Part } = {
   method: 'method',
+  chapter: 'value',
   route: 'route',
   scene: 'object',
   slots: 'object',
@@ -35,6 +36,7 @@ const PARTS: { [Field in keyof SolveInput]-?: Part } = {
   bodies: 'object',
   polyhedra: 'object',
   targets: 'object',
+  targetSlots: 'object',
   scale: 'scale',
   planes: 'object',
   planeNames: 'object',

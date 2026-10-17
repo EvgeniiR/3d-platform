@@ -178,6 +178,8 @@ collision checks continue to inspect the actual displayed rectangles.
 
 ## The unit suite has two tiers
 
+`npm run --silent solve:dump` collects deterministic printed solver records (or historical tuples with `-- --format tuples`), `npm run --silent solve:stats -- <dump.json>` summarizes either format, and `npm run solve:bench` checks the reference benchmark; dump diagnostics remain heuristic until proof provenance is available.
+
 `npm test` runs every grid, every task of the book and every cell. `npm run test:fast`
 (`TEST_TIER=fast`) runs the same files with the heavy sweeps thinned, which is the tier
 to iterate with; the full tier runs once, when the work is complete. A sweep is thinned,

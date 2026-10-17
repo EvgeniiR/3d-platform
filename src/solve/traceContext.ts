@@ -318,14 +318,16 @@ export function traceContext(
   // never one the coordinates suggest. A section parallel to α, or holding a line of α among
   // its sides, has no trace to add.
   const sections: Face[] = [];
+  const alphaSections: Face[] = [];
   ctx.sections = sections;
+  ctx.alphaSections = alphaSections;
   const figureCorners = figure ? figure.vertices.map((at) => known.find((point) => vEq(point.position, at))) : [];
   if (figure && figureCorners.every((point) => point !== undefined)) {
     const cornerPts = figureCorners as Pt[];
     const edgeByKey = new Map<string, FaceEdge>();
     for (const face of read.faces) for (const edge of face.edges) if (!edgeByKey.has(edge.key)) edgeByKey.set(edge.key, edge);
     for (const section of standardSections(figure, faces, (index) => nameLabel(cornerPts[index].name))) {
-      if (vIsZero(vCross(section.plane.normal, alpha.normal))) continue;
+      const parallelPlane = vIsZero(vCross(section.plane.normal, alpha.normal));
       const edges = section.sides.map(({ from, to }): FaceEdge => {
         const [p, q] = [figure.vertices[from], figure.vertices[to]];
         const key = [pointKey(p), pointKey(q)].sort().join('#');
@@ -346,12 +348,6 @@ export function traceContext(
           diagonal: true,
         };
       });
-      if (edges.some((edge) => inAlpha(ctx, edge.from) && inAlpha(ctx, edge.to))) continue;
-      for (const edge of edges) {
-        if (edgePoints.has(edge.key)) continue;
-        const hit = crossPlane(edge.from, vSub(edge.to, edge.from), alpha);
-        edgePoints.set(edge.key, hit.ok ? hit.at : null);
-      }
       const refs = namedPlane(section.vertices, input.planeNames) ?? section.indices.map((index) => cornerPts[index]);
       const name = planeLabel(section.vertices, input) ?? section.name;
       // A section through two parallel edges is a parallelogram by its definition; a pyramid's
@@ -364,8 +360,8 @@ export function traceContext(
       const fact = parallelogram
         ? `${parallelogram[0].name.tex}\\parallel ${parallelogram[1].name.tex},\\ ${parallelogram[0].name.tex}=${parallelogram[1].name.tex}`
         : `${diagonal?.name.tex ?? ''}\\subset(${name.tex})`;
-      sections.push({
-        index: read.faces.length + sections.length,
+      const built = (index: number): Face => ({
+        index,
         vertices: section.vertices,
         plane: section.plane,
         edges,
@@ -386,6 +382,16 @@ export function traceContext(
             : {}),
         },
       });
+      // The section that is α itself is no carrier of a trace, but it is the reason a trace lands on a vertex.
+      if (parallelogram && edges.every((edge) => inAlpha(ctx, edge.from) && inAlpha(ctx, edge.to))) alphaSections.push(built(-1));
+      // A section parallel to α, or holding a line of α among its sides, has no trace to add.
+      if (parallelPlane || edges.some((edge) => inAlpha(ctx, edge.from) && inAlpha(ctx, edge.to))) continue;
+      for (const edge of edges) {
+        if (edgePoints.has(edge.key)) continue;
+        const hit = crossPlane(edge.from, vSub(edge.to, edge.from), alpha);
+        edgePoints.set(edge.key, hit.ok ? hit.at : null);
+      }
+      sections.push(built(read.faces.length + sections.length));
     }
   }
   // A given point stands in a section as a corner or on the line of a side, never inside it:

@@ -18,6 +18,7 @@ import {
 import { ExprError, canonicalExpression, cosDeg, parseExact, sinDeg } from './parse';
 import {
   reduceByRationalFactor,
+  reducedNormal,
   simplifyDirection,
   angleAnswer,
   preferredAngle,
@@ -467,5 +468,37 @@ describe('reducing a direction that has roots', () => {
           expect(simplifyDirection(vector).changed).toBe(false);
           expect(changed).toBe(k > 1 || sign < 0);
         }
+  });
+});
+
+describe('cutting a normal by its common positive factor', () => {
+  it('keeps the orientation, leaves no common factor and is idempotent over integer and root coordinates', () => {
+    const root3 = parseExact('√3');
+    for (const k of [1, 2, 3, 12, 16])
+      for (const [x, y, z] of [
+        [1, 1, 1],
+        [4, -3, 0],
+        [0, -1, 1],
+        [4, 3, 1],
+        [0, 0, 5],
+        [-2, 0, 3],
+      ])
+        for (const sign of [1, -1])
+          for (const root of [false, true]) {
+            const scale = (n: number) => (root ? radMul(root3, radFromInt(sign * k * n)) : radFromInt(sign * k * n));
+            const v = { x: scale(x), y: scale(y), z: scale(z) };
+            const cut = reducedNormal(v);
+            // Parallel to the original, pointing the same way.
+            expect(radEq(radMul(cut.y, v.x), radMul(cut.x, v.y))).toBe(true);
+            expect(radEq(radMul(cut.z, v.x), radMul(cut.x, v.z))).toBe(true);
+            expect(radEq(radMul(cut.z, v.y), radMul(cut.y, v.z))).toBe(true);
+            const along = [v.x, v.y, v.z].findIndex((c) => radSign(c) !== 0);
+            const first = [v.x, v.y, v.z][along],
+              cutFirst = [cut.x, cut.y, cut.z][along];
+            expect(radSign(cutFirst)).toBe(radSign(first));
+            // Nothing is left to cut, and the cut of a cut is itself.
+            const again = reducedNormal(cut);
+            expect([again.x, again.y, again.z].every((c, at) => radEq(c, [cut.x, cut.y, cut.z][at]))).toBe(true);
+          }
   });
 });

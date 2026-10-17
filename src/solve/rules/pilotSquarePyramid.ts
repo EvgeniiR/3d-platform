@@ -1,0 +1,239 @@
+import { auxiliaryId, compare, factKey } from '../claim/identity';
+import type { Claim, Square } from '../claim/types';
+import { parseExact } from '../../math/parse';
+import { radEq, radMul, radMulRat } from '../../math/rad';
+import { rat } from '../../math/rational';
+import { boundExistence, boundPremises, existence, findClaim, line, makeRule, orthogonal, result } from './pilotIncidence';
+import { validateFigureSource } from './figureSources';
+
+const HALF = parseExact('1/2');
+const squareClaim = (cycle: Square): Claim => ({ kind: 'square', cycle });
+function midpoint(facts: readonly Claim[], point: string, a: string, b: string) {
+  return findClaim(
+    facts,
+    'division',
+    (claim) => claim.point === point && ((claim.a === a && claim.b === b) || (claim.a === b && claim.b === a)) && radEq(claim.t, HALF),
+  );
+}
+export const constructionMidpoint = makeRule({
+  id: 'construction.midpoint',
+  family: 'construction',
+  chapter: 'foundations',
+  cost: 0,
+  print: 'step',
+  *bindings(view) {
+    for (const [point, record] of Object.entries(view.snapshot.points).sort(([a], [b]) => compare(a, b)))
+      if (record.origin === 'auxiliary' && record.definition.kind === 'midpoint')
+        yield { kind: 'construction.midpoint', point, a: record.definition.a, b: record.definition.b };
+  },
+  bound: {
+    domain(view, binding) {
+      const record = view.snapshot.points[binding.point],
+        definition = record?.definition;
+      return (
+        record?.origin === 'auxiliary' &&
+        definition?.kind === 'midpoint' &&
+        definition.a === binding.a &&
+        definition.b === binding.b &&
+        binding.a !== binding.b &&
+        auxiliaryId(definition) === binding.point
+      );
+    },
+    select: (view, binding) => boundExistence(view, [binding.a, binding.b]),
+  },
+  hypotheses: (snapshot, binding, facts) => existence(snapshot, [binding.a, binding.b], facts),
+  conclude(snapshot, binding) {
+    const record = snapshot.points[binding.point],
+      definition = record?.definition;
+    if (
+      record?.origin !== 'auxiliary' ||
+      definition?.kind !== 'midpoint' ||
+      definition.a !== binding.a ||
+      definition.b !== binding.b ||
+      binding.a === binding.b ||
+      auxiliaryId(definition) !== binding.point
+    )
+      return null;
+    return { outputs: [{ kind: 'division', point: binding.point, a: binding.a, b: binding.b, t: HALF }], introduces: [binding.point] };
+  },
+});
+export const squareCentre = makeRule({
+  id: 'square.centre',
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 1,
+  *bindings(view) {
+    for (const { claim } of view.facts)
+      if (claim.kind === 'square')
+        for (const { claim: division } of view.facts) {
+          if (!view.spend()) return;
+          if (division.kind === 'division') yield { kind: 'square.centre', square: claim.cycle, centre: division.point };
+        }
+  },
+  bound: {
+    domain: () => true,
+    *select(view, binding) {
+      const square = boundPremises(view, [squareClaim(binding.square)]);
+      if (!square) return;
+      const [a, b, c, d] = binding.square;
+      for (const division of view.matching(
+        'division',
+        (claim) =>
+          claim.point === binding.centre &&
+          radEq(claim.t, HALF) &&
+          ((claim.a === a && claim.b === c) ||
+            (claim.a === c && claim.b === a) ||
+            (claim.a === b && claim.b === d) ||
+            (claim.a === d && claim.b === b)),
+      )) {
+        if (!view.spend()) return;
+        yield [...square, division];
+      }
+    },
+  },
+  hypotheses(_snapshot, binding, facts) {
+    const [a, b, c, d] = binding.square;
+    const division = midpoint(facts, binding.centre, a, c) ?? midpoint(facts, binding.centre, b, d);
+    return division ? [squareClaim(binding.square), division] : null;
+  },
+  conclude: (_snapshot, binding) => result({ kind: 'centre', point: binding.centre, square: binding.square }),
+});
+/** The centre claim of a square, from either of its two producers: the midpoint of a diagonal or the regular centre. */
+const centreClaims = (binding: { readonly square: Square; readonly centre: string }): Claim[] => [
+  { kind: 'centre', point: binding.centre, square: binding.square },
+  { kind: 'polygon-centre', point: binding.centre, cycle: binding.square },
+];
+/** The diagonals of a square are perpendicular; through its centre this holds for every pair of half-diagonals. */
+export const squareDiagonals = makeRule({
+  id: 'square.diagonals',
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 1,
+  *bindings(view) {
+    for (const { claim } of view.facts) {
+      if (!view.spend()) return;
+      if (claim.kind === 'centre') yield { kind: 'square.diagonals', square: claim.square, centre: claim.point };
+      else if (claim.kind === 'polygon-centre' && claim.cycle.length === 4)
+        yield { kind: 'square.diagonals', square: claim.cycle as Square, centre: claim.point };
+    }
+  },
+  bound: {
+    domain: () => true,
+    *select(view, binding) {
+      const square = boundPremises(view, [squareClaim(binding.square)]);
+      if (!square) return;
+      for (const centre of centreClaims(binding)) {
+        if (!view.spend()) return;
+        const found = view.lookup(centre);
+        if (found) yield [...square, found];
+      }
+    },
+  },
+  hypotheses(_snapshot, binding, facts) {
+    const square = facts.find((claim) => factKey(claim) === factKey(squareClaim(binding.square)));
+    const centre = centreClaims(binding)
+      .map((wanted) => facts.find((claim) => factKey(claim) === factKey(wanted)))
+      .find((claim) => claim);
+    return square && centre ? [square, centre] : null;
+  },
+  conclude(_snapshot, binding) {
+    const [a, b, c, d] = binding.square,
+      o = binding.centre;
+    return result(orthogonal(line(a, c), line(b, d)), ...[a, c].flatMap((p) => [b, d].map((q) => orthogonal(line(o, p), line(o, q)))));
+  },
+});
+export const squareMidpointRadius = makeRule({
+  id: 'square.midpoint-radius',
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 1,
+  *bindings(view) {
+    for (const { claim } of view.facts)
+      if (claim.kind === 'centre')
+        for (const { claim: division } of view.facts) {
+          if (!view.spend()) return;
+          if (division.kind !== 'division') continue;
+          for (let at = 0; at < 4; at++)
+            for (const direction of [1, -1]) {
+              const square = [0, 1, 2, 3].map((i) => claim.square[(at + direction * i + 4) % 4]) as unknown as Square;
+              if (square[0] < square[1] && midpoint([division], division.point, square[0], square[1]))
+                yield { kind: 'square.midpoint-radius', square, centre: claim.point, midpoint: division.point };
+            }
+        }
+  },
+  bound: {
+    domain: (_view, binding) => binding.square[0] < binding.square[1],
+    *select(view, binding) {
+      const fixed = boundPremises(view, [squareClaim(binding.square), { kind: 'centre', point: binding.centre, square: binding.square }]);
+      if (!fixed) return;
+      const [a, b] = binding.square;
+      for (const division of view.matching(
+        'division',
+        (claim) =>
+          claim.point === binding.midpoint &&
+          radEq(claim.t, HALF) &&
+          ((claim.a === a && claim.b === b) || (claim.a === b && claim.b === a)),
+      )) {
+        for (const side of view.matching('length-sq', (claim) => factKey({ ...claim, segment: line(a, b) }) === factKey(claim))) {
+          if (!view.spend()) return;
+          yield [...fixed, division, side];
+        }
+      }
+    },
+  },
+  hypotheses(_snapshot, binding, facts) {
+    const [a, b] = binding.square;
+    const division = midpoint(facts, binding.midpoint, a, b);
+    const side = findClaim(facts, 'length-sq', (claim) => factKey({ ...claim, segment: line(a, b) }) === factKey(claim));
+    return division && side
+      ? [squareClaim(binding.square), { kind: 'centre', point: binding.centre, square: binding.square }, division, side]
+      : null;
+  },
+  conclude(_snapshot, binding, premises) {
+    const side = premises[3];
+    if (side.kind !== 'length-sq') return null;
+    return result(orthogonal(line(binding.centre, binding.midpoint), line(binding.square[0], binding.square[1])), {
+      kind: 'length-sq',
+      segment: line(binding.centre, binding.midpoint),
+      value: radMulRat(side.value, rat(1n, 4n)),
+    });
+  },
+});
+// Fallback: the legacy hypothesis selector performs full figure admission;
+// its variable snapshot/source scans need a shared paid admission helper.
+export const pyramidStatedHeight = makeRule({
+  id: 'pyramid.stated-height',
+  family: 'definition',
+  chapter: 'foundations',
+  cost: 0,
+  *bindings(view) {
+    const template = view.snapshot.figure;
+    if (template?.kind !== 'regular-pyramid') return;
+    for (const { claim } of view.facts) {
+      if (!view.spend()) return;
+      if (claim.kind === 'centre' || claim.kind === 'polygon-centre')
+        yield { kind: 'pyramid.stated-height', apex: template.apex, centre: claim.point, base: template.basePlane };
+    }
+  },
+  hypotheses(snapshot, binding, facts) {
+    const template = validateFigureSource(snapshot);
+    if (template?.kind !== 'regular-pyramid' || binding.apex !== template.apex || binding.base !== template.basePlane) return null;
+    const legacy =
+      template.base.length === 4
+        ? findClaim(
+            facts,
+            'centre',
+            (claim) =>
+              claim.point === binding.centre &&
+              factKey({ kind: 'square', cycle: claim.square }) === factKey({ kind: 'square', cycle: template.base as Square }),
+          )
+        : undefined;
+    return legacy ? [legacy] : [{ kind: 'polygon-centre', point: binding.centre, cycle: template.base }];
+  },
+  conclude(snapshot, binding) {
+    const template = validateFigureSource(snapshot);
+    return template?.kind === 'regular-pyramid'
+      ? result({ kind: 'length-sq', segment: line(binding.apex, binding.centre), value: radMul(template.height, template.height) })
+      : null;
+  },
+});

@@ -104,7 +104,13 @@ export function solveSchool(
 ): SolveOutcome {
   try {
     const { solution, proof } = argue(kind, input, method, trace);
-    return { ok: true, solution: { ...solution, steps: finishSchoolSteps(proof, solution.steps) } };
+    return {
+      ok: true,
+      solution: {
+        ...solution,
+        steps: finishSchoolSteps(proof, solution.steps, undefined, { foldGivens: kind === 'section' || kind === 'section-kind' }),
+      },
+    };
   } catch (error) {
     // The figure's missing definition is the same for every task; what to choose instead depends on the task.
     if (error instanceof UnsupportedFigureError) return { ok: false, error: `${error.message} ${otherMethodsTail(kind, method)}` };

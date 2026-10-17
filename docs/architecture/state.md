@@ -108,8 +108,8 @@ statement reference to a vanished point is a remark, because the platform create
 (D-012). Some input fields are optional (ids, revision, provenance, template vertices); the application
 always writes them. A statement may be a string with placeholders (`{figure}`, `{param:a}`, `{field:l1}`),
 with one compiler for hand-written and book problems (`statementSource.ts`). Migration is an explicit
-forward chain (D-076): every new persisted field gets a version, even when the step rewrites nothing, so an
-older client refuses a newer lesson instead of erasing fields on save. A feature older than a version just
+forward chain (D-076): every new persisted field or task kind gets a version, even when the step rewrites
+nothing, so an older client refuses a newer lesson instead of erasing fields on save. A feature older than a version just
 has none of its objects. The read boundary of storage always returns the parsed document,
 never the stored bytes; a record with no migration step is marked `incompatible`, stays listed and
 exportable.

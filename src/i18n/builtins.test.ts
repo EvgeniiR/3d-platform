@@ -126,3 +126,62 @@ describe('the complete international problem library', () => {
     }
   });
 });
+
+describe('perpendicularity public catalog', () => {
+  it('renders the three public kinds, linked questions and unavailable methods entirely in English', async () => {
+    const { getTaskSpec } = await import('../solve/types');
+    const { getMethodOptions } = await import('../solve/methods');
+    const { assembleSolveInput } = await import('../tasks/taskSolveInput');
+    const { solutionQuestion } = await import('../solve/question');
+    const kinds = ['prove-lines-perpendicular', 'prove-line-plane-perpendicular', 'prove-planes-perpendicular'] as const;
+    for (const kind of kinds) {
+      const state = reducer(createInitialState(), { type: 'set-task-kind', kind });
+      const slots: Record<string, string[]> =
+        kind === 'prove-lines-perpendicular'
+          ? { l1: ['A', 'B'], l2: ['A', 'A1'] }
+          : kind === 'prove-line-plane-perpendicular'
+            ? { line: ['A', 'A1'], plane: ['A', 'B', 'C'] }
+            : { plane1: ['A', 'B', 'B1'], plane2: ['A', 'B', 'C'] };
+      const input = { ...assembleSolveInput({ ...state, slots }), method: 'synthetic' as const };
+      const spec = getTaskSpec(kind);
+      const text = [
+        spec.title,
+        spec.method,
+        ...spec.slots.flatMap((slot) => [slot.label, slot.hint ?? '']),
+        statementText({ ...state, slots }),
+        solutionQuestion(kind, input, ''),
+        ...getMethodOptions(kind, input).flatMap((option) => [option.label, option.description, option.reason ?? '']),
+      ].join(' ');
+      expect(text).toContain('perpendicular');
+      expect(text).not.toMatch(/[А-Яа-яЁё]/);
+      expect(state.solutionMethod).toBe('synthetic');
+    }
+  });
+});
+
+describe('volume ratio public catalog', () => {
+  it('renders ordered body fields, defaults, linked statement and method refusals in English', async () => {
+    const { referencePartInput } = await import('../solve/parts/testSupport');
+    const { assembleSolveInput } = await import('../tasks/taskSolveInput');
+    const { getTaskSpec } = await import('../solve/types');
+    const { getMethodOptions } = await import('../solve/methods');
+    const { solutionQuestion } = await import('../solve/question');
+    const source = referencePartInput('parts-box', { kind: 'solid-volume-ratio', numerator: 'S', denominator: 'W' });
+    const state = reducer({ ...createInitialState(), scene: source.scene! }, { type: 'set-task-kind', kind: 'volume-ratio' });
+    const slots = Object.fromEntries(Object.entries(source.targetSlots!).map(([key, id]) => [key, [id]]));
+    const task = { ...state, slots },
+      input = { ...assembleSolveInput(task), method: 'synthetic' as const };
+    const spec = getTaskSpec('volume-ratio');
+    const text = [
+      spec.title,
+      spec.method,
+      ...spec.slots.map((slot) => slot.label),
+      statementText(task),
+      statementText(state),
+      solutionQuestion('volume-ratio', input, ''),
+      ...getMethodOptions('volume-ratio', input).flatMap((method) => [method.label, method.description, method.reason ?? '']),
+    ].join(' ');
+    expect(text).toContain('volume');
+    expect(text).not.toMatch(/[А-Яа-яЁё]/);
+  });
+});

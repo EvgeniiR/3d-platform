@@ -372,6 +372,7 @@ export function seedFigure(proof: SchoolProof, vertices: Pt[]): void {
           chordSq,
           baseDiagonal(k),
           [
+            `R=${texSegment(base[0], base[1])}=${radToTex(side)}`,
             `${legs[0]}=2R=${rootValue(diameterSq).tex},\\qquad ${legs[1]}=${radToTex(side)}`,
             `\\angle ${texPoint(base[low])}${texPoint(base[high])}${texPoint(base[far])}=90^\\circ`,
             `${legs[2]}^2=${legs[0]}^2-${legs[1]}^2`,
@@ -379,7 +380,7 @@ export function seedFigure(proof: SchoolProof, vertices: Pt[]): void {
             `${legs[2]}=${rootValue(chordSq).tex}`,
           ],
           tr(
-            'В правильном шестиугольнике сторона равна радиусу описанной окружности: R = a, поэтому {{0}} — диаметр. Вписанный угол {{1}} опирается на диаметр, значит, он прямой. По теореме Пифагора квадрат {{2}} равен разности квадратов {{0}} и {{3}}.',
+            'В правильном шестиугольнике сторона равна радиусу R описанной окружности, поэтому {{0}} — диаметр. Вписанный угол {{1}} опирается на диаметр, значит, он прямой. По теореме Пифагора квадрат {{2}} равен разности квадратов {{0}} и {{3}}.',
             [
               segmentTitle(base[low], base[far]),
               [base[low], base[high], base[far]].map((p) => displayName(p.name)).join(''),
@@ -509,6 +510,7 @@ export function seedFigure(proof: SchoolProof, vertices: Pt[]): void {
             [`${texSegment(top[i], top[j])}=${texSegment(base[i], base[j])}`],
             tr('Основания призмы равны и параллельны; соответствующие хорды равны.'),
             [segmentCue(base[i], base[j]), segmentCue(top[i], top[j])],
+            { group: { code: 'equal-prism-bases', plural: tr('Равные основания призмы'), computation: 'equal' } },
           ),
         ]);
   }

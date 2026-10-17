@@ -295,10 +295,13 @@ function distinguishRepeatedTitles(steps: SolutionStep[]): SolutionStep[] {
 /** One step out of several statements of the same dimension, in the order they were made. */
 function mergeDimensionSteps(group: SolutionStep[]): SolutionStep {
   // The altitudes were measured in congruent triangles with the same sides; the one derivation shown stands for all of them.
+  // The diagonals of one class are equal for the same reason: the regular polygon turns into itself about its centre.
   const note =
     group[0].group!.code === 'isosceles-altitude' && group[0].note
       ? `${group[0].note} ${tr('Остальные треугольники имеют те же стороны, поэтому вычисления и результат те же.')}`
-      : group[0].note;
+      : group.length > 1 && group[0].group!.code.startsWith('base-diagonal') && group[0].note
+        ? `${group[0].note} ${tr('Остальные диагонали того же вида равны ей: правильный многоугольник переходит в себя при повороте вокруг центра.')}`
+        : group[0].note;
   const merged = {
     ...group[0],
     title: group[0].group!.plural,
@@ -318,7 +321,7 @@ function mergeDimensionSteps(group: SolutionStep[]): SolutionStep {
       values.push(value);
       named.set(value, []);
     }
-    named.get(value)!.push(name);
+    if (!named.get(value)!.includes(name)) named.get(value)!.push(name);
   }
   const chains = (value: string): string[] => {
     const names = named.get(value)!;
@@ -379,7 +382,7 @@ function sayEachShareOnce(steps: SolutionStep[]): SolutionStep[] {
       if (stated.has(fold.id)) {
         const at = lines.indexOf(fold.line);
         if (at >= 0) lines = [...lines.slice(0, at), ...lines.slice(at + 1)];
-        if (note?.includes(fold.sentence)) note = note.replace(`${fold.sentence} `, '').replace(fold.sentence, '');
+        if (fold.sentence && note?.includes(fold.sentence)) note = note.replace(`${fold.sentence} `, '').replace(fold.sentence, '');
       }
       stated.add(fold.id);
     }
@@ -387,10 +390,49 @@ function sayEachShareOnce(steps: SolutionStep[]): SolutionStep[] {
   });
 }
 
+/*
+ * The steps of a section solution that only say again what the statement or the definition of the figure gives:
+ * «all edges of the cube equal the given edge», «the sides of the regular base are equal», «the bases of a prism are equal».
+ * The step that measures with such a length writes the number itself, so the restatement is not a step of its own.
+ */
+const GIVEN_GROUPS = new Set(['edge', 'base-side']);
+function restatedGivens(steps: readonly SolutionStep[]): string[] {
+  const bases = tr('Равные основания призмы');
+  return steps
+    .filter(
+      (step) =>
+        (step.group !== undefined && GIVEN_GROUPS.has(step.group.code) && (step.dependsOn ?? []).length === 0) || step.title === bases,
+    )
+    .map((step) => step.id);
+}
+
 /** What a candidate costs once printed: its step count and the points it constructs (`routes.ts`). */
-export function printedShape(proof: SchoolProof, steps: SolutionStep[]): { steps: number; constructed: number } {
-  const printed = dropRestatedSteps(dropRepeatedSteps(compactSchoolSteps(omitStatedSteps(steps, proof.statedIds))));
+export function printedShape(
+  proof: SchoolProof,
+  steps: SolutionStep[],
+  options: { foldGivens?: boolean } = {},
+): { steps: number; constructed: number } {
+  const stated = options.foldGivens ? new Set([...proof.statedIds, ...restatedGivens(steps)]) : proof.statedIds;
+  const printed = dropRestatedSteps(dropRepeatedSteps(compactSchoolSteps(omitStatedSteps(steps, stated))));
   return { steps: printed.length, constructed: printed.filter((step) => step.defines !== undefined).length };
+}
+
+/**
+ * A point is defined by one step. Two arguments that reach the same point (the midpoint of a base edge is the foot of the
+ * altitude of both lateral faces on it) each build it; the class meets its letter once, where it first stands, and every
+ * later step uses it.
+ */
+function definePointOnce(steps: SolutionStep[]): SolutionStep[] {
+  const defined = new Set<string>();
+  return steps.map((step) => {
+    if (step.defines === undefined) return step;
+    if (!defined.has(step.defines)) {
+      defined.add(step.defines);
+      return step;
+    }
+    const { defines: _again, ...rest } = step;
+    return rest;
+  });
 }
 
 /**
@@ -403,9 +445,13 @@ export function finishSchoolSteps(
   proof: SchoolProof | null,
   steps: SolutionStep[],
   reserved: ReadonlySet<string> = new Set(),
+  options: { foldGivens?: boolean } = {},
 ): SolutionStep[] {
+  const stated = options.foldGivens ? new Set([...(proof?.statedIds ?? []), ...restatedGivens(steps)]) : proof?.statedIds;
   const ordered = distinguishRepeatedTitles(
-    sayEachShareOnce(defineBeforeUse(dropRestatedSteps(dropRepeatedSteps(compactSchoolSteps(omitStatedSteps(steps, proof?.statedIds)))))),
+    sayEachShareOnce(
+      definePointOnce(defineBeforeUse(dropRestatedSteps(dropRepeatedSteps(compactSchoolSteps(omitStatedSteps(steps, stated)))))),
+    ),
   );
   return proof ? closeNameGaps(ordered, proof.allocatedNames, new Set([...proof.sceneNames, ...reserved])) : ordered;
 }

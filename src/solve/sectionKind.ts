@@ -158,7 +158,8 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
     }
     case 'isosceles-triangle': {
       const [i, j] = pair(kind.equalSides[0]);
-      lines.push(equalSquares([i, j]));
+      const third = [0, 1, 2].find((k) => k !== i && k !== j)!;
+      lines.push(equalSquares([i, j]), unequal(i, third));
       answerTex = `${sideName(i)}=${sideName(j)}`;
       note = tr('Две стороны равны, а третья от них отличается: треугольник равнобедренный, {{0}} — его вершина.', [
         corner(apexOf([i, j])),
@@ -233,7 +234,13 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
         answerTex += `,\\ ${angleName(c)}=90^\\circ`;
         note = tr('Одна пара сторон параллельна (основания), а боковая сторона перпендикулярна основанию: трапеция прямоугольная.');
       } else {
-        lines.push(...notParallel(legs[0], legs[1]), unequal(legs[0], legs[1]), ...notPerpendicular(legs[0] === 0 ? 1 : 0));
+        // Each leg meets a base at a corner of its own: the angle there is not right for either leg.
+        lines.push(
+          ...notParallel(legs[0], legs[1]),
+          unequal(legs[0], legs[1]),
+          ...notPerpendicular(bases[0]),
+          ...notPerpendicular(bases[0] + 1),
+        );
         answerTex += `,\\ ${sideName(legs[0])}\\nparallel ${sideName(legs[1])}`;
         note = tr('Ровно одна пара сторон параллельна, боковые стороны не равны и не перпендикулярны основанию: это трапеция.');
       }
@@ -251,10 +258,13 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
           '=',
         )}=${radToTex(square(0))}`,
       );
-      answerTex = relationChain(
+      answerTex = `${relationChain(
         polygon.map((_, i) => sideName(i)),
         '=',
-      );
+      )},\\ ${relationChain(
+        polygon.map((_, i) => angleName(i)),
+        '=',
+      )}${((n - 2) * 180) % n === 0 ? `=${((n - 2) * 180) / n}^\\circ` : ''}`;
       note = tr('Все стороны равны и все углы равны: многоугольник правильный.');
       break;
     }

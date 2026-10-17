@@ -55,7 +55,7 @@ export function sectionCoordinateSteps(
   plane: Plane,
   polygon: readonly V3[],
   labels: readonly PolygonLabel[],
-  options: { idPrefix?: string; planeSymbol?: string; faceSection?: boolean } = {},
+  options: { idPrefix?: string; planeSymbol?: string; faceSection?: boolean; given?: GivenPlane | string } = {},
 ): SolutionStep[] {
   const vertices = sectionCoordinatePoints(input);
   const at = (position: V3) => vertices.find((point) => vEq(point.position, position))!;
@@ -65,7 +65,7 @@ export function sectionCoordinateSteps(
   const normal = simplifyDirection(plane.normal).vector;
   const sign = (point: Pt) => vDot(normal, vSub(point.position, plane.point));
   const pointCues: Cue[] = vertices.map((point) => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' }));
-  const given = planeOfSlot(input, 'plane');
+  const given = options.given ?? planeOfSlot(input, 'plane');
   const steps: SolutionStep[] = [];
   const symbols = coordinateSymbols(input.scale);
   const scalarGroups: { value: ReturnType<typeof sign>; points: Pt[] }[] = [];
@@ -158,6 +158,8 @@ export function sectionCoordinateSteps(
     });
   const settled = [...onPlane.map((point) => point.position)];
   const provided: { index: number; edge: [Pt, Pt] }[] = [];
+  // The corners are found in the order of the polygon, so that P₁ is met before P₂ whatever the order of the edges.
+  const meetings: { index: number; step: SolutionStep }[] = [];
   for (const [a, b] of edges) {
     const sa = sign(a),
       sb = sign(b);
@@ -178,32 +180,36 @@ export function sectionCoordinateSteps(
     const pair = `${escapeName(a.name)}${escapeName(b.name)}`;
     const slope = radSub(sb, sa);
     const ids = [a.id, b.id].sort().join('-');
-    steps.push({
-      id: `${prefix}section-edge-${ids}`,
-      title: tr('Пересечение с ребром {{0}}', [`${displayName(a.name)}${displayName(b.name)}`]),
-      lines: [
-        `${name.tex}=${escapeName(a.name)}+t\\,\\overrightarrow{${pair}}`,
-        `${radToTex(sa)}+t\\cdot${valueInContextTex(slope, 'factor')}=0`,
-        `t=${quotientSubstitutionTex([{ tex: radToTex(radNeg(sa)) }], [radToTex(slope)])}=${radToTex(meeting.t)}`,
-        '0<t<1',
-        ...(['x', 'y', 'z'] as const).flatMap((axis, index) =>
-          radEq(a.position[axis], b.position[axis])
-            ? []
-            : [
-                `${symbols[index]}_{${name.tex}}=${radToTex(a.position[axis])}+${valueInContextTex(meeting.t, 'factor')}\\cdot${valueInContextTex(vSub(b.position, a.position)[axis], 'factor')}=${radToTex(meeting.point[axis])}`,
-              ],
+    meetings.push({
+      index,
+      step: {
+        id: `${prefix}section-edge-${ids}`,
+        title: tr('Пересечение с ребром {{0}}', [`${displayName(a.name)}${displayName(b.name)}`]),
+        lines: [
+          `${name.tex}=${escapeName(a.name)}+t\\,\\overrightarrow{${pair}}`,
+          `${radToTex(sa)}+t\\cdot${valueInContextTex(slope, 'factor')}=0`,
+          `t=${quotientSubstitutionTex([{ tex: radToTex(radNeg(sa)) }], [radToTex(slope)])}=${radToTex(meeting.t)}`,
+          '0<t<1',
+          ...(['x', 'y', 'z'] as const).flatMap((axis, index) =>
+            radEq(a.position[axis], b.position[axis])
+              ? []
+              : [
+                  `${symbols[index]}_{${name.tex}}=${radToTex(a.position[axis])}+${valueInContextTex(meeting.t, 'factor')}\\cdot${valueInContextTex(vSub(b.position, a.position)[axis], 'factor')}=${radToTex(meeting.point[axis])}`,
+                ],
+          ),
+          `${name.tex}=${vecToTex(meeting.point)}`,
+        ],
+        note: tr(
+          'Подстановка даёт параметр между 0 и 1: точка лежит на самом ребре. Вычисляем меняющиеся координаты; остальные совпадают с координатами обоих концов.',
         ),
-        `${name.tex}=${vecToTex(meeting.point)}`,
-      ],
-      note: tr(
-        'Подстановка даёт параметр между 0 и 1: точка лежит на самом ребре. Вычисляем меняющиеся координаты; остальные совпадают с координатами обоих концов.',
-      ),
-      cues: [
-        { kind: 'segment', from: a.position, to: b.position, color: 'aux' },
-        { kind: 'point', at: meeting.point, label: name.display, color: 'result' },
-      ],
+        cues: [
+          { kind: 'segment', from: a.position, to: b.position, color: 'aux' },
+          { kind: 'point', at: meeting.point, label: name.display, color: 'result' },
+        ],
+      },
     });
   }
+  steps.push(...meetings.sort((x, y) => x.index - y.index).map((meeting) => meeting.step));
   if (provided.length)
     steps.push({
       id: `${prefix}section-given-corners`,

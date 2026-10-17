@@ -53,8 +53,10 @@ export function givenPlane(
   ref: PlaneRef,
   byId: ReadonlyMap<string, Pt>,
   missing?: (id: string) => string | undefined,
+  /** The points are the corners of a face: more than three of them still name one plane. */
+  face = false,
 ): GivenPlane | string {
-  const def = readPlaneRef(ref, { exactlyThree: ref.form === undefined });
+  const def = readPlaneRef(ref, { exactlyThree: ref.form === undefined && !face });
   if (typeof def === 'string') return def;
   const lost = ref.refs.find((id) => !byId.has(id));
   if (lost !== undefined) return missing?.(lost) ?? tr('Точка {{0}} не найдена', [lost]);

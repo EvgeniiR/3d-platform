@@ -23,23 +23,32 @@
  */
 
 import { polygonArea } from '../geometry/section';
-import { lengthAnswer, plainName } from '../math/format';
-import { radEq, radMul } from '../math/rad';
+import { tr } from '../i18n/messages';
+import { displayName, escapeName, lengthAnswer, plainName, radToTex } from '../math/format';
+import { RAD_ONE, radEq, radMul, radSqrt, radSub } from '../math/rad';
 import { type V3, vEq } from '../math/vec3';
 import { readFigure } from './figureParallels';
 import { planeOfSlot } from './givenPlane';
 import type { PolygonLabel } from './helpers';
 import { finishSchoolSteps } from './schoolFinish';
-import { schoolSectionArea } from './sectionSchool';
+import { placeByCentre, schoolSectionArea } from './sectionSchool';
+import { divisionRatio, meetingDistance } from './segmentPlane';
 import { SchoolProof } from './schoolProof';
 import { combineSteps } from './schoolText';
 import { SchoolProofError, UnsupportedFigureError } from './schoolProofError';
 import { type DerivedCorner, sectionAreaSteps, traceCoordinateSteps } from './sectionCoordinates';
 import { sectionKindSteps } from './sectionKind';
-import { certifiedCorners, constructionRatios, withVertexProofs, type ConstructionRatios } from './sectionVertexRatios';
+import {
+  certifiedCorners,
+  constructionRatios,
+  withTraceVertexProofs,
+  withVertexProofs,
+  type ConstructionRatios,
+  type ConstructionRoute,
+} from './sectionVertexRatios';
 
 import { syntheticSectionKind } from './syntheticSectionKind';
-import type { TraceMeasure, TraceMeasurement, TraceVertexProofs } from './traceTypes';
+import type { TraceMeasure, TraceMeasurement, TraceSegmentMeasure, TraceVertexProofs } from './traceTypes';
 import type { Cue, Pt, SolutionStep, SolveInput } from './types';
 
 /**
@@ -47,6 +56,9 @@ import type { Cue, Pt, SolutionStep, SolveInput } from './types';
  * the trace method does not search: a vertex the similarities in the faces do not reach is found by the one substitution it keeps for such a vertex.
  */
 const QUICK_FACES = 6;
+
+/** How many steps longer than the coordinate measurement the school one may print and still be shown: it explains every number, the coordinates only compute it. */
+const SCHOOL_SLACK = 2;
 
 function polygonCues(polygon: readonly V3[], labels: readonly PolygonLabel[]): Cue[] {
   return [
@@ -75,9 +87,27 @@ function proofOf(input: SolveInput): SchoolProof | null {
 }
 
 /**
- * The steps that follow the construction: the continuation beyond the figure, each corner's ratio derivation, and
- * `rest`. A step the construction has already drawn (the same id: a derivation that draws a trace the walk drew) is not drawn again.
+ * The solution of a section: the construction with the proofs that its traces pass through vertices right after the traces that
+ * claim them, then the continuation beyond the figure, each corner's ratio derivation, and `rest`. A step the construction has
+ * already drawn (the same id: a derivation that draws a trace the walk drew) is not drawn again.
  */
+function wholeSection(
+  route: ConstructionRoute,
+  result: ConstructionRatios,
+  finish: (tail: SolutionStep[]) => SolutionStep[],
+  rest: readonly SolutionStep[] = [],
+): SolutionStep[] {
+  const proved = withTraceVertexProofs(route, result);
+  const tail = combineSteps(
+    proved.steps,
+    ...proved.rest.continuation.map((group) => group.steps),
+    ...proved.rest.derived.map((item) => item.steps),
+    rest as SolutionStep[],
+  ).slice(proved.steps.length);
+  return [...proved.steps, ...finish(tail)];
+}
+
+/** The steps that follow the construction of a segment: the continuation beyond the figure, each corner's ratio derivation, and `rest`. */
 function after(construction: readonly SolutionStep[], result: ConstructionRatios, rest: readonly SolutionStep[] = []): SolutionStep[] {
   return combineSteps(
     construction as SolutionStep[],
@@ -123,15 +153,26 @@ export const measureTraceSection: TraceMeasure = (kind, input, { route, polygon,
     if (kind === 'section-kind') {
       const classified = syntheticSectionKind(proof, corners, input);
       return finish(
-        finishSchoolSteps(proof, after(route.steps, ratios, classified.steps), reserved),
+        wholeSection(route, ratios, (tail) => finishSchoolSteps(proof, tail, reserved, { foldGivens: true }), classified.steps),
         classified.answerTex,
         classified.answerText,
       );
     }
-    const area = schoolSectionArea(proof, corners, given.through);
+    // The corners are all known; the centre of the figure, when it lies in the section, still gives the section's area.
+    const centring: SolutionStep[] = [];
+    const centre = placeByCentre(proof, corners, [...corners], centring, given.through, given, true);
+    const area = schoolSectionArea(proof, corners, given.through, centre);
     // The coordinates certify: a school value that is not the exact area is not printed.
     if (!radEq(radMul(area.value, area.value), polygonArea(polygon).underRoot)) return null;
-    return finish(finishSchoolSteps(proof, after(route.steps, ratios, area.steps), reserved), `S = ${lengthAnswer(polygonArea(polygon))}`);
+    return finish(
+      wholeSection(
+        route,
+        ratios,
+        (tail) => finishSchoolSteps(proof, tail, reserved, { foldGivens: true }),
+        combineSteps(centring, area.steps),
+      ),
+      `S = ${lengthAnswer(polygonArea(polygon))}`,
+    );
   };
 
   /** Run the school way on a proof; a refusal of the proof is a missing school way, not of the method. */
@@ -161,13 +202,95 @@ export const measureTraceSection: TraceMeasure = (kind, input, { route, polygon,
   });
   const coordinates = traceCoordinateSteps(input, given, polygon, labels, { derived });
   if (!coordinates) return null;
-  const derivation = finishSchoolSteps(proof, after(route.steps, ratios));
+  const derivation = wholeSection(route, ratios, (tail) => finishSchoolSteps(proof, tail));
   const metric = kind === 'section-kind' ? sectionKindSteps(polygon, labels) : null;
   const byCoordinates = finish(
     [...derivation, ...coordinates, ...(metric ? metric.steps : sectionAreaSteps(labels, polygon))],
     metric ? metric.answerTex : `S = ${lengthAnswer(polygonArea(polygon))}`,
     metric?.answerText,
   );
-  // The school way is the rigorous one; the cross product is taken when it is shorter.
-  return attempt.measured && attempt.measured.steps.length <= byCoordinates.steps.length ? attempt.measured : byCoordinates;
+  // The school way needs no frame and no plane equation; the cross product is taken when it is much shorter.
+  return attempt.measured && attempt.measured.steps.length <= byCoordinates.steps.length + SCHOOL_SLACK ? attempt.measured : byCoordinates;
+};
+
+/**
+ * «The ratio in which the plane divides an edge» and «the length up to the meeting» after the trace that draws the meeting: the
+ * share of the edge is the one the similar triangles of the construction give (`constructionRatios`), so the coordinate frame, the plane
+ * equation and the parameter of the line are not needed. Null when the construction does not establish the share of the edge
+ * the segment lies on, or when the school proof refuses the figure.
+ */
+export const measureTraceSegment: TraceSegmentMeasure = (kind, input, { route, meeting }) => {
+  const [a] = input.slots.from;
+  const [b] = input.slots.to;
+  const proof = proofOf(input);
+  if (!proof || !a || !b) return null;
+  const found = constructionRatios(input, route, {
+    figure: readFigure(input.scene, input.faces ?? []),
+    names: proof.points,
+    proof,
+    quick: (input.faces?.length ?? 0) > QUICK_FACES,
+  });
+  const corner = found.ratios.find((ratio) => vEq(ratio.corner.position, meeting));
+  if (!corner || found.missing.length > 0) return null;
+  // The share counted from the segment's start: the edge may be named the other way round.
+  const forward = vEq(corner.edge[0].position, a.position) && vEq(corner.edge[1].position, b.position);
+  const backward = vEq(corner.edge[0].position, b.position) && vEq(corner.edge[1].position, a.position);
+  if (!forward && !backward) return null;
+  const t = forward ? corner.t : radSub(RAD_ONE, corner.t);
+  try {
+    const start = displayName(a.name),
+      end = displayName(b.name),
+      point = displayName(corner.corner.name);
+    const first = `${escapeName(a.name)}${escapeName(corner.corner.name)}`,
+      second = `${escapeName(corner.corner.name)}${escapeName(b.name)}`,
+      whole = `${escapeName(a.name)}${escapeName(b.name)}`;
+    const cues = [
+      { kind: 'segment' as const, from: a.position, to: meeting, color: 'result' as const, label: `${start}${point}` },
+      { kind: 'segment' as const, from: meeting, to: b.position, color: 'result' as const, label: `${point}${end}` },
+      { kind: 'point' as const, at: meeting, label: point, color: 'result' as const },
+    ];
+    let closing: SolutionStep;
+    let prerequisite: SolutionStep[] = [];
+    if (kind === 'segment-plane-ratio') {
+      const value = divisionRatio(t);
+      if (value === null) return null;
+      closing = proof.step(
+        tr('Отношение {{0}}{{1}} : {{1}}{{2}}', [start, point, end]),
+        [
+          `${first}=${radToTex(t)}\\,${whole},\\qquad ${second}=${radToTex(radSub(RAD_ONE, t))}\\,${whole}`,
+          `\\dfrac{${first}}{${second}}=${value.tex}`,
+        ],
+        tr('Доля {{0}} отрезка {{1}} найдена выше из подобия треугольников построения; остаток {{2}} — оставшаяся её часть.', [
+          `${start}${point}`,
+          `${start}${end}`,
+          `${point}${end}`,
+        ]),
+        cues,
+      );
+    } else {
+      const length = proof.length(proof.candidatesAt(a.position)[0] ?? a, proof.candidatesAt(b.position)[0] ?? b);
+      prerequisite = length.steps;
+      const root = radSqrt(length.sq);
+      if (!root) return null;
+      const distance = meetingDistance(t, length.sq);
+      closing = proof.step(
+        tr('Длина {{0}}{{1}}', [start, point]),
+        [`${first}=${radToTex(t)}\\cdot ${whole}`, `${first}=${radToTex(t)}\\cdot ${radToTex(root)}=${distance.tex}`],
+        tr('Доля {{0}} отрезка {{1}} найдена выше из подобия треугольников построения, поэтому {{0}} = доля · {{1}}.', [
+          `${start}${point}`,
+          `${start}${end}`,
+        ]),
+        cues,
+      );
+    }
+    // The derivation of the share may already end with the ratio the question asks for.
+    const derivation = after(route.steps, found);
+    const stated = kind === 'segment-plane-ratio' && derivation.some((step) => step.lines.includes(closing.lines[1]));
+    return finishSchoolSteps(proof, stated ? derivation : after(route.steps, found, combineSteps(prerequisite, [closing])), new Set(), {
+      foldGivens: true,
+    });
+  } catch (error) {
+    if (error instanceof SchoolProofError) return null;
+    throw error;
+  }
 };

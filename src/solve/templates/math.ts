@@ -1,0 +1,956 @@
+import { formatPlane, readPlaneRef } from '../../model/planeRef';
+/** Goal-independent mathematical fragments from independently checked applications. */
+import { tr } from '../../i18n/messages';
+import { displayName, escapeName, exactValue, radToPlain, radToTex, rootValue, valueInContextTex } from '../../math/format';
+import { RAD_ONE, radAbs, radAsRat, radDiv, radEq, radFromInt, radMul, radSign, radSub, type Rad } from '../../math/rad';
+import type {
+  Application,
+  Claim,
+  LineRef,
+  NamingContext,
+  PointId,
+  ProofSnapshot,
+  RenderPlan,
+  ReplayedProof,
+  Triple,
+  Tetra,
+} from '../claim/types';
+import { equalityChainTex, productSubstitutionTex, ratioSubstitutionTex } from '../helpers';
+
+type RenderBlock = RenderPlan['blocks'][number];
+
+export interface MathFragment {
+  /** Resulting block title; an existing title retains precedence for optional application titles. */
+  readonly title: string;
+  readonly lines: readonly string[];
+  readonly notes: readonly string[];
+  readonly segments: readonly LineRef[];
+  readonly planes: readonly string[];
+  readonly uses: readonly PointId[];
+}
+export interface MathTemplateOptions {
+  /** A family can use a concise symbol for its actual semantic distance goal. */
+  readonly distanceLabel?: (point: PointId, plane: string, names: { tex(id: PointId): string; plane(id: string): string }) => string;
+}
+export interface MathApplicationContext {
+  readonly block: RenderBlock;
+  readonly naming: NamingContext;
+  readonly title?: string;
+  /** Lets assembly preserve the order of names also used by its narrative overrides. */
+  readonly onUse?: (point: PointId) => void;
+  /** Optional foot-construction title and right-triangle-altitude explanation. */
+  readonly presentation?: {
+    readonly title?: () => string;
+    readonly note?: () => string;
+    /** Each calculation takes one row fewer (the root rides on the substitution, the half side on the letters): the step would not fit otherwise. */
+    readonly compactCalculations?: boolean;
+  };
+}
+
+export function consumedSlots(proof: ReplayedProof): Map<string, Set<number>> {
+  const consumed = new Map<string, Set<number>>();
+  for (const ref of [proof.root, ...proof.applications.flatMap((app) => app.premises)]) {
+    const slots = consumed.get(ref.app) ?? new Set<number>();
+    slots.add(ref.output);
+    consumed.set(ref.app, slots);
+  }
+  return consumed;
+}
+
+/** Physical row envelopes of the mathematical forms, independent of metric values and labels. */
+export function formulaProfile(app: Application, needed: ReadonlyMap<string, ReadonlySet<number>>): number {
+  const binding = app.binding;
+  if (binding.kind === 'regular.radius') {
+    const outputs = app.outputs.filter((_, index) => needed.get(app.id)?.has(index));
+    const radius = outputs.some((claim) => claim.kind === 'length-sq' && claim.segment.includes(binding.vertex));
+    // Without a consumed radius the renderer prints the side-midpoint rows, whichever of its outputs is used.
+    if (!radius && binding.sideMidpoint) return binding.cycle.length === 4 ? 3 : 4;
+    const inradius =
+      !!binding.sideMidpoint && outputs.some((claim) => claim.kind === 'length-sq' && claim.segment.includes(binding.sideMidpoint!));
+    return (radius ? (binding.cycle.length === 6 ? 1 : 3) : 0) + (inradius ? 4 : 0);
+  }
+  switch (binding.kind) {
+    case 'construction.midpoint':
+    case 'construction.division':
+    case 'pyramid.height-direction':
+    case 'pyramid.stated-height':
+    case 'perpendicular.two-directions':
+    case 'distance.perpendicular':
+    case 'distance.from-foot':
+    case 'distance.zero':
+      return 1;
+    case 'construction.foot-line':
+    case 'projection.foot-plane':
+      return 2;
+    case 'regular.side-altitude':
+      return 4;
+    case 'metric.pythagoras':
+    case 'metric.pythagoras-leg':
+      return 3;
+    case 'metric.right-triangle-altitude':
+      return 5;
+    case 'area.heron':
+      return 7;
+    case 'area.right-triangle':
+    case 'area.equilateral':
+      return 3;
+    case 'area.base-altitude':
+      return 4;
+    case 'square.diagonals':
+      return app.outputs.filter((_, index) => needed.get(app.id)?.has(index)).length;
+    case 'area.edge-scale':
+      return app.outputs.filter((_, index) => needed.get(app.id)?.has(index)).length * 3;
+    case 'volume.base-height':
+    case 'distance.from-volume':
+      return 4;
+    case 'volume.trirectangular':
+      return 5;
+    case 'volume.affine-scale':
+    case 'distance.affine-scale':
+    case 'distance.share-scale':
+      return 3;
+    case 'parallel.midpoint-transfer':
+      return 2;
+    case 'parallel.perpendicular-transfer':
+    case 'distance.parallel-line':
+      return 2;
+    case 'metric.equal-segment':
+    case 'distance.equal-transfer':
+      return 2;
+    default:
+      return 0;
+  }
+}
+
+/** `p : q` for the two parts of a segment when a rational share cuts it strictly inside. */
+export function partsRatio(part: Rad): string | null {
+  const share = radAsRat(part);
+  return share && share.n > 0n && share.n < share.d ? `${share.n} : ${share.d - share.n}` : null;
+}
+/** Where the point at share `t` of the segment from `a` to `b` stands on its line, in words. */
+export function divisionPlace(t: Rad, a: string, b: string): string {
+  if (radSign(t) < 0) return tr('за точкой {{0}}', [a]);
+  if (radSign(radSub(RAD_ONE, t)) < 0) return tr('за точкой {{0}}', [b]);
+  return tr('между {{0}} и {{1}}', [a, b]);
+}
+/** A given division point stated by the ratio of segments, never by a signed share. */
+function divisionGivenNote(
+  claim: Extract<Claim, { kind: 'division' }>,
+  plain: (id: PointId) => string,
+  plainLine: (a: PointId, b: PointId) => string,
+): string {
+  const { point, a, b, t } = claim;
+  if (radEq(t, radDiv(radFromInt(1), radFromInt(2))!)) return tr('{{0}} — середина {{1}} по условию.', [plain(point), plainLine(a, b)]);
+  if (radSign(t) === 0 || radEq(t, RAD_ONE))
+    return tr('Точка {{0}} совпадает с концом {{1}} по условию.', [plain(point), plain(radSign(t) === 0 ? a : b)]);
+  const ratio = partsRatio(t);
+  if (ratio)
+    return tr('Точка {{0}} делит {{1}} в отношении {{2}} : {{3}} = {{4}} по условию.', [
+      plain(point),
+      plainLine(a, b),
+      plainLine(a, point),
+      plainLine(point, b),
+      ratio,
+    ]);
+  return tr('Точка {{0}} лежит на прямой {{1}} {{2}}, и {{3}} : {{1}} = {{4}} по условию.', [
+    plain(point),
+    plainLine(a, b),
+    divisionPlace(t, plain(a), plain(b)),
+    plainLine(a, point),
+    radToPlain(radAbs(t)),
+  ]);
+}
+
+/** The share of a step's note one reason may take before it stops naming its objects. */
+const REASON_BUDGET = 100;
+
+/** One naming collector for ordinary fragments and extension-rule fragments. */
+export function createMathNames(naming: NamingContext, onUse?: (point: PointId) => void) {
+  const used = new Set<PointId>();
+  const use = (id: PointId) => {
+    used.add(id);
+    onUse?.(id);
+  };
+  const plain = (id: PointId) => {
+    use(id);
+    return displayName(naming.point(id).name);
+  };
+  const tex = (id: PointId) => {
+    use(id);
+    return escapeName(naming.point(id).name);
+  };
+  const line = (ids: LineRef) => ids.map(tex).join('');
+  const plainLine = (a: PointId, b: PointId) => plain(a) + plain(b);
+  const label = (id: string, point: (id: PointId) => string, parallel: string) => {
+    const ref = naming.planeRef(id),
+      def = readPlaneRef(ref);
+    if (typeof def === 'string') throw new Error('Invalid semantic plane');
+    return formatPlane(def, { point, line: (a, b) => point(a) + point(b), plane: (ids) => ids.map(point).join('') }, 'field', parallel);
+  };
+  const plane = (id: string) => label(id, tex, '\\parallel');
+  const plainPlane = (id: string) => label(id, plain, '∥');
+  return { plain, tex, line, plainLine, plane, plainPlane, uses: () => [...used] };
+}
+
+/**
+ * A substituted formula ends with its value: the class reads `OD^{2}=36-12=24` and checks the
+ * subtraction on the board instead of trusting the root that follows.
+ */
+function closedOn(substituted: string, value: string): string {
+  return substituted.endsWith(`=${value}`) ? substituted : `${substituted}=${value}`;
+}
+
+/** All values come from the checked proof; no scene metric is admitted by presentation. */
+export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof, options: MathTemplateOptions = {}) {
+  const archive = new Map(proof.applications.map((app) => [app.id, app]));
+  const consumed = consumedSlots(proof);
+  const neededOutputs = (app: ReplayedProof['applications'][number]) => app.outputs.filter((_, index) => consumed.get(app.id)?.has(index));
+  const lengths = proof.applications
+    .flatMap((app) => app.outputs)
+    .filter((claim): claim is Extract<Claim, { kind: 'length-sq' }> => claim.kind === 'length-sq');
+  function squared(a: PointId, b: PointId): Rad {
+    const found = lengths.find((claim) => claim.segment.includes(a) && claim.segment.includes(b));
+    if (!found) throw new Error('Math template needs checked squared-length evidence');
+    return found.value;
+  }
+  const sameVertices = (first: readonly string[], second: readonly string[]) =>
+    first.length === second.length && first.every((id) => second.includes(id));
+  const areaValue = (ids: Triple): Rad => {
+    const claim = proof.applications
+      .flatMap((app) => app.outputs)
+      .find(
+        (claim): claim is Extract<Claim, { kind: 'triangle-area-sq' }> =>
+          claim.kind === 'triangle-area-sq' && sameVertices(claim.triangle, ids),
+      );
+    if (!claim) throw new Error('Template needs checked triangle area');
+    return claim.value;
+  };
+  const volumeValue = (ids: Tetra): Rad => {
+    const claim = proof.applications
+      .flatMap((app) => app.outputs)
+      .find(
+        (claim): claim is Extract<Claim, { kind: 'tetra-volume-sq' }> => claim.kind === 'tetra-volume-sq' && sameVertices(claim.tetra, ids),
+      );
+    if (!claim) throw new Error('Template needs checked tetrahedron volume');
+    return claim.value;
+  };
+  function cueOutputs(app: Application, block: RenderBlock) {
+    const localSlots = new Map<string, Set<number>>();
+    for (const ref of [
+      ...block.applications.flatMap((app) => app.premises),
+      ...(block.applications.some((app) => app.id === proof.root.app) ? [proof.root] : []),
+    ]) {
+      const slots = localSlots.get(ref.app) ?? new Set<number>();
+      slots.add(ref.output);
+      localSlots.set(ref.app, slots);
+    }
+    return app.rule === 'source.admit' || app.rule.startsWith('definition.') || app.rule.startsWith('incidence.')
+      ? app.outputs.filter((_, index) => localSlots.get(app.id)?.has(index))
+      : neededOutputs(app);
+  }
+  function semanticCues(app: Application, block: RenderBlock) {
+    const segments = new Map<string, LineRef>();
+    const retain = (segment: LineRef) => segments.set([...segment].sort().join('\0'), segment);
+    for (const claim of cueOutputs(app, block)) {
+      if (claim.kind === 'length-sq') retain(claim.segment);
+      if (claim.kind === 'line-perp-plane') retain(claim.line);
+      if (claim.kind === 'orthogonal-directions') {
+        retain(claim.first);
+        retain(claim.second);
+      }
+      if (claim.kind === 'foot-plane') retain([claim.point, claim.foot]);
+      if (claim.kind === 'triangle-area-sq') {
+        const [a, b, c] = claim.triangle;
+        retain([a, b]);
+        retain([b, c]);
+        retain([c, a]);
+      }
+    }
+    if (app.binding.kind === 'volume.base-height') retain([app.binding.apex, app.binding.foot]);
+    if (app.binding.kind === 'metric.pythagoras' || app.binding.kind === 'metric.pythagoras-leg') {
+      const { at, a, b } = app.binding;
+      retain([at, a]);
+      retain([at, b]);
+      retain([a, b]);
+    }
+    if (app.binding.kind === 'distance.affine-scale' || app.binding.kind === 'distance.share-scale') {
+      const { a, b, point } = app.binding;
+      retain([a, b]);
+      retain([a, point]);
+      retain([point, b]);
+    }
+    const tetra =
+      app.binding.kind === 'volume.base-height'
+        ? app.binding.tetra
+        : app.binding.kind === 'volume.trirectangular'
+          ? [app.binding.vertex, ...app.binding.ends]
+          : app.binding.kind === 'distance.from-volume'
+            ? [app.binding.point, ...app.binding.base]
+            : null;
+    if (tetra) for (let i = 0; i < tetra.length; i++) for (let j = i + 1; j < tetra.length; j++) retain([tetra[i], tetra[j]]);
+    if (app.binding.kind === 'volume.affine-scale') {
+      const binding = app.binding;
+      for (const tetra of [
+        [...binding.fixed, binding.point],
+        [...binding.fixed, binding.b],
+      ]) {
+        for (let i = 0; i < tetra.length; i++) for (let j = i + 1; j < tetra.length; j++) retain([tetra[i], tetra[j]]);
+      }
+    }
+    if (app.binding.kind === 'construction.midpoint' || app.binding.kind === 'construction.division') {
+      const { a, b, point } = app.binding;
+      retain([a, b]);
+      retain([a, point]);
+      retain([point, b]);
+    }
+    if (app.binding.kind === 'construction.foot-line') {
+      retain(app.binding.line);
+      retain([app.binding.point, app.binding.foot]);
+    }
+
+    return {
+      segments: [...segments.values()],
+      planes: [...new Set(cueOutputs(app, block).flatMap((claim) => ('plane' in claim ? [claim.plane] : [])))],
+    };
+  }
+  function renderApplication(
+    app: Application,
+    { block, naming, title: initialTitle = '', onUse, presentation = {} }: MathApplicationContext,
+  ): MathFragment | null {
+    if (app.snapshot !== snapshot.id || archive.get(app.id) !== app)
+      throw new Error('Math fragment application is outside its checked proof');
+    const names = createMathNames(naming, onUse);
+    const { plain, tex, line, plainLine, plane, plainPlane } = names;
+    const distanceName = (id: PointId, carrier: string) => {
+      const label = options.distanceLabel?.(id, carrier, { tex, plane });
+      if (label === undefined) return `d(${tex(id)},(${plane(carrier)}))`;
+      tex(id); // a family label that replaces the point's name still reads the point
+      return label;
+    };
+    const areaName = (ids: Triple) => `S_{${ids.map(tex).join('')}}`;
+    const volumeName = (ids: Tetra) => `V_{${ids.map(tex).join('')}}`;
+    const lines: string[] = [],
+      notes: string[] = [];
+    let title = initialTitle;
+    const add = (...formulas: string[]) => lines.push(...formulas);
+    const has = (kind: string) => block.applications.some((app) => app.rule === kind);
+    const criterionNote = (binding: Extract<Application['binding'], { kind: 'perpendicular.two-directions' }>) =>
+      tr('{{0}} ⟂ {{1}} и {{2}}; {{1}} и {{2}} пересекаются в {{3}} в ({{4}}). По признаку {{0}} ⟂ ({{4}}).', [
+        binding.line.map(plain).join(''),
+        binding.first.map(plain).join(''),
+        binding.second.map(plain).join(''),
+        plain(binding.intersection),
+        plainPlane(binding.plane),
+      ]);
+    const premises = app.premises.map((ref) => archive.get(ref.app)!.outputs[ref.output]);
+    const binding = app.binding;
+    switch (binding.kind) {
+      case 'definition.box':
+      case 'definition.prism':
+      case 'definition.regular-base':
+        if (binding.kind === 'definition.box')
+          notes.push(
+            tr('Рёбра прямоугольного параллелепипеда при одной вершине перпендикулярны; противоположные рёбра равны и параллельны.'),
+          );
+        if (binding.kind === 'definition.prism')
+          notes.push(tr('Боковые рёбра прямой призмы перпендикулярны основаниям; её основания совмещаются параллельным переносом.'));
+        break;
+      case 'construction.division': {
+        title = tr('Точка {{0}} на прямой {{1}}', [plain(binding.point), plainLine(binding.a, binding.b)]);
+        const share = radAsRat(binding.t);
+        if (share && share.n > 0n && share.n < share.d) {
+          // A point inside the segment is written by the ratio of its two parts, as a class reads it: AO : OH = 2 : 1.
+          const parts = `${line([binding.a, binding.point])} : ${line([binding.point, binding.b])}`;
+          const ratio = `${share.n} : ${share.d - share.n}`;
+          add(`${parts}=${ratio}`);
+          notes.push(
+            tr('Построим {{0}} на отрезке {{1}} так, что {{2}} : {{3}} = {{4}}.', [
+              plain(binding.point),
+              plainLine(binding.a, binding.b),
+              plainLine(binding.a, binding.point),
+              plainLine(binding.point, binding.b),
+              ratio,
+            ]),
+          );
+          break;
+        }
+        add(`\\dfrac{\\overline{${line([binding.a, binding.point])}}}{\\overline{${line([binding.a, binding.b])}}}=${radToTex(binding.t)}`);
+        notes.push(
+          tr('Построим {{0}} на направленной прямой {{1}} с долей {{2}} от {{3}}.', [
+            plain(binding.point),
+            plainLine(binding.a, binding.b),
+            radToPlain(binding.t),
+            plain(binding.a),
+          ]),
+        );
+        break;
+      }
+      case 'regular.centre':
+        title ||= tr('Центр основания {{0}}', [plain(binding.centre)]);
+        if (!block.applications.some((app) => app.rule.startsWith('metric.') || app.rule === 'regular.radius')) {
+          const d = premises.find(
+            (claim): claim is Extract<Claim, { kind: 'division' }> => claim.kind === 'division' && claim.point === binding.centre,
+          )!;
+          // The step that constructs the point writes its ratio itself.
+          const stated = block.applications.some(
+            (entry) => entry.binding.kind === 'construction.division' && entry.binding.point === d.point,
+          );
+          if (!stated)
+            add(
+              radEq(d.t, radDiv(RAD_ONE, radFromInt(2))!)
+                ? `${line([d.a, d.point])}=${line([d.point, d.b])}`
+                : `\\dfrac{\\overline{${line([d.a, d.point])}}}{\\overline{${line([d.a, d.b])}}}=${radToTex(d.t)}`,
+            );
+        }
+        notes.push(
+          binding.cycle.length === 3
+            ? tr('Центр равностороннего треугольника делит медиану в отношении 2:1 от вершины.')
+            : tr('Середина диагонали между противоположными вершинами — центр правильного многоугольника.'),
+        );
+        break;
+      case 'regular.radius': {
+        const side = premises.find((claim): claim is Extract<Claim, { kind: 'length-sq' }> => claim.kind === 'length-sq')!;
+        const radius = line([binding.centre, binding.vertex]);
+        const a = line(side.segment),
+          value = radToTex(side.value),
+          quarter = ratioSubstitutionTex([exactValue(side.value)], exactValue(radFromInt(4)));
+        const radiusUsed = neededOutputs(app).some((claim) => claim.kind === 'length-sq' && claim.segment.includes(binding.vertex));
+        if (binding.sideMidpoint && !radiusUsed) {
+          const r = line([binding.centre, binding.sideMidpoint]);
+          const division = premises.find((claim): claim is Extract<Claim, { kind: 'division' }> => claim.kind === 'division')!;
+          add(`${r}\\perp ${line([division.a, division.b])}`);
+          if (binding.cycle.length === 4) {
+            const half = `\\dfrac{${a}}2`;
+            const substituted = ratioSubstitutionTex([rootValue(side.value)], exactValue(radFromInt(2)));
+            const result = rootValue(squared(binding.centre, binding.sideMidpoint)).tex;
+            if (presentation.compactCalculations) add(equalityChainTex([r, half, substituted, result]));
+            else add(`${r}=${half}`, equalityChainTex([r, substituted, result]));
+            notes.push(tr('Отрезок от центра квадрата к середине стороны перпендикулярен этой стороне и равен её половине.'));
+          } else {
+            const factor = binding.cycle.length === 3 ? '\\dfrac19' : '';
+            add(
+              `${r}^{2}=${factor}\\left(${a}^{2}-\\dfrac{${a}^{2}}4\\right)`,
+              `${r}^{2}=${factor}\\left(${value}-${quarter}\\right)=${radToTex(squared(binding.centre, binding.sideMidpoint))}`,
+              `${r}=${rootValue(squared(binding.centre, binding.sideMidpoint)).tex}`,
+            );
+            notes.push(
+              binding.cycle.length === 3
+                ? tr(
+                    'Медиана равностороннего треугольника — высота; центр отсекает 2/3 медианы от вершины. До стороны остаётся 1/3 медианы; применяем Пифагора.',
+                  )
+                : tr(
+                    'Правильный шестиугольник состоит из шести равносторонних треугольников. Апофема — высота одного из них; применяем Пифагора.',
+                  ),
+            );
+          }
+          break;
+        }
+        title ||= tr('Радиусы правильного основания');
+        if (binding.cycle.length === 3) {
+          add(
+            `${radius}^{2}=\\dfrac49\\left(${a}^{2}-\\dfrac{${a}^{2}}4\\right)`,
+            `${radius}^{2}=\\dfrac49\\left(${value}-${quarter}\\right)=${radToTex(squared(binding.centre, binding.vertex))}`,
+          );
+          notes.push(tr('Медиана равностороннего треугольника — высота; центр отсекает 2/3 медианы от вершины. Применяем Пифагора.'));
+        } else if (binding.cycle.length === 4) {
+          add(
+            `${radius}^{2}=\\dfrac{${a}^{2}}2`,
+            closedOn(
+              `${radius}^{2}=${ratioSubstitutionTex([exactValue(side.value)], exactValue(radFromInt(2)))}`,
+              radToTex(squared(binding.centre, binding.vertex)),
+            ),
+          );
+          notes.push(tr('Диагональ квадрата находим по Пифагору; радиус к вершине равен половине диагонали.'));
+        } else {
+          add(`${radius}=${a}=${rootValue(side.value).tex}`);
+          notes.push(
+            tr('Радиусы к соседним вершинам делят правильный шестиугольник на шесть равносторонних треугольников. Радиус равен стороне.'),
+          );
+        }
+        if (binding.cycle.length !== 6) add(`${radius}=${rootValue(squared(binding.centre, binding.vertex)).tex}`);
+        if (
+          binding.sideMidpoint &&
+          neededOutputs(app).some((claim) => claim.kind === 'length-sq' && claim.segment.includes(binding.sideMidpoint!))
+        ) {
+          const division = premises.find((claim): claim is Extract<Claim, { kind: 'division' }> => claim.kind === 'division')!;
+          const r = line([binding.centre, binding.sideMidpoint]);
+          add(
+            `${r}\\perp ${line([division.a, division.b])}`,
+            `${r}^{2}=${radius}^{2}-\\dfrac{${a}^{2}}4`,
+            `${r}^{2}=${radToTex(squared(binding.centre, binding.vertex))}-${quarter}`,
+            `${r}=${rootValue(squared(binding.centre, binding.sideMidpoint)).tex}`,
+          );
+          notes.push(tr('Высота центрального равнобедренного треугольника делит сторону пополам; её длину находим по Пифагору.'));
+        }
+        break;
+      }
+      case 'regular.side-altitude': {
+        const side = premises.find((claim): claim is Extract<Claim, { kind: 'length-sq' }> => claim.kind === 'length-sq')!;
+        const altitude = line([binding.vertex, binding.foot]);
+        const output = app.outputs.find((claim): claim is Extract<Claim, { kind: 'length-sq' }> => claim.kind === 'length-sq')!;
+        title ||= tr('Высота к стороне {{0}}', [binding.side.map(plain).join('')]);
+        add(`${altitude}\\perp ${line(binding.side)}`);
+        const factor = radDiv(output.value, side.value)!;
+        add(
+          `${altitude}^{2}=${valueInContextTex(factor, 'factor')}\\cdot ${line(binding.side)}^{2}`,
+          `${altitude}^{2}=${productSubstitutionTex([factor, side.value])}`,
+          `${altitude}=${rootValue(output.value).tex}`,
+        );
+        notes.push(
+          binding.cycle.length === 4
+            ? tr('Соседние стороны квадрата перпендикулярны и равны; поэтому искомая высота равна его стороне.')
+            : binding.cycle.length === 3
+              ? tr('Медиана равностороннего треугольника — высота; по Пифагору её квадрат равен 3/4 квадрата стороны.')
+              : tr(
+                  'Разбиваем правильный шестиугольник на равносторонние треугольники. Их высоты находятся по Пифагору; складываем их по линии перпендикуляра.',
+                ),
+        );
+        break;
+      }
+      case 'pyramid.height-direction':
+        title ||= tr('Высота {{0}} к плоскости ({{1}})', [plainLine(binding.apex, binding.centre), plainPlane(binding.base)]);
+        add(`${line([binding.apex, binding.centre])}\\perp (${plane(binding.base)})`);
+        notes.push(tr('Высота правильной пирамиды проходит через доказанный центр основания.'));
+        break;
+      case 'parallel.midpoint-transfer':
+        add(
+          `${line([binding.a, binding.h])}\\parallel ${line([binding.p, binding.m])},\\quad ${line([binding.a, binding.h])}=${line([binding.p, binding.m])}`,
+          `${line([binding.h, binding.m])}\\parallel ${line([binding.a, binding.p])},\\quad ${line([binding.h, binding.m])}=${line([binding.a, binding.p])}`,
+        );
+        notes.push(
+          tr(
+            'Половины равных направленных параллельных отрезков равны и параллельны. Получается параллелограмм; его противоположные стороны равны и параллельны.',
+          ),
+        );
+        break;
+      case 'parallel.perpendicular-transfer':
+        add(`${line(binding.first)}\\parallel ${line(binding.second)}`, `${line(binding.normal)}\\perp ${line(binding.second)}`);
+        notes.push(
+          tr('Параллельные прямые имеют одинаковое направление, поэтому перпендикулярность направлений переносится с одной на другую.'),
+        );
+        break;
+      case 'metric.equal-segment':
+        add(equalityChainTex([line(binding.second), line(binding.first), rootValue(squared(...binding.second)).tex]));
+        notes.push(tr('Доказанные равные направленные отрезки имеют равные длины.'));
+        break;
+      case 'distance.parallel-line':
+        add(
+          `${line(binding.line)}\\parallel ${line(binding.carrier)}\\subset (${plane(binding.plane)})`,
+          `${distanceName(binding.point, binding.plane)}=${distanceName(binding.other, binding.plane)}`,
+        );
+        notes.push(
+          tr(
+            'Направление прямой параллельно прямой заданной плоскости. Все точки этой прямой одинаково удалены от плоскости; это верно и для прямой в самой плоскости.',
+          ),
+        );
+        break;
+      case 'distance.equal-transfer': {
+        const output = app.outputs.find((claim): claim is Extract<Claim, { kind: 'distance-sq' }> => claim.kind === 'distance-sq')!;
+        title ||= tr('Равные расстояния до плоскости ({{0}})', [plainPlane(binding.plane)]);
+        add(
+          equalityChainTex([
+            distanceName(binding.point, binding.plane),
+            distanceName(binding.other, binding.plane),
+            rootValue(output.value).tex,
+          ]),
+        );
+        notes.push(tr('Используем доказанное равенство расстояний до одной и той же плоскости.'));
+        break;
+      }
+      case 'projection.foot-plane':
+        add(`${tex(binding.foot)}\\in (${plane(binding.plane)})`, `${line([binding.point, binding.foot])}\\perp (${plane(binding.plane)})`);
+        notes.push(
+          tr(
+            'Точка лежит в плоскости, а соединяющая её с исходной точкой прямая перпендикулярна плоскости. Значит, это основание перпендикуляра.',
+          ),
+        );
+        break;
+      case 'distance.from-foot': {
+        const output = app.outputs.find((claim): claim is Extract<Claim, { kind: 'distance-sq' }> => claim.kind === 'distance-sq')!;
+        add(
+          equalityChainTex([distanceName(binding.point, binding.plane), line([binding.point, binding.foot]), rootValue(output.value).tex]),
+        );
+        notes.push(tr('Расстояние до плоскости равно длине доказанного перпендикуляра с основанием в этой плоскости.'));
+        break;
+      }
+      case 'area.right-triangle': {
+        const ends = binding.triangle.filter((point) => point !== binding.rightVertex);
+        const first = line([binding.rightVertex, ends[0]]),
+          second = line([binding.rightVertex, ends[1]]);
+        const name = areaName(binding.triangle),
+          value = areaValue(binding.triangle);
+        title = tr('Площадь треугольника {{0}}', [binding.triangle.map(plain).join('')]);
+        add(
+          `${name}=\\dfrac{${first}\\cdot ${second}}2`,
+          equalityChainTex([
+            name,
+            ratioSubstitutionTex(
+              [rootValue(squared(binding.rightVertex, ends[0])), rootValue(squared(binding.rightVertex, ends[1]))],
+              rootValue(radFromInt(4)),
+            ),
+            rootValue(value).tex,
+          ]),
+        );
+        notes.push(tr('Доказанная перпендикулярность катетов позволяет вычислить площадь как половину их произведения.'));
+        break;
+      }
+      case 'area.base-altitude': {
+        const base = binding.triangle.filter((point) => point !== binding.vertex) as unknown as LineRef;
+        const height = line([binding.vertex, binding.foot]),
+          name = areaName(binding.triangle);
+        title = tr('Площадь треугольника {{0}}', [binding.triangle.map(plain).join('')]);
+        add(
+          binding.triangle.includes(binding.foot)
+            ? `${height}\\perp ${line(base)}`
+            : `${height}\\perp ${line(base)},\\quad ${tex(binding.foot)}\\in ${line(base)}`,
+          `${name}=\\dfrac{${line(base)}\\cdot ${height}}2`,
+          equalityChainTex([
+            name,
+            ratioSubstitutionTex(
+              [rootValue(squared(...base)), rootValue(squared(binding.vertex, binding.foot))],
+              exactValue(radFromInt(2)),
+            ),
+            rootValue(areaValue(binding.triangle)).tex,
+          ]),
+        );
+        notes.push(
+          binding.triangle.includes(binding.foot)
+            ? tr('Доказанная перпендикулярность катетов позволяет вычислить площадь как половину их произведения.')
+            : tr('Площадь треугольника равна половине произведения основания на доказанную высоту к прямой основания.'),
+        );
+        break;
+      }
+      case 'area.equilateral': {
+        const [a, b, c] = binding.triangle,
+          name = areaName(binding.triangle),
+          value = squared(a, b);
+        title = tr('Площадь равностороннего треугольника {{0}}', [binding.triangle.map(plain).join('')]);
+        add(
+          // The square of the side is substituted below, so the line of the equal sides carries it.
+          `${line([a, b])}=${line([b, c])}=${line([c, a])}=${rootValue(value).tex},\\quad ${line([a, b])}^{2}=${radToTex(value)}`,
+          `${name}=\\dfrac{\\sqrt3}{4}${line([a, b])}^{2}`,
+          equalityChainTex([
+            name,
+            ratioSubstitutionTex([rootValue(radFromInt(3)), exactValue(value)], exactValue(radFromInt(4))),
+            rootValue(areaValue(binding.triangle)).tex,
+          ]),
+        );
+        notes.push(
+          tr(
+            'Три доказанные длины сторон {{0}} равны, поэтому треугольник равносторонний. Его высота находится по Пифагору; площадь равна √3/4 квадрата стороны.',
+            [binding.triangle.map(plain).join('')],
+          ),
+        );
+        break;
+      }
+      case 'area.heron': {
+        const [a, b, c] = binding.triangle;
+        const name = areaName(binding.triangle);
+        const values = [squared(a, b), squared(b, c), squared(c, a)];
+        const [x, y, z] = values.map((value) => valueInContextTex(value, 'factor'));
+        const powers = values.map((value) => `${valueInContextTex(value, 'power-base')}^{2}`);
+        title = tr('Площадь треугольника {{0}} по Герону', [binding.triangle.map(plain).join('')]);
+        add(
+          `\\begin{aligned}16${name}^{2}&=2xy+2yz\\\\&\\quad+2zx-x^{2}\\\\&\\quad-y^{2}-z^{2}\\end{aligned}`,
+          `\\begin{aligned}16${name}^{2}&=2\\cdot ${x}\\cdot ${y}+2\\cdot ${y}\\cdot ${z}\\\\&\\quad+2\\cdot ${z}\\cdot ${x}-${powers[0]}\\\\&\\quad-${powers[1]}-${powers[2]}=${radToTex(radMul(radFromInt(16), areaValue(binding.triangle)))}\\end{aligned}`,
+          `${name}=${rootValue(areaValue(binding.triangle)).tex}`,
+        );
+        notes.push(
+          tr(
+            'Обозначим x={{0}}², y={{1}}², z={{2}}². Записываем формулу Герона через квадраты длин сторон и подставляем доказанные значения.',
+            [plainLine(a, b), plainLine(b, c), plainLine(c, a)],
+          ),
+        );
+        break;
+      }
+      case 'area.edge-scale': {
+        const d = premises.find((claim): claim is Extract<Claim, { kind: 'division' }> => claim.kind === 'division')!;
+        const original = premises.find(
+          (claim): claim is Extract<Claim, { kind: 'triangle-area-sq' }> => claim.kind === 'triangle-area-sq',
+        )!;
+        title ||= tr('Площади треугольников с общей высотой');
+        for (const output of neededOutputs(app))
+          if (output.kind === 'triangle-area-sq') {
+            const share = d.a === binding.a ? d.t : radSub(RAD_ONE, d.t);
+            const factor = output.triangle.includes(binding.a) ? radAbs(share) : radAbs(radSub(RAD_ONE, share));
+            add(
+              `${areaName(output.triangle)}=${radToTex(factor)}\\cdot ${areaName(original.triangle)}`,
+              equalityChainTex([
+                areaName(output.triangle),
+                productSubstitutionTex([factor, rootValue(original.value)]),
+                rootValue(output.value).tex,
+              ]),
+            );
+          }
+        notes.push(tr('Треугольники имеют общую высоту к одной прямой, поэтому их площади относятся как абсолютные длины оснований.'));
+        break;
+      }
+      case 'volume.base-height': {
+        const name = volumeName(binding.tetra),
+          height = line([binding.apex, binding.foot]);
+        title = tr('Объём тетраэдра {{0}}', [binding.tetra.map(plain).join('')]);
+        add(
+          `${height}\\perp (${plane(binding.basePlane)}),\\quad ${tex(binding.foot)}\\in (${plane(binding.basePlane)})`,
+          `${name}=\\dfrac13 ${areaName(binding.base)}\\cdot ${height}`,
+          equalityChainTex([
+            name,
+            ratioSubstitutionTex(
+              [rootValue(areaValue(binding.base)), rootValue(squared(binding.apex, binding.foot))],
+              rootValue(radFromInt(9)),
+            ),
+            rootValue(volumeValue(binding.tetra)).tex,
+          ]),
+        );
+        notes.push(
+          tr(
+            'К основанию {{0}} проведена доказанная высота {{1}}. Объём пирамиды равен трети произведения площади основания на эту высоту.',
+            [binding.base.map(plain).join(''), plainLine(binding.apex, binding.foot)],
+          ),
+        );
+        break;
+      }
+      case 'volume.trirectangular': {
+        const segments = binding.ends.map((end) => line([binding.vertex, end]));
+        const tetra: Tetra = [binding.vertex, ...binding.ends];
+        const name = volumeName(tetra);
+        title = tr('Объём прямоугольного тетраэдра {{0}}', [tetra.map(plain).join('')]);
+        add(
+          `${segments[0]}\\perp ${segments[1]},\\quad ${segments[0]}\\perp ${segments[2]}`,
+          `${segments[1]}\\perp ${segments[2]}`,
+          `${name}=\\dfrac16 ${segments.join('\\cdot ')}`,
+          equalityChainTex([
+            name,
+            ratioSubstitutionTex(
+              binding.ends.map((end) => rootValue(squared(binding.vertex, end))),
+              rootValue(radFromInt(36)),
+            ),
+            rootValue(volumeValue(tetra)).tex,
+          ]),
+        );
+        notes.push(
+          tr(
+            'Три ребра при вершине попарно перпендикулярны. Основание — прямоугольный треугольник, третье ребро — высота; объём равен шестой части произведения этих рёбер.',
+          ),
+        );
+        break;
+      }
+      case 'volume.affine-scale': {
+        const d = premises.find((claim): claim is Extract<Claim, { kind: 'division' }> => claim.kind === 'division')!;
+        const original = premises.find((claim): claim is Extract<Claim, { kind: 'tetra-volume-sq' }> => claim.kind === 'tetra-volume-sq')!;
+        const output = app.outputs.find((claim): claim is Extract<Claim, { kind: 'tetra-volume-sq' }> => claim.kind === 'tetra-volume-sq')!;
+        const share = d.a === binding.a ? d.t : radSub(RAD_ONE, d.t);
+        const factor = original.tetra.includes(binding.point) ? radDiv(RAD_ONE, radAbs(share))! : radAbs(share);
+        title = tr('Объём {{0}} с общим основанием {{1}}', [output.tetra.map(plain).join(''), binding.fixed.map(plain).join('')]);
+        add(
+          `${volumeName(output.tetra)}=${radToTex(factor)}\\cdot ${volumeName(original.tetra)}`,
+          equalityChainTex([
+            volumeName(output.tetra),
+            productSubstitutionTex([factor, rootValue(original.value)]),
+            rootValue(output.value).tex,
+          ]),
+        );
+        notes.push(
+          tr(
+            'При общем основании высота изменяется пропорционально отношению отрезков от точки плоскости основания до вершин на одной прямой. Объёмы относятся как высоты.',
+          ),
+        );
+        break;
+      }
+      case 'distance.from-volume': {
+        const tetra: Tetra = [binding.point, ...binding.base];
+        const name = distanceName(binding.point, binding.plane),
+          area = areaName(binding.base),
+          volume = volumeName(tetra);
+        const output = app.outputs.find((claim): claim is Extract<Claim, { kind: 'distance-sq' }> => claim.kind === 'distance-sq')!;
+        title = tr('Тот же объём с основанием {{0}}', [binding.base.map(plain).join('')]);
+        add(
+          `${volume}=\\dfrac13 ${area}\\cdot ${name}`,
+          `${name}=\\dfrac{3${volume}}{${area}}`,
+          equalityChainTex([
+            name,
+            ratioSubstitutionTex([radFromInt(3), rootValue(volumeValue(tetra))], rootValue(areaValue(binding.base))),
+            rootValue(output.value).tex,
+          ]),
+        );
+        notes.push(
+          tr(
+            'Берём основание в заданной плоскости. Объём того же тетраэдра и площадь основания уже доказаны; выражаем искомую высоту из формулы объёма.',
+          ),
+        );
+        break;
+      }
+      case 'source.admit':
+        for (const claim of app.outputs) {
+          if (claim.kind === 'division') notes.push(divisionGivenNote(claim, plain, plainLine));
+        }
+        break;
+      case 'construction.midpoint':
+        add(`${line([binding.a, binding.point])}=${line([binding.point, binding.b])}`);
+        title = tr('Середина отрезка {{0}}', [plainLine(binding.a, binding.b)]);
+        notes.push(tr('Обозначим {{0}} середину отрезка {{1}}.', [plain(binding.point), plainLine(binding.a, binding.b)]));
+        break;
+      case 'square.centre':
+        notes.push(
+          tr('Диагонали квадрата {{1}} делятся точкой пересечения пополам, поэтому середина диагонали {{0}} — центр квадрата.', [
+            plain(binding.centre),
+            binding.square.map(plain).join(''),
+          ]),
+        );
+        break;
+      case 'square.midpoint-radius': {
+        const radius = line([binding.centre, binding.midpoint]);
+        const side = line([binding.square[0], binding.square[1]]);
+        const half = `${radius}=\\dfrac{${side}}{2}`;
+        const substituted = `${ratioSubstitutionTex([rootValue(squared(binding.square[0], binding.square[1]))], rootValue(radFromInt(4)))}=${rootValue(squared(binding.centre, binding.midpoint)).tex}`;
+        add(
+          `${radius}\\perp ${side}`,
+          ...(presentation.compactCalculations ? [`${half}=${substituted}`] : [half, `${radius}=${substituted}`]),
+        );
+        notes.push(tr('Отрезок от центра квадрата к середине стороны перпендикулярен этой стороне и равен её половине.', []));
+        break;
+      }
+      case 'square.diagonals':
+        for (const claim of neededOutputs(app))
+          if (claim.kind === 'orthogonal-directions') add(`${line(claim.first)}\\perp ${line(claim.second)}`);
+        notes.push(tr('Диагонали квадрата взаимно перпендикулярны.'));
+        break;
+      case 'pyramid.stated-height':
+        add(`${line([binding.apex, binding.centre])}=${rootValue(squared(binding.apex, binding.centre)).tex}`);
+        notes.push(tr('Длина высоты задана.'));
+        break;
+      case 'incidence.definition':
+      case 'incidence.affine':
+      case 'incidence.line-in-plane':
+      case 'incidence.point-on-contained-line':
+        // The named construction and block explanation state these memberships together.
+        // Every checked incidence application remains in the plan and diagnostic sidecar.
+        break;
+      case 'perpendicular.plane-direction': {
+        const named = tr('{{0}} ⟂ ({{1}}), {{2}} ⊂ ({{1}}) ⇒ {{0}} ⟂ {{2}}.', [
+          plainLine(...binding.normal),
+          plainPlane(binding.plane),
+          plainLine(...binding.line),
+        ]);
+        // A step may carry several reasons: with long teacher labels the objects are left to the lines.
+        notes.push(named.length <= REASON_BUDGET ? named : tr('Перпендикуляр к плоскости перпендикулярен направлениям прямых в ней.', []));
+        break;
+      }
+      case 'perpendicular.two-directions':
+        add(`${line(binding.line)}\\perp (${plane(binding.plane)})`);
+        notes.push(criterionNote(binding));
+        break;
+      case 'construction.foot-line':
+        title = presentation.title?.() ?? tr('Перпендикуляр к прямой {{0}}', [binding.line.map(plain).join('')]);
+        add(`${tex(binding.foot)}\\in ${line(binding.line)}`, `${line([binding.point, binding.foot])}\\perp ${line(binding.line)}`);
+        notes.push(
+          tr('Опускаем перпендикуляр из {{0}} на прямую {{1}}; {{2}} — его основание.', [
+            plain(binding.point),
+            binding.line.map(plain).join(''),
+            plain(binding.foot),
+          ]),
+        );
+        break;
+      case 'metric.pythagoras-leg': {
+        const hypotenuse = line([binding.a, binding.b]),
+          known = line([binding.at, binding.a]),
+          leg = line([binding.at, binding.b]);
+        title ||= tr('Катет прямоугольного треугольника {{0}}', [[binding.a, binding.at, binding.b].map(plain).join('')]);
+        add(
+          `${leg}^{2}=${hypotenuse}^{2}-${known}^{2}`,
+          closedOn(
+            `${leg}^{2}=${radToTex(squared(binding.a, binding.b))}-${valueInContextTex(squared(binding.at, binding.a), 'factor')}`,
+            radToTex(squared(binding.at, binding.b)),
+          ),
+          `${leg}=${rootValue(squared(binding.at, binding.b)).tex}`,
+        );
+        notes.push(tr('При доказанном прямом угле по Пифагору вычитаем квадрат известного катета из квадрата гипотенузы.'));
+        break;
+      }
+      case 'metric.pythagoras': {
+        const hypotenuse = line([binding.a, binding.b]),
+          first = line([binding.at, binding.a]),
+          second = line([binding.at, binding.b]);
+        const letters = `${hypotenuse}^{2}=${first}^{2}+${second}^{2}`;
+        const numbers = `${radToTex(squared(binding.at, binding.a))}+${radToTex(squared(binding.at, binding.b))}`;
+        const root = `${hypotenuse}=${rootValue(squared(binding.a, binding.b)).tex}`;
+        const substituted = closedOn(`${hypotenuse}^{2}=${numbers}`, radToTex(squared(binding.a, binding.b)));
+        // A row holds one sum: the root follows the substitution on its line, the letters keep theirs.
+        if (presentation.compactCalculations) add(letters, `${substituted},\\quad ${root}`);
+        else add(letters, substituted, root);
+        title ||= tr('Теорема Пифагора');
+        if (!has('metric.right-triangle-altitude')) notes.push(tr('При доказанном прямом угле применяем теорему Пифагора.'));
+        break;
+      }
+      case 'metric.right-triangle-altitude': {
+        const triangle = [binding.a, binding.at, binding.b].map(tex).join('');
+        const first = line([binding.at, binding.a]),
+          second = line([binding.at, binding.b]);
+        const hypotenuse = line([binding.a, binding.b]),
+          altitude = line([binding.at, binding.foot]);
+
+        title = tr('Высота прямоугольного треугольника {{0}}', [[binding.a, binding.at, binding.b].map(plain).join('')]);
+        add(
+          `2S_{${triangle}}=${first}\\cdot ${second}`,
+          `2S_{${triangle}}=${hypotenuse}\\cdot ${altitude}`,
+          `${altitude}=\\dfrac{${first}\\cdot ${second}}{${hypotenuse}}`,
+          `${altitude}=${ratioSubstitutionTex([rootValue(squared(binding.at, binding.a)), rootValue(squared(binding.at, binding.b))], rootValue(squared(binding.a, binding.b)))}=${rootValue(squared(binding.at, binding.foot)).tex}`,
+        );
+        notes.push(
+          presentation.note?.() ??
+            tr(
+              'По Пифагору находим гипотенузу прямоугольного треугольника. Приравниваем половину произведения катетов и половину произведения гипотенузы на её высоту.',
+            ),
+        );
+        break;
+      }
+      case 'distance.perpendicular': {
+        const name = distanceName(binding.point, binding.plane);
+        add(`${name}=${line([binding.point, binding.foot])}=${rootValue(squared(binding.point, binding.foot)).tex}`);
+        break;
+      }
+      case 'distance.affine-scale':
+      case 'distance.share-scale': {
+        const inverse = binding.kind === 'distance.affine-scale';
+        const division = premises.find((claim): claim is Extract<Claim, { kind: 'division' }> => claim.kind === 'division')!;
+        const known = premises.find((claim): claim is Extract<Claim, { kind: 'distance-sq' }> => claim.kind === 'distance-sq')!;
+        const output = app.outputs.find((claim): claim is Extract<Claim, { kind: 'distance-sq' }> => claim.kind === 'distance-sq')!;
+        const t = division.a === binding.a ? division.t : radSub(RAD_ONE, division.t);
+        const factor = inverse ? radDiv(RAD_ONE, radAbs(t))! : radAbs(t);
+        title = tr('Расстояние от точки {{0}}', [plain(output.point)]);
+        add(`${distanceName(binding.point, binding.plane)}=${radToTex(radAbs(t))}\\cdot ${distanceName(binding.b, binding.plane)}`);
+        if (inverse)
+          add(`${distanceName(binding.b, binding.plane)}=${radToTex(factor)}\\cdot ${distanceName(binding.point, binding.plane)}`);
+        add(
+          equalityChainTex([
+            distanceName(output.point, binding.plane),
+            productSubstitutionTex([factor, rootValue(known.value)]),
+            rootValue(output.value).tex,
+          ]),
+        );
+        notes.push(
+          tr(
+            '{{0}} лежит в ({{1}}). Ортогональная проекция сохраняет отношение отрезков на прямой {{2}}; расстояния до плоскости относятся как эти отрезки.',
+            [plain(binding.a), plainPlane(binding.plane), plainLine(binding.a, binding.b)],
+          ),
+        );
+        break;
+      }
+      case 'distance.zero':
+        add(`${distanceName(binding.point, binding.plane)}=0`);
+        notes.push(tr('Точка принадлежит плоскости, поэтому расстояние равно нулю.', []));
+        break;
+      default:
+        return null;
+    }
+    return { title, lines, notes, uses: names.uses(), ...semanticCues(app, block) };
+  }
+  return {
+    renderApplication,
+    squared,
+    areaValue,
+    volumeValue,
+    neededOutputs,
+    semanticCues,
+    premises: (app: Application) => app.premises.map((ref) => archive.get(ref.app)!.outputs[ref.output]),
+  };
+}

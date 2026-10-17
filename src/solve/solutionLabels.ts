@@ -1,5 +1,18 @@
 import { plainName } from '../math/format';
-import type { Cue, Solution } from './types';
+import type { Cue, Solution, SolutionStep } from './types';
+
+/** One reader for explicit plural introductions and legacy singleton declarations. */
+export function stepDefinedLabels(step: Pick<SolutionStep, 'defines' | 'definedPoints'>): readonly string[] {
+  return (
+    step.definedPoints ??
+    (step.defines === undefined
+      ? []
+      : step.defines
+          .split(',')
+          .map((name) => name.trim())
+          .filter(Boolean))
+  );
+}
 
 /**
  * The labels of the points a solution writes, in the form a scene names a point.
@@ -21,7 +34,7 @@ export function solutionPointLabels(solution: Solution | null | undefined): Read
   fromCues(solution.cues);
   for (const step of solution.steps) {
     fromCues(step.cues);
-    add(step.defines);
+    stepDefinedLabels(step).forEach(add);
   }
   return labels;
 }

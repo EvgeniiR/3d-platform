@@ -294,9 +294,9 @@ test.describe('a long step', () => {
 
   test('scrolls inside its card, never the page, and the camera is fitted once and kept by stepping', async ({ page }) => {
     await openLibraryTask(page, 'Куб: сечение через точки на AB, AA₁ и C₁D₁');
-    // The problem is a drawer at this width; the long last step this test needs is the trace method's.
+    // The problem is a drawer at this width; the long last step this test needs is the coordinate method's.
     await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true }).click();
-    await chooseMethod(page, 'traces');
+    await chooseMethod(page, 'coordinate');
 
     const canvasBox = async () => (await page.locator('.viewport canvas').boundingBox())!;
     const inside = async () => {
@@ -330,7 +330,7 @@ test.describe('a long step', () => {
       expect(Math.abs(moved.y - point.y), `${point.id}.y`).toBeLessThan(0.5);
     }
 
-    // The last step of the trace method is the long one: it scrolls inside the card.
+    // The last step of the coordinate method is the long one: it scrolls inside the card.
     const done = card(page).getByRole('button', { name: 'Все шаги показаны' });
     for (let press = 0; press < 40 && (await done.count()) === 0; press += 1) await next(page).click();
     await expect(counter(page)).toHaveText(/^Шаг (\d+) из \1$/);

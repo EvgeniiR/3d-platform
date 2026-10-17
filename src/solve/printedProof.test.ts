@@ -17,7 +17,8 @@ function solution(task: LibraryTask, method: SolutionMethod) {
 function checkArithmetic(label: string, lines: string[]): number {
   let checked = 0;
   for (const line of lines) {
-    const arithmetic = line.replace(/\\(?:begin|end)\{aligned\}|\\\\|&|\{\}/g, '');
+    // A row that opens with `\quad` continues the expression above it.
+    const arithmetic = line.replace(/\\\\&\\quad/g, '').replace(/\\(?:begin|end)\{aligned\}|\\\\|&|\{\}/g, '');
     const clauses = arithmetic.split(/,?\\(?:qquad|quad)/);
     for (const clause of clauses) {
       const values = clause.split('=').map((part) => {
@@ -139,26 +140,52 @@ it('renders every emitted formula of the advertised corpus without TeX parse err
     }
   expect(errors).toEqual([]);
 });
-it('coordinate norms and school substitutions remain true for additive and coefficient-radical dimensions', () => {
-  let checked = 0;
-  const ids = [
-    'school-prism3-diagonal-base-edge',
-    'school-box-oblique-triangle-area',
-    'school-box-corner-tetrahedron',
-    'school-tetrahedron-height',
-    'school-pyramid4-centre-face-distance',
-    'school-tetrahedron-face-median',
-  ];
-  for (const id of ids)
+/** The adjacent equalities checked per task and method over the four dimensions. */
+function additiveSweep(ids: string[]): Record<string, number> {
+  const checked: Record<string, number> = {};
+  for (const id of ids) {
     for (const a of ['3√3', '1+√2', '(1+√2)/3', '3-√2']) {
       const original = LIBRARY.find((task) => task.id === id)!;
       expect(original).toBeDefined();
       const task = { ...original, template: { ...original.template, params: { ...original.template.params, a } } };
       for (const method of task.methods ?? ['coordinate'])
-        checked += checkArithmetic(
-          `${id}/${a}/${method}`,
-          solution(task, method).steps.flatMap((step) => step.lines),
-        );
+        checked[`${id}/${method}`] =
+          (checked[`${id}/${method}`] ?? 0) +
+          checkArithmetic(
+            `${id}/${a}/${method}`,
+            solution(task, method).steps.flatMap((step) => step.lines),
+          );
     }
-  expect(checked).toBeGreaterThan(atLeast(100));
+  }
+  return checked;
+}
+it('coordinate norms and school substitutions remain true for additive and coefficient-radical dimensions', () => {
+  // A floor per task and method: a proof that prints its arithmetic without values drops to zero without lowering a shared total.
+  const floors: Record<string, number> = {
+    'school-prism3-diagonal-base-edge/synthetic': 12,
+    'school-prism3-diagonal-base-edge/coordinate': 8,
+    'school-box-oblique-triangle-area/synthetic': 8,
+    'school-box-oblique-triangle-area/coordinate': 8,
+    'school-box-corner-tetrahedron/synthetic': 8,
+    'school-box-corner-tetrahedron/coordinate': 4,
+    'school-tetrahedron-height/synthetic': 8,
+    'school-pyramid4-centre-face-distance/synthetic': 12,
+    'school-pyramid4-centre-face-distance/volume': 30,
+    'school-pyramid4-centre-face-distance/coordinate': 4,
+    'school-tetrahedron-face-median/synthetic': 8,
+    'school-tetrahedron-face-median/coordinate': 12,
+  };
+  const checked = additiveSweep([...new Set(Object.keys(floors).map((key) => key.split('/')[0]))]);
+  for (const [key, floor] of Object.entries(floors)) expect(checked[key], key).toBeGreaterThanOrEqual(floor);
+  expect(Object.values(checked).reduce((sum, n) => sum + n, 0)).toBeGreaterThan(atLeast(100));
+});
+// The native proofs of these print their arithmetic as short chains: coverage beyond the sweep above, not part of its total.
+it('arithmetic of further school proofs remains true for additive and coefficient-radical dimensions', () => {
+  const checked = additiveSweep([
+    'school-pyramid4-far-vertex-face-distance',
+    'cube-midpoint-angle',
+    'school-prism3-quarter-edge',
+    'school-prism6-ratio-diagonal',
+  ]);
+  for (const [key, count] of Object.entries(checked)) expect(count, key).toBeGreaterThan(0);
 });

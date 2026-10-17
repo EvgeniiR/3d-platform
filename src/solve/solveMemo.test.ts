@@ -7,6 +7,7 @@ import { sceneFromTemplate } from '../model/sceneTemplate';
 import * as school from './school';
 import { getMethodOptions } from './methods';
 import { solve } from './solvers';
+import { memoized } from './solveMemo';
 import { PLAIN_SCALE, SYMBOL_SCALE } from '../math/dimension';
 import type { Pt, SolutionMethod, SolveInput } from './types';
 
@@ -19,6 +20,16 @@ const task = LIBRARY.find((entry) => entry.kind === 'section')!;
 const answer = (outcome: ReturnType<typeof solve>): string => (outcome.ok ? outcome.solution.answerTex : outcome.error);
 
 describe('one solve of a method per input', () => {
+  it('never reuses a proof across curriculum chapters', () => {
+    const input = libraryInput(task).input;
+    const compute = vi.fn(() => ({}));
+    const first = memoized('curriculum-test', task.kind, { ...input, chapter: 'perpendicularity' }, compute);
+    const later = memoized('curriculum-test', task.kind, { ...input, chapter: 'volumes' }, compute);
+    expect(later).not.toBe(first);
+    expect(memoized('curriculum-test', task.kind, { ...input, chapter: 'perpendicularity' }, compute)).toBe(first);
+    expect(compute).toHaveBeenCalledTimes(2);
+  });
+
   it('gives the same solution to every copy of an input, whatever it is copied with', () => {
     const input = libraryInput(task).input;
     const first = solve(task.kind, { ...input, method: 'coordinate', scale: null });

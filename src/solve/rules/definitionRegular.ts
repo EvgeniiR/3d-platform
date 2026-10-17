@@ -1,0 +1,114 @@
+import { planeTriple } from '../claim/planes';
+import { compare, factKey } from '../claim/identity';
+import type { Claim, Cycle, FigureSource, ProofSnapshot, Square } from '../claim/types';
+import { makeRule, line, result, findClaim, orthogonal } from './pilotIncidence';
+import { validateFigureSource } from './figureSources';
+import { nativeFaceIncidence } from './definitionBoxPrism';
+export { pyramidStatedHeight } from './pilotSquarePyramid';
+
+function cycles(figure: FigureSource): readonly Cycle[] {
+  if (figure.kind === 'regular-prism') return [figure.bottom, figure.top];
+  if (figure.kind === 'regular-pyramid') return [figure.base];
+  if (figure.kind === 'regular-tetrahedron')
+    return figure.vertices.map((_point, omitted) => figure.vertices.filter((_entry, at) => at !== omitted));
+  return [];
+}
+const sameCycle = (a: Cycle, b: Cycle): boolean =>
+  factKey({ kind: 'regular-polygon', cycle: a }) === factKey({ kind: 'regular-polygon', cycle: b });
+export const definitionRegularBase = makeRule({
+  id: 'definition.regular-base',
+  family: 'definition',
+  chapter: 'foundations',
+  cost: 0,
+  *bindings(view) {
+    if (!view.snapshot.figure) return;
+    for (const cycle of [...cycles(view.snapshot.figure)].sort((a, b) =>
+      compare(factKey({ kind: 'regular-polygon', cycle: a }), factKey({ kind: 'regular-polygon', cycle: b })),
+    ))
+      yield { kind: 'definition.regular-base', source: 'figure', cycle };
+  },
+  bound: {
+    domain(view, binding) {
+      if (binding.source !== 'figure' || !view.snapshot.figure) return false;
+      for (const cycle of cycles(view.snapshot.figure)) {
+        if (!view.spend()) return false;
+        // Pay for the variable native cycle before canonical comparison.
+        for (const _point of cycle) if (!view.spend()) return false;
+        for (const _point of binding.cycle) if (!view.spend()) return false;
+        if (sameCycle(cycle, binding.cycle)) return true;
+      }
+      return false;
+    },
+    *select() {
+      yield [];
+    },
+  },
+  hypotheses: () => [],
+  conclude(snapshot, binding) {
+    const figure = validateFigureSource(snapshot);
+    if (!figure || binding.source !== 'figure' || !cycles(figure).some((cycle) => sameCycle(cycle, binding.cycle))) return null;
+    const claims: Claim[] = [{ kind: 'regular-polygon', cycle: binding.cycle }, ...nativeFaceIncidence(snapshot, binding.cycle)];
+    if (binding.cycle.length === 4) {
+      claims.push({ kind: 'square', cycle: binding.cycle as Square });
+      for (let at = 0; at < 4; at++)
+        claims.push(
+          orthogonal(line(binding.cycle[at], binding.cycle[(at + 1) % 4]), line(binding.cycle[(at + 1) % 4], binding.cycle[(at + 2) % 4])),
+        );
+    }
+    // Preserve one producer for atomic givens shared by independent face arguments.
+    const seeded = new Set(Object.values(snapshot.sources).map((source) => factKey(source.claim)));
+    return result(...claims.filter((claim) => !seeded.has(factKey(claim))));
+  },
+});
+function heightBase(snapshot: ProofSnapshot, apex: string, base: string): Cycle | null {
+  const figure = validateFigureSource(snapshot),
+    triple = planeTriple(snapshot, base);
+  if (!figure || !triple) return null;
+  if (figure.kind === 'regular-pyramid' && figure.apex === apex && triple.every((point) => figure.base.includes(point))) return figure.base;
+  if (figure.kind === 'regular-tetrahedron' && figure.vertices.includes(apex)) {
+    const cycle = figure.vertices.filter((point) => point !== apex);
+    if (triple.every((point) => cycle.includes(point))) return cycle;
+  }
+  return null;
+}
+// Fallback: binding eligibility calls full figure admission through heightBase;
+// its variable snapshot/source scans need a shared paid admission helper.
+export const pyramidHeightDirection = makeRule({
+  id: 'pyramid.height-direction',
+  family: 'definition',
+  chapter: 'foundations',
+  cost: 0,
+  *bindings(view) {
+    const figure = view.snapshot.figure;
+    if (!figure || (figure.kind !== 'regular-pyramid' && figure.kind !== 'regular-tetrahedron')) return;
+    const centres = new Map<string, Set<string>>();
+    for (const { claim } of view.facts) {
+      if (!view.spend()) return;
+      if (claim.kind !== 'polygon-centre' && claim.kind !== 'centre') continue;
+      const cycle = claim.kind === 'centre' ? claim.square : claim.cycle;
+      const key = factKey({ kind: 'regular-polygon', cycle }),
+        points = centres.get(key) ?? new Set<string>();
+      points.add(claim.point);
+      centres.set(key, points);
+    }
+    const apices = figure.kind === 'regular-pyramid' ? [figure.apex] : [...figure.vertices].sort(compare);
+    for (const apex of apices)
+      for (const base of Object.keys(view.snapshot.planes).sort(compare)) {
+        if (!view.spend()) return;
+        const cycle = heightBase(view.snapshot, apex, base);
+        if (!cycle) continue;
+        for (const centre of [...(centres.get(factKey({ kind: 'regular-polygon', cycle })) ?? [])].sort(compare))
+          yield { kind: 'pyramid.height-direction', apex, centre, base };
+      }
+  },
+  hypotheses(snapshot, binding, facts) {
+    const cycle = heightBase(snapshot, binding.apex, binding.base);
+    if (!cycle) return null;
+    const legacy =
+      cycle.length === 4
+        ? findClaim(facts, 'centre', (claim) => claim.point === binding.centre && sameCycle(claim.square, cycle))
+        : undefined;
+    return legacy ? [legacy] : [{ kind: 'polygon-centre', point: binding.centre, cycle }];
+  },
+  conclude: (_snapshot, binding) => result({ kind: 'line-perp-plane', line: line(binding.apex, binding.centre), plane: binding.base }),
+});

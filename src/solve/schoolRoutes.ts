@@ -16,7 +16,7 @@ import { tr } from '../i18n/messages';
  *
  */
 import { footOnPlane, planeFromPoints } from '../geometry/section';
-import { displayName, lengthAnswer, radToTex, rootValue } from '../math/format';
+import { displayName, lengthAnswer, preferredAngle, radToTex, rootValue } from '../math/format';
 import { cosDeg } from '../math/parse';
 import { rat } from '../math/rational';
 import { type Rad, radAdd, radEq, radFromInt, radIsZero, radMul, radSign, radSub, radToNumber } from '../math/rad';
@@ -437,26 +437,37 @@ export function angleByPerpendicularPlane(proof: SchoolProof, line: Line, given:
                 },
               );
               const [h0, h1] = triangle.hypotenuse;
-              const projection = tr(
-                'Плоскости {{0}} и {{1}} пересекаются по {{2}} — проекции {{3}} на плоскость {{1}}, поэтому φ — угол между {{3}} и {{2}}.',
-                [piName, planeName, name([v, o]), name([v, far])],
-              );
+              // Parallel lines make equal angles with a plane; the perpendicular from W to the given plane lies in the perpendicular plane Π, so it falls on VO.
+              const sameLine = line.some((p) => p.id === v.id) && line.some((p) => p.id === far.id);
+              const projection =
+                (sameLine
+                  ? ''
+                  : tr('{{0}} ∥ {{1}}, а значит, углы с плоскостью {{2}} равны.', [name(line), name([v, far]), planeName]) + ' ') +
+                tr(
+                  'Так как {{0}} ⊥ {{1}}, перпендикуляр из {{2}} к плоскости {{1}} лежит в {{0}} и падает на {{3}}: {{3}} — проекция {{4}}, φ = ∠{{5}}.',
+                  [piName, planeName, displayName(far.name), name([v, o]), name([v, far]), name([far, v, o])],
+                );
+              // The tangent of the right angle at the far end needs no hypotenuse: the leg opposite φ over the leg beside it.
+              const byTangent = throughLegs && sine.exact !== null && preferredAngle('arcsin', sine.exact).fn === 'arctg';
+              const tangentValue = byTangent ? divideRoots(rootValue(leg.sq), rootValue(other.sq)) : null;
               const triangleName = name([far, v, o]);
-              const reading = throughLegs
-                ? tr('В прямоугольном треугольнике {{0}}: {{1}}² = {{2}}² + {{3}}², а sin φ — отношение катета {{3}} к гипотенузе {{1}}.', [
-                    triangleName,
-                    name([h0, h1]),
-                    name([v, far]),
-                    name([far, o]),
-                  ])
-                : tr('В прямоугольном треугольнике {{0}} sin φ — отношение катета {{1}} к гипотенузе {{2}}.', [
-                    triangleName,
-                    name([far, o]),
-                    name([h0, h1]),
-                  ]);
+              const reading = byTangent
+                ? tr('В прямоугольном треугольнике {{0}}: tg φ = {{1}} : {{2}}.', [triangleName, name([far, o]), name([v, far])])
+                : throughLegs
+                  ? tr('В прямоугольном треугольнике {{0}}: {{1}}² = {{2}}² + {{3}}², sin φ = {{3}} : {{1}}.', [
+                      triangleName,
+                      name([h0, h1]),
+                      name([v, far]),
+                      name([far, o]),
+                    ])
+                  : tr('В прямоугольном треугольнике {{0}} sin φ — отношение катета {{1}} к гипотенузе {{2}}.', [
+                      triangleName,
+                      name([far, o]),
+                      name([h0, h1]),
+                    ]);
               const right = triangle.premise.at(-1)!;
               // The right angle is said in this step when the sentence still fits, otherwise in a step of its own.
-              const tangent = tangentNote('arcsin', sine);
+              const tangent = byTangent ? '' : tangentNote('arcsin', sine);
               const folded = fitsNote(`${right.note ?? ''} ${projection} ${reading}${tangent}`);
               const closing = proof.step(
                 tr('Угол между {{0}} и плоскостью {{1}}', [name(line), written(proof, given)]),
@@ -464,19 +475,23 @@ export function angleByPerpendicularPlane(proof: SchoolProof, line: Line, given:
                   ...(folded ? right.lines : []),
                   `(${texWritten(proof, pi)})\\cap (${texWritten(proof, plane)})=${texSegment(v, o)}`,
                   `\\varphi=\\angle ${texPoint(far)}${texPoint(v)}${texPoint(o)}`,
-                  ...(throughLegs
-                    ? [
-                        `${texSegment(v, o)}^2=${texSegment(v, far)}^2+${texSegment(far, o)}^2`,
-                        ...substitutionLines(
-                          `${texSegment(v, o)}^2`,
-                          [substitutedTerm(other.sq), substitutedTerm(leg.sq)],
-                          radToTex(long.sq),
-                        ),
-                        `${texSegment(v, o)}=${rootValue(long.sq).tex}`,
-                      ]
-                    : []),
-                  `\\sin\\varphi=\\dfrac{${texSegment(far, o)}}{${texSegment(h0, h1)}}=${sine.tex}`,
-                  ...tangentLines('arcsin', sine),
+                  ...(tangentValue
+                    ? [`\\operatorname{tg}\\varphi=\\dfrac{${texSegment(far, o)}}{${texSegment(v, far)}}=${tangentValue.tex}`]
+                    : [
+                        ...(throughLegs
+                          ? [
+                              `${texSegment(v, o)}^2=${texSegment(v, far)}^2+${texSegment(far, o)}^2`,
+                              ...substitutionLines(
+                                `${texSegment(v, o)}^2`,
+                                [substitutedTerm(other.sq), substitutedTerm(leg.sq)],
+                                radToTex(long.sq),
+                              ),
+                              `${texSegment(v, o)}=${rootValue(long.sq).tex}`,
+                            ]
+                          : []),
+                        `\\sin\\varphi=\\dfrac{${texSegment(far, o)}}{${texSegment(h0, h1)}}=${sine.tex}`,
+                        ...tangentLines('arcsin', sine),
+                      ]),
                 ],
                 folded ? `${right.note ?? ''} ${projection} ${reading}${tangent}` : `${projection} ${reading}${tangent}`,
                 [

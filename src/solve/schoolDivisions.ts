@@ -99,20 +99,17 @@ export function registerDivision(
             displayName(b.name),
           ])
         : radSign(t) < 0
-          ? tr(
-              'Точка {{0}} лежит на прямой {{1}}{{2}} по другую сторону от {{1}}, чем {{2}}, поэтому {{1}} лежит между {{0}} и {{2}}. Отношение {{1}}{{0}} : {{1}}{{2}} записано в равенстве.',
-              [displayName(point.name), displayName(a.name), displayName(b.name)],
-            )
+          ? tr('Точка {{0}} лежит на прямой {{1}}{{2}} по другую сторону от {{1}}, чем {{2}}, поэтому {{1}} лежит между {{0}} и {{2}}.', [
+              displayName(point.name),
+              displayName(a.name),
+              displayName(b.name),
+            ])
           : radSign(radSub(t, RAD_ONE)) > 0
             ? tr(
-                'Точка {{0}} лежит на луче {{1}}{{2}}, и {{1}}{{0}} больше {{1}}{{2}}, поэтому {{0}} лежит за точкой {{2}}, то есть {{2}} между {{1}} и {{0}}. Отношение {{1}}{{0}} : {{1}}{{2}} записано в равенстве.',
+                'Точка {{0}} лежит на луче {{1}}{{2}}, и {{1}}{{0}} больше {{1}}{{2}}, поэтому {{0}} лежит за точкой {{2}}, то есть {{2}} между {{1}} и {{0}}.',
                 [displayName(point.name), displayName(a.name), displayName(b.name)],
               )
-            : tr('Точка {{0}} лежит на отрезке {{1}}{{2}}. Отношение {{1}}{{0}} : {{1}}{{2}} записано в равенстве.', [
-                displayName(point.name),
-                displayName(a.name),
-                displayName(b.name),
-              ])),
+            : tr('Точка {{0}} лежит на отрезке {{1}}{{2}}.', [displayName(point.name), displayName(a.name), displayName(b.name)])),
     [
       segmentCue(a, b),
       ...(radEq(t, HALF) ? [] : [segmentCue(a, point, 'result')]),

@@ -58,7 +58,8 @@ const OPERATOR = /\\cdot|\\dfrac|\\sqrt|\+|(?<=[\dA-Za-z}])-/;
 const NAME = /[A-Za-z]+(?:_(?:\{[^{}]*\}|[0-9A-Za-z]))?/g;
 /** A quantity of the argument: a segment of two or more letters, or a subscripted symbol. */
 const isQuantity = (name: string): boolean => name.replace(/_.*/, '').length >= 2 || name.includes('_');
-const SIDE = String.raw`[A-Za-z][A-Za-z_{}0-9]*(?:\^\{?2\}?)?`;
+/** A side of a quotient: a segment, its square, or a directed segment `\overline{CM}` (the share of a point on a line). */
+const SIDE = String.raw`(?:\\overline\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}|[A-Za-z][A-Za-z_{}0-9]*(?:\^\{?2\}?)?)`;
 const QUOTIENT = new RegExp(String.raw`^\\dfrac\{${SIDE}\}\{${SIDE}\}$`);
 const VECTORS = /\\vec|\\overrightarrow|vmatrix|\\times/;
 
@@ -364,8 +365,8 @@ describe('a school formula over a grid of figures', () => {
       'Высота равнобедренного треугольника',
       'по формуле Герона',
       'Теорема Пифагора',
-      'Подобие треугольников',
-      'Положение основания высоты',
+      'из подобия',
+      'Основание и длина перпендикуляра',
     ]) {
       expect(
         [...titles].some((title) => title.includes(theorem)),

@@ -89,10 +89,11 @@ describe('regular-base coordinate derivations', () => {
           expect(step.lines.join(' ')).toContain('\\theta');
           // The centre vector exists only where it is read: the origin at the centre subtracts it.
           expect(step.lines.join(' ').includes('\\vec c')).toBe(origin === 'center');
-          expect(step.lines.join(' ')).toContain('\\sum');
-          // An unused vertex has no line: a task about the third vertex alone does not print the rest.
+          // Each vertex is the previous one plus the next side vector.
+          expect(step.lines.join(' ')).toContain('\\ell\\left(\\cos');
+          // A vertex nobody reads past the last used one has no line: a task about the third vertex alone stops there, the walk along the sides excepted.
           const third = baseOf([points[2]])[0];
-          expect(third.lines).toHaveLength(origin === 'center' ? 3 : 2);
+          expect(third.lines).toHaveLength(origin === 'center' ? 5 : 3);
         }
   });
 });

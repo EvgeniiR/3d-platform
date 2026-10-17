@@ -501,6 +501,12 @@ export function quotientSubstitutionTex(numerator: readonly SignedTerm[], factor
   return dividedSubstitutionTex(signedChain(numerator, true), factors.join('\\cdot '));
 }
 
+/** A quotient substituted and evaluated: the evaluation is left out when the substitution already reads as the value. */
+export function quotientValueTex(numerator: readonly SignedTerm[], factors: readonly string[], value: string): string {
+  const substituted = quotientSubstitutionTex(numerator, factors);
+  return substituted === value ? substituted : `${substituted}=${value}`;
+}
+
 /**
  * A quotient substituted, without stacking one bar over another.
  *

@@ -2008,7 +2008,7 @@ describe('a plane given by parallelism in the document', () => {
   });
 
   it('writes the current version and refuses a newer version', () => {
-    expect(DOCUMENT_VERSION).toBe(22);
+    expect(DOCUMENT_VERSION).toBe(24);
     const future = parseDocument({ ...base(), version: DOCUMENT_VERSION + 1 });
     expect(future.ok).toBe(false);
   });
@@ -2144,11 +2144,11 @@ describe('general body templates', () => {
 });
 
 describe('alternate-given document version boundary', () => {
-  it('exports alternate givens as version 22 so older clients cannot reinterpret their inputs', () => {
+  it('exports alternate givens with the current version so older clients cannot reinterpret their inputs', () => {
     let state = reducer(createInitialState(), { type: 'set-template', id: 'cube' });
     state = reducer(state, { type: 'set-template-param', key: 'definition', value: 'space-diagonal' });
     const written = canonicalDocument(toDocumentState(state));
-    expect(written.version).toBe(22);
+    expect(written.version).toBe(DOCUMENT_VERSION);
     expect(written.scene.template?.params.definition).toBe('space-diagonal');
     expect(written.scene.template?.params).toHaveProperty('spaceDiagonal');
     expect(written.scene.template?.params).not.toHaveProperty('a');
@@ -2171,7 +2171,7 @@ describe('alternate-given document version boundary', () => {
       const parsed = parseDocument(raw);
       expect(parsed.ok, template.id).toBe(true);
       if (!parsed.ok) continue;
-      expect(parsed.document.version, template.id).toBe(22);
+      expect(parsed.document.version, template.id).toBe(DOCUMENT_VERSION);
       expect(parsed.document.scene.template?.params, template.id).toEqual(params);
       const before = resolveScene(original.scene);
       const after = resolveScene(parsed.document.scene);
@@ -2210,7 +2210,7 @@ describe('alternate-given document version boundary', () => {
     const parsed = parseDocument(raw);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    expect(parsed.document.version).toBe(22);
+    expect(parsed.document.version).toBe(DOCUMENT_VERSION);
     expect(parsed.document.scene.points).toEqual(raw.scene.points);
     expect(parsed.document.scene.sections).toEqual(raw.scene.sections);
     expect(parsed.document.statement).toEqual(raw.statement);
@@ -2224,7 +2224,7 @@ describe('dynamic mathematical premise references', () => {
       statement: { mode: 'scene', edited: true, nodes: [{ id: 'premise', kind: 'reference', reference }] },
     });
 
-  it('preserves optional figure-kind and point-construction flags through version 22 writing and reading', () => {
+  it('preserves optional figure-kind and point-construction flags through current-version writing and reading', () => {
     for (const reference of [
       { kind: 'figure', definition: true },
       { kind: 'point', pointId: 'A', definition: true },
@@ -2233,7 +2233,7 @@ describe('dynamic mathematical premise references', () => {
       expect(parsed.ok).toBe(true);
       if (!parsed.ok) continue;
       const written = canonicalDocument(parsed.document);
-      expect(written.version).toBe(22);
+      expect(written.version).toBe(DOCUMENT_VERSION);
       const reopened = parseDocument(JSON.parse(JSON.stringify(written)));
       expect(reopened.ok).toBe(true);
       if (!reopened.ok) continue;

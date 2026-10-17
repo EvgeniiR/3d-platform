@@ -23,15 +23,23 @@ import { tr } from '../i18n/messages';
 
 import { displayName, radToTex } from '../math/format';
 import { parseExact } from '../math/parse';
-import { RAD_ONE, type Rad, radDiv, radEq, radSub } from '../math/rad';
-import { type V3, vEq, vParallel, vSub } from '../math/vec3';
+import { RAD_ONE, type Rad, radDiv, radEq, radSign, radSub } from '../math/rad';
+import { type V3, vCross, vDot, vEq, vIsZero, vParallel, vSub } from '../math/vec3';
 import type { PointDef } from '../model/types';
 import { concurrency, concurrencyAnswer, concurrencyPointName } from './claims';
 import { freshPointName, MEETING_POINT_NAMES } from './helpers';
 import { certifyDivision, closingStep, meetingPlanes, type ExtraPoint } from './meetingRatioSchool';
 import { otherMethodsTail } from './methodSupport';
 import { planeLabel } from './planeNames';
-import { carrierName, carrierView, planarRatio, type CarrierRef, type KnownPoint, type PlanarRatioInput } from './planarRatio';
+import {
+  carrierName,
+  carrierNormal,
+  carrierView,
+  planarRatio,
+  type CarrierRef,
+  type KnownPoint,
+  type PlanarRatioInput,
+} from './planarRatio';
 import { type SchoolProof } from './schoolProof';
 import { segmentCue, texPoint, texSegment } from './schoolText';
 import { SchoolProofError } from './schoolProofError';
@@ -204,6 +212,56 @@ function meetingStep(proof: SchoolProof, carrier: CarrierRef, hub: Seg, other: S
   };
 }
 
+/** Whether `x` lies strictly between the ends of the segment `p`–`q`. */
+const strictlyBetween = (x: V3, p: V3, q: V3): boolean =>
+  vIsZero(vCross(vSub(x, p), vSub(q, p))) && radSign(vDot(vSub(x, p), vSub(x, q))) < 0;
+
+/** The side of the line `p`–`q` that `x` is on, in the plane with the normal `n`: its sign. */
+const sideOf = (x: V3, p: V3, q: V3, n: V3): number => radSign(vDot(vCross(vSub(q, p), vSub(x, p)), n));
+
+/**
+ * Why two segments in a plane, with no parallelism to show, meet: in the words a teacher uses
+ * for the triangle and the quadrilateral the plane is, else by the sides of their lines.
+ */
+function crossReason(hub: Seg, other: Seg, carrier: CarrierRef): string {
+  const names = [label(hub), label(other)] as const;
+  const plane = carrierName(carrier);
+  const corners = carrier.points;
+  const vertexAt = (p: Pt): number => corners.findIndex((c) => vEq(c.position, p.position));
+  if (corners.length === 3) {
+    // Each segment joins a vertex to a point inside the opposite side, and the vertices differ.
+    const cevian = (seg: Seg): { vertex: Pt } | null => {
+      for (const [from, to] of [seg, [seg[1], seg[0]] as const]) {
+        const i = vertexAt(from);
+        if (i >= 0 && strictlyBetween(to.position, corners[(i + 1) % 3].position, corners[(i + 2) % 3].position)) return { vertex: from };
+      }
+      return null;
+    };
+    const one = cevian(hub),
+      two = cevian(other);
+    if (one && two && !vEq(one.vertex.position, two.vertex.position)) {
+      return tr(
+        'Отрезки {{0}} и {{1}} соединяют вершины {{2}} и {{3}} треугольника {{4}} с точками противоположных сторон, поэтому они пересекаются.',
+        [...names, displayName(one.vertex.name), displayName(two.vertex.name), plane],
+      );
+    }
+  }
+  const normal = carrierNormal(carrier);
+  if (normal) {
+    const opposite = (seg: Seg, line: Seg): boolean =>
+      sideOf(seg[0].position, line[0].position, line[1].position, normal) *
+        sideOf(seg[1].position, line[0].position, line[1].position, normal) <
+      0;
+    if (opposite(hub, other) && opposite(other, hub)) {
+      return tr(
+        'Отрезки {{0}} и {{1}} лежат в плоскости {{2}}, и концы каждого из них лежат по разные стороны от прямой другого, поэтому они пересекаются.',
+        [...names, plane],
+      );
+    }
+  }
+  return tr('Отрезки {{0}} и {{1}} лежат в плоскости {{2}} и не параллельны, поэтому их прямые пересекаются.', [...names, plane]);
+}
+
 /** Both divisions from one plane, in one derivation of the ratio engine. */
 function inPlane(
   proof: SchoolProof,
@@ -224,11 +282,7 @@ function inPlane(
   for (const plane of planes) {
     const derivation = both(proof, { carrier: plane.carrier, figure: null, points: plane.known, names: plane.names }, hub, other, point);
     if (!derivation) continue;
-    const why = tr('Отрезки {{0}} и {{1}} лежат в плоскости {{2}} и не параллельны, поэтому их прямые пересекаются.', [
-      label(hub),
-      label(other),
-      carrierName(plane.carrier),
-    ]);
+    const why = crossReason(hub, other, plane.carrier);
     return {
       steps: [
         ...(plane.opening ? [plane.opening()] : []),

@@ -82,9 +82,10 @@ describe('the plane equation and the distance to it', () => {
     );
   });
 
-  it('gives the true reason for not writing the equation when its coefficients are not integers', () => {
+  it('measures by the projection on the normal without speaking of an equation it does not write', () => {
     const projection = step(coordinateSolution('prism6-distance-plane'), 'Расстояние через проекцию на нормаль');
-    expect(projection.note).toContain('его коэффициенты не приводятся к целым числам');
+    expect(projection.note).toContain('делим на |n| и берём модуль');
+    expect(projection.note).not.toMatch(/уравнени/);
   });
 });
 

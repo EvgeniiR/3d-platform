@@ -127,7 +127,7 @@ export function parallelogramLanding(
 ): { lines: string[]; note: string } | null {
   const same = (p: V3, q: V3, r: V3, s: V3): boolean => (vEq(p, r) && vEq(q, s)) || (vEq(p, s) && vEq(q, r));
   const inFace = (at: V3): boolean => radIsZero(vDot(face.plane.normal, vSub(at, face.vertices[0])));
-  for (const section of ctx.sections) {
+  for (const section of [...ctx.sections, ...ctx.alphaSections]) {
     if (section === face || !section.section?.parallelogram) continue;
     const diagonals = section.edges.filter((edge) => edge.diagonal);
     const given = diagonals.find((edge) => same(edge.from, edge.to, reference.from, reference.to));
@@ -261,14 +261,18 @@ export function membershipLine(intro: Introduced, face: Face): string {
 
 /**
  * Where a point of the line of an edge stands, as a formula. On the edge it is `X ∈ AB`. A point beyond an
- * end lies on the line and not on the segment, which `X ∈ AB` would claim: it is written the way a class
- * writes it, the end lies on the segment from the other end to the point, `B ∈ AX`.
+ * end lies on the line and not on the segment, which `X ∈ AB` would claim, so the formula says the line:
+ * `X ∈ line AB`. That the point lies on the line of the edge is what the face argument needs; which side of
+ * the end it is on is the business of the sentence beside it.
  */
 export function edgeMembership(edge: FaceEdge, label: PolygonLabel, at: V3): string {
   if (withinSegment(edge, at)) return `${label.tex}\\in ${edge.name.tex}`;
-  const beyondTo = radSign(vDot(vSub(at, edge.to), vSub(edge.to, edge.from))) > 0;
-  const [near, far] = beyondTo ? [edge.toName, edge.fromName] : [edge.fromName, edge.toName];
-  return `${near.tex}\\in ${far.tex}${label.tex}`;
+  return `${label.tex}\\in\\overleftrightarrow{${edge.name.tex}}`;
+}
+
+/** The meeting of a trace with the line of an edge, as a formula: the point that is both on the trace and on the edge. */
+export function meetingLine(trace: string, edge: FaceEdge, label: PolygonLabel): string {
+  return `${trace}\\cap ${edge.name.tex}=${label.tex}`;
 }
 
 /** The same fact in words, for the note. */

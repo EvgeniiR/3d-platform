@@ -13,21 +13,21 @@ warnings: none
    BD\parallel\alpha
    BD\subset(ABCD)
    \alpha\cap(ABCD)=CX\parallel BD
-   B\in AX
+   CX\cap AB=X
    CX\cap AD=X_{1}
    note: Плоскость α параллельна BD по условию, а BD лежит в плоскости грани ABCD, поэтому α пересекает её по прямой, параллельной BD, — проводим её через C. Стороны сечения этот след не даёт; он пересекает продолжение ребра AB за точкой B в точке X. Продолжим AD до пересечения со следом — точка X₁.
 3. След на грани ABS  [traces-face-ABS]
    M\in BS\subset(ABS)
-   B\in AX\subset(ABS)
+   X\in\overleftrightarrow{AB}\subset(ABS)
    \alpha\cap(ABS)=MX
    MX\cap AS=P_{1}
-   note: M лежит на ребре BS, X лежит на прямой AB: обе точки лежат в секущей плоскости и в плоскости грани ABS, поэтому прямая MX — след α на этой грани. Внутри грани след — сторона сечения MP₁. Её концы — вершины сечения: P₁ на ребре AS.
+   note: M лежит на ребре BS, X лежит на прямой AB: обе точки лежат в секущей плоскости и в плоскости грани ABS, поэтому прямая MX — след α на этой грани. Внутри грани след — сторона сечения MP₁. Её концы — вершины сечения: P₁ — пересечение следа с ребром AS.
 4. След на грани ADS  [traces-face-ADS]
    P_{1}\in AS\subset(ADS)
-   D\in AX_{1}\subset(ADS)
+   X_{1}\in\overleftrightarrow{AD}\subset(ADS)
    \alpha\cap(ADS)=P_{1}X_{1}
    P_{1}X_{1}\cap DS=P_{2}
-   note: P₁ лежит на ребре AS, X₁ лежит на прямой AD: обе точки лежат в секущей плоскости и в плоскости грани ADS, поэтому прямая P₁X₁ — след α на этой грани. Внутри грани след — сторона сечения P₁P₂. Её концы — вершины сечения: P₂ на ребре DS.
+   note: P₁ лежит на ребре AS, X₁ лежит на прямой AD: обе точки лежат в секущей плоскости и в плоскости грани ADS, поэтому прямая P₁X₁ — след α на этой грани. Внутри грани след — сторона сечения P₁P₂. Её концы — вершины сечения: P₂ — пересечение следа с ребром DS.
 5. След на грани CDS  [traces-face-CDS]
    C\in(CDS)
    P_{2}\in DS\subset(CDS)
@@ -72,7 +72,7 @@ warnings: none
    M\in BS\subset(SBD)
    BD\subset(SBD),\ \alpha\parallel BD
    \alpha\cap(SBD)=MP_{2}\parallel BD
-   P_{2}\in DS
+   MP_{2}\cap DS=P_{2}
    note: Плоскость SBD проходит через вершину и диагональ BD основания — диагональное сечение. α ∥ BD и BD лежит в его плоскости, поэтому α пересекает её по прямой, параллельной BD; проводим её через M до DS — точка P₂.
 14. Средняя линия P₂M треугольника SDB  [planar-similar-S-B-D-M-trace-P2]
    P_{2}M\parallel DB
@@ -95,10 +95,10 @@ warnings: none
    \begin{aligned}\vec c&=\left(\dfrac{\ell}{2};\dfrac{\ell}{2\operatorname{tg} 45^\circ};0\right)\\&=\left(3;\ 3;\ 0\right)\end{aligned}
    A=-\vec c=\left(-3;\ -3;\ 0\right)
    \begin{aligned}B&=(\ell;0;0)-\vec c\\&=\left(3;\ -3;\ 0\right)\end{aligned}
-   \begin{aligned}C&=\ell\left(\sum_{j=0}^{1}\cos j\theta;\ \sum_{j=0}^{1}\sin j\theta;\ 0\right)-\vec c\\&=\left(3;\ 3;\ 0\right)\end{aligned}
-   \begin{aligned}D&=\ell\left(\sum_{j=0}^{2}\cos j\theta;\ \sum_{j=0}^{2}\sin j\theta;\ 0\right)-\vec c\\&=\left(-3;\ 3;\ 0\right)\end{aligned}
-   note: ℓ — сторона основания. Каждая следующая сторона повёрнута на внешний угол θ, поэтому вершина — сумма проекций пройденных сторон ℓ(cos jθ; sin jθ); первая сторона идёт вдоль Ox. Вектор c ведёт из первой вершины в центр O: его компоненты — половина стороны и радиус вписанной окружности основания. Начало в центре, поэтому вычитаем c.
-18. Координаты верхних вершин  [traces-coordinate-height]
+   \begin{aligned}C&=B+\ell\left(\cos 90^\circ;\ \sin 90^\circ;\ 0\right)\\&=\left(3;\ 3;\ 0\right)\end{aligned}
+   \begin{aligned}D&=C+\ell\left(\cos 180^\circ;\ \sin 180^\circ;\ 0\right)\\&=\left(-3;\ 3;\ 0\right)\end{aligned}
+   note: ℓ — сторона основания, первая сторона лежит на Ox; каждая следующая повёрнута на θ, поэтому следующая вершина — предыдущая плюс вектор стороны ℓ(cos φ; sin φ), где φ последовательно равен 0°, θ, 2θ и так далее. Вектор c из первой вершины в центр O: половина стороны и радиус вписанной окружности; начало в центре, поэтому вычитаем c.
+18. Координаты вершины S  [traces-coordinate-height]
    S=(0;0;h)=\left(0;\ 0;\ 6\right)
    note: Вершина правильной пирамиды проектируется в центр основания, поэтому её x и y — координаты центра, а z равна высоте h.
 19. Точка M  [traces-derive-M]

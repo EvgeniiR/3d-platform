@@ -1,3 +1,4 @@
+import { stepDefinedLabels } from './solutionLabels';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { LIBRARY, type LibraryTask } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
@@ -32,12 +33,14 @@ const solutionOf = (id: string, method: SolutionMethod): Solution => {
   if (!solution) throw new Error(`${id}/${method} is not solved`);
   return solution;
 };
-const titles = (solution: Solution): string[] => solution.steps.map((step) => step.title);
 
 describe('an angle is named before it is measured', () => {
-  /** The angle of the triangle the argument reads is written as `φ = ∠XYZ` (or `θ = ∠XYZ` where φ is its complement). */
+  /**
+   * The angle of the triangle the argument reads is written as `φ = ∠XYZ` (or `θ = ∠XYZ` where φ is its complement); an
+   * angle read from a distance to the plane, with no foot named, is written as `φ = ∠(ℓ, (α))`.
+   */
   const namesAngle = (solution: Solution): boolean =>
-    solution.steps.some((step) => step.lines.some((line) => /\\(?:varphi|theta)=\\angle /.test(line)));
+    solution.steps.some((step) => step.lines.some((line) => /\\(?:varphi|theta)=\\angle[ (]/.test(line)));
   /** The answers that a perpendicular or a shared line gives without any triangle. */
   const withoutTriangle = (solution: Solution): boolean => /\\varphi = (?:90|0)\^\\circ/.test(solution.answerTex);
 
@@ -56,14 +59,15 @@ describe('an angle is named before it is measured', () => {
 
   it('the line against a plane names the perpendicular and the projection in the step that measures it', () => {
     const lastLines = solutionOf('school-pyramid4-edge-base', 'synthetic').steps.at(-1)!;
-    expect(lastLines.lines.some((line) => /\\perp \(/.test(line))).toBe(true);
+    expect(lastLines.lines.some((line) => /\\perp ?\(/.test(line))).toBe(true);
     expect(lastLines.lines.some((line) => /\\varphi=\\angle /.test(line))).toBe(true);
-    expect(lastLines.note).toMatch(/проекция прямой/);
+    expect(lastLines.note).toMatch(/проекци[юя] прямой/);
   });
 
   it('a line that replaces a given one is tied to it in the note of the angle', () => {
     const last = solutionOf('cube-midpoint-angle', 'synthetic').steps.at(-1)!;
-    expect(last.lines.some((line) => /\\varphi=\\angle AMC/.test(line))).toBe(true);
+    // The angle of the triangle is θ = ∠AMC; the step that concludes takes φ = |θ| for the lines.
+    expect(solutionOf('cube-midpoint-angle', 'synthetic').steps.some((step) => step.lines.includes('\\theta=\\angle AMC'))).toBe(true);
     expect(last.note).toMatch(/^MC ∥ BB₁, поэтому угол между прямыми AM и BB₁ равен углу между AM и MC\./);
   });
 });
@@ -76,7 +80,10 @@ describe('no step only repeats what was written', () => {
       solution.steps.forEach((step, index) => {
         const last = index === solution.steps.length - 1;
         const restated = step.lines.length > 0 && step.lines.every((line) => written.has(line));
-        expect(restated && !last && !step.defines, `${id}, step ${index + 1} «${step.title}» only repeats earlier formulas`).toBe(false);
+        expect(
+          restated && !last && !stepDefinedLabels(step).length,
+          `${id}, step ${index + 1} «${step.title}» only repeats earlier formulas`,
+        ).toBe(false);
         step.lines.forEach((line) => written.add(line));
       });
     }
@@ -93,7 +100,7 @@ describe('a given is said where the argument uses it', () => {
     expect(tetrahedron.note).toMatch(/^K лежит на CD по условию\./);
   });
 
-  it('two segments of one plane that are said to meet are not parallel, and the step says why', () => {
+  it('two segments of one plane that are said to meet are not parallel, and the step says why they cross', () => {
     for (const id of [
       'supplement1-tetrahedron-proof-face-centre-cevians',
       'supplement1-tetrahedron-proof-cevian-bimedians',
@@ -102,7 +109,9 @@ describe('a given is said where the argument uses it', () => {
       const meeting = solutionOf(id, 'synthetic').steps.filter((step) => /^Точка пересечения /.test(step.title));
       expect(meeting.length, id).toBeGreaterThan(0);
       for (const step of meeting)
-        expect(step.note, `${id}: ${step.title}`).toMatch(/не параллельны, поэтому их прямые пересекаются|диагонали параллелограмма/);
+        expect(step.note, `${id}: ${step.title}`).toMatch(
+          /противоположных сторон, поэтому они пересекаются|по разные стороны от прямой другого|диагонали параллелограмма/,
+        );
     }
   });
 });
@@ -120,30 +129,65 @@ describe('a quantity is introduced before it is used', () => {
     }
   });
 
-  it('a side of the base that the task gives is written before the radius computed from it', () => {
+  it('a segment named in a formula whose next line substitutes numbers is written with its length at or before that step', () => {
+    // A point, with the index a name of the book may carry: `A`, `C_{1}`.
+    const point = '[A-Z](?:_\\{\\d+\\})?';
+    const segment = new RegExp(`(?<![A-Za-z\\\\])(${point})(${point})(?![A-Za-z_])`, 'g');
+    const canonical = (tex: string): string => (tex.replace(/\^\{2\}$/, '').match(new RegExp(point, 'g')) ?? []).sort().join('');
+    /** The elements of an equality chain that ends in a number or a root: each of them has that value. */
+    const valued = (clause: string): string[] => {
+      const parts = clause.split('=');
+      const value = parts.at(-1)!;
+      if (parts.length < 2 || /[A-Za-z]/.test(value.replace(/\\(?:sqrt|dfrac|frac|cdot|pi|approx|circ)/g, ''))) return [];
+      return parts.slice(0, -1).map(canonical);
+    };
     let swept = 0;
+    const offenders: string[] = [];
     for (const [id, solution] of solved) {
-      if (!id.endsWith('/synthetic')) continue;
-      const all = titles(solution);
-      const side = all.indexOf('Сторона основания'),
-        radius = all.indexOf('Радиусы основания');
-      if (side < 0 || radius < 0) continue;
-      swept += 1;
-      expect(side, `${id}: ${all.join(' > ')}`).toBeLessThan(radius);
+      if (!id.endsWith('/synthetic') && !id.endsWith('/volume')) continue;
+      const task = LIBRARY.find((candidate) => candidate.id === id.slice(0, id.lastIndexOf('/')))!;
+      if (!['distance-point-plane', 'distance-point-line', 'distance-skew-lines'].includes(task.kind)) continue;
+      // Only the checked proofs: the id of a step of a hand-built school argument is a serial number.
+      if (!solution.steps.every((step) => /^proof-|^volume-idea$/.test(step.id))) continue;
+      const known = new Set<string>();
+      solution.steps.forEach((step) => {
+        step.lines.forEach((line, at) => {
+          const next = step.lines[at + 1];
+          const [head, ...rest] = line.split('=');
+          // A formula in letters (`BD^{2}=AB^{2}+AD^{2}`) followed by the same formula in numbers.
+          if (rest.length && next && /^[A-Z]/.test(head) && /\d/.test(next) && next.startsWith(head.replace(/\^\{2\}$/, '') + '=')) {
+            // The points in the index of a symbol (`S_{ABC}`) are not segments.
+            const named = [
+              ...rest
+                .join('=')
+                .replace(/[SV]_\{(?:[^{}]|\{[^{}]*\})*\}/g, '')
+                .matchAll(segment),
+            ].map((match) => canonical(match[0]));
+            if (named.length && !named.some((name) => next.includes(name))) {
+              swept += 1;
+              for (const name of named) if (!known.has(name)) offenders.push(`${id} / ${step.title}: ${line}  (${name})`);
+            }
+          }
+          for (const clause of line.split(/,\\q?quad/)) for (const name of valued(clause)) known.add(name);
+        });
+      });
     }
-    expect(swept).toBeGreaterThan(3);
+    expect(offenders, offenders.join('\n')).toEqual([]);
+    expect(swept).toBeGreaterThan(20);
   });
 
   it('the perpendicular to the base is written before the length of the slanted edge that is read from its right triangle', () => {
-    const all = titles(solutionOf('pyramid-lateral-edge-angle', 'synthetic'));
-    expect(all.indexOf('Высота к основанию')).toBeGreaterThanOrEqual(0);
-    expect(all.indexOf('Высота к основанию')).toBeLessThan(all.indexOf('Боковое ребро'));
+    const steps = solutionOf('pyramid-lateral-edge-angle', 'synthetic').steps;
+    const perpendicular = steps.findIndex((step) => step.lines.some((line) => /\\perp ?\(/.test(line))),
+      triangle = steps.findIndex((step) => step.lines.some((line) => /^\\cos\\theta=\\dfrac\{[A-Z]{2}\}\{\\sqrt\{/.test(line)));
+    expect(perpendicular).toBeGreaterThanOrEqual(0);
+    expect(triangle).toBeGreaterThan(perpendicular);
   });
 
   it('the trace of a plane parallel to a diagonal locates its meeting point by the equal triangles it makes with the figure', () => {
     const steps = solutionOf('supplement1-cube-parallel-bc1', 'traces').steps;
     const located = steps.findIndex((step) => step.lines.includes('\\triangle D_{1}A_{1}X=\\triangle CBC_{1}'));
-    const introduced = steps.findIndex((step) => step.lines.includes('D_{1}\\in DX'));
+    const introduced = steps.findIndex((step) => step.lines.some((line) => line.startsWith('X\\in\\overleftrightarrow{DD_{1}}')));
     expect(located, steps.map((step) => step.lines.join(' | ')).join('\n')).toBeGreaterThanOrEqual(0);
     // The point X is introduced by the step that draws the trace, before the lemma that places it.
     expect(introduced).toBeGreaterThanOrEqual(0);

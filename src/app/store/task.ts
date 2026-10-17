@@ -16,6 +16,7 @@ import { isWellFormedStatementNodes, isWellFormedStatementReference } from '../p
 import { createSceneStatement, statementText, statementWithTaskFieldMention } from '../../tasks/statement';
 import { liveSelections, pairTask, type SceneObjectSelections } from '../selection';
 import { routeKey, type RouteCode } from '../../solve/routes';
+import { KIND_METHODS } from '../../solve/methodSupport';
 import { armSlot, emptySlots, firstIncompleteSlot, firstSlotKey, pushIntoSlot, replacingTask, withOnlyBody } from './slots';
 import type { AppState, Handlers, PolyhedronTaskKind } from './types';
 
@@ -99,6 +100,10 @@ export const taskHandlers: Handlers<TaskAction> = {
       {
         ...state,
         taskKind: action.kind,
+        // Choosing a different question selects an argument that can answer its kind.
+        // Restoring a saved document keeps its explicit method in document.ts.
+        solutionMethod: KIND_METHODS[action.kind].includes(state.solutionMethod) ? state.solutionMethod : KIND_METHODS[action.kind][0],
+        solutionRoute: undefined,
         // The scene's only body is filled in by itself: there is nothing to choose from, and
         // without a choice the walkthrough could not start and the column said «тело не выбрано» for a single body.
         slots: withOnlyBody(emptySlots(action.kind), action.kind, state.scene),
@@ -138,7 +143,7 @@ export const taskHandlers: Handlers<TaskAction> = {
      * pressed «Выбрать на чертеже», poked two vertices — and got not a filled field but two
      * extra segments, while the board showed two contradictory hints at once.
      */
-    if (action.key !== null && !getTaskSpec(state.taskKind).slots.some((slot) => slot.key === action.key && !slot.target)) return state;
+    if (action.key !== null && !getTaskSpec(state.taskKind).slots.some((slot) => slot.key === action.key)) return state;
     return armSlot(state, action.key);
   },
 

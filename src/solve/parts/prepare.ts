@@ -1,0 +1,73 @@
+/** Explicit original body fields, native source and semantic cut roles precede competition. */
+import { vEq } from '../../math/vec3';
+import { polyhedronId } from '../../model/polyhedra';
+import { immutable, stableKey } from '../claim/identity';
+import { proofContext } from '../claim/policy';
+import { resolvePoint } from '../claim/truth';
+import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
+import { originalPartBody, partConfiguration } from './authority';
+import { planPartVolume } from './strategies';
+import { requestedBodies, type PartKind, type PartPreparation, type PartQuestion, type PartSolveInput } from './types';
+
+export function preparePartVolume(kind: PartKind, input: PartSolveInput): PartPreparation {
+  if (kind !== 'solid-volume' && kind !== 'solid-volume-ratio') return { status: 'outside-framework', reason: 'kind' };
+  if (input.method && input.method !== 'synthetic') return { status: 'outside-framework', reason: 'method' };
+  if (input.route) return { status: 'outside-framework', reason: 'route' };
+  if (Object.keys(input.unresolved ?? {}).length || Object.values(input.slots).some((points) => points.length))
+    return { status: 'invalid-input', reason: 'fields' };
+  if (input.surfaceError) return { status: 'invalid-input', reason: 'geometry' };
+  if (!input.scene) return { status: 'outside-framework', reason: 'source-mode' };
+  const scene = structuredClone(input.scene),
+    figure = checkedFigureSource(scene);
+  if (figure?.kind !== 'box' || figure.mode !== 'edges') return { status: 'outside-framework', reason: 'source-mode' };
+  const ids =
+    kind === 'solid-volume'
+      ? [input.targetSlots?.body ?? input.targets?.[kind]]
+      : [input.targetSlots?.numerator, input.targetSlots?.denominator];
+  if (ids.some((id) => !id || id === 'figure')) return { status: 'outside-framework', reason: 'target' };
+  const bodies = ids.map((id) => originalPartBody(scene, id!));
+  if (bodies.some((body) => !body)) return { status: 'invalid-input', reason: 'definitions' };
+  const question: PartQuestion = immutable(
+    kind === 'solid-volume' ? { kind, body: bodies[0]! } : { kind, numerator: bodies[0]!, denominator: bodies[1]! },
+  );
+  const tetra = [figure.bottom[0], figure.bottom[1], figure.bottom[3], figure.top[0]],
+    whole = originalPartBody(scene, polyhedronId(tetra));
+  if (!whole) return { status: 'outside-framework', reason: 'configuration' };
+  if (
+    input.polyhedra &&
+    [...requestedBodies(question), whole].some((body) => {
+      const supplied = input.polyhedra!.filter((item) => item.id === body.id);
+      return supplied.length !== 1 || !!supplied[0].error || stableKey([...supplied[0].refs].sort()) !== stableKey(body.vertices);
+    })
+  )
+    return { status: 'invalid-input', reason: 'definitions' };
+  const selected = [...new Set([...tetra, ...requestedBodies(question).flatMap((body) => body.vertices)])];
+  if (!selectedDefinitionClosure(scene, selected)) return { status: 'invalid-input', reason: 'definitions' };
+  const snapshot = createFigureSnapshot(scene, selected, {}, {});
+  if (!snapshot) return { status: 'invalid-input', reason: 'definitions' };
+  if (
+    input.allPoints &&
+    (new Set(input.allPoints.map((point) => point.id)).size !== input.allPoints.length ||
+      Object.keys(snapshot.points).some((id) => {
+        const point = input.allPoints!.find((point) => point.id === id),
+          exact = resolvePoint(snapshot, id);
+        return !point || !exact || !vEq(point.position, exact);
+      }))
+  )
+    return { status: 'invalid-input', reason: 'point-mismatch' };
+  const configuration = partConfiguration(snapshot, question);
+  if (!configuration) return { status: 'outside-framework', reason: 'configuration' };
+  const context = proofContext({ chapter: input.chapter ?? 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false }),
+    recipes = planPartVolume(snapshot, question);
+  if (!recipes.length) return { status: 'outside-framework', reason: 'configuration' };
+  return immutable({
+    status: 'ready',
+    question,
+    context,
+    plans: recipes.map((recipe) => ({ recipe, snapshot })),
+    capability: {
+      partition: stableKey({ kind, source: figure.kind, mode: figure.mode, tetra: configuration.tetra, cut: configuration.cut, question }),
+      recipeIds: recipes.map((recipe) => recipe.id),
+    },
+  });
+}

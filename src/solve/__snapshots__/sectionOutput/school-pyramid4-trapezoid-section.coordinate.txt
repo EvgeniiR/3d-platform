@@ -12,10 +12,10 @@ warnings: none
    \begin{aligned}\vec c&=\left(\dfrac{\ell}{2};\dfrac{\ell}{2\operatorname{tg} 45^\circ};0\right)\\&=\left(3;\ 3;\ 0\right)\end{aligned}
    A=-\vec c=\left(-3;\ -3;\ 0\right)
    \begin{aligned}B&=(\ell;0;0)-\vec c\\&=\left(3;\ -3;\ 0\right)\end{aligned}
-   \begin{aligned}C&=\ell\left(\sum_{j=0}^{1}\cos j\theta;\ \sum_{j=0}^{1}\sin j\theta;\ 0\right)-\vec c\\&=\left(3;\ 3;\ 0\right)\end{aligned}
-   \begin{aligned}D&=\ell\left(\sum_{j=0}^{2}\cos j\theta;\ \sum_{j=0}^{2}\sin j\theta;\ 0\right)-\vec c\\&=\left(-3;\ 3;\ 0\right)\end{aligned}
-   note: ℓ — сторона основания. Каждая следующая сторона повёрнута на внешний угол θ, поэтому вершина — сумма проекций пройденных сторон ℓ(cos jθ; sin jθ); первая сторона идёт вдоль Ox. Вектор c ведёт из первой вершины в центр O: его компоненты — половина стороны и радиус вписанной окружности основания. Начало в центре, поэтому вычитаем c.
-3. Координаты верхних вершин  [coordinate-height]
+   \begin{aligned}C&=B+\ell\left(\cos 90^\circ;\ \sin 90^\circ;\ 0\right)\\&=\left(3;\ 3;\ 0\right)\end{aligned}
+   \begin{aligned}D&=C+\ell\left(\cos 180^\circ;\ \sin 180^\circ;\ 0\right)\\&=\left(-3;\ 3;\ 0\right)\end{aligned}
+   note: ℓ — сторона основания, первая сторона лежит на Ox; каждая следующая повёрнута на θ, поэтому следующая вершина — предыдущая плюс вектор стороны ℓ(cos φ; sin φ), где φ последовательно равен 0°, θ, 2θ и так далее. Вектор c из первой вершины в центр O: половина стороны и радиус вписанной окружности; начало в центре, поэтому вычитаем c.
+3. Координаты вершины S  [coordinate-height]
    S=(0;0;h)=\left(0;\ 0;\ 4\right)
    note: Вершина правильной пирамиды проектируется в центр основания, поэтому её x и y — координаты центра, а z равна высоте h.
 4. Точка M  [derive-M]

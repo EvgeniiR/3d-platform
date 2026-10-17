@@ -266,7 +266,8 @@ describe('semantic constructions and elementary strategies', () => {
     expect(results.map((result) => result.answerTex)).toEqual(['d = \\dfrac{12}{5} \\approx 2,4', 'd = \\dfrac{12}{5} \\approx 2,4']);
     for (const result of results) {
       expect(result.steps.length).toBeLessThanOrEqual(15);
-      expect(result.steps.map((step) => step.title)).toContain('Перпендикулярное сечение');
+      // The native proof of the midpoint scene names the plane of the section in the title: «Перпендикулярное сечение (SOM)».
+      expect(result.steps.some((step) => step.title.startsWith('Перпендикулярное сечение'))).toBe(true);
     }
   });
   it('resolves a construction DAG independently of storage order and irrelevant free points', () => {

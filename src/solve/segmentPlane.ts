@@ -17,7 +17,7 @@ import {
   freshPointName,
   MEETING_POINT_NAMES,
   nameAmong,
-  quotientSubstitutionTex,
+  quotientValueTex,
   vectorTex,
   type ExactOrApprox,
 } from './helpers';
@@ -135,7 +135,7 @@ export function planeMeetingLines(
     `t=\\dfrac{\\vec{n}\\cdot${toPlane}}{\\vec{n}\\cdot${direction.tex}}`,
     ...dotSubstitutionLines(`\\vec{n}\\cdot${toPlane}`, normal, across, numerator),
     ...dotSubstitutionLines(`\\vec{n}\\cdot${direction.tex}`, normal, direction.vec, denominator),
-    `t=${quotientSubstitutionTex([{ tex: radToTex(numerator) }], [radToTex(denominator)])}=${radToTex(meeting.t)}`,
+    `t=${quotientValueTex([{ tex: radToTex(numerator) }], [radToTex(denominator)], radToTex(meeting.t))}`,
     `${pointTex}=${start}+t\\,${direction.tex}=${vecToTex(meeting.point)}`,
   ];
 }

@@ -23,7 +23,10 @@
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint:unused": "knip"
+    "lint:unused": "knip",
+    "solve:dump": "node tools/solve/dump.mjs",
+    "solve:stats": "node tools/solve/stats.mjs",
+    "solve:bench": "node tools/solve/bench.mjs"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.2",

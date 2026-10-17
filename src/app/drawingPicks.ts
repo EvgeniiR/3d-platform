@@ -5,7 +5,7 @@ import { bodyClickToPointDef } from '../model/bodySurface';
 import type { BodyGeometry } from '../model/bodies';
 import { canonicalEdgeKey } from '../model/sceneObjects';
 import type { SlotSpec } from '../solve/types';
-import { targetTakes } from '../solve/types';
+import { FIGURE_TARGET, targetTakes } from '../solve/types';
 import type { FlatDrawingProps } from '../ui/useFlatDrawingInteraction';
 import type { ScenePanel } from '../ui/ScenePanel';
 import type { ComponentProps } from 'react';
@@ -95,6 +95,15 @@ export function drawingPicks({
         pickStatementReference({ kind: 'line', a: ids[0], b: ids[1] });
         return;
       }
+      if (
+        bodyTargetPickActive &&
+        activeSlotSpec &&
+        targetTakes(activeSlotSpec.target, 'figure') &&
+        topologyEdges.has(canonicalEdgeKey(ids[0], ids[1]))
+      ) {
+        dispatch({ type: 'set-slot-target', key: activeSlotSpec.key, value: FIGURE_TARGET });
+        return;
+      }
       const segment = segmentBetween(ids);
       if (state.mode === 'select' && state.activeSlot === null) {
         // A side of a polyhedron on points is not a line of the scene: the press is on
@@ -125,6 +134,8 @@ export function drawingPicks({
     onPickFace: (ids, hit, additive) => {
       if (statementPickActive) {
         pickStatementReference({ kind: 'face', refs: [...ids] });
+      } else if (bodyTargetPickActive && activeSlotSpec && targetTakes(activeSlotSpec.target, 'figure')) {
+        dispatch({ type: 'set-slot-target', key: activeSlotSpec.key, value: FIGURE_TARGET });
       } else {
         if (state.mode === 'select' && state.activeSlot === null) selectObject({ kind: 'face', ids: [...ids] }, true, additive);
         dispatch({ type: 'pick-face', ids, hit });

@@ -15,6 +15,7 @@ import {
   radSquare as square,
 } from '../math/rad';
 import { rat } from '../math/rational';
+import { sinDeg } from '../math/parse';
 import { vCross, vDot, vEq, vIsZero, vMid, vParallel, vSub } from '../math/vec3';
 import { equalityChainTex, productSubstitutionTex, substitutedTerm, substitutionLines } from './helpers';
 import { SchoolProof } from './schoolProof';
@@ -345,6 +346,17 @@ function templateRectangleArea(proof: SchoolProof, points: Pt[], named: string):
   return { value, steps: combineSteps(ab.steps, bc.steps, [given, step]), cues: step.cues };
 }
 
+/** The right angle between two segments of the figure that share an end, when the figure's definition gives it. */
+function rightBetweenEdges(proof: SchoolProof, first: [Pt, Pt], second: [Pt, Pt]): SolutionStep[] | null {
+  for (const [at, x] of [first, [first[1], first[0]] as [Pt, Pt]])
+    for (const [corner, y] of [second, [second[1], second[0]] as [Pt, Pt]]) {
+      if (at.id !== corner.id || x.id === y.id) continue;
+      const right = proof.figureRightOnEdges(at, x, y);
+      if (right) return right;
+    }
+  return null;
+}
+
 /**
  * A rhombus by its diagonals: a parallelogram with equal adjacent sides, whose diagonals are perpendicular, has the area
  * half their product. Where both diagonals are cheap to find this is shorter than the sine of an angle that has to be
@@ -406,8 +418,10 @@ function quadrilateralArea(
       const result = (p: SchoolProof) => {
         const first = given ? null : homothetyDirection(p, a, b),
           second = given ? null : homothetyDirection(p, b, c);
-        const angle = given ? null : lineAngle(p, first ? [first.a, first.b] : [a, b], second ? [second.a, second.b] : [b, c]);
-        const cosSq = given ? ZERO : angle!.cosSq;
+        // Two sides parallel to two edges of the figure that meet at a right angle there are perpendicular: no cosine rule is needed for what the figure gives.
+        const byFigure = first && second ? rightBetweenEdges(p, [first.a, first.b], [second.a, second.b]) : null;
+        const angle = given || byFigure ? null : lineAngle(p, first ? [first.a, first.b] : [a, b], second ? [second.a, second.b] : [b, c]);
+        const cosSq = given || byFigure ? ZERO : angle!.cosSq;
         if (!cosSq) return null;
         const sq = radMul(radMul(ab.sq, bc.sq), radSub(radFromInt(1), cosSq)),
           value = radSqrt(sq);
@@ -438,6 +452,7 @@ function quadrilateralArea(
             first?.steps ?? [],
             second?.steps ?? [],
             angle?.steps ?? [],
+            byFigure ?? [],
             given ?? [],
             [step],
           ),
@@ -568,12 +583,41 @@ export function polygonByTriangles(
     const n = points.length;
     const radius = proof.length(base.center, points[0]),
       side = proof.length(points[0], points[1]);
+    // Where the central angle has an exact sine the radii alone give the area: n triangles of area ½·R²·sin(360°/n).
+    const central = 360 % n === 0 && (360 / n) % 15 === 0 ? rat(BigInt(360 / n)) : null;
+    if (central) {
+      const sin = sinDeg(central);
+      const value = radMulRat(radMul(radius.sq, sin), rat(BigInt(n), 2n));
+      const name = `S_{${polygonName(proof, points)}}`;
+      const angle = `${central.n}^\\circ`;
+      const radiusTex = texSegment(base.center, points[0]);
+      const step = proof.step(
+        tr('Площадь правильного многоугольника {{0}}', [polygonTitle(points)]),
+        [
+          `${name}=${n}\\cdot\\dfrac12\\,${radiusTex}^2\\sin ${angle}`,
+          equalityChainTex([
+            name,
+            `${n}\\cdot\\dfrac12\\cdot ${valueInContextTex(radius.sq, 'factor')}\\cdot ${valueInContextTex(sin, 'factor')}`,
+            radToTex(value),
+          ]),
+        ],
+        tr(
+          'Радиусы к вершинам делят правильный {{0}}-угольник на {{0}} равных равнобедренных треугольников с углом {{1}}° при вершине {{2}}. Площадь одного равна половине произведения двух радиусов на синус этого угла: ½·R²·sin {{1}}°.',
+          [n, central.n.toString(), displayName(base.center.name)],
+        ),
+        [
+          { kind: 'polygon', points: points.map((p) => p.position), color: 'result', filled: true },
+          ...points.map((p) => segmentCue(base.center, p)),
+        ],
+      );
+      return { value, steps: combineSteps(base.steps, radius.steps, [step]), cues: step.cues };
+    }
     const apothem = proof.footLine(base.center, points[0], points[1]);
     const sq = radMulRat(radMul(side.sq, apothem.height.sq), rat(BigInt(n * n), 4n)),
       value = radSqrt(sq);
     if (value) {
       const step = proof.step(
-        tr('Правильный многоугольник по радиусам'),
+        tr('Площадь правильного многоугольника {{0}}', [polygonTitle(points)]),
         [
           `S_{${polygonName(proof, points)}}=${n}\\cdot\\dfrac12\\,${texSegment(points[0], points[1])}\\cdot ${texSegment(base.center, apothem.foot)}`,
           equalityChainTex([

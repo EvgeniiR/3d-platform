@@ -1,0 +1,232 @@
+import { compare, factKey, stableKey } from '../claim/identity';
+import type { Claim, LineRef } from '../claim/types';
+import { radEq, radFromInt, radDiv, radSign } from '../../math/rad';
+import { direction, findClaim, line, makeRule, orthogonal, result, sameLine } from './pilotIncidence';
+
+const HALF = radDiv(radFromInt(1), radFromInt(2))!;
+const lineKey = (value: LineRef): string => stableKey(line(...value));
+type Translation = Extract<Claim, { kind: 'equal-directed-segments' }>;
+type Relation = Extract<Claim, { kind: 'parallel-directions' | 'equal-directed-segments' }>;
+
+function directedPairs(first: LineRef, second: LineRef): readonly (readonly [LineRef, LineRef])[] {
+  const reverseFirst: LineRef = [first[1], first[0]],
+    reverseSecond: LineRef = [second[1], second[0]];
+  return (
+    [
+      [first, second],
+      [second, first],
+      [reverseFirst, reverseSecond],
+      [reverseSecond, reverseFirst],
+    ] as const
+  )
+    .slice()
+    .sort((a, b) => compare(stableKey(a), stableKey(b)));
+}
+
+/** Equality retains orientation; parallelism is a statement about undirected carriers. */
+export function parallelRelation(facts: readonly Claim[], first: LineRef, second: LineRef): Relation | undefined {
+  return facts.find(
+    (claim): claim is Relation =>
+      (claim.kind === 'parallel-directions' || claim.kind === 'equal-directed-segments') &&
+      ((sameLine(claim.first, first) && sameLine(claim.second, second)) ||
+        (sameLine(claim.first, second) && sameLine(claim.second, first))),
+  );
+}
+
+export const parallelMidpointTransfer = makeRule({
+  id: 'parallel.midpoint-transfer',
+  family: 'stereometry',
+  chapter: 'parallelism',
+  cost: 1,
+  *bindings(view) {
+    const midpoints = new Map<string, string[]>(),
+      translations: Translation[] = [];
+    for (const { claim } of view.facts) {
+      if (!view.spend()) return;
+      if (claim.kind === 'equal-directed-segments') translations.push(claim);
+      if (claim.kind === 'division' && radEq(claim.t, HALF)) {
+        const key = lineKey([claim.a, claim.b]);
+        midpoints.set(key, [...(midpoints.get(key) ?? []), claim.point]);
+      }
+    }
+    for (const claim of translations)
+      for (const [first, second] of directedPairs(claim.first, claim.second))
+        for (const h of midpoints.get(lineKey(first)) ?? [])
+          for (const m of midpoints.get(lineKey(second)) ?? []) {
+            if (!view.spend()) return;
+            yield { kind: 'parallel.midpoint-transfer', a: first[0], b: first[1], p: second[0], q: second[1], h, m };
+          }
+  },
+  hypotheses(snapshot, binding, facts) {
+    const { a, b, p, q, h, m } = binding;
+    if (
+      !(
+        [
+          [a, b],
+          [p, q],
+          [h, m],
+          [a, p],
+        ] as const
+      ).every((ends) => direction(snapshot, ends))
+    )
+      return null;
+    const equality: Claim = { kind: 'equal-directed-segments', first: [a, b], second: [p, q] };
+    const admitted = findClaim(facts, 'equal-directed-segments', (claim) => factKey(claim) === factKey(equality));
+    return admitted ? [admitted, { kind: 'division', point: h, a, b, t: HALF }, { kind: 'division', point: m, a: p, b: q, t: HALF }] : null;
+  },
+  conclude(_snapshot, { a, p, h, m }) {
+    return result(
+      { kind: 'equal-directed-segments', first: [h, m], second: [a, p] },
+      { kind: 'parallel-directions', first: [h, m], second: [a, p] },
+    );
+  },
+});
+
+export const parallelPerpendicularTransfer = makeRule({
+  id: 'parallel.perpendicular-transfer',
+  family: 'stereometry',
+  chapter: 'perpendicularity',
+  cost: 1,
+  bound: {
+    domain: ({ snapshot }, { first, second, normal }) => [first, second, normal].every((ends) => !!direction(snapshot, ends)),
+    *select(view, { first, second, normal }) {
+      const perpendicular = view.lookup(orthogonal(first, normal));
+      if (!perpendicular) return;
+      // The old first relation is one of these alternatives; replay sees only that witness.
+      for (const kind of ['parallel-directions', 'equal-directed-segments'] as const) {
+        if (!view.spend()) return;
+        for (const relation of view.matching(
+          kind,
+          (claim) =>
+            (sameLine(claim.first, first) && sameLine(claim.second, second)) ||
+            (sameLine(claim.first, second) && sameLine(claim.second, first)),
+        )) {
+          if (!view.spend()) return;
+          yield [relation, perpendicular];
+        }
+      }
+    },
+  },
+  *bindings(view) {
+    const relations: Relation[] = [],
+      normals = new Map<string, LineRef[]>();
+    for (const { claim } of view.facts) {
+      if (!view.spend()) return;
+      if (claim.kind === 'parallel-directions' || claim.kind === 'equal-directed-segments') relations.push(claim);
+      if (claim.kind === 'orthogonal-directions')
+        for (const [carrier, normal] of [
+          [claim.first, claim.second],
+          [claim.second, claim.first],
+        ] as const) {
+          const key = lineKey(carrier);
+          normals.set(key, [...(normals.get(key) ?? []), normal]);
+        }
+    }
+    for (const claim of relations)
+      for (const [first, second] of [
+        [claim.first, claim.second],
+        [claim.second, claim.first],
+      ] as const)
+        for (const normal of normals.get(lineKey(first)) ?? []) {
+          if (!view.spend()) return;
+          yield { kind: 'parallel.perpendicular-transfer', first: line(...first), second: line(...second), normal: line(...normal) };
+        }
+  },
+  hypotheses(snapshot, { first, second, normal }, facts) {
+    const parallel = parallelRelation(facts, first, second);
+    return parallel && [first, second, normal].every((ends) => direction(snapshot, ends)) ? [parallel, orthogonal(first, normal)] : null;
+  },
+  conclude: (_snapshot, { second, normal }) => result(orthogonal(second, normal)),
+});
+
+export const metricEqualSegment = makeRule({
+  id: 'metric.equal-segment',
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 1,
+  *bindings(view) {
+    const translations: Translation[] = [],
+      measured = new Set<string>();
+    for (const { claim } of view.facts) {
+      if (!view.spend()) return;
+      if (claim.kind === 'equal-directed-segments') translations.push(claim);
+      if (claim.kind === 'length-sq' && radSign(claim.value) > 0) measured.add(lineKey(claim.segment));
+    }
+    for (const claim of translations)
+      for (const [first, second] of [
+        [claim.first, claim.second],
+        [claim.second, claim.first],
+      ] as const) {
+        if (!view.spend()) return;
+        if (measured.has(lineKey(first))) yield { kind: 'metric.equal-segment', first: line(...first), second: line(...second) };
+      }
+  },
+  hypotheses(snapshot, { first, second }, facts) {
+    const translation = findClaim(
+      facts,
+      'equal-directed-segments',
+      (claim) =>
+        (sameLine(claim.first, first) && sameLine(claim.second, second)) ||
+        (sameLine(claim.first, second) && sameLine(claim.second, first)),
+    );
+    const metric = findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, first) && radSign(claim.value) > 0);
+    return translation && metric && direction(snapshot, first) && direction(snapshot, second) ? [translation, metric] : null;
+  },
+  conclude(_snapshot, { second }, premises) {
+    const metric = premises[1];
+    return metric.kind === 'length-sq' ? result({ kind: 'length-sq', segment: second, value: metric.value }) : null;
+  },
+});
+
+/** If one of two parallel lines is perpendicular to a plane, so is the other. */
+export const perpendicularParallelNormal = makeRule({
+  id: 'perpendicular.parallel-normal',
+  family: 'stereometry',
+  chapter: 'perpendicularity',
+  cost: 1,
+  print: 'step',
+  bound: {
+    domain: ({ snapshot }, { line: carrier, normal }) => [carrier, normal].every((ends) => !!direction(snapshot, ends)),
+    *select(view, { line: carrier, normal, plane }) {
+      const perpendicular = view.lookup({ kind: 'line-perp-plane', line: line(...normal), plane });
+      if (!perpendicular) return;
+      for (const kind of ['parallel-directions', 'equal-directed-segments'] as const) {
+        if (!view.spend()) return;
+        for (const relation of view.matching(
+          kind,
+          (claim) =>
+            (sameLine(claim.first, carrier) && sameLine(claim.second, normal)) ||
+            (sameLine(claim.first, normal) && sameLine(claim.second, carrier)),
+        )) {
+          if (!view.spend()) return;
+          yield [relation, perpendicular];
+        }
+      }
+    },
+  },
+  *bindings(view) {
+    const relations: Relation[] = [],
+      normals: Extract<Claim, { kind: 'line-perp-plane' }>[] = [];
+    for (const { claim } of view.facts) {
+      if (!view.spend()) return;
+      if (claim.kind === 'parallel-directions' || claim.kind === 'equal-directed-segments') relations.push(claim);
+      if (claim.kind === 'line-perp-plane') normals.push(claim);
+    }
+    for (const relation of relations)
+      for (const [carrier, normal] of [
+        [relation.first, relation.second],
+        [relation.second, relation.first],
+      ] as const)
+        for (const perpendicular of normals) {
+          if (!view.spend()) return;
+          if (sameLine(perpendicular.line, normal))
+            yield { kind: 'perpendicular.parallel-normal', line: line(...carrier), normal: line(...normal), plane: perpendicular.plane };
+        }
+  },
+  hypotheses(snapshot, { line: carrier, normal, plane }, facts) {
+    const parallel = parallelRelation(facts, carrier, normal);
+    const perpendicular = findClaim(facts, 'line-perp-plane', (claim) => sameLine(claim.line, normal) && claim.plane === plane);
+    return parallel && perpendicular && [carrier, normal].every((ends) => direction(snapshot, ends)) ? [parallel, perpendicular] : null;
+  },
+  conclude: (_snapshot, { line: carrier, plane }) => result({ kind: 'line-perp-plane', line: line(...carrier), plane }),
+});

@@ -1,6 +1,6 @@
 import { tr } from '../i18n/messages';
 import { footOnPlane, planeFromPoints } from '../geometry/section';
-import { displayName, exactValue, radToTex, rootValue, valueInContextTex } from '../math/format';
+import { displayName, exactValue, preferredAngle, radToTex, rootValue, valueInContextTex } from '../math/format';
 import {
   type Rad,
   radAbs,
@@ -36,7 +36,8 @@ import {
   texSegment,
 } from './schoolText';
 import { certifyPerpendicular, projection } from './schoolProjection';
-import { type Argument, type Ctx, type RouteSpec, Candidates, runPlan } from './schoolChoose';
+import { type Argument, type Ctx, type RouteSpec, Candidates, runPlan, tryOnFork } from './schoolChoose';
+import { printedShape } from './schoolFinish';
 import { type Area, triangleArea } from './schoolArea';
 
 /**
@@ -156,6 +157,8 @@ export interface VolumeDistance {
   steps: SolutionStep[];
   squared: Rad;
   cues: Cue[];
+  /** The foot of the perpendicular when the figure gave it outright, so the closing step names it instead of introducing another letter. */
+  foot?: Pt;
 }
 
 /** Where the volume of the tetrahedron `point` + `base` comes from: the part of the volume method that depends on the figure. */
@@ -180,6 +183,33 @@ const figureVolumes = (point: Pt, base: Pt[]): VolumeSource => ({
   },
 });
 
+/** The perpendicular counts as given by the figure when the geometric argument states it in at most this many steps. */
+const IMMEDIATE_PERPENDICULAR_STEPS = 3;
+
+/**
+ * The distance from `point` to the plane `base` when the figure states the perpendicular outright (the lateral edge of a
+ * prism, a point of it, the height of a pyramid): the geometric method's own steps for it, and no volume at all. The volume
+ * method keeps its name for the figures where the height must be found, and says here what it would otherwise only restate.
+ */
+function immediatePerpendicular(proof: SchoolProof, point: Pt, base: Pt[]): VolumeDistance | null {
+  return tryOnFork(proof, (fork) => {
+    let found: ReturnType<typeof projection>;
+    try {
+      found = projection(fork, point, base);
+    } catch (error) {
+      if (error instanceof SchoolProofError) return null;
+      throw error;
+    }
+    if (radIsZero(found.height.sq) || printedShape(fork, found.steps).steps > IMMEDIATE_PERPENDICULAR_STEPS) return null;
+    return {
+      steps: found.steps,
+      squared: found.height.sq,
+      cues: [planeCue(fork, base), segmentCue(point, found.point, 'result')],
+      foot: found.point,
+    };
+  });
+}
+
 /**
  * `purpose` only words what the distance is for: the distance itself, or the sine of an angle
  * (`angleByVolume`). The refusals are the volume method's own either way (D-069, D-091), and
@@ -191,8 +221,12 @@ export function volumeDistance(
   point: Pt,
   base: Pt[],
   purpose: 'distance' | 'angle',
-  source: VolumeSource = figureVolumes(point, base),
+  figure?: VolumeSource,
 ): VolumeDistance {
+  // A perpendicular the figure gives at once is the distance: a volume found to be divided back into it would prove nothing.
+  const immediate = figure ? null : immediatePerpendicular(proof, point, base);
+  if (immediate) return immediate;
+  const source = figure ?? figureVolumes(point, base);
   const volumes = source.volumes(proof),
     v = volumes[0];
   // A point of the plane makes the tetrahedron flat: V = 0, so d = 3V/S = 0 and the area of the base is not needed.
@@ -323,12 +357,14 @@ export function volume(proof: SchoolProof, tetra: Pt[], forbiddenBase?: Pt[], de
           ),
         ]
       : [];
+    // A volume that another (the similar tetrahedron's) is then measured from has its own name: two `V` in one solution would not say which is which.
+    const vName = depth > 0 ? `V_{${[apex, ...base].map(texPoint).join('')}}` : 'V';
     const step = proof.step(
       wholePrism ? tr('Призма и пирамида с общим основанием') : tr('Объём через основание фигуры'),
       [
         ...(wholePrism ? [`V_0=S_{${texPlane(proof, base)}}\\cdot ${texSegment(apex, height.point)}`] : []),
-        `V=\\dfrac13 S_{${texPlane(proof, base)}}\\cdot ${texSegment(apex, height.point)}`,
-        `V=\\dfrac13\\cdot ${valueInContextTex(rootValue(area.sq), 'factor')}\\cdot ${valueInContextTex(rootValue(height.height.sq), 'factor')}=${rootValue(sq).tex}`,
+        `${vName}=\\dfrac13 S_{${texPlane(proof, base)}}\\cdot ${texSegment(apex, height.point)}`,
+        `${vName}=\\dfrac13\\cdot ${valueInContextTex(rootValue(area.sq), 'factor')}\\cdot ${valueInContextTex(rootValue(height.height.sq), 'factor')}=${rootValue(sq).tex}`,
         ...(wholePrism ? ['V=\\dfrac13V_0'] : []),
       ],
       wholePrism
@@ -375,14 +411,17 @@ export function volume(proof: SchoolProof, tetra: Pt[], forbiddenBase?: Pt[], de
         return { sq: ZERO, steps: combineSteps(original.steps, ...defined.map((ray) => ray.steps), [step]), cues: step.cues };
       }
       const same = defined.every((ray) => radEq(ray.t, defined[0].t));
+      // Both tetrahedra are named: `V` alone was the volume of the whole one a step earlier.
+      const vNew = depth > 0 ? 'V' : `V_{${tetra.map(texPoint).join('')}}`;
+      const vOld = `V_{${[apex, ...defined.map((ray) => ray.base)].map(texPoint).join('')}}`;
       const step = proof.step(
         same ? tr('Объёмы подобных пирамид') : tr('Отношения объёмов по трём рёбрам'),
         [
           ...defined
             .filter((ray) => ray.point.id !== ray.base.id)
             .map((ray) => `\\dfrac{${texSegment(apex, ray.point)}}{${texSegment(apex, ray.base)}}=${radToTex(radAbs(ray.t))}`),
-          `V=${defined.map((ray) => valueInContextTex(radAbs(ray.t), 'factor')).join('\\cdot')}\\cdot V_0`,
-          `V=${productSubstitutionTex([...defined.map((ray) => radAbs(ray.t)), rootValue(original.sq)])}=${rootValue(sq).tex}`,
+          `${vNew}=${defined.map((ray) => valueInContextTex(radAbs(ray.t), 'factor')).join('\\cdot')}\\cdot ${vOld}`,
+          `${vNew}=${productSubstitutionTex([...defined.map((ray) => radAbs(ray.t)), rootValue(original.sq)])}=${rootValue(sq).tex}`,
         ],
         same
           ? tr(
@@ -603,7 +642,11 @@ export function sineByVolume(proof: SchoolProof, p: Pt, q: Pt, base: Pt[], found
   const perpendicular = radEq(found.squared, length.sq);
   const foot = footOnPlane(q.position, plane);
   if (!foot) throw new SchoolProofError(tr('Основание перпендикуляра не выражается в поддерживаемых точных числах.'));
-  const projected = perpendicular ? null : proof.addPoint(foot, 'H');
+  const known = found.foot ?? proof.points.find((point) => vEq(point.position, foot));
+  const projected = perpendicular ? null : (known ?? proof.addPoint(foot, 'H'));
+  // The distance is written under the name of the perpendicular the figure gave, else as `d`.
+  const given = found.foot !== undefined && projected !== null;
+  const dTex = given ? texSegment(q, projected) : 'd';
   const pq = texSegment(p, q),
     substituted = ratioSubstitutionTex([rootValue(found.squared)], rootValue(length.sq));
   const cues: Cue[] = [
@@ -617,30 +660,88 @@ export function sineByVolume(proof: SchoolProof, p: Pt, q: Pt, base: Pt[], found
         ]
       : []),
   ];
+  // With the perpendicular given and the answer written by the tangent, the leg `PH` of the right triangle is read off instead of the line `PQ`.
+  const adjacent =
+    given && sine.exact !== null && preferredAngle('arcsin', sine.exact).fn === 'arctg' && !vEq(p.position, projected!.position)
+      ? tryOnFork(proof, (fork) => {
+          try {
+            return fork.length(p, projected!);
+          } catch (error) {
+            if (error instanceof SchoolProofError) return null;
+            throw error;
+          }
+        })
+      : null;
+  if (adjacent && projected) {
+    const projectedFoot = projected;
+    const rise = rootValue(found.squared),
+      run = rootValue(adjacent.sq);
+    const tangent = divideRoots(rise, run);
+    const ratio = `\\dfrac{${rise.tex}}{${run.tex}}`;
+    const closing = proof.step(
+      tr('Тангенс угла прямой с плоскостью'),
+      [
+        `\\varphi=\\angle ${texPoint(q)}${texPoint(p)}${texPoint(projectedFoot)}`,
+        `\\operatorname{tg}\\varphi=\\dfrac{${dTex}}{${texSegment(p, projectedFoot)}}${[rise.tex, run.tex].every((part) => !part.includes('\\dfrac')) && ratio !== tangent.tex ? `=${ratio}` : ''}=${tangent.tex}`,
+      ],
+      parallel +
+        tr(
+          'Точка {{0}} лежит в плоскости {{1}}, а {{2}} перпендикулярна ей (найдено выше). {{3}} — проекция {{4}} на плоскость, поэтому угол между прямой и плоскостью равен углу {{5}}. В прямоугольном треугольнике {{6}}: tg φ = {{2}} : {{3}}.',
+          [
+            displayName(p.name),
+            polygonPlain(proof, base),
+            segmentTitle(q, projectedFoot),
+            segmentTitle(p, projectedFoot),
+            segmentTitle(p, q),
+            `${displayName(q.name)}${displayName(p.name)}${displayName(projectedFoot.name)}`,
+            `${displayName(p.name)}${displayName(projectedFoot.name)}${displayName(q.name)}`,
+          ],
+        ),
+      cues,
+    );
+    return {
+      steps: combineSteps(found.steps, adjacent.steps, [closing]),
+      answer: `\\varphi = ${angleFromValue('arcsin', sine).tex}`,
+      cues,
+    };
+  }
   const closing = proof.step(
     tr('Синус угла прямой с плоскостью'),
     perpendicular
       ? [`d=${pq}`, `\\sin\\varphi=\\dfrac{d}{${pq}}=1`]
       : [
-          `\\sin\\varphi=\\dfrac{d}{${pq}}`,
+          `\\sin\\varphi=\\dfrac{${dTex}}{${pq}}`,
           `\\sin\\varphi=${substituted}${substituted === sine.tex ? '' : `=${sine.tex}`}`,
           ...tangentLines('arcsin', sine),
         ],
     parallel +
       (projected
-        ? tr(
-            'Точка {{0}} лежит в плоскости {{1}}. Пусть {{2}} — перпендикуляр из {{3}} к плоскости, его длина d найдена выше. {{4}} — проекция {{5}} на плоскость, поэтому угол между прямой и плоскостью равен углу {{6}}. В прямоугольном треугольнике {{7}}: sin φ = {{2}} : {{5}} = d : {{5}}.',
-            [
-              displayName(p.name),
-              polygonPlain(proof, base),
-              segmentTitle(q, projected),
-              displayName(q.name),
-              segmentTitle(p, projected),
-              segmentTitle(p, q),
-              `${displayName(q.name)}${displayName(p.name)}${displayName(projected.name)}`,
-              `${displayName(p.name)}${displayName(projected.name)}${displayName(q.name)}`,
-            ],
-          ) + tangentNote('arcsin', sine)
+        ? given
+          ? tr(
+              'Точка {{0}} лежит в плоскости {{1}}, а {{2}} перпендикулярна ей (найдено выше). {{3}} — проекция {{4}} на плоскость, поэтому угол между прямой и плоскостью равен углу {{5}}. В прямоугольном треугольнике {{6}}: sin φ = {{2}} : {{4}}.',
+              [
+                displayName(p.name),
+                polygonPlain(proof, base),
+                segmentTitle(q, projected),
+                segmentTitle(p, projected),
+                segmentTitle(p, q),
+                `${displayName(q.name)}${displayName(p.name)}${displayName(projected.name)}`,
+                `${displayName(p.name)}${displayName(projected.name)}${displayName(q.name)}`,
+              ],
+            ) + tangentNote('arcsin', sine)
+          : tr(
+              'Точка {{0}} лежит в плоскости {{1}}. Пусть {{2}} — перпендикуляр из {{3}} к плоскости, его длина d найдена выше. {{4}} — проекция {{5}} на плоскость, поэтому угол между прямой и плоскостью равен углу {{6}}. В прямоугольном треугольнике {{7}}: sin φ = {{2}} : {{5}} = d : {{5}}.',
+              [
+                displayName(p.name),
+                polygonPlain(proof, base),
+                segmentTitle(q, projected),
+                displayName(q.name),
+                segmentTitle(p, projected),
+                segmentTitle(p, q),
+                `${displayName(q.name)}${displayName(p.name)}${displayName(projected.name)}`,
+                `${displayName(p.name)}${displayName(projected.name)}${displayName(q.name)}`,
+              ],
+            ) + tangentNote('arcsin', sine)
         : tr(
             'Точка {{0}} лежит в плоскости {{1}}. Расстояние от {{2}} до плоскости равно {{3}}: отрезок {{3}} — кратчайший из отрезков от {{2}} до плоскости, то есть перпендикуляр. Прямая перпендикулярна плоскости, угол равен 90°.',
             [displayName(p.name), polygonPlain(proof, base), displayName(q.name), segmentTitle(p, q)],

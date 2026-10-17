@@ -1,0 +1,671 @@
+import { goalCornerRoles } from './sectionRoles';
+import { planeDependencies } from './planes';
+import {
+  applicationId,
+  auxiliaryId,
+  canonicalLine,
+  compare,
+  factKey,
+  hasSnapshotIdentity,
+  immutable,
+  isImmutableData,
+  stableKey,
+} from './identity';
+import { applicationCost, proofContext, ruleMetadata } from './policy';
+import { claimPoints, definitionParents, holds, resolvePoint } from './truth';
+import type {
+  Application,
+  ApplicationStore,
+  Candidate,
+  Claim,
+  EvidenceRef,
+  ProofSnapshot,
+  ReplayResult,
+  RuleBinding,
+  RuleRegistry,
+  SearchLimits,
+  SourceAuthority,
+  ReplayOptions,
+  ProofContext,
+} from './types';
+
+const DEFAULT_LIMITS: Readonly<SearchLimits> = Object.freeze({
+  facts: 512,
+  applications: 2048,
+  // Paid agenda bookkeeping costs 1.2-1.5x the units of the rule sweep this budget was first sized for.
+  proposals: 12288,
+  combinations: 8192,
+  expansions: 4096,
+  goals: 256,
+  depth: 32,
+  auxiliaries: 3,
+  goalCorners: 0,
+  alternatives: 3,
+  replayOperations: 32768,
+});
+export function searchLimits(overrides: Partial<SearchLimits> = {}, snapshot?: Pick<ProofSnapshot, 'section'>): SearchLimits {
+  const limits = { ...DEFAULT_LIMITS, ...overrides };
+  for (const value of Object.values(limits))
+    if (!Number.isSafeInteger(value) || value < 0 || value > 1_000_000) throw new Error('Invalid proof budget');
+  if (snapshot?.section) limits.auxiliaries = Math.min(limits.auxiliaries, DEFAULT_LIMITS.auxiliaries);
+  return limits;
+}
+
+/** Every object in a binding, including carrier witnesses not repeated in its conclusion. */
+function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly string[] {
+  const plane = (id: string) => {
+    const found = snapshot.planes[id];
+    if (!found) throw new Error('Unknown plane definition');
+    return planeDependencies(snapshot, id);
+  };
+  switch (binding.kind) {
+    case 'definition.general-base': {
+      const figure = snapshot.figure;
+      if (figure?.kind !== 'general-prism' && figure?.kind !== 'general-pyramid') throw new Error('Missing general figure source');
+      return figure.base.cycle;
+    }
+    case 'definition.general-extrusion': {
+      const figure = snapshot.figure;
+      if (figure?.kind !== 'general-prism') throw new Error('Missing general prism source');
+      return [...figure.base.cycle, ...figure.top];
+    }
+    case 'definition.general-height':
+      return [binding.apex, binding.foot, ...plane(binding.base)];
+    case 'length.cosine':
+      return [binding.at, binding.first, binding.second];
+    case 'definition.native-rectangle':
+      return binding.cycle;
+    case 'octahedron.central-axes':
+      return [...binding.equator, ...binding.poles, binding.centre, ...plane(binding.plane)];
+    case 'incidence.convex-triangle':
+      return binding.triangle;
+    case 'section.area-homothety':
+      return [binding.apex, ...binding.first, ...binding.second];
+    case 'section.area-parallel-bases':
+      return [...binding.cycle, ...binding.bases.flat(), binding.vertex, binding.foot];
+    case 'position.concurrent':
+      return [...binding.segments.flat(), binding.point];
+    case 'volume.selected-tetrahedron':
+      return binding.tetra;
+    case 'volume.tetrahedron-cut':
+    case 'volume.partition-ratio':
+      return [...binding.tetra, ...binding.cut];
+    case 'volume.part-scale':
+      return [...binding.target, ...binding.whole];
+    case 'volume.ratio-identity':
+      return binding.vertices;
+    case 'regular.parallel-chords':
+      return [...binding.cycle, ...binding.first, ...binding.second];
+    case 'parallel.transitive':
+      return [...binding.first, ...binding.via, ...binding.second];
+    case 'measure.ratio-lengths':
+    case 'measure.ratio-scale':
+      return [...binding.numerator, ...binding.denominator];
+    case 'incidence.noncollinear-plane':
+      return [...binding.triangle, ...plane(binding.plane)];
+    case 'projection.division':
+      return [binding.point, binding.a, binding.b, binding.foot, binding.firstFoot, binding.secondFoot, ...plane(binding.plane)];
+    case 'section.area-perpendicular-diagonals':
+      return binding.cycle;
+    case 'centre.triangle-median':
+      return [binding.centre, ...binding.triangle, binding.midpoint];
+    case 'centre.parallelogram-diagonals':
+      return [binding.centre, ...binding.cycle];
+    case 'position.native-outside':
+      return [binding.point, ...plane(binding.plane), ...binding.face];
+    case 'position.division-outside':
+      return [binding.point, binding.a, binding.b, ...plane(binding.plane)];
+    case 'position.parallel-lines':
+      return [
+        ...binding.first,
+        ...binding.second,
+        binding.witness.point,
+        ...(binding.witness.kind === 'outside-plane' ? plane(binding.witness.plane) : []),
+      ];
+    case 'position.parallel-line-plane':
+      return [...binding.line, ...plane(binding.plane), binding.witness];
+    case 'position.plane-directions':
+      return [...plane(binding.first), ...plane(binding.second), ...binding.directions.flat()];
+    case 'position.parallel-planes':
+      return [...plane(binding.first), ...plane(binding.second), binding.witness];
+    case 'position.intersection':
+      return [...binding.first, ...binding.second, binding.point];
+    case 'position.coincident':
+      return [...binding.first, ...binding.second];
+    case 'position.skew':
+      return [...binding.first, ...binding.second, ...plane(binding.plane), binding.intersection, binding.outside];
+    case 'section.plane-definition':
+      return [...plane(binding.plane)];
+    case 'section.native-face':
+      return [...binding.cycle, ...plane(binding.plane)];
+    case 'section.noncollinear':
+      return [...binding.triangle, ...binding.cycle];
+    case 'section.noncollinear-area':
+      return [...binding.triangle];
+    case 'section.noncollinear-transfer':
+      return [...binding.triangle, ...binding.reference];
+    case 'section.nonparallel':
+      return [...binding.first, ...binding.second, ...binding.triangle];
+    case 'section.collinear-directions':
+      return [...binding.first, ...binding.second, ...binding.carrier];
+    case 'section.direction-contained':
+      return [...binding.line, ...plane(binding.plane)];
+    case 'section.direction-transfer':
+      return [...binding.line, ...binding.reference, ...plane(binding.plane)];
+    case 'section.plane-direction-transfer':
+      return [...binding.line, ...plane(binding.first), ...plane(binding.second)];
+    case 'section.nonparallel-transfer':
+      return [...binding.first, ...binding.second, ...binding.referenceFirst, ...binding.referenceSecond];
+    case 'construction.line-intersection':
+      return [binding.point, ...binding.first, ...binding.second, ...plane(binding.plane)];
+    case 'construction.parallel-intersection':
+      return [binding.point, binding.through, ...binding.direction, ...binding.carrier, ...plane(binding.plane)];
+    case 'section.parallel-membership':
+      return [binding.point, binding.through, ...binding.direction, ...plane(binding.plane)];
+    case 'section.triangle-scale':
+      return [...binding.first, ...binding.second, ...binding.knownFirst, ...binding.knownSecond];
+    case 'section.thales':
+      return [binding.apex, ...binding.first, ...binding.second];
+    case 'section.thales-converse':
+      return [binding.apex, ...binding.first, ...binding.second];
+    case 'section.thales-nonparallel':
+      return [binding.apex, ...binding.first, ...binding.second];
+    case 'section.midline-median':
+      return [binding.apex, ...binding.outer, ...binding.inner, binding.outerPoint, binding.innerPoint];
+    case 'section.division-scale':
+      return [binding.division.point, binding.division.a, binding.division.b];
+    case 'section.scale-as-division':
+      return [binding.point, binding.a, binding.b];
+    case 'section.scale-compose':
+      return [...binding.first, ...binding.via, ...binding.second];
+    case 'section.division-solve':
+      return [...[...binding.equations, binding.target].flatMap((ref) => [ref.point, ref.a, ref.b])];
+    case 'section.parallel-division-transfer':
+      return [binding.a, binding.b, binding.p, binding.q, binding.h, binding.m];
+    case 'section.scale-length':
+      return [...binding.first, ...binding.second];
+    case 'section.equal-length':
+      return [...binding.first, ...binding.second];
+    case 'section.parallelogram':
+      return [...binding.cycle];
+    case 'section.diagonal-midpoints':
+      return [...binding.cycle, binding.point];
+    case 'section.shape':
+      return [...binding.cycle];
+    case 'section.boundary':
+      return [
+        ...plane(binding.plane),
+        ...binding.cycle,
+        ...binding.placements.flatMap((p) => [p.point, ...p.edge]),
+        ...binding.faces.flat(),
+      ];
+    case 'section.area-rectangle':
+      return [...binding.cycle];
+    case 'section.area-fan':
+      return [...binding.cycle, ...binding.triangles.flat()];
+    case 'section.area-corner-cuts':
+      return [...binding.rectangle, ...binding.outline, ...binding.cuts.flatMap((c) => [c.incoming, c.outgoing])];
+    case 'section.area-projection':
+      return [...binding.cycle, ...binding.projected, ...plane(binding.first), ...plane(binding.second)];
+    case 'section.area-goal':
+      return [...binding.cycle, ...plane(binding.plane)];
+    case 'section.kind-goal':
+      return [...binding.cycle, ...plane(binding.plane)];
+    case 'construction.translation':
+      return [binding.point, binding.origin, binding.from, binding.to];
+    case 'incidence.translation':
+      return [binding.point, binding.origin, binding.from, binding.to, ...plane(binding.plane)];
+    case 'metric.division-pair':
+      return [binding.first, binding.second, binding.a, binding.b];
+    case 'metric.division-length':
+      return [binding.point, binding.a, binding.b];
+    case 'metric.translation-length':
+      return [binding.point, binding.origin, binding.from, binding.to, binding.vertex, binding.midpoint];
+    case 'metric.affine-length':
+      return [binding.point, binding.a, binding.b, binding.vertex];
+    case 'metric.isosceles-altitude':
+      return [binding.vertex, binding.a, binding.b, binding.midpoint];
+    case 'metric.foot-line-lengths':
+      return [binding.point, binding.a, binding.b, binding.foot];
+    case 'metric.pythagoras-converse':
+    case 'angle.cosine':
+    case 'angle.rays-directions':
+      return [binding.at, binding.a, binding.b];
+    case 'angle.right-ratio':
+    case 'angle.right-tangent':
+      return [binding.at, binding.a, binding.b, binding.right];
+    case 'angle.lines':
+      return [...binding.first, ...binding.second, binding.at, binding.a, binding.b];
+    case 'angle.lines-directions':
+      return [...binding.first, ...binding.second];
+    case 'angle.line-plane-projection':
+      return [...binding.line, ...plane(binding.plane), binding.at, binding.far, binding.foot];
+    case 'angle.line-plane-normal':
+      return [...binding.line, ...plane(binding.plane), ...binding.normal];
+    case 'angle.line-plane-distance':
+      return [...binding.line, ...plane(binding.plane), binding.at, binding.far];
+    case 'perpendicular.planes':
+      return [...plane(binding.first), ...plane(binding.second), ...binding.line];
+    case 'perpendicular.plane-section':
+      return [...plane(binding.first), ...plane(binding.second), ...binding.edge, ...binding.line, binding.at];
+    case 'perpendicular.three':
+      return [binding.point, binding.projection, binding.foot, ...plane(binding.plane), ...binding.line];
+    case 'angle.linear-dihedral':
+      return [...binding.edge, binding.first, binding.second, binding.firstFoot, binding.secondFoot, binding.translated];
+    case 'angle.dihedral-realization':
+      return [
+        ...binding.edge,
+        binding.first,
+        binding.second,
+        binding.firstFoot,
+        binding.secondFoot,
+        binding.at,
+        binding.firstRay,
+        binding.secondRay,
+      ];
+    case 'angle.planes':
+      return [...plane(binding.first), ...plane(binding.second), ...binding.edge, binding.firstSide, binding.secondSide];
+    case 'distance.lines-common-perpendicular':
+      return [...binding.first, ...binding.second, binding.p, binding.q];
+    case 'distance.lines-parallel':
+      return [...binding.first, ...binding.second, binding.point];
+    case 'distance.lines-coplanar':
+      return [...binding.first, ...binding.second, ...plane(binding.plane)];
+    case 'distance.lines-plane':
+      return [...binding.first, ...binding.second, ...plane(binding.plane), ...binding.carrier, binding.point];
+    case 'distance.lines-volume':
+      return [...binding.first, ...binding.second];
+    case 'projection.foot-line':
+    case 'distance.to-line':
+      return [binding.point, ...binding.line, binding.foot];
+    case 'regular.diameter-incidence':
+      return [...binding.cycle, binding.centre, ...binding.diameter];
+    case 'regular.chord':
+    case 'regular.central-angle':
+      return [...binding.cycle, binding.centre, binding.first, binding.second];
+    case 'definition.octahedron': {
+      const figure = snapshot.figure;
+      if (figure?.kind !== 'regular-octahedron') throw new Error('Missing octahedron source');
+      return [...figure.equator, ...figure.poles];
+    }
+    case 'volume.box-corners': {
+      const figure = snapshot.figure;
+      if (figure?.kind !== 'box') throw new Error('Missing box source');
+      return [...binding.tetra, ...figure.bottom, ...figure.top];
+    }
+    case 'source.admit': {
+      const source = snapshot.sources[binding.source];
+      if (!source) throw new Error('Unknown source');
+      return claimPoints(snapshot, source.claim);
+    }
+    case 'construction.division':
+    case 'construction.midpoint':
+      return [binding.point, binding.a, binding.b];
+    case 'square.centre':
+      return [...binding.square, binding.centre];
+    case 'square.diagonals':
+      return [...binding.square, binding.centre];
+    case 'similarity.parallel-division':
+      return [binding.vertex, binding.first, binding.second, binding.point, binding.image];
+    case 'perpendicular.parallel-normal':
+      return [...binding.line, ...binding.normal, ...plane(binding.plane)];
+    case 'square.midpoint-radius':
+      return [...binding.square, binding.centre, binding.midpoint];
+    case 'pyramid.stated-height':
+      return [binding.apex, binding.centre, ...plane(binding.base)];
+    case 'incidence.definition':
+    case 'incidence.affine':
+      return [binding.point, ...(binding.carrier.kind === 'line' ? binding.carrier.line : plane(binding.carrier.plane))];
+    case 'incidence.line-in-plane':
+      return [...binding.line, ...plane(binding.plane)];
+    case 'incidence.point-on-contained-line':
+      return [binding.point, ...binding.line, ...plane(binding.plane)];
+    case 'perpendicular.plane-direction':
+      return [...binding.normal, ...binding.line, ...plane(binding.plane)];
+    case 'perpendicular.two-directions':
+      return [...binding.line, ...binding.first, ...binding.second, binding.intersection, ...plane(binding.plane)];
+    case 'construction.foot-line':
+      return [binding.point, ...binding.line, binding.foot];
+    case 'metric.pythagoras-leg':
+    case 'metric.pythagoras':
+      return [binding.at, binding.a, binding.b];
+    case 'metric.right-triangle-altitude':
+      return [binding.at, binding.a, binding.b, binding.foot];
+    case 'distance.perpendicular':
+      return [binding.point, binding.foot, ...plane(binding.plane)];
+    case 'distance.zero':
+      return [binding.point, ...plane(binding.plane)];
+    case 'distance.affine-scale':
+    case 'distance.share-scale':
+      return [binding.point, binding.a, binding.b, ...plane(binding.plane)];
+    case 'definition.box':
+    case 'definition.prism': {
+      const figure = snapshot.figure;
+      if (!figure || (binding.kind === 'definition.box' ? figure.kind !== 'box' : figure.kind !== 'regular-prism'))
+        throw new Error('Missing figure source');
+      if (figure.kind !== 'box' && figure.kind !== 'regular-prism') throw new Error('Mismatched figure source');
+      return [...figure.bottom, ...figure.top];
+    }
+    case 'definition.regular-base':
+      return binding.cycle;
+    case 'regular.centre':
+      return [...binding.cycle, binding.centre, ...(binding.medianMidpoint ? [binding.medianMidpoint] : [])];
+    case 'regular.radius':
+      return [...binding.cycle, binding.centre, binding.vertex, ...(binding.sideMidpoint ? [binding.sideMidpoint] : [])];
+    case 'regular.side-altitude':
+      return [...binding.cycle, binding.vertex, ...binding.side, binding.foot];
+    case 'pyramid.height-direction':
+      return [binding.apex, binding.centre, ...plane(binding.base)];
+    case 'parallel.midpoint-transfer':
+      return [binding.a, binding.b, binding.p, binding.q, binding.h, binding.m];
+    case 'parallel.perpendicular-transfer':
+      return [...binding.first, ...binding.second, ...binding.normal];
+    case 'parallel.on-line':
+    case 'metric.equal-segment':
+      return [...binding.first, ...binding.second];
+    case 'distance.parallel-line':
+      return [binding.point, binding.other, ...binding.line, ...binding.carrier, ...plane(binding.plane)];
+    case 'distance.equal-transfer':
+      return [binding.point, binding.other, ...plane(binding.plane)];
+    case 'projection.foot-plane':
+    case 'distance.from-foot':
+      return [binding.point, binding.foot, ...plane(binding.plane)];
+    case 'area.base-altitude':
+      return [...binding.triangle, binding.vertex, binding.foot];
+    case 'area.right-triangle':
+      return [...binding.triangle, binding.rightVertex];
+    case 'area.equilateral':
+    case 'area.heron':
+      return binding.triangle;
+    case 'area.edge-scale':
+      return [binding.fixed, binding.a, binding.b, binding.point];
+    case 'area.triangle-polygon':
+      return binding.cycle;
+    case 'area.regular-fan':
+      return [...binding.cycle, binding.centre];
+    case 'solid.tetrahedron-volume':
+      return binding.vertices;
+    case 'solid.octahedron-volume':
+      return [...binding.vertices, ...binding.equator, ...binding.poles, binding.centre, ...plane(binding.plane)];
+    case 'area.native-congruent-faces':
+      return [...binding.representative, ...binding.faces.flat()];
+    case 'solid.surface-sum':
+      return [...binding.vertices, ...binding.faces.flat()];
+    case 'solid.prism-volume':
+    case 'solid.pyramid-volume':
+      return [...binding.vertices, ...binding.base, ...plane(binding.basePlane), binding.apex, binding.foot];
+    case 'volume.base-height':
+      return [...binding.tetra, binding.apex, ...binding.base, ...plane(binding.basePlane), binding.foot];
+    case 'volume.trirectangular':
+      return [binding.vertex, ...binding.ends];
+    case 'volume.affine-scale':
+      return [...binding.fixed, binding.a, binding.b, binding.point];
+    case 'distance.from-volume':
+      return [binding.point, ...binding.base, ...plane(binding.plane)];
+  }
+}
+function introductionMatches(snapshot: ProofSnapshot, app: Application, point: string): boolean {
+  const record = snapshot.points[point];
+  if (!record || record.origin !== 'auxiliary') return false;
+  const definition = record.definition,
+    binding = app.binding;
+  if (binding.kind === 'construction.line-intersection' && binding.point === point && definition.kind === 'line-intersection')
+    return auxiliaryId(definition) === auxiliaryId({ kind: 'line-intersection', first: binding.first, second: binding.second });
+  if (binding.kind === 'construction.parallel-intersection' && binding.point === point && definition.kind === 'parallel-intersection')
+    return (
+      auxiliaryId(definition) ===
+      auxiliaryId({ kind: 'parallel-intersection', through: binding.through, direction: binding.direction, carrier: binding.carrier })
+    );
+  if (binding.kind === 'construction.translation' && binding.point === point && definition.kind === 'translation')
+    return definition.origin === binding.origin && definition.from === binding.from && definition.to === binding.to;
+  if (binding.kind === 'construction.division' && binding.point === point && definition.kind === 'division')
+    return factKey({ ...definition, point }) === factKey({ ...binding, kind: 'division' });
+  if (binding.kind === 'construction.midpoint' && binding.point === point && definition.kind === 'midpoint')
+    return stableKey(canonicalLine([definition.a, definition.b])) === stableKey(canonicalLine([binding.a, binding.b]));
+  return (
+    binding.kind === 'construction.foot-line' &&
+    binding.foot === point &&
+    definition.kind === 'foot-line' &&
+    definition.point === binding.point &&
+    stableKey(canonicalLine(definition.line)) === stableKey(canonicalLine(binding.line))
+  );
+}
+
+interface ReplayCache {
+  authorized: boolean;
+  readonly checked: WeakMap<Application, readonly Application[]>;
+}
+/** Search-local reuse only. Public replay always independently rechecks rule hypotheses and truth. */
+export function createReplaySession(
+  snapshot: ProofSnapshot,
+  rules: RuleRegistry,
+  limits: Partial<SearchLimits>,
+  authority: SourceAuthority,
+  context: ProofContext,
+) {
+  const ownedSnapshot = immutable(snapshot);
+  const options = { context: proofContext(context) };
+  const registry = Object.freeze(rules.map((rule) => Object.freeze({ ...rule })));
+  const cache: ReplayCache = { authorized: false, checked: new WeakMap() };
+  return (candidate: Candidate, store: ApplicationStore): ReplayResult =>
+    replayInternal(ownedSnapshot, candidate, store, registry, limits, authority, cache, options);
+}
+
+/** Replay fixed application provenance, never the search frontier's current best facts. */
+export function replay(
+  snapshot: ProofSnapshot,
+  candidate: Candidate,
+  store: ApplicationStore,
+  rules: RuleRegistry,
+  overrides: Partial<SearchLimits> | undefined,
+  authority: SourceAuthority | undefined,
+  options: ReplayOptions,
+): ReplayResult {
+  return replayInternal(snapshot, candidate, store, rules, overrides, authority, undefined, options);
+}
+function replayInternal(
+  snapshot: ProofSnapshot,
+  candidate: Candidate,
+  store: ApplicationStore,
+  rules: RuleRegistry,
+  overrides?: Partial<SearchLimits>,
+  authority?: SourceAuthority,
+  cache?: ReplayCache,
+  options?: ReplayOptions,
+): ReplayResult {
+  try {
+    const limits = searchLimits(overrides, snapshot);
+    if (!options?.context) throw new Error('Missing proof context');
+    const context = proofContext(options.context);
+    if (!cache && (context.method === 'volume' || snapshot.section) && !options?.goalPolicy)
+      throw new Error(snapshot.section ? 'Section proof requires a goal policy' : 'Volume proof requires a goal policy');
+    let operations = 0;
+    const tick = () => {
+      if (++operations > limits.replayOperations) throw new Error('Replay operation budget');
+    };
+    if (!hasSnapshotIdentity(snapshot)) throw new Error('Stale snapshot identity');
+    if (!cache?.authorized) {
+      if (!authority?.validate(snapshot)) throw new Error('Unverified given authority');
+      if (cache) cache.authorized = true;
+    }
+    if (candidate.applications.length > limits.applications || Object.keys(snapshot.points).length > DEFAULT_LIMITS.facts)
+      throw new Error('Replay input budget');
+    const registry = new Map(rules.map((rule) => [rule.id, rule]));
+    if (registry.size !== rules.length) throw new Error('Duplicate rule registration');
+    for (const rule of rules) {
+      ruleMetadata(rule);
+      if (!Number.isSafeInteger(rule.cost) || rule.cost < 0 || rule.revision !== 1) throw new Error('Invalid rule metadata');
+    }
+    const supplied = new Set(candidate.applications);
+    if (supplied.size !== candidate.applications.length) throw new Error('Duplicate candidate application');
+    const ordered: Application[] = [],
+      active = new Set<string>(),
+      done = new Set<string>();
+    const parents = new Map<string, readonly string[]>();
+    const evidence = (ref: EvidenceRef): Claim => {
+      tick();
+      const app = store[ref.app];
+      if (!app || app.id !== ref.app || !Number.isSafeInteger(ref.output) || ref.output < 0 || ref.output >= app.outputs.length)
+        throw new Error('Missing evidence output');
+      const claim = app.outputs[ref.output];
+      if (factKey(claim) !== ref.fact) throw new Error('Substituted evidence fact');
+      return claim;
+    };
+    const visit = (appId: string, depth: number): void => {
+      tick();
+      if (depth > limits.depth) throw new Error('Replay depth budget');
+      if (active.has(appId)) throw new Error('Circular application evidence');
+      if (done.has(appId)) return;
+      const app = store[appId];
+      if (!app || !supplied.has(appId)) throw new Error('Missing candidate dependency');
+      if (app.premises.length > limits.facts || app.outputs.length > limits.facts) throw new Error('Application arity budget');
+      active.add(appId);
+      const producers = new Set<string>();
+      for (const premise of [...app.premises].sort((a, b) => compare(stableKey(a), stableKey(b)))) {
+        evidence(premise);
+        visit(premise.app, depth + 1);
+        producers.add(premise.app);
+      }
+      parents.set(appId, [...producers]);
+      active.delete(appId);
+      done.add(appId);
+      ordered.push(app);
+    };
+    evidence(candidate.root);
+    visit(candidate.root.app, 1);
+    if (done.size !== supplied.size) throw new Error('Unreachable candidate applications');
+    const given = new Set<string>();
+    const givenActive = new Set<string>();
+    const establishGiven = (point: string, depth = 0): void => {
+      tick();
+      if (depth > limits.depth || givenActive.has(point)) throw new Error('Circular point definition');
+      if (given.has(point)) return;
+      const record = snapshot.points[point];
+      if (!record || record.origin !== 'given') throw new Error('Given depends on an unintroduced point');
+      givenActive.add(point);
+      for (const parent of definitionParents(record.definition)) establishGiven(parent, depth + 1);
+      if (!resolvePoint(snapshot, point)) throw new Error('Invalid given point');
+      givenActive.delete(point);
+      given.add(point);
+    };
+    for (const [point, record] of Object.entries(snapshot.points)) {
+      if (record.definition.kind === 'face-center' && record.origin !== 'given') throw new Error('Face centres are given-only definitions');
+      if (record.origin === 'given') establishGiven(point);
+    }
+    // Query only ancestry needed for ownership and repeated conclusions. The memo is
+    // local to this validated DAG; every public replay still rechecks all evidence.
+    const order = new Map(ordered.map((app, index) => [app.id, index]));
+    const ancestry = new Map<string, Map<string, boolean>>();
+    const hasAncestor = (appId: string, ancestor: string): boolean => {
+      tick(); // Query/cache lookup, including a cached answer.
+      if (order.get(ancestor)! >= order.get(appId)!) return false;
+      const memo = ancestry.get(appId) ?? new Map<string, boolean>();
+      const known = memo.get(ancestor);
+      if (known !== undefined) return known;
+      ancestry.set(appId, memo);
+      let found = false;
+      for (const parent of parents.get(appId)!) {
+        tick(); // Each genuinely inspected producer edge.
+        if (parent === ancestor || hasAncestor(parent, ancestor)) {
+          found = true;
+          break;
+        }
+      }
+      memo.set(ancestor, found);
+      return found;
+    };
+    const factProducers = new Map<string, Set<string>>();
+    const owners = new Map<string, string>();
+    const cornerRoles = goalCornerRoles(snapshot, authority!);
+    let corners = 0;
+    const heights = new Map<string, number>();
+    let cost = 0;
+    for (const app of ordered) {
+      tick();
+      const height = 1 + Math.max(0, ...app.premises.map((ref) => heights.get(ref.app)!));
+      if (height > limits.depth) throw new Error('Replay depth budget');
+      heights.set(app.id, height);
+      const rule = registry.get(app.rule);
+      if (!rule || app.binding.kind !== rule.id || app.revision !== rule.revision) throw new Error('Unknown or mismatched rule');
+      if (app.snapshot !== snapshot.id) throw new Error('Stale application snapshot');
+      const cached = cache?.checked.get(app);
+      const producers = app.premises.map((ref) => store[ref.app]);
+      const reused = cached !== undefined && cached.length === producers.length && cached.every((producer, i) => producer === producers[i]);
+      if (!reused) {
+        const { id: appId, ...payload } = app;
+        if (applicationId(payload) !== appId) throw new Error('Tampered application identity');
+      }
+      const introduced = new Set<string>();
+      const available = (point: string): boolean => {
+        if (given.has(point) || introduced.has(point)) return true;
+        const owner = owners.get(point);
+        return owner !== undefined && hasAncestor(app.id, owner);
+      };
+      if (app.introduces.length > 1) throw new Error('One introduction per application');
+      if (new Set(app.introduces).size !== app.introduces.length) throw new Error('Duplicate introduction');
+      for (const point of app.introduces) {
+        tick();
+        if (available(point) || owners.has(point) || !introductionMatches(snapshot, app, point))
+          throw new Error('Conflicting construction ownership');
+        if (!definitionParents(snapshot.points[point].definition).every((parent) => available(parent)))
+          throw new Error('Construction before its parents');
+        if (!resolvePoint(snapshot, point)) throw new Error('Invalid construction');
+        owners.set(point, app.id);
+        if (cornerRoles.has(point)) corners++;
+        introduced.add(point);
+      }
+      if (corners > limits.goalCorners) throw new Error('Goal corner budget');
+      if (owners.size - corners > limits.auxiliaries) throw new Error('Auxiliary point budget');
+      const used = [...bindingPoints(snapshot, app.binding), ...app.outputs.flatMap((claim) => claimPoints(snapshot, claim))];
+      for (const point of used) {
+        tick();
+        if (!available(point)) throw new Error('Point absent from premise ancestry');
+      }
+      const premises = app.premises.map(evidence);
+      if (!reused) {
+        const checked = rule.check(snapshot, app.binding, premises);
+        if (!checked || stableKey(checked) !== stableKey({ outputs: app.outputs, introduces: app.introduces }))
+          throw new Error('Rule hypotheses or outputs do not replay');
+      }
+      if (app.rule === 'source.admit') {
+        const binding = app.binding;
+        if (
+          binding.kind !== 'source.admit' ||
+          app.premises.length ||
+          app.introduces.length ||
+          app.outputs.length !== 1 ||
+          factKey(snapshot.sources[binding.source].claim) !== factKey(app.outputs[0])
+        )
+          throw new Error('Invalid source admission');
+      }
+      const ownKeys = app.outputs.map(factKey);
+      if (!ownKeys.length || new Set(ownKeys).size !== ownKeys.length) throw new Error('Empty or duplicate rule outputs');
+      for (const key of ownKeys) {
+        tick();
+        for (const producer of factProducers.get(key) ?? [])
+          if (hasAncestor(app.id, producer)) throw new Error('Conclusion depends on itself');
+      }
+      for (const output of app.outputs) {
+        tick();
+        if (!reused && !holds(snapshot, output)) throw new Error('False or undefined conclusion');
+      }
+      if (cache && isImmutableData(app) && producers.every(isImmutableData)) cache.checked.set(app, producers);
+      for (const key of ownKeys) {
+        tick();
+        const producers = factProducers.get(key) ?? new Set<string>();
+        producers.add(app.id);
+        factProducers.set(key, producers);
+      }
+      cost += applicationCost(rule, app, context);
+    }
+    const points = Object.fromEntries(
+      [...new Set([...given, ...owners.keys()])].sort(compare).map((point) => [point, resolvePoint(snapshot, point)!]),
+    );
+    const proof = immutable({ context, snapshot: snapshot.id, root: candidate.root, applications: ordered, points, cost });
+    if (!cache && options?.goalPolicy && !options.goalPolicy.accept(snapshot, proof))
+      throw new Error('Goal proof policy rejected candidate');
+    return { ok: true, proof };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Invalid proof' };
+  }
+}

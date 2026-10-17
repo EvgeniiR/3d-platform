@@ -115,7 +115,7 @@ describe('the foot of a perpendicular is placed by a length or a ratio of length
           const squared = vLenSq(vSub(b.position, a.position));
           const step = [...found.steps, ...found.height.steps, ...(found.positionSteps ?? [])].find(
             (candidate) =>
-              candidate.title === 'Положение основания высоты' || candidate.title.endsWith('тоже попадает в ' + name(found.foot)),
+              candidate.title.startsWith('Основание перпендикуляра из') || candidate.title.endsWith('тоже попадает в ' + name(found.foot)),
           );
           if (!step) continue;
           positions += 1;

@@ -808,7 +808,7 @@ function projectionRoute(task: ProjectionInput, candidate: ProjectionCandidate, 
     id: `segment-plane-projection-${plainName(faceName)}`,
     title: tr('Проектируем на грань {{0}} вдоль {{1}}', [faceName, lineName]),
     lines: [
-      ...(task.field.form === 'points' ? [] : [`\\alpha=${task.field.name.tex}`]),
+      `\\alpha=${task.field.form === 'points' ? `(${task.field.name.tex})` : task.field.name.tex}`,
       direction.tex,
       `${texPoint(direction.line[0])}${texPoint(direction.line[1])}\\not\\parallel(${face.points.map(texPoint).join('')})`,
     ],

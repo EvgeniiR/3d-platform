@@ -1,0 +1,127 @@
+/** One search-local append index; captures never share mutable buckets with later generations. */
+import { factShape } from './factShape';
+import { compare, factKey, immutable, stableKey } from './identity';
+import type { FactEntry, FactRevision, ProposalWorkPhase } from './types';
+
+type Spend = (phase?: ProposalWorkPhase) => boolean;
+const EMPTY: readonly FactEntry[] = Object.freeze([]);
+/** Index of the first entry whose key sorts after `key`: buckets stay key-ordered, so no capture re-sorts. */
+function insertionPoint(bucket: readonly FactEntry[], key: string): number {
+  let low = 0,
+    high = bucket.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (compare(bucket[middle].key, key) <= 0) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+/** k-way merge of key-ordered, pairwise disjoint buckets: one charge per published entry. */
+function merged(lists: readonly (readonly FactEntry[])[], spend: Spend): readonly FactEntry[] | null {
+  if (!lists.length) return EMPTY;
+  if (lists.length === 1) {
+    for (let i = 0; i < lists[0].length; i++) if (!spend('selection')) return null;
+    return lists[0];
+  }
+  const heads = lists.map(() => 0);
+  const result: FactEntry[] = [];
+  for (const total = lists.reduce((sum, list) => sum + list.length, 0); result.length < total;) {
+    if (!spend('selection')) return null;
+    let best = -1;
+    for (const [i, list] of lists.entries())
+      if (heads[i] < list.length && (best < 0 || compare(list[heads[i]].key, lists[best][heads[best]].key) < 0)) best = i;
+    result.push(lists[best][heads[best]++]);
+  }
+  return Object.freeze(result);
+}
+
+export function createFactIndex() {
+  const entries = new Map<string, FactEntry>();
+  /** Every entry in key order, kept by binary insertion on append. */
+  const ordered: FactEntry[] = [];
+  /** How many entries the last successful wildcard capture covered. */
+  let captured = 0;
+  const keyedSlices = new WeakMap<readonly FactEntry[], ReadonlyMap<string, FactEntry>>();
+  const buckets = new Map<string, readonly FactEntry[]>();
+  const versions = new Map<string, number>();
+  const captures = new Map<string, { readonly versions: string; readonly facts: readonly FactEntry[] }>();
+  let epoch = 0;
+  let revision: FactRevision = immutable({ added: [] });
+  return {
+    /** Atomic publication: a failed spend leaves entries, buckets, versions and revision unchanged. */
+    append(added: readonly FactEntry[], spend: Spend): boolean {
+      const staged = new Map<string, FactEntry[]>(),
+        fresh: FactEntry[] = [];
+      const seen = new Set<string>();
+      for (const entry of added) {
+        if (!spend('index')) return false;
+        if (entry.key !== factKey(entry.claim)) throw new Error('Fact index key mismatch');
+        if (entries.has(entry.key) || seen.has(entry.key)) continue;
+        seen.add(entry.key);
+        const owned = immutable(entry),
+          shape = factShape(entry.claim);
+        let group = staged.get(shape);
+        if (!group) {
+          group = [];
+          for (const old of buckets.get(shape) ?? []) {
+            if (!spend('index')) return false;
+            group.push(old);
+          }
+          staged.set(shape, group);
+        }
+        group.splice(insertionPoint(group, owned.key), 0, owned);
+        fresh.push(owned);
+      }
+      for (const [shape, group] of staged) {
+        buckets.set(shape, Object.freeze(group));
+        versions.set(shape, (versions.get(shape) ?? 0) + 1);
+      }
+      for (const entry of fresh) {
+        entries.set(entry.key, entry);
+        ordered.splice(insertionPoint(ordered, entry.key), 0, entry);
+      }
+      if (fresh.length) {
+        epoch++;
+        revision = immutable({ previous: revision, added: fresh });
+      }
+      return true;
+    },
+    /** Undefined selects all facts for a conservative raw proposer; [] selects the empty slice. */
+    capture(shapes: readonly string[] | undefined, spend: Spend): readonly FactEntry[] | null {
+      if (!spend('selection')) return null;
+      const key = shapes === undefined ? '*' : stableKey(shapes),
+        current: number[] = [],
+        groups: (readonly FactEntry[])[] = [];
+      if (shapes === undefined) current.push(epoch);
+      else
+        for (const shape of shapes) {
+          if (!spend('selection')) return null;
+          current.push(versions.get(shape) ?? 0);
+          // Equal shapes name one bucket; every entry lives in exactly one bucket.
+          const bucket = buckets.get(shape) ?? EMPTY;
+          if (!groups.includes(bucket)) groups.push(bucket);
+        }
+      const stamp = current.join(',');
+      const cached = captures.get(key);
+      if (cached?.versions === stamp) return cached.facts;
+      let facts: readonly FactEntry[] | null;
+      if (shapes === undefined) {
+        // The copy is amortized against the paid scan of the legacy proposer that reads the slice.
+        for (let i = captured; i < ordered.length; i++) if (!spend('selection')) return null;
+        facts = Object.freeze(ordered.slice());
+        captured = ordered.length;
+      } else facts = merged(groups, spend);
+      if (!facts) return null;
+      if (!keyedSlices.has(facts)) keyedSlices.set(facts, new Map(facts.map((entry) => [entry.key, entry])));
+      captures.set(key, { versions: stamp, facts });
+      return facts;
+    },
+    /** Key lookup over exactly a slice this index published; its construction was paid by the capture. */
+    keyed(facts: readonly FactEntry[]): ReadonlyMap<string, FactEntry> | undefined {
+      return keyedSlices.get(facts);
+    },
+    get revision(): FactRevision {
+      return revision;
+    },
+  };
+}

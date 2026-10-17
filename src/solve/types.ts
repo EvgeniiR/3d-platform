@@ -9,6 +9,12 @@ import type { MeasureScale } from '../math/dimension';
 import type { BodyGeometry } from '../model/bodies';
 import type { Scene } from '../model/types';
 import type { PlaneNaming } from './planeNames';
+import type { Chapter, RenderedProof, ReplayedProof } from './claim/types';
+import type { GraphRenderedProof } from './claim/renderGraphTypes';
+import type { CheckedCoordinateProof } from './coordinates/types';
+import type { CheckedCoordinatePresentation } from './coordinates/presentationTypes';
+import type { CoordinateAnswerDefinitionEvidence } from './coordinates/answerDefinitionTypes';
+import { answerDefinitionsKey, type AnswerDefinitions } from './answerDefinitions';
 import { readPlaneRef, type PlaneForm, type PlaneRef } from '../model/planeRef';
 
 export interface Pt {
@@ -162,6 +168,8 @@ export interface SolutionStep {
    * names it (`defineBeforeUse` in `src/solve/schoolFinish.ts`).
    */
   defines?: string;
+  /** Individually named introductions in a checked application group. */
+  definedPoints?: readonly string[];
   /**
    * Internal: the lines and the note sentence of share steps (`CN = ½·CC₁`) that this step says in its own lines
    * instead of citing them. A finished solution says a share once: `finishSchoolSteps` drops what an earlier step
@@ -203,18 +211,52 @@ export interface Solution {
    * hidden and revealed together with `answerTex` (D-024, D-059); never stored.
    */
   answerText?: string;
+  /** Numeric definitions needed to read answer aliases; transient and revealed with the answer. */
+  answerDefinitions?: AnswerDefinitions;
   /** Highlighting of the final frame. */
   cues: Cue[];
   /** Always-visible limits or omitted context; task conclusions belong to revealed steps. */
   warnings: string[];
 }
 
-/** One comparable identity of a printed answer: words and formula together. */
-export function answerKey(solution: Pick<Solution, 'answerText' | 'answerTex'>): string {
-  return solution.answerText === undefined ? solution.answerTex : `${solution.answerText}\n${solution.answerTex}`;
+/** One comparable identity of a printed answer: words, formula and numeric alias definitions. */
+export function answerKey(solution: Pick<Solution, 'answerText' | 'answerTex' | 'answerDefinitions'>): string {
+  const plain = solution.answerText === undefined ? solution.answerTex : `${solution.answerText}\n${solution.answerTex}`;
+  return solution.answerDefinitions === undefined ? plain : `${plain}\n${answerDefinitionsKey(solution.answerDefinitions)}`;
 }
 
-export type SolveOutcome = { ok: true; solution: Solution } | { ok: false; error: string };
+/** Transient proof evidence for verification tools; absent for legacy solutions. */
+export interface SemanticProofDiagnostics {
+  readonly kind: 'semantic-proof';
+  readonly proof: ReplayedProof;
+  /** Printed block IDs map to applications in the independently checked proof. */
+  readonly blocks: RenderedProof['diagnostics'];
+}
+
+/** Coordinate evidence has its own proof language and cost manifest. Never a school certificate. */
+export interface CoordinateProofDiagnostics {
+  readonly kind: 'coordinate-proof';
+  readonly proof: CheckedCoordinateProof;
+  readonly presentation: CheckedCoordinatePresentation;
+  /** Printed blocks own presentation nodes, which in turn retain their mathematical owners. */
+  readonly blocks: GraphRenderedProof['diagnostics'];
+  /** Retained coordinate ownership of the numeric definitions attached to the displayed answer. */
+  readonly answerDefinitions?: CoordinateAnswerDefinitionEvidence;
+}
+export type SolveProofDiagnostics = SemanticProofDiagnostics | CoordinateProofDiagnostics;
+
+/**
+ * A refusal is a statement about the data. `reason: 'internal-error'` marks the one that is not: an exception
+ * escaped a solver and was turned into an honest refusal at the entry (`detail` keeps its message); the
+ * library-wide tests assert that no task of the book gets it.
+ */
+export type SolveOutcome =
+  | { ok: true; solution: Solution; diagnostics?: SolveProofDiagnostics }
+  | { ok: false; error: string; reason?: 'internal-error'; detail?: string };
+
+/** Internal finishing instruction, consumed before the public outcome is returned. */
+export type MethodSolveOutcome =
+  { ok: true; solution: Solution; finish?: 'semantic-proof'; diagnostics?: SolveProofDiagnostics } | { ok: false; error: string };
 
 /**
  * A plane of the task, read from its field into the solver's terms (D-097): the construction
@@ -239,6 +281,8 @@ export interface GivenPlane {
   name: { display: string; tex: string };
 }
 
+export type PerpendicularTaskKind = 'prove-lines-perpendicular' | 'prove-line-plane-perpendicular' | 'prove-planes-perpendicular';
+
 export type TaskKind =
   | 'angle-lines'
   | 'angle-line-plane'
@@ -250,6 +294,7 @@ export type TaskKind =
   | 'segment-length'
   | 'segment-ratio'
   | 'lines-position'
+  | PerpendicularTaskKind
   | 'prove-lines-parallel'
   | 'prove-line-plane-parallel'
   | 'prove-planes-parallel'
@@ -261,6 +306,7 @@ export type TaskKind =
   | 'triangle-area'
   | 'tetrahedron-volume'
   | 'solid-volume'
+  | 'volume-ratio'
   | 'solid-surface-area'
   | 'polyhedron-kind'
   | 'section'
@@ -269,6 +315,10 @@ export type TaskKind =
   | 'construct-parallel-sections'
   | 'construct-parallel-line'
   | 'construct-projection';
+
+export function isPerpendicularTaskKind(kind: TaskKind): kind is PerpendicularTaskKind {
+  return kind === 'prove-lines-perpendicular' || kind === 'prove-line-plane-perpendicular' || kind === 'prove-planes-perpendicular';
+}
 
 export type TaskGroup = 'angles' | 'distances' | 'relations' | 'proofs' | 'planes' | 'measures' | 'sections' | 'constructions';
 
@@ -338,6 +388,8 @@ export interface SlotSpec {
    * them against the scene. What the field accepts is decided by `targetTakes`.
    */
   target?: SlotTarget;
+  /** Undefined retains the usual figure default; null requires an explicit object choice. */
+  defaultTarget?: typeof FIGURE_TARGET | null;
   /** The hint under the slot. */
   hint?: string;
 }
@@ -486,6 +538,33 @@ export const TASK_SPECS: TaskSpec[] = [
     slots: [twoPointLine('l1', tr('Первая прямая')), twoPointLine('l2', tr('Вторая прямая'))],
   },
   {
+    kind: 'prove-lines-perpendicular',
+    title: tr('Доказать: прямые перпендикулярны'),
+    group: 'proofs',
+    method: tr('По свойствам фигуры и признакам перпендикулярности прямых.'),
+    formulaTex: 'a\\perp b',
+    slots: [twoPointLine('l1', tr('Первая прямая')), twoPointLine('l2', tr('Вторая прямая'))],
+  },
+  {
+    kind: 'prove-line-plane-perpendicular',
+    title: tr('Доказать: прямая перпендикулярна плоскости'),
+    group: 'proofs',
+    method: tr('По признаку перпендикулярности прямой и плоскости.'),
+    formulaTex: 'a\\perp\\alpha',
+    slots: [twoPointLine('line', tr('Прямая')), { ...threePointPlane('plane', tr('Плоскость')), planeDefinitions: true }],
+  },
+  {
+    kind: 'prove-planes-perpendicular',
+    title: tr('Доказать: плоскости перпендикулярны'),
+    group: 'proofs',
+    method: tr('По признаку перпендикулярности плоскостей.'),
+    formulaTex: '\\alpha\\perp\\beta',
+    slots: [
+      { ...threePointPlane('plane1', tr('Первая плоскость')), planeDefinitions: true },
+      { ...threePointPlane('plane2', tr('Вторая плоскость')), planeDefinitions: true },
+    ],
+  },
+  {
     kind: 'prove-lines-parallel',
     title: tr('Доказать: прямые параллельны'),
     group: 'proofs',
@@ -587,6 +666,17 @@ export const TASK_SPECS: TaskSpec[] = [
     slots: [{ key: 'body', label: tr('Тело'), count: 1, target: 'solid', hint: tr('многогранник или круглое тело') }],
   },
   {
+    kind: 'volume-ratio',
+    title: tr('Отношение объёмов тел'),
+    group: 'measures',
+    method: tr('Через отношение объёмов тетраэдров и разбиение тела.'),
+    formulaTex: '\\dfrac{V_1}{V_2}',
+    slots: [
+      { key: 'numerator', label: tr('Тело в числителе'), count: 1, target: 'polyhedron', defaultTarget: null },
+      { key: 'denominator', label: tr('Тело в знаменателе'), count: 1, target: 'polyhedron' },
+    ],
+  },
+  {
     kind: 'solid-surface-area',
     title: tr('Площадь полной поверхности'),
     group: 'measures',
@@ -674,17 +764,27 @@ export function getTaskSpec(kind: TaskKind): TaskSpec {
   return spec;
 }
 
-/**
- * What the task measures or cuts, read off its own field: `FIGURE_TARGET` for the
- * polyhedron, a body id for a round body, `null` for a task that has no such field.
- *
- * An empty `figure-or-body` field means the polyhedron — that is the state a figure scene
- * starts in, and every reader of the field spells the default the same way here.
- */
+/** Figure-capable fields default to the figure unless the task requires an explicit object choice. */
+export function targetDefault(field: SlotSpec): string | null {
+  return field.defaultTarget === null || !targetTakes(field.target, 'figure') ? null : FIGURE_TARGET;
+}
+
+/** A target is read by its field role; numerator and denominator are never merged or reordered. */
+export function taskTargetAt(kind: TaskKind, slots: Readonly<Record<string, SlotValue>>, key: string): string | null {
+  const field = getTaskSpec(kind).slots.find((slot) => slot.key === key && slot.target !== undefined);
+  return field ? (slotIds(slots[key])[0] ?? targetDefault(field)) : null;
+}
+
+/** Ordered target fields, including an explicit missing choice. */
+export function taskTargets(kind: TaskKind, slots: Readonly<Record<string, SlotValue>>): readonly { key: string; target: string | null }[] {
+  return getTaskSpec(kind)
+    .slots.filter((slot) => slot.target !== undefined)
+    .map((slot) => ({ key: slot.key, target: taskTargetAt(kind, slots, slot.key) }));
+}
+
+/** Legacy single-target reader; multi-target consumers use taskTargets or taskTargetAt. */
 export function taskTarget(kind: TaskKind, slots: Readonly<Record<string, SlotValue>>): string | null {
-  const spec = getTaskSpec(kind).slots.find((slot) => slot.target);
-  if (!spec) return null;
-  return slotIds(slots[spec.key])[0] ?? (targetTakes(spec.target, 'figure') ? FIGURE_TARGET : null);
+  return taskTargets(kind, slots)[0]?.target ?? null;
 }
 
 /**
@@ -830,6 +930,8 @@ export function slotFilled(spec: SlotSpec, chosen: SlotValueLike | undefined): b
 /** What every solver is given: the exact task as the board and the tests assemble it (`assembleSolveInput`). */
 export interface SolveInput {
   method?: SolutionMethod;
+  /** Task curriculum context, assembled from structural source metadata; never persisted. */
+  chapter?: Chapter;
   /**
    * The route the teacher chose (`routes.ts`). A route producer that gets a code it cannot
    * honour solves the default route and sets `Solution.routeFallback` (`chooseRoute`).
@@ -861,8 +963,10 @@ export interface SolveInput {
     faces: V3[][];
     error: string | null;
   }[];
-  /** What exactly is cut: `figure`, the id of a body or of a polyhedron on points. */
+  /** Compatibility target by task kind, retained for tasks with exactly one body field. */
   targets?: Record<string, string>;
+  /** Target objects by ordered field role; dual-body questions never read the legacy kind map. */
+  targetSlots?: Readonly<Record<string, string>>;
   /** The quantity the scene's lengths are written in; the coordinates are its dimensionless coefficients. */
   scale?: MeasureScale | null;
   /**

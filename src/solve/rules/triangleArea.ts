@@ -1,0 +1,276 @@
+import { compare, factKey, stableKey } from '../claim/identity';
+import type { BoundRuleView, Claim, RuleView, Triple } from '../claim/types';
+import { RAD_ONE, radAdd, radEq, radMul, radMulRat, radSign, radSquare, radSub } from '../../math/rad';
+import { rat } from '../../math/rational';
+import { findClaim, line, makeRule, orthogonal, result, sameLine } from './pilotIncidence';
+
+function length(facts: readonly Claim[], a: string, b: string) {
+  return findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, line(a, b)) && radSign(claim.value) > 0);
+}
+const area = (triangle: Triple, value: Extract<Claim, { kind: 'triangle-area-sq' }>['value']): Claim => ({
+  kind: 'triangle-area-sq',
+  triangle,
+  value,
+});
+const validTriangle = (triangle: Triple) => triangle.length === 3 && new Set(triangle).size === 3;
+
+/** Retained planes first, then explicit finite area requests; never arbitrary point triples. */
+function* triangles(view: RuleView): Iterable<Triple> {
+  const seen = new Set<string>();
+  const emitted = new Set<string>();
+  for (const [, record] of Object.entries(view.snapshot.planes).sort(([a], [b]) => compare(a, b))) {
+    if (!view.spend()) return;
+    if (!('triple' in record)) continue;
+    const key = [...record.triple].sort(compare).join('\0');
+    if (validTriangle(record.triple) && !seen.has(key)) {
+      seen.add(key);
+      if (view.requestedTriangles?.length) {
+        if (!view.spend()) return;
+        const ordered = stableKey(record.triple);
+        if (!view.spend()) return;
+        emitted.add(ordered);
+      }
+      yield record.triple;
+    }
+  }
+  for (const triangle of view.requestedTriangles ?? []) {
+    if (!view.spend()) return;
+    if (!validTriangle(triangle)) continue;
+    if (!view.spend()) return;
+    const ordered = stableKey(triangle);
+    if (!view.spend()) return;
+    if (emitted.has(ordered)) continue;
+    // Different explicit orders can supply different ordered premise alternatives.
+    if (!view.spend()) return;
+    emitted.add(ordered);
+    yield triangle;
+  }
+}
+/** A finite request retains the exact triangle order; it supplies no metric evidence. */
+function boundTriangle(view: BoundRuleView, triangle: Triple): boolean {
+  if (!validTriangle(triangle)) return false;
+  const same = (other: Triple) => other.every((point, at) => point === triangle[at]);
+  for (const requested of view.requestedTriangles ?? []) {
+    if (!view.spend()) return false;
+    if (same(requested)) return true;
+  }
+  let retained = false;
+  for (const id in view.snapshot.planes) {
+    if (!view.spend()) return false;
+    const record = view.snapshot.planes[id];
+    if ('triple' in record && same(record.triple)) retained = true;
+  }
+  // Pay every plane record before accepting, independently of insertion order.
+  return retained;
+}
+function boundLength(view: BoundRuleView, a: string, b: string) {
+  return view.matching('length-sq', (claim) => sameLine(claim.segment, line(a, b)) && radSign(claim.value) > 0);
+}
+
+export const areaRightTriangle = makeRule({
+  id: 'area.right-triangle',
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 1,
+  print: 'step',
+  *bindings(view) {
+    for (const triangle of triangles(view))
+      for (const rightVertex of triangle) yield { kind: 'area.right-triangle', triangle, rightVertex };
+  },
+  bound: {
+    domain: (view, binding) => binding.triangle.includes(binding.rightVertex) && boundTriangle(view, binding.triangle),
+    *select(view, binding) {
+      const [a, b] = binding.triangle.filter((point) => point !== binding.rightVertex);
+      const perpendicular = view.lookup(orthogonal(line(binding.rightVertex, a), line(binding.rightVertex, b)));
+      if (!perpendicular) return;
+      for (const first of boundLength(view, binding.rightVertex, a))
+        for (const second of boundLength(view, binding.rightVertex, b)) yield [perpendicular, first, second];
+    },
+  },
+  hypotheses(_snapshot, binding, facts) {
+    if (!validTriangle(binding.triangle) || !binding.triangle.includes(binding.rightVertex)) return null;
+    const [a, b] = binding.triangle.filter((point) => point !== binding.rightVertex);
+    const first = length(facts, binding.rightVertex, a),
+      second = length(facts, binding.rightVertex, b);
+    return first && second ? [orthogonal(line(binding.rightVertex, a), line(binding.rightVertex, b)), first, second] : null;
+  },
+  conclude(_snapshot, binding, premises) {
+    const first = premises[1],
+      second = premises[2];
+    if (first.kind !== 'length-sq' || second.kind !== 'length-sq') return null;
+    return result(area(binding.triangle, radMulRat(radMul(first.value, second.value), rat(1n, 4n))));
+  },
+});
+export const areaBaseAltitude = makeRule({
+  id: 'area.base-altitude',
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 1,
+  print: 'step',
+  *bindings(view) {
+    const byLine = new Map<string, string[]>();
+    const perpendiculars = new Set<string>();
+    for (const { claim } of view.facts) {
+      if (!view.spend()) return;
+      if (claim.kind === 'on-line') {
+        const key = line(...claim.line).join('\0');
+        byLine.set(key, [...(byLine.get(key) ?? []), claim.point]);
+      }
+      if (claim.kind === 'orthogonal-directions') perpendiculars.add(factKey(claim));
+    }
+    for (const triangle of triangles(view))
+      for (const vertex of triangle) {
+        const [a, b] = triangle.filter((point) => point !== vertex),
+          base = line(a, b);
+        for (const foot of byLine.get(base.join('\0')) ?? []) {
+          if (!view.spend()) return;
+          if (foot !== vertex && perpendiculars.has(factKey(orthogonal(line(vertex, foot), base))))
+            yield { kind: 'area.base-altitude', triangle, vertex, foot };
+        }
+      }
+  },
+  bound: {
+    domain: (view, binding) =>
+      binding.triangle.includes(binding.vertex) && binding.foot !== binding.vertex && boundTriangle(view, binding.triangle),
+    *select(view, binding) {
+      const [a, b] = binding.triangle.filter((point) => point !== binding.vertex),
+        base = line(a, b);
+      const placement = view.lookup({ kind: 'on-line', point: binding.foot, line: base });
+      const perpendicular = view.lookup(orthogonal(line(binding.vertex, binding.foot), base));
+      if (!placement || !perpendicular) return;
+      for (const baseLength of boundLength(view, a, b))
+        for (const height of boundLength(view, binding.vertex, binding.foot)) yield [placement, perpendicular, baseLength, height];
+    },
+  },
+  hypotheses(_snapshot, binding, facts) {
+    if (!validTriangle(binding.triangle) || !binding.triangle.includes(binding.vertex) || binding.foot === binding.vertex) return null;
+    const [a, b] = binding.triangle.filter((point) => point !== binding.vertex),
+      base = line(a, b);
+    const baseLength = length(facts, a, b),
+      height = length(facts, binding.vertex, binding.foot);
+    return baseLength && height
+      ? [{ kind: 'on-line', point: binding.foot, line: base }, orthogonal(line(binding.vertex, binding.foot), base), baseLength, height]
+      : null;
+  },
+  conclude(_snapshot, binding, premises) {
+    const base = premises[2],
+      height = premises[3];
+    if (base.kind !== 'length-sq' || height.kind !== 'length-sq') return null;
+    const value = radMulRat(radMul(base.value, height.value), rat(1n, 4n));
+    return radSign(value) > 0 ? result(area(binding.triangle, value)) : null;
+  },
+});
+export const areaEquilateral = makeRule({
+  id: 'area.equilateral',
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 1,
+  print: 'step',
+  *bindings(view) {
+    for (const triangle of triangles(view)) yield { kind: 'area.equilateral', triangle };
+  },
+  hypotheses(_snapshot, binding, facts) {
+    if (!validTriangle(binding.triangle)) return null;
+    const [a, b, c] = binding.triangle;
+    const first = length(facts, a, b),
+      second = length(facts, b, c),
+      third = length(facts, c, a);
+    // Three positive equal measured sides imply a nondegenerate equilateral triangle.
+    return first && second && third && radEq(first.value, second.value) && radEq(first.value, third.value) ? [first, second, third] : null;
+  },
+  conclude(_snapshot, binding, premises) {
+    const side = premises[0];
+    return side.kind === 'length-sq' ? result(area(binding.triangle, radMulRat(radSquare(side.value), rat(3n, 16n)))) : null;
+  },
+});
+/**
+ * Last resort: priced above the half-base-times-altitude route, which the curriculum teaches first. That route
+ * costs the midpoint of the base 2, the altitude of the isosceles triangle 1, Pythagoras 1 and the half-product 1,
+ * so Heron stands one above their sum.
+ */
+export const areaHeron = makeRule({
+  id: 'area.heron',
+  family: 'formula',
+  chapter: 'planimetry',
+  cost: 6,
+  print: 'step',
+  *bindings(view) {
+    for (const triangle of triangles(view)) yield { kind: 'area.heron', triangle };
+  },
+  hypotheses(_snapshot, binding, facts) {
+    if (!validTriangle(binding.triangle)) return null;
+    const [a, b, c] = binding.triangle;
+    const first = length(facts, a, b),
+      second = length(facts, b, c),
+      third = length(facts, c, a);
+    return first && second && third ? [first, second, third] : null;
+  },
+  conclude(_snapshot, binding, premises) {
+    const [first, second, third] = premises;
+    if (first.kind !== 'length-sq' || second.kind !== 'length-sq' || third.kind !== 'length-sq') return null;
+    const x = first.value,
+      y = second.value,
+      z = third.value;
+    const pairProducts = radAdd(radAdd(radMul(x, y), radMul(y, z)), radMul(z, x));
+    const squares = radAdd(radAdd(radSquare(x), radSquare(y)), radSquare(z));
+    const value = radMulRat(radSub(radMulRat(pairProducts, rat(2n)), squares), rat(1n, 16n));
+    return radSign(value) > 0 ? result(area(binding.triangle, value)) : null;
+  },
+});
+export const areaEdgeScale = makeRule({
+  id: 'area.edge-scale',
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 1,
+  print: 'step',
+  *bindings(view) {
+    const byEdge = new Map<string, Extract<Claim, { kind: 'triangle-area-sq' }>[]>();
+    for (const { claim } of view.facts) {
+      if (!view.spend()) return;
+      if (claim.kind !== 'triangle-area-sq' || !validTriangle(claim.triangle)) continue;
+      for (let at = 0; at < 3; at++) {
+        const key = line(claim.triangle[at], claim.triangle[(at + 1) % 3]).join('\0');
+        byEdge.set(key, [...(byEdge.get(key) ?? []), claim]);
+      }
+    }
+    for (const { claim } of view.facts) {
+      if (!view.spend()) return;
+      if (claim.kind !== 'division') continue;
+      for (const metric of byEdge.get(line(claim.a, claim.b).join('\0')) ?? []) {
+        if (!view.spend()) return;
+        const fixed = metric.triangle.find((point) => point !== claim.a && point !== claim.b)!;
+        yield { kind: 'area.edge-scale', fixed, a: claim.a, b: claim.b, point: claim.point };
+      }
+    }
+  },
+  hypotheses(_snapshot, binding, facts) {
+    const triangle: Triple = [binding.fixed, binding.a, binding.b];
+    if (!validTriangle(triangle) || triangle.includes(binding.point)) return null;
+    const d = findClaim(
+      facts,
+      'division',
+      (claim) =>
+        claim.point === binding.point &&
+        ((claim.a === binding.a && claim.b === binding.b) || (claim.a === binding.b && claim.b === binding.a)),
+    );
+    const metric = findClaim(
+      facts,
+      'triangle-area-sq',
+      (claim) => radSign(claim.value) > 0 && factKey(claim) === factKey(area(triangle, claim.value)),
+    );
+    return d && metric ? [d, metric] : null;
+  },
+  conclude(_snapshot, binding, premises) {
+    const d = premises[0],
+      metric = premises[1];
+    if (d.kind !== 'division' || metric.kind !== 'triangle-area-sq') return null;
+    const t = d.a === binding.a ? d.t : radSub(RAD_ONE, d.t),
+      other = radSub(RAD_ONE, t);
+    return result(
+      area([binding.fixed, binding.a, binding.point], radMul(radSquare(t), metric.value)),
+      area([binding.fixed, binding.b, binding.point], radMul(radSquare(other), metric.value)),
+    );
+  },
+});
+
+export const TRIANGLE_AREA_RULES = [areaRightTriangle, areaBaseAltitude, areaEquilateral, areaHeron, areaEdgeScale] as const;
