@@ -150,15 +150,15 @@ coordinates beside the empty template, and then no premises by definition apply 
 ## Problem variants
 
 `src/tasks/classVariants.ts` gives one task other numbers: the same document with other values of the
-figure's lengths (a template rebuild keeping the work), so the statement, figure and answer are made again
-from the document each time. A variant is only its lengths; the search is deterministic (no randomness, no
+figure's stated quantities (a template rebuild keeping the work), so the statement, figure and answer are made again
+from the document each time. A variant is only its numeric givens; the search is deterministic (no randomness, no
 dependence on language) and asynchronous (abortable, progress-reporting), and writes nothing to the document.
 
 - **Eligibility** refuses with a stable code when the numbers do not belong to
   the figure: a non-template figure, plain-text or unavailable statement references, points or solids set by
   numbers that do not follow the template, no stated length, or an answer that cannot depend on the lengths
   (affine-invariant kinds, or an answer that stays put when each length is scaled).
-- **Equally hard**: candidates keep the original's profile (order of lengths, every ratio within a factor of
+- **Equally hard**: candidates keep the original's profile (derived lengths for volume givens, otherwise order of lengths, every ratio within a factor of
   two, no pair over 6 : 1 unless the original, whole numbers stay whole, "box 3 × 4 × 12 does not become
   2 × 4 × 16") and a variant is accepted only if the answer is as heavy as the original's
   (`answerShape.ts`) and an independent solution confirms it by every advertised method. When fewer than the
@@ -173,5 +173,5 @@ dependence on language) and asynchronous (abortable, progress-reporting), and wr
   dialog, and ends with a teacher's answer key.
 - The dialog (`ClassVariantsModal.tsx`) only draws. Its search, the check of a stored set and its edits are hooks in
   `src/ui/classVariants/` over one pure reducer (`dialogState.ts`) that decides which late answer still counts.
-- `classVariants.test.ts` sweeps the library: each task is refused with an expected code or gives four
+- `classVariants.regression.test.ts` sweeps the library: each task is refused with an expected code or gives four
   variants (sometimes two or three) that an independent solution confirms.

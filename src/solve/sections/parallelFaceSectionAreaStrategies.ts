@@ -7,6 +7,7 @@ import { MetricSpine, lengthDemand as length, metricLine as line, orthogonalDema
 import { parallelFaceSectionCycle, SECTION_AUTHORITY, sectionCapability } from '../rules/sectionSources';
 import { sectionNativeFaces } from '../rules/sectionIncidence';
 import type { SectionPlanRecipe } from './types';
+import { extendRightGeneralPrismAreaRecipe } from './generalSectionAreaMetrics';
 
 type Division = Extract<ClaimDemand, { kind: 'division' }>;
 const parallel = (first: LineRef, second: LineRef): ClaimDemand => ({ kind: 'parallel-directions', first, second });
@@ -30,6 +31,8 @@ export function extendParallelFaceSectionAreaRecipes(
     corner.question.plane !== base.section.plane
   )
     return [];
+  const rightPrism = extendRightGeneralPrismAreaRecipe(base, context, corner);
+  if (rightPrism) return [rightPrism];
   const resolved = parallelFaceSectionCycle(cap, corner.goalCorners);
   if (!resolved || factKey(convex(resolved)) !== factKey(convex(corner.cycle)) || corner.cycle.length !== 4) return [];
   const cycle: Square = [corner.cycle[0], corner.cycle[1], corner.cycle[2], corner.cycle[3]],
@@ -149,7 +152,33 @@ export function extendParallelFaceSectionAreaRecipes(
       )
     )
       return [];
-  } else {
+  } else if (cap.orbit === 'box-opposite-face' && base.figure?.kind === 'general-prism') {
+    const { A1, D1, K } = cap.roles,
+      p = corner.goalCorners[0].point;
+    if (!ensure(A1, D1)) return [];
+    const { B, C, A, D } = cap.roles;
+    const unit = (first: LineRef, second: LineRef): ClaimDemand => ({ kind: 'directed-scale', first, second, scale: RAD_ONE });
+    s.add({ kind: 'section.scale-compose', first: [C, B], via: [D, A], second: [D1, A1] }, [
+      equal([C, B], [D, A]),
+      equal([D, A], [D1, A1]),
+    ]);
+    s.add({ kind: 'section.scale-compose', first: [K, p], via: [C, B], second: [D1, A1] }, [equal([K, p], [C, B]), unit([C, B], [D1, A1])]);
+    s.add({ kind: 'section.scale-length', first: [K, p], second: [D1, A1] }, [unit([K, p], [D1, A1]), length(D1, A1)]);
+    s.add({ kind: 'parallel.transitive', first: line(K, p), via: line(B, C), second: line(A1, D1) }, [
+      parallel([K, p], [B, C]),
+      parallel([B, C], [A1, D1]),
+    ]);
+    if (
+      !heightArea(
+        [
+          [A1, D1],
+          [K, p],
+        ],
+        K,
+      )
+    )
+      return [];
+  } else if (cap.orbit === 'box-opposite-face') {
     const { B, C, A1, B1, C1, D1, K } = cap.roles,
       p = corner.goalCorners[0].point,
       dp = divisions.get(p)!,
@@ -218,7 +247,7 @@ export function extendParallelFaceSectionAreaRecipes(
     if (!s.ensureLength(A1, D1) || !s.ensureLength(D1, K)) return [];
     s.add({ kind: 'section.scale-length', first, second: reference }, [unit, length(A1, D1)]);
     s.add({ kind: 'metric.equal-segment', first: line(D1, K), second: line(A1, p) }, [equal([p, A1], [K, D1]), length(D1, K)]);
-  }
+  } else return [];
   s.add({ kind: 'section.area-goal', plane: corner.question.plane, cycle }, [
     { kind: 'section-boundary', plane: corner.question.plane, cycle },
     { kind: 'polygon-area-sq', cycle },
@@ -228,7 +257,7 @@ export function extendParallelFaceSectionAreaRecipes(
   for (const d of [...corner.demands, ...tail]) s.add(d.binding, d.facts);
   const goals = new Set(corner.goalCorners.map((p) => p.point)),
     ordinary = Object.keys(s.auxiliaries).filter((p) => !goals.has(p));
-  const budget = cap.orbit === 'pyramid-edge-level' ? 2 : cap.orbit === 'box-opposite-face' ? 0 : 1;
+  const budget = cap.orbit === 'pyramid-edge-level' ? 2 : cap.orbit === 'box-opposite-face' && base.figure?.kind === 'box' ? 0 : 1;
   if (ordinary.length > budget || s.demands.length > 320) return [];
   return [
     immutable({

@@ -13,13 +13,21 @@ import { skewDistanceFormulaProfile } from '../templates/skewDistance';
 import { sectionShapesProfile } from '../templates/sectionShapes';
 import { linearAngleProfile } from '../templates/linearAngle';
 import { equalSideCosineProfile } from '../templates/equalSideCosine';
+import { parallelPropertiesProfile } from '../templates/parallelProperties';
+import { squarePyramidTeaching } from './squarePyramidTeaching';
+import { prismTeaching } from './prismTeaching';
+import { faceDiagonalTeaching, isFaceDiagonalBlock } from './faceDiagonalTeaching';
+import { tetrahedronTeaching, tetrahedronBlock } from './tetrahedronTeaching';
+import { sectionIncidenceProfile } from '../templates/sectionIncidence';
 
 /** Literal givens appear only in an otherwise explanatory standalone block. */
 export const standaloneSkewGivens = (applications: readonly Application[]): boolean =>
   applications.every((app) => app.rule === 'source.admit' || app.rule.startsWith('definition.') || app.rule.startsWith('incidence.'));
 
-export function skewFormulaProfile(app: Application, consumed: ReadonlyMap<string, ReadonlySet<number>>): number {
+function skewFormulaProfile(app: Application, consumed: ReadonlyMap<string, ReadonlySet<number>>): number {
   return (
+    sectionIncidenceProfile(app, consumed) ??
+    parallelPropertiesProfile(app, consumed) ??
     skewDistanceFormulaProfile(app, consumed) ??
     sectionShapesProfile(app, consumed) ??
     linearAngleProfile(app, consumed) ??
@@ -50,6 +58,10 @@ export function sharedMidpointRow(app: Application, groups: readonly (readonly A
 
 /** Shared calculation requires identical checked inputs and outputs, never equal coordinates. */
 export function skewBlockProfile(applications: readonly Application[], proof: ReplayedProof, name?: (line: LineRef) => string): number {
+  const tetrahedron = tetrahedronBlock(applications, proof);
+  if (tetrahedron) return tetrahedron.stage === 'first' ? (tetrahedron.teaching.volume ? 9 : 7) : tetrahedron.teaching.volume ? 9 : 5;
+  const face = isFaceDiagonalBlock(applications, proof);
+  if (face) return 8 + (name ? sharedPythagoreanResult(face.calculations, name).split('\\\\').length : 1);
   const consumed = consumedSlots(proof);
   const medians = skewIsoscelesCalculations(applications, proof);
   const raw =
@@ -73,6 +85,8 @@ export function skewBlockProfile(applications: readonly Application[], proof: Re
 
 /** Whole-block unions retain one introduction and an acyclic quotient before any split. */
 function semanticGroups(blocks: readonly RenderBlock[], proof: ReplayedProof): string[][] {
+  if (squarePyramidTeaching(proof) || faceDiagonalTeaching(proof) || tetrahedronTeaching(proof))
+    return blocks.map((block) => block.applications.map((app) => app.id));
   let groups = blocks.map((block) => block.applications.map((app) => app.id));
   const apps = new Map(proof.applications.map((app) => [app.id, app]));
   const merge = (first: string, second: string): boolean => {
@@ -141,10 +155,12 @@ function stages(applications: readonly Application[], proof: ReplayedProof): App
     if (!hasIntroductions) {
       if (r === 'section.parallelogram') return volume ? 1 : 0;
       if (r.startsWith('volume.') || r === 'area.right-triangle') return volume ? 0 : 1;
-      if (r === 'metric.pythagoras') return 2;
+      if (r.startsWith('metric.')) return 2;
+      if (r === 'angle.lines') return 4;
       if (r.startsWith('angle.')) return 3;
-      if (r.startsWith('area.') || r === 'distance.from-volume') return volume ? 0 : 4;
-      if (r.startsWith('distance.lines-')) return volume ? 4 : 5;
+      if (r.startsWith('area.') || r === 'distance.from-volume') return volume ? 0 : 5;
+      if (r === 'section.noncollinear-area' || r === 'section.nonparallel') return 6;
+      if (r.startsWith('distance.lines-')) return 7;
       return undefined;
     }
     if (!volume) {
@@ -186,8 +202,15 @@ function stages(applications: readonly Application[], proof: ReplayedProof): App
 
 export const SKEW_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>({
   id: 'skew-school-fragments-v2',
+  partition: (proof) =>
+    squarePyramidTeaching(proof)?.groups ??
+    faceDiagonalTeaching(proof)?.groups ??
+    tetrahedronTeaching(proof)?.groups ??
+    prismTeaching(proof),
   group: semanticGroups,
   split(block, proof) {
+    if (isFaceDiagonalBlock(block.applications, proof) || tetrahedronBlock(block.applications, proof))
+      return [block.applications.map((app) => app.id)];
     const groups: string[][] = [];
     for (const applications of stages(block.applications, proof)) {
       let current: Application[] = [];

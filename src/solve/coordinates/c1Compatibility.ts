@@ -1,7 +1,7 @@
-/** Explicit staging boundary until the closed C2 presentation consumer is installed. */
+/** The retained native C1 consumer stays closed alongside the explicit C2 consumer. */
 import type { CheckedCoordinateProof, CoordinateApplication, CoordinateBinding, CoordinateOutput, CoordinateSource } from './types';
 
-export const COORDINATE_C1_BINDINGS = [
+const COORDINATE_C1_BINDINGS = [
   'source.length',
   'length.from-source',
   'frame',
@@ -17,7 +17,9 @@ export const COORDINATE_C1_BINDINGS = [
   'area.from-cross',
 ] as const;
 export type CoordinateC1BindingKind = (typeof COORDINATE_C1_BINDINGS)[number];
-export type CoordinateC1Output = Exclude<CoordinateOutput, { kind: 'division' | 'parallelogram' } | { definition: unknown }>;
+type CoordinateC1Output =
+  | Exclude<CoordinateOutput, { kind: 'division' | 'parallelogram' | 'dimension' | 'regular-base' | 'frame' } | { definition: unknown }>
+  | (Extract<CoordinateOutput, { kind: 'frame' }> & { origin: string; ends: readonly [string, string, string] });
 export type CoordinateC1Application = CoordinateApplication & {
   binding: Extract<CoordinateBinding, { kind: CoordinateC1BindingKind }>;
   output: CoordinateC1Output;
@@ -27,12 +29,14 @@ export function isCoordinateC1Binding(kind: string): kind is CoordinateC1Binding
   return COORDINATE_C1_BINDINGS.some((allowed) => allowed === kind);
 }
 export function requireCoordinateC1Source(source: CoordinateSource): asserts source is CoordinateC1Source {
-  if (source.target.kind !== 'section' || Object.keys(source.divisions ?? {}).length)
+  if (source.target.kind !== 'section' || source.regular || Object.keys(source.divisions ?? {}).length)
     throw new Error('C1 consumer does not support authored or semantic-plane sources');
 }
 export function requireCoordinateC1Application(app: CoordinateApplication): asserts app is CoordinateC1Application {
   if (
     !isCoordinateC1Binding(app.binding.kind) ||
+    (app.binding.kind === 'area.fan-cross' && app.binding.origin !== undefined) ||
+    (app.output.kind === 'frame' && (app.output.origin === null || app.output.ends === null)) ||
     app.output.kind === 'division' ||
     app.output.kind === 'parallelogram' ||
     (app.output.kind === 'plane' && !('through' in app.output)) ||

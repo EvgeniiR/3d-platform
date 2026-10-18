@@ -1,0 +1,230 @@
+import { ratioAnswerTex } from './helpers';
+/** Complete dependency partitions for two successive retained planar trace intersections. */
+import { tr } from '../i18n/messages';
+import { lengthAnswer, radToTex, rootValue } from '../math/format';
+import { RAD_ONE, radAbs, radDiv, radSign, radSub } from '../math/rad';
+import { factKey } from './claim/identity';
+import type { Application, Claim, LineRef, ProofSnapshot, RenderPolicy, ReplayedProof } from './claim/types';
+import type { MathApplicationContext } from './templates/math';
+import { createSectionGeometry } from './templates/sectionIncidence';
+const division = (apps: readonly Application[], point: string) =>
+  apps.flatMap((a) => a.outputs).find((c): c is Extract<Claim, { kind: 'division' }> => c.kind === 'division' && c.point === point);
+export function traceMeasureAssembly(proof: ReplayedProof) {
+  const apps = proof.applications,
+    root = apps.find((a) => a.id === proof.root.app);
+  if (root?.binding.kind !== 'measure.trace-meeting') return null;
+  const K = root.binding.point;
+  const meetK = apps.find((a) => a.introduces.includes(K));
+  if (meetK?.binding.kind !== 'construction.line-intersection' && meetK?.binding.kind !== 'construction.parallel-intersection') return null;
+  const before = meetK.binding.kind === 'construction.line-intersection' ? meetK.binding.first : [meetK.binding.through];
+  const X = before.find((p) => p !== K && apps.some((a) => a.introduces.includes(p)));
+  if (!X || apps.flatMap((a) => a.introduces).length !== 2) return null;
+  const meetX = apps.find((a) => a.introduces.includes(X));
+  const shareX = apps.find((a) => a.outputs.some((c) => c.kind === 'division' && c.point === X));
+  const shareK = apps.find((a) => a.outputs.some((c) => c.kind === 'division' && c.point === K));
+  const dx = division(shareX ? [shareX] : [], X),
+    dk = division(shareK ? [shareK] : [], K);
+  const similar = apps.find((a) => a.outputs.some((c) => c.kind === 'parallel-triangles' && [...c.first, ...c.second].includes(X)));
+  if (
+    !meetX ||
+    !shareX ||
+    !shareK ||
+    !dx ||
+    !dk ||
+    !similar ||
+    !['section.menelaus', 'section.thales', 'section.division-solve', 'section.scale-as-division'].includes(shareK.binding.kind)
+  )
+    return null;
+  if (meetX.binding.kind !== 'construction.line-intersection' && meetX.binding.kind !== 'construction.parallel-intersection') return null;
+  const archive = new Map(apps.map((a) => [a.id, a])),
+    owners = new Map<string, number>();
+  const visit = (a: Application, stage: number) => {
+    if (owners.has(a.id)) return;
+    owners.set(a.id, stage);
+    a.premises.forEach((r) => visit(archive.get(r.app)!, stage));
+  };
+  visit(meetX, 0);
+  visit(shareX, 1);
+  const memberK = apps.find((app) =>
+    app.outputs.some(
+      (c) =>
+        c.kind === 'in-plane' &&
+        c.point === K &&
+        c.plane === (root.binding as Extract<typeof root.binding, { kind: 'measure.trace-meeting' }>).plane,
+    ),
+  );
+  if (memberK) visit(memberK, 2);
+  visit(meetK, 2);
+  visit(shareK, 3);
+  visit(root, 4);
+  if (owners.size !== apps.length) return null;
+  const stages = Array.from({ length: 5 }, (_, i) => apps.filter((a) => owners.get(a.id) === i));
+  if (stages.some((s) => !s.length)) return null;
+  return { root, meetX, shareX, meetK, shareK, dx, dk, similar, X, K, stages };
+}
+export const TRACE_MEASURE_RENDER_POLICY: RenderPolicy = {
+  id: 'retained-trace-measure-v1',
+  partition: (proof) => traceMeasureAssembly(proof)?.stages.map((s) => s.map((a) => a.id)) ?? null,
+  split: (block) => [block.applications.map((a) => a.id)],
+};
+export function renderTraceMeasureStage(snapshot: ProofSnapshot, proof: ReplayedProof, context: MathApplicationContext) {
+  const a = traceMeasureAssembly(proof);
+  if (!a) return null;
+  const stage = a.stages.findIndex(
+    (s) => s.length === context.block.applications.length && s.every((app) => context.block.applications.includes(app)),
+  );
+  if (stage < 0) return null;
+  if (context.block.grouped)
+    for (const app of context.block.applications) {
+      const naming = context.naming.forApplication(app.id);
+      app.introduces.forEach((id) => naming.point(id));
+    }
+  const g = createSectionGeometry(context),
+    seg = g.segment,
+    p = g.names.tex;
+  const source = (apps: readonly Application[]) =>
+    apps.flatMap((app) => app.outputs).filter((c) => c.kind === 'division' && snapshot.points[c.point]?.origin === 'given');
+  const define = (app: Application) => {
+    const b = app.binding;
+    if (b.kind === 'construction.line-intersection') {
+      g.add(`${p(b.point)}=(${seg(b.first)})\\cap(${seg(b.second)})`);
+      g.contour([...b.first, b.point]);
+      g.contour([...b.second, b.point]);
+    } else if (b.kind === 'construction.parallel-intersection') {
+      g.add(`${p(b.point)}\\in (${seg(b.carrier)}),\\quad ${seg([b.through, b.point])}\\parallel ${seg(b.direction)}`);
+      g.contour([b.through, b.point]);
+      g.contour(b.carrier);
+      g.contour(b.direction);
+    }
+  };
+  let title: string;
+  switch (stage) {
+    case 0: {
+      title = tr('Точка пересечения: {{0}}', [g.names.plain(a.X)]);
+      const b = a.root.binding;
+      if (b.kind !== 'measure.trace-meeting') return null;
+      const plane = snapshot.planes[b.plane];
+      if ('definition' in plane && plane.definition.form === 'parallel-line') {
+        const d = plane.definition;
+        g.add(`${seg(d.points)}\\subset\\alpha,\\quad ${seg(d.line)}\\parallel\\alpha`);
+        g.contour(d.points);
+        g.contour(d.line);
+      }
+      source(a.stages[0]).forEach(g.claim);
+      const scale = a.stages[0].flatMap((app) => app.outputs).filter((c) => c.kind === 'directed-scale');
+      if (scale.length) g.claim(scale.at(-1)!);
+      define(a.meetX);
+      g.notes.push(
+        tr(
+          'Исходные деления и параллельность определяют след. Пересечение строим на прямой ребра; положение на продолжении учитываем направленными долями.',
+        ),
+      );
+      break;
+    }
+    case 1: {
+      title = tr('Подобие треугольников');
+      const parallel = a.similar.outputs.find((c) => c.kind === 'parallel-triangles');
+      if (parallel) g.claim(parallel);
+      g.claim(a.dx);
+      const rest = radSub(RAD_ONE, a.dx.t);
+      if (radSign(a.dx.t) > 0 && radSign(rest) > 0)
+        g.add(`${seg([a.dx.a, a.X])}:${seg([a.X, a.dx.b])}=${radToTex(radAbs(radDiv(a.dx.t, rest)!))}:1`);
+      else if (radSign(rest) < 0) {
+        const extra = radSub(a.dx.t, RAD_ONE);
+        g.add(`${p(a.dx.b)}\\in ${seg([a.dx.a, a.X])}`);
+        g.add(`${seg([a.dx.b, a.X])}=${radToTex(extra)}\\,${seg([a.dx.a, a.dx.b])}`);
+      } else if (radSign(a.dx.t) < 0) {
+        g.add(`${p(a.dx.a)}\\in ${seg([a.X, a.dx.b])}`);
+        g.add(`${seg([a.dx.a, a.X])}=${radToTex(radAbs(a.dx.t))}\\,${seg([a.dx.a, a.dx.b])}`);
+      }
+      g.notes.push(
+        tr(
+          'Параллельные стороны дают подобные треугольники. Из их направленного коэффициента находим долю точки пересечения и порядок точек на прямой.',
+        ),
+      );
+      break;
+    }
+    case 2:
+      title = tr('Точка пересечения: {{0}}', [g.names.plain(a.K)]);
+      source(a.stages[2]).forEach(g.claim);
+      define(a.meetK);
+      g.add(`${p(a.K)}\\in\\alpha`);
+      g.notes.push(
+        tr('Продолжаем тот же след через уже построенную точку. Его пересечение с прямой искомого ребра принадлежит секущей плоскости.'),
+      );
+      break;
+    case 3: {
+      const b = a.shareK.binding;
+      if (b.kind === 'section.menelaus') {
+        title = tr('Теорема Менелая');
+        const [u, v, w] = b.triangle,
+          first = division(proof.applications, b.first)!,
+          second = division(proof.applications, b.second)!;
+        const m = first.a === u ? first.t : radSub(RAD_ONE, first.t),
+          n = second.a === v ? second.t : radSub(RAD_ONE, second.t);
+        const ratio = (l: LineRef, r: LineRef) => `\\dfrac{\\overline{${seg(l)}}}{\\overline{${seg(r)}}}`;
+        g.add(
+          `${ratio([u, b.first], [b.first, v])}\\cdot${ratio([v, b.second], [b.second, w])}\\cdot${ratio([w, b.target], [b.target, u])}=-1`,
+        );
+        g.add(
+          `${radToTex(radDiv(m, radSub(RAD_ONE, m))!)}\\cdot\\left(${radToTex(radDiv(n, radSub(RAD_ONE, n))!)}\\right)\\cdot${ratio([w, b.target], [b.target, u])}=-1`,
+        );
+        g.claim(a.dk);
+        g.contour(b.triangle);
+        g.contour([b.first, b.second, b.target]);
+      } else if (b.kind === 'section.division-solve' || b.kind === 'section.scale-as-division') {
+        title = tr('Подобие треугольников');
+        for (const app of a.stages[3]) for (const claim of app.outputs) if (claim.kind === 'parallel-triangles') g.claim(claim);
+        if (b.kind === 'section.division-solve') {
+          const equations = b.equations.map((ref) => division(proof.applications, ref.point)).filter((d) => !!d);
+          equations.forEach(g.claim);
+        }
+        g.claim(a.dk);
+      } else {
+        title = tr('Теорема Фалеса');
+        const similar = a.shareK.outputs.find((c) => c.kind === 'parallel-triangles');
+        if (similar) g.claim(similar);
+        g.claim(a.dk);
+      }
+      g.notes.push(
+        b.kind === 'section.menelaus'
+          ? tr('По теореме Менелая произведение трёх направленных отношений на прямых сторон равно −1. Внешние точки учитываем со знаком.')
+          : b.kind === 'section.thales'
+            ? tr('Параллельный отрезок отсекает на двух сторонах треугольника одинаковые направленные доли.')
+            : tr(
+                'Параллельные стороны дают подобные треугольники. Из их направленного коэффициента находим долю точки пересечения и порядок точек на прямой.',
+              ),
+      );
+      break;
+    }
+    default: {
+      title = tr('Ответ');
+      const b = a.root.binding;
+      if (b.kind !== 'measure.trace-meeting') return null;
+      const t = a.dk.a === b.a ? a.dk.t : radSub(RAD_ONE, a.dk.t),
+        output = a.root.outputs[proof.root.output];
+      if (output.kind === 'length-ratio-sq')
+        g.add(`${seg([b.a, b.point])}:${seg([b.point, b.b])}=${radToTex(t)}:${radToTex(radSub(RAD_ONE, t))}`);
+      else if (output.kind === 'length-sq') {
+        const length = proof.applications
+          .flatMap((app) => app.outputs)
+          .find(
+            (c) =>
+              c.kind === 'length-sq' &&
+              factKey({ ...c, value: RAD_ONE }) === factKey({ kind: 'length-sq', segment: [b.a, b.b], value: RAD_ONE }),
+          );
+        if (length?.kind !== 'length-sq') return null;
+        g.add(`${seg([b.a, b.b])}=${lengthAnswer(rootValue(length.value))}`);
+        g.add(`${seg([b.a, b.point])}=\\left|${radToTex(t)}\\right|\\cdot${seg([b.a, b.b])}=${lengthAnswer(rootValue(output.value))}`);
+      }
+      if (output.kind === 'length-ratio-sq') g.add(ratioAnswerTex(seg([b.a, b.point]), seg([b.point, b.b]), rootValue(output.value)));
+      g.contour([b.a, b.point, b.b]);
+      g.notes.push(
+        tr(
+          'Построенная точка лежит в секущей плоскости и на прямой ребра. Доказанную направленную долю читаем как отношение частей или длину отрезка.',
+        ),
+      );
+    }
+  }
+  return g.finish(title);
+}

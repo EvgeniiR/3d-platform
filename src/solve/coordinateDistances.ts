@@ -149,7 +149,16 @@ export function solveDistancePointPlane(input: SolveInput): SolveOutcome {
           : tr('Плоскость проходит через точку {{0}} перпендикулярно нормали n: n·(X − {{0}}) = 0; раскрываем скобки.', [
               displayName(p.name),
             ]),
-        cues: [{ kind: 'plane', plane, outline: planeOutline(p, q, r), color: 'a' }],
+        cues: [
+          { kind: 'plane', plane, outline: planeOutline(p, q, r), color: 'a' },
+          {
+            kind: 'vector',
+            from: p.position,
+            to: arrowTip(p.position, integerNormal, input.allPoints),
+            color: 'result',
+            label: scale ? 'n₁' : 'n',
+          },
+        ],
       });
       steps.push({
         id: 'substitute-distance',
@@ -375,8 +384,7 @@ export function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
   const lengthNormal = lengthDerivation('\\vec{n}', normal);
   steps.push({
     id: 'common-perpendicular',
-    // Lines that meet have no common perpendicular to speak of: the product is only the denominator of the formula.
-    title: radIsZero(triple) ? tr('Векторное произведение направляющих векторов') : tr('Общий перпендикуляр'),
+    title: radIsZero(triple) ? tr('Векторное произведение направляющих векторов') : tr('Направление общего перпендикуляра'),
     lines: [
       `\\vec{n} = \\vec{u} \\times \\vec{v}`,
       `\\vec{n} = ${crossDeterminantTex(a, b)}`,
@@ -386,9 +394,11 @@ export function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
     note: radIsZero(triple)
       ? tr('Векторное произведение направляющих векторов перпендикулярно обеим прямым; его длина входит в знаменатель формулы расстояния.')
       : tr('Векторное произведение направляющих векторов перпендикулярно обеим прямым — это направление общего перпендикуляра.'),
-    // The vector this step produces is what the step is about: drawn in the muted role it
-    // was the only thing on the screen and still read as background.
-    cues: [{ kind: 'vector', from: a1.position, to: arrowTip(a1.position, normal, input.allPoints), color: 'result', label: 'u×v' }],
+    cues: [
+      { kind: 'line', through: a1.position, direction: a, color: 'a', label: `${displayName(a1.name)}${displayName(a2.name)}` },
+      { kind: 'line', through: c1.position, direction: b, color: 'b', label: `${displayName(c1.name)}${displayName(c2.name)}` },
+      { kind: 'vector', from: a1.position, to: arrowTip(a1.position, normal, input.allPoints), color: 'result', label: 'u×v' },
+    ],
   });
 
   // The common perpendicular is the answer of this task, and it is found before the step that computes it.

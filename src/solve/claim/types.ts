@@ -1,9 +1,10 @@
+import type { ProofQuality } from './proofQuality';
 import type { SchoolContinuationPolicy, SchoolRenderPlan } from './schoolRenderPlanTypes';
 import type { PlaneRef } from '../../model/planeRef';
 import type { Rad } from '../../math/rad';
 import type { RootSumTerm } from '../../math/format';
 import type { V3 } from '../../math/vec3';
-import type { Scene } from '../../model/types';
+import type { Scene, PointDef } from '../../model/types';
 import type { GraphRenderBlock, GraphRenderPlan, GraphNamingContext, GraphBlockTemplate, GraphRenderedProof } from './renderGraphTypes';
 
 /** The pilot uses semantic IDs, never names or coordinate equality (D-039). */
@@ -41,7 +42,7 @@ export type SectionShapeProperty =
   | 'trapezoid'
   | 'right-trapezoid'
   | 'isosceles-trapezoid';
-export type SectionKindValue = SectionShapeProperty | 'square' | 'isosceles-right-triangle' | 'regular-polygon';
+export type SectionKindValue = SectionShapeProperty | 'square' | 'isosceles-right-triangle' | 'regular-polygon' | 'polygon';
 export interface DivisionRef {
   readonly point: PointId;
   readonly a: PointId;
@@ -51,21 +52,33 @@ export interface Placement {
   readonly point: PointId;
   readonly edge: LineRef;
 }
-export interface SectionRequest {
+interface SectionRequest {
   readonly kind: 'section' | 'section-kind';
   readonly plane: PlaneId;
   readonly goalCorners: readonly Placement[];
 }
 
 /** Distinct parallel lines need a proved witness of separation, not just equal directions. */
-export type ParallelLinesWitness =
+type ParallelLinesWitness =
   | { readonly kind: 'noncollinear'; readonly point: PointId }
   | { readonly kind: 'outside-plane'; readonly point: PointId; readonly plane: PlaneId };
 
+export interface BipyramidFrame {
+  readonly equator: Square;
+  readonly poles: LineRef;
+  readonly centre: PointId;
+  readonly plane: PlaneId;
+}
+
 export type Claim =
+  | ({ readonly kind: 'bipyramid-partition' } & BipyramidFrame)
+  | { readonly kind: 'bipyramid-poles'; readonly equator: Square; readonly poles: LineRef; readonly centre: PointId }
+  | { readonly kind: 'square-bipyramid-boundary'; readonly equator: Square; readonly poles: LineRef; readonly faces: readonly Triple[] }
+  | { readonly kind: 'polyhedron-kind'; readonly vertices: readonly PointId[]; readonly value: 'regular-octahedron' }
   | { readonly kind: 'segments-concurrent'; readonly segments: readonly [LineRef, LineRef, LineRef]; readonly point: PointId }
   | { readonly kind: 'polyhedron-volume-sq'; readonly vertices: readonly PointId[]; readonly value: Rad }
   | { readonly kind: 'volume-ratio'; readonly numerator: readonly PointId[]; readonly denominator: readonly PointId[]; readonly value: Rad }
+  | { readonly kind: 'pyramid-partition'; readonly apex: PointId; readonly base: Square; readonly cut: Square }
   | { readonly kind: 'tetrahedron-partition'; readonly tetra: Tetra; readonly cut: Triple }
   | { readonly kind: 'not-in-plane'; readonly point: PointId; readonly plane: PlaneId }
   | {
@@ -91,6 +104,7 @@ export type Claim =
   | { readonly kind: 'parallel-triangles'; readonly first: Triple; readonly second: Triple; readonly scale: Rad }
   | { readonly kind: 'equal-length'; readonly first: LineRef; readonly second: LineRef }
   | { readonly kind: 'convex-polygon'; readonly cycle: Cycle }
+  | { readonly kind: 'polygon-partition'; readonly cycle: Cycle; readonly parts: readonly Cycle[] }
   | { readonly kind: 'shape'; readonly cycle: Cycle; readonly property: SectionShapeProperty }
   | { readonly kind: 'polygon-area-sq'; readonly cycle: Cycle; readonly value: Rad }
   | { readonly kind: 'section-boundary'; readonly plane: PlaneId; readonly cycle: Cycle }
@@ -127,6 +141,8 @@ export type Claim =
 
 /** Authored relative definitions remain relative even when admitted before search. */
 export type PointDefinition =
+  | { readonly kind: 'authored-intersection'; readonly definition: Extract<PointDef, { kind: 'cross-lines' | 'cross-plane' }> }
+  | { readonly kind: 'parallel-plane-intersection'; readonly through: PointId; readonly direction: LineRef; readonly plane: Triple }
   | { readonly kind: 'face-center'; readonly definition: 'triangle-medians'; readonly refs: Triple }
   | { readonly kind: 'face-center'; readonly definition: 'parallelogram-diagonals'; readonly refs: Square }
   | { readonly kind: 'line-intersection'; readonly first: LineRef; readonly second: LineRef }
@@ -135,7 +151,8 @@ export type PointDefinition =
   | { readonly kind: 'fixed'; readonly position: V3 }
   | { readonly kind: 'division'; readonly a: PointId; readonly b: PointId; readonly t: Rad }
   | { readonly kind: 'midpoint'; readonly a: PointId; readonly b: PointId }
-  | { readonly kind: 'foot-line'; readonly point: PointId; readonly line: LineRef };
+  | { readonly kind: 'foot-line'; readonly point: PointId; readonly line: LineRef }
+  | { readonly kind: 'foot-plane'; readonly point: PointId; readonly plane: Triple };
 export interface PointRecord {
   readonly definition: PointDefinition;
   readonly origin: 'given' | 'auxiliary';
@@ -158,15 +175,7 @@ export interface SourceFact {
     | { readonly kind: 'point-definition'; readonly point: PointId }
     | { readonly kind: 'carrier'; readonly plane: PlaneId };
 }
-export interface PyramidSource {
-  readonly kind: 'regular-square-pyramid';
-  readonly base: Square;
-  readonly basePlane: PlaneId;
-  readonly apex: PointId;
-  readonly side: Rad;
-  readonly height: Rad;
-  readonly mode: 'side-height';
-}
+
 /** Original direct base givens; rebuilt lengths never become source data. */
 export type GeneralBaseGiven =
   | {
@@ -181,7 +190,7 @@ export type GeneralBaseGiven =
       readonly cycle: Square;
       readonly given: { readonly mode: 'sas'; readonly a: Rad; readonly b: Rad; readonly angle: '60' | '90' };
     };
-export interface DirectHeightGiven {
+interface DirectHeightGiven {
   readonly mode: 'height';
   readonly value: Rad;
   readonly foot:
@@ -198,12 +207,31 @@ export type GeneralFigureSource =
     }
   | {
       readonly kind: 'general-pyramid';
-      readonly templateId: 'parallelogram-pyramid' | 'general-tetrahedron';
+      readonly templateId: 'parallelogram-pyramid' | 'general-triangular-pyramid' | 'general-tetrahedron';
       readonly base: GeneralBaseGiven;
       readonly apex: PointId;
       readonly basePlane: PlaneId;
       readonly vertical: DirectHeightGiven;
     };
+/** Geometry metadata and authored dimension authority have separate roles. */
+type BoxSource = {
+  readonly kind: 'box';
+  readonly bottom: Square;
+  readonly top: Square;
+  readonly edges: readonly [Rad, Rad, Rad];
+} & (
+  | { readonly mode: 'edges'; readonly given?: never }
+  | { readonly mode: 'cube-face-diagonal'; readonly given: { readonly mode: 'cube-face-diagonal'; readonly diagonal: Rad } }
+  | { readonly mode: 'cube-space-diagonal'; readonly given: { readonly mode: 'cube-space-diagonal'; readonly diagonal: Rad } }
+  | {
+      readonly mode: 'space-diagonal';
+      readonly given: { readonly mode: 'space-diagonal'; readonly a: Rad; readonly b: Rad; readonly diagonal: Rad };
+    }
+  | {
+      readonly mode: 'face-diagonals';
+      readonly given: { readonly mode: 'face-diagonals'; readonly base: Rad; readonly first: Rad; readonly second: Rad };
+    }
+);
 export type FigureSource =
   | GeneralFigureSource
   | {
@@ -213,13 +241,7 @@ export type FigureSource =
       readonly edge: Rad;
       readonly mode: 'edge';
     }
-  | {
-      readonly kind: 'box';
-      readonly bottom: Square;
-      readonly top: Square;
-      readonly edges: readonly [Rad, Rad, Rad];
-      readonly mode: 'edges';
-    }
+  | BoxSource
   | {
       readonly kind: 'regular-prism';
       readonly bottom: Cycle;
@@ -228,15 +250,17 @@ export type FigureSource =
       readonly height: Rad;
       readonly mode: 'side-height';
     }
-  | {
+  | ({
       readonly kind: 'regular-pyramid';
       readonly base: Cycle;
       readonly basePlane: PlaneId;
       readonly apex: PointId;
       readonly side: Rad;
-      readonly height: Rad;
-      readonly mode: 'side-height';
-    }
+    } & (
+      | { readonly mode: 'side-height'; readonly height: Rad }
+      | { readonly mode: 'side-lateral-edge'; readonly lateralEdge: Rad }
+      | { readonly mode: 'side-apothem'; readonly apothem: Rad }
+    ))
   | { readonly kind: 'regular-tetrahedron'; readonly vertices: Tetra; readonly edge: Rad; readonly mode: 'edge' };
 /** Construct with freezeSnapshot: copied deeply, content-addressed and frozen at runtime. */
 export interface ProofSnapshot {
@@ -257,9 +281,28 @@ export interface ProofSnapshot {
 export type SnapshotInput = Omit<ProofSnapshot, 'id'>;
 
 interface BindingFields {
+  'angle.area-projection': { readonly first: PlaneId; readonly second: PlaneId; readonly triangle: Triple; readonly projected: Triple };
+
+  'pyramid.apothem-height': { readonly apex: PointId; readonly centre: PointId; readonly base: PlaneId };
+
+  'pyramid.stated-apothem': { readonly apex: PointId; readonly midpoint: PointId; readonly side: LineRef };
+
+  'inverse.volume-source': { readonly source: SourceId };
+  'inverse.volume-length': { readonly segment: LineRef };
+  'inverse.box-edge': { readonly axis: 0 | 1 | 2 };
+
   'definition.general-base': { readonly source: 'figure' };
   'definition.general-extrusion': { readonly source: 'figure' };
   'definition.general-height': { readonly apex: PointId; readonly foot: PointId; readonly base: PlaneId };
+  'angle.parallelogram-supplement': { readonly cycle: Square };
+  'metric.perpendicular-offset-length': {
+    readonly corner: PointId;
+    readonly firstEnd: PointId;
+    readonly secondEnd: PointId;
+    readonly first: PointId;
+    readonly second: PointId;
+    readonly point: PointId;
+  };
   'length.cosine': { readonly at: PointId; readonly first: PointId; readonly second: PointId };
   'definition.native-rectangle': { readonly cycle: Square };
   'octahedron.central-axes': {
@@ -276,12 +319,34 @@ interface BindingFields {
     readonly vertex: PointId;
     readonly foot: PointId;
   };
+  'section.area-trapezoid-strip': {
+    readonly cycle: Cycle;
+    readonly parts: readonly [Square, Square];
+    readonly bases: readonly [LineRef, LineRef, LineRef];
+    readonly transversal: LineRef;
+  };
+  'classification.cube-equator': { readonly equator: Square; readonly poles: LineRef; readonly centre: PointId };
+  'classification.cube-poles': { readonly equator: Square; readonly poles: LineRef; readonly centre: PointId };
+  'classification.bipyramid-boundary': { readonly equator: Square; readonly poles: LineRef; readonly centre: PointId };
+  'classification.cube-centre-edges': { readonly equator: Square; readonly poles: LineRef; readonly centre: PointId };
+  'classification.regular-octahedron': { readonly equator: Square; readonly poles: LineRef; readonly centre: PointId };
   'position.concurrent': { readonly segments: readonly [LineRef, LineRef, LineRef]; readonly point: PointId };
+  'volume.pyramid-whole': { readonly apex: PointId; readonly base: Square };
+  'volume.pyramid-cut': { readonly apex: PointId; readonly base: Square; readonly cut: Square };
+  'volume.pyramid-partition-ratio': {
+    readonly apex: PointId;
+    readonly base: Square;
+    readonly cut: Square;
+    readonly numerator: PartRole;
+    readonly denominator: PartRole;
+  };
   'volume.selected-tetrahedron': { readonly tetra: Tetra };
   'volume.tetrahedron-cut': { readonly tetra: Tetra; readonly cut: Triple };
   'volume.partition-ratio': { readonly tetra: Tetra; readonly cut: Triple; readonly numerator: PartRole; readonly denominator: PartRole };
   'volume.part-scale': { readonly target: readonly PointId[]; readonly whole: readonly PointId[] };
   'volume.ratio-identity': { readonly vertices: readonly PointId[] };
+  'regular.hexagon-directions': { readonly cycle: Cycle };
+  'regular.hexagon-centre-directions': { readonly cycle: Cycle; readonly centre: PointId };
   'regular.parallel-chords': { readonly cycle: Cycle; readonly first: LineRef; readonly second: LineRef };
   'parallel.transitive': { readonly first: LineRef; readonly via: LineRef; readonly second: LineRef };
   'measure.ratio-lengths': { readonly numerator: LineRef; readonly denominator: LineRef };
@@ -302,6 +367,7 @@ interface BindingFields {
   'position.native-outside': { readonly point: PointId; readonly plane: PlaneId; readonly face: Cycle };
   'position.division-outside': { readonly point: PointId; readonly a: PointId; readonly b: PointId; readonly plane: PlaneId };
   'position.parallel-lines': { readonly first: LineRef; readonly second: LineRef; readonly witness: ParallelLinesWitness };
+  'position.parallel-carrier-outside': { readonly point: PointId; readonly line: LineRef; readonly plane: PlaneId };
   'position.parallel-line-plane': { readonly line: LineRef; readonly plane: PlaneId; readonly witness: PointId };
   'position.plane-directions': { readonly first: PlaneId; readonly second: PlaneId; readonly directions: readonly [LineRef, LineRef] };
   'position.parallel-planes': { readonly first: PlaneId; readonly second: PlaneId; readonly witness: PointId };
@@ -330,6 +396,41 @@ interface BindingFields {
     readonly referenceFirst: LineRef;
     readonly referenceSecond: LineRef;
   };
+  'construction.parallel-plane-intersection': {
+    readonly point: PointId;
+    readonly through: PointId;
+    readonly direction: LineRef;
+    readonly plane: PlaneId;
+  };
+  'projection.parallel-division': {
+    readonly point: PointId;
+    readonly a: PointId;
+    readonly b: PointId;
+    readonly foot: PointId;
+    readonly firstFoot: PointId;
+    readonly secondFoot: PointId;
+    readonly direction: LineRef;
+    readonly plane: PlaneId;
+  };
+  'projection.parallel-line': {
+    readonly point: PointId;
+    readonly a: PointId;
+    readonly b: PointId;
+    readonly foot: PointId;
+    readonly firstFoot: PointId;
+    readonly secondFoot: PointId;
+    readonly direction: LineRef;
+    readonly plane: PlaneId;
+  };
+  'projection.parallel-segment': {
+    readonly first: LineRef;
+    readonly second: LineRef;
+    readonly reference: LineRef;
+    readonly direction: LineRef;
+    readonly plane: PlaneId;
+  };
+  'incidence.replace-carrier': { readonly point: PointId; readonly line: LineRef; readonly carrier: LineRef };
+  'incidence.replace-collinear': { readonly triangle: Triple; readonly point: PointId };
   'construction.line-intersection': { readonly point: PointId; readonly first: LineRef; readonly second: LineRef; readonly plane: PlaneId };
   'construction.parallel-intersection': {
     readonly point: PointId;
@@ -350,6 +451,15 @@ interface BindingFields {
     readonly knownFirst: LineRef;
     readonly knownSecond: LineRef;
   };
+  'measure.trace-meeting': {
+    readonly point: PointId;
+    readonly a: PointId;
+    readonly b: PointId;
+    readonly plane: PlaneId;
+    readonly measure: 'ratio' | 'length';
+  };
+  'section.transversal-nonparallel': { readonly first: LineRef; readonly second: LineRef };
+  'section.menelaus': { readonly triangle: Triple; readonly first: PointId; readonly second: PointId; readonly target: PointId };
   'section.thales': { readonly apex: PointId; readonly first: LineRef; readonly second: LineRef };
   'section.thales-converse': { readonly apex: PointId; readonly first: LineRef; readonly second: LineRef };
   'section.thales-nonparallel': { readonly apex: PointId; readonly first: LineRef; readonly second: LineRef };
@@ -375,10 +485,48 @@ interface BindingFields {
     readonly h: PointId;
     readonly m: PointId;
   };
+  'section.parallelogram-trace-direction': {
+    readonly cycle: Square;
+    readonly first: PointId;
+    readonly second: PointId;
+    readonly mode: 'adjacent' | 'opposite';
+  };
+  'section.parallelogram-trace-division': {
+    readonly cycle: Square;
+    readonly first: PointId;
+    readonly second: PointId;
+    readonly mode: 'adjacent' | 'opposite';
+    readonly point: PointId;
+  };
+  'section.parallel-intercept': {
+    readonly a: PointId;
+    readonly b: PointId;
+    readonly p: PointId;
+    readonly q: PointId;
+    readonly h: PointId;
+    readonly m: PointId;
+  };
+  'metric.right-triangle-offset-altitude': {
+    readonly point: PointId;
+    readonly a: PointId;
+    readonly b: PointId;
+    readonly right: PointId;
+    readonly foot: PointId;
+  };
+  'section.rhombus-diagonals': { readonly cycle: Square };
+  'section.area-parallelogram': { readonly cycle: Square };
+  'section.pyramid-lateral-congruence': { readonly cycle: Square; readonly apex: PointId; readonly centre: PointId };
+  'section.congruent-cevians': {
+    readonly firstTriangle: Triple;
+    readonly secondTriangle: Triple;
+    readonly first: PointId;
+    readonly second: PointId;
+  };
   'section.scale-length': { readonly first: LineRef; readonly second: LineRef };
   'section.equal-length': { readonly first: LineRef; readonly second: LineRef };
   'section.parallelogram': { readonly cycle: Square };
   'section.diagonal-midpoints': { readonly cycle: Square; readonly point: PointId };
+  'section.parallelogram-bimedian': { readonly cycle: Square; readonly centre: PointId; readonly first: PointId; readonly second: PointId };
   'section.shape': { readonly cycle: Cycle; readonly property: SectionShapeProperty };
   'section.boundary': {
     readonly plane: PlaneId;
@@ -388,11 +536,16 @@ interface BindingFields {
   };
   'section.area-rectangle': { readonly cycle: Square };
   'section.area-fan': { readonly cycle: Cycle; readonly triangles: readonly Triple[] };
+  'regular.transversal-direction': { readonly cycle: Cycle; readonly first: LineRef; readonly second: LineRef };
+  'regular.transversal-division': { readonly cycle: Cycle; readonly first: LineRef; readonly second: LineRef; readonly point: PointId };
+  'section.polygon-partition': { readonly cycle: Cycle; readonly parts: readonly Cycle[] };
+  'section.area-partition': { readonly cycle: Cycle; readonly parts: readonly Cycle[] };
   'section.area-corner-cuts': {
     readonly rectangle: Square;
     readonly outline: Cycle;
     readonly cuts: readonly { readonly corner: 0 | 1 | 2 | 3; readonly incoming: PointId; readonly outgoing: PointId }[];
   };
+  'polygon.projection-convex': { readonly cycle: Cycle; readonly projected: Cycle; readonly first: PlaneId; readonly second: PlaneId };
   'section.area-projection': { readonly cycle: Cycle; readonly projected: Cycle; readonly first: PlaneId; readonly second: PlaneId };
   'section.area-goal': { readonly plane: PlaneId; readonly cycle: Cycle };
   'section.kind-goal': { readonly plane: PlaneId; readonly cycle: Cycle; readonly value: SectionKindValue };
@@ -421,16 +574,40 @@ interface BindingFields {
   'metric.foot-line-lengths': { readonly point: PointId; readonly a: PointId; readonly b: PointId; readonly foot: PointId };
   'angle.lines-directions': { readonly first: LineRef; readonly second: LineRef };
   'angle.rays-directions': { readonly at: PointId; readonly a: PointId; readonly b: PointId };
+  'metric.congruent-right-triangles': { readonly first: Triple; readonly second: Triple };
+  'angle.scaled-rays': { readonly at: PointId; readonly a: PointId; readonly b: PointId; readonly reference: Triple };
+  'angle.equilateral': { readonly at: PointId; readonly a: PointId; readonly b: PointId };
   'angle.cosine': { readonly at: PointId; readonly a: PointId; readonly b: PointId };
   'angle.right-ratio': { readonly at: PointId; readonly a: PointId; readonly b: PointId; readonly right: PointId };
   'angle.right-tangent': { readonly at: PointId; readonly a: PointId; readonly b: PointId; readonly right: PointId };
   'angle.lines': { readonly first: LineRef; readonly second: LineRef; readonly at: PointId; readonly a: PointId; readonly b: PointId };
+  'metric.parallel-heights': {
+    readonly first: PointId;
+    readonly second: PointId;
+    readonly firstFoot: PointId;
+    readonly secondFoot: PointId;
+    readonly firstTop: PointId;
+    readonly secondTop: PointId;
+    readonly helper: PointId;
+    readonly plane: PlaneId;
+  };
   'angle.line-plane-projection': {
     readonly line: LineRef;
     readonly plane: PlaneId;
     readonly at: PointId;
     readonly far: PointId;
     readonly foot: PointId;
+  };
+  'structure.box-centre-frame': BipyramidFrame;
+  'volume.bipyramid-partition': BipyramidFrame;
+  'volume.bipyramid-sum': BipyramidFrame;
+  'angle.line-plane-section': {
+    readonly line: LineRef;
+    readonly plane: PlaneId;
+    readonly section: PlaneId;
+    readonly at: PointId;
+    readonly far: PointId;
+    readonly along: PointId;
   };
   'angle.line-plane-normal': { readonly line: LineRef; readonly plane: PlaneId; readonly normal: LineRef };
   'perpendicular.planes': { readonly first: PlaneId; readonly second: PlaneId; readonly line: LineRef };
@@ -473,7 +650,14 @@ interface BindingFields {
     readonly firstSide: PointId;
     readonly secondSide: PointId;
   };
-  'angle.line-plane-distance': { readonly line: LineRef; readonly plane: PlaneId; readonly at: PointId; readonly far: PointId };
+  'angle.line-plane-distance': {
+    readonly line: LineRef;
+    readonly plane: PlaneId;
+    readonly at: PointId;
+    readonly far: PointId;
+    /** Optional perpendicular constructed by the sine lemma, with semantic ownership checked on replay. */
+    readonly foot?: PointId;
+  };
   'distance.lines-common-perpendicular': { readonly first: LineRef; readonly second: LineRef; readonly p: PointId; readonly q: PointId };
   'distance.lines-parallel': { readonly first: LineRef; readonly second: LineRef; readonly point: PointId };
   'distance.lines-coplanar': { readonly first: LineRef; readonly second: LineRef; readonly plane: PlaneId };
@@ -487,6 +671,7 @@ interface BindingFields {
   'distance.lines-volume': { readonly first: LineRef; readonly second: LineRef };
   'distance.to-line': { readonly point: PointId; readonly line: LineRef; readonly foot: PointId };
   'regular.diameter-incidence': { readonly cycle: Cycle; readonly centre: PointId; readonly diameter: LineRef };
+  'regular.inscribed-right-angle': { readonly cycle: Cycle; readonly diameter: LineRef; readonly vertex: PointId };
   'regular.chord': { readonly cycle: Cycle; readonly centre: PointId; readonly first: PointId; readonly second: PointId };
   'regular.central-angle': { readonly cycle: Cycle; readonly centre: PointId; readonly first: PointId; readonly second: PointId };
   'volume.box-corners': { readonly tetra: Tetra };
@@ -567,6 +752,7 @@ interface BindingFields {
   'construction.midpoint': { readonly point: PointId; readonly a: PointId; readonly b: PointId };
   'square.centre': { readonly square: Square; readonly centre: PointId };
   'square.midpoint-radius': { readonly square: Square; readonly centre: PointId; readonly midpoint: PointId };
+  'square.diagonal-directions': { readonly square: Square };
   'square.diagonals': { readonly square: Square; readonly centre: PointId };
   'similarity.parallel-division': {
     readonly vertex: PointId;
@@ -654,6 +840,9 @@ export interface RuleView {
   >[];
   /** Explicit finite area-binding triangles for proposal enumeration; never theorem premises. */
   readonly requestedTriangles?: readonly Triple[];
+  /** Goal-scoped area enumeration hints; they supply no polygon or metric evidence. */
+  readonly requestedTriangleScope?: true;
+  readonly requestedPolygons?: readonly Cycle[];
   /** Charge each enumerated binding, including rejected bindings, before expensive work. */
   spend(phase?: ProposalWorkPhase): boolean;
 }
@@ -669,7 +858,7 @@ export interface BoundRuleView extends RuleView {
     predicate: (claim: Extract<Claim, { kind: K }>) => boolean,
   ): Extract<Claim, { kind: K }> | undefined;
 }
-export interface BoundDiscovery {
+interface BoundDiscovery {
   readonly version: 1;
   propose(view: RuleView, binding: RuleBinding): Iterable<RuleProposal>;
 }
@@ -690,22 +879,22 @@ export interface ReplayOptions {
 }
 /** A demand selects semantic evidence without asserting a metric or angle value. */
 export type ClaimPattern = {
-  [K in Claim['kind']]: K extends 'section-kind' | 'line-position'
+  [K in Claim['kind']]: K extends 'section-kind' | 'line-position' | 'polyhedron-kind'
     ? Extract<Claim, { kind: K }>
     : Omit<Extract<Claim, { kind: K }>, 'value' | 'terms'>;
 }[Claim['kind']];
-export interface DiscoveryDependencies {
+interface DiscoveryDependencies {
   readonly kind: 'fact-shapes';
   /** Complete conservative reads of the proposer; empty means snapshot-only. */
   readonly shapes: readonly string[];
   /** Paired callback receives the already captured selected union; omitted callbacks see all facts. */
   propose?(view: RuleView): Iterable<RuleProposal>;
 }
-export interface FiniteDiscoveryDemand {
+interface FiniteDiscoveryDemand {
   readonly binding: RuleBinding;
   readonly shapes: readonly string[];
 }
-export interface FiniteDiscovery {
+interface FiniteDiscovery {
   readonly kind: 'finite-demands';
   readonly demands: readonly FiniteDiscoveryDemand[];
   /**
@@ -742,6 +931,8 @@ export interface RuleSpec {
   readonly boundDiscovery?: BoundDiscovery;
   /** Absent metadata reruns the proposer after new facts, one rule at a time in rule order once other work has drained. */
   readonly discovery?: DiscoveryDependencies | FiniteDiscovery;
+  /** Independent fact-driven discovery, deferred behind descriptor jobs and resumed fairly per proposal. */
+  deferredDiscovery?(view: RuleView): Iterable<RuleProposal>;
   /** Curriculum metadata is required for every registered rule. */
   readonly family: RuleFamily;
   readonly chapter: Chapter;
@@ -788,6 +979,11 @@ export interface SourceAuthority {
   readonly validate: (snapshot: ProofSnapshot) => boolean;
   readonly goalCorner?: (snapshot: ProofSnapshot, point: PointId) => { readonly plane: PlaneId; readonly edge: LineRef } | null;
 }
+/** The actual focused registry and producer policy passed to one bounded search. */
+export interface SearchExecution {
+  readonly ruleIds: readonly string[];
+  readonly producers: 'all' | 'first' | 'first-then-all';
+}
 export interface SearchStats {
   readonly proposals: number;
   readonly combinations: number;
@@ -800,12 +996,14 @@ export interface SearchStats {
   readonly caps: readonly (keyof SearchLimits)[];
 }
 export interface ReplayedProof {
+  readonly quality?: ProofQuality;
   readonly context: ProofContext;
   readonly snapshot: string;
   readonly root: EvidenceRef;
   /** Unique applications, ordered by dependencies, independent of submitted array order. */
   readonly applications: readonly Application[];
   readonly points: Readonly<Record<PointId, V3>>;
+  /** Legacy additive theorem and introduction accounting; mathematical choice uses quality.cost. */
   readonly cost: number;
 }
 export type ReplayResult = { readonly ok: true; readonly proof: ReplayedProof } | { readonly ok: false; readonly error: string };
@@ -847,6 +1045,10 @@ export type RenderBlock = GraphRenderBlock<Application>;
 /** Pure semantic refinement, valid for partial proofs and independent of locale or rendered text. */
 export interface RenderPolicy {
   readonly id: string;
+  /** Semantic preference among dependency-ready blocks; never adds a proof dependency. */
+  priority?(applications: readonly Application[], proof: ReplayedProof): number;
+  /** Optional final semantic partition before heuristic inline absorption; independently checked. */
+  partition?(proof: ReplayedProof): readonly (readonly AppId[])[] | null;
   /** Exact unions of complete blocks; validated before splitting. */
   group?(blocks: readonly RenderBlock[], proof: ReplayedProof): readonly (readonly AppId[])[];
   /** A final nonempty exact partition of this block; applications are never split or duplicated. */

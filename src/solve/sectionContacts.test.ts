@@ -7,6 +7,7 @@ import { vAdd, vCross, vDot, vEq, vIsZero, vScale, vSub, type V3 } from '../math
 import { computeFigure, toSolvePoints } from '../model/figure';
 import { resolveScene } from '../model/resolveScene';
 import { sceneFromTemplate } from '../model/sceneTemplate';
+import { setAppLocale } from '../i18n/locale';
 import { solve } from './solvers';
 import type { Pt } from './types';
 
@@ -137,7 +138,7 @@ describe('exact polyhedron contact dimension', () => {
     }
   });
 
-  it('explains the bounded school applicability for point and edge contact', () => {
+  it('refuses point and edge contact by the school argument with an explained, owned refusal', () => {
     const { scene, faces, points } = fixture('4', '0');
     for (const n of [vec(1, 1, 1), vec(1, 1, 0)]) {
       const result = solve('section', {
@@ -148,7 +149,22 @@ describe('exact polyhedron contact dimension', () => {
         slots: { plane: selectedPlane(points[0].position, n) },
       });
       expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.error).toContain('координатно-векторный');
+      // The selected points are not scene points, so the section family owns the refusal; it names the method that explains the contact.
+      if (!result.ok) expect(result.error).toContain('Выберите координатно-векторный метод');
+      setAppLocale('en');
+      try {
+        const english = solve('section', {
+          method: 'synthetic',
+          scene,
+          faces,
+          allPoints: points,
+          slots: { plane: selectedPlane(points[0].position, n) },
+        });
+        expect(english.ok).toBe(false);
+        if (!english.ok) expect(english.error).toContain('Choose the coordinate and vector method');
+      } finally {
+        setAppLocale('ru');
+      }
     }
   });
 

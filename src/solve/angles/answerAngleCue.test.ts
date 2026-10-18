@@ -5,8 +5,7 @@ import { vSub as vSubV, type V3 } from '../../math/vec3';
 import { resolveScene } from '../../model/resolveScene';
 import { computeFigure, slotsToPoints, toSolvePoints } from '../../model/figure';
 import { LIBRARY, loadLibraryTask } from '../../tasks/library';
-import { assembleSolveInput } from '../../tasks/taskSolveInput';
-import { solve } from '../solvers';
+import { librarySolve } from '../../tasks/libraryCorpus.testSupport';
 import type { Pt } from '../types';
 
 type F3 = readonly [number, number, number];
@@ -39,12 +38,7 @@ describe('the result-coloured angle of an angle between planes and a dihedral an
     const task = tasks.find((candidate) => candidate.id === id)!;
     const loaded = loadLibraryTask(task);
     if (!loaded.ok) throw Error(loaded.error);
-    const input = assembleSolveInput({
-      ...loaded.loaded,
-      taskKind: task.kind,
-      statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false, generator: { kind: 'library', taskId: task.id } },
-    });
-    const result = solve(task.kind, { ...input, method: 'synthetic', scale: null });
+    const result = librarySolve(task, 'synthetic', { scale: null });
     if (!result.ok) return;
     const geometry = computeFigure(loaded.loaded.scene, resolveScene(loaded.loaded.scene));
     const slots = slotsToPoints(loaded.loaded.slots, toSolvePoints(geometry)).slots;
@@ -62,12 +56,7 @@ describe('the result-coloured angle of an angle between planes and a dihedral an
     const task = tasks.find((candidate) => candidate.id === 'school-octahedron-obtuse-dihedral')!;
     const loaded = loadLibraryTask(task);
     if (!loaded.ok) throw Error(loaded.error);
-    const input = assembleSolveInput({
-      ...loaded.loaded,
-      taskKind: task.kind,
-      statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false, generator: { kind: 'library', taskId: task.id } },
-    });
-    const result = solve(task.kind, { ...input, method: 'synthetic', scale: null });
+    const result = librarySolve(task, 'synthetic', { scale: null });
     if (!result.ok) throw Error(result.error);
     const drawn = result.solution.steps.flatMap((step) => step.cues).filter((cue) => cue.kind === 'angle' && cue.color === 'result');
     expect(drawn.length).toBeGreaterThan(0);

@@ -48,6 +48,23 @@ describe('semantic proof identities', () => {
         expect(factKey({ kind: 'square', cycle: [...order.slice(i), ...order.slice(0, i)] as unknown as Square })).toBe(key);
     expect(factKey({ kind: 'square', cycle: ['A', 'C', 'B', 'D'] })).not.toBe(key);
   });
+  it('preserves cycle identities across rotations, reversals, escaped names and mutable inputs', () => {
+    const names = ['A', 'A1', 'A\\B', 'A"B', 'A\nB', 'А', 'Z', '10', '2'];
+    for (const size of [3, 4, 6, 9, 12, 40]) {
+      const cycle = Array.from({ length: size }, (_, i) => `${names[i % names.length]}${i}`);
+      const rotations = [cycle, [...cycle].reverse()].flatMap((order) => order.map((_, i) => [...order.slice(i), ...order.slice(0, i)]));
+      const canonical = rotations.sort((a, b) => (stableKey(a) < stableKey(b) ? -1 : stableKey(a) > stableKey(b) ? 1 : 0))[0];
+      const expected = stableKey({ kind: 'convex-polygon', cycle: canonical });
+      for (const rotated of rotations) {
+        expect(factKey({ kind: 'convex-polygon', cycle: rotated })).toBe(expected);
+        expect(factKey(immutable({ kind: 'convex-polygon', cycle: rotated }))).toBe(expected);
+      }
+      const shallow = Object.freeze({ kind: 'convex-polygon' as const, cycle: [...cycle] });
+      expect(factKey(shallow)).toBe(expected);
+      shallow.cycle[0] = 'Changed';
+      expect(factKey(shallow)).not.toBe(expected);
+    }
+  });
   it('preserves semantic point identity despite coincident geometry', () => {
     expect(auxiliaryId({ kind: 'midpoint', a: 'A', b: 'C' })).toBe(auxiliaryId({ kind: 'midpoint', a: 'C', b: 'A' }));
     expect(auxiliaryId({ kind: 'midpoint', a: 'A', b: 'C' })).not.toBe(auxiliaryId({ kind: 'midpoint', a: 'B', b: 'D' }));

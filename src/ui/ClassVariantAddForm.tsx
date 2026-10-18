@@ -42,13 +42,13 @@ export function ClassVariantAddForm({
       }}
     >
       <p className="class-variants__add-hint">
-        {unit
+        {unit && lengths.every((length) => (length.dimensionPower ?? 1) === 1)
           ? tr('Введите размеры (в единицах «{{0}}»). Подойдут целые числа, дроби и десятичные дроби.', [unit])
           : tr('Введите размеры. Подойдут целые числа, дроби и десятичные дроби.')}
       </p>
       <div className="class-variants__add-fields">
         {lengths.map((length) => (
-          <Field key={length.key} label={length.label}>
+          <Field key={length.key} label={length.inputLabel ?? length.label}>
             <input
               className="text-input"
               inputMode="decimal"

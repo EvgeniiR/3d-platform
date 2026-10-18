@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CameraRig, type RigHost } from './cameraRig';
+import { v3int } from '../math/vec3';
+import type { Cue } from '../solve/types';
 
 /** A rig over a unit-cube figure with no WebGL: the camera arithmetic needs none. */
 function rigOver(width: number, height: number, state: { folded: boolean; dragging: boolean } = { folded: false, dragging: false }) {
@@ -110,5 +112,46 @@ describe('the camera rig', () => {
     const looked = rig.controls.target.clone().sub(rig.camera.position).normalize();
     expect(looked.dot(asked)).toBeGreaterThan(0.999);
     expect(rig.flying).toBe(false);
+  });
+});
+
+describe('active solution planes and camera ownership', () => {
+  const cues: Cue[] = [{ kind: 'plane', plane: { point: v3int(2, 2, 2), normal: v3int(1, 0, 0) }, color: 'result' }];
+  it('flies an automatic camera out of an edge-on view without taking ownership from the teacher', () => {
+    const { rig } = rigOver(1200, 700);
+    rig.resetView();
+    rig.camera.position.copy(rig.controls.target).add(new THREE.Vector3(0, -15, 10));
+    const distance = rig.camera.position.distanceTo(rig.controls.target);
+    rig.revealCues(cues);
+    expect(rig.flying).toBe(true);
+    rig.advanceFlight(performance.now() + 1000);
+    const eye = rig.camera.position.clone().sub(rig.controls.target).normalize();
+    expect(Math.abs(eye.x)).toBeCloseTo(0.55, 5);
+    expect(rig.camera.position.distanceTo(rig.controls.target)).toBeCloseTo(distance, 8);
+    expect(rig.isAutomatic).toBe(true);
+    rig.dispose();
+  });
+
+  it('leaves a chosen view, fold and drag alone', () => {
+    for (const choice of ['standard', 'fit', 'gesture', 'fold', 'drag'] as const) {
+      const state = { folded: false, dragging: false };
+      const { rig } = rigOver(1200, 700, state);
+      rig.resetView();
+      if (choice === 'standard') rig.setStandardView('front');
+      if (choice === 'fit') rig.fitView([], null);
+      if (choice === 'gesture') {
+        rig.controls.dispatchEvent({ type: 'start' });
+        rig.camera.position.x += 1;
+        rig.controls.dispatchEvent({ type: 'change' });
+        rig.controls.dispatchEvent({ type: 'end' });
+      }
+      state.folded = choice === 'fold';
+      state.dragging = choice === 'drag';
+      const before = rig.camera.position.clone();
+      rig.revealCues(cues);
+      expect(rig.flying, choice).toBe(false);
+      expect(rig.camera.position.distanceTo(before), choice).toBe(0);
+      rig.dispose();
+    }
   });
 });

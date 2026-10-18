@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
+import { displayName } from '../../math/format';
 import { parseExact as q } from '../../math/parse';
 import { templateScene } from '../../test/scenes';
 import { application, candidate, ref } from '../claim/core.testSupport';
@@ -13,6 +14,9 @@ import { sourceAdmit } from '../rules/pilotSources';
 import { SECTION_AREA_RULES } from '../rules/sectionAreas';
 import { createMathTemplate } from './math';
 import { createSectionAreaTemplate, sectionAreaProfile } from './sectionAreas';
+import { fragmentFixture as replayedFragmentFixture } from './dihedralRealization.testSupport';
+import { genericSectionPartitions } from '../sections/genericPresentation';
+import { createSectionMathTemplate } from '../sections/templates';
 
 const square: Square = ['A', 'B', 'C', 'D'];
 const convex = (cycle: readonly string[]): Claim => ({ kind: 'convex-polygon', cycle });
@@ -253,8 +257,8 @@ describe('checked section area fragments', () => {
       expect(() => f.render({ ...f.app }, f.context)).toThrow('outside its checked proof');
       expect(() => f.render({ ...f.app, snapshot: 'foreign' }, f.context)).toThrow('outside its checked proof');
     }
-    expect(fixtures[3].fragment().lines).toEqual([]);
-    expect(sectionAreaProfile(fixtures[3].app, new Map())).toBe(0);
+    expect(fixtures[3].fragment().lines).toEqual(['S_{KPQRUV}=26\\sqrt{3}']);
+    expect(sectionAreaProfile(fixtures[3].app, new Map())).toBe(1);
     const projectedFragment = fixtures[2].fragment();
     expect(projectedFragment.notes.join(' ')).toContain('Каждая вершина ортогонально спроектирована');
     expect(projectedFragment.planes).toEqual(['cut', 'base']);
@@ -268,6 +272,21 @@ describe('checked section area fragments', () => {
     );
     expect(projectedFragment.lines.join('\n')).toContain('26\\sqrt{3}');
     expect(fixtures[1].fragment().lines.join('\n')).toContain('36-10=26');
+    const replayed = replayedFragmentFixture(
+      snapshot,
+      projectionInputs,
+      { kind: 'section.area-projection', cycle, projected, first: 'cut', second: 'base' },
+      SECTION_AREA_RULES.find((rule) => rule.id === 'section.area-projection')!,
+    );
+    const diagram = createSectionMathTemplate(replayed.snapshot, replayed.proof)(
+      { id: 'projection-comparison', applications: [replayed.root], dependsOn: [] },
+      replayed.context.naming,
+    );
+    expect(diagram.cues.filter((cue) => cue.kind === 'polygon')).toHaveLength(2);
+    expect(diagram.cues.some((cue) => cue.kind === 'plane' || cue.kind === 'segment')).toBe(false);
+    expect(new Set(diagram.cues.flatMap((cue) => (cue.kind === 'point' ? [cue.label] : [])))).toEqual(
+      new Set([...cycle, ...projected].map(displayName)),
+    );
   });
   it('writes the pyramid two-triangle sum and keeps its shared diagonal in the cues', () => {
     const scene = templateScene('pyramid', { n: '4', a: '6', h: '6' });
@@ -345,5 +364,54 @@ describe('checked section area fragments', () => {
     expect(en.uses).toEqual(ru.uses);
     expect(en.notes.join(' ').length).toBeLessThanOrEqual(340);
     // New English messages are handed to the catalog owner; this lane never edits catalogs.
+  });
+});
+
+describe('independent section area conclusion', () => {
+  it('renders a nonempty final block when long parent annotations prevent contraction', () => {
+    const rule = SECTION_AREA_RULES.find((entry) => entry.id === 'section.area-goal')!;
+    const f = replayedFragmentFixture(
+      world(),
+      [{ kind: 'section-boundary', plane: 'cut', cycle }, metric(cycle, '2028')],
+      { kind: 'section.area-goal', plane: 'cut', cycle },
+      rule,
+    );
+    const groups = genericSectionPartitions(
+      f.snapshot,
+      f.proof,
+      (app) => (app.id === f.root.id ? sectionAreaProfile(app, new Map())! : 1),
+      (app) => (app.id === f.root.id ? 108 : 330),
+    );
+    expect(groups).toContainEqual([f.root.id]);
+    const plan = buildRenderPlan(f.snapshot, f.proof, [sourceAdmit, rule], {
+      policy: { id: 'long-parent-annotations', partition: () => groups, split: (block) => [block.applications.map((app) => app.id)] },
+    });
+    for (const locale of ['ru', 'en'] as const) {
+      setAppLocale(locale);
+      const render = createSectionAreaTemplate(f.snapshot, f.proof, f.math);
+      const result = renderProof(f.snapshot, f.proof, plan, (block, naming) => {
+        const app = block.applications[0];
+        const applicationNaming = block.grouped ? naming.forApplication(app.id) : naming;
+        const cues = [{ kind: 'polygon' as const, points: cycle.map((point) => f.proof.points[point]), color: 'a' as const }];
+        if (app.id === f.root.id) {
+          const fragment = render(app, { block, naming: applicationNaming })!;
+          return { title: fragment.title, lines: fragment.lines, note: fragment.notes.join(' '), uses: fragment.uses, cues };
+        }
+        // Isolate the annotation budget from the source formula's mathematical content.
+        const claim = app.outputs[0];
+        const polygon = cycle.map((point) => applicationNaming.point(point).name).join('');
+        return {
+          title: 'Retained premise',
+          lines: [claim.kind === 'section-boundary' ? `\\Sigma=${polygon}` : `S_{${polygon}}=26\\sqrt{3}`],
+          note: 'Retained premise explanation. '.padEnd(330, '.'),
+          uses: cycle,
+          cues,
+        };
+      });
+      expect(result.steps.at(-1)!.lines).toEqual(['S_{KPQRUV}=26\\sqrt{3}']);
+      expect(result.steps.every((step) => step.lines.length > 0 && step.note!.length <= 340)).toBe(true);
+      expect(result.diagnostics[result.steps.at(-1)!.id]).toEqual([f.root.id]);
+      if (locale === 'en') expect(result.steps.at(-1)!.note).not.toMatch(/[А-Яа-яЁё]/);
+    }
   });
 });

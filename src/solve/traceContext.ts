@@ -7,6 +7,7 @@ import { parallelFaceIndices, parallelFacesReason, readFigure } from './figurePa
 import { namedPlane, planeLabel, sectionInNamedOrder } from './planeNames';
 import { labelPolygon, nameLabel, type PolygonLabel } from './helpers';
 import { routeLabels } from './routes';
+import { auxiliaryCarrierMembership, traceAuxiliaryCarriers } from './traceAuxiliaryCarriers';
 import { standardSections } from './standardSections';
 import { planeOfSlot } from './givenPlane';
 import { type Cue, type Pt, type SolutionStep, type SolveInput } from './types';
@@ -44,6 +45,7 @@ export function traceContext(
   input: SolveInput,
   names: readonly { at: V3; name: string }[],
   target: readonly V3[] | null,
+  auxiliaryCarrierLimit?: number,
 ): { stop: Work } | { ctx: TraceContext } {
   const ctx = { names, target } as TraceContext;
   const faces = input.faces ?? [];
@@ -313,10 +315,8 @@ export function traceContext(
     }
   }
 
-  // ─── the diagonal sections a route may draw a trace in ───
-  // Only the figure's catalogue (owner's decision, stage 7): a plane the definition names,
-  // never one the coordinates suggest. A section parallel to α, or holding a line of α among
-  // its sides, has no trace to add.
+  // Template sections accelerate the general incidence carriers. A parallel plane or a
+  // side already contained in alpha supplies no additional trace incidence.
   const sections: Face[] = [];
   const alphaSections: Face[] = [];
   ctx.sections = sections;
@@ -394,11 +394,21 @@ export function traceContext(
       sections.push(built(read.faces.length + sections.length));
     }
   }
+  const generated = traceAuxiliaryCarriers(input, ctx, auxiliaryCarrierLimit);
+  ctx.carrierGeneration = generated.generation;
+  for (const carrier of generated.carriers) {
+    for (const edge of carrier.edges) {
+      if (edgePoints.has(edge.key)) continue;
+      const hit = crossPlane(edge.from, vSub(edge.to, edge.from), alpha);
+      edgePoints.set(edge.key, hit.ok ? hit.at : null);
+    }
+    sections.push(carrier);
+  }
   // A given point stands in a section as a corner or on the line of a side, never inside it:
   // inside, only coordinates would say it lies there.
   for (const intro of givenIntro) {
     for (const section of sections) {
-      const where = membership(section, intro.at);
+      const where = section.section?.auxiliary ? auxiliaryCarrierMembership(input, section, intro) : membership(section, intro.at);
       if (where && where.kind !== 'face') intro.given!.memberships.set(section.index, where);
     }
   }

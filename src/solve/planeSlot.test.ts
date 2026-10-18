@@ -4,7 +4,6 @@ import { radIsZero } from '../math/rad';
 import { createInitialState, reducer, type Action, type AppState } from '../app/store';
 import { getMethodOptions } from './methods';
 import { solutionQuestion } from './question';
-import { solveSchool } from './school';
 import { planeOfSlot, solve } from './solvers';
 import { threePointPlaneOnly, type Pt, type SlotValue, type SolveInput } from './types';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
@@ -81,10 +80,14 @@ describe('planeOfSlot', () => {
 describe('solve() for a plane given by parallelism', () => {
   it('refuses it in a field that keeps three points, before any method', () => {
     const { state, k, l, id } = cube();
-    const slots = { line: [id('A'), id('C1')], plane: { refs: [k, l, id('B'), id('B1')], form: 'parallel-line' as const } };
-    const input = inputOf(run(state, { type: 'set-task-kind', kind: 'angle-line-plane' }), slots);
+    const slots = { plane1: [id('A'), id('B'), id('C')], plane2: { refs: [k, l, id('B'), id('B1')], form: 'parallel-line' as const } };
+    const input = inputOf(run(state, { type: 'set-task-kind', kind: 'angle-planes' }), slots);
     for (const method of ['coordinate', 'synthetic', 'traces'] as const) {
-      expect(solve('angle-line-plane', { ...input, method })).toEqual({ ok: false, error: threePointPlaneOnly({ label: 'Плоскость' }) });
+      expect(solve('angle-planes', { ...input, method })).toEqual({
+        ok: false,
+        error: threePointPlaneOnly({ label: 'Вторая плоскость' }),
+        search: { status: 'not-searched', family: 'public', outcome: 'validation' },
+      });
     }
   });
 
@@ -104,7 +107,7 @@ describe('solve() for a plane given by parallelism', () => {
     }
   });
 
-  it('each method answers for itself: coordinates, traces and the geometric method solve the form', () => {
+  it('keeps coordinate and trace support while declining an unsupported geometric configuration', () => {
     const { state, k, l, id } = cube();
     const built = run(state, { type: 'add-section', plane: { refs: [k, l, id('B'), id('B1')], form: 'parallel-line' } });
     const asked = run(built, { type: 'set-task-from-section', id: built.scene.sections[0].id });
@@ -115,17 +118,10 @@ describe('solve() for a plane given by parallelism', () => {
       expect(reason(method), method).toBeUndefined();
       expect(options.find((option) => option.method === method)?.available, method).toBe(true);
     }
-    // The geometric method argues this section from its traces and is within the length limit (`sectionLimit.test.ts`).
-    expect(options.find((option) => option.method === 'synthetic')?.available).toBe(true);
-    expect(reason('synthetic')).toBeUndefined();
-    // It locates every corner by the construction and prints the same area as the coordinates.
-    const area = (method: 'coordinate' | 'synthetic') => {
-      const outcome =
-        method === 'synthetic' ? solveSchool('section', inputOf(asked), 'synthetic') : solve('section', { ...inputOf(asked), method });
-      if (!outcome.ok) throw new Error(outcome.error);
-      return outcome.solution.answerTex;
-    };
-    expect(area('synthetic')).toBe(area('coordinate'));
+    expect(options.find((option) => option.method === 'synthetic')?.available).toBe(false);
+    expect(reason('synthetic')).toBeTruthy();
+    expect(solve('section', { ...inputOf(asked), method: 'synthetic' }).ok).toBe(false);
+    expect(solve('section', { ...inputOf(asked), method: 'coordinate' }).ok).toBe(true);
   });
 
   it('names the plane in the question as the field names it', () => {

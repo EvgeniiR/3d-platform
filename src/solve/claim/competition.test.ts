@@ -89,11 +89,199 @@ beforeEach(() => {
 });
 
 describe('bounded immutable plan competition', () => {
-  it.each([0, 3])('rejects %i plans before search with honest empty statistics', (count) => {
+  it.each([0])('rejects %i plans before search with honest empty statistics', (count) => {
     const { request, a } = fixture();
     const result = compete({ ...request, plans: Array.from({ length: count }, (_, i) => ({ ...a.plan, id: String(i) })) });
     expect(result).toEqual({ status: 'invalid-input', reason: 'plans', attempts: [], stats: stats() });
     expect(searchMock).not.toHaveBeenCalled();
+  });
+
+  it('admits more than three finite plans and reports an explicit candidate cap', () => {
+    const { request, a } = fixture();
+    searchMock.mockReturnValue(missed());
+    const plans = Array.from({ length: 40 }, (_, i) => ({ ...a.plan, id: `plan-${String(i).padStart(2, '0')}` }));
+    const result = compete({ ...request, plans, candidateBudget: 5, limits: { proposals: 100 } });
+    expect(result).toMatchObject({
+      status: 'not-found',
+      reason: 'budget',
+      candidates: { available: 40, attempted: 5, budget: 5, capHit: true },
+    });
+    expect(result.candidates?.unsearchedPlanIds).toEqual(plans.slice(5).map((p) => p.id));
+    expect(result.attempts.map((a) => a.allocatedLimits.proposals)).toEqual([34, 33, 33, 50, 50]);
+    expect(searchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it('schedules technique classes fairly and keeps cap evidence on a replayed winner', () => {
+    const { request, a } = fixture();
+    searchMock.mockReturnValue(a.found);
+    const fans = Array.from({ length: 40 }, (_, i) => ({ ...a.plan, id: `fan-${String(i).padStart(2, '0')}`, searchClass: 'fan' }));
+    const projection = { ...a.plan, id: 'projection', searchClass: 'projection' };
+    const result = compete({ ...request, plans: [...fans, projection], candidateBudget: 2 });
+    expect(result.status).toBe('proved');
+    if (result.status !== 'proved') return;
+    expect(result.attempts.map((a) => a.id)).toEqual(['fan-00', 'projection']);
+    expect(result.search).toBe('bounded');
+    expect(result.candidates).toMatchObject({
+      available: 41,
+      attempted: 2,
+      capHit: true,
+      unsearchedPlanIds: fans.slice(1).map((p) => p.id),
+    });
+  });
+
+  it('gives meaningful batches the recycled actual work instead of dividing every proof by all candidates', () => {
+    const { request, a } = fixture();
+    const plans = Array.from({ length: 12 }, (_, i) => ({ ...a.plan, id: `plan-${String(i).padStart(2, '0')}` }));
+    searchMock.mockImplementation(({ limits }) =>
+      missed({
+        facts: Math.min(100, limits?.facts ?? 0),
+        applications: Math.min(100, limits?.applications ?? 0),
+        combinations: Math.min(100, limits?.combinations ?? 0),
+      }),
+    );
+    const result = compete({ ...request, plans });
+    expect(result.attempts.every((a) => a.allocatedLimits.facts === 512 && a.allocatedLimits.applications === 2048)).toBe(true);
+    expect(result.attempts.slice(0, 3).map((a) => a.allocatedLimits.combinations)).toEqual([2731, 2731, 2730]);
+    expect(result.attempts.slice(3, 6).map((a) => a.allocatedLimits.combinations)).toEqual([2631, 2631, 2630]);
+    expect(result.candidates).toMatchObject({ available: 12, attempted: 12, completed: 12, batchSize: 3, capHit: false });
+    expect(result.stats.combinations).toBeLessThanOrEqual(searchLimits().combinations);
+  });
+
+  it('reserves a first sample for later technique classes before recycling work to sibling fans', () => {
+    const { request, a } = fixture();
+    const plans = Array.from({ length: 4 }, (_, i) => ({ ...a.plan, id: `technique-${i}`, searchClass: `technique-${i}` }));
+    searchMock.mockReturnValue(missed({ facts: 100, applications: 100, combinations: 100 }));
+    const result = compete({ ...request, plans });
+    expect(result.attempts.map((a) => a.allocatedLimits.combinations)).toEqual([2048, 2048, 2048, 7892]);
+    expect(result.attempts.every((a) => a.allocatedLimits.facts === 512)).toBe(true);
+    expect(result.candidates).toMatchObject({ attempted: 4, completed: 4, capHit: false });
+  });
+
+  it('uses a finite within-family enumeration estimate without overriding fair technique sampling', () => {
+    const { request, a } = fixture();
+    searchMock.mockReturnValue(missed());
+    const plans = [
+      { ...a.plan, id: 'a-expensive', searchClass: 'fan', searchPriority: 100 },
+      { ...a.plan, id: 'b-simple', searchClass: 'fan', searchPriority: 1 },
+      { ...a.plan, id: 'projection', searchClass: 'projection', searchPriority: 1000 },
+    ];
+    const result = compete({ ...request, plans, candidateBudget: 2 });
+    expect(result.attempts.map((attempt) => attempt.id)).toEqual(['b-simple', 'projection']);
+    expect(result.candidates?.unsearchedPlanIds).toEqual(['a-expensive']);
+    expect(compete({ ...request, plans: [{ ...a.plan, searchPriority: Number.NaN }] })).toMatchObject({
+      status: 'invalid-input',
+      reason: 'plans',
+    });
+  });
+
+  it('reserves an opportunity for distinct dependency approaches before equivalent variants', () => {
+    const { request, a } = fixture();
+    searchMock.mockReturnValue(missed({ proposals: 1, combinations: 1, expansions: 1, goals: 1 }));
+    const plans = [
+      ...Array.from({ length: 8 }, (_, i) => ({
+        ...a.plan,
+        id: `variant-${i}`,
+        searchClass: 'direct',
+        searchApproach: 'median-dependencies',
+        searchPriority: 1,
+      })),
+      { ...a.plan, id: 'structural', searchClass: 'direct', searchApproach: 'midline-and-plane', searchPriority: 2 },
+      ...Array.from({ length: 8 }, (_, i) => ({
+        ...a.plan,
+        id: `fan-${i}`,
+        searchClass: 'fan',
+        searchApproach: 'fan-dependencies',
+        searchPriority: 1,
+      })),
+    ];
+    for (const inventory of [plans, [...plans].reverse()]) {
+      const result = compete({
+        ...request,
+        plans: inventory,
+        candidateBudget: 3,
+        limits: { proposals: 90, combinations: 90, expansions: 90, goals: 90 },
+      });
+      expect(result.attempts.map((a) => a.id)).toEqual(['variant-0', 'fan-0', 'structural']);
+      expect(result.attempts.map((a) => a.allocatedLimits.proposals)).toEqual([30, 30, 30]);
+      expect(result.attempts.every((a) => a.searchApproach && a.searchPriority !== undefined)).toBe(true);
+      expect(result.stats.proposals).toBeLessThanOrEqual(90);
+      expect(result.candidates?.unsearchedPlanIds).toHaveLength(14);
+    }
+    expect(compete({ ...request, plans: [{ ...a.plan, searchApproach: ' ' }] })).toMatchObject({
+      status: 'invalid-input',
+      reason: 'plans',
+    });
+  });
+
+  it('keeps a useful initial allocation when a technique has many distinct dependency approaches', () => {
+    const { request, a } = fixture();
+    searchMock.mockImplementation(({ limits }) => missed({ proposals: limits!.proposals, combinations: 1, expansions: 1, goals: 1 }));
+    const plans = Array.from({ length: 32 }, (_, i) => ({
+      ...a.plan,
+      id: `approach-${String(i).padStart(2, '0')}`,
+      searchClass: 'direct',
+      searchApproach: `geometry-${i}`,
+      searchPriority: i,
+    }));
+    const result = compete({ ...request, plans, limits: { proposals: 90 } });
+    expect(result.attempts.map((a) => a.allocatedLimits.proposals)).toEqual([30, 30, 30]);
+    expect(new Set(result.attempts.map((a) => a.searchApproach)).size).toBe(3);
+    expect(result.stats.proposals).toBe(90);
+    expect(result.candidates).toMatchObject({
+      available: 32,
+      attempted: 3,
+      capHit: true,
+      unsearchedPlanIds: plans.slice(3).map((p) => p.id),
+    });
+  });
+
+  it('keeps a zero candidate budget observable without searching or rejecting mathematical plans', () => {
+    const { request } = fixture();
+    const result = compete({ ...request, candidateBudget: 0 });
+    expect(result).toMatchObject({
+      status: 'not-found',
+      reason: 'budget',
+      candidates: { available: 2, attempted: 0, budget: 0, capHit: true },
+    });
+    expect(searchMock).not.toHaveBeenCalled();
+    for (const candidateBudget of [-1, 1.5, Number.NaN, 1_000_001])
+      expect(compete({ ...request, candidateBudget })).toMatchObject({ status: 'invalid-input', reason: 'plans' });
+    for (const candidateBatchSize of [-1, 0, 1.5, Number.NaN, 1_000_001])
+      expect(compete({ ...request, candidateBatchSize })).toMatchObject({ status: 'invalid-input', reason: 'plans' });
+  });
+
+  it('keeps a winner when screen partition changes both its block count and IDs', () => {
+    const { request, a, b } = fixture(2, 2, split);
+    const first = compete(request);
+    const regrouped = buildRenderPlan(a.plan.snapshot, a.found.proof, request.registry, { policy: whole });
+    const regroupedB = buildRenderPlan(b.plan.snapshot, b.found.proof, request.registry, { policy: whole });
+    searchMock.mockImplementation(({ rules }) =>
+      rules === a.plan.rules ? { ...a.found, renderPlan: regrouped } : { ...b.found, renderPlan: regroupedB },
+    );
+    const next = compete({ ...request, renderPolicy: whole });
+    expect(first.status).toBe('proved');
+    expect(next.status).toBe('proved');
+    if (first.status !== 'proved' || next.status !== 'proved') return;
+    expect(next.planId).toBe(first.planId);
+    expect(next.candidate).toEqual(first.candidate);
+    expect(next.proof.quality).toEqual(first.proof.quality);
+    expect(next.renderPlan.blocks.length).toBeLessThan(first.renderPlan.blocks.length);
+  });
+
+  it('preserves three independent rivals under one split request budget', () => {
+    const { request, a, b } = fixture();
+    const plans = [a.plan, b.plan, { ...a.plan, id: 'area-projection', rules: [...a.plan.rules] }];
+    searchMock.mockImplementation(() => missed());
+    const limits = { facts: 15, applications: 18, proposals: 21, combinations: 24, expansions: 27, goals: 30 };
+    const result = compete({ ...request, plans, limits });
+    expect(result.status).toBe('not-found');
+    expect(result.attempts.map((attempt) => attempt.id)).toEqual(plans.map((plan) => plan.id).sort());
+    expect(searchMock).toHaveBeenCalledTimes(3);
+    for (const [key, limit] of Object.entries(limits)) {
+      if (key === 'facts' || key === 'applications')
+        expect(result.attempts.every((attempt) => attempt.allocatedLimits[key] === limit)).toBe(true);
+      else expect(result.attempts.reduce((sum, attempt) => sum + attempt.allocatedLimits[key as keyof typeof limits], 0)).toBe(limit);
+    }
   });
 
   it('rejects duplicate or empty IDs, invalid budgets and altered focused cost/check metadata', () => {
@@ -112,7 +300,7 @@ describe('bounded immutable plan competition', () => {
     expect(searchMock).not.toHaveBeenCalled();
   });
 
-  it('divides exactly six additive quotas by stable plan ID without redistribution or retries', () => {
+  it('divides computational work quotas while retaining complete per-plan closure capacities', () => {
     const { request } = fixture();
     searchMock.mockReturnValue(missed());
     const limits = searchLimits({
@@ -132,8 +320,8 @@ describe('bounded immutable plan competition', () => {
     expect(searchMock).toHaveBeenCalledTimes(2);
     expect(result.attempts.map((attempt) => attempt.id)).toEqual(['geometry', 'volume']);
     expect(result.attempts.map((attempt) => attempt.allocatedLimits)).toEqual([
-      { ...limits, facts: 4, applications: 5, proposals: 6, combinations: 7, expansions: 8, goals: 9 },
-      { ...limits, facts: 3, applications: 4, proposals: 5, combinations: 6, expansions: 7, goals: 8 },
+      { ...limits, proposals: 6, combinations: 7, expansions: 8, goals: 9 },
+      { ...limits, proposals: 5, combinations: 6, expansions: 7, goals: 8 },
     ]);
     for (const [call] of searchMock.mock.calls) {
       expect(call.context).toEqual(request.context);
@@ -168,13 +356,10 @@ describe('bounded immutable plan competition', () => {
     for (const auxiliaries of [0, 1, 2, 3, 4, 99]) {
       const result = compete({ ...request, plans, limits: { auxiliaries } });
       expect(result.status).toBe('not-found');
-      expect(result.attempts.map((a) => a.allocatedLimits.auxiliaries)).toEqual([Math.min(auxiliaries, 3), Math.min(auxiliaries, 3)]);
-      for (const key of ['facts', 'applications', 'proposals', 'combinations', 'expansions', 'goals'] as const)
+      expect(result.attempts.map((a) => a.allocatedLimits.auxiliaries)).toEqual([auxiliaries, auxiliaries]);
+      for (const key of ['proposals', 'combinations', 'expansions', 'goals'] as const)
         expect(result.attempts.reduce((sum, a) => sum + a.allocatedLimits[key], 0)).toBe(searchLimits()[key]);
-      expect(searchMock.mock.calls.slice(-2).map(([request]) => request.limits?.auxiliaries)).toEqual([
-        Math.min(auxiliaries, 3),
-        Math.min(auxiliaries, 3),
-      ]);
+      expect(searchMock.mock.calls.slice(-2).map(([request]) => request.limits?.auxiliaries)).toEqual([auxiliaries, auxiliaries]);
     }
     searchMock.mockClear();
     expect(compete({ ...request, plans: [{ ...plans[0], auxiliaryAllowance: 4 }] })).toMatchObject({
@@ -362,13 +547,13 @@ describe('bounded immutable plan competition', () => {
     expect(result.stats.applications).toBe(5);
   });
 
-  it('uses the actual refined block count only after equal pedagogical costs', () => {
-    const { request, a } = fixture(2, 2, split);
+  it('uses mathematical quality and semantic wiring independently of refined block count', () => {
+    const { request, a, b } = fixture(2, 2, split);
     const result = compete(request);
     expect(result.status).toBe('proved');
     if (result.status !== 'proved') return;
-    expect(result.planId).toBe('geometry');
-    expect(result.renderPlan).toBe(a.found.renderPlan);
+    expect(result.proof.quality?.cost).toBe(Math.min(a.found.proof.quality!.cost, b.found.proof.quality!.cost));
+    expect(result.renderPlan).toBe(result.planId === a.plan.id ? a.found.renderPlan : b.found.renderPlan);
   });
 
   it('uses structural proof signature before plan IDs or caller order, then stable IDs for identical proofs', () => {
@@ -495,8 +680,11 @@ describe('bounded immutable plan competition', () => {
 });
 
 describe('school continuation competition seam with cached search', () => {
-  it.each([1, 2])('keeps cost first and ranks actual continuation blocks at cost %i', (directCost) => {
+  it.each([1, 2])('keeps the same mathematical winner through continuation expansion at legacy cost %i', (directCost) => {
     const { a, b, rules, request } = fixture(directCost, 2);
+    const baseline = compete(request);
+    if (baseline.status !== 'proved') throw Error('Expected baseline winner');
+    searchMock.mockClear();
     const schoolPresentation: SchoolContinuationPolicy = {
       id: 'cached-test-continuation',
       select: (_snapshot, proof) => ({
@@ -512,9 +700,10 @@ describe('school continuation competition seam with cached search', () => {
     const result = compete({ ...request, schoolPresentation });
     if (result.status !== 'proved') throw Error('Expected cached winner');
     expectTypeOf(result.renderPlan).toEqualTypeOf<SchoolRenderPlan>();
-    expect(result.planId).toBe(directCost < 2 ? a.plan.id : b.plan.id);
-    expect(result.renderPlan).toBe(directCost < 2 ? renderPlan : b.found.renderPlan);
-    expect(result.proof.cost).toBe(directCost < 2 ? directCost : 2);
+    expect(result.planId).toBe(baseline.planId);
+    expect(result.renderPlan).toBe(baseline.planId === a.plan.id ? renderPlan : b.found.renderPlan);
+    expect(result.proof.cost).toBe(baseline.proof.cost);
+    expect(result.proof.quality).toEqual(baseline.proof.quality);
     expect(schoolPlanRootBlock(result.renderPlan, result.proof.root)).toBeDefined();
     for (const [sent] of searchMock.mock.calls) expect(sent.schoolPresentation).toBe(schoolPresentation);
   });

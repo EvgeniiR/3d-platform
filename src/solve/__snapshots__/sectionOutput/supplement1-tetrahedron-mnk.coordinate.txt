@@ -28,9 +28,9 @@ warnings: none
    \begin{aligned}K&=\dfrac{C+D}2\\&=\dfrac{\left(0;\ 4;\ 0\right)+\left(0;\ 0;\ 9\right)}{2}\\&=\left(0;\ 2;\ \dfrac{9}{2}\right)\end{aligned}
    note: Координаты середины — полусуммы соответствующих координат концов отрезка.
 7. Нормаль плоскости  [cutting-plane-normal]
-   \vec{w} = \overrightarrow{MN} \times \overrightarrow{MK}
-   \vec{w} = \begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\1 & \dfrac{4}{3} & 0\\-3 & 2 & \dfrac{9}{2}\end{vmatrix}
-   \vec{w} = \left(6;\ -\dfrac{9}{2};\ 6\right)
+   \vec{w}_{MNK}=\overrightarrow{MN}\times\overrightarrow{MK}
+   \vec{w}_{MNK}=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\1 & \dfrac{4}{3} & 0\\-3 & 2 & \dfrac{9}{2}\end{vmatrix}=\left(6;\ -\dfrac{9}{2};\ 6\right)
+   \vec{w}=\vec{w}_{MNK}
    \vec{n} = \dfrac{2}{3}\cdot \vec{w}
    \vec{n} = \left(4;\ -3;\ 4\right)
    note: Два непараллельных вектора из одной точки задают плоскость. Векторное произведение перпендикулярно обоим, а всякий вектор плоскости раскладывается по ним — значит, оно перпендикулярно и всей плоскости. Пропорциональный вектор перпендикулярен той же плоскости, поэтому нормаль сокращаем.
@@ -50,10 +50,10 @@ warnings: none
    f(\vec r(t))=f(\vec a)+t(f(\vec b)-f(\vec a))=0
    note: Параметр t задаёт точку ребра между его концами. Подстановка в уравнение плоскости даёт линейное уравнение для t. Постоянные компоненты сохраняются, а меняющиеся вычисляем по найденному параметру.
 11. Пересечение с ребром DA  [section-edge-A-D]
-   P_{1}=D+t\,\overrightarrow{DA}
-   24+t\cdot\left(-36\right)=0
-   t=\dfrac{-24}{-36}=\dfrac{2}{3}
-   0<t<1
+   P_{1}=D+t_{DA}\,\overrightarrow{DA}
+   24+t_{DA}\cdot\left(-36\right)=0
+   t_{DA}=\dfrac{-24}{-36}=\dfrac{2}{3}
+   0<t_{DA}<1
    z_{P_{1}}=9+\dfrac{2}{3}\cdot\left(-9\right)=3
    P_{1}=\left(0;\ 0;\ 3\right)
    note: Подстановка даёт параметр между 0 и 1: точка лежит на самом ребре. Вычисляем меняющиеся координаты; остальные совпадают с координатами обоих концов.
@@ -66,12 +66,14 @@ warnings: none
    N\to M\to P_{1}\to K
    note: Найденные точки соединяем по общим граням; вершины перечислены в порядке обхода. Сечение — четырёхугольник NMP₁K.
 14. Векторное произведение для треугольника NMP₁  [section-area-triangle-1]
-   \vec{u_{1}}=\overrightarrow{NM}\times\overrightarrow{NP_{1}}
-   \begin{aligned}\vec{u_{1}}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-1 & -\dfrac{4}{3} & 0\\-4 & -\dfrac{4}{3} & 3\end{vmatrix}\\&=\left(-4;\ 3;\ -4\right)\end{aligned}
+   \vec{w}_{NMP_{1}}=\overrightarrow{NM}\times\overrightarrow{NP_{1}}
+   \vec{w}_{NMP_{1}}=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-1 & -\dfrac{4}{3} & 0\\-4 & -\dfrac{4}{3} & 3\end{vmatrix}=\left(-4;\ 3;\ -4\right)
+   \vec{u_{1}}=\vec{w}_{NMP_{1}}
    note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
 15. Векторное произведение для треугольника NP₁K  [section-area-triangle-2]
-   \vec{u_{2}}=\overrightarrow{NP_{1}}\times\overrightarrow{NK}
-   \begin{aligned}\vec{u_{2}}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-4 & -\dfrac{4}{3} & 3\\-4 & \dfrac{2}{3} & \dfrac{9}{2}\end{vmatrix}\\&=\left(-8;\ 6;\ -8\right)\end{aligned}
+   \vec{w}_{NP_{1}K}=\overrightarrow{NP_{1}}\times\overrightarrow{NK}
+   \vec{w}_{NP_{1}K}=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-4 & -\dfrac{4}{3} & 3\\-4 & \dfrac{2}{3} & \dfrac{9}{2}\end{vmatrix}=\left(-8;\ 6;\ -8\right)
+   \vec{u_{2}}=\vec{w}_{NP_{1}K}
    note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
 16. Сумма векторных произведений  [section-area-sum]
    \vec{u} = \vec{u_{1}}+\vec{u_{2}}

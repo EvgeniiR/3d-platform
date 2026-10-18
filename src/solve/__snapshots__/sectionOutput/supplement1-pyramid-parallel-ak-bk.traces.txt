@@ -2,72 +2,165 @@ question: Сечение плоскостью (M ∥ AK, BK)
 answer: S = \dfrac{\sqrt{21}}{3} \approx 1,5275
 warnings: none
 
-1. След на грани ACS параллелен AK  [traces-face-ACS]
-   \alpha=(M \parallel AK, BK)
-   M\in AS\subset(ACS)
-   AK\parallel\alpha
-   AK\subset(ACS)
-   \alpha\cap(ACS)=MP_{2}\parallel AK
-   MP_{2}\cap CS=P_{2}
-   note: Плоскость α параллельна AK по условию, а AK лежит в плоскости грани ACS, поэтому α пересекает её по прямой, параллельной AK, — проводим её через M. Сторона сечения — MP₂; P₂ — пересечение следа с ребром CS.
-2. След на грани BCS параллелен BK  [traces-face-BCS]
-   P_{2}\in CS\subset(BCS)
-   BK\parallel\alpha
-   BK\subset(BCS)
-   \alpha\cap(BCS)=P_{2}P_{1}\parallel BK
-   P_{2}P_{1}\cap BS=P_{1}
-   note: Плоскость α параллельна BK по условию, а BK лежит в плоскости грани BCS, поэтому α пересекает её по прямой, параллельной BK, — проводим её через P₂. Сторона сечения — P₂P₁; P₁ — пересечение следа с ребром BS.
-3. След на грани ABS  [traces-face-ABS]
-   M\in AS\subset(ABS)
-   P_{1}\in BS\subset(ABS)
-   \alpha\cap(ABS)=MP_{1}
-   note: M лежит на ребре AS, P₁ лежит на ребре BS: обе точки лежат в секущей плоскости и в плоскости грани ABS, поэтому прямая MP₁ — след α на этой грани. Внутри грани след — сторона сечения MP₁.
-4. Замыкаем многоугольник сечения  [traces-close]
-   \alpha\cap ABCS=P_{1}MP_{2}
-   note: На каждой грани, которую пересекает плоскость, найдена сторона сечения: она лежит и на поверхности многогранника, и в секущей плоскости. У выпуклого многогранника замкнутый контур этих сторон и есть всё сечение — треугольник P₁MP₂.
-5. Подобие треугольников SMP₂ и SAK  [trace-similarity-P2]
-   MP_{2}\parallel AK
-   \triangle SMP_{2}\sim\triangle SAK
-   SM=\dfrac{1}{3}\,AS
-   SP_{2}=\dfrac{1}{3}\,SK=\dfrac{1}{6}\,CS
-   \dfrac{CP_{2}}{P_{2}S}=5
-   note: MP₂ ∥ AK — так проведён след, поэтому прямая MP₂ отсекает от сторон угла S пропорциональные отрезки: SP₂ : SK = SM : SA.
-6. Подобие треугольников SP₂P₁ и SKB  [trace-similarity-P1]
-   P_{2}P_{1}\parallel BK
-   \triangle SP_{2}P_{1}\sim\triangle SKB
-   SP_{2}=\dfrac{1}{6}\,CS=\dfrac{1}{3}\,SK
-   SP_{1}=\dfrac{1}{3}\,BS
-   \dfrac{BP_{1}}{P_{1}S}=2
-   note: P₂P₁ ∥ BK — так проведён след, поэтому прямая P₂P₁ отсекает от сторон угла S пропорциональные отрезки: SP₁ : SB = SP₂ : SK.
-7. Система координат  [traces-coordinate-frame]
-   \vec e_x\perp\vec e_y,\quad\vec e_z\perp Oxy
-   |\vec e_x|=|\vec e_y|=|\vec e_z|=1
-   O=(0;0;0),\quad Ox\uparrow\uparrow AB
-   note: Начало координат — центр основания O; Ox сонаправлена с лучом AB, Oy — в плоскости основания, Oz — перпендикулярно основанию, в сторону вершины S. Основание лежит в плоскости Oxy (z = 0).
-8. Координаты вершин основания  [traces-coordinate-base]
-   \ell=AB=6,\quad n=3,\quad\theta=\dfrac{360^\circ}{n}=120^\circ
-   \begin{aligned}\vec c&=\left(\dfrac{\ell}{2};\dfrac{\ell}{2\operatorname{tg} 60^\circ};0\right)\\&=\left(3;\ \sqrt{3};\ 0\right)\end{aligned}
-   A=-\vec c=\left(-3;\ -\sqrt{3};\ 0\right)
-   \begin{aligned}B&=(\ell;0;0)-\vec c\\&=\left(3;\ -\sqrt{3};\ 0\right)\end{aligned}
-   \begin{aligned}C&=B+\ell\left(\cos 120^\circ;\ \sin 120^\circ;\ 0\right)\\&=\left(0;\ 2\sqrt{3};\ 0\right)\end{aligned}
-   note: ℓ — сторона основания, первая сторона лежит на Ox; каждая следующая повёрнута на θ, поэтому следующая вершина — предыдущая плюс вектор стороны ℓ(cos φ; sin φ), где φ последовательно равен 0°, θ, 2θ и так далее. Вектор c из первой вершины в центр O: половина стороны и радиус вписанной окружности; начало в центре, поэтому вычитаем c.
-9. Координаты вершины S  [traces-coordinate-height]
-   S=(0;0;h)=\left(0;\ 0;\ 6\right)
-   note: Вершина правильной пирамиды проектируется в центр основания, поэтому её x и y — координаты центра, а z равна высоте h.
-10. Точка M  [traces-derive-M]
-   t=\dfrac{1}{1+2}=\dfrac{1}{3}
-   \begin{aligned}M&=S+\dfrac{1}{3}\,\overrightarrow{SA}\\&=\left(0;\ 0;\ 6\right)+\dfrac{1}{3}\,\left(-3;\ -\sqrt{3};\ -6\right)\\&=\left(-1;\ -\dfrac{\sqrt{3}}{3};\ 4\right)\end{aligned}
-   note: Точка M отрезка SA имеет вид S + t(A − S). При делении отрезка в отношении m:n параметр t равен m/(m+n), считая от первого конца.
-11. Вершины сечения из построения  [traces-ratio-corners]
-   P_{2}=C+\dfrac{5}{6}\,\overrightarrow{CS}=\left(0;\ \dfrac{\sqrt{3}}{3};\ 5\right)
-   P_{1}=B+\dfrac{2}{3}\,\overrightarrow{BS}=\left(1;\ -\dfrac{\sqrt{3}}{3};\ 4\right)
-   note: Вершины сечения на рёбрах берём из построения: отношения, в которых они делят рёбра, найдены выше.
-12. Площадь сечения  [section-area]
-   \vec{u} = \overrightarrow{P_{1}M} \times \overrightarrow{P_{1}P_{2}}
-   \vec{u} = \begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-2 & 0 & 0\\-1 & \dfrac{2\sqrt{3}}{3} & 1\end{vmatrix}
-   \vec{u} = \left(0;\ 2;\ -\dfrac{4\sqrt{3}}{3}\right)
-   \begin{aligned}\left|\vec{u}\right|^{2}&=0^2+2^2\\&{}+\left(-\dfrac{4\sqrt{3}}{3}\right)^2\end{aligned}
-   \left|\vec{u}\right|=\sqrt{\dfrac{28}{3}}=\dfrac{2\sqrt{21}}{3}
-   S = \dfrac{1}{2}\cdot\dfrac{2\sqrt{21}}{3}
-   S = \dfrac{\sqrt{21}}{3}
-   note: Векторное произведение двух сторон треугольника по длине равно площади параллелограмма на них, то есть удвоенной площади треугольника. Половина этой длины и есть ответ.
+1. Свойства заданной фигуры  [proof-34765c6799ea6469058257795d860029]
+   AC=6
+   AB=6
+   \dfrac{\overline{SM}}{\overline{SA}}=\dfrac{1}{3}
+   \dfrac{\overline{SK}}{\overline{SC}}=\dfrac{1}{2}
+   BC=6
+   note: Указанные свойства заданы условием. Точка M делит SA в отношении SM : MA = 1 : 2 по условию. K — середина SC по условию.
+2. Грань многогранника: BCS  [proof-f3b1e41f5f190ccdc7a1c41dddcf6855]
+   A,B,S\in (ABS)
+   B,C,S\in (BCS)
+   note: Вершины грани принадлежат её плоскости; грань является выпуклым многоугольником. Вектор вдоль прямой в плоскости параллелен этой плоскости.
+3. Вершина вне плоскости грани: C  [proof-5dede6092a7a1829debb0a1b4ccfe355]
+   C\notin (ABS)
+   K\notin (ABS)
+   S\notin (ABC)
+   K\notin (ABC)
+   K\notin (SB)
+   K\notin (AB)
+   S\notin (AB)
+   note: Вершина выпуклого многогранника вне грани лежит вне её плоскости. Точка с ненулевой долей на прямой от точки плоскости к внешней точке также лежит вне плоскости; вместе с двумя её точками она задаёт невырожденный треугольник.
+4. Непараллельные прямые  [proof-4d087a961e65be389b254ea0f0d9f570]
+   SK\nparallel BK
+   K\in (CS)
+   BK\nparallel CS
+   note: Две доказанные различные точки на прямой определяют её направление. Две стороны невырожденного треугольника имеют непараллельные направления. Параллельный перенос направлений сохраняет их непараллельность.
+5. Заданная плоскость  [proof-61532973f7d175e5a907674d7d1aae5d]
+   M\in (M \parallel AK, BK)
+   AK\parallel (M \parallel AK, BK)
+   BK\parallel (M \parallel AK, BK)
+   note: Плоскость проходит через определяющие её точки и имеет заданные направления.
+6. Направленные отношения  [proof-e7c3b691ae97b58fa5372e73e1b900ef]
+   \overrightarrow{AK}\parallel (ABK)
+   \overrightarrow{AK}\parallel (M \parallel AK, BK)
+   \overrightarrow{BK}\parallel (ABK)
+   \overrightarrow{BK}\parallel (M \parallel AK, BK)
+   \overrightarrow{AK}\nparallel\overrightarrow{BK}
+   note: Две стороны невырожденного треугольника имеют непараллельные направления. В обеих плоскостях доказаны два непараллельных направления. Поэтому плоскости параллельны или совпадают.
+7. Принадлежность плоскости  [proof-4d7e500124b2bb81bd6c407721827cbd]
+   \overrightarrow{AB}\parallel (ABK)
+   \overrightarrow{AB}\parallel (M \parallel AK, BK)
+   note: Направления плоскостей совпадают, поэтому вектор, параллельный одной из них, параллелен другой.
+8. Принадлежность плоскости: P₁  [proof-f006a3027093b432bda153647f25a20e]
+   P_{1}\in (BS)
+   MP_{1}\parallel AB
+   \dfrac{\overline{SP_{1}}}{\overline{SB}}=\dfrac{1}{3}
+   P_{1}\in (M \parallel AK, BK)
+   note: Две стороны невырожденного треугольника имеют непараллельные направления. Через каждую найденную точку проводим указанную параллель до следующей грани. Теорема Фалеса определяет доли на рёбрах; параллели через точки секущей плоскости лежат в ней.
+9. Отрезки на одной прямой  [proof-df6ea88322c7a8797f449e51d3ed85c1]
+   P_{2}\in (CS)
+   P_{1}P_{2}\parallel BK
+   K,S,P_{2}\in (CS)
+   \overrightarrow{KS}\parallel\overrightarrow{SP_{2}}
+   note: Через P₁ проводим параллель BK до встречи P₂ с прямой CS. Ненулевые отрезки на одной прямой имеют параллельные направления.
+10. Направленные отношения: SP₁  [proof-0b98efb93a4b20f7ca7d1f87d9b0fb0f]
+   P_{1}\in (SB),\quad SP_{1}=\dfrac{1}{3}\,SB
+   note: Направленная доля задаёт вектор до точки; оставшаяся доля равна единице минус эта доля.
+11. Соответствующие стороны треугольников  [proof-f44e794aa1ee7f221535d484a9854ef6]
+   K\notin (SB)
+   P_{1}\in (SB),\quad SP_{1}=\dfrac{1}{3}\,SB
+   K\in (SP_{2})
+   P_{1}P_{2}\parallel BK
+   \triangle SP_{1}P_{2}\sim\triangle SBK
+   P_{2}\notin (SP_{1})
+   P_{2}\in (SK),\quad SP_{2}=\dfrac{1}{3}\,SK
+   P_{1}P_{2}\parallel BK,\quad P_{1}P_{2}=\dfrac{1}{3}\,BK
+   note: Соответствующие стороны параллельны. Их направленные отношения равны; порядок вершин сохраняет соответствие.
+12. Направленная доля точки  [proof-e02525c9a19947a978ed3fe74fef055d]
+   P_{2}\in (SK),\quad SP_{2}=\dfrac{1}{3}\,SK
+   \dfrac{\overline{SP_{2}}}{\overline{SK}}=\dfrac{1}{3}
+   note: Отношение сонаправленных или противоположно направленных векторов с общим началом является направленной долей точки.
+13. Принадлежность плоскости: P₂  [proof-5299e6d90ad5e5090a9159efc3d7b3dd]
+   P_{2}\in (M \parallel AK, BK)
+   note: Эта параллель через точку плоскости лежит в ней.
+14. Искомая направленная доля  [proof-164f55be50adf4d8ccfa80609d2c0858]
+   \dfrac{\overline{SK}}{\overline{SC}}=\dfrac{1}{2}
+   \dfrac{\overline{SP_{2}}}{\overline{SK}}=\dfrac{1}{3}
+   x=\dfrac{\overline{SP_{2}}}{\overline{SC}}
+   y=\dfrac{\overline{SK}}{\overline{SC}}
+   y=\dfrac{1}{2}
+   x-\dfrac{1}{3}\cdot y=0
+   x=\dfrac{1}{6}
+   \dfrac{\overline{SP_{2}}}{\overline{SC}}=\dfrac{1}{6}
+   note: x и y обозначают направленные доли относительно одного отрезка. Из доказанных равенств выражаем искомую долю.
+15. Точка деления вне плоскости  [proof-9a28b9b58e763895c24dcc273d69cab1]
+   P_{2}\notin (ABS)
+   P_{2}\notin (MP_{1})
+   note: Прямая через точку плоскости и внешнюю точку пересекает плоскость только в первой точке. Ненулевая доля исключает эту точку. Прямая через две точки плоскости лежит в этой плоскости. Третья точка вне плоскости не может лежать на этой прямой.
+16. Контур сечения: MP₁P₂  [proof-29d0961486654cc8ac05853ab313625c]
+   MP_{1}\subset (ABS)
+   P_{1}P_{2}\subset (BCS)
+   P_{2}M\subset (CAS)
+   \Sigma=MP_{1}P_{2}
+   note: На каждой пересечённой грани доказан полный отрезок сечения. Их замкнутый контур даёт всё сечение Σ.
+17. Середина отрезка BC  [proof-90a10ac983c1f3ab6453d0e76c6f89bb]
+   BK_{1}=K_{1}C
+   note: Обозначим K₁ середину отрезка BC.
+18. Точка O на прямой AK₁  [proof-919093c6fb21312a9265f9f0073c90c6]
+   AO : OK_{1}=2 : 1
+   note: Построим O на отрезке AK₁ так, что AO : OK₁ = 2 : 1. Центр равностороннего треугольника делит медиану в отношении 2:1 от вершины.
+19. Радиусы правильного основания  [proof-3b48cb77ba36fb8741958d99ef9a5463]
+   OB^{2}=\dfrac49\cdot\left(AB^{2}-\dfrac{AB^{2}}4\right)
+   OB^{2}=\dfrac49\cdot\left(36-\dfrac{36}{4}\right)=12
+   OB=2\sqrt{3}
+   OA^{2}=\dfrac49\cdot\left(AB^{2}-\dfrac{AB^{2}}4\right)
+   OA^{2}=\dfrac49\cdot\left(36-\dfrac{36}{4}\right)=12
+   OA=2\sqrt{3}
+   OC^{2}=\dfrac49\cdot\left(AB^{2}-\dfrac{AB^{2}}4\right)
+   OC^{2}=\dfrac49\cdot\left(36-\dfrac{36}{4}\right)=12
+   OC=2\sqrt{3}
+   note: Медиана равностороннего треугольника — высота; центр отсекает 2/3 медианы от вершины. Применяем Пифагора.
+20. Свойства заданной фигуры (2)  [proof-614616267d215270a61749a8d99385c8]
+   SO=6
+   note: Длина высоты задана.
+21. Высота SO к плоскости (ABC)  [proof-a90741cf23a13fab4e7d38f9c50b9df7]
+   SO\perp (ABC)
+   note: Высота правильной пирамиды проходит через доказанный центр основания.
+22. Перпендикулярные направления SO и CO  [proof-50db6090de3ac32c7eea549a86ec3520]
+   SO\perp BO
+   SO\perp AK_{1}
+   SO\perp CO
+   note: Перпендикуляр к плоскости перпендикулярен направлениям прямых в ней.
+23. Направленные отношения (2)  [proof-42a356658a5865d566d7b6ebdc8466c1]
+   SO\perp AO
+   note: Две доказанные различные точки на прямой определяют её направление. Направления отрезков параллельны, поэтому перпендикулярность к одному направлению переносится на другое.
+24. Теорема Пифагора: CS, BS, AS  [proof-7aa591aa45c981ae9af2163cc8f3b77a]
+   CS^{2}=OC^{2}+OS^{2}
+   CS^{2}=12+36=48
+   CS=4\sqrt{3}
+   BS^{2}=OB^{2}+OS^{2}
+   BS^{2}=12+36=48
+   BS=4\sqrt{3}
+   AS^{2}=OA^{2}+OS^{2}
+   AS^{2}=12+36=48
+   AS=4\sqrt{3}
+   note: При доказанном прямом угле применяем теорему Пифагора.
+25. Длина медианы AK  [proof-8171d156e02decbaf4d8bf30da305b86]
+   AK^{2}=\dfrac{AS^{2}+AC^{2}}2-\dfrac{SC^{2}}4
+   AK^{2}=\dfrac{48+36}{2}-\dfrac{48}{4}=30
+   AK=\sqrt{30}
+   note: K — середина SC, поэтому AK — медиана. Формула медианы следует из теоремы косинусов: косинусы смежных углов при середине противоположны.
+26. Длина медианы BK  [proof-b3c223990d05d68f5d71517fa34ab9af]
+   BK^{2}=\dfrac{BS^{2}+BC^{2}}2-\dfrac{SC^{2}}4
+   BK^{2}=\dfrac{48+36}{2}-\dfrac{48}{4}=30
+   BK=\sqrt{30}
+   note: K — середина SC, поэтому BK — медиана. Формула медианы следует из теоремы косинусов: косинусы смежных углов при середине противоположны.
+27. Площадь треугольника ABK по Герону  [proof-08ae4404b7bfe0b4dedb01e2ec8a83d0]
+   \begin{aligned}16S_{ABK}^{2}&=2xy+2yz\\&\quad+2zx-x^{2}\\&\quad-y^{2}-z^{2}\end{aligned}
+   \begin{aligned}16S_{ABK}^{2}&=2\cdot 36\cdot 30+2\cdot 30\cdot 30\\&\quad+2\cdot 30\cdot 36-36^{2}\\&\quad-30^{2}-30^{2}=3024\end{aligned}
+   S_{ABK}=3\sqrt{21}
+   note: Обозначим x=AB², y=BK², z=KA². Записываем формулу Герона через квадраты длин сторон и подставляем доказанные значения.
+28. Площадь треугольника ABK  [proof-da11e1fec921fbd85c0285503d7aa370]
+   S_{ABK}=3\sqrt{21}
+   note: Контур является этим треугольником; его площадь уже доказана.
+29. Выпуклый треугольник  [proof-ef3d5e4d5d71b1f36a4d43db2e7e34f3]
+   \triangle ABK
+   \dfrac{\overline{SM}}{\overline{SA}}=t=\dfrac{1}{3},\qquad \dfrac{\overline{SP_{1}}}{\overline{SB}}=t
+   \dfrac{\overline{SP_{2}}}{\overline{SK}}=t
+   S_{MP_{1}P_{2}}^{2}=t^{4}\cdot S_{ABK}^{2}
+   S_{MP_{1}P_{2}}^{2}=\left(\dfrac{1}{3}\right)^{4}\cdot 189
+   S_{MP_{1}P_{2}}^{2}=\dfrac{7}{3}
+   S_{MP_{1}P_{2}}=\dfrac{\sqrt{21}}{3}
+   note: Три точки, не лежащие на одной прямой, образуют выпуклый треугольник. Соответствующие вершины двух выпуклых многоугольников лежат на лучевых прямых из одного центра с общей направленной долей t. Это гомотетия с коэффициентом t; площади относятся как t², в том числе при отрицательном t.

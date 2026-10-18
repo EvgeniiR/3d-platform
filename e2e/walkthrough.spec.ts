@@ -179,6 +179,8 @@ test('the answer is shown and hidden from the card and is not there by default',
 
 test('every control of the card is at least 40 px, and the step is written large', async ({ page }) => {
   await openLibraryTask(page, 'Параллелепипед: диагональ BD₁ и плоскость A₁DC₁');
+  // The geometric argument does not divide this diagonal; the coordinate one is the entry's method.
+  await chooseMethod(page, 'coordinate');
   await openWalkthrough(page);
   for (let press = 0; press < 3; press += 1) await next(page).click();
   await card(page).getByRole('button', { name: 'Показать ответ', exact: true }).click();

@@ -4,7 +4,7 @@ import { RAD_ONE, radEq } from '../../math/rad';
 import type { Application, LineRef, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { directedScaleValue } from '../rules/sectionRatios';
 import { createMathNames } from './math';
-import { directedEqualityTex } from './sectionIncidence';
+import { directedEqualityTex } from './parallelRelation';
 import type { AngleFragmentRenderer, MathRuntime } from './angleTypes';
 
 const identical = (a: LineRef, b: LineRef) => a[0] === b[0] && a[1] === b[1];
@@ -41,7 +41,8 @@ export function createDihedralRealizationTemplate(snapshot: ProofSnapshot, proof
         .flatMap((c) => (c.kind === 'directed-scale' || c.kind === 'equal-directed-segments' ? [directedScaleValue(c, first, second)] : []))
         .find((value) => value !== null);
       if (!scale) throw Error('Missing checked positive transport');
-      lines.push(directedEqualityTex(line(first), line(second), radEq(scale, RAD_ONE) ? null : valueInContextTex(scale, 'factor')));
+      const row = directedEqualityTex(first, second, names, radEq(scale, RAD_ONE) ? null : valueInContextTex(scale, 'factor'));
+      if (row) lines.push(row);
     }
     lines.push(`\\theta=\\angle ${tex(b.firstRay)}${tex(b.at)}${tex(b.secondRay)}`);
     return {

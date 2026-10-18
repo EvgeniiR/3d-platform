@@ -1,10 +1,12 @@
+import { createParallelPropertiesTemplate } from '../templates/parallelProperties';
 import { planeReference, requirePlaneTriple } from '../claim/planes';
 /** Raw angle solutions assembled from goal-independent checked mathematical fragments. */
 import { tr } from '../../i18n/messages';
 import { withVolumeIdea } from '../templates/volumeIntro';
-import { planeFromPoints } from '../../geometry/section';
-import { displayName, rootValue, radToPlain } from '../../math/format';
-import { vAdd, vEq, vSub } from '../../math/vec3';
+import { formatPlane, readPlaneRef } from '../../model/planeRef';
+import { semanticPlaneCue } from '../claim/planeCue';
+import { displayName, rootValue, radToPlain, valueInContextTex } from '../../math/format';
+import { vAdd, vEq, vParallel, vSub } from '../../math/vec3';
 import { RAD_ONE, RAD_ZERO, radEq, radNeg, radSub } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import { buildRenderPlan, renderProof } from '../claim/render';
@@ -14,13 +16,17 @@ import { angleFromValue, tangentLines, tangentNote } from '../helpers';
 import { renameAuxiliaryAngles } from './auxiliaryAngleSymbols';
 import { createEqualIsoscelesCalculation } from '../templates/equalIsosceles';
 import { createEqualSideCosineTemplate } from '../templates/equalSideCosine';
+import { createConciseCosineTemplate } from '../templates/cosineCalculation';
 import { createMathNames, createMathTemplate } from '../templates/math';
 import { createElementaryMetricTemplate } from '../templates/elementaryMetric';
 import { createRegularExtensionTemplate } from '../templates/regularExtension';
 import { createLinearAngleTemplate } from '../templates/linearAngle';
 import { createNativeSolidPropertiesTemplate } from '../templates/nativeSolidProperties';
-import { directedEqualityTex } from '../templates/sectionIncidence';
+import { directedEqualityTex } from '../templates/parallelRelation';
 import { createAngleMetricTemplate, legTangentLine, legTangentProducer } from '../templates/angleMetric';
+import { createParallelHeightsTemplate } from '../templates/parallelHeights';
+import { areaProjectionArgument } from './areaProjectionPresentation';
+import { createAreaProjectionAngleTemplate } from '../templates/areaProjectionAngle';
 import { createAngleProjectionTemplate } from '../templates/angleProjection';
 import { createBoxCornersVolumeTemplate } from '../templates/boxCornersVolume';
 import { createDistanceReadingsTemplate } from '../templates/distanceReadings';
@@ -35,6 +41,10 @@ import {
   ANGLE_RENDER_POLICY,
   distanceAngleTransfer,
   equalPythagoreanCalculations,
+  equalRadiusCalculations,
+  compactMedian,
+  compactAngleCalculations,
+  regularPyramidAngleArgument,
   equalIsoscelesArgument,
   medianAngleArgument,
   equalSideCosine,
@@ -44,19 +54,27 @@ import {
   separateAltitudesArgument,
   triangularHeightArgument,
   centroidHeightBlock,
+  nativeBoxIntersectionArgument,
+  diameterCalculation,
+  pairedLinearAngle,
 } from './renderPolicy';
 import type { AngleQuestion } from './types';
+import { checkedBoxNormalWitness } from './boxDihedralPresentation';
 
 const targetKey = (target: AngleTarget) => factKey({ kind: 'angle', target, value: { cosSquared: RAD_ZERO, cosSign: 0 } });
 
 function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: AngleQuestion): BlockTemplate {
   const math = createMathTemplate(snapshot, proof);
   const compactCosine = createEqualSideCosineTemplate(snapshot, proof);
-  const regular = createRegularExtensionTemplate(snapshot, proof, math),
+  const conciseCosine = createConciseCosineTemplate(proof);
+  const parallelProperties = createParallelPropertiesTemplate(snapshot, proof, math),
+    regular = createRegularExtensionTemplate(snapshot, proof, math),
     elementary = createElementaryMetricTemplate(snapshot, proof, math),
     angle = createAngleMetricTemplate(snapshot, proof, math),
     linear = createLinearAngleTemplate(snapshot, proof, math),
     projection = createAngleProjectionTemplate(snapshot, proof, math),
+    areaProjection = createAreaProjectionAngleTemplate(snapshot, proof, math),
+    parallelHeights = createParallelHeightsTemplate(snapshot, proof, math),
     box = createBoxCornersVolumeTemplate(snapshot, proof, math),
     readings = createDistanceReadingsTemplate(snapshot, proof, math),
     divisionPair = createDivisionPairTemplate(snapshot, proof, math),
@@ -89,13 +107,26 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
         : null;
     let altitudeAt = -1,
       altitudeNoteAt = -1;
-    const calculations = face ? equalPythagoreanCalculations(block.applications, proof) : [];
+    const compact = compactAngleCalculations(block.applications, proof);
+    const calculations = equalPythagoreanCalculations(block.applications, proof);
+    const radiusCalculations = equalRadiusCalculations(block.applications, proof);
+    const calculatedRadii = new Map<
+      readonly (typeof block.applications)[number][],
+      { index: number; segments: LineRef[]; value: Extract<Claim, { kind: 'length-sq' }>['value'] }
+    >();
     const calculatedLines = new Map<
       readonly (typeof block.applications)[number][],
       { index: number; noteIndex: number; triangles: string[]; segments: LineRef[]; value: Extract<Claim, { kind: 'length-sq' }>['value'] }
     >();
     const measurements: Extract<Claim, { kind: 'length-sq' }>[] = [];
     const givenSegments: LineRef[] = [];
+    const givenShares = areaProjectionArgument(proof)
+      ? block.applications
+          .filter((app) => app.rule === 'source.admit')
+          .flatMap((app) => math.neededOutputs(app))
+          .filter((claim): claim is Extract<Claim, { kind: 'division' }> => claim.kind === 'division')
+      : [];
+    let givenSharesPrinted = false;
     const directionReasons = new Map<string, { index: number; normal: LineRef; plane: string; lines: LineRef[] }>();
     const collinearReasons: { index: number; lines: LineRef[] }[] = [];
     const lineKey = (ids: LineRef) => JSON.stringify([...ids].sort());
@@ -125,13 +156,16 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
           used.add(id);
         },
       };
-      const fragment =
+      let fragment =
+        parallelProperties(app, context) ??
         regular(app, context) ??
-        math.renderApplication(app, context) ??
+        math.renderApplication(app, { ...context, presentation: { compactCalculations: compact } }) ??
         elementary(app, context) ??
         angle(app, context) ??
         linear(app, context) ??
         projection(app, context) ??
+        areaProjection(app, context) ??
+        parallelHeights(app, context) ??
         box(app, context) ??
         readings(app, context) ??
         divisionPair(app, context) ??
@@ -142,6 +176,61 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
         sectionRatios(app, context) ??
         nativeProperties(app, context);
       if (!fragment) throw new Error(`No angle mathematical fragment for ${app.rule}`);
+      if (diameterCalculation(app, proof)) {
+        const b = app.binding;
+        if (b.kind === 'regular.central-angle')
+          fragment = {
+            ...fragment,
+            lines: [
+              `\\angle ${applicationNames.tex(b.first)}${applicationNames.tex(b.centre)}${applicationNames.tex(b.second)}=180^\\circ`,
+            ],
+          };
+        else if (b.kind === 'regular.chord') {
+          const radius = math.premises(app).find((claim) => claim.kind === 'length-sq')!;
+          const output = math.neededOutputs(app).find((claim) => claim.kind === 'length-sq')!;
+          fragment = {
+            ...fragment,
+            lines: [
+              `${line([b.first, b.second])}=2\\cdot ${line(radius.segment)}`,
+              `${line([b.first, b.second])}=2\\cdot ${valueInContextTex(rootValue(radius.value), 'factor')}=${rootValue(output.value).tex}`,
+            ],
+          };
+        }
+      }
+      if (pairedLinearAngle(app, block.applications)) {
+        // Both perpendiculars remain checked ancestor conclusions; the ray producer already names this angle here.
+        fragment = { ...fragment, lines: [] };
+      }
+      const nativeNormal =
+        nativeBoxIntersectionArgument(proof) && app.binding.kind === 'perpendicular.plane-direction'
+          ? checkedBoxNormalWitness(snapshot, proof, app.binding.normal, app.binding.plane)
+          : null;
+      if (nativeBoxIntersectionArgument(proof)) {
+        const b = app.binding;
+        if (b.kind === 'section.direction-contained') {
+          fragment = { ...fragment, lines: [fragment.lines[0]], notes: [] };
+        }
+        if (nativeNormal && b.kind === 'perpendicular.plane-direction') {
+          const first = line(nativeNormal.first),
+            second = line(nativeNormal.second),
+            normal = line(b.normal),
+            plane = applicationNames.plane(b.plane);
+          fragment = {
+            ...fragment,
+            lines: [
+              `${normal}\\perp ${first},\\quad ${normal}\\perp ${second}`,
+              `${first}\\cap ${second}=${applicationNames.tex(nativeNormal.intersection)}`,
+              `${first},${second}\\subset (${plane})`,
+              `${normal}\\perp (${plane})`,
+              `${line(b.line)}\\subset (${plane})`,
+            ],
+            notes: [tr('Прямая, перпендикулярная двум пересекающимся прямым плоскости, перпендикулярна этой плоскости.')],
+            segments: [...fragment.segments, nativeNormal.first, nativeNormal.second],
+            uses: applicationNames.uses(),
+          };
+        }
+      }
+
       title = fragment.title;
       if (
         diagonals &&
@@ -161,6 +250,7 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
         );
       }
       const calculation = calculations.find((group) => group.includes(app));
+      const radiusCalculation = radiusCalculations.find((group) => group.includes(app));
       if (sharedIsos && app.binding.kind === 'metric.isosceles-altitude') {
         sharedIsos.record(app, context, fragment);
         if (altitudeAt < 0) {
@@ -168,6 +258,16 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
           altitudeNoteAt = notes.length;
           lines.push('');
           notes.push('');
+        }
+      } else if (radiusCalculation && app.binding.kind === 'regular.radius') {
+        const segment: LineRef = [app.binding.centre, app.binding.vertex];
+        const output = math.neededOutputs(app).find((claim): claim is Extract<Claim, { kind: 'length-sq' }> => claim.kind === 'length-sq')!;
+        const existing = calculatedRadii.get(radiusCalculation);
+        if (existing) existing.segments.push(segment);
+        else {
+          lines.push(...fragment.lines.slice(0, -1));
+          calculatedRadii.set(radiusCalculation, { index: lines.length, segments: [segment], value: output.value });
+          lines.push('');
         }
       } else if (calculation && app.binding.kind === 'metric.pythagoras') {
         const output = app.outputs.find((claim): claim is Extract<Claim, { kind: 'length-sq' }> => claim.kind === 'length-sq')!;
@@ -188,16 +288,41 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
           notes.push('');
           lines.push('');
         }
+      } else if (compactMedian(app, block.applications)) {
+        // The shared Pythagorean result already establishes equal sides; the midpoint has its own earlier definition.
+        lines.push(...fragment.lines.slice(2));
       } else if (medianReuse && app.binding.kind === 'metric.isosceles-altitude') {
         const { vertex, a, b, midpoint } = app.binding;
         lines.push(`${line([vertex, a])}=${line([vertex, b])}`, `${line([vertex, midpoint])}\\perp ${line([a, b])}`);
         medians.push({ triangle: [vertex, a, b].map(plain).join(''), median: plainLine(vertex, midpoint), base: plainLine(a, b) });
       } else if (face && equalSideCosine(app, proof) && app.binding.kind === 'angle.cosine') {
         lines.push(...compactCosine(app, context)!.lines);
+      } else if (app.binding.kind === 'angle.cosine' && conciseCosine(app, context)) {
+        lines.push(...conciseCosine(app, context)!.lines);
       } else lines.push(...fragment.lines);
       // Combine repeated geometric reasons without changing any checked application.
       if (!height)
         switch (app.binding.kind) {
+          case 'source.admit':
+            if (givenShares.length > 1 && app.outputs.some((claim) => claim.kind === 'division')) {
+              if (!givenSharesPrinted)
+                notes.push(
+                  tr('Заданные направленные доли: {{0}}.', [
+                    givenShares
+                      .map((claim) =>
+                        tr('{{0}} на {{1}} от {{2}} — {{3}}', [
+                          plain(claim.point),
+                          plainLine(claim.a, claim.b),
+                          plain(claim.a),
+                          radToPlain(claim.t),
+                        ]),
+                      )
+                      .join('; '),
+                  ]),
+                );
+              givenSharesPrinted = true;
+            } else notes.push(...fragment.notes);
+            break;
           case 'projection.foot-plane':
             if (app !== pairedFoot) notes.push(...fragment.notes);
             break;
@@ -245,12 +370,35 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
               notes.push(tr('Диагонали квадрата делятся пополам, поэтому их середина {{0}} — центр.', [plain(app.binding.centre)]));
             else notes.push(...fragment.notes);
             break;
+          case 'pyramid.height-direction':
+            notes.push(
+              ...(regularPyramidAngleArgument(proof)
+                ? [
+                    tr('{{0}} — высота правильной пирамиды к основанию ({{1}}), поэтому {{0}} ⟂ ({{1}}).', [
+                      plainLine(app.binding.apex, app.binding.centre),
+                      applicationNames.plainPlane(app.binding.base),
+                    ]),
+                  ]
+                : fragment.notes),
+            );
+            break;
+          case 'regular.radius':
+            notes.push(
+              ...(app.binding.cycle.length === 4 && regularPyramidAngleArgument(proof)
+                ? [tr('Радиусы квадрата — половины диагоналей; их длину находим по Пифагору.')]
+                : fragment.notes),
+            );
+            break;
           case 'regular.central-angle':
             notes.push(
               tr('Равные центральные углы делят 360° на {{0}} частей; берём угол не более 180°.', [String(app.binding.cycle.length)]),
             );
             break;
           case 'perpendicular.plane-direction': {
+            if (nativeNormal) {
+              notes.push(...fragment.notes);
+              break;
+            }
             const binding = app.binding,
               key = JSON.stringify([lineKey(binding.normal), binding.plane]);
             let reason = directionReasons.get(key);
@@ -312,7 +460,8 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
               medianAngleArgument(proof) ||
               rightAreaVolumeArgument(proof) ||
               separateAltitudesArgument(proof) ||
-              triangularHeightArgument(proof)
+              triangularHeightArgument(proof) ||
+              regularPyramidAngleArgument(proof)
             ) {
               measurements.push(claim);
               line(claim.segment);
@@ -324,7 +473,7 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
         [a, b, c, d] = cycle;
       const polygon = cycle.map(plain).join('');
       lines.unshift(
-        directedEqualityTex(line([a, b]), line([d, c]), null),
+        ...[directedEqualityTex([a, b], [d, c], names, null)].filter((row) => row !== null),
         `${line([a, point])}=${line([point, c])},\\quad ${line([b, point])}=${line([point, d])}`,
       );
       notes.unshift(
@@ -341,6 +490,9 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
     }
     if (height)
       notes.push(
+        ...block.applications
+          .filter((app) => app.binding.kind === 'regular.radius')
+          .flatMap((app) => math.renderApplication(app, { block, naming })?.notes ?? []),
         tr(
           '{{0}} — центр равностороннего {{1}}: доля на медиане {{2}} от {{3}} равна {{4}}. Длина высоты {{5}} задана; {{5}} ⟂ ({{6}}), поэтому {{5}} ⟂ {{7}}. {{8}} и {{9}} коллинеарны, значит, {{5}} ⟂ {{9}}.',
           [
@@ -398,10 +550,12 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
     for (const calculation of calculatedLines.values()) {
       lines[calculation.index] = `${calculation.segments.map((segment) => line(segment)).join('=')}=${rootValue(calculation.value).tex}`;
       notes[calculation.noteIndex] = tr(
-        'В прямоугольных треугольниках {{0}} доказаны одинаковые длины катетов. По Пифагору подстановка одинакова, поэтому указанные гипотенузы имеют найденную длину.',
+        'В прямоугольных треугольниках {{0}} катеты попарно равны. Одна подстановка по Пифагору даёт все указанные гипотенузы.',
         [calculation.triangles.join(', ')],
       );
     }
+    for (const calculation of calculatedRadii.values())
+      lines[calculation.index] = `${calculation.segments.map((segment) => line(segment)).join('=')}=${rootValue(calculation.value).tex}`;
     const measured: (typeof measurements)[] = [];
     for (const claim of measurements) {
       const group = measured.find(([first]) => radEq(first.value, claim.value));
@@ -469,6 +623,11 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
       if (lengths.length)
         title = tr('Длины отрезков {{0}}', [[...new Set(lengths.map((claim) => claim.segment.map(plain).join('')))].join(', ')]);
     }
+    const intersection = nativeBoxIntersectionArgument(proof)
+      ? block.applications.find((app) => app.binding.kind === 'section.parallel-membership')?.binding
+      : null;
+    if (intersection?.kind === 'section.parallel-membership')
+      title = tr('Прямая {{0}} в плоскости ({{1}})', [plainLine(intersection.through, intersection.point), plainPlane(intersection.plane)]);
     if (!title) {
       const contained = block.applications
         .flatMap((app) => app.outputs)
@@ -486,12 +645,26 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
       );
     const cues: Cue[] = [];
     for (const id of new Set(fragments.flatMap((fragment) => fragment.planes))) {
-      const points = naming.plane(id);
-      points.forEach((point) => used.add(point.id));
-      const carrier = planeFromPoints(points[0].position, points[1].position, points[2].position);
-      if (!carrier) throw new Error('Degenerate checked angle plane');
-      cues.push({ kind: 'plane', plane: carrier, outline: points.map((point) => point.position), label: plainPlane(id), color: 'aux' });
+      naming.planeRef(id).refs.forEach((point) => used.add(point));
+      cues.push(semanticPlaneCue(snapshot, naming, id));
     }
+    for (const app of block.applications)
+      if (app.binding.kind === 'angle.area-projection') {
+        const b = app.binding;
+        for (const [triangle, color] of [
+          [b.triangle, 'a'],
+          [b.projected, 'b'],
+        ] as const) {
+          triangle.forEach((id) => used.add(id));
+          cues.push({
+            kind: 'polygon',
+            points: triangle.map((id) => naming.point(id).position),
+            color,
+            label: triangle.map(plain).join(''),
+            filled: true,
+          });
+        }
+      }
     const segments = new Set<string>();
     const segment = (ids: LineRef, color: CueColor = 'a') => {
       const key = JSON.stringify([...ids].sort());
@@ -522,12 +695,17 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
         // A distance reading can establish the target without a separate ray-angle claim.
         // Keep its proved segment/plane cues; draw an arc only for explicit checked rays.
         if (!claim) continue;
+        const at = naming.point(ray.at).position,
+          first = naming.point(ray.first).position,
+          second = naming.point(ray.second).position;
+        // A straight or a zero angle (the central angle of opposite vertices) has no arc to draw.
+        if (vParallel(vSub(first, at), vSub(second, at))) continue;
         const label = `∠${plain(ray.first)}${plain(ray.at)}${plain(ray.second)}`;
         cues.push({
           kind: 'angle',
-          at: naming.point(ray.at).position,
-          toward1: naming.point(ray.first).position,
-          toward2: naming.point(ray.second).position,
+          at,
+          toward1: first,
+          toward2: second,
           color: 'aux',
           label: claim.value.cosSign < 0 && question.kind !== 'dihedral-edge' ? tr('Промежуточный угол {{0}}', [label]) : label,
         });
@@ -583,6 +761,11 @@ export function renderAngleSolution(
     requirePlaneTriple(snapshot, id);
     return planeReference(snapshot.planes[id]).refs.map(name);
   };
+  const writtenPlane = (id: string) => {
+    const definition = readPlaneRef(planeReference(snapshot.planes[id]));
+    if (typeof definition === 'string') throw Error('Invalid checked angle plane');
+    return formatPlane(definition, { point: name, line: (a, b) => name(a) + name(b), plane: (ids) => ids.map(name).join('') }, 'field');
+  };
   let text: string;
   const target = question.target;
   switch (target.kind) {
@@ -590,7 +773,7 @@ export function renderAngleSolution(
       text = tr('Угол между прямыми {{0}}{{1}} и {{2}}{{3}}', [...target.first, ...target.second].map(name));
       break;
     case 'line-plane':
-      text = tr('Угол между прямой {{0}}{{1}} и плоскостью {{2}}{{3}}{{4}}', [...target.line.map(name), ...written(target.plane)]);
+      text = tr('Угол между прямой {{0}} и плоскостью {{1}}', [target.line.map(name).join(''), writtenPlane(target.plane)]);
       break;
     case 'planes':
       text = tr('Угол между плоскостями {{0}}{{1}}{{2}} и {{3}}{{4}}{{5}}', [...written(target.first), ...written(target.second)]);

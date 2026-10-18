@@ -1,3 +1,4 @@
+import { recipeAlternatives } from '../planning/recipeAlternatives';
 /** Finite native skew recipes declare theorem demands; admission and execution stay with the adapter. */
 import { planeTriple } from '../claim/planes';
 import { compare, immutable, stableKey } from '../claim/identity';
@@ -7,6 +8,8 @@ import { MetricSpine, metricLine as line, lengthDemand as length, orthogonalDema
 import { appendBoxLateralVolume, BOX_VERTEX_BITS } from '../planning/pointPlaneRecipes';
 import type { RouteCode } from '../routes';
 import type { SkewQuestion } from './types';
+import { boxAxisEdges, squarePyramidEdges } from './nativeEdgeStrategies';
+import { prismBaseChordLateralEdge } from './nativePrismStrategies';
 
 interface SkewStrategyInput {
   readonly base: ProofSnapshot;
@@ -111,7 +114,15 @@ function boxPlane(base: ProofSnapshot, first: LineRef, second: LineRef): Distanc
     plan = new MetricSpine(base),
     carrier = line(a, d1),
     plane = plan.carrier([a, b1, d1]);
-  if (!appendBoxLateralVolume(plan, b, plane) || !boxAngle(plan, first, second, roles)) return null;
+  if (!appendBoxLateralVolume(plan, b, plane)) return null;
+  // The independently required base area already proves this triangle nondegenerate.
+  // Its two sides need no numerical angle to certify distinct directions.
+  const triangle: Triple = [a, b1, d1];
+  plan.add({ kind: 'section.noncollinear-area', triangle }, [{ kind: 'triangle-area-sq', triangle }]);
+  plan.add({ kind: 'section.nonparallel', first, second: carrier, triangle }, [{ kind: 'noncollinear', triangle }]);
+  plan.add({ kind: 'section.parallelogram', cycle: [a, b, c1, d1] }, [
+    { kind: 'equal-directed-segments', first: [a, b], second: [d1, c1] },
+  ]);
   const transport: ClaimDemand = { kind: 'equal-directed-segments', first: [a, d1], second: [b, c1] };
   if (!plan.contained(first, plane) || !plan.contained(carrier, plane) || !plan.membership(b, { kind: 'line', line: second })) return null;
   plan.add({ kind: 'distance.lines-plane', first, second, plane, carrier, point: b }, [
@@ -119,7 +130,7 @@ function boxPlane(base: ProofSnapshot, first: LineRef, second: LineRef): Distanc
     contained(carrier, plane),
     transport,
     on(b, second),
-    { kind: 'angle', target: { kind: 'lines', first, second } },
+    { kind: 'not-parallel-directions', first, second: carrier },
     { kind: 'distance-sq', point: b, plane },
   ]);
   return plan.finish('skew.box-parallel-plane');
@@ -320,7 +331,7 @@ function tetrahedronVolume(base: ProofSnapshot, first: LineRef, second: LineRef)
   return readVolume(plan, first, second, 'skew.tetrahedron-volume');
 }
 
-/** Only the three declared native orbits enter search; other legacy partitions stay outside. */
+/** Only declared native orbits enter search; other legacy partitions stay outside. */
 export function planSkew({ base, context, question, route }: SkewStrategyInput): readonly DistanceRecipe[] {
   if (
     !['synthetic', 'volume'].includes(context.method) ||
@@ -332,11 +343,18 @@ export function planSkew({ base, context, question, route }: SkewStrategyInput):
     return [];
   const pair = [line(...question.first), line(...question.second)].sort((a, b) => compare(stableKey(a), stableKey(b)));
   if (new Set(pair.flat()).size !== 4) return [];
+  const recipes: (DistanceRecipe | null)[] = [];
   for (const [first, second] of [pair, [...pair].reverse()]) {
-    const recipe = boxPlane(base, first, second) ?? triangularPyramid(base, first, second) ?? tetrahedron(base, first, second);
-    if (!recipe) continue;
-    const volume = boxVolume(base, first, second) ?? triangularVolume(base, first, second) ?? tetrahedronVolume(base, first, second);
-    return context.method === 'volume' ? (volume ? [volume] : []) : [recipe, ...(volume ? [volume] : [])];
+    if (context.method !== 'volume')
+      recipes.push(
+        boxAxisEdges(base, first, second),
+        squarePyramidEdges(base, first, second),
+        prismBaseChordLateralEdge(base, first, second),
+        boxPlane(base, first, second),
+        triangularPyramid(base, first, second),
+        tetrahedron(base, first, second),
+      );
+    recipes.push(boxVolume(base, first, second), triangularVolume(base, first, second), tetrahedronVolume(base, first, second));
   }
-  return [];
+  return recipeAlternatives(recipes);
 }

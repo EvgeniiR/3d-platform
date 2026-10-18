@@ -209,6 +209,40 @@ export interface ValueReading {
   height: number;
 }
 
+/**
+ * A root of a sum of whole numbers that is not yet carried out, as in √(25+144): the line has not
+ * said yet whether the value is whole, so it is not read as a value of its own.
+ */
+function hasUncarriedRadicand(node: Node): boolean {
+  switch (node.t) {
+    case 'sqrt':
+      return (node.inner.t === 'sum' && onlyWholeNumbers(node.inner)) || hasUncarriedRadicand(node.inner);
+    case 'frac':
+      return hasUncarriedRadicand(node.num) || hasUncarriedRadicand(node.den);
+    case 'mul':
+      return node.factors.some(hasUncarriedRadicand);
+    case 'sum':
+      return node.terms.some((term) => hasUncarriedRadicand(term.node));
+    default:
+      return false;
+  }
+}
+
+function onlyWholeNumbers(node: Node): boolean {
+  switch (node.t) {
+    case 'int':
+      return true;
+    case 'frac':
+      return onlyWholeNumbers(node.num) && onlyWholeNumbers(node.den);
+    case 'mul':
+      return node.factors.every(onlyWholeNumbers);
+    case 'sum':
+      return node.terms.every((term) => onlyWholeNumbers(term.node));
+    default:
+      return false;
+  }
+}
+
 function isRationalNode(node: Node): boolean {
   switch (node.t) {
     case 'int':
@@ -238,6 +272,7 @@ export function readValue(tex: string): ValueReading | null {
   const parser = new ValueParser(exact);
   try {
     const { node } = parser.parseAll();
+    if (hasUncarriedRadicand(node)) return null;
     return { rational: isRationalNode(node), height: parser.maxDigits };
   } catch (error) {
     if (error instanceof Unreadable) return null;

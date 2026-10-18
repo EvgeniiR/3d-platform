@@ -1,4 +1,7 @@
+import { intersectionRatioRecipes } from './intersectionRatio';
+import { generalMeasureRecipes } from './generalSource';
 /** Native capability is selected before proof search; no failed solver retries another engine. */
+import { subdivisionAreaRecipes } from './triangleSubdivision';
 import { divisionAreaRecipes, divisionVolumeRecipes, admittedMeasurePoints } from './divisionRecipes';
 import { selectedLengthRecipes } from './lengthRecipes';
 import { selectedRatioRecipes } from './ratioRecipes';
@@ -8,7 +11,10 @@ import { nativeMeasurePoints, nativeTetrahedronRecipes, nativeTriangleRecipes } 
 
 export function planMeasure(input: MeasureStrategyInput): readonly MeasureRecipe[] {
   if (input.route || !input.base.admission || !input.base.figure) return [];
+  if (input.base.figure.kind === 'general-prism' || input.base.figure.kind === 'general-pyramid') return generalMeasureRecipes(input);
   if (input.question.kind === 'segment-ratio') {
+    const intersection = intersectionRatioRecipes(input.base, input.question.numerator, input.question.denominator);
+    if (intersection.length) return intersection;
     const centroid = centroidRatioRecipes(input.base, input.question.numerator, input.question.denominator, input.context);
     return centroid.length
       ? centroid
@@ -17,6 +23,8 @@ export function planMeasure(input: MeasureStrategyInput): readonly MeasureRecipe
   if (input.question.kind === 'triangle-area') {
     const residual = residualTriangleRecipes(input.base, input.question.triangle, input.context);
     if (residual.length) return residual;
+    const subdivision = subdivisionAreaRecipes(input.base, input.question.triangle);
+    if (subdivision.length) return subdivision;
   }
   if (input.question.kind === 'segment-length') return selectedLengthRecipes(input.base, input.question.segment, input.context);
   const vertices = nativeMeasurePoints(input.base.figure);

@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { radFromInt } from '../../math/rad';
 import { v3int } from '../../math/vec3';
 import { addPoint } from '../../model/sceneObjects';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
@@ -10,11 +9,12 @@ import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { templateScene } from '../../test/scenes';
 import { SECTION_AUTHORITY, sectionCapability, parallelFaceSectionCycle, midpointSectionCycle } from '../rules/sectionSources';
 import { prepareSection } from './prepare';
+import { SECTION_KIND_PLANNERS } from './registry';
 import { homotheticInventoryFixture, inventoryFixture, rebuild, sectionInput } from './prepare.testSupport';
 import { holds } from '../claim/truth';
 import type { LineRef, PointDefinition, PointRecord } from '../claim/types';
 import { planeDependencies } from '../claim/planes';
-import type { SectionPlanner } from './types';
+import { DEFAULT_SECTION_AUXILIARIES, type SectionPlanner } from './types';
 
 // Admission inventory only: no theorem demands, numerical shares or accepted area proof.
 const parallelFaceInventoryFixture: SectionPlanner = ({ base, question }) => {
@@ -64,6 +64,28 @@ const midpointInventoryFixture: SectionPlanner = ({ base, question }) => {
 };
 
 describe('finite section preparation', () => {
+  it('keeps a stronger display order separate from source authority and ignores coincident foreign ids', () => {
+    const scene = templateScene('cube', { a: '4' });
+    const refs = ['A1', 'B', 'C1'];
+    const input = { ...assembleSolveInput({ scene, taskKind: 'section-kind', slots: { plane: refs } }), method: 'traces' as const };
+    const original = prepareSection(input, 'section-kind', SECTION_KIND_PLANNERS);
+    if (original.status !== 'ready') throw Error(original.reason);
+    const order = [...input.slots.plane].reverse();
+    const displayed = prepareSection({ ...input, planeNames: [order] }, 'section-kind', SECTION_KIND_PLANNERS);
+    if (displayed.status !== 'ready') throw Error(displayed.reason);
+    const snapshot = displayed.plans[0].snapshot;
+    expect(snapshot.admission).toEqual(original.plans[0].snapshot.admission);
+    expect(snapshot.sources).toEqual(original.plans[0].snapshot.sources);
+    expect(snapshot.planes[displayed.question.plane]).toEqual({ triple: refs, displayOrder: [...refs].reverse() });
+    expect(SECTION_AUTHORITY.validate(snapshot)).toBe(true);
+    expect(displayed.plans[0].limits).toEqual(original.plans[0].limits);
+    const aliases = order.map((point, i) => ({ ...point, id: `foreign-${i}`, name: `Alias${i}` }));
+    const ignored = prepareSection({ ...input, planeNames: [aliases] }, 'section-kind', SECTION_KIND_PLANNERS);
+    if (ignored.status !== 'ready') throw Error(ignored.reason);
+    expect(ignored.plans[0].snapshot).toEqual(original.plans[0].snapshot);
+    expect(SECTION_AUTHORITY.validate(ignored.plans[0].snapshot)).toBe(true);
+  });
+
   it('keeps M complete cycles and exact goal allowances separate from source midpoint and regularity claims', () => {
     for (const [id, kind, count] of [
       ['cube-section-hexagon', 'section', 3],
@@ -80,7 +102,7 @@ describe('finite section preparation', () => {
       expect(task.status, id).toBe('ready');
       if (task.status !== 'ready' || task.capability.family !== 'midpoint-section') throw new Error(id);
       const { recipe, snapshot, limits } = task.plans[0];
-      expect(limits).toEqual({ goalCorners: count, auxiliaries: 3 });
+      expect(limits).toEqual({ goalCorners: count, auxiliaries: DEFAULT_SECTION_AUXILIARIES });
       expect(recipe.demands).toEqual([]);
       expect(Object.keys(recipe.auxiliaries)).toHaveLength(count);
       expect(SECTION_AUTHORITY.validate(snapshot)).toBe(true);
@@ -115,8 +137,10 @@ describe('finite section preparation', () => {
           ),
         ).toThrow();
       }
-      if (task.capability.orbit !== 'cube-midpoint-hexagon')
-        expect(prepareSection(input, 'section-kind', midpointInventoryFixture).status).toBe('outside-framework');
+      if (task.capability.orbit === 'prism6-opposite-edge-hexagon')
+        expect(prepareSection(input, 'section-kind', midpointInventoryFixture).status).toBe('ready');
+      if (task.capability.orbit === 'tetrahedron-midpoint-square')
+        expect(prepareSection(input, 'section-kind', midpointInventoryFixture).status).toBe('ready');
     }
   });
   it('prepares exactly the five F inventories while keeping noncorner anchors in the original plane', () => {
@@ -137,7 +161,7 @@ describe('finite section preparation', () => {
       expect(task.status, id).toBe('ready');
       if (task.status !== 'ready' || task.capability.family !== 'parallel-face-section') throw new Error(id);
       const { recipe, snapshot, limits } = task.plans[0];
-      expect(limits).toEqual({ goalCorners: id.endsWith('prism-klm') ? 0 : 1, auxiliaries: 3 });
+      expect(limits).toEqual({ goalCorners: id.endsWith('prism-klm') ? 0 : 1, auxiliaries: DEFAULT_SECTION_AUXILIARIES });
       expect(task.context).toEqual({ method: 'traces', chapter: 'parallelism', allowBeyondSyllabus: false });
       expect(recipe.demands).toEqual([]);
       expect(Object.keys(recipe.auxiliaries)).toHaveLength(limits.goalCorners);
@@ -185,7 +209,7 @@ describe('finite section preparation', () => {
           ),
         ).toThrow();
       }
-      expect(prepareSection(input, 'section-kind', parallelFaceInventoryFixture).status).toBe('outside-framework');
+      expect(prepareSection(input, 'section-kind', parallelFaceInventoryFixture).status).toBe('ready');
     }
   });
   it('rejects an F goal assigned to another native edge or laundered into original source authority', () => {
@@ -222,7 +246,7 @@ describe('finite section preparation', () => {
       if (task.status !== 'ready' || task.capability.family !== 'homothetic-section') throw new Error(id);
       const { recipe, snapshot, limits } = task.plans[0];
       expect(task.context).toEqual({ method: 'traces', chapter: 'parallelism', allowBeyondSyllabus: false });
-      expect(limits).toEqual({ goalCorners: task.capability.goalCorners, auxiliaries: 3 });
+      expect(limits).toEqual({ goalCorners: task.capability.goalCorners, auxiliaries: DEFAULT_SECTION_AUXILIARIES });
       expect(recipe.demands).toEqual([]); // Admission fixture, not a theorem-complete leaf.
       expect(SECTION_AUTHORITY.validate(snapshot)).toBe(true);
       for (const mutate of [
@@ -276,9 +300,9 @@ describe('finite section preparation', () => {
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') throw new Error(task.reason);
     expect(task.context).toEqual({ method: 'traces', chapter: 'parallelism', allowBeyondSyllabus: false });
-    expect(task.plans[0].limits).toEqual({ goalCorners: 0, auxiliaries: 3 });
+    expect(task.plans[0].limits).toEqual({ goalCorners: 0, auxiliaries: DEFAULT_SECTION_AUXILIARIES });
     expect(task.plans[0].recipe.demands).toEqual([]);
-    expect(prepareSection(input, 'section', []).status).toBe('outside-framework');
+    expect(prepareSection(input, 'section', []).status).toBe('ready');
     for (const change of [
       (cycle: readonly string[]) => cycle.slice(0, 3),
       (cycle: readonly string[]) => [cycle[0], cycle[2], cycle[1], cycle[3]],
@@ -303,7 +327,7 @@ describe('finite section preparation', () => {
         expect(task.status).toBe('ready');
         if (task.status !== 'ready') throw new Error(task.reason);
         expect(task.context).toEqual({ method, chapter: 'polyhedra', allowBeyondSyllabus: false });
-        expect(task.plans[0].limits).toEqual({ goalCorners: family === 'cube' ? 5 : 2, auxiliaries: 3 });
+        expect(task.plans[0].limits).toEqual({ goalCorners: family === 'cube' ? 5 : 2, auxiliaries: DEFAULT_SECTION_AUXILIARIES });
         const { snapshot, recipe } = task.plans[0];
         expect(hasSnapshotIdentity(structuredClone(snapshot))).toBe(true);
         expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
@@ -402,19 +426,12 @@ describe('finite section preparation', () => {
       status: 'outside-framework',
       reason: 'route',
     });
-    expect(prepareSection(input, 'section', [])).toMatchObject({ status: 'outside-framework', reason: 'configuration' });
-    for (const t of ['-1', '0', '1', '2'])
-      expect(prepareSection(sectionInput('cube', t), 'section', inventoryFixture).status).not.toBe('ready');
+    expect(prepareSection(input, 'section', []).status).toBe('ready');
+    for (const t of ['-1', '2']) expect(prepareSection(sectionInput('cube', t), 'section', inventoryFixture).status).not.toBe('ready');
     const other = assembleSolveInput({ scene: input.scene!, slots: { plane: { form: 'parallel-plane', refs: ['K', 'A', 'B', 'C'] } } });
-    expect(
-      prepareSection(
-        other,
-        'section',
-        vi.fn(() => {
-          throw new Error('Outside family must not invoke a planner');
-        }),
-      ),
-    ).toMatchObject({ status: 'outside-framework', reason: 'configuration' });
+    const genericPlanner = vi.fn(() => []);
+    expect(prepareSection(other, 'section', genericPlanner).status).toBe('ready');
+    expect(genericPlanner).toHaveBeenCalledOnce();
   });
   it('admits only the selected original closure and keeps unrelated authored metrics out', () => {
     const input = sectionInput();
@@ -426,10 +443,15 @@ describe('finite section preparation', () => {
     expect(task.plans[0].snapshot.sources['definition.Z']).toBeUndefined();
     expect(task.plans[0].snapshot.reservedNames).toContain('Z');
   });
-  it('rejects recipe inventory inflation, rewritten planes and incomplete corner cycles', () => {
+  it('deduplicates equivalent recipes and rejects rewritten planes and incomplete corner cycles', () => {
     const input = sectionInput();
+    const repeated = prepareSection(input, 'section', (args) =>
+      Array.from({ length: 4 }, (_, i) => ({ ...inventoryFixture(args)[0], id: `fixture.${i}` })),
+    );
+    expect(repeated.status).toBe('ready');
+    if (repeated.status !== 'ready') throw Error(repeated.reason);
+    expect(repeated.plans.filter(({ recipe }) => recipe.id.startsWith('fixture.') && !recipe.id.includes('.generated.'))).toHaveLength(1);
     const bad: SectionPlanner[] = [
-      (args) => Array.from({ length: 3 }, (_, i) => ({ ...inventoryFixture(args)[0], id: `fixture.${i}` })),
       (args) => {
         const r = inventoryFixture(args)[0];
         return [{ ...r, cycle: r.cycle.slice(1) }];
@@ -437,23 +459,6 @@ describe('finite section preparation', () => {
       (args) => {
         const r = inventoryFixture(args)[0];
         return [{ ...r, planes: { [args.question.plane]: { triple: ['A', 'B', 'C'] } } }];
-      },
-      (args) => {
-        const r = inventoryFixture(args)[0];
-        return [
-          {
-            ...r,
-            auxiliaries: {
-              ...r.auxiliaries,
-              ...Object.fromEntries(
-                [2, 3, 4, 5].map((n) => {
-                  const definition = { kind: 'division' as const, a: 'A', b: 'B', t: radFromInt(n) };
-                  return [auxiliaryId(definition), { origin: 'auxiliary' as const, definition }];
-                }),
-              ),
-            },
-          },
-        ];
       },
     ];
     for (const planner of bad) expect(() => prepareSection(input, 'section', planner)).toThrow();

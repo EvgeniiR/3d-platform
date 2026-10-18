@@ -1,3 +1,10 @@
+import { congruentTriangleStages } from './congruentTriangleTeaching';
+import { affineVolumeStages, affineVolumeComparisonStage } from './affineVolumeTeaching';
+import { intersectionRatioAssembly, intersectionRatioRows } from './intersectionRatioPresentation';
+import { parallelProjectionProfile } from '../templates/parallelProjection';
+import { residualMeasureAssembly, residualMeasureRows } from './residualPresentation';
+import { centroidStages, centroidRows } from './centroidPresentation';
+import { generalDefinitionsProfile } from '../templates/generalDefinitions';
 /** Physical row envelopes and actual argument stages drive both ranking and rendering. */
 import { factKey, stableKey } from '../claim/identity';
 import { RAD_ONE, radSub } from '../../math/rad';
@@ -17,11 +24,18 @@ import { compactMeasureRows, compactMeasureStage, measureArgumentStages } from '
 
 /** The same checked calculations can share substitution text, while every application remains visible in diagnostics. */
 export function measureBlockRows(applications: readonly Application[], proof: ReplayedProof): number {
+  const comparisons = affineVolumeComparisonStage(applications, proof);
+  if (comparisons) return 3 * comparisons.length;
+  const projectionRows = intersectionRatioRows(applications, proof);
+  if (projectionRows !== null) return projectionRows;
   const consumed = consumedSlots(proof),
     compact = compactMeasureStage(applications, proof),
     folds = equalPythagoreanCalculations(applications, proof),
     hexagons = equalHexagonAltitudes(applications, proof),
-    isosceles = equalIsoscelesCalculations(applications, proof).filter((group) => (equalIsoscelesProfile(group, proof) ?? 10) <= 9),
+    isosceles =
+      residualMeasureAssembly(proof)?.kind === 'tetrahedron-medians'
+        ? []
+        : equalIsoscelesCalculations(applications, proof).filter((group) => (equalIsoscelesProfile(group, proof) ?? 10) <= 9),
     midpointFacts = new Set(
       isosceles.flatMap((group) =>
         group.flatMap((app) =>
@@ -37,6 +51,7 @@ export function measureBlockRows(applications: readonly Application[], proof: Re
     if (app.rule === 'source.admit')
       return (
         rows +
+        app.outputs.filter((c) => c.kind === 'on-line' || c.kind === 'parallel-directions' || c.kind === 'in-plane').length +
         app.outputs.filter((claim, at) => {
           if (claim.kind !== 'length-sq' || !consumed.get(app.id)?.has(at)) return false;
           const key = stableKey(claim.value);
@@ -52,6 +67,10 @@ export function measureBlockRows(applications: readonly Application[], proof: Re
     const equal = isosceles.find((group) => group.includes(app));
     if (equal) return rows + (equal[0] === app ? equalIsoscelesProfile(equal, proof)! : 0);
     if (app.binding.kind === 'construction.midpoint' && app.outputs.some((claim) => midpointFacts.has(factKey(claim)))) return rows;
+    const residual = residualMeasureRows(app, proof);
+    if (residual !== null) return rows + residual;
+    const centroid = centroidRows(app, proof);
+    if (centroid !== null) return rows + centroid;
     const compactRows = compactMeasureRows(app, compact, proof);
     if (compactRows !== null) return rows + compactRows;
     // The shared Thales fragment has two share rows and two conclusions when no scalar expansion is needed.
@@ -70,7 +89,10 @@ export function measureBlockRows(applications: readonly Application[], proof: Re
     }
     return (
       rows +
-      (measureReadingProfile(app, consumed) ??
+      (parallelProjectionProfile(app) ??
+        generalDefinitionsProfile(app, consumed) ??
+        (app.binding.kind === 'length.cosine' ? 6 : null) ??
+        measureReadingProfile(app, consumed) ??
         faceCentresProfile(app, consumed) ??
         incidenceSeparationProfile(app, consumed) ??
         positionProfile(app, consumed) ??
@@ -84,6 +106,15 @@ export function measureBlockRows(applications: readonly Application[], proof: Re
 
 export const MEASURE_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>({
   id: 'native-measure-school-v1',
+  partition(proof) {
+    const congruent = congruentTriangleStages(proof);
+    if (congruent) return congruent.map((stage) => stage.map((app) => app.id));
+    const affine = affineVolumeStages(proof);
+    if (affine && affine.every((stage) => measureBlockRows(stage, proof) <= 9)) return affine.map((stage) => stage.map((app) => app.id));
+    const projection = intersectionRatioAssembly(proof);
+    if (projection) return projection.stages.map((stage) => stage.map((app) => app.id));
+    return (residualMeasureAssembly(proof)?.stages ?? centroidStages(proof))?.map((group) => group.map((app) => app.id)) ?? null;
+  },
   group(blocks) {
     const groups: string[][] = [];
     let current: string[] = [],
@@ -102,6 +133,16 @@ export const MEASURE_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>({
     return groups;
   },
   split(block, proof) {
+    const affine = affineVolumeStages(proof);
+    if (
+      (affine?.every((stage) => measureBlockRows(stage, proof) <= 9) &&
+        affine.some((stage) => stage.length === block.applications.length && stage.every((app) => block.applications.includes(app)))) ||
+      congruentTriangleStages(proof) ||
+      intersectionRatioAssembly(proof) ||
+      centroidStages(proof) ||
+      residualMeasureAssembly(proof)
+    )
+      return [block.applications.map((app) => app.id)];
     const ratio = ratioLengthStages(block.applications, proof);
     if (ratio) return ratio;
     const stages = measureArgumentStages(block.applications, proof);
@@ -117,6 +158,8 @@ export const MEASURE_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>({
       const count = measureBlockRows([app], proof);
       if (!Number.isSafeInteger(count) || count < 0 || count > 9) throw Error(`Invalid measure row profile: ${app.rule}`);
       const constructionBoundary =
+        (app.rule === 'area.edge-scale' &&
+          current.some((member) => member.rule.startsWith('area.') && member.rule !== 'area.edge-scale')) ||
         app.rule === 'parallel.midpoint-transfer' ||
         app.rule === 'parallel.perpendicular-transfer' ||
         (app.rule === 'definition.box' && current.some((member) => member.rule === 'metric.division-pair')) ||

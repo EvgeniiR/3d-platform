@@ -1,5 +1,6 @@
+import { radEq } from '../../math/rad';
 import { compare, factKey } from '../claim/identity';
-import type { Claim, LineRef, ProofSnapshot } from '../claim/types';
+import type { Claim, LineRef, ProofSnapshot, Square } from '../claim/types';
 import { line, makeRule, orthogonal, result } from './pilotIncidence';
 import { validateFigureSource } from './figureSources';
 
@@ -70,6 +71,11 @@ export const definitionBox = makeRule({
       ...b.map((point, at) => ({ cycle: [point, b[(at + 1) % 4], t[(at + 1) % 4], t[at]], axis: at % 2 === 0 ? 1 : 0 })),
     ];
     for (const { cycle, axis } of faces) {
+      // Equal declared adjacent edges make a native rectangle a square; no
+      // diagonal length or centre construction is needed for this structural given.
+      const adjacent = [0, 1, 2].filter((index) => index !== axis);
+      if (figure.mode === 'edges' && radEq(figure.edges[adjacent[0]], figure.edges[adjacent[1]]))
+        claims.push({ kind: 'square', cycle: cycle as Square });
       claims.push(...nativeFaceIncidence(snapshot, cycle));
       for (const [plane, record] of Object.entries(snapshot.planes).sort(([a], [b]) => compare(a, b)))
         if ('triple' in record && record.triple.every((point) => cycle.includes(point)))

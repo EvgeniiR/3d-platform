@@ -465,8 +465,8 @@ export async function waitForScene(page: Page, dismissWelcome = true): Promise<v
     .poll(() => page.locator('.viewport-labels .scene-label__name').count(), { message: 'the initial figure vertices are rendered' })
     .toBeGreaterThanOrEqual(8);
   if (dismissWelcome) {
-    const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
-    if (await welcome.isVisible()) await welcome.getByRole('button', { name: 'Пропустить', exact: true }).click();
+    const welcome = page.getByRole('dialog', { name: /^(Знакомство с площадкой|Introduction to the platform)$/ });
+    if (await welcome.isVisible()) await welcome.getByRole('button', { name: /^(Пропустить|Skip)$/, exact: true }).click();
   }
 }
 
@@ -1164,20 +1164,21 @@ export async function openAppearance(inspector: Locator): Promise<void> {
 }
 
 /** Opens a prepared state as a file: the way to a state the screen itself would not let one reach. */
-export async function openDocumentState(page: Page, state: AppState): Promise<void> {
-  await libraryButton(page).click();
-  const modal = libraryDialog(page);
+export async function openDocumentState(page: Page, state: AppState, locale: 'ru' | 'en' = 'ru'): Promise<void> {
+  const libraryName = locale === 'ru' ? 'Библиотека' : 'Library';
+  await page.getByRole('button', { name: libraryName, exact: true }).click();
+  const modal = page.getByRole('dialog', { name: libraryName, exact: true });
   const chooser = page.waitForEvent('filechooser');
-  await modal.getByRole('button', { name: 'Открыть файл', exact: true }).click();
+  await modal.getByRole('button', { name: locale === 'ru' ? 'Открыть файл' : 'Open file', exact: true }).click();
   await (
     await chooser
   ).setFiles({ name: 'lesson.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(toDocumentState(state))) });
-  const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
+  const replace = page.getByRole('dialog', { name: locale === 'ru' ? 'Открыть другую задачу?' : 'Open another problem?' });
   // The file is read asynchronously, so the question may arrive after the chooser returned: an
   // instant `isVisible` check misses it and leaves the backdrop over the page. The question is
   // asked only over unsaved work, hence it may also never come.
   await replace.waitFor({ state: 'visible', timeout: 5_000 }).then(
-    () => replace.getByRole('button', { name: 'Открыть задачу', exact: true }).click(),
+    () => replace.getByRole('button', { name: locale === 'ru' ? 'Открыть задачу' : 'Open problem', exact: true }).click(),
     () => undefined,
   );
   await expect(modal).toBeHidden();

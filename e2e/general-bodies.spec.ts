@@ -70,11 +70,15 @@ test('a pyramid over a parallelogram is sectioned by traces with the parallel it
   await chooseMethod(page, 'traces');
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  const parallel = stepRows(page, /^След на грани CDS параллелен CD/);
+  const parallel = stepRows(page, /^Параллельные основания сечения$/);
   await expect(parallel).toHaveCount(1);
   await parallel.locator('button.step').click();
-  await expect(parallel).toContainText('параллел');
-  await expect(parallel).toContainText('ABCD — параллелограмм');
+  // The base is named as a parallelogram before the line drawn parallel to its side in the lateral face.
+  await expect(parallel).toContainText('Основание — параллелограмм');
+  await expect
+    .poll(async () => (await parallel.locator('annotation').allTextContents()).join(' '))
+    .toContain('ABCD:\\quad AB\\parallel DC');
+  await expect.poll(async () => (await parallel.locator('annotation').allTextContents()).join(' ')).toContain('KP_{1}\\parallel CD');
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   await expect(page.locator('.answer__value')).toContainText(/32.*3/);
 });

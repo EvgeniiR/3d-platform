@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setAppLocale } from '../i18n/locale';
 import { SYMBOL_SCALE } from '../math/dimension';
 import { radIsZero } from '../math/rad';
 import { v3int, vDot, vEq, vSub } from '../math/vec3';
@@ -18,7 +19,6 @@ import * as family from './perpendicular/solve';
 import { renderPerpendicularSolution } from './perpendicular/templates';
 import { requestedPerpendicular } from './perpendicular/types';
 import { perpendicularOutcome, supportsPerpendicular } from './perpendicularPublic';
-import * as school from './school';
 import { solve, solveAmong } from './solvers';
 import { getTaskSpec, type PerpendicularTaskKind, type SolveInput, type TaskKind } from './types';
 
@@ -66,6 +66,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  setAppLocale('ru');
   activation.enabled = activation.production;
   vi.restoreAllMocks();
 });
@@ -73,7 +74,6 @@ function spies() {
   return {
     prepare: vi.spyOn(preparation, 'preparePerpendicular'),
     family: vi.spyOn(family, 'solvePreparedPerpendicular'),
-    school: vi.spyOn(school, 'solveSchool'),
     coordinate: vi.spyOn(coordinate, 'solveCoordinate'),
   };
 }
@@ -108,8 +108,8 @@ function checkedPublic(kind: PerpendicularTaskKind, source: SolveInput): Extract
 }
 
 describe('perpendicularity public admission and method scope', () => {
-  it('keeps activation false and never calls family preparation or legacy solvers while disabled', () => {
-    expect(activation.production).toBe(false);
+  it('is active in production, and a closed gate never calls family preparation or legacy solvers', () => {
+    expect(activation.production).toBe(true);
     activation.enabled = false;
     const s = spies();
     for (const kind of kinds) {
@@ -119,7 +119,6 @@ describe('perpendicularity public admission and method scope', () => {
     }
     expect(s.prepare).not.toHaveBeenCalled();
     expect(s.family).not.toHaveBeenCalled();
-    expect(s.school).not.toHaveBeenCalled();
     expect(s.coordinate).not.toHaveBeenCalled();
   });
 
@@ -133,7 +132,6 @@ describe('perpendicularity public admission and method scope', () => {
     expect(s.prepare).not.toHaveBeenCalled();
     expect(s.family).not.toHaveBeenCalled();
     expect(s.coordinate).not.toHaveBeenCalled();
-    expect(s.school).not.toHaveBeenCalled();
   });
 
   it('uses family admission as the support predicate, retaining invalid and outside results', () => {
@@ -147,6 +145,26 @@ describe('perpendicularity public admission and method scope', () => {
     expect(supportsPerpendicular(kinds[0], source)).toBe(false);
     expect(perpendicularOutcome(kinds[0], source)?.ok).toBe(false);
     expect(s.family).not.toHaveBeenCalled();
+  });
+
+  it('explains the actual missing source, point relation or plane definition in both languages', () => {
+    const s = spies();
+    for (const reason of ['source-mode', 'closure', 'plane-form', 'configuration'] as const) {
+      s.prepare.mockReturnValue({ status: 'outside-framework', reason });
+      for (const locale of ['ru', 'en'] as const) {
+        setAppLocale(locale);
+        const outcome = perpendicularOutcome(kinds[0], input(kinds[0]));
+        expect(outcome?.ok).toBe(false);
+        if (outcome?.ok || !outcome) throw Error('Expected a mathematical refusal');
+        expect(outcome.error.length).toBeGreaterThan(80);
+        if (locale === 'en') expect(outcome.error).not.toMatch(/[А-Яа-яЁё]/);
+        if (reason === 'source-mode') expect(outcome.error).toContain(locale === 'en' ? 'given properties' : 'заданные свойства');
+        if (reason === 'plane-form') expect(outcome.error).toContain(locale === 'en' ? 'parallelism' : 'параллельностью');
+        if (reason === 'closure') expect(outcome.error).toContain(locale === 'en' ? 'point' : 'точек');
+      }
+    }
+    expect(s.family).not.toHaveBeenCalled();
+    expect(s.coordinate).not.toHaveBeenCalled();
   });
 
   it('preserves all native parallel plane forms and refuses them without fabricating three points', () => {
@@ -173,16 +191,24 @@ describe('perpendicularity public admission and method scope', () => {
       expect(assembled.planes?.plane).toMatchObject({ form: plane.form });
     }
     expect(s.family).not.toHaveBeenCalled();
-    expect(s.school).not.toHaveBeenCalled();
     expect(s.coordinate).not.toHaveBeenCalled();
   });
 
   it.each(['budget', 'pruned', 'closure-exhausted'] as const)('owns an admitted %s failure without fallback', (reason) => {
     const s = spies();
     s.family.mockReturnValue({ status: 'not-found', reason, attempts: [], stats });
-    for (const kind of kinds) expect(solve(kind, input(kind)).ok).toBe(false);
+    for (const kind of kinds) {
+      const result = solve(kind, input(kind));
+      expect(result.ok).toBe(false);
+      // This injected outcome omits its attempt records; it must remain explicitly unknown.
+      expect(result.search).toMatchObject({
+        family: 'perpendicular',
+        status: 'unavailable',
+        outcome: 'not-found',
+        reason: 'attempts-not-retained',
+      });
+    }
     expect(s.family).toHaveBeenCalledTimes(3);
-    expect(s.school).not.toHaveBeenCalled();
     expect(s.coordinate).not.toHaveBeenCalled();
   });
 
@@ -216,7 +242,6 @@ describe('perpendicularity public admission and method scope', () => {
     }
     expect(s.family).toHaveBeenCalledExactlyOnceWith(expect.anything(), { rules: PERPENDICULAR_RULES });
     expect(letter).not.toHaveBeenCalled();
-    expect(s.school).not.toHaveBeenCalled();
     expect(s.coordinate).not.toHaveBeenCalled();
   });
 
@@ -239,7 +264,6 @@ describe('perpendicularity public admission and method scope', () => {
       expect(option.reason?.length).toBeGreaterThan(30);
       expect(option.reason).not.toContain('\uE000');
     }
-    expect(s.school).not.toHaveBeenCalled();
     expect(s.coordinate).not.toHaveBeenCalled();
   });
 

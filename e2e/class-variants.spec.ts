@@ -55,19 +55,28 @@ test('a teacher asks for variants and prints a card for each, then the answer ke
   await expect(variantsButton(page)).toBeEnabled();
   await variantsButton(page).hover();
   await expect(variantsButton(page)).toHaveAttribute('title', 'Подобрать варианты этой задачи с другими числовыми данными.');
-  const box = await variantsButton(page).boundingBox();
-  expect(box?.height ?? 0).toBeGreaterThanOrEqual(40);
-
-  // It stands in the action row at the bottom of the task column, level with the walkthrough button
-  // and left of it taking no more than its place; the hint is on its own line under both.
+  // The layout settles after the solution methods are discovered, so the rows are read until they agree.
   const row = page.locator('.task-panel .solve-row');
   await expect(row.getByRole('button', { name: 'Варианты задачи', exact: true })).toBeVisible();
-  const walkthrough = await row.getByRole('button', { name: 'Разбор решения', exact: true }).boundingBox();
-  const hint = await page.getByTestId('walkthrough-hint').boundingBox();
-  expect(walkthrough && box && hint).toBeTruthy();
-  expect(Math.abs(walkthrough!.y - box!.y)).toBeLessThan(2);
-  expect(box!.x).toBeGreaterThan(walkthrough!.x + walkthrough!.width);
-  expect(hint!.y).toBeGreaterThanOrEqual(box!.y + box!.height);
+  const rects = async () => ({
+    box: await variantsButton(page).boundingBox(),
+    walkthrough: await row.getByRole('button', { name: 'Разбор решения', exact: true }).boundingBox(),
+    hint: await page.getByTestId('walkthrough-hint').boundingBox(),
+  });
+  await expect.poll(async () => (await rects()).box?.height ?? 0).toBeGreaterThanOrEqual(40);
+
+  // It stands in the action row at the bottom of the task column, level with the walkthrough button
+  // and to its right; the hint is on its own line under both.
+  await expect
+    .poll(async () => {
+      const { box, walkthrough, hint } = await rects();
+      if (!walkthrough || !box || !hint) return 'missing';
+      if (Math.abs(walkthrough.y - box.y) >= 2) return 'not level';
+      if (box.x <= walkthrough.x + walkthrough.width) return 'not beside';
+      if (hint.y < box.y + box.height) return 'hint above the row';
+      return 'ok';
+    })
+    .toBe('ok');
 
   const dialog = await openDialog(page);
   await expect(countField(page)).toHaveValue('4');

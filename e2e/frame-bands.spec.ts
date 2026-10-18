@@ -2,6 +2,7 @@ import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
   canvas,
+  chooseMethod,
   clickScene,
   nextFrames,
   openTaskbookTask,
@@ -43,14 +44,24 @@ async function figureShare(page: Page, names: readonly string[]): Promise<{ widt
 test.describe('the frame of a far construction', () => {
   test.use({ viewport: { width: 1366, height: 768 } });
 
-  const CM = 'Тетраэдр: отрезок между двумя медианами параллельно CM';
+  // The trace argument carries two sections through the figure; its ninth step draws a point far outside it.
+  const FAR = 'Тетраэдр: сечения через AM и BN';
+  const FAR_STEP = 9;
+  const STEPS = 14;
+  const nextStep = (page: Page) => page.getByRole('button', { name: 'Следующий шаг', exact: true }).click();
+  /** Reveals the steps one by one up to the n-th, which is the one in focus. */
+  async function revealUpTo(page: Page, n: number): Promise<void> {
+    for (let at = 1; at < n; at += 1) await nextStep(page);
+    await expect(page.locator('.walkthrough__counter')).toHaveText(`Шаг ${n} из ${STEPS}`);
+  }
 
   test('opens on the figure, widens when a far step is revealed, and never over a view the teacher chose', async ({ page }) => {
     await page.goto('/');
     await waitForScene(page);
-    await openTask(page, CM);
+    await openTask(page, FAR);
+    await chooseMethod(page, 'traces');
     await openWalkthrough(page);
-    // The far construction of step 2 is not in the opening frame: the figure stays large.
+    // The far construction of the ninth step is not in the opening frame: the figure stays large.
     const opening = await steadyReading(page, () => figureShare(page, ['A', 'B', 'C', 'D']));
     expect(opening.height).toBeGreaterThan(0.3);
 
@@ -58,8 +69,13 @@ test.describe('the frame of a far construction', () => {
     const first = await steadyReading(page, () => figureShare(page, ['A', 'B', 'C', 'D']));
     expect(first.height).toBeCloseTo(opening.height, 2);
 
+    // The steps near the figure leave the frame as it was.
+    await revealUpTo(page, FAR_STEP - 1);
+    const near = await steadyReading(page, () => figureShare(page, ['A', 'B', 'C', 'D']));
+    expect(near.height).toBeCloseTo(opening.height, 2);
+
     // Revealing the far step widens the frame, and every cue label stays inside the canvas.
-    await page.getByRole('button', { name: 'Следующий шаг', exact: true }).click();
+    await nextStep(page);
     await expect
       .poll(async () => (await steadyReading(page, () => figureShare(page, ['A', 'B', 'C', 'D']))).height, {
         message: 'the frame widened for the far step',
@@ -81,7 +97,8 @@ test.describe('the frame of a far construction', () => {
   test('a frame the teacher moved is not widened by a far step', async ({ page }) => {
     await page.goto('/');
     await waitForScene(page);
-    await openTask(page, CM);
+    await openTask(page, FAR);
+    await chooseMethod(page, 'traces');
     await openWalkthrough(page);
     await page.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
     const box = (await canvas(page).boundingBox())!;
@@ -90,8 +107,9 @@ test.describe('the frame of a far construction', () => {
     await page.mouse.move(box.x + box.width * 0.34, box.y + box.height * 0.82, { steps: 6 });
     await page.mouse.up();
     const turned = await steadyReading(page, () => figureShare(page, ['A', 'B', 'C', 'D']));
-    await page.getByRole('button', { name: 'Следующий шаг', exact: true }).click();
-    await expect(page.locator('.walkthrough__counter')).toHaveText('Шаг 2 из 8');
+    await revealUpTo(page, FAR_STEP - 1);
+    await nextStep(page);
+    await expect(page.locator('.walkthrough__counter')).toHaveText(`Шаг ${FAR_STEP} из ${STEPS}`);
     // Orbit damping settles by thousandths of a pixel; a widened frame would move it by a third.
     const after = await steadyReading(page, () => figureShare(page, ['A', 'B', 'C', 'D']));
     expect(after.height).toBeCloseTo(turned.height, 3);
@@ -108,7 +126,7 @@ test.describe('the step caption of the folded walkthrough', () => {
       await page.setViewportSize(size);
       await page.goto('/');
       await waitForScene(page);
-      await openTask(page, 'Параллелепипед: диагональ BD₁ и плоскость A₁DC₁');
+      await openTask(page, 'Куб: сечение через точки на A₁D₁, D₁C₁ и CD');
       const card = await openWalkthrough(page);
       await card.getByRole('button', { name: 'Свернуть', exact: true }).click();
       await expect(card).toHaveCount(0);

@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { application, candidate, fixtureAuthority, R, source, world } from '../claim/core.testSupport';
 import { replay } from '../claim/replay';
 import { serializeProofDiagnostics } from './proofDiagnostics';
+import { PREFERENCES } from './preferences';
+import { retainRetiredLosses } from './refusals';
+import {
+  BENCHMARK_REFERENCES,
+  POINT_PLANE_ACCEPTANCE_REFERENCES,
+  SOLVER_DEVELOPMENT_ACCEPTANCE_REFERENCES,
+  TEACHER_REFERENCES,
+} from './references';
 import { caseKey, createBaseline, formatScore, parseBaseline, scoreCorpus, type ReferenceYardstick, type ScorerRecord } from './scorer';
 
 function solved(task: string, count = 4, dimensions = 0): ScorerRecord {
@@ -32,7 +40,7 @@ function measured(
   task: string,
   cost = 3,
   count = 4,
-  method: 'synthetic' | 'volume' = 'synthetic',
+  method: 'synthetic' | 'traces' | 'volume' = 'synthetic',
   chapter: 'perpendicularity' | 'volumes' = 'perpendicularity',
 ): ScorerRecord {
   const record = { ...solved(task, count), method };
@@ -277,6 +285,8 @@ describe('per-case benchmark ratchet', () => {
       invalid: 0,
       coreReplayCompleted: 1,
       totalCost: 4,
+      qualityMeasured: 1,
+      totalQualityCost: 4,
       applications: 1,
       blocks: 1,
       structuralIssues: 0,
@@ -372,6 +382,31 @@ describe('per-case benchmark ratchet', () => {
     }
   });
 
+  it('baselines the measured cost of a trace proof, which is a semantic proof like the synthetic one', () => {
+    const records = [measured('trace', 5, 3, 'traces')];
+    const baseline = createBaseline(records, records);
+    const synthetic = createBaseline([measured('trace', 5, 3)], [measured('trace', 5, 3)]);
+    expect(baseline.records[0].pedagogicalCost).toBeGreaterThan(0);
+    expect(baseline.records[0].pedagogicalCost).toBe(synthetic.records[0].pedagogicalCost);
+    expect(parseBaseline(JSON.parse(JSON.stringify(baseline)))).toEqual(baseline);
+    expect(scoreCorpus(records, baseline, []).regressions).toEqual([]);
+  });
+
+  it('keeps the solved record of a declared engine-retired loss when the baseline is written again', () => {
+    const was = [solved('lost'), solved('regained'), solved('undeclared')];
+    const now = [refused('lost'), solved('regained', 3), refused('undeclared')];
+    const previous = createBaseline(was, was);
+    const declared = ['lost', 'regained', 'undeclared']
+      .slice(0, 2)
+      .map((task) => ({ task, method: 'synthetic', tag: 'engine-retired' as const, reason: 'retired' }));
+    const next = retainRetiredLosses(createBaseline(now, now), previous, declared);
+    const byTask = Object.fromEntries(next.records.map((record) => [record.task, record]));
+    expect(byTask.lost.status).toBe('ok');
+    expect(byTask.regained).toMatchObject({ status: 'ok', stepCount: 3 });
+    expect(byTask.undeclared.status).toBe('refused');
+    expect(scoreCorpus(now, next, [], 'full', declared).regressions.filter((line) => line.includes('lost'))).toEqual([]);
+  });
+
   it('rejects non-finite, negative, non-numeric and inapplicable baseline costs', () => {
     const records = [measured('checked')];
     const baseline = createBaseline(records, records);
@@ -388,7 +423,7 @@ describe('per-case benchmark ratchet', () => {
     }
   });
 
-  it('ranks pedagogical cost before step count across lower, equal and higher costs and shorter or longer proofs', () => {
+  it('ranks checked mathematical quality independently of printed grouping', () => {
     for (let baseCost = 0; baseCost <= 4; baseCost += 1) {
       const old = measured('priority', baseCost);
       const baseline = createBaseline([old], [old]);
@@ -397,15 +432,40 @@ describe('per-case benchmark ratchet', () => {
           const record = measured('priority', nextCost, count);
           const score = scoreCorpus([record], baseline, []);
           expect(score.regressions).toEqual(
-            nextCost > baseCost
-              ? [`${caseKey(old)}: pedagogical cost worsened ${baseCost + 1} → ${nextCost + 1}`]
-              : nextCost === baseCost && count > 4
-                ? [`${caseKey(old)}: steps worsened 4 → ${count}`]
-                : [],
+            nextCost > baseCost ? [`${caseKey(old)}: mathematical quality worsened ${baseCost + 1} → ${nextCost + 1}`] : [],
           );
         }
       }
     }
+  });
+
+  it('versions mathematical quality independently of legacy prices and printed grouping', () => {
+    const old = measured('semantic-objective', 3);
+    const baseline = createBaseline([old], [old]);
+    expect(baseline.records[0].semanticQuality).toEqual({ manifest: 'checked-dag-quality-v1', value: 4 });
+    const regrouped = measured('semantic-objective', 3, 8);
+    // Legacy accounting remains diagnostic: a changed packaging price is not mathematical work.
+    regrouped.diagnostics.semanticProof!.cost = 99;
+    expect(scoreCorpus([regrouped], baseline, []).regressions).toEqual([]);
+    const legacy = { ...baseline, records: baseline.records.map(({ semanticQuality: _quality, ...record }) => record) };
+    expect(scoreCorpus([measured('semantic-objective', 3, 8)], legacy, []).regressions).toContain(`${caseKey(old)}: steps worsened 4 → 8`);
+    for (const semanticQuality of [
+      null,
+      {},
+      { manifest: 'unknown', value: 4 },
+      { manifest: 'checked-dag-quality-v1', value: -1 },
+      { manifest: 'checked-dag-quality-v1', value: 0.5 },
+    ])
+      expect(() => parseBaseline({ ...baseline, records: [{ ...baseline.records[0], semanticQuality }] })).toThrow('Invalid benchmark');
+    const qualityOnly = parseBaseline({ ...baseline, records: baseline.records.map(({ pedagogicalCost: _legacy, ...record }) => record) });
+    expect(scoreCorpus([solved('semantic-objective')], qualityOnly, []).regressions).toContain(
+      `${caseKey(old)}: checked mathematical quality missing or invalid for quality baseline`,
+    );
+    const missing = measured('semantic-objective', 3);
+    delete missing.diagnostics.semanticProof!.quality;
+    expect(scoreCorpus([missing], baseline, []).regressions).toContain(
+      `${caseKey(old)}: checked mathematical quality missing or invalid for quality baseline`,
+    );
   });
 
   it('requires measured provenance once a baseline has cost, even when the printed proof gets shorter', () => {
@@ -474,6 +534,164 @@ describe('per-case benchmark ratchet', () => {
     const cheaper = measured(task, 25, 13, 'volume');
     expect(scoreCorpus([cheaper], reviewed, []).regressions).toEqual([]);
     const worse = measured(task, 27, 2, 'volume');
-    expect(scoreCorpus([worse], reviewed, []).regressions).toEqual([`${caseKey(old)}: pedagogical cost worsened 27 → 28`]);
+    expect(scoreCorpus([worse], reviewed, []).regressions).toEqual([`${caseKey(old)}: mathematical quality worsened 27 → 28`]);
   });
+});
+
+describe('explicit reference acceptance', () => {
+  it.each(['missing-note', 'long-note', 'dense-formulas', 'duplicate-title'])(
+    'rejects %s independently of proof cost and accepted length',
+    (defect) => {
+      const record = measured('readability', 1, 2),
+        baseline = createBaseline([record], [record]);
+      const accepted: ReferenceYardstick = {
+        ...reference('readability', 3),
+        acceptance: { basis: 'engineering-milestone', membership: 'calibration' },
+      };
+      if (defect === 'missing-note') record.steps[0].note = '';
+      if (defect === 'long-note') record.steps[0].note = 'x'.repeat(341);
+      if (defect === 'dense-formulas') record.steps[0].lines = ['\\begin{aligned}' + Array(10).fill('d=1').join('\\\\') + '\\end{aligned}'];
+      if (defect === 'duplicate-title') record.steps[1].title = record.steps[0].title;
+      expect(scoreCorpus([record], baseline, [accepted]).regressions.some((issue) => /printed|note budget|formula row/u.test(issue))).toBe(
+        true,
+      );
+    },
+  );
+  it.each(['calibration', 'held-out'] as const)('rejects an absolute overrun despite lower cost for %s', (membership) => {
+    const before = measured('accepted', 10, 8);
+    const after = measured('accepted', 1, 9);
+    const yardstick: ReferenceYardstick = {
+      ...reference('accepted', 6),
+      acceptance: { basis: 'engineering-milestone', membership, maxSteps: 8 },
+    };
+    const score = scoreCorpus([after], createBaseline([before], [before]), [yardstick]);
+    expect(score.regressions).toEqual([`${caseKey(after)}: absolute reference ceiling exceeded 9 > 8`]);
+    expect(score.referenceAcceptance).toEqual([
+      { task: 'accepted', method: 'synthetic', basis: 'engineering-milestone', membership, ceiling: 8 },
+    ]);
+    expect(formatScore(score)).toContain(`engineering-milestone; ${membership}; absolute ceiling 8`);
+  });
+  it('uses reference tolerance when no explicit milestone bound is supplied', () => {
+    const record = measured('accepted', 3, 6);
+    const yardstick: ReferenceYardstick = {
+      ...reference('accepted', 4),
+      acceptance: { basis: 'human-reviewed', membership: 'held-out' },
+    };
+    expect(scoreCorpus([record], createBaseline([record], [record]), [yardstick]).regressions).toEqual([
+      `${caseKey(record)}: absolute reference ceiling exceeded 6 > 5`,
+    ]);
+  });
+  it('does not let declared refusals waive accepted-domain coverage', () => {
+    const record = refused('accepted');
+    const yardstick: ReferenceYardstick = {
+      ...reference('accepted'),
+      acceptance: { basis: 'engineering-milestone', membership: 'calibration', maxSteps: 6 },
+    };
+    expect(scoreCorpus([record], createBaseline([record], [record]), [yardstick], 'full', [record]).regressions).toEqual([
+      `${caseKey(record)}: accepted reference requires a solved proof`,
+    ]);
+  });
+});
+
+it('cannot accept an unmeasured proof merely because its printed length fits', () => {
+  const record = solved('accepted', 2);
+  const yardstick: ReferenceYardstick = {
+    ...reference('accepted'),
+    acceptance: { basis: 'engineering-milestone', membership: 'calibration' },
+  };
+  expect(scoreCorpus([record], createBaseline([record], [record]), [yardstick]).regressions).toEqual([
+    `${caseKey(record)}: accepted reference requires measured checked-proof provenance`,
+  ]);
+});
+
+describe('ordinary benchmark migrated reference enrollment', () => {
+  const addedTasks = [
+    'cube-distance-point-line',
+    'school-box-altitude-space-triangle',
+    'cube-face-diagonals',
+    'cube-midpoint-angle',
+    'cube-planes-angle',
+    'school-box-diagonal-base',
+    'school-pyramid4-opposite-lateral-lines',
+    'school-octahedron-obtuse-dihedral',
+    'school-pyramid3-base-dihedral',
+    'school-prism3-face-diagonal-inclination',
+  ];
+  const enrolled = BENCHMARK_REFERENCES.filter((reference) => reference.acceptance);
+
+  it('enrolls migrated plane distances and default-chapter success bounds while preserving unreviewed drafts', () => {
+    expect(enrolled.map(caseKey).sort()).toEqual(
+      [
+        ['school-pyramid4-far-vertex-face-distance', 'volume'],
+        ['school-prism3-oblique-plane-distance', 'volume'],
+        ['cube-distance-point-plane', 'synthetic'],
+        ['cube-distance-point-plane', 'volume'],
+        ['school-box-distance-diagonal-plane', 'synthetic'],
+        ['school-box-distance-intercepts', 'volume'],
+        ['school-pyramid4-centre-face-distance', 'synthetic'],
+        ['school-tetrahedron-height', 'synthetic'],
+        ['school-pyramid3-vertex-face-distance', 'volume'],
+        ['school-pyramid6-centre-side-face', 'synthetic'],
+        ['school-box-vertex-base-line', 'synthetic'],
+        ['school-tetrahedron-half-edge-height', 'synthetic'],
+        ['school-pyramid3-vertex-face-distance', 'synthetic'],
+        ['school-pyramid4-edge-height-ratio', 'synthetic'],
+        ['school-pyramid4-far-vertex-face-distance', 'synthetic'],
+        ['school-prism3-oblique-plane-distance', 'synthetic'],
+        ['cube-line-plane', 'synthetic'],
+        ['cube-line-plane', 'volume'],
+        ['school-prism3-distance-side-face', 'synthetic'],
+        ['cube-distance-skew', 'synthetic'],
+        ...addedTasks.map((task) => [task, 'synthetic']),
+        ...SOLVER_DEVELOPMENT_ACCEPTANCE_REFERENCES.map(({ task, method }) => [task, method]),
+      ]
+        .map(([task, method]) => caseKey({ task, method }))
+        .sort(),
+    );
+    expect(BENCHMARK_REFERENCES).toHaveLength(TEACHER_REFERENCES.length);
+    for (const [index, reference] of BENCHMARK_REFERENCES.entries()) {
+      const { acceptance, ...draft } = reference;
+      expect(draft).toEqual(TEACHER_REFERENCES[index]);
+      expect(reference.validation.pedagogy).toBe('unreviewed');
+      const preference = PREFERENCES.find((row) => caseKey(row) === caseKey(reference) && row.chapter === undefined && !('refused' in row));
+      expect(acceptance).toEqual(
+        preference && 'maxSteps' in preference
+          ? { basis: 'engineering-milestone', membership: 'calibration', maxSteps: preference.maxSteps }
+          : POINT_PLANE_ACCEPTANCE_REFERENCES.some((row) => caseKey(row) === caseKey(reference)) ||
+              (reference.method === 'synthetic' && addedTasks.includes(reference.task)) ||
+              (reference.method === 'traces' && SOLVER_DEVELOPMENT_ACCEPTANCE_REFERENCES.some((row) => caseKey(row) === caseKey(reference)))
+            ? { basis: 'engineering-milestone', membership: 'calibration' }
+            : undefined,
+      );
+    }
+    // This pair also has a five-step chapter override; the ordinary corpus uses its seven-step default.
+    expect(enrolled.find((reference) => reference.task === 'school-prism3-oblique-plane-distance')?.acceptance?.maxSteps).toBe(7);
+  });
+
+  it.each(enrolled.map((reference) => [caseKey(reference), reference] as const))(
+    '%s retains its ceiling and checked provenance even with lower cost or a declared refusal',
+    (_label, reference) => {
+      const { method } = reference;
+      if (method !== 'synthetic' && method !== 'volume' && method !== 'traces')
+        throw new Error('Expected an active school-method preference');
+      const ceiling = reference.acceptance!.maxSteps ?? Math.max(reference.teacherSteps.length + 1, reference.teacherSteps.length * 1.25);
+      const acceptedCount = Math.floor(ceiling);
+      const before = measured(reference.task, 10, acceptedCount, method);
+      const baseline = createBaseline([before], [before]);
+      for (let count = 1; count <= acceptedCount + 1; count += 1) {
+        const after = measured(reference.task, 1, count, method);
+        expect(scoreCorpus([after], baseline, [reference]).regressions).toEqual(
+          count <= ceiling ? [] : [`${caseKey(after)}: absolute reference ceiling exceeded ${count} > ${ceiling}`],
+        );
+      }
+      const unmeasured = { ...solved(reference.task, acceptedCount), method };
+      expect(scoreCorpus([unmeasured], baseline, [reference]).regressions).toContain(
+        `${caseKey(before)}: accepted reference requires measured checked-proof provenance`,
+      );
+      const refusal = { ...refused(reference.task), method };
+      expect(scoreCorpus([refusal], baseline, [reference], 'full', [refusal]).regressions).toContain(
+        `${caseKey(before)}: accepted reference requires a solved proof`,
+      );
+    },
+  );
 });

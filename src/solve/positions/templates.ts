@@ -9,7 +9,7 @@ import type { BlockTemplate, LineRef, ProofSnapshot, RenderPlan, ReplayedProof, 
 import { concurrencyAnswer } from '../claims';
 import { createConcurrencyTemplate } from '../templates/concurrency';
 import { positionAnswer } from '../lineMeeting';
-import { createMathTemplate } from '../templates/math';
+import { consumedSlots, createMathTemplate } from '../templates/math';
 import { createPositionTemplate } from '../templates/positions';
 import { createSectionGeometry, createSectionIncidenceTemplate } from '../templates/sectionIncidence';
 import { createSectionShapesTemplate } from '../templates/sectionShapes';
@@ -30,7 +30,8 @@ function createPositionBlockTemplate(snapshot: ProofSnapshot, proof: ReplayedPro
     shapes = createSectionShapesTemplate(snapshot, proof, math),
     ratios = createSectionRatiosTemplate(snapshot, proof, math),
     parallels = createParallelPropertiesTemplate(snapshot, proof, math),
-    bimedianStages = concurrencyPresentation(proof);
+    bimedianStages = concurrencyPresentation(proof),
+    needed = consumedSlots(proof);
   return (block, naming) => {
     const lines: string[] = [],
       notes: string[] = [],
@@ -74,9 +75,12 @@ function createPositionBlockTemplate(snapshot: ProofSnapshot, proof: ReplayedPro
       if (app.rule !== 'section.noncollinear' && !(app.rule === 'construction.midpoint' && diagonalPositionProof(proof)))
         notes.push(...fragment.notes);
       const g = createSectionGeometry(context);
+      if (app.rule === 'source.admit' && !fragment.lines.length)
+        for (const [index, claim] of app.outputs.entries()) if (needed.get(app.id)?.has(index)) g.claim(claim);
       for (const claim of nativeDirectionOutputs(app, block.applications, proof)) {
         if (claim.kind === 'parallel-directions')
           g.add(`\\overrightarrow{${g.segment(claim.first)}}\\parallel\\overrightarrow{${g.segment(claim.second)}}`);
+        else g.claim(claim);
       }
       lines.push(...g.lines);
       for (const edge of [...fragment.segments, ...g.segments]) segments.set(stableKey(canonicalLine(edge)), edge);
@@ -112,6 +116,8 @@ function createPositionBlockTemplate(snapshot: ProofSnapshot, proof: ReplayedPro
       cues.push({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' });
     }
     const rows = [...new Set(lines)];
+    if (!rows.length)
+      throw new Error(`Position block contains no mathematical rows: ${block.applications.map((app) => app.rule).join(', ')}`);
     if (rows.reduce((sum, line) => sum + line.split('\\\\').length, 0) > 9) throw new Error('Position block exceeds nine rows');
     const divisionStage = divisionParallelProof(proof)
       ? block.applications.some((app) => app.rule.startsWith('position.'))

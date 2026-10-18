@@ -336,7 +336,7 @@ export function validateCoordinateC2Reference(
       'edge.meet': 2,
       'edge.meet-authored': 2,
       'section.boundary': 1,
-      'area.fan-cross': 3,
+      'area.fan-cross': 5,
       'vector.sum': 1,
       'area.from-cross': 2,
       'section.parallelogram': 2,

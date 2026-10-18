@@ -1,8 +1,10 @@
 /** Focus registered proposers on finite semantic requests without asserting metric values. */
+import { polygonFans, validFanCycle } from '../claim/polygonFans';
 import { factShape as shape } from '../claim/factShape';
 import { createFactIndex } from '../claim/factIndex';
 import { canonicalLine, compare, immutable, stableKey } from '../claim/identity';
 import type {
+  Cycle,
   FactEntry,
   RuleBinding,
   RuleSpec,
@@ -15,15 +17,38 @@ import type {
   Triple,
 } from '../claim/types';
 import type { RuleDemand } from './demandTypes';
+import { schoolInference } from './theoremInference';
 
 /** Original checks, revisions, metadata and ordered premise alternatives remain authoritative. */
 export function focusRules(
-  _snapshot: ProofSnapshot,
-  demands: readonly RuleDemand[],
+  snapshot: ProofSnapshot,
+  requested: readonly RuleDemand[],
   registry: RuleRegistry,
-  ruleIds: readonly RuleId[] = demands.map((demand) => demand.binding.kind),
-  options: { readonly gated?: boolean } = {},
+  ruleIds: readonly RuleId[] = requested.map((demand) => demand.binding.kind),
+  options: {
+    readonly gated?: boolean;
+    /** Keep a compatibility proof's exact finite script, without independent school inference. */
+    readonly finiteOnly?: true;
+    /** Semantic task goals seed backwards theorem relevance even without a recipe. */
+    readonly goals?: readonly import('../claim/types').ClaimPattern[];
+    /** Enumerate these theorems from established facts, independently of the declared recipe. */
+    readonly infer?: readonly RuleId[];
+    /** Generate area alternatives for these goal polygons, independent of recipe theorem bindings. */
+    readonly inferPolygons?: readonly Cycle[];
+  } = {},
 ): RuleRegistry {
+  const semantic =
+    !options.finiteOnly && options.infer === undefined ? schoolInference(snapshot, requested, registry, options.goals) : undefined;
+  const demands = semantic && registry.some((rule) => rule.id === 'source.admit') ? [...requested, ...semantic.sources] : requested;
+  const registered = new Set(registry.map((rule) => rule.id));
+  if (registered.size !== registry.length) throw new Error('Duplicate rule registration in proof plan');
+  const inferred = new Set(options.infer ?? []);
+  for (const id of [...ruleIds, ...inferred, ...demands.map((demand) => demand.binding.kind)])
+    if (!registered.has(id)) throw new Error(`Proof plan requests an unregistered rule: ${id}`);
+  const allowed = new Set([...ruleIds, ...(semantic ? ['source.admit' as const] : [])]);
+  for (const demand of demands)
+    if (!allowed.has(demand.binding.kind) && !inferred.has(demand.binding.kind))
+      throw new Error(`Proof plan disables a requested rule: ${demand.binding.kind}`);
   // Carrier hints authorize enumeration only; each proposal still needs its checked premises.
   const carriers = new Map<string, LineRef>();
   for (const { binding } of demands) {
@@ -38,10 +63,20 @@ export function focusRules(
       carriers.set(stableKey(canonical), canonical);
     }
   }
+  const inferencePolygons = options.inferPolygons && immutable(options.inferPolygons);
+  const inferredTriangles: Triple[] = [];
+  for (const cycle of inferencePolygons ?? []) {
+    if (!validFanCycle(cycle)) throw new Error('Invalid inference polygon');
+    for (const triangles of polygonFans(cycle)) inferredTriangles.push(...triangles);
+  }
+  // Most rules request no triangles. Share the immutable polygon hints instead of
+  // copying every fan into every rule of every competing plan.
+  const uniqueTriangles = (triangles: readonly Triple[]) =>
+    immutable([...new Map(triangles.map((triangle) => [stableKey([...triangle].sort(compare)), triangle])).values()]);
+  const sharedTriangles = uniqueTriangles(inferredTriangles);
   const requestedLines = [...carriers].sort(([a], [b]) => compare(a, b)).map(([, line]) => line);
-  const allowed = new Set(ruleIds);
   return registry.map((rule) => {
-    const requestedDemands = demands.filter((demand) => allowed.has(rule.id) && demand.binding.kind === rule.id);
+    const requestedDemands = demands.filter((demand) => (allowed.has(rule.id) || inferred.has(rule.id)) && demand.binding.kind === rule.id);
     const requestedBindings = immutable(
       [...new Map(requestedDemands.map(({ binding }) => [stableKey(binding), binding]))]
         .sort(([a], [b]) => compare(a, b))
@@ -83,6 +118,26 @@ export function focusRules(
       requestedParallelBindings: requestedParallelBindings.length ? requestedParallelBindings : undefined,
       requestedTriangles: requestedTriangles.length ? requestedTriangles : undefined,
     });
+    const inferenceTriangles = requestedTriangles.length ? uniqueTriangles([...requestedTriangles, ...sharedTriangles]) : sharedTriangles;
+    if (inferred.has(rule.id) && !requestedDemands.length) {
+      if (!inferencePolygons) return rule;
+      // Hints add the recipe's ordered candidates without restricting independent enumeration.
+      // Full facts remain available, including new polygon/metric facts discovered by other rules.
+      return {
+        ...rule,
+        discovery: undefined,
+        *propose(view: RuleView) {
+          yield* rule.propose({
+            ...view,
+            ...hints,
+            requestedBindings: undefined,
+            requestedTriangles: inferenceTriangles,
+            requestedTriangleScope: inferencePolygons ? true : undefined,
+            requestedPolygons: inferencePolygons,
+          });
+        },
+      };
+    }
     function* filtered(view: RuleView, binding?: RuleBinding): Iterable<RuleProposal> {
       // A bound job's slice holds exactly its demand's shapes, and the bound proposer only returns
       // premises from that slice, so only the union-slice path needs the per-binding premise filter.
@@ -130,7 +185,7 @@ export function focusRules(
       rule.boundDiscovery || !finite.length
         ? { kind: 'finite-demands', demands: finite, propose: filtered, gated: options.gated }
         : { kind: 'fact-shapes', shapes: immutable([...requested].sort(compare)), propose: filtered };
-    return {
+    const focused: RuleSpec = {
       ...rule,
       discovery,
       *propose(view: RuleView) {
@@ -156,5 +211,62 @@ export function focusRules(
         }
       },
     };
+    if (inferred.has(rule.id)) {
+      // Explicit inference supplements the requested finite jobs, just like the
+      // relevance-driven lane below. It must not erase their ready-first schedule.
+      return withIndependent(focused, function* (view: RuleView) {
+        yield* rule.propose({
+          ...view,
+          ...hints,
+          requestedBindings: undefined,
+          requestedTriangles: inferenceTriangles,
+          requestedTriangleScope: inferencePolygons ? true : undefined,
+          requestedPolygons: inferencePolygons,
+        });
+      });
+    }
+    if (!semantic?.rules.has(rule.id)) return focused;
+    function* independent(view: RuleView): Iterable<RuleProposal> {
+      const facts: FactEntry[] = [];
+      for (const fact of view.facts) {
+        if (!view.spend('selection')) return;
+        if (semantic!.reads(rule.id, fact.claim)) facts.push(fact);
+      }
+      const actual = {
+        ...view,
+        facts,
+        byKey: new Map(facts.map((fact) => [fact.key, fact])),
+        factRevision: undefined,
+        ...hints,
+        requestedBindings: undefined,
+        requestedTriangles: inferenceTriangles.length ? inferenceTriangles : undefined,
+      };
+      for (const proposal of rule.propose(actual)) {
+        if (!view.spend('registration')) return;
+        if (semantic!.inScope(proposal.binding) && semantic!.accepts(proposal.binding)) yield proposal;
+      }
+    }
+    return withIndependent(focused, independent);
   });
+}
+
+function withIndependent(focused: RuleSpec, independent: (view: RuleView) => Iterable<RuleProposal>): RuleSpec {
+  return {
+    ...focused,
+    deferredDiscovery: independent,
+    *propose(view: RuleView) {
+      const seen = new Set<string>();
+      // Standalone callers enumerate both lanes; the agenda schedules them independently.
+      for (const proposal of focused.propose(view)) {
+        seen.add(stableKey(proposal));
+        yield proposal;
+      }
+      for (const proposal of independent(view)) {
+        const key = stableKey(proposal);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        yield proposal;
+      }
+    },
+  };
 }

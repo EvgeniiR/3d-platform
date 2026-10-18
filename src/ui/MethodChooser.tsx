@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { trRich } from './trRich';
 import { tr } from '../i18n/messages';
 import type { SolutionMethodOption } from '../solve/methods';
+import { traceContinuationDescription } from '../solve/solutionMethodSpecs';
 import { routeKey, type RouteCode } from '../solve/routes';
 import type { Solution, SolutionMethod } from '../solve/types';
 import { Button, Callout, ExplainToggle, Explanation, useExplanation } from './atoms';
@@ -11,6 +12,8 @@ export interface MethodChooserProps {
   options: readonly SolutionMethodOption[];
   /** The task's data are complete: only then an unavailable method is marked as such. */
   ready: boolean;
+  /** Discovery is distinct from a method that has completed with a refusal. */
+  status?: 'pending' | 'error';
   /** Only a body task answered by the body's own formula: nothing to choose from. */
   formulaOnly: boolean;
   /** Why the chosen method cannot answer this task, when it cannot. */
@@ -44,6 +47,7 @@ export function MethodChooser({
   method,
   options,
   ready,
+  status,
   formulaOnly,
   reason,
   onChange,
@@ -66,6 +70,7 @@ export function MethodChooser({
     if (opened) bodyRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [opened]);
   const selected = options.find((option) => option.method === method);
+  const continuation = method === 'traces' ? traceContinuationDescription(selected?.argument) : null;
   const alternative = options.find((option) => option.available && option.method !== method);
   if (formulaOnly) {
     const formula = options.find((option) => option.method === 'coordinate');
@@ -158,13 +163,15 @@ export function MethodChooser({
           {opened ? '▴' : '▾'}
         </Button>
       </div>
+      {continuation ? <p className="hint hint--tight method-continuation">{continuation}</p> : null}
       {refusal}
       {opened ? (
         <div className="method-body" id={bodyId} ref={bodyRef}>
           <fieldset className="method-options">
             <legend>{tr('Метод решения')}</legend>
             {options.map((option) => {
-              const blocked = ready && !option.available;
+              const blocked = ready && !option.available && status === undefined;
+              const checking = status === 'pending' && !option.available;
               return (
                 <label key={option.method} className={`method-option${blocked ? ' is-unavailable' : ''}`}>
                   <input
@@ -181,6 +188,8 @@ export function MethodChooser({
                   <span className="method-option__copy">
                     <strong>{option.label}</strong>
                     <small>{option.description}</small>
+                    {option.method === 'traces' && option.argument ? <small>{traceContinuationDescription(option.argument)}</small> : null}
+                    {checking ? <small className="method-option__reason">{tr('Проверяем метод…')}</small> : null}
                     {/* Said once: the chosen method's reason stands in the callout under the line. */}
                     {blocked ? (
                       <small className="method-option__reason">

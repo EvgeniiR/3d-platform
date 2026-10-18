@@ -47,9 +47,12 @@ async function askLineAndPlane(page: Page, line: readonly string[], plane: reado
   await openTaskFields(page);
 }
 
-test('the proofs are their own group of “What to find”, five kinds', async ({ page }) => {
+test('the proofs are their own group of “What to find”, eight kinds', async ({ page }) => {
   const group = page.getByLabel('Что найти').locator('optgroup[label="Доказательства"]');
   await expect(group.locator('option')).toHaveText([
+    'Доказать: прямые перпендикулярны',
+    'Доказать: прямая перпендикулярна плоскости',
+    'Доказать: плоскости перпендикулярны',
     'Доказать: прямые параллельны',
     'Доказать: прямая параллельна плоскости',
     'Доказать: плоскости параллельны',
@@ -86,37 +89,8 @@ test('a line parallel to a plane: the claim is proved, the answer stays hidden u
   await expect(page.locator('.answer__value')).toHaveCount(0);
 });
 
-test('the geometric method proves it by the criterion of §7, through the parallel edge lying in the plane', async ({ page }) => {
-  await askLineAndPlane(page, ['A', 'A1'], ['D', 'D1', 'C1']);
-  await expectMethodAvailable(page, 'synthetic', true);
-  await chooseMethod(page, 'synthetic');
-  await expectMethod(page, 'synthetic');
-  await openWalkthrough(page);
-  await expect(page.getByTestId('answer-words')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  await expect(page.locator('.step__title').first()).toHaveText('AA₁ ∥ DD₁');
-  await expect(page.locator('.step__title').last()).toHaveText('Признак параллельности прямой и плоскости');
-  const lastStep = stepRows(page).last();
-  await lastStep.locator('button.step').click();
-  // The criterion is applied through the parallel edge that lies in the plane.
-  await expect(lastStep).toContainText('параллельна прямой DD₁ этой плоскости. По признаку параллельности прямой и плоскости');
-  await expect(lastStep.locator('annotation').first()).toHaveText(/^AA_\{1\}\\parallel DD_\{1\},\\quad DD_\{1\}\\subset/);
-  await page.getByRole('button', { name: 'Показать ответ' }).click();
-  // The words are the claim, whichever argument proved it; the formula is this argument's own.
-  await expect(page.getByTestId('answer-words')).toHaveText('Прямая AA₁ параллельна плоскости DD₁C₁');
-  await expect(page.locator('.answer__value annotation')).toHaveText(/^AA_\{1\}\\parallel DD_\{1\}/);
-});
-
-test('a false claim is refused in words as soon as the fields are filled, and no answer is shown', async ({ page }) => {
-  await askLineAndPlane(page, ['A', 'C1'], ['A', 'B', 'C']);
-  // Every method gives the same refusal, said once as the reason the method is unavailable.
-  await expect(walkthroughEntry(page)).toBeDisabled();
-  await expect(page.locator('.solution-method__reason')).toHaveText('Утверждение неверно: прямая AC₁ пересекает плоскость ABC в точке A.');
-  await expect(page.locator('.answer__value')).toHaveCount(0);
-});
-
-test('three concurrent segments: the task-book entry opens with the geometric proof through the median plane', async ({ page }) => {
-  const title = 'Тетраэдр: отрезки из вершин в центры противоположных граней';
+/** Opens a task-book entry through the library dialog, the way a teacher browses to it. */
+async function openTaskbookEntry(page: Page, title: string): Promise<void> {
   await libraryButton(page).click();
   const dialog = libraryDialog(page);
   await dialog.getByRole('tab', { name: 'Задачник', exact: true }).click();
@@ -127,14 +101,48 @@ test('three concurrent segments: the task-book entry opens with the geometric pr
   const replacement = page.getByRole('dialog', { name: 'Открыть другую задачу?', exact: true });
   if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(dialog).toBeHidden();
+}
 
+test('the geometric method proves a line perpendicular to a plane by the criterion, through two intersecting lines of the plane', async ({
+  page,
+}) => {
+  await openTaskbookEntry(page, 'Четырёхугольная пирамида: диагональ основания перпендикулярна диагональному сечению');
+  await expectMethodAvailable(page, 'synthetic', true);
   await expectMethod(page, 'synthetic');
   await openWalkthrough(page);
+  await expect(page.getByTestId('answer-words')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  await expect(page.locator('.step__title').first()).toHaveText('Сечение через ребро AB и середину L ребра CD');
-  await expect(page.locator('.step__title').last()).toHaveText('Три отрезка проходят через точку K');
+  await expect(page.locator('.step__title').first()).toHaveText('Центр основания O');
+  await expect(page.locator('.step__title').last()).toHaveText('Прямая AC перпендикулярна плоскости SBD');
+  const lastStep = stepRows(page).last();
+  await lastStep.locator('button.step').click();
+  // The criterion is applied to two intersecting lines of the plane, BD and the height SO.
+  await expect(lastStep).toContainText('Прямая, перпендикулярная двум пересекающимся прямым плоскости, перпендикулярна этой плоскости');
+  await expect(lastStep.locator('annotation').first()).toHaveText(/^SO\\perp \(ABC\)/);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
-  // The words are the coordinate proof's, whichever argument proved the claim.
+  await expect(page.getByTestId('answer-words')).toHaveText('Прямая AC перпендикулярна плоскости SBD');
+  await expect(page.locator('.answer__value annotation')).toHaveText(/^AC\\perp \(SBD\)/);
+});
+
+test('a false claim is refused in words as soon as the fields are filled, and no answer is shown', async ({ page }) => {
+  await askLineAndPlane(page, ['A', 'C1'], ['A', 'B', 'C']);
+  // Every method gives the same refusal, said once as the reason the method is unavailable.
+  await expect(walkthroughEntry(page)).toBeDisabled();
+  await expect(page.locator('.solution-method__reason')).toHaveText('Утверждение неверно: прямая AC₁ пересекает плоскость ABC в точке A.');
+  await expect(page.locator('.answer__value')).toHaveCount(0);
+});
+
+test('three concurrent segments: the task-book entry opens with the coordinate proof', async ({ page }) => {
+  await openTaskbookEntry(page, 'Тетраэдр: отрезки из вершин в центры противоположных граней');
+  // The geometric argument does not answer this kind; the coordinate one is the entry's only method.
+  await expectMethodAvailable(page, 'synthetic', false);
+  await chooseMethod(page, 'coordinate');
+  await expectMethod(page, 'coordinate');
+  await openWalkthrough(page);
+  await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
+  await expect(page.locator('.step__title').first()).toHaveText('Система координат');
+  await expect(page.locator('.step__title').last()).toHaveText('В каком отношении K делит отрезки');
+  await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText(
     'Отрезки AM₁, BM₂ и CM₃ пересекаются в точке K и делятся ею в отношении 3 : 1, считая от A, B и C',
   );

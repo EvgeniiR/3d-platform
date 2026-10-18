@@ -214,6 +214,8 @@ describe('paired localized position fragments from checked leaf applications', (
         if (binding.kind === 'position.plane-directions')
           expect(fragment.notes.join(' ')).toMatch(locale === 'en' ? /or coincident/ : /или совпадают/);
         if (binding.kind === 'position.intersection') expect(fragment.lines.join(' ')).toContain('Teacher');
+        // Two such steps of one solution differ by the vertex outside the plane, and the title says which.
+        if (binding.kind === 'position.native-outside') expect(fragment.title).toMatch(/: A₁$/);
       }
       expect(() => renderer({ ...f.app }, { block: f.block, naming: f.naming })).toThrow('outside its checked proof');
       if (f.sources.length) {

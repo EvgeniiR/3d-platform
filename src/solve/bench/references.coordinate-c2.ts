@@ -18,7 +18,7 @@ interface CoordinateC2Cost {
 }
 export interface CoordinateC2Reference extends TeacherReference {
   readonly method: 'coordinate';
-  readonly integration: 'pending-product-integration';
+  readonly integration: 'product-integrated';
   readonly fixture: string;
   readonly expected: MetricReferenceExpected & { readonly quantity: 'area' };
   readonly directions: readonly [V3, V3];
@@ -76,12 +76,12 @@ export const COORDINATE_C2_REFERENCES: readonly CoordinateC2Reference[] = COORDI
       policy: 'coordinate-section-v2-independent',
       operations: [
         ...prefix,
-        read('area.fan-cross', data.fan.length, 3),
+        read('area.fan-cross', data.fan.length, 5),
         read('vector.sum', data.fan.length - 1, 1),
         read('area.from-cross', 1, 2),
       ],
       newCorners: data.newCorners,
-      total: data.fanCost,
+      total: data.fanCost + 2 * data.fan.length,
     },
   ];
   if (data.parallelogramCost !== null)
@@ -122,7 +122,7 @@ export const COORDINATE_C2_REFERENCES: readonly CoordinateC2Reference[] = COORDI
     task: data.id,
     fixture: data.id,
     method: 'coordinate',
-    integration: 'pending-product-integration',
+    integration: 'product-integrated',
     teacherSteps,
     keyRules: [],
     expected: { quantity: 'area', squared: parseExact(data.areaSquared), tex: `S=\\sqrt{${data.areaSquared}}` },

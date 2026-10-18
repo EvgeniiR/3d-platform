@@ -21,7 +21,7 @@ export function coordinateC2PhaseRowBases(
     if (kind !== 'section.parallelogram') throw new Error('Equality phase has a foreign owner');
     return [1];
   }
-  if (payload.phase === 'formula') return kind === 'frame' ? [1, 1] : [1];
+  if (payload.phase === 'formula') return kind === 'frame' || kind === 'regular.frame' ? [1, 1] : [1];
   if (payload.phase === 'completion') {
     if (kind === 'plane.normal' && shape.reduced) return [1, 1];
     return kind === 'plane.equation' || kind === 'plane.equation-defined' ? [2, 2, 1] : [1];
@@ -33,6 +33,7 @@ export function coordinateC2PhaseRowBases(
       case 'vector.sum':
         return [2, 2, 2];
       case 'plane.normal':
+      case 'area.edge-cross':
         return [1, 1, 1];
       case 'plane.equation':
       case 'plane.equation-defined':
@@ -50,6 +51,11 @@ export function coordinateC2PhaseRowBases(
     }
   }
   switch (kind) {
+    case 'source.division':
+      return [2];
+    case 'regular.base':
+      return [1, 1, 1];
+    case 'regular.frame':
     case 'frame':
       return [1, 1];
     case 'point.affine':
@@ -58,6 +64,8 @@ export function coordinateC2PhaseRowBases(
       return [2, 1];
     case 'plane.normal':
       return [1, 1, 1, 1, 1];
+    case 'area.edge-cross':
+      return [1, 1];
     case 'area.fan-cross':
       return [2, 2, 1];
     case 'vector.sum':

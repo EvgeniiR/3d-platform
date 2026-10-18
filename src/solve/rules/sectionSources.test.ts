@@ -1,3 +1,5 @@
+import { sectionBoundaryInventory } from './sectionBoundaryInventory';
+import { sectionStrategyCapability } from './sectionSources';
 import { describe, expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
@@ -19,6 +21,13 @@ import { rebuild, sectionBase, sectionInput, sectionSnapshot } from '../sections
 import { createFigureSnapshot, FIGURE_AUTHORITY } from './figureSources';
 import { SECTION_AUTHORITY, sectionCapability, parallelFaceSectionCycle } from './sectionSources';
 
+/** Strategy recognition is an optimization; original-source eligibility follows the exact cut. */
+function expectGeneralSource(snapshot: Parameters<typeof sectionCapability>[0]) {
+  expect(sectionStrategyCapability(snapshot)).toBeNull();
+  const inventory = sectionBoundaryInventory(snapshot);
+  expect(sectionCapability(snapshot)).toEqual(inventory);
+  expect(SECTION_AUTHORITY.validate(snapshot)).toBe(inventory !== null);
+}
 describe('section source authority', () => {
   it('admits only the three M role orbits and retains original-source replay independently of their future shape proofs', () => {
     for (const [id, orbit, count, kind] of [
@@ -133,7 +142,7 @@ describe('section source authority', () => {
           }
       }
   });
-  it('rejects nonhalf M anchors, noncube boxes, wrong midpoint patterns and wrong prism sizes', () => {
+  it('keeps midpoint strategy roles strict while admitting other original-source cuts', () => {
     for (const [shape, edges] of [
       [
         'cube',
@@ -163,8 +172,7 @@ describe('section source authority', () => {
           }),
         );
         const base = sectionBase(assembleSolveInput({ scene, slots: { plane: ['M', 'N', 'K'] } }));
-        expect(sectionCapability(base), `${shape}:${t}`).toBeNull();
-        expect(SECTION_AUTHORITY.validate(base)).toBe(false);
+        expectGeneralSource(base);
       }
     const unequal = templateScene('box', { a: '6', b: '7', c: '6' });
     [
@@ -174,19 +182,19 @@ describe('section source authority', () => {
     ].forEach(([a, b], i) =>
       unequal.points.push({ id: ['M', 'N', 'K'][i], name: ['M', 'N', 'K'][i], role: 'aux', def: { kind: 'midpoint', a, b } }),
     );
-    expect(sectionCapability(sectionBase(assembleSolveInput({ scene: unequal, slots: { plane: ['M', 'N', 'K'] } })))).toBeNull();
+    expectGeneralSource(sectionBase(assembleSolveInput({ scene: unequal, slots: { plane: ['M', 'N', 'K'] } })));
     const tetra = templateScene('tetrahedron', { a: '6' });
     ['B', 'C', 'D'].forEach((b, i) =>
       tetra.points.push({ id: ['M', 'N', 'K'][i], name: ['M', 'N', 'K'][i], role: 'aux', def: { kind: 'midpoint', a: 'A', b } }),
     );
-    expect(sectionCapability(sectionBase(assembleSolveInput({ scene: tetra, slots: { plane: ['M', 'N', 'K'] } })))).toBeNull();
+    expectGeneralSource(sectionBase(assembleSolveInput({ scene: tetra, slots: { plane: ['M', 'N', 'K'] } })));
     for (const [n, refs] of [
       ['6', ['A1', 'B1', 'C']],
       ['8', ['A1', 'B1', 'D']],
       ['12', ['A1', 'B1', 'D']],
     ] as const) {
       const scene = templateScene('prism', { n, a: '6', h: '5' });
-      expect(sectionCapability(sectionBase(assembleSolveInput({ scene, slots: { plane: [...refs] } })))).toBeNull();
+      expectGeneralSource(sectionBase(assembleSolveInput({ scene, slots: { plane: [...refs] } })));
     }
   });
   it('admits the first five F rows from original definitions and independently replays their source clauses', () => {
@@ -297,7 +305,7 @@ describe('section source authority', () => {
           if (cap?.family === 'parallel-face-section') expect(cap.anchors).toEqual(reverse ? [...refs].reverse() : refs);
         }
   });
-  it('rejects F continuations, changed levels and wrong native roles without widening to arbitrary triples', () => {
+  it('keeps parallel-face strategy roles strict while source eligibility follows the cut', () => {
     for (const [id, point, a, b] of [
       ['school-pyramid4-trapezoid-section', 'M', 'S', 'C'],
       ['supplement1-box-a1d1k', 'K', 'C', 'C1'],
@@ -310,8 +318,7 @@ describe('section source authority', () => {
         const scene = structuredClone(original.scene!);
         scene.points.find((p) => p.id === point)!.def = { kind: 'on-line', a, b, t };
         const base = sectionBase(assembleSolveInput({ scene, slots: { plane: refs } }));
-        expect(sectionCapability(base), `${id}:${t}`).toBeNull();
-        expect(SECTION_AUTHORITY.validate(base)).toBe(false);
+        expectGeneralSource(base);
       }
     }
     const original = libraryInput(LIBRARY.find((t) => t.id === 'supplement1-prism-klm')!).input;
@@ -321,7 +328,7 @@ describe('section source authority', () => {
     ] as const) {
       const scene = structuredClone(original.scene!);
       scene.points.find((p) => p.id === 'L')!.def = def;
-      expect(sectionCapability(sectionBase(assembleSolveInput({ scene, slots: { plane: ['K', 'L', 'M'] } })))).toBeNull();
+      expectGeneralSource(sectionBase(assembleSolveInput({ scene, slots: { plane: ['K', 'L', 'M'] } })));
     }
     for (const [kind, n, refs, a, b] of [
       ['prism', '6', ['K', 'B1', 'C1'], 'A', 'B'],
@@ -330,7 +337,7 @@ describe('section source authority', () => {
     ] as const) {
       const scene = templateScene(kind, { n, a: '6', h: '5' });
       scene.points.push({ id: 'K', name: 'K', role: 'aux', def: { kind: 'midpoint', a, b } });
-      expect(sectionCapability(sectionBase(assembleSolveInput({ scene, slots: { plane: [...refs] } })))).toBeNull();
+      expectGeneralSource(sectionBase(assembleSolveInput({ scene, slots: { plane: [...refs] } })));
     }
   });
   it('admits only the five bounded H source orbits without deriving any image shares', () => {
@@ -410,11 +417,10 @@ describe('section source authority', () => {
         admission: { ...figure.admission!, question: { kind: 'section', plane: { refs: ['M', 'N', 'K'] } } },
         section: { ...original.section!, plane: semanticPlaneId(plane), goalCorners: [] },
       });
-      expect(sectionCapability(base)).toBeNull();
-      expect(SECTION_AUTHORITY.validate(base)).toBe(false);
+      expectGeneralSource(base);
     }
   });
-  it('does not extend triangular H requests to changed roles or a non-midpoint reference K', () => {
+  it('keeps triangular homothety strategy roles strict under other valid cuts', () => {
     for (const id of ['supplement1-pyramid-mn-parallel-sa', 'supplement1-pyramid-parallel-ak-bk', 'supplement1-pyramid-parallel-sab']) {
       const original = libraryInput(LIBRARY.find((t) => t.id === id)!).input;
       const base = sectionBase(original),
@@ -435,7 +441,7 @@ describe('section source authority', () => {
             : [...base.admission!.question!.plane.refs],
         },
       });
-      expect(SECTION_AUTHORITY.validate(sectionBase(changed))).toBe(false);
+      expectGeneralSource(sectionBase(changed));
     }
   });
   it('recognizes exactly the requested native book inventories without source boundary or metric facts', () => {
@@ -451,7 +457,7 @@ describe('section source authority', () => {
       ['supplement1-box-adc1b1', 'box-opposite-edge-rectangle'],
       ['supplement1-cube-kind-a1bc1', 'box-corner-triangle'],
       ['supplement1-cube-kind-abc1', 'box-opposite-edge-rectangle'],
-      ['supplement1-cube-kind-bdm', 'box-midpoint-triangle'],
+      ['supplement1-cube-kind-bdm', 'box-edge-point-triangle'],
     ];
     for (const [id, orbit] of rows) {
       const entry = LIBRARY.find((t) => t.id === id)!;
@@ -505,14 +511,13 @@ describe('section source authority', () => {
       ['octahedron', { a: '6' }, ['A', 'B', 'S']],
     ] as const) {
       const base = sectionBase(assembleSolveInput({ scene: templateScene(shape, params), slots: { plane: [...refs] } }));
-      expect(sectionCapability(base)).toBeNull();
-      expect(SECTION_AUTHORITY.validate(base)).toBe(false);
+      expectGeneralSource(base);
     }
   });
-  it('requires the authored midpoint identity and exact half share in the closed midpoint orbit', () => {
-    for (const t of ['0', '1/3', '1/2', '2/3', '1'])
+  it('retains authored point identity while classifying interior, endpoint and continuation cuts', () => {
+    for (const t of ['-1/3', '0', '1/100', '1/3', '1/2', 'sqrt(2)/2', '99/100', '1', '4/3'])
       for (const reverse of [false, true]) {
-        const scene = templateScene('cube', { a: '6' });
+        const scene = templateScene('box', { a: '7/3', b: '5', c: 'sqrt(2)' });
         scene.points.push({
           id: 'M',
           name: 'M',
@@ -521,10 +526,29 @@ describe('section source authority', () => {
         });
         scene.points.push({ id: 'unused', name: 'unused', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } });
         const base = sectionBase(assembleSolveInput({ scene, slots: { plane: ['B', 'D', 'M'] } }));
-        expect(SECTION_AUTHORITY.validate(base)).toBe(t === '1/2');
+        const interior = !['-1/3', '0', '1', '4/3'].includes(t);
+        expect(SECTION_AUTHORITY.validate(base)).toBe(sectionBoundaryInventory(base) !== null);
         expect(base.points.unused).toBeUndefined();
-        if (t === '1/2') {
+        if (interior) {
           expect(base.sources['definition.M'].claim.kind).toBe('division');
+          const definition = base.points.M.definition;
+          if (definition.kind !== 'division') throw Error('Expected authored division');
+          expect(
+            SECTION_AUTHORITY.validate(
+              rebuild(base, {
+                points: { ...base.points, M: { ...base.points.M, definition: { ...definition, t: q('5/7') } } },
+              }),
+            ),
+          ).toBe(false);
+          const source = base.sources['definition.M'];
+          if (source.claim.kind !== 'division') throw Error('Expected source division');
+          expect(
+            SECTION_AUTHORITY.validate(
+              rebuild(base, {
+                sources: { ...base.sources, 'definition.M': { ...source, claim: { ...source.claim, t: q('5/7') } } },
+              }),
+            ),
+          ).toBe(false);
           expect(
             SECTION_AUTHORITY.validate(rebuild(base, { points: { ...base.points, M: { ...base.points.M, origin: 'auxiliary' } } })),
           ).toBe(false);
@@ -619,12 +643,12 @@ describe('section source authority', () => {
     expect(SECTION_AUTHORITY.validate(derived)).toBe(true);
     expect(derived.sources).toEqual(snapshot.sources);
   });
-  it('admits strict interior authored shares and rejects endpoint and continuation requests', () => {
+  it('retains the interior strategy and independently checks endpoint and continuation source cuts', () => {
     for (const t of ['1/100', '1/3', '1/2', '99/100']) {
       const base = sectionBase(sectionInput('cube', t, '7/3'));
       expect(SECTION_AUTHORITY.validate(base)).toBe(true);
       expect(sectionCapability(base)?.family).toBe('cube-parallel-triangle');
     }
-    for (const t of ['-1', '0', '2']) expect(sectionCapability(sectionBase(sectionInput('cube', t)))).toBeNull();
+    for (const t of ['-1', '0', '2']) expectGeneralSource(sectionBase(sectionInput('cube', t)));
   });
 });

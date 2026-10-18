@@ -1,3 +1,4 @@
+import { CoordinateOperations } from './coordinateOperations';
 /** The coordinate method for sections of a polyhedron and of a round body, and for the constructions that answer with one. */
 import { tr } from '../i18n/messages';
 
@@ -50,6 +51,7 @@ import { planeOfSlot } from './givenPlane';
 import { planeLabel, sectionInNamedOrder } from './planeNames';
 import { roundSectionRoute, sectionCenterName } from './roundSectionProof';
 import { roundAxialAreaLines, roundCircleRadiusSteps, roundSectionAreaTex, roundSectionPlaneStep } from './roundSectionDerivation';
+import { circleRadiusWitness } from './roundSectionWitnesses';
 
 // The one reader of a plane field for every method; it lives beside `givenPlane`.
 
@@ -70,7 +72,8 @@ export function solveSection(input: SolveInput): SolveOutcome {
       error: input.surfaceError ?? tr('Для сечения нужна замкнутая выпуклая фигура — добавьте не меньше четырёх вершин'),
     };
   }
-  const head = figureSectionHead(input, given);
+  const operations = new CoordinateOperations(input);
+  const head = figureSectionHead(input, given, undefined, operations);
   if (!head.ok) return head;
   const { plane, section, cutting, steps, opening, context } = head;
   const { area } = section;
@@ -153,11 +156,12 @@ export function solveSection(input: SolveInput): SolveOutcome {
     sectionPolygonStep(polygon, labels, section.coincidesWithFace),
   );
 
-  steps.push(...polygonAreaSteps(labels, polygon, (triangle) => planeLabel(triangle, input)?.display ?? null));
+  steps.push(...polygonAreaSteps(labels, polygon, (triangle) => planeLabel(triangle, input)?.display ?? null, operations));
 
   return {
     ok: true,
     solution: {
+      coordinateOperations: operations.evidence(),
       question: tr('Сечение плоскостью {{0}}', [planeName]),
       steps,
       answerTex: `S = ${lengthAnswer(area)}`,
@@ -196,6 +200,7 @@ function figureSectionHead(
   given: GivenPlane,
   /** How the plane step is named, and whether the coordinates open the solution (the second plane of a pair adds none). */
   look?: { step: { id: string; title: string; pointsNote: string; normal?: 'n' | 'n_1' | 'n_2' }; coordinates: boolean },
+  operations?: CoordinateOperations,
 ): FigureSectionHead {
   const plane = given.plane;
   const outcome = crossSection(input.faces ?? [], plane);
@@ -204,7 +209,7 @@ function figureSectionHead(
     outcome.section.kind === 'polygon'
       ? { ...outcome.section, polygon: sectionInNamedOrder(outcome.section.polygon, input.planeNames) }
       : outcome.section;
-  const cutting = cuttingPlaneStep(given, input.scale, section.kind === 'polygon' ? section.polygon : undefined, look?.step);
+  const cutting = cuttingPlaneStep(given, input.scale, section.kind === 'polygon' ? section.polygon : undefined, look?.step, operations);
   const steps: SolutionStep[] =
     look?.coordinates === false ? [] : coordinateSteps(input, [...(cutting?.points ?? given.through), ...sectionCoordinatePoints(input)]);
   // The steps that open the solution: the coordinates, and the points a scene derives before them.
@@ -251,7 +256,8 @@ export function sectionKindGate(input: SolveInput): string | null {
 export function solveSectionKind(input: SolveInput): SolveOutcome {
   const given = planeOfSlot(input, 'plane');
   if (typeof given === 'string') return { ok: false, error: given };
-  const head = figureSectionHead(input, given);
+  const operations = new CoordinateOperations(input);
+  const head = figureSectionHead(input, given, undefined, operations);
   if (!head.ok) return head;
   const { plane, section, cutting, steps, context } = head;
   if (section.kind !== 'polygon') return { ok: false, error: sectionKindGate(input) ?? tr('Сечения-многоугольника нет.') };
@@ -265,6 +271,7 @@ export function solveSectionKind(input: SolveInput): SolveOutcome {
   return {
     ok: true,
     solution: {
+      coordinateOperations: operations.evidence(),
       question: tr('Вид сечения плоскостью {{0}}', [given.name.display]),
       steps: [...steps, ...kind.steps],
       answerTex: kind.answerTex,
@@ -287,7 +294,8 @@ export function solveSectionKind(input: SolveInput): SolveOutcome {
 export function solveConstructSection(input: SolveInput): SolveOutcome {
   const given = planeOfSlot(input, 'plane');
   if (typeof given === 'string') return { ok: false, error: given };
-  const head = figureSectionHead(input, given);
+  const operations = new CoordinateOperations(input);
+  const head = figureSectionHead(input, given, undefined, operations);
   if (!head.ok) return head;
   const { plane, section, cutting, steps, context } = head;
   if (section.kind !== 'polygon') return { ok: false, error: sectionKindGate(input) ?? tr('Сечения-многоугольника нет.') };
@@ -300,6 +308,7 @@ export function solveConstructSection(input: SolveInput): SolveOutcome {
   return {
     ok: true,
     solution: {
+      coordinateOperations: operations.evidence(),
       question: tr('Сечение плоскостью {{0}}', [given.name.display]),
       steps,
       ...constructedSection(polygon, labels),
@@ -488,9 +497,21 @@ function solveBodySection(input: SolveInput, body: { id: string; label: string; 
     const radius = rootValue(radiusSq);
     const area = piValue(exactValue(radiusSq));
     const centerName = sectionCenterName(input.allPoints ?? cutting?.points ?? selected, input.scene);
-    if (route) steps.push(...route.circle({ center, radiusSq, centerName, planeCue, note: cut.note }));
+    const witness = circleRadiusWitness(cut.section, selected, [
+      ...(input.allPoints ?? selected),
+      ...(input.scene?.points ?? []),
+      { name: centerName },
+    ]);
+    const needsWitness =
+      body.geometry.kind === 'sphere'
+        ? !vEq(center, body.geometry.center)
+        : body.geometry.kind === 'cone' && !vEq(center, body.geometry.base);
+    if (!witness && needsWitness) return { ok: false, error: tr('Точка окружности сечения не выражается точно.') };
+    const bodyCenterName =
+      definition?.kind === 'sphere' ? input.scene?.points.find((point) => point.id === definition.center)?.name : undefined;
+    if (route) steps.push(...route.circle({ center, radiusSq, centerName, planeCue, note: cut.note, witness }));
     else {
-      const radiusSteps = roundCircleRadiusSteps(body.geometry, plane, center, centerName, radiusSq, input.scale);
+      const radiusSteps = roundCircleRadiusSteps(body.geometry, plane, center, centerName, radiusSq, input.scale, witness, bodyCenterName);
       if (!radiusSteps) return { ok: false, error: tr('Положение сечения на оси не выражается точно.') };
       steps.push(
         ...radiusSteps.map((step, index) =>

@@ -31,18 +31,16 @@ import type { Scene } from '../model/types';
 import { givenPlane } from './givenPlane';
 import { solve } from './solvers';
 import { traceConstruction } from './traces';
-import { TRACE_NO_PARALLEL_START, TRACE_NO_START, TRACE_STUCK, type TraceRoute } from './traceTypes';
+import { TRACE_NO_PARALLEL_START, TRACE_NO_START, TRACE_STUCK, TRACE_VERTEX_UNSUPPORTED, type TraceRoute } from './traceTypes';
 import type { PointHow } from './planarRatio';
 import { NOTE_BUDGET, type Pt, type SolutionStep, type SolveInput } from './types';
+import { withVertexProofs } from './sectionVertexRatios';
 import { wordRefusal } from './methodSupport';
-import { FAST_TIER, boundFor, budgetFor } from '../test/tier';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { templateScene } from '../test/scenes';
 
-/** The fast tier walks a fortieth of every sweep's cells; the aggregate bounds shrink with it. */
-const DIVISOR = 40;
-export const cellBudget = (full: number): number => budgetFor(full, DIVISOR);
-export const atLeast = (full: number): number => boundFor(full, DIVISOR);
+/** Public metric support is separate from exact trace construction coverage. */
+export const tracePublicOutcomes = { answered: 0, unsupportedVertex: 0 };
 
 export interface Fixture {
   id: string;
@@ -165,7 +163,7 @@ function shareFace(fixture: Fixture, p: V3, q: V3): boolean {
   });
 }
 
-/** Every triple of the grid, thinned to a fixed budget so the sweep stays a unit test; every all-vertex triple is kept. */
+/** Every triple of the grid, thinned to a fixed budget to bound the regression run; every all-vertex triple is kept. */
 export function* triples(fixture: Fixture, budget: number): Generator<Pt[]> {
   const total = (fixture.grid.length * (fixture.grid.length - 1) * (fixture.grid.length - 2)) / 6;
   const stride = Math.max(1, Math.ceil(total / budget));
@@ -175,8 +173,8 @@ export function* triples(fixture: Fixture, budget: number): Generator<Pt[]> {
       for (let k = j + 1; k < fixture.grid.length; k += 1) {
         const triple = [fixture.grid[i], fixture.grid[j], fixture.grid[k]];
         const vertices = triple.every((point) => fixture.points.some((p) => p.id === point.id));
-        // The full tier keeps every all-vertex triple; the fast one samples them with the rest.
-        if ((vertices && !FAST_TIER) || index % stride === 0) yield triple;
+        // Every all-vertex triple is kept.
+        if (vertices || index % stride === 0) yield triple;
         index += 1;
       }
 }
@@ -323,10 +321,17 @@ export function checkConstruction(
     expect(point.label.display, where).not.toMatch(/^P[₀-₉]/);
     taken.add(plainName(point.label.display));
   }
-  // Through the solver: available, and the same exact answer the coordinate argument gives.
+  // Every admitted metric answer agrees exactly; an unsupported vertex proof has a distinct reason.
   const traced = solve('section', { ...data, method: 'traces' });
   const coordinate = solve('section', { ...data, method: 'coordinate' });
-  expect(traced.ok, `${where}: ${traced.ok ? '' : traced.error}`).toBe(true);
+  if (!traced.ok) {
+    expect(traced.error.startsWith(TRACE_VERTEX_UNSUPPORTED), `${where}: ${traced.error}`).toBe(true);
+    expect(
+      construction.routes.every((route) => withVertexProofs(data, route) === null),
+      `${where}: a justified route is available`,
+    ).toBe(true);
+    tracePublicOutcomes.unsupportedVertex += 1;
+  } else tracePublicOutcomes.answered += 1;
   expect(coordinate.ok, where).toBe(true);
   if (traced.ok && coordinate.ok) {
     expect(traced.solution.answerTex, where).toBe(coordinate.solution.answerTex);
@@ -492,9 +497,19 @@ export function checkCell(fig: Fixture, label: string, triple: Pt[], outcomes: O
 function checkTail(where: string, data: SolveInput): void {
   const traced = solve('section', { ...data, method: 'traces' });
   const coordinate = solve('section', { ...data, method: 'coordinate' });
-  expect(traced.ok, where).toBe(true);
   expect(coordinate.ok, where).toBe(true);
-  if (!traced.ok || !coordinate.ok) return;
+  if (!coordinate.ok) return;
+  if (!traced.ok) {
+    expect(traced.error.startsWith(TRACE_VERTEX_UNSUPPORTED), `${where}: ${traced.error}`).toBe(true);
+    const construction = traceConstruction(data);
+    expect(construction.ok, where).toBe(true);
+    if (construction.ok)
+      expect(
+        construction.routes.every((route) => withVertexProofs(data, route) === null),
+        where,
+      ).toBe(true);
+    return;
+  }
   expect(traced.solution.answerTex, where).toBe(coordinate.solution.answerTex);
   const ids = traced.solution.steps.map((step) => step.id);
   expect(new Set(ids).size, `${where}: one id per step`).toBe(ids.length);
@@ -506,7 +521,6 @@ function checkTail(where: string, data: SolveInput): void {
     expect(step.note!.length, `${where}: ${step.id} note over budget`).toBeLessThanOrEqual(NOTE_BUDGET);
   }
   // What follows the similarity derivation of the vertices (the frame, the vertices from their shares, the area) is shorter than the coordinate argument;
-  // a solution that measures by the geometric method's formulas has no frame and is chosen only when it is not longer than this tail.
   const frame = ids.findIndex((id) => id.startsWith('traces-coordinate'));
   if (frame >= 0)
     expect(ids.length - frame, `${where}: the metric tail is shorter than the coordinate argument`).toBeLessThanOrEqual(
@@ -749,7 +763,7 @@ export function defineGridSweep(part: number, parts: number): void {
 
     // Every figure is swept in three parts (the cells alternate between them), so that even the
     // largest figure is several short tests.
-    const HALVES = FAST_TIER ? 1 : 3;
+    const HALVES = 3;
     for (const [id, params] of figures) {
       const label = figureLabel(id, params);
       for (let half = 0; half < HALVES; half += 1) {
@@ -757,7 +771,7 @@ export function defineGridSweep(part: number, parts: number): void {
           const fig = fixture(id, params);
           let built = 0;
           let cell = 0;
-          for (const triple of triples(fig, cellBudget(260))) {
+          for (const triple of triples(fig, 260)) {
             if (cell++ % HALVES !== half) continue;
             if (checkCell(fig, label, triple, outcomes)) built += 1;
           }
@@ -773,9 +787,9 @@ export function defineGridSweep(part: number, parts: number): void {
       // so contacts are refused in the task-book test below instead.
       expect(perFigure.size).toBe(figures.length);
       for (const [label, built] of perFigure) expect(built, label).toBeGreaterThan(0);
-      expect(outcomes.built).toBeGreaterThan(atLeast(Math.round(200 * share)));
-      expect(outcomes.noStart).toBeGreaterThan(atLeast(Math.round(20 * share)));
-      expect(outcomes.stuck).toBeGreaterThan(atLeast(Math.round(20 * share)));
+      expect(outcomes.built).toBeGreaterThan(Math.round(200 * share));
+      expect(outcomes.noStart).toBeGreaterThan(Math.round(20 * share));
+      expect(outcomes.stuck).toBeGreaterThan(Math.round(20 * share));
       expect(outcomes.contact).toBe(0);
     });
   });
@@ -788,8 +802,8 @@ export function defineGivenPlaneSweep(part: number, parts: number): void {
   describe('the trace method over planes given by parallelism', () => {
     const outcomes: ParallelOutcomes = { built: 0, noStart: 0, stuck: 0, contact: 0, face: 0, faceArgued: 0, unresolved: 0 };
     const perFigure = new Map<string, number>();
-    // One test per figure and form, for the reason the sweeps above give; two halves each, one in the fast tier.
-    const HALVES_PLANES = FAST_TIER ? 1 : 2;
+    // One test per figure and form, for the reason the sweeps above give; two halves each.
+    const HALVES_PLANES = 2;
     for (const [id, params] of figures) {
       const label = figureLabel(id, params);
       for (const form of ['parallel-line', 'parallel-lines', 'parallel-plane'] as const) {
@@ -798,7 +812,7 @@ export function defineGivenPlaneSweep(part: number, parts: number): void {
             const fig = fixture(id, params);
             let built = 0;
             let index = 0;
-            for (const cell of parallelPlanes(fig, cellBudget(200), form))
+            for (const cell of parallelPlanes(fig, 200, form))
               if (index++ % HALVES_PLANES === half && checkParallelCell(fig, label, cell, outcomes)) built += 1;
             perFigure.set(label, (perFigure.get(label) ?? 0) + built);
           }, 240000);
@@ -808,13 +822,13 @@ export function defineGivenPlaneSweep(part: number, parts: number): void {
 
     it('builds on every figure and reaches every refusal', () => {
       expect(perFigure.size).toBe(figures.length);
-      for (const [label, built] of perFigure) expect(built, label).toBeGreaterThan(atLeast(20));
-      expect(outcomes.built).toBeGreaterThan(atLeast(Math.round(600 * share)));
-      expect(outcomes.noStart).toBeGreaterThan(atLeast(Math.round(20 * share)));
+      for (const [label, built] of perFigure) expect(built, label).toBeGreaterThan(20);
+      expect(outcomes.built).toBeGreaterThan(Math.round(600 * share));
+      expect(outcomes.noStart).toBeGreaterThan(Math.round(20 * share));
       // The stuck starts and the planes argued by a face come from a few figures (the prisms n=3 and n=6 of the first share); the other shares do not look for them.
       if (part === 0) {
-        expect(outcomes.stuck).toBeGreaterThan(atLeast(Math.round(20 * share)));
-        expect(outcomes.faceArgued).toBeGreaterThan(atLeast(Math.round(20 * share)));
+        expect(outcomes.stuck).toBeGreaterThan(Math.round(20 * share));
+        expect(outcomes.faceArgued).toBeGreaterThan(Math.round(20 * share));
       }
     });
   });

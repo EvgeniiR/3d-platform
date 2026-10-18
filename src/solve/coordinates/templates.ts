@@ -1,4 +1,7 @@
+import { coordinateFanIndices } from './areaAlgebra';
 import { requireCoordinateC1Application, requireCoordinateC1Proof } from './c1Compatibility';
+import { coordinateDefinition, coordinateDirections } from './semanticPlanes';
+import { coordinateC2PhaseRowBases } from './presentationStructure';
 /** Typed coordinate fragments read checked operands and values; they never evaluate a new operation. */
 import { tr } from '../../i18n/messages';
 import {
@@ -13,6 +16,8 @@ import {
 } from '../../math/format';
 import { RAD_ONE, radAbs, radAsRat, radDiv, radEq, radFromInt, radIsZero, radMul, radSign, radToNumber, type Rad } from '../../math/rad';
 import type { V3 } from '../../math/vec3';
+import { normalPlaneCues } from '../coordinateCueGeometry';
+import type { CoordinatePointAlias } from './pointAliases';
 import type { GraphBlockTemplate, GraphNamingContext } from '../claim/renderGraphTypes';
 import {
   approximateWidth,
@@ -23,7 +28,7 @@ import {
   quotientSubstitutionTex,
   type SignedTerm,
 } from '../helpers';
-import type { Cue } from '../types';
+import { fitNote, type Cue } from '../types';
 import { createCoordinateScalarEquality, type CoordinateScalarDisplayNames } from './answerDefinitions';
 import { prepareCoordinatePresentation, coordinateScalarKey, coordinateScalarReference } from './presentationScalars';
 import type { CheckedCoordinatePresentation, CoordinateAxis, CoordinatePresentationNode, CoordinateScalarSlot } from './presentationTypes';
@@ -31,6 +36,8 @@ import type { CheckedCoordinateProof, CoordinateApplication, CoordinateOutput, C
 
 type Fragment = { lines: string[]; cues: Cue[]; uses: string[]; label?: string };
 const components = (v: V3) => [v.x, v.y, v.z];
+const isNativeOrigin = (proof: CheckedCoordinateProof, point: string) =>
+  proof.applications.some((frame) => frame.output.kind === 'frame' && frame.output.origin === point);
 const factor = (value: Rad) => valueInContextTex(value, 'factor');
 /** The product a normal was cut from is written with its own letter; the normal keeps `\mathbf n`. */
 const CROSS_SYMBOL = '\\mathbf m';
@@ -59,9 +66,15 @@ function namedCycle(cycle: readonly string[], target: CoordinateTarget): readonl
 export function coordinatePhysicalRows(lines: readonly string[]): number {
   return lines.reduce((rows, line) => rows + line.split('\\\\').length, 0);
 }
-export function coordinateStage(app: CoordinateApplication): number {
-  requireCoordinateC1Application(app);
+export function coordinateStage(app: CoordinateApplication, c2 = false): number {
+  if (!c2) requireCoordinateC1Application(app);
   switch (app.binding.kind) {
+    case 'source.regular-dimension':
+    case 'regular.frame':
+    case 'regular.base':
+    case 'regular.vertex':
+    case 'source.division':
+    case 'point.affine':
     case 'source.length':
     case 'length.from-source':
     case 'frame':
@@ -70,17 +83,26 @@ export function coordinateStage(app: CoordinateApplication): number {
     case 'vector.difference':
     case 'plane.normal':
       return 1;
-    case 'plane.equation':
+    case 'plane.equation-defined':
       return 2;
+    case 'plane.equation':
+      return c2 ? 1 : 2;
     case 'plane.value':
+    case 'edge.meet-authored':
     case 'edge.meet':
-    case 'section.boundary':
       return 3;
+    case 'section.boundary':
+      // Identify the checked polygon beside the area calculation, once all edge meets are established.
+      return c2 ? 4 : 3;
+    case 'section.parallelogram':
+    case 'area.parallelogram-cross':
+    case 'area.from-parallelogram':
     case 'area.fan-cross':
+    case 'area.edge-cross':
       return 4;
     case 'vector.sum':
     case 'area.from-cross':
-      return 5;
+      return c2 ? 4 : 5;
   }
 }
 function evaluationGroups(apps: readonly CoordinateApplication[]) {
@@ -101,6 +123,7 @@ function equationLines(
   output: Extract<CoordinateOutput, { kind: 'plane' }>,
   position: V3,
   variables: CoordinateSymbols = ['x', 'y', 'z'],
+  c2 = false,
 ): string[] {
   const terms = components(output.normal)
     .map((value, i) =>
@@ -113,7 +136,7 @@ function equationLines(
   const lines: string[] = [`d=\\mathbf n\\cdot ${vecToTex(position)}=${radToTex(output.offset)}`];
   // The auxiliary function only keeps a long left-hand side within a row: the integer form `ax+by+cz` is written whole.
   const integral = components(output.normal).every((value) => radAsRat(value)?.d === 1n);
-  const flat = terms.length <= 2 || (integral && approximateWidth(chain(terms)) <= CHAIN_GLYPHS);
+  const flat = terms.length <= 2 || (!c2 && integral && approximateWidth(chain(terms)) <= CHAIN_GLYPHS);
   if (flat) lines.push(`f(${variables.join(',')})=${chain(terms)}`);
   else
     lines.push(
@@ -124,8 +147,48 @@ function equationLines(
   return lines;
 }
 /** Structural envelopes include collective classification, with every application retained. */
-function wholeBlockRows(proof: CheckedCoordinateProof, apps: readonly CoordinateApplication[]): number {
+function wholeBlockRows(proof: CheckedCoordinateProof, apps: readonly CoordinateApplication[], c2 = false): number {
   let rows = 0;
+  if (c2) {
+    for (const app of apps) {
+      if (
+        app.binding.kind === 'source.length' ||
+        app.binding.kind === 'length.from-source' ||
+        (app.output.kind === 'position' && app.binding.kind === 'template.vertex' && isNativeOrigin(proof, app.output.point)) ||
+        app.output.kind === 'evaluation' ||
+        app.binding.kind === 'edge.meet-authored' ||
+        (app.output.kind === 'edge' && app.output.meeting.kind !== 'crossing')
+      )
+        continue;
+      const bases = coordinateC2PhaseRowBases(
+        app.binding.kind,
+        { kind: 'operation', phase: 'whole' },
+        {
+          planeTerms: app.output.kind === 'plane' ? components(app.output.normal).filter((v) => !radIsZero(v)).length : undefined,
+          crossing: app.output.kind === 'edge' && app.output.meeting.kind === 'crossing',
+        },
+      );
+      rows +=
+        app.binding.kind === 'vector.difference'
+          ? 1
+          : app.binding.kind === 'plane.normal'
+            ? app.output.kind === 'vector' && app.output.cross
+              ? 2
+              : 1
+            : app.binding.kind === 'section.parallelogram'
+              ? 2
+              : app.binding.kind === 'area.parallelogram-cross' || app.binding.kind === 'vector.sum'
+                ? 1
+                : app.binding.kind === 'area.fan-cross' && app.output.kind === 'vector' && app.output.triangles![0] > 1
+                  ? bases.length - 1
+                  : bases.length;
+    }
+    rows += Math.ceil(apps.filter((app) => app.binding.kind === 'edge.meet-authored').length / 3);
+    for (const group of evaluationGroups(apps)) rows += Math.ceil(group.apps.length / 3);
+    for (const kind of ['contained', 'none'] as const)
+      rows += Math.ceil(apps.filter((app) => app.output.kind === 'edge' && app.output.meeting.kind === kind).length / 3);
+    return rows;
+  }
   for (const app of apps)
     switch (app.binding.kind) {
       case 'source.length':
@@ -179,6 +242,7 @@ export function coordinateBlockRows(
     wholeBlockRows(
       proof,
       whole.map((node) => owners.get(node.owner)!),
+      presentation.layout === 'c2a',
     ) +
     nodes.filter((node) => !whole.includes(node)).reduce((rows, node) => rows + presentation.metadata.get(node.id)!.profile.physicalRows, 0)
   );
@@ -248,10 +312,25 @@ export function createCoordinateTemplate(
     presentation,
     Object.values(proof.source.points).map((point) => point.name),
   ),
+  pointAliases: readonly CoordinatePointAlias[] = [],
 ): GraphBlockTemplate<CoordinatePresentationNode> {
-  requireCoordinateC1Proof(proof);
+  const c2 = presentation.layout === 'c2a';
+  if (!c2) requireCoordinateC1Proof(proof);
   const target = proof.source.target;
-  if (target.kind !== 'section') throw new Error('C1 presentation requires a points plane');
+  const planeCues = (point: (id: string) => { position: V3 }, showDirections = true) => {
+    const definition = coordinateDefinition(target);
+    const anchor = definition.form === 'points' || definition.form === 'parallel-line' ? definition.through[0] : definition.through;
+    const directions = coordinateDirections(definition).map(
+      ([a, b]) => [point(a).position, point(b).position] as const,
+    ) as unknown as readonly [readonly [V3, V3], readonly [V3, V3]];
+    return normalPlaneCues(
+      point(anchor).position,
+      directions,
+      'n',
+      definition.form === 'points' ? definition.through.map((id) => point(id).position) : undefined,
+      showDirections,
+    );
+  };
   const archive = new Map(proof.applications.map((app) => [app.id, app]));
   const nodeArchive = new Map(presentation.nodes.map((node) => [node.id, node]));
   const boundaryOutput = proof.applications.find((app) => app.output.kind === 'boundary')?.output;
@@ -268,8 +347,8 @@ export function createCoordinateTemplate(
           ? ['\\mathbf u', '\\mathbf v'][difference++]
           : o.role === 'normal'
             ? '\\mathbf n'
-            : o.role === 'fan'
-              ? `\\mathbf w_{${o.triangles![0]}}`
+            : o.role === 'fan' || o.role === 'edge-cross'
+              ? `\\mathbf w_{${o.triangles?.[0] ?? o.boundaryEdges![0] + 1}}`
               : `\\mathbf W_{${++sum}}`;
       if (!name) throw new Error('Coordinate symbol exceeds the finite presentation vocabulary');
       symbols.set(o.symbol, name);
@@ -334,11 +413,30 @@ export function createCoordinateTemplate(
     const segment = (a: string, b: string) => cues.push({ kind: 'segment', from: point(a).position, to: point(b).position, color: 'a' });
     const polygon = (ids: readonly string[] = boundary.cycle.map((corner) => corner.point)) =>
       cues.push({ kind: 'polygon', points: ids.map((id) => point(id).position), color: 'result' });
-    requireCoordinateC1Application(app);
+    if (!c2) requireCoordinateC1Application(app);
     const output = app.output;
     let label: string | undefined;
     switch (output.kind) {
+      case 'dimension': {
+        lines.push(`${output.parameter === 'a' ? '\\ell' : 'h'}=${scalar({ owner: app.id, kind: 'dimension.value' })}`);
+        segment(proof.source.vertices[0], proof.source.vertices[1]);
+        break;
+      }
+      case 'regular-base': {
+        const a = proof.source.regular!;
+        lines.push(
+          a.kind === 'prism' ? '\\eta=\\dfrac{\\sqrt3}{2}\\ell' : '\\eta=\\ell',
+          a.kind === 'prism' ? '\\mathbf c=(\\ell/2;\\eta/3;0)' : '\\mathbf c=(\\ell/2;\\ell/2;0)',
+          a.origin === 'center' ? '\\mathbf r_{\\mathrm{center}}=\\mathbf r_{\\mathrm{vertex}}-\\mathbf c' : 'z_{\\mathrm{upper}}=h',
+        );
+        polygon(proof.source.vertices.slice(0, a.n));
+        break;
+      }
       case 'length': {
+        if (c2 && (app.binding.kind === 'source.length' || app.binding.kind === 'length.from-source')) {
+          segment(...output.edge);
+          break;
+        }
         const actual = edge(output.edge),
           given = edge(output.givenEdge);
         lines.push(`${actual}=${actual === given ? '' : `${given}=`}${scalar({ owner: app.id, kind: 'length.value' })}`);
@@ -346,6 +444,15 @@ export function createCoordinateTemplate(
         break;
       }
       case 'frame': {
+        if (proof.source.regular) {
+          lines.push(
+            `O${variables[0]}\\uparrow\\uparrow ${edge(proof.source.vertices.slice(0, 2))}`,
+            `O${variables[1]}\\perp O${variables[0]},\\quad O${variables[2]}\\perp O${variables[0]}${variables[1]}`,
+          );
+          polygon(proof.source.vertices.slice(0, proof.source.regular.n));
+          break;
+        }
+        if (!output.origin || !output.ends) throw new Error('Native frame requires axis endpoints');
         lines.push(
           `O=${tex(output.origin)},\\quad O${variables[0]}\\uparrow\\uparrow ${edge([output.origin, output.ends[0]])}`,
           `O${variables[1]}\\uparrow\\uparrow ${edge([output.origin, output.ends[1]])},\\quad O${variables[2]}\\uparrow\\uparrow ${edge([output.origin, output.ends[2]])}`,
@@ -353,8 +460,49 @@ export function createCoordinateTemplate(
         for (const end of output.ends) segment(output.origin, end);
         break;
       }
+      case 'division': {
+        const share = scalar({ owner: app.id, kind: 'division.share' });
+        const t = `t_{${tex(output.point)}}`;
+        lines.push(
+          output.ratio
+            ? `${t}=${quotientSubstitutionTex([{ tex: radToTex(output.ratio.m) }], [`${radToTex(output.ratio.m)}+${radToTex(output.ratio.n)}`])}=${share}`
+            : `${t}=${share}`,
+        );
+        segment(output.from, output.to);
+        break;
+      }
+      case 'parallelogram': {
+        if (c2) {
+          for (const side of [0, 1] as const) {
+            const pair = (i: number) => edge([output.cycle[i], output.cycle[(i + 1) % 4]]);
+            lines.push(`\\overrightarrow{${pair(side)}}=-\\overrightarrow{${pair(side + 2)}}=${vecToTex(output.sides[side])}`);
+          }
+          polygon();
+          break;
+        }
+        for (const side of [0, 1, 2, 3] as const) {
+          const a = output.cycle[side],
+            b = output.cycle[(side + 1) % 4];
+          lines.push(`\\overrightarrow{${edge([a, b])}}=${tex(b)}-${tex(a)}=${vecToTex(output.sides[side])}`);
+        }
+        for (const side of [0, 1]) {
+          const pair = (i: number) => edge([output.cycle[i], output.cycle[(i + 1) % 4]]);
+          lines.push(`\\overrightarrow{${pair(side)}}=-\\overrightarrow{${pair(side + 2)}}`);
+        }
+        polygon();
+        break;
+      }
       case 'position':
-        lines.push(`${tex(output.point)}${tuple(vectorSlots(app.id, 'position.value'), output.value)}`);
+        if (app.binding.kind === 'point.affine') {
+          const division = read(app, 0, 'division');
+          lines.push(
+            `${tex(output.point)}=${tuple(vectorSlots(parent(app, 1).id, 'position.value'))}+${scalar({ owner: parent(app, 0).id, kind: 'division.share' }, 'factor')}\\,(${tuple(vectorSlots(parent(app, 2).id, 'position.value'))}-${tuple(vectorSlots(parent(app, 1).id, 'position.value'))})`,
+          );
+          segment(division.from, division.to);
+        }
+        // The origin's coordinates are already fixed by O=A in the frame, not a second calculation.
+        if (!(c2 && app.binding.kind === 'template.vertex' && isNativeOrigin(proof, output.point)))
+          lines.push(`${tex(output.point)}${tuple(vectorSlots(app.id, 'position.value'), output.value)}`);
         cues.push({ kind: 'point', at: point(output.point).position, label: displayName(point(output.point).name), color: 'aux' });
         break;
       case 'vector': {
@@ -362,11 +510,22 @@ export function createCoordinateTemplate(
         if (output.role === 'difference') {
           const a = read(app, 0, 'position'),
             b = read(app, 1, 'position');
-          lines.push(
-            `\\overrightarrow{${edge([a.point, b.point])}}=${tuple(vectorSlots(parent(app, 1).id, 'position.value'), b.value)}-${tuple(vectorSlots(parent(app, 0).id, 'position.value'), a.value)}`,
-            `${name}=\\overrightarrow{${edge([a.point, b.point])}}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`,
-          );
-          segment(a.point, b.point);
+          if (c2)
+            lines.push(
+              `${name}=\\overrightarrow{${edge([a.point, b.point])}}=${tex(b.point)}-${tex(a.point)}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`,
+            );
+          else
+            lines.push(
+              `\\overrightarrow{${edge([a.point, b.point])}}=${tuple(vectorSlots(parent(app, 1).id, 'position.value'), b.value)}-${tuple(vectorSlots(parent(app, 0).id, 'position.value'), a.value)}`,
+              `${name}=\\overrightarrow{${edge([a.point, b.point])}}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`,
+            );
+          cues.push({
+            kind: 'vector',
+            from: point(a.point).position,
+            to: point(b.point).position,
+            color: 'a',
+            label: name.replace(/\\mathbf /g, ''),
+          });
         } else if (output.role === 'normal') {
           const a = read(app, 0, 'vector'),
             b = read(app, 1, 'vector');
@@ -376,20 +535,31 @@ export function createCoordinateTemplate(
           )
             ? crossDeterminantTex(a.value, b.value)
             : matrix(vectorSlots(parent(app, 0).id, 'vector.value'), vectorSlots(parent(app, 1).id, 'vector.value'));
-          lines.push(`${product}=${symbol(a.symbol)}\\times ${symbol(b.symbol)}`);
-          if (output.cross)
-            // The product closes on the determinant's row, so the reduction below does not cost a row of the step.
+          if (c2) {
             lines.push(
-              `${product}=${determinant}=${tuple(vectorSlots(app.id, 'normal.cross'), output.cross)}`,
-              `${name}=${radToTex(reductionFactor(output))}\\cdot ${CROSS_SYMBOL}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`,
+              `${product}=${symbol(a.symbol)}\\times ${symbol(b.symbol)}=${tuple(vectorSlots(app.id, output.cross ? 'normal.cross' : 'vector.value'), output.cross ?? output.value)}`,
             );
-          else lines.push(`${name}=${determinant}`, `${name}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`);
-          polygon(target.displayOrder);
-          segment(target.through[0], target.through[1]);
-          segment(target.through[0], target.through[2]);
+            if (output.cross)
+              lines.push(
+                `${name}=${radToTex(reductionFactor(output))}\\cdot ${CROSS_SYMBOL}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`,
+              );
+          } else {
+            lines.push(`${product}=${symbol(a.symbol)}\\times ${symbol(b.symbol)}`);
+            if (output.cross)
+              // The product closes on the determinant's row, so the reduction below does not cost a row of the step.
+              lines.push(
+                `${product}=${determinant}=${tuple(vectorSlots(app.id, 'normal.cross'), output.cross)}`,
+                `${name}=${radToTex(reductionFactor(output))}\\cdot ${CROSS_SYMBOL}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`,
+              );
+            else lines.push(`${name}=${determinant}`, `${name}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`);
+          }
+          cues.push(...planeCues(point));
         } else if (output.role === 'fan') {
           const i = output.triangles![0],
-            [p, q, r] = [boundary.cycle[0], boundary.cycle[i], boundary.cycle[i + 1]];
+            [p, q, r] =
+              app.binding.kind === 'area.fan-cross'
+                ? coordinateFanIndices(app.binding, boundary.cycle.length).map((index) => boundary.cycle[index])
+                : [];
           const entries = (index: number) =>
             axes
               .map((axis) => {
@@ -401,31 +571,73 @@ export function createCoordinateTemplate(
                 return `${scalar(end, 'factor')}-${scalar(start, 'subtrahend')}`;
               })
               .join('&');
-          lines.push(
-            `${name}=\\overrightarrow{${edge([p.point, q.point])}}\\times\\overrightarrow{${edge([p.point, r.point])}}`,
-            `${name}=\\begin{vmatrix}\\vec i&\\vec j&\\vec k\\\\${entries(i)}\\\\${entries(i + 1)}\\end{vmatrix}`,
-            `${name}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`,
-          );
+          if (c2) {
+            for (const [side, end] of [
+              [1, q],
+              [2, r],
+            ] as const) {
+              // Consecutive fan triangles share this directed side, already calculated
+              // as the second side of the previous triangle from the same first vertex.
+              if (side === 1 && i > 1) continue;
+              const delta = axes.map((axis): CoordinateScalarSlot => ({ owner: app.id, kind: 'fan-side-component', side, axis }));
+              lines.push(`\\overrightarrow{${edge([p.point, end.point])}}=${tex(end.point)}-${tex(p.point)}=${tuple(delta)}`);
+            }
+            lines.push(
+              `${name}=\\overrightarrow{${edge([p.point, q.point])}}\\times\\overrightarrow{${edge([p.point, r.point])}}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`,
+            );
+          } else
+            lines.push(
+              `${name}=\\overrightarrow{${edge([p.point, q.point])}}\\times\\overrightarrow{${edge([p.point, r.point])}}`,
+              `${name}=\\begin{vmatrix}\\vec i&\\vec j&\\vec k\\\\${entries(i)}\\\\${entries(i + 1)}\\end{vmatrix}`,
+              `${name}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`,
+            );
           polygon([p.point, q.point, r.point]);
           segment(p.point, q.point);
           segment(p.point, r.point);
+        } else if (output.role === 'edge-cross') {
+          if (app.binding.kind !== 'area.edge-cross') throw new Error('Missing boundary cross operation');
+          const i = app.binding.index,
+            j = (i + 1) % boundary.cycle.length;
+          const at = (index: number) =>
+            axes.map((axis): CoordinateScalarSlot => ({ owner: parent(app, 0).id, kind: 'boundary.corner', index, axis }));
+          lines.push(
+            `${name}=\\mathbf r_{${tex(boundary.cycle[i].point)}}\\times\\mathbf r_{${tex(boundary.cycle[j].point)}}`,
+            `${name}=${tuple(at(i))}\\times ${tuple(at(j))}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`,
+          );
+          polygon();
+        } else if (output.role === 'parallelogram') {
+          const equality = read(app, 1, 'parallelogram');
+          const [a, b, c] = equality.cycle;
+          if (c2)
+            lines.push(
+              `${name}=\\overrightarrow{${edge([a, b])}}\\times\\overrightarrow{${edge([b, c])}}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`,
+            );
+          else
+            lines.push(
+              `${name}=\\overrightarrow{${edge([a, b])}}\\times\\overrightarrow{${edge([b, c])}}`,
+              `${name}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`,
+            );
+          polygon();
         } else {
           const a = read(app, 0, 'vector'),
             b = read(app, 1, 'vector');
-          lines.push(
-            `${name}=${symbol(a.symbol)}+${symbol(b.symbol)}`,
-            `${name}=${tuple(vectorSlots(parent(app, 0).id, 'vector.value'), a.value)}+${tuple(vectorSlots(parent(app, 1).id, 'vector.value'), b.value)}`,
-            `${name}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`,
-          );
+          if (c2) lines.push(`${name}=${symbol(a.symbol)}+${symbol(b.symbol)}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`);
+          else
+            lines.push(
+              `${name}=${symbol(a.symbol)}+${symbol(b.symbol)}`,
+              `${name}=${tuple(vectorSlots(parent(app, 0).id, 'vector.value'), a.value)}+${tuple(vectorSlots(parent(app, 1).id, 'vector.value'), b.value)}`,
+              `${name}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`,
+            );
           polygon();
         }
         break;
       }
       case 'plane':
-        const baseLines = equationLines(output, read(app, 1, 'position').value, variables);
+        if ('definition' in output) lines.push(`\\alpha\\ni ${tex(output.anchor)}`);
+        const baseLines = equationLines(output, read(app, 1, 'position').value, variables, c2);
         baseLines[0] = `d=\\mathbf n\\cdot ${tuple(vectorSlots(parent(app, 1).id, 'position.value'), read(app, 1, 'position').value)}=${scalar({ owner: app.id, kind: 'plane.offset' })}`;
         lines.push(...baseLines);
-        polygon(target.displayOrder);
+        cues.push(...planeCues(point, false));
         break;
       case 'evaluation':
         label = `f(${tex(output.point)})-d`;
@@ -434,14 +646,16 @@ export function createCoordinateTemplate(
       case 'edge': {
         label = `[${edge(output.edge)}]`;
         segment(...output.edge);
-        if (output.meeting.kind === 'crossing') {
+        if (app.binding.kind === 'edge.meet-authored') {
+          label = `${tex(app.binding.point)}\\in[${edge(output.edge)}]\\cap\\alpha`;
+        } else if (output.meeting.kind === 'crossing') {
           const a = read(app, 1, 'evaluation'),
             b = read(app, 2, 'evaluation'),
             corner = output.meeting.corner;
           lines.push(
             `t=\\dfrac{f(${tex(a.point)})-d}{f(${tex(a.point)})-f(${tex(b.point)})}`,
-            `t=${scalar({ owner: app.id, kind: 'edge.share' })}`,
-            `${tex(corner.point)}${tuple(
+            `t=${scalar({ owner: app.id, kind: 'edge.share' })},\\quad 0<t<1`,
+            `${tex(corner.point)}=${tex(output.edge[0])}+${scalar({ owner: app.id, kind: 'edge.share' }, 'factor')}\\,\\overrightarrow{${edge(output.edge)}}=${tuple(
               axes.map((axis): CoordinateScalarSlot => ({ owner: app.id, kind: 'edge.corner', index: 0, axis })),
               corner.position,
             )}`,
@@ -465,8 +679,8 @@ export function createCoordinateTemplate(
         const vector = read(app, 1, 'vector');
         const [x, y, z] = vectorSlots(parent(app, 1).id, 'vector.value');
         lines.push(
-          `S=\\dfrac12\\left\\|${symbol(vector.symbol)}\\right\\|`,
-          `\\begin{aligned}4S^2&=${squared(x)}+${squared(y)}\\\\&{}+${squared(z)}${fourSquaredArea(app.id)}\\end{aligned}`,
+          `S=${app.binding.kind === 'area.from-parallelogram' ? '' : '\\dfrac12'}\\left\\|${symbol(vector.symbol)}\\right\\|`,
+          `\\begin{aligned}${app.binding.kind === 'area.from-parallelogram' ? '' : '4'}S^2&=${squared(x)}+${squared(y)}\\\\&{}+${squared(z)}${app.binding.kind === 'area.from-parallelogram' ? '' : fourSquaredArea(app.id)}\\end{aligned}`,
           `S^2=${scalar({ owner: app.id, kind: 'area.squared' })}`,
           `S=${coordinateAreaTex(proof, presentation, scalarNames).exact}`,
         );
@@ -478,7 +692,7 @@ export function createCoordinateTemplate(
   }
   function phasedFragment(node: CoordinatePresentationNode, context: GraphNamingContext): Fragment {
     const app = archive.get(node.owner)!;
-    requireCoordinateC1Application(app);
+    if (!c2) requireCoordinateC1Application(app);
     const output = app.output,
       payload = node.payload;
     const uses = new Set<string>(),
@@ -498,13 +712,35 @@ export function createCoordinateTemplate(
       cues.push({ kind: 'point', at: p.position, label: displayName(p.name), color: 'aux' });
     });
     if (output.kind === 'length' || output.kind === 'edge') segment(output.edge);
-    else if (output.kind === 'frame') output.ends.forEach((end) => segment([output.origin, end]));
-    else if (output.kind === 'vector' && output.role === 'difference' && app.binding.kind === 'vector.difference')
-      segment([app.binding.from, app.binding.to]);
+    else if (output.kind === 'frame' && output.origin && output.ends) {
+      const origin = output.origin;
+      output.ends.forEach((end) => segment([origin, end]));
+    } else if (output.kind === 'vector' && output.role === 'difference' && app.binding.kind === 'vector.difference')
+      cues.push({
+        kind: 'vector',
+        from: point(app.binding.from).position,
+        to: point(app.binding.to).position,
+        color: 'a',
+        label: symbol(output.symbol).replace(/\\mathbf /g, ''),
+      });
+    else if ((output.kind === 'vector' && output.role === 'normal') || output.kind === 'plane')
+      cues.push(...planeCues(point, output.kind === 'vector'));
     else if (ids.length >= 3) cues.push({ kind: 'polygon', points: ids.map((id) => point(id).position), color: 'result' });
     const axisName = (axis: CoordinateAxis) => variables[axes.indexOf(axis)];
     const slotName = (slot: CoordinateScalarSlot): string => {
       switch (slot.kind) {
+        case 'dimension.value':
+          if (output.kind === 'dimension') return output.parameter === 'a' ? '\\ell' : 'h';
+          break;
+        case 'division.share':
+          return `t_{${output.kind === 'division' ? tex(output.point) : ''}}`;
+        case 'affine.delta':
+          return `\\Delta_{${axisName(slot.axis)}}`;
+        case 'parallelogram.side': {
+          if (output.kind === 'parallelogram')
+            return `(\\overrightarrow{${edge([output.cycle[slot.side], output.cycle[(slot.side + 1) % 4]])}})_{${axisName(slot.axis)}}`;
+          break;
+        }
         case 'length.value':
           if (output.kind === 'length') return edge(output.edge);
           break;
@@ -513,7 +749,8 @@ export function createCoordinateTemplate(
         case 'frame.axis':
           return `(\\mathbf e_{${slot.index + 1}})_{${axisName(slot.axis)}}`;
         case 'frame.length':
-          if (output.kind === 'frame') return edge([output.origin, output.ends[slot.index]]);
+          if (output.kind === 'frame')
+            return output.origin && output.ends ? edge([output.origin, output.ends[slot.index]]) : ['\\ell', '\\ell', 'h'][slot.index];
           break;
         case 'position.value':
           if (output.kind === 'position') return `(${tex(output.point)})_{${axisName(slot.axis)}}`;
@@ -536,7 +773,7 @@ export function createCoordinateTemplate(
           return 'S';
         case 'fan-side-component':
           if (app.binding.kind === 'area.fan-cross')
-            return `(\\overrightarrow{${edge([boundary.cycle[0].point, boundary.cycle[app.binding.index + slot.side - 1].point])}})_{${axisName(slot.axis)}}`;
+            return `(\\overrightarrow{${edge([boundary.cycle[coordinateFanIndices(app.binding, boundary.cycle.length)[0]].point, boundary.cycle[coordinateFanIndices(app.binding, boundary.cycle.length)[slot.side]].point])}})_{${axisName(slot.axis)}}`;
           break;
         case 'boundary.corner':
           if (output.kind === 'boundary') return `(${tex(output.cycle[slot.index].point)})_{${axisName(slot.axis)}}`;
@@ -558,50 +795,111 @@ export function createCoordinateTemplate(
       lines.push(`${slotName(payload.slot)}=${numericEquality(node).tex}`);
     } else if (payload.phase === 'component') {
       const slot = payload.slot;
-      if (slot.kind === 'fan-side-component') {
+      if (slot.kind === 'affine.delta') {
+        const a: CoordinateScalarSlot = { owner: parent(app, 1).id, kind: 'position.value', axis: slot.axis };
+        const b: CoordinateScalarSlot = { ...a, owner: parent(app, 2).id };
+        lines.push(`${slotName(slot)}=${scalar(b, 'factor')}-${scalar(a, 'subtrahend')}`);
+      } else if (slot.kind === 'parallelogram.side' && output.kind === 'parallelogram') {
+        const a: CoordinateScalarSlot = { owner: parent(app, 0).id, kind: 'boundary.corner', index: slot.side, axis: slot.axis };
+        const b: CoordinateScalarSlot = { ...a, index: (slot.side + 1) % 4 };
+        lines.push(`${slotName(slot)}=${scalar(b, 'factor')}-${scalar(a, 'subtrahend')}=${scalar(slot)}`);
+      } else if (slot.kind === 'fan-side-component') {
         if (app.binding.kind !== 'area.fan-cross') throw new Error('Missing checked fan selector');
         const end: CoordinateScalarSlot = {
           owner: parent(app, 0).id,
           kind: 'boundary.corner',
-          index: app.binding.index + slot.side - 1,
+          index: coordinateFanIndices(app.binding, boundary.cycle.length)[slot.side],
           axis: slot.axis,
         };
-        const start: CoordinateScalarSlot = { ...end, index: 0 };
+        const start: CoordinateScalarSlot = { ...end, index: coordinateFanIndices(app.binding, boundary.cycle.length)[0] };
         lines.push(`${slotName(slot)}=${scalar(end, 'factor')}-${scalar(start, 'subtrahend')}`);
       } else if (slot.kind === 'vector.value' && output.kind === 'vector' && output.cross)
         lines.push(
           `${slotName(slot)}=${radToTex(reductionFactor(output))}\\cdot ${slotName({ owner: app.id, kind: 'normal.cross', axis: slot.axis })}=${scalar(slot)}`,
         );
       else lines.push(`${slotName(slot)}=${scalar(slot)}`);
+    } else if (payload.phase === 'fan-side') {
+      if (app.binding.kind !== 'area.fan-cross') throw new Error('Foreign fan side');
+      const indices = coordinateFanIndices(app.binding, boundary.cycle.length);
+      const a = boundary.cycle[indices[0]].point,
+        b = boundary.cycle[indices[payload.side]].point;
+      lines.push(
+        `\\overrightarrow{${edge([a, b])}}=${tex(b)}-${tex(a)}=${tuple(axes.map((axis) => ({ owner: app.id, kind: 'fan-side-component', side: payload.side, axis })))}`,
+      );
+    } else if (payload.phase === 'equality') {
+      if (output.kind !== 'parallelogram') throw new Error('Foreign opposite sides');
+      const pair = (side: number) => edge([output.cycle[side], output.cycle[(side + 1) % 4]]);
+      lines.push(`\\overrightarrow{${pair(payload.pair)}}=-\\overrightarrow{${pair(payload.pair + 2)}}`);
     } else if (payload.phase === 'formula') {
-      if (output.kind === 'frame')
+      if (output.kind === 'division')
+        lines.push(
+          `${tex(output.point)}=${tex(output.from)}+${scalar({ owner: app.id, kind: 'division.share' }, 'factor')}\\,\\overrightarrow{${edge([output.from, output.to])}}`,
+        );
+      else if (output.kind === 'dimension') lines.push(`${output.parameter === 'a' ? '\\ell' : 'h'}>0`);
+      else if (output.kind === 'parallelogram') lines.push(`${edge(output.cycle)}\\subset\\alpha`);
+      else if (output.kind === 'frame' && proof.source.regular) {
+        lines.push(
+          `O${variables[0]}\\uparrow\\uparrow ${edge(proof.source.vertices.slice(0, 2))}`,
+          `O${variables[1]}\\perp O${variables[0]},\\quad O${variables[2]}\\perp O${variables[0]}${variables[1]}`,
+        );
+      } else if (output.kind === 'frame' && output.origin && output.ends)
         lines.push(
           `O=${tex(output.origin)},\\quad O${variables[0]}\\uparrow\\uparrow ${edge([output.origin, output.ends[0]])}`,
           `O${variables[1]}\\uparrow\\uparrow ${edge([output.origin, output.ends[1]])},\\quad O${variables[2]}\\uparrow\\uparrow ${edge([output.origin, output.ends[2]])}`,
         );
       else if (output.kind === 'length')
         lines.push(`${edge(output.edge)}${edge(output.edge) === edge(output.givenEdge) ? '>0' : `=${edge(output.givenEdge)}`}`);
+      else if (output.kind === 'position' && app.binding.kind === 'point.affine') {
+        const d = read(app, 0, 'division');
+        lines.push(
+          `${tex(output.point)}=${tex(d.from)}+${scalar({ owner: parent(app, 0).id, kind: 'division.share' }, 'factor')}\\,\\overrightarrow{${edge([d.from, d.to])}}`,
+        );
+      } else if (output.kind === 'position' && app.binding.kind === 'regular.vertex')
+        lines.push(`z_{${tex(output.point)}}=${proof.source.vertices.indexOf(output.point) < proof.source.regular!.n ? '0' : 'h'}`);
       else if (output.kind === 'position')
         lines.push(`${tex(output.point)}=O+\\overrightarrow{${edge([proof.source.vertices[0], output.point])}}`);
       else if (output.kind === 'vector') {
         const name = symbol(output.symbol);
         if (app.binding.kind === 'vector.difference') lines.push(`${name}=\\overrightarrow{${edge([app.binding.from, app.binding.to])}}`);
+        else if (app.binding.kind === 'area.edge-cross')
+          lines.push(
+            `${name}=\\mathbf r_{${tex(boundary.cycle[app.binding.index].point)}}\\times\\mathbf r_{${tex(boundary.cycle[(app.binding.index + 1) % boundary.cycle.length].point)}}`,
+          );
         else if (output.role === 'normal')
           lines.push(
             `${output.cross ? CROSS_SYMBOL : name}=${symbol(read(app, 0, 'vector').symbol)}\\times${symbol(read(app, 1, 'vector').symbol)}`,
           );
-        else if (app.binding.kind === 'area.fan-cross')
+        else if (app.binding.kind === 'area.parallelogram-cross') {
+          const [a, b, c] = read(app, 1, 'parallelogram').cycle;
+          lines.push(`${name}=\\overrightarrow{${edge([a, b])}}\\times\\overrightarrow{${edge([b, c])}}`);
+        } else if (app.binding.kind === 'area.fan-cross')
           lines.push(
-            `${name}=\\overrightarrow{${edge([boundary.cycle[0].point, boundary.cycle[app.binding.index].point])}}\\times\\overrightarrow{${edge([boundary.cycle[0].point, boundary.cycle[app.binding.index + 1].point])}}`,
+            `${name}=\\overrightarrow{${edge([boundary.cycle[coordinateFanIndices(app.binding, boundary.cycle.length)[0]].point, boundary.cycle[coordinateFanIndices(app.binding, boundary.cycle.length)[1]].point])}}\\times\\overrightarrow{${edge([boundary.cycle[coordinateFanIndices(app.binding, boundary.cycle.length)[0]].point, boundary.cycle[coordinateFanIndices(app.binding, boundary.cycle.length)[2]].point])}}`,
           );
         else lines.push(`${name}=${symbol(read(app, 0, 'vector').symbol)}+${symbol(read(app, 1, 'vector').symbol)}`);
       } else if (output.kind === 'plane') lines.push(`\\mathbf n\\cdot(${variables.join(';')})=d`);
       else if (output.kind === 'evaluation') lines.push(`\\epsilon=f(${tex(output.point)})-d`);
       else if (output.kind === 'edge') lines.push(`[${edge(output.edge)}]\\cap\\alpha\\ne\\varnothing`);
       else if (output.kind === 'boundary') lines.push('\\Gamma=\\alpha\\cap\\mathcal B');
-      else lines.push(`S=\\dfrac12\\left\|${symbol(read(app, 1, 'vector').symbol)}\\right\|`);
+      else
+        lines.push(
+          `S=${app.binding.kind === 'area.from-parallelogram' ? '' : '\\dfrac12'}\\left\\|${symbol(read(app, 1, 'vector').symbol)}\\right\\|`,
+        );
     } else if (payload.phase === 'substitution') {
-      if (output.kind === 'vector' && (output.role === 'difference' || output.role === 'sum')) {
+      if (output.kind === 'dimension')
+        lines.push(`${output.parameter === 'a' ? '\\ell' : 'h'}=${scalar({ owner: app.id, kind: 'dimension.value' })}`);
+      else if (output.kind === 'division')
+        lines.push(`${slotName({ owner: app.id, kind: 'division.share' })}=${scalar({ owner: app.id, kind: 'division.share' })}`);
+      else if (output.kind === 'position' && app.binding.kind === 'point.affine') {
+        for (const axis of axes)
+          lines.push(
+            `(${tex(output.point)})_{${axisName(axis)}}=${scalar({ owner: parent(app, 1).id, kind: 'position.value', axis }, 'factor')}+${scalar({ owner: parent(app, 0).id, kind: 'division.share' }, 'factor')}\\cdot ${scalar({ owner: app.id, kind: 'affine.delta', axis }, 'factor')}`,
+          );
+      } else if (output.kind === 'vector' && output.role === 'parallelogram') {
+        const slots = (side: 0 | 1) =>
+          axes.map((axis): CoordinateScalarSlot => ({ owner: parent(app, 1).id, kind: 'parallelogram.side', side, axis }));
+        lines.push(`${symbol(output.symbol)}=${tuple(slots(0))}\\times${tuple(slots(1))}`);
+      } else if (output.kind === 'vector' && (output.role === 'difference' || output.role === 'sum')) {
         for (const axis of axes) {
           const a: CoordinateScalarSlot = {
             owner: parent(app, 0).id,
@@ -613,6 +911,10 @@ export function createCoordinateTemplate(
             `(${symbol(output.symbol)})_{${axisName(axis)}}=${output.role === 'difference' ? `${scalar(b, 'factor')}-${scalar(a, 'subtrahend')}` : `${scalar(a, 'factor')}+${scalar(b, 'factor')}`}`,
           );
         }
+      } else if (output.kind === 'vector' && app.binding.kind === 'area.edge-cross') {
+        const at = (index: number) =>
+          axes.map((axis): CoordinateScalarSlot => ({ owner: parent(app, 0).id, kind: 'boundary.corner', index, axis }));
+        lines.push(`${symbol(output.symbol)}=${matrix(at(app.binding.index), at((app.binding.index + 1) % boundary.cycle.length))}`);
       } else if (output.kind === 'vector' && (output.role === 'normal' || output.role === 'fan')) {
         const first =
           output.role === 'normal'
@@ -636,9 +938,13 @@ export function createCoordinateTemplate(
         );
       } else if (output.kind === 'area') {
         const [x, y, z] = vectorSlots(parent(app, 1).id, 'vector.value');
-        lines.push(`\\begin{aligned}4S^2&=${squared(x)}+${squared(y)}\\\\&{}+${squared(z)}\\end{aligned}`);
+        lines.push(
+          `\\begin{aligned}${app.binding.kind === 'area.from-parallelogram' ? '' : '4'}S^2&=${squared(x)}+${squared(y)}\\\\&{}+${squared(z)}\\end{aligned}`,
+        );
       } else if (output.kind === 'length') lines.push(`${edge(output.givenEdge)}>0`);
       else if (output.kind === 'frame') lines.push('\\mathbf e_i\\cdot\\mathbf e_j=\\delta_{ij}');
+      else if (output.kind === 'position' && app.binding.kind === 'regular.vertex')
+        lines.push(`z_{${tex(output.point)}}=${proof.source.vertices.indexOf(output.point) < proof.source.regular!.n ? '0' : 'h'}`);
       else if (output.kind === 'position') {
         const source = parent(app, 0).id;
         const refs = axes.map((axis, index): CoordinateScalarSlot =>
@@ -666,7 +972,13 @@ export function createCoordinateTemplate(
         lines.push(`t=${quotientSubstitutionTex([numerator], [`\\left(${denominator}\\right)`])}`);
       }
     } else if (payload.phase === 'completion') {
-      if (output.kind === 'length') lines.push(`${edge(output.edge)}=${scalar({ owner: app.id, kind: 'length.value' })}`);
+      if (output.kind === 'dimension')
+        lines.push(`${output.parameter === 'a' ? '\\ell' : 'h'}=${scalar({ owner: app.id, kind: 'dimension.value' })}`);
+      else if (output.kind === 'division')
+        lines.push(`${slotName({ owner: app.id, kind: 'division.share' })}=${scalar({ owner: app.id, kind: 'division.share' })}`);
+      else if (output.kind === 'parallelogram')
+        lines.push(`\\overrightarrow{${edge(output.cycle.slice(0, 2))}}\\parallel\\overrightarrow{${edge(output.cycle.slice(2, 4))}}`);
+      else if (output.kind === 'length') lines.push(`${edge(output.edge)}=${scalar({ owner: app.id, kind: 'length.value' })}`);
       else if (output.kind === 'frame') lines.push(`O=${tuple(vectorSlots(app.id, 'frame.position'), output.position)}`);
       else if (output.kind === 'position') lines.push(`${tex(output.point)}${tuple(vectorSlots(app.id, 'position.value'), output.value)}`);
       else if (output.kind === 'vector' && output.cross)
@@ -702,7 +1014,7 @@ export function createCoordinateTemplate(
         lines.push(
           `S^2=${scalar({ owner: app.id, kind: 'area.squared' })},\\quad S=${coordinateAreaTex(proof, presentation, scalarNames).exact}`,
         );
-      else {
+      else if (output.kind === 'edge') {
         const m = output.meeting;
         lines.push(
           m.kind === 'crossing'
@@ -723,8 +1035,8 @@ export function createCoordinateTemplate(
     return { lines, cues, uses: [...uses] };
   }
   return (block, context) => {
-    const stage = coordinateStage(archive.get(block.applications[0].owner)!);
-    if (block.applications.some((node) => coordinateStage(archive.get(node.owner)!) !== stage))
+    const stage = coordinateStage(archive.get(block.applications[0].owner)!, c2);
+    if (block.applications.some((node) => coordinateStage(archive.get(node.owner)!, c2) !== stage))
       throw new Error('Coordinate block crosses presentation stages');
     const fragments = new Map<string, Fragment>();
     for (const node of block.applications) {
@@ -759,6 +1071,16 @@ export function createCoordinateTemplate(
               .map((app) => fragments.get(app.id)!.label!)
               .join('=')}=${radToTex(group.value)}`,
           );
+      if (c2) {
+        const authored = apps.filter((app) => app.binding.kind === 'edge.meet-authored');
+        for (let i = 0; i < authored.length; i += 3)
+          values.push(
+            authored
+              .slice(i, i + 3)
+              .map((app) => fragments.get(app.id)!.label!)
+              .join(',\\;'),
+          );
+      }
       for (const kind of ['contained', 'none'] as const) {
         const edges = apps.filter((app) => app.output.kind === 'edge' && app.output.meeting.kind === kind);
         for (let i = 0; i < edges.length; i += 3) {
@@ -816,7 +1138,7 @@ export function createCoordinateTemplate(
         'Подставляем вершины в f и сравниваем с d. Ребро с двумя нулевыми значениями f−d лежит в плоскости, с одинаковыми ненулевыми знаками — вне её. {{0}} рёбер имеют только общий конец с плоскостью. Соседство граней задаёт порядок границы.',
         [String(endpoints)],
       );
-    } else if (stage === 4) {
+    } else if (stage === 4 && !c2) {
       const app = block.applications
         .map((node) => archive.get(node.owner)!)
         .find((app) => app.output.kind === 'vector' && app.output.role === 'fan')!;
@@ -824,7 +1146,9 @@ export function createCoordinateTemplate(
       const i = app.output.triangles![0];
       const fan = [boundary.cycle[0], boundary.cycle[i], boundary.cycle[i + 1]].map((corner) => corner.point);
       title = tr('Векторное произведение для треугольника {{0}}', [
-        (boundary.cycle.length === 3 ? namedCycle(fan, target) : fan).map((id) => displayName(proof.source.points[id].name)).join(''),
+        namedCycle(fan, target)
+          .map((id) => displayName(context.point(id).name))
+          .join(''),
       ]);
       note =
         boundary.cycle.length === 3
@@ -843,24 +1167,273 @@ export function createCoordinateTemplate(
           : tr(
               'Складываем ориентированные векторы всех треугольников без повторений. Площадь сечения равна половине длины итогового вектора; квадрат и точное значение получаем из его компонентов.',
             );
+    if (c2 && stage === 4) title = tr('Площадь сечения по векторам');
+    if (c2) {
+      const blockOwners = [...new Map(block.applications.map((node) => [node.owner, archive.get(node.owner)!])).values()];
+      const regular = proof.source.regular;
+      if (stage === 0 && regular) {
+        note = tr(
+          'В основании используем высоту равностороннего треугольника или перпендикулярные стороны квадрата. Oz перпендикулярна основанию; h — заданная высота. При начале в центре вычитаем вектор центра из координат вершин.',
+        );
+      }
+      if (stage === 0 && regular && hasFrame)
+        note = tr(
+          regular.origin === 'center'
+            ? 'Начало координат — центр основания; ℓ — заданная сторона основания, h — заданная высота. Первая ось идёт вдоль первой стороны, вторая перпендикулярна ей в основании, третья перпендикулярна основанию. Координаты основания выводим из сторон; верхние вершины располагаем на высоте h.'
+            : 'Начало координат — первая вершина основания; ℓ — заданная сторона основания, h — заданная высота. Первая ось идёт вдоль первой стороны, вторая перпендикулярна ей в основании, третья перпендикулярна основанию. Координаты основания выводим из сторон; верхние вершины располагаем на высоте h.',
+        );
+      if (stage === 0 && blockOwners.some((app) => app.binding.kind === 'point.affine'))
+        note = tr(
+          'Координаты заданной точки выводим из её определения: X = A + t·AB. Для середины t = 1/2, для отношения m:n берём t = m/(m+n), для точки на прямой сохраняем заданный направленный параметр t.',
+        );
+      if (stage === 0 && !hasFrame) {
+        const names = blockOwners.flatMap((app) =>
+          app.output.kind === 'position' ? [displayName(context.point(app.output.point).name)] : [],
+        );
+        title = names.length
+          ? tr(names.length === 1 ? 'Координаты точки {{0}}' : 'Координаты точек {{0}}', [names.join(', ')])
+          : tr('Координаты и заданные длины');
+      }
+      if (stage === 1)
+        note = tr(
+          'Два непараллельных направления секущей плоскости получаем вычитанием координат. Их векторное произведение перпендикулярно обоим и, следовательно, всей плоскости. Пропорциональная нормаль задаёт ту же плоскость.',
+        );
+      if (stage === 2 && target.kind === 'section-defined') {
+        const def = target.definition;
+        note =
+          def.form === 'parallel-plane'
+            ? tr(
+                'Параллельные плоскости имеют общую нормаль. Берём вычисленную нормаль заданной плоскости; подстановка точки, через которую проходит сечение, определяет d в уравнении n·X = d.',
+              )
+            : tr(
+                'Направления заданной прямой и двух точек или двух заданных прямых параллельны секущей плоскости. Их нормаль и точка сечения определяют уравнение n·X = d; подстановка этой точки определяет d.',
+              );
+      }
+      if (stage === 3) {
+        note = tr(
+          'Линейная функция f−d равна нулю в плоскости. Разные знаки на концах дают единственную точку ребра X = A + t·AB, где 0 < t < 1. При двух нулях лежит всё ребро, при одном — его конец; одинаковые ненулевые знаки исключают ребро. Граница проходит по общим граням.',
+        );
+        const crossing = blockOwners.flatMap((app) =>
+          app.output.kind === 'edge' && app.output.meeting.kind === 'crossing'
+            ? [app.output.edge.map((id) => displayName(context.point(id).name)).join('')]
+            : [],
+        );
+        title = crossing.length
+          ? tr('Пересечения с рёбрами {{0}}', [crossing.join(', ')])
+          : blockOwners.some((app) => app.output.kind === 'boundary')
+            ? tr('Вершины сечения')
+            : tr('Положение вершин относительно плоскости');
+      }
+      if (stage === 4) {
+        const parallelogram = proof.candidate.recipe === 'box-parallelogram';
+        note = parallelogram
+          ? tr(
+              'Противоположные векторы сторон попарно противоположны, поэтому сечение — параллелограмм. Площадь равна длине векторного произведения соседних сторон; вычисляем её по компонентам этого вектора.',
+            )
+          : tr(
+              'Диагонали из одной вершины разбивают выпуклое сечение на треугольники. Векторные произведения двух сторон перпендикулярны плоскости и сонаправлены, их длины равны удвоенным площадям. Половина длины их суммы даёт площадь сечения.',
+            );
+        if (proof.candidate.recipe === 'polygon-vector-area')
+          note = tr(
+            'Складываем векторные произведения радиус-векторов соседних вершин по обходу границы. При переносе начала координат добавленные члены сокращаются. Начало в первой вершине даёт сумму удвоенных векторов площадей треугольников; поэтому площадь — половина длины суммы.',
+          );
+        const fan = blockOwners.flatMap((app) =>
+          app.output.kind === 'vector' && app.output.role === 'fan'
+            ? app.output.triangles!.map((index) =>
+                coordinateFanIndices(
+                  {
+                    kind: 'area.fan-cross',
+                    plane: '',
+                    symbol: '',
+                    origin: app.output.kind === 'vector' ? app.output.fanOrigin : undefined,
+                    index,
+                  },
+                  boundary.cycle.length,
+                )
+                  .map((i) => displayName(context.point(boundary.cycle[i].point).name))
+                  .join(''),
+              )
+            : [],
+        );
+        title = blockOwners.some((app) => app.output.kind === 'area')
+          ? tr('Площадь сечения')
+          : fan.length
+            ? tr('Векторы площадей треугольников {{0}}', [fan.join(', ')])
+            : proof.candidate.recipe === 'polygon-vector-area'
+              ? tr('Векторная площадь по границе')
+              : tr('Векторы сторон параллелограмма');
+      }
+    }
+    if (c2 && stage === 4 && block.applications.every((node) => archive.get(node.owner)!.output.kind === 'boundary'))
+      title = tr('Вершины сечения');
+    if (c2 && stage === 1 && apps.some((app) => app.binding.kind === 'plane.equation')) {
+      const [[a, b], [c, d]] = coordinateDirections(coordinateDefinition(target));
+      title = tr('Уравнение секущей плоскости');
+      note = tr(
+        'Нормаль получаем из векторного произведения {{0}}{{1}} и {{2}}{{3}}, сокращая общий ненулевой множитель. В уравнение плоскости с этой нормалью подставляем координаты первой точки; две остальные точки также удовлетворяют полученному уравнению.',
+        [a, b, c, d].map((id) => displayName(context.point(id).name)),
+      );
+    }
     const expanded = block.applications.some((node) => node.payload.kind !== 'operation' || node.payload.phase !== 'whole');
+    // Titles identify mathematical objects and fragments, independently of presentation-node order.
+    const pointName = (id: string) => displayName(context.point(id).name);
+    const boundaryEdgeName = (index: number) =>
+      [boundary.cycle[index], boundary.cycle[(index + 1) % boundary.cycle.length]].map((corner) => pointName(corner.point)).join('');
+    const objectName = (app: CoordinateApplication): string => {
+      const output = app.output;
+      if (output.kind === 'position') return pointName(output.point);
+      if (output.kind === 'evaluation') return `f(${pointName(output.point)})−d`;
+      if (output.kind === 'edge') return output.edge.map(pointName).join('');
+      if (output.kind === 'vector') {
+        if (output.from && output.to) return `${pointName(output.from)}${pointName(output.to)}`;
+        if (output.boundaryEdges?.length) return output.boundaryEdges.map(boundaryEdgeName).join(', ');
+        if (output.triangles?.length)
+          return output.triangles
+            .map((i) =>
+              coordinateFanIndices(
+                { kind: 'area.fan-cross', plane: '', symbol: '', origin: output.fanOrigin, index: i },
+                boundary.cycle.length,
+              )
+                .map((index) => boundary.cycle[index])
+                .map((corner) => pointName(corner.point))
+                .join(''),
+            )
+            .join(', ');
+        return output.role === 'normal' ? 'n' : output.cycle ? output.cycle.map(pointName).join('') : 'S';
+      }
+      if (output.kind === 'dimension') return output.parameter === 'a' ? 'ℓ' : 'h';
+      if (output.kind === 'division') return `t(${pointName(output.point)})`;
+      if (output.kind === 'length') return output.edge.map(pointName).join('');
+      if (output.kind === 'area') return 'S²';
+      if (output.kind === 'plane') return 'α';
+      if (output.kind === 'frame') return 'Oxyz';
+      if (output.kind === 'boundary') return output.cycle.map((corner) => pointName(corner.point)).join('');
+      return tr('Длины основания и высота');
+    };
+    const scalarObjectName = (slot: CoordinateScalarSlot, app: CoordinateApplication): string => {
+      const output = app.output;
+      let name = objectName(app);
+      if (slot.kind === 'frame.axis') name = `e${['₁', '₂', '₃'][slot.index]}`;
+      else if (slot.kind === 'frame.length' && output.kind === 'frame')
+        name =
+          output.origin && output.ends ? [output.origin, output.ends[slot.index]].map(pointName).join('') : slot.index === 2 ? 'h' : 'ℓ';
+      else if (slot.kind === 'normal.cross') name = 'm';
+      else if (slot.kind === 'plane.normal') name = 'n';
+      else if (slot.kind === 'plane.offset') name = 'd';
+      else if (slot.kind === 'root.exact') name = 'S';
+      else if (slot.kind === 'area.squared') name = 'S²';
+      else if (slot.kind === 'edge.share') name = `t(${name})`;
+      else if (slot.kind === 'parallelogram.side' && output.kind === 'parallelogram')
+        name = [output.cycle[slot.side], output.cycle[(slot.side + 1) % 4]].map(pointName).join('');
+      else if (slot.kind === 'boundary.corner' && output.kind === 'boundary') name = pointName(output.cycle[slot.index].point);
+      else if (slot.kind === 'edge.corner' && output.kind === 'edge' && output.meeting.kind !== 'none')
+        name = pointName((output.meeting.kind === 'contained' ? output.meeting.corners : [output.meeting.corner])[slot.index].point);
+      else if (slot.kind === 'fan-side-component' && app.binding.kind === 'area.fan-cross') {
+        const indices = coordinateFanIndices(app.binding, boundary.cycle.length);
+        name = [indices[0], indices[slot.side]].map((i) => pointName(boundary.cycle[i].point)).join('');
+      }
+      return name + ('axis' in slot ? `, ${slot.axis}` : '');
+    };
     if (expanded) {
-      const ordinal = presentation.nodes.findIndex((node) => node.id === block.applications[0].id) + 1;
-      if (stage === 3 || block.applications.some((node) => node.payload.kind !== 'operation')) {
-        title = tr('Точные значения');
+      const fragments = block.applications.map((node) => {
+        const name = objectName(archive.get(node.owner)!);
+        const payload = node.payload;
+        if (payload.kind === 'scalar-prefix')
+          return tr('Сумма первых {{0}} слагаемых: {{1}}', [
+            String(payload.prefixEnd),
+            scalarObjectName(payload.slot, archive.get(node.owner)!),
+          ]);
+        if (payload.kind === 'scalar-alias') return tr('Точное значение {{0}}', [scalarObjectName(payload.slot, archive.get(node.owner)!)]);
+        switch (payload.phase) {
+          case 'formula':
+            return tr('Формула: {{0}}', [name]);
+          case 'substitution':
+            return tr('Вычисление: {{0}}', [name]);
+          case 'completion':
+            return tr('Значение: {{0}}', [name]);
+          case 'component':
+            return tr('Компонента {{0}}: {{1}}', [
+              'axis' in payload.slot ? payload.slot.axis : '',
+              scalarObjectName(payload.slot, archive.get(node.owner)!),
+            ]);
+          case 'fan-side': {
+            const app = archive.get(node.owner)!;
+            if (app.binding.kind !== 'area.fan-cross') return name;
+            const indices = coordinateFanIndices(app.binding, boundary.cycle.length);
+            return tr('Вектор стороны {{0}}', [
+              [indices[0], indices[payload.side]].map((i) => pointName(boundary.cycle[i].point)).join(''),
+            ]);
+          }
+          case 'equality': {
+            const output = archive.get(node.owner)!.output;
+            return output.kind === 'parallelogram'
+              ? tr('Противоположные стороны {{0}}', [
+                  [payload.pair, payload.pair + 2]
+                    .map((i) => [output.cycle[i], output.cycle[(i + 1) % 4]].map(pointName).join(''))
+                    .join(', '),
+                ])
+              : name;
+          }
+          case 'whole':
+            return name;
+        }
+      });
+      title = [...new Set(fragments)].join('; ');
+      if (stage === 3 || block.applications.some((node) => node.payload.kind !== 'operation'))
         note = tr(
           'Записываем заданное или вычисленное значение по частям. Каждое равенство содержит не больше двух слагаемых; последнее обозначение сохраняет всю сумму. Обозначения относятся к той же геометрической величине.',
         );
-      } else if (stage === 0) {
-        title = tr('Координаты и заданные длины');
+      else if (stage === 0)
         note = tr(
           'Используем заданные длины и выбранный ортонормированный базис. Координаты и компоненты записываем с уже определёнными точными обозначениями.',
         );
-      }
-      title = tr('{{0}} · {{1}}', [title, String(ordinal)]);
+    } else if (c2 && stage === 4 && proof.candidate.recipe === 'polygon-vector-area') {
+      const vectors = block.applications.map((node) => archive.get(node.owner)!).filter((app) => app.output.kind === 'vector');
+      const edges = [...new Set(vectors.flatMap((app) => (app.output.kind === 'vector' ? (app.output.boundaryEdges ?? []) : [])))];
+      title = block.applications.some((node) => archive.get(node.owner)!.output.kind === 'area')
+        ? tr('Площадь сечения')
+        : vectors.some((app) => app.binding.kind === 'vector.sum')
+          ? tr('Сумма векторов площадей: {{0}}', [edges.map(boundaryEdgeName).join(', ')])
+          : tr('Векторы площадей по рёбрам {{0}}', [edges.map(boundaryEdgeName).join(', ')]);
     }
-    if (stage === 3 && block.applications.some((node) => archive.get(node.owner)!.output.kind === 'boundary'))
-      note = `𝓑 — ${proof.source.template === 'cube' ? tr('Куб') : tr('Прямоугольный параллелепипед')}. ${note}`;
+    if (c2 && stage === 0 && proof.source.regular) {
+      const ownsFrame = block.applications.some((node) => archive.get(node.owner)!.binding.kind === 'regular.frame');
+      const ownsDimension = block.applications.some((node) => archive.get(node.owner)!.binding.kind === 'source.regular-dimension');
+      if (ownsFrame)
+        note = tr(
+          proof.source.regular.origin === 'center'
+            ? 'Начало координат — центр основания; ℓ — заданная сторона основания, h — заданная высота. Первая ось идёт вдоль первой стороны, вторая перпендикулярна ей в основании, третья перпендикулярна основанию. Координаты основания выводим из сторон; верхние вершины располагаем на высоте h.'
+            : 'Начало координат — первая вершина основания; ℓ — заданная сторона основания, h — заданная высота. Первая ось идёт вдоль первой стороны, вторая перпендикулярна ей в основании, третья перпендикулярна основанию. Координаты основания выводим из сторон; верхние вершины располагаем на высоте h.',
+        );
+      else if (ownsDimension)
+        note = tr(
+          'ℓ — заданная сторона основания, h — заданная высота призмы или пирамиды. Эти длины берём из условия; при общей положительной шкале записываем их нормированные значения.',
+        );
+    }
+    const identified = pointAliases.filter((alias) =>
+      block.applications.some(
+        (node) =>
+          node.owner === alias.owner &&
+          node.payload.kind === 'operation' &&
+          (node.payload.phase === 'whole' || node.payload.phase === 'completion'),
+      ),
+    );
+    const boundaryPrefix = block.applications.some((node) => archive.get(node.owner)!.output.kind === 'boundary')
+      ? `𝓑 — ${proof.source.template === 'cube' ? tr('Куб') : proof.source.template === 'prism' ? tr('Призма') : proof.source.template === 'pyramid' ? tr('Пирамида') : tr('Прямоугольный параллелепипед')}. `
+      : '';
+    if (identified.length)
+      note = fitNote(
+        boundaryPrefix +
+          tr(
+            'Разные знаки f−d дают одно пересечение ребра; два нуля — всё ребро, один — конец, одинаковые ненулевые знаки исключают ребро. Вычисленные направленные доли на тех же рёбрах совпадают с определениями заданных точек {{0}}, значит пересечения — эти точки. Общие грани задают порядок границы.',
+            [identified.map((alias) => displayName(alias.name)).join(', ')],
+          ),
+        boundaryPrefix +
+          tr(
+            'Разные знаки f−d дают одно пересечение; два нуля — всё ребро, один — конец; равные ненулевые знаки исключают ребро. Пересечения с именами заданных точек совпадают с ними: это те же направленные доли на тех же рёбрах. Общие грани задают порядок границы.',
+          ),
+      );
+    else note = boundaryPrefix + note;
     if (coordinatePhysicalRows(lines) > coordinateBlockRows(proof, block.applications, presentation) || coordinatePhysicalRows(lines) > 9)
       throw new Error('Coordinate fragment exceeds its physical-row profile');
     return { title, lines, note, cues, uses: [...uses] };

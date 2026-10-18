@@ -1,6 +1,6 @@
 import { tr } from '../i18n/messages';
 /**
- * Routes of a school solution (stage 7, owner's decision): a route is a valid argument of one
+ * Routes of a school solution: a route is a valid argument of one
  * method that differs from another in its auxiliary constructions — the carrier plane (a face
  * or a diagonal section), a projection, or the parallel-plane pair. Mirror walks and letter
  * choices are not routes. The default route is the cheapest by `STEP_WEIGHT`; the teacher can
@@ -44,7 +44,7 @@ export function routeKey(code: RouteCode): string {
   }
 }
 
-/** What one step of a route is, for the cost. Each step of a shape carries exactly one kind. */
+/** A mathematical event of a route. Grouping events into printed steps does not change this ledger. */
 export type StepKind =
   | 'given'
   | 'listing'
@@ -59,9 +59,8 @@ export type StepKind =
   | 'linear-equation';
 
 /**
- * The cost table. A weight counts the extra facts the class has to accept beyond one drawn
- * line, not the characters on screen: a step with more elementary facts per line scores
- * higher, which is what "simpler argument" means.
+ * Each weight counts the mathematical facts or constructions the class must establish.
+ * Every event remains in the ledger when several events share one printed step.
  */
 export const STEP_WEIGHT: Readonly<Record<StepKind, number>> = {
   // Nothing new.
@@ -115,57 +114,14 @@ export interface RouteOption {
   solution: Solution;
 }
 
-/**
- * Third tie-break: the fixed order face < diagonal section < parallel plane < projection.
- * A plane route is a diagonal section exactly when its shape introduces one.
- */
-function carrierRank(option: Pick<RouteOption, 'code' | 'shape'>): number {
-  const { code, shape } = option;
-  switch (code.kind) {
-    case 'parallel-plane':
-      return 2;
-    case 'projection':
-      return 3;
-    case 'plane':
-      return shape.includes('diagonal-section') ? 1 : 0;
-    case 'traces':
-      return code.sections.length > 0 ? 1 : 0;
-  }
+/** Mathematical event work and auxiliary construction burden are independent of printed grouping. */
+export function compareShapes(a: readonly StepKind[], b: readonly StepKind[]): number {
+  return routeCost(a) - routeCost(b) || auxiliaryObjects(a) - auxiliaryObjects(b);
 }
 
-/**
- * Cost, then fewer auxiliary objects, then fewer steps: the part of the order of routes that
- * reads nothing but the shape of an argument, so an argument that is not a selectable route
- * (a shorter school proof of the same angle or distance) is chosen by the same rule.
- */
-export function compareShapes(a: readonly StepKind[], b: readonly StepKind[], aSteps = a.length, bSteps = b.length): number {
-  return routeCost(a) - routeCost(b) || fewerObjectsThenSteps(a, b, aSteps, bSteps);
-}
-function fewerObjectsThenSteps(a: readonly StepKind[], b: readonly StepKind[], aSteps: number, bSteps: number): number {
-  return auxiliaryObjects(a) - auxiliaryObjects(b) || aSteps - bSteps;
-}
-
-/**
- * The shape of an argument whose steps are not classified one by one: each printed step is one
- * elementary theorem, and each point the argument had to build is an auxiliary object. Enough
- * to choose between two proofs of one angle or distance, which differ in how many theorems they
- * use and how much they construct.
- */
-export function argumentShape(steps: number, constructedPoints: number): StepKind[] {
-  return [...Array<StepKind>(steps).fill('lemma'), ...Array<StepKind>(constructedPoints).fill('aux-line')];
-}
-
-/**
- * The order of routes: cost, then fewer auxiliary objects, then fewer steps, then the carrier
- * order. The last comparison is the key, so the choice never depends on the producers' order.
- */
-export function compareRoutes(a: RouteOption, b: RouteOption): number {
-  return (
-    a.cost - b.cost ||
-    fewerObjectsThenSteps(a.shape, b.shape, a.solution.steps.length, b.solution.steps.length) ||
-    carrierRank(a) - carrierRank(b) ||
-    (routeKey(a.code) < routeKey(b.code) ? -1 : routeKey(a.code) > routeKey(b.code) ? 1 : 0)
-  );
+/** Equal mathematical work is ordered by semantic route identity, never by rendered steps or carrier recipes. */
+export function compareRoutes(a: Pick<RouteOption, 'code' | 'shape'>, b: Pick<RouteOption, 'code' | 'shape'>): number {
+  return compareShapes(a.shape, b.shape) || (routeKey(a.code) < routeKey(b.code) ? -1 : routeKey(a.code) > routeKey(b.code) ? 1 : 0);
 }
 
 /** The default route: the minimum of `compareRoutes`. `options` must not be empty. */

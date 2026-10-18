@@ -30,6 +30,7 @@ import {
   withSectionStyle,
 } from '../sectionConstructions';
 import { shiftAllowed } from '../sectionShift';
+import { planSectionPolyhedra } from '../sectionPolyhedra';
 import { builtRoundSection, builtSection, builtSectionPair } from './built';
 import { orphanedPoints, withoutPoints } from './common';
 import { note, undoable, undoableAs } from './messages';
@@ -65,6 +66,8 @@ export type SectionAction =
   | { type: 'pick-section'; id: string }
   /** Named vertices and sides of a section — one press, one undo step. */
   | { type: 'add-section-parts'; id: string }
+  /** Both solid parts of a transverse cut, including new section corners, in one history step. */
+  | { type: 'add-section-polyhedra'; id: string }
   | { type: 'remove-section-parts'; id: string }
   | { type: 'rebuild-section-parts'; id: string }
   | { type: 'remove-section'; id: string }
@@ -283,12 +286,22 @@ export const sectionHandlers: Handlers<SectionAction> = {
     return replacingTask(state, { ...next, statement: createSceneStatement(next, 'section') });
   },
 
-  /**
-   * Named vertices and sides of a section.
-   *
-   * One press — one undo step, together with all the points created: the plan arrives as a
-   * finished scene, like for `add-axial-section` and `planLineIntersection`.
-   */
+  /** Both solid sides of a transverse cut, including its named corners, in one undoable scene change. */
+  'add-section-polyhedra': (state, action) => {
+    const resolved = resolveScene(state.scene);
+    const faces = computeFigure(state.scene, resolved).faces;
+    const plan = planSectionPolyhedra(state.scene, resolved, faces, action.id);
+    if (!plan.ok) return { ...state, message: note(plan.reason) };
+    if (plan.done) return { ...state, message: note(plan.message) };
+    return {
+      ...state,
+      scene: plan.scene,
+      created: { kind: 'polyhedron', id: plan.fresh[0] ?? plan.bodies[0] },
+      message: undoableAs(tr('Построено'), plan.message),
+    };
+  },
+
+  /** Named vertices and sides of a section, with every new point in the same undo step. */
   'add-section-parts': (state, action) => {
     const resolved = resolveScene(state.scene);
     const faces = computeFigure(state.scene, resolved).faces;

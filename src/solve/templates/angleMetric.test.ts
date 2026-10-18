@@ -4,11 +4,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { templateScene } from '../../test/scenes';
 import { escapeName } from '../../math/format';
-import { stableKey } from '../claim/identity';
-import { ref } from '../claim/core.testSupport';
+import { factKey, stableKey } from '../claim/identity';
+import { application, candidate, ref } from '../claim/core.testSupport';
 import { buildRenderPlan } from '../claim/render';
 import { replay } from '../claim/replay';
 import type { Application, NamingContext, ReplayedProof } from '../claim/types';
+import { angleLinesDirections } from '../rules/angleMetric';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { LINE_TEST_CONTEXT, LINE_TEST_RULES, proveLines } from '../angles/lineStrategies.testSupport';
 import { createMathTemplate, consumedSlots } from './math';
@@ -45,7 +46,7 @@ function rows(lines: readonly string[]) {
 }
 
 describe('checked elementary angle fragments', () => {
-  it('shows the obtuse intermediate rays and the non-obtuse line result with honest separate cues', () => {
+  it('retains the signed intermediate witness in the non-obtuse line-result step', () => {
     const scene = templateScene('pyramid', { n: '4', a: '3/2', h: '1/3' });
     const result = proveLines(scene, ['S', 'A'], ['S', 'C']);
     const f = result.successes.find((attempt) => attempt.proof!.applications.some((app) => app.rule === 'angle.cosine'))!;
@@ -57,7 +58,7 @@ describe('checked elementary angle fragments', () => {
       final = r.fragment(root)!;
     expect(intermediate.lines.some((line) => line.includes('\\cos\\theta'))).toBe(true);
     expect(intermediate.angles).toHaveLength(1);
-    expect(final.angles).toEqual([]);
+    expect(final.angles).toEqual(intermediate.angles);
     expect(final.lines[0]).toContain('|\\cos\\theta|');
     expect(final.lines.at(-1)).toContain('\\varphi=');
     expect(cosine.outputs[0].kind === 'angle' && cosine.outputs[0].value.cosSign).toBe(-1);
@@ -100,14 +101,26 @@ describe('checked elementary angle fragments', () => {
     expect(median.lines.some((line) => line.includes('\\begin{aligned}'))).toBe(true);
   });
   it('owns all rule profiles explicitly and returns null for other applications', () => {
-    const f = proveLines(templateScene('box', { a: '2', b: '3', c: '4' }), ['A', 'B'], ['A', 'D']).successes[0],
-      r = renderer(f);
-    const root = f.proof!.applications.find((app) => app.id === f.proof!.root.app)!;
-    expect(r.fragment(root)!.lines).toEqual(['\\varphi=90^\\circ']);
+    const f = proveLines(templateScene('box', { a: '2', b: '3', c: '4' }), ['A', 'B'], ['A', 'D']).successes[0];
     const source = f.proof!.applications.find((app) => app.rule === 'definition.box')!;
+    const binding = { kind: 'angle.lines-directions', first: ['A', 'B'], second: ['A', 'D'] } as const;
+    const output = source.outputs.findIndex(
+      (claim) => factKey(claim) === factKey({ kind: 'orthogonal-directions', first: binding.first, second: binding.second }),
+    );
+    const checked = angleLinesDirections.check(f.snapshot, binding, [source.outputs[output]])!;
+    const root = application(f.snapshot, binding, [ref(source, output)], checked.outputs);
+    const graph = candidate([source, root]);
+    const replayed = replay(f.snapshot, graph.candidate, graph.store, LINE_TEST_RULES, undefined, FIGURE_AUTHORITY, {
+      context: LINE_TEST_CONTEXT,
+    });
+    expect(replayed.ok).toBe(true);
+    if (!replayed.ok) throw Error(replayed.error);
+    const r = renderer(f, replayed.proof),
+      checkedRoot = replayed.proof.applications.find((app) => app.id === replayed.proof.root.app)!;
+    expect(r.fragment(checkedRoot)!.lines).toEqual(['AB\\perp AD', '\\varphi=90^\\circ']);
     expect(angleMetricProfile(source, r.consumed)).toBeNull();
     expect(r.fragment(source)).toBeNull();
-    for (const app of f.proof!.applications) {
+    for (const app of replayed.proof.applications) {
       const profile = angleMetricProfile(app, r.consumed);
       if (profile === null) continue;
       const fragment = r.fragment(app)!;

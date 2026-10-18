@@ -12,12 +12,12 @@ import { taskReplacementConfirmation } from '../app/taskChange';
 import type { StatementReference } from '../app/document';
 import { displayName } from '../math/format';
 import type { Pt, SolveOutcome, TaskKind } from '../solve/types';
+import { offeredTaskSpecs } from '../solve/kindActivation';
 import type { SolutionMethodOption } from '../solve/methods';
 import { followedRefusal as refusalOf, methodBlockReason, targetFieldValue, taskIsReady } from '../app/taskReadiness';
 import {
   FIGURE_TARGET,
   TASK_GROUPS,
-  TASK_SPECS,
   getTaskSpec,
   isPlaneSlotValue,
   slotFilled,
@@ -41,9 +41,12 @@ import { ConfirmModal } from './Modals';
 import { useClassVariantsTask } from './useClassVariantsTask';
 import { StatementEditor } from './StatementEditor';
 import { MethodChooser } from './MethodChooser';
+import { SolutionStatus, type SolutionStatusProps } from './SolutionStatus';
 import { stepProgress } from './stepProgress';
 
-export interface TaskPanelProps {
+export interface TaskPanelProps extends SolutionStatusProps {
+  methodsPending?: boolean;
+  opening?: boolean;
   state: AppState;
   points: readonly Pt[];
   outcome: SolveOutcome | null;
@@ -84,6 +87,13 @@ export function TaskPanel({
   outcome,
   methodOptions,
   solveBlocked,
+  methodsPending = false,
+  computationPending = false,
+  computationError = null,
+  onRetryComputation,
+  solutionNameConflict,
+  onInspectNameConflict,
+  opening = false,
   faces,
   resolved,
   bodies,
@@ -112,7 +122,8 @@ export function TaskPanel({
   const ready = taskIsReady(state);
   const solution = outcome?.ok ? outcome.solution : null;
   const followedRefusal = refusalOf(state, outcome);
-  const methodBlocked = methodBlockReason(methodOptions, state.solutionMethod, ready, followedRefusal);
+  const methodBlocked =
+    methodsPending || computationError ? null : methodBlockReason(methodOptions, state.solutionMethod, ready, followedRefusal);
   const hasTaskData = Object.values(state.slots).some(slotHasValue);
   const [pendingKind, setPendingKind] = useState<TaskKind | null>(null);
   /*
@@ -239,11 +250,13 @@ export function TaskPanel({
             >
               {TASK_GROUPS.map((group) => (
                 <optgroup key={group.id} label={group.title}>
-                  {TASK_SPECS.filter((candidate) => candidate.group === group.id).map((candidate) => (
-                    <option key={candidate.kind} value={candidate.kind}>
-                      {candidate.title}
-                    </option>
-                  ))}
+                  {offeredTaskSpecs(state.taskKind)
+                    .filter((candidate) => candidate.group === group.id)
+                    .map((candidate) => (
+                      <option key={candidate.kind} value={candidate.kind}>
+                        {candidate.title}
+                      </option>
+                    ))}
                 </optgroup>
               ))}
             </select>
@@ -544,6 +557,7 @@ export function TaskPanel({
         <MethodChooser
           method={state.solutionMethod}
           options={methodOptions}
+          status={computationError ? 'error' : methodsPending ? 'pending' : undefined}
           ready={ready}
           /* D-091: only a body task answered by the body's own formula has nothing to
              compare. Over the polyhedron these same kinds are ordinary figure tasks and
@@ -556,12 +570,19 @@ export function TaskPanel({
           routeFallback={solution?.routeFallback === true}
           onRoute={(route) => dispatch({ type: 'set-solution-route', route })}
         />
+        <SolutionStatus
+          computationPending={computationPending}
+          computationError={computationError}
+          onRetryComputation={onRetryComputation}
+          solutionNameConflict={solutionNameConflict}
+          onInspectNameConflict={onInspectNameConflict}
+        />
         <div className="solve-row" data-practice-target="solve">
           <Button
             variant="primary"
             practiceTarget="solve-run"
             onClick={onOpenWalkthrough}
-            disabled={!ready || solveBlocked !== null || methodBlocked !== null}
+            disabled={!ready || solveBlocked !== null || methodBlocked !== null || opening}
           >
             {tr('Разбор решения')}
           </Button>

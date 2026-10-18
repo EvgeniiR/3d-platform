@@ -6,9 +6,9 @@ import type { ProofContext, RuleBinding } from '../claim/types';
 import type { SemanticProofDiagnostics } from '../types';
 import { inspectProofDiagnostics, serializeProofDiagnostics, type SerializedProofDiagnostics } from './proofDiagnostics';
 
-function checkedGraph() {
+function checkedGraph(method: ProofContext['method'] = 'synthetic') {
   const snapshot = world();
-  const context: ProofContext = { chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false };
+  const context: ProofContext = { chapter: 'perpendicularity', method, allowBeyondSyllabus: false };
   const leftBinding: RuleBinding = { kind: 'metric.pythagoras', at: 'A', a: 'B', b: 'C' };
   const rightBinding: RuleBinding = { kind: 'distance.zero', point: 'A', plane: 'base' };
   const rootBinding: RuleBinding = { kind: 'metric.right-triangle-altitude', at: 'A', a: 'B', b: 'C', foot: 'A' };
@@ -36,7 +36,7 @@ function checkedGraph() {
     proof: replayed.proof,
     blocks: { premises: [seed.id, left.id], alternative: [right.id], distance: [root.id] },
   };
-  return { diagnostics, steps, data: serializeProofDiagnostics(diagnostics, steps, 'synthetic') };
+  return { diagnostics, steps, data: serializeProofDiagnostics(diagnostics, steps, method) };
 }
 
 const clone = (data: SerializedProofDiagnostics): SerializedProofDiagnostics => JSON.parse(JSON.stringify(data));
@@ -49,6 +49,8 @@ describe('serializable checked-DAG provenance', () => {
     expect(diagnostics.proof.cost).toBe(7); // Includes the actual later-chapter surcharge.
     const saved = clone(data);
     expect(saved.cost).toBe(diagnostics.proof.cost);
+    expect(saved.quality).toEqual(diagnostics.proof.quality);
+    expect(assess(saved, steps).quality).toEqual(diagnostics.proof.quality);
     expect(saved.context).toEqual(diagnostics.proof.context);
     expect(saved.root).toEqual(diagnostics.proof.root);
     expect(saved.applications.map((app) => app.outputs)).toEqual(diagnostics.proof.applications.map((app) => app.outputs.map(factKey)));
@@ -72,6 +74,42 @@ describe('serializable checked-DAG provenance', () => {
     saved.context = { ...saved.context, chapter: 'volumes' };
     expect(diagnostics.blocks.premises).toHaveLength(2);
     expect(diagnostics.proof.context.chapter).toBe('perpendicularity');
+  });
+
+  it('round-trips an actual replayed trace context while retaining strict method and partition checks', () => {
+    const { diagnostics, steps, data } = checkedGraph('traces');
+    const saved = clone(data);
+    expect(saved.context).toEqual(diagnostics.proof.context);
+    expect(saved.context.method).toBe('traces');
+    expect(saved.structuralIssues).toEqual([]);
+    expect(inspectProofDiagnostics(saved, steps, 'traces')).toMatchObject({
+      status: 'measured',
+      coreReplay: 'completed',
+      cost: diagnostics.proof.cost,
+      applicationCount: diagnostics.proof.applications.length,
+      blockCount: steps.length,
+      structuralIssues: [],
+    });
+    expect(inspectProofDiagnostics(saved, steps, 'synthetic').structuralIssues).toEqual([
+      { code: 'context-method-mismatch', at: 'context' },
+    ]);
+    for (const method of ['coordinate', 'formula', 'invented']) {
+      expect(inspectProofDiagnostics({ ...saved, context: { ...saved.context, method } }, steps, 'traces').structuralIssues).toEqual([
+        { code: 'invalid-schema', at: 'semanticProof' },
+      ]);
+    }
+    const missing = clone(saved);
+    missing.blocks.premises.pop();
+    expect(inspectProofDiagnostics(missing, steps, 'traces').structuralIssues).toContainEqual({
+      code: 'unassigned-application',
+      at: saved.applications[1].id,
+    });
+    const broken = clone(saved);
+    broken.root = { ...broken.root, fact: 'invented-fact' };
+    expect(inspectProofDiagnostics(broken, steps, 'traces').structuralIssues).toContainEqual({
+      code: 'invalid-output-reference',
+      at: 'root',
+    });
   });
 
   it('allows scale wrappers without fabricating application membership', () => {
@@ -115,6 +153,20 @@ describe('serializable checked-DAG provenance', () => {
     for (const usedRuleIds of [[], [...data.usedRuleIds, data.usedRuleIds[0]], ['invented']])
       expect(assess({ ...data, usedRuleIds }).status).toBe('invalid');
     expect(assess({ ...data, cost: 0 }).cost).toBe(0);
+  });
+
+  it('rejects malformed work breakdowns while accepting legacy evidence without a breakdown', () => {
+    const { data } = checkedGraph();
+    expect(data.quality).toBeDefined();
+    expect(assess({ ...data, quality: undefined }).status).toBe('measured');
+    for (const quality of [
+      null,
+      { ...data.quality, computations: -1 },
+      { ...data.quality, auxiliaryLines: 0.5 },
+      { ...data.quality, drawingComplexity: 999 },
+      { ...data.quality, cost: 999 },
+    ])
+      expect(assess({ ...data, quality }).status).toBe('invalid');
   });
 
   it('checks exact output references, including the root, across the output-index range', () => {

@@ -1,4 +1,4 @@
-import { compare } from '../claim/identity';
+import { compare, factKey } from '../claim/identity';
 import type { BoundRuleView, Claim, LineRef, RuleView } from '../claim/types';
 import { RAD_ONE, radAdd, radDiv, radEq, radFromRat, radMul, radMulRat, radSign, radSquare, radSub, type Rad } from '../../math/rad';
 import { rat } from '../../math/rational';
@@ -272,7 +272,34 @@ export const metricFootLineLengths = makeRule({
   },
 });
 
+/** SAS congruence of right triangles transfers a hypotenuse without evaluating it again. */
+export const metricCongruentRightTriangles = makeRule({
+  id: 'metric.congruent-right-triangles',
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 1,
+  print: 'step',
+  *bindings(view) {
+    for (const b of view.requestedBindings ?? []) {
+      if (!view.spend()) return;
+      if (b.kind === 'metric.congruent-right-triangles') yield b;
+    }
+  },
+  hypotheses(_snapshot, { first: [o, a, b], second: [p, c, d] }, facts) {
+    if (new Set([o, a, b]).size !== 3 || new Set([p, c, d]).size !== 3) return null;
+    const x = measured(facts, o, a),
+      y = measured(facts, o, b),
+      u = measured(facts, p, c),
+      v = measured(facts, p, d);
+    return x && y && u && v && radEq(x.value, u.value) && radEq(y.value, v.value)
+      ? [...new Map([orthogonal([o, a], [o, b]), orthogonal([p, c], [p, d]), x, y, u, v].map((claim) => [factKey(claim), claim])).values()]
+      : null;
+  },
+  conclude: (_snapshot, { first: [, a, b], second: [, c, d] }) => result({ kind: 'equal-length', first: line(a, b), second: line(c, d) }),
+});
+
 export const ELEMENTARY_METRIC_RULES = [
+  metricCongruentRightTriangles,
   metricDivisionLength,
   metricAffineLength,
   metricPythagorasConverse,

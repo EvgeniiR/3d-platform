@@ -19,8 +19,10 @@ export interface SolidStrategyInput {
   readonly base: ProofSnapshot;
   readonly context: ProofContext;
 }
+export type SolidPlanner = (input: SolidStrategyInput) => readonly SolidRecipe[];
 export interface PreparedSolidTask {
   readonly status: 'ready';
+  readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
   readonly question: SolidQuestion;
   readonly context: ProofContext;
   readonly plans: readonly { readonly recipe: SolidRecipe; readonly snapshot: ProofSnapshot }[];
@@ -28,5 +30,9 @@ export interface PreparedSolidTask {
 }
 export type SolidPreparation =
   | PreparedSolidTask
-  | { readonly status: 'outside-framework'; readonly reason: 'kind' | 'method' | 'route' | 'target' | 'source-mode' | 'configuration' }
+  | {
+      readonly status: 'outside-framework';
+      readonly reason: 'kind' | 'method' | 'route' | 'target' | 'source-mode' | 'configuration';
+      readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
+    }
   | { readonly status: 'invalid-input'; readonly reason: 'fields' | 'geometry' | 'definitions' | 'point-mismatch' };

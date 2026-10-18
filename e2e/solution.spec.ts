@@ -112,14 +112,20 @@ test('solution labels join point and axis collision layout', async ({ page }) =>
   expect(await cueLabelsOutside(page)).toEqual([]);
 });
 
-test('angle annotation also keeps clear of drawing labels', async ({ page }) => {
-  await openLibraryTask(page, 'Куб: угол между AB₁ и BC₁');
-  await showFinalCues(page);
+// The geometric argument draws the angle it measures by its rays; the coordinate one draws the angle between the lines.
+for (const [method, label] of [
+  ['synthetic', /∠B₁AD₁$/],
+  ['coordinate', /^φ$/],
+] as const)
+  test(`angle annotation also keeps clear of drawing labels: ${method}`, async ({ page }) => {
+    await openLibraryTask(page, 'Куб: угол между AB₁ и BC₁');
+    await chooseMethod(page, method);
+    await showFinalCues(page);
 
-  await expect(page.locator('.viewport-labels .scene-label--cue').filter({ hasText: /^φ$/ })).toBeVisible();
-  expect(await cueLabelCollisions(page)).toEqual([]);
-  expect(await cueLabelsOutside(page)).toEqual([]);
-});
+    await expect(page.locator('.viewport-labels .scene-label--cue').filter({ hasText: label })).toBeVisible();
+    expect(await cueLabelCollisions(page)).toEqual([]);
+    expect(await cueLabelsOutside(page)).toEqual([]);
+  });
 
 test('a unit of length recalculates the solution without collapsing what is shown to the class', async ({ page }) => {
   await solveAngleLines(page);

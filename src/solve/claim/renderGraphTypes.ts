@@ -33,7 +33,14 @@ export interface RenderPoint {
   readonly parents: readonly string[];
 }
 
+/** Method-owned identity evidence is checked before presentation; the kernel checks allocation and exact given-target coherence. */
+export interface RenderPointAlias {
+  readonly point: string;
+  readonly target: string;
+  readonly owner: string;
+}
 export interface RenderScene {
+  readonly pointAliases?: readonly RenderPointAlias[];
   readonly points: Readonly<Record<string, RenderPoint>>;
   readonly positions: Readonly<Record<string, V3>>;
   readonly planes: Readonly<
@@ -67,6 +74,9 @@ export interface GraphRenderPlan<A> {
 /** Method closures retain their own checked proof; the kernel has no proof-language parameter. */
 export interface GraphRenderPolicy<A> {
   readonly id: string;
+  /** Nonnegative safe integer preference, used only among dependency-ready blocks. */
+  priority?(applications: readonly A[]): number;
+  partition?(): readonly (readonly string[])[] | null;
   group?(blocks: readonly GraphRenderBlock<A>[]): readonly (readonly string[])[];
   split(block: GraphRenderBlock<A>): readonly (readonly string[])[];
 }

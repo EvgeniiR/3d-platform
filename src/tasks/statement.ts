@@ -104,13 +104,13 @@ const FIELD_ACCENT: Record<TaskKind, Readonly<Record<string, FieldAccent>>> = {
   'prove-line-plane-perpendicular': { plane: 'a', line: 'b' },
   'prove-planes-perpendicular': { plane1: 'a', plane2: 'b' },
   'prove-lines-parallel': { l1: 'a', l2: 'b' },
-  'prove-line-plane-parallel': { plane: 'a', line: 'b' },
-  'prove-planes-parallel': { plane1: 'a', plane2: 'b' },
+  'prove-line-plane-parallel': { line: 'b' },
+  'prove-planes-parallel': { plane2: 'b' },
   'prove-lines-skew': { l1: 'a', l2: 'b' },
   // The third segment is drawn muted (`aux`): it has no accent to promise.
   'prove-segments-concurrent': { s1: 'a', s2: 'b' },
-  'segment-plane-ratio': { plane: 'a' },
-  'segment-plane-length': { plane: 'a' },
+  'segment-plane-ratio': {},
+  'segment-plane-length': {},
   'plane-equation': { plane: 'a' },
   'triangle-area': {},
   'tetrahedron-volume': {},
@@ -119,10 +119,10 @@ const FIELD_ACCENT: Record<TaskKind, Readonly<Record<string, FieldAccent>>> = {
   'solid-surface-area': { body: 'result' },
   // The kind is a word, not a picture: the faces are drawn as auxiliary polygons, no single accent to promise.
   'polyhedron-kind': {},
-  section: { plane: 'a' },
-  'section-kind': { plane: 'a' },
-  'construct-section': { plane: 'a' },
-  'construct-parallel-sections': {},
+  section: {},
+  'section-kind': {},
+  'construct-section': {},
+  'construct-parallel-sections': { l1: 'a', l2: 'b' },
   'construct-parallel-line': { point: 'b', line: 'a' },
   'construct-projection': { point: 'b', direction: 'a' },
 };
@@ -457,7 +457,7 @@ export function resolveStatementReference(
       const moved = definition !== undefined && value !== undefined && !figureFollowsTemplate(state.scene);
       const valid = definition !== undefined && value !== undefined && !moved;
       // A given is stated in the same magnitude as the answer (docs/architecture/model.md,
-      // «Dimensions and the magnitude of length»): only a length carries the label, never
+      // «Dimensions and the magnitude of length»): a numeric quantity carries its dimensional label, never
       // a choice such as the n-gon's side count or the coordinate origin. A choice shows
       // its option label, never the stored code.
       // Generated givens keep their label and value in one live reference. Ordinary
@@ -471,7 +471,7 @@ export function resolveStatementReference(
           : !valid
             ? tr('параметр недоступен')
             : definition.kind === 'expr'
-              ? `${reference.clause ? statedPrefix(definition) : ''}${dimensionalPlain(value, 1, state.scale)}`
+              ? `${reference.clause ? statedPrefix(definition) : ''}${dimensionalPlain(value, definition.dimensionPower ?? 1, state.scale)}`
               : reference.clause && definition.kind === 'choice'
                 ? statedGiven(definition, value)
                 : choiceLabel(definition, value);

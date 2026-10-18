@@ -15,10 +15,14 @@ export interface MeasureValue {
   readonly squared: Rad;
 }
 export type MeasureRecipe = Omit<DistanceRecipe, 'auxiliaryAllowance' | 'argument'> & {
+  /** Four explicit parallel-projection/trace points are reserved for the admitted affine ratio family. */
+  readonly auxiliaryAllowance?: 4;
   readonly argument:
+    | 'parallel-projection-ratio'
     | 'right-triangle'
     | 'base-altitude'
     | 'side-area'
+    | 'common-height-area'
     | 'trirectangular'
     | 'base-height'
     | 'box-corners'
@@ -42,15 +46,22 @@ export interface PreparedMeasurePlan {
 }
 export interface PreparedMeasureTask {
   readonly status: 'ready';
+  readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
   readonly question: MeasureQuestion;
   readonly context: ProofContext;
   readonly plans: readonly PreparedMeasurePlan[];
-  readonly capability: { readonly partition: string; readonly recipeIds: readonly string[] };
+  readonly capability: {
+    readonly generation?: import('../planning/goalConstructions').GoalConstructionDiagnostics;
+    readonly partition: string;
+    readonly recipeIds: readonly string[];
+  };
 }
 export type MeasurePreparation =
   | PreparedMeasureTask
   | {
       readonly status: 'outside-framework';
-      readonly reason: 'method' | 'source-mode' | 'closure' | 'route' | 'configuration' | 'plane-form';
+      readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
+      readonly reason:
+        'method' | 'source-mode' | 'closure' | 'intersection-source' | 'route' | 'configuration' | 'generation-budget' | 'plane-form';
     }
   | { readonly status: 'invalid-input'; readonly reason: 'fields' | 'geometry' | 'definitions' | 'point-mismatch' };

@@ -1,5 +1,5 @@
 /** Compatibility views share the canonical figure admission and immutable source authority. */
-import type { PlaneRecord, PointRecord, ProofSnapshot, PyramidSource } from '../claim/types';
+import type { PlaneRecord, PointRecord, ProofSnapshot, Square } from '../claim/types';
 import type { Scene } from '../../model/types';
 import { makeRule, result } from './pilotIncidence';
 import { checkedFigureSource, checkedSourceFact, createFigureSnapshot, FIGURE_AUTHORITY } from './figureSources';
@@ -7,9 +7,7 @@ export { authoredDivision, selectedDefinitionClosure } from './figureSources';
 
 export function checkedPilotTemplate(scene: Scene) {
   const figure = checkedFigureSource(scene);
-  return figure?.kind === 'regular-pyramid' && figure.base.length === 4
-    ? { cycle: figure.base as PyramidSource['base'], apex: figure.apex, side: figure.side, height: figure.height }
-    : null;
+  return figure?.kind === 'regular-pyramid' && figure.base.length === 4 ? { ...figure, cycle: figure.base as Square } : null;
 }
 export const PILOT_AUTHORITY = FIGURE_AUTHORITY;
 export function createPilotSnapshot(

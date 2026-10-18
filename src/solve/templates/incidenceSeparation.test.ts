@@ -27,7 +27,7 @@ it('renders actual noncollinearity as triangle convexity in both reviewed locale
   for (const locale of ['ru', 'en'] as const) {
     setAppLocale(locale);
     const fragment = render(f.root, f.context)!;
-    expect(fragment.lines).toEqual(['C\\notin (BA)']);
+    expect(fragment.lines).toEqual(['\\triangle CBA']);
     expect(fragment.lines).toHaveLength(incidenceSeparationProfile(f.root, new Map())!);
     expect(fragment.notes.join(' ').length).toBeLessThanOrEqual(incidenceSeparationNoteProfile(f.root)!);
     expect(new Set(fragment.uses)).toEqual(new Set(['A', 'B', 'C']));

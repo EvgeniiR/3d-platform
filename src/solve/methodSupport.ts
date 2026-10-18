@@ -23,10 +23,7 @@ export const KIND_METHODS: Record<TaskKind, readonly SolutionMethod[]> = {
   'distance-skew-lines': [...BOTH, 'volume'],
   'segment-length': BOTH,
   'segment-ratio': BOTH,
-  // The school criteria of parallel, coincident, intersecting and skew lines (`linesPositionSchool.ts`).
   'lines-position': BOTH,
-  // Proofs: the school criteria of parallel lines and planes and of skew lines (`parallelProof.ts`);
-  // the concurrency of three segments by two meetings on one of them (`concurrencySchool.ts`).
   'prove-lines-perpendicular': ['synthetic'],
   'prove-line-plane-perpendicular': ['synthetic'],
   'prove-planes-perpendicular': ['synthetic'],
@@ -36,20 +33,16 @@ export const KIND_METHODS: Record<TaskKind, readonly SolutionMethod[]> = {
   'prove-lines-skew': BOTH,
   'prove-segments-concurrent': BOTH,
   // The trace method answers them where the segment lies on an edge: the meeting point is a vertex of the section.
-  // The geometric method answers them where the segment lies in a face or a diagonal section (`segmentPlaneSchool.ts`).
   'segment-plane-ratio': ['coordinate', 'synthetic', 'traces'],
   'segment-plane-length': ['coordinate', 'synthetic', 'traces'],
   'plane-equation': ['coordinate'],
   'triangle-area': BOTH,
   'tetrahedron-volume': BOTH,
   'solid-volume': BOTH,
-  'volume-ratio': ['synthetic'],
+  'volume-ratio': BOTH,
   'solid-surface-area': BOTH,
-  // The geometric argument names a polyhedron on points built on a template figure (`pointBodySchool.ts`).
   'polyhedron-kind': BOTH,
-  // The geometric method answers a section in principle, but `solve` shows its solution only while it is at most 1.5 times as long as the coordinate-vector method's (`limitGeometricSection`).
   section: [...BOTH, 'traces'],
-  // The geometric argument locates the corners by the trace construction and proves a square, a rectangle, an equilateral triangle or a regular hexagon (`syntheticSectionKind.ts`); another shape is refused.
   'section-kind': [...BOTH, 'traces'],
   // A construction is answered by the object built. The school side of it is the trace method:
   // a section by an auxiliary plane and what is drawn inside it; the geometric method derives
@@ -61,10 +54,10 @@ export const KIND_METHODS: Record<TaskKind, readonly SolutionMethod[]> = {
 };
 
 /** How a method is named inside “Choose …”, and in which order the arguments are offered. */
-const OFFERED: readonly { method: SolutionMethod; name: string }[] = [
-  { method: 'synthetic', name: tr('геометрический') },
-  { method: 'traces', name: tr('метод следов') },
-  { method: 'coordinate', name: tr('координатно-векторный') },
+const OFFERED: readonly { method: SolutionMethod; name: () => string }[] = [
+  { method: 'synthetic', name: () => tr('геометрический') },
+  { method: 'traces', name: () => tr('метод следов') },
+  { method: 'coordinate', name: () => tr('координатно-векторный') },
 ];
 
 /**
@@ -89,14 +82,20 @@ function isOffered(kind: TaskKind, method: SolutionMethod, offered: Offered = nu
  * there by their own refusals.
  */
 export function otherMethodsSentence(kind: TaskKind, refused: SolutionMethod, offered: Offered = null): string {
-  const names = OFFERED.filter(({ method }) => method !== refused && isOffered(kind, method, offered)).map(({ name }) => name);
+  const entries = OFFERED.filter(({ method }) => method !== refused && isOffered(kind, method, offered));
+  const names = entries.map(({ name }) => name());
   if (names.length === 0) return offered === null ? tr('Выберите другой метод из списка.') : tr('Другой метод для этих данных недоступен.');
   const last = names[names.length - 1];
   const head = names.slice(0, -1);
-  if (head.length === 0) return last === tr('метод следов') ? tr('Выберите метод следов.') : tr('Выберите {{0}} метод.', [last]);
-  // “geometric or coordinate-vector method”, “trace method or coordinate-vector method”.
-  const methodWord = head.every((name) => name !== tr('метод следов')) && last !== tr('метод следов') ? tr(' метод') : '';
-  return tr('Выберите {{0}} или {{1}}{{2}}.', [head.join(', '), last, methodWord]);
+  if (head.length === 0) return entries[0].method === 'traces' ? tr('Выберите метод следов.') : tr('Выберите {{0}} метод.', [last]);
+  // Without the trace method one word “method” follows the last name (“geometric or coordinate-vector method”); the
+  // trace method is a phrase of its own, so the list then names a method for each (“the trace method or the
+  // coordinate-vector method” in English).
+  if (!entries.some(({ method }) => method === 'traces'))
+    return tr('Выберите {{0}} или {{1}}{{2}}.', [head.join(', '), last, tr(' метод')]);
+  return head.length === 1
+    ? tr('Выберите {{0}} или {{1}}.', [head[0], last])
+    : tr('Выберите {{0}}, {{1}} или {{2}}.', [head[0], head[1], last]);
 }
 
 /*
@@ -144,6 +143,11 @@ export function bindRefusalKind(message: string, kind: TaskKind): string {
   return message.replaceAll(`${TAIL}${SEPARATOR}`, `${TAIL}${kind}${SEPARATOR}`);
 }
 
+/** Whether a generated refusal carries advice whose availability must be checked before display. */
+export function hasMethodAlternatives(message: string): boolean {
+  return message.includes(TAIL) || message.includes(IF) || message.includes(RETARGET);
+}
+
 /** The message of a refusal as the reader sees it, for the methods that answer these data (`null`: not known). */
 export function wordRefusal(message: string, offered: Offered): string {
   let retargeted: [TaskKind, SolutionMethod] | null = null;
@@ -156,8 +160,11 @@ export function wordRefusal(message: string, offered: Offered): string {
     .replace(TAILS, (_, kind: TaskKind | '', method: SolutionMethod) => otherMethodsSentence(kind || 'section', method, offered));
   if (retargeted === null || offered === null) return worded;
   const [kind, method] = retargeted as [TaskKind, SolutionMethod];
-  const tail = /(?:[вВ]ыберите координатно-векторный метод|[Cc]hoose the coordinate and vector method)\.$/.exec(worded);
+  // Only a sentence of its own is replaced: “…Для этой задачи выберите …” is a clause the sentence cannot lose.
+  const tail = /(?<=^|[.!?;:]\s)(?:[вВ]ыберите координатно-векторный метод|[Cc]hoose the coordinate and vector method)\.$/.exec(worded);
   if (!tail) return worded;
   const head = worded.slice(0, tail.index).replace(/[;,:\s]+$/, '');
-  return `${head}${head.endsWith('.') ? '' : '.'} ${otherMethodsSentence(kind, method, offered)}`;
+  const sentence = otherMethodsSentence(kind, method, offered);
+  // Nothing precedes the sentence when the advice before it was only for a method that does not answer.
+  return head ? `${head}${head.endsWith('.') ? '' : '.'} ${sentence}` : sentence;
 }

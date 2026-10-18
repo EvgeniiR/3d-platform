@@ -9,12 +9,12 @@ import { readyReference, originalSceneInput } from './reference.testSupport';
 import { PERPENDICULAR_FIXTURES } from '../bench/references.phase4-fixtures';
 
 describe('native perpendicular preparation boundary', () => {
-  it.each(PERPENDICULAR_REFERENCES)('retains authored source, ordered fields and fixed plan limits: $task', (reference) => {
+  it.each(PERPENDICULAR_REFERENCES)('retains authored source, ordered fields and distinct semantic plans: $task', (reference) => {
     const { input, task } = readyReference(reference.fixture, reference.question);
     expect(Object.isFrozen(task)).toBe(true);
     expect(task.context).toEqual({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
     expect(task.plans.length).toBeGreaterThan(0);
-    expect(task.plans.length).toBeLessThanOrEqual(2);
+    expect(new Set(task.plans.map((plan) => plan.recipe.id)).size).toBe(task.plans.length);
     for (const { snapshot, recipe } of task.plans) {
       expect(snapshot.admission!.scene).toEqual(input.scene);
       expect(snapshot.admission!.scene).not.toBe(input.scene);
@@ -88,7 +88,7 @@ describe('native perpendicular preparation boundary', () => {
         'prove-lines-perpendicular',
         assembleSolveInput({ scene: templateScene('prism', { n: '4' }), slots: { l1: ['A', 'B'], l2: ['A', 'A1'] } }),
       ),
-    ).toMatchObject({ status: 'outside-framework', reason: 'source-mode' });
+    ).toMatchObject({ status: 'ready' });
   });
 
   it('keeps the original chapter and refuses a requested route before preparation', () => {

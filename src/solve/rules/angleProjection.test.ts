@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { factKey, freezeSnapshot } from '../claim/identity';
+import { auxiliaryId, factKey, freezeSnapshot } from '../claim/identity';
 import { holds } from '../claim/truth';
 import type { Claim, PointRecord, ProofSnapshot, RuleBinding, RuleSpec } from '../claim/types';
 import { parseExact } from '../../math/parse';
@@ -151,6 +151,48 @@ describe('elementary line-plane angle and projection rules', () => {
           ],
         );
       }
+  });
+  it('constructs its named perpendicular by definition and certifies the actual acute rays over positive metric ranges', () => {
+    for (const x of ['1/7', '1', '3', 'sqrt(2)'])
+      for (const h of ['1/5', '1', '4', 'sqrt(3)']) {
+        const base = fixture(x, h);
+        const definition = { kind: 'foot-plane' as const, point: 'P', plane: ['A', 'B', 'C'] as const };
+        const foot = auxiliaryId(definition);
+        const snapshot = freezeSnapshot({ ...base, points: { ...base.points, [foot]: { origin: 'auxiliary', definition } } });
+        const total = radAdd(radSquare(n(x)), radSquare(n(h)));
+        const binding: RuleBinding = { kind: 'angle.line-plane-distance', line: ['A', 'P'], plane: 'base', at: 'A', far: 'P', foot };
+        const premises: Claim[] = [
+          inPlane('A'),
+          on('A', ['A', 'P']),
+          on('P', ['A', 'P']),
+          { kind: 'distance-sq', point: 'P', plane: 'base', value: radSquare(n(h)) },
+          { kind: 'length-sq', segment: ['A', 'P'], value: total },
+        ];
+        const outputs = checked(angleLinePlaneDistance, snapshot, binding, premises);
+        expect(outputs[1]).toEqual({ kind: 'foot-plane', point: 'P', plane: 'base', foot });
+        expect(outputs[2]).toMatchObject({ kind: 'angle', target: { kind: 'rays', at: 'A', first: 'P', second: foot } });
+        expect(angleLinePlaneDistance.check(snapshot, binding, premises)?.introduces).toEqual([foot]);
+      }
+  });
+  it('does not construct a fictitious triangle for a zero or right line-plane angle', () => {
+    for (const [at, far, squared] of [
+      ['A', 'B', '0'],
+      ['B', 'P', '16'],
+    ] as const) {
+      const base = fixture();
+      const definition = { kind: 'foot-plane' as const, point: far, plane: ['A', 'B', 'C'] as const };
+      const foot = auxiliaryId(definition);
+      const snapshot = freezeSnapshot({ ...base, points: { ...base.points, [foot]: { origin: 'auxiliary', definition } } });
+      expect(
+        angleLinePlaneDistance.check(snapshot, { kind: 'angle.line-plane-distance', line: [at, far], at, far, plane: 'base', foot }, [
+          inPlane(at),
+          on(at, [at, far]),
+          on(far, [at, far]),
+          { kind: 'distance-sq', point: far, plane: 'base', value: n(squared) },
+          { kind: 'length-sq', segment: [at, far], value: n(at === 'A' ? '9' : '16') },
+        ]),
+      ).toBeNull();
+    }
   });
   it('reads a collapsed projection as ninety degrees without a zero-ray premise', () => {
     const snapshot = fixture();

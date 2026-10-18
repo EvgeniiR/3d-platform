@@ -186,6 +186,10 @@ describe('checked coordinate C0 presentation', () => {
     expect(lines).toContain('\\mathbf n=\\dfrac{1}{12}\\cdot \\mathbf m=\\left(-4;\\ 3;\\ 0\\right)');
     expect(lines).toContain('f(x,y,z)=-4x+3y');
     expect(lines).toContain('\\alpha: -4x+3y=d=0');
+    const normalStep = result.solution.steps.find((step) => step.lines.some((line) => line.includes('\\mathbf m=\\mathbf u\\times')))!;
+    expect(normalStep.cues.filter((cue) => cue.kind === 'vector').map((cue) => cue.label)).toEqual(expect.arrayContaining(['u', 'v', 'n']));
+    const equation = result.solution.steps.find((step) => step.lines.some((line) => line.includes('f(x,y,z)=')))!;
+    expect(equation.cues.some((cue) => cue.kind === 'vector' && cue.label === 'n')).toBe(true);
     expect(lines.join(' ')).not.toContain('-48x');
     expect(lines.join(' ')).not.toContain('coord:');
     expect(lines.some((line) => line.includes('\\mathbf w_{1}'))).toBe(true);

@@ -1,6 +1,16 @@
+import { constructionGenerationStages } from '../planning/goalConstructions';
+import { radIsZero } from '../../math/rad';
+import { recipeAlternatives } from '../planning/recipeAlternatives';
+import {
+  budgetConstructionSources,
+  constructSkewGoals,
+  supportedGoalConstructions,
+  type GoalConstructionDiagnostics,
+} from '../planning/goalConstructions';
+import { SKEW_RULES } from './registry';
 import { figureVertices } from '../claim/sectionTruth';
 /** Original-source verification and finite capability selection precede proof search. */
-import { vEq } from '../../math/vec3';
+import { vCross, vDot, vEq, vIsZero, vSub } from '../../math/vec3';
 import { resolveScene } from '../../model/resolveScene';
 import { canonicalLine, compare, immutable, stableKey } from '../claim/identity';
 import { proofContext } from '../claim/policy';
@@ -15,10 +25,12 @@ import { planSkew } from './strategies';
 import type { SkewQuestion } from './types';
 export interface PreparedSkewTask {
   readonly status: 'ready';
+  readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
   readonly question: SkewQuestion;
   readonly originalSkewQuestion: SkewQuestion;
   readonly context: ProofContext;
   readonly capability: {
+    readonly generation?: GoalConstructionDiagnostics;
     readonly partition: string;
     readonly sourceKind: FigureSource['kind'];
     readonly sourceMode: Extract<FigureSource, { readonly mode: string }>['mode'];
@@ -30,21 +42,21 @@ export interface PreparedSkewTask {
 }
 export type SkewPreparation =
   | PreparedSkewTask
-  | { readonly status: 'outside-framework'; readonly reason: 'method' | 'route' | 'source-mode' | 'closure' | 'configuration' }
+  | {
+      readonly status: 'outside-framework';
+      readonly reason: 'method' | 'route' | 'source-mode' | 'closure' | 'configuration' | 'generation-budget';
+      readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
+    }
   | { readonly status: 'invalid-input'; readonly reason: 'fields' | 'geometry' | 'point-mismatch' | 'definitions' };
 
-/** Frozen planner contract: public volume requires an independent B2 recipe. */
-const ARGUMENTS = new Map<string, 'geometry' | 'volume'>([
-  ['skew.box-parallel-plane', 'geometry'],
-  ['skew.triangular-pyramid-common-perpendicular', 'geometry'],
-  ['skew.tetrahedron-common-perpendicular', 'geometry'],
-  ['skew.box-volume', 'volume'],
-  ['skew.triangular-pyramid-volume', 'volume'],
-  ['skew.tetrahedron-volume', 'volume'],
-]);
+/** The requested proof method constrains its mathematical reading, independently of recipe identity. */
 export function validSkewRecipe(recipe: DistanceRecipe, context: ProofContext): boolean {
+  const kinds = new Set(recipe.demands.map((demand) => demand.binding.kind));
+  const volume = kinds.has('distance.lines-volume');
+  const geometry =
+    kinds.has('distance.lines-common-perpendicular') || kinds.has('distance.lines-plane') || kinds.has('distance.lines-parallel');
   return (
-    ARGUMENTS.get(recipe.id) === recipe.argument &&
+    (recipe.argument === 'volume' ? volume : geometry && !volume) &&
     (context.method !== 'volume' || recipe.argument === 'volume') &&
     recipe.auxiliaryAllowance === undefined &&
     Object.keys(recipe.auxiliaries).length <= 3 &&
@@ -88,6 +100,11 @@ export function prepareSkew(input: SolveInput): SkewPreparation {
   for (const value of [...first, ...second])
     if (!vEq(resolved.byId.get(value.id)!.position!, value.position)) return { status: 'invalid-input', reason: 'point-mismatch' };
   if (closure === 'outside') return { status: 'outside-framework', reason: 'closure' };
+  const firstDirection = vSub(first[1].position, first[0].position),
+    secondDirection = vSub(second[1].position, second[0].position),
+    normal = vCross(firstDirection, secondDirection);
+  if (vIsZero(normal) || radIsZero(vDot(normal, vSub(second[0].position, first[0].position))))
+    return { status: 'outside-framework', reason: 'configuration' };
   const base = createFigureSnapshot(scene, selected, {}, {});
   if (!base) return { status: 'invalid-input', reason: 'definitions' };
   for (const value of [...first, ...second]) {
@@ -100,11 +117,25 @@ export function prepareSkew(input: SolveInput): SkewPreparation {
     method: input.method ?? 'synthetic',
     allowBeyondSyllabus: false,
   });
-  let recipes: readonly DistanceRecipe[] = planSkew(immutable({ question, base, context, route: input.route }));
+  const generation =
+    context.method === 'synthetic' && !input.route
+      ? supportedGoalConstructions(constructSkewGoals(base, question.first, question.second), SKEW_RULES)
+      : undefined;
+  const specialized = planSkew(immutable({ question, base, context, route: input.route }));
+  if (new Set(specialized.map((recipe) => recipe.id)).size !== specialized.length)
+    throw new Error('Skew planner must declare uniquely named recipes');
+  let recipes: readonly DistanceRecipe[] = recipeAlternatives([...specialized, ...(generation?.plans ?? [])]);
   if (input.route) recipes = recipes.filter((recipe) => recipe.route && routeKey(recipe.route) === routeKey(input.route!));
-  if (!recipes.length) return { status: 'outside-framework', reason: input.route ? 'route' : 'configuration' };
-  if (recipes.length > 2 || new Set(recipes.map((recipe) => recipe.id)).size !== recipes.length)
-    throw new Error('Skew planner must declare one or two uniquely named recipes');
+  const sourceBudget = budgetConstructionSources(recipes, generation?.diagnostics);
+  recipes = sourceBudget.plans;
+  if (!recipes.length)
+    return {
+      status: 'outside-framework',
+      reason: input.route ? 'route' : sourceBudget.diagnostics.unsearched ? 'generation-budget' : 'configuration',
+      ...(input.route ? {} : { generation: constructionGenerationStages(sourceBudget.diagnostics) }),
+    };
+  if (new Set(recipes.map((recipe) => recipe.id)).size !== recipes.length)
+    throw new Error('Skew planner must declare uniquely named recipes');
   const plans: PreparedDistancePlan[] = [];
   for (const recipe of recipes) {
     if (!validSkewRecipe(recipe, context)) throw new Error('Invalid bounded skew recipe');
@@ -132,11 +163,13 @@ export function prepareSkew(input: SolveInput): SkewPreparation {
   const recipeIds = recipes.map((recipe) => recipe.id).sort(compare);
   return immutable({
     status: 'ready',
+    generation: constructionGenerationStages(sourceBudget.diagnostics),
     question,
     originalSkewQuestion: question,
     context,
     plans,
     capability: {
+      generation: sourceBudget.diagnostics,
       partition: stableKey([
         'distance-skew-lines',
         source.kind,

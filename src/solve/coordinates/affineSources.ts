@@ -37,11 +37,13 @@ export function coordinateAffineClosure(
     visit(def.a, depth + 1);
     visit(def.b, depth + 1);
     let share;
+    let ratio: CoordinateDivision['ratio'];
     if (def.kind === 'midpoint') share = radFromRat(rat(1n, 2n));
     else if (def.kind === 'on-line') share = parseExact(def.t);
     else {
       const parts = parseRatioParts(def.m, def.n);
       if (!parts.m.ok || !parts.n.ok || parts.bothZero) throw new Error('Invalid ratio');
+      ratio = { m: radFromRat(parts.m.value), n: radFromRat(parts.n.value) };
       budget?.spend(2);
       share = radFromRat(ratDiv(parts.m.value, ratAdd(parts.m.value, parts.n.value)));
     }
@@ -50,7 +52,7 @@ export function coordinateAffineClosure(
     const actual = resolved.byId.get(id)?.position;
     if (!actual || !vEq(actual, position)) throw new Error('Unresolved authored position');
     points[id] = { name: record.name, position };
-    divisions[id] = { point: id, name: record.name, from: def.a, to: def.b, definition: def.kind, share };
+    divisions[id] = { point: id, name: record.name, from: def.a, to: def.b, definition: def.kind, share, ...(ratio ? { ratio } : {}) };
     visiting.delete(id);
   };
   demanded.forEach((id) => visit(id, 1));

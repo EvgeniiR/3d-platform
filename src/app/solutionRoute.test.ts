@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { routeKey, type RouteCode } from '../solve/routes';
 import { solve } from '../solve/solvers';
-import { answerKey, type Solution } from '../solve/types';
+import { type Solution } from '../solve/types';
 import { LIBRARY, loadLibraryTask, type LibraryTask } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { parseDocument } from './persist';
 import { applyDocumentState, createInitialState, reducer, toDocumentState, type AppState } from './store';
 import { run } from '../test/storeHarness';
 
-/** §8, example 4: the diagonal BD₁ against the plane A₁DC₁ — six routes, the default through a section. */
-const TASK = LIBRARY.find((task) => task.id === 'supplement1-box-plane-a1dc1')!;
+/** A supported checked proof; saved projection pins remain preparation even when unsupported. */
+const TASK = LIBRARY.find((task) => task.id === 'cube-midpoint-angle')!;
+const SAVED_PROJECTION: RouteCode = { kind: 'projection', points: ['A', 'A1', 'D1', 'D'], along: ['A1', 'C1'] };
 
 /** The solution the workspace would draw for the state: the library input plus the state's route. */
 function explain(state: AppState, task: LibraryTask = TASK): Solution {
@@ -22,39 +23,33 @@ function opened(task: LibraryTask = TASK): AppState {
   return run(createInitialState(), { type: 'load-library-task', task }, { type: 'solve' });
 }
 
-function projectionRoute(state: AppState): RouteCode {
-  const found = explain(state).routes?.find((option) => option.code.kind === 'projection');
-  if (!found) throw new Error('no projection route');
-  return found.code;
-}
-
 describe('the chosen solution route', () => {
-  it('is absent by default and follows the default route', () => {
+  it('is absent by default and allows the checked default proof', () => {
     const state = opened();
     expect(state.solutionRoute).toBeUndefined();
     expect(toDocumentState(state)).not.toHaveProperty('solutionRoute');
     const solution = explain(state);
-    expect(solution.routes && solution.routes.length).toBeGreaterThanOrEqual(2);
-    expect(routeKey(solution.route!)).toBe(routeKey(solution.routes![0].code));
+    expect(solution.method).toBe('synthetic');
+    const outcome = solve(TASK.kind, { ...libraryInput(TASK).input, method: state.solutionMethod });
+    expect(outcome.ok && outcome.diagnostics?.kind).toBe('semantic-proof');
   });
 
-  it('switches to a projection route and shows its steps with the same answer', () => {
+  it('keeps an unsupported projection pin and refuses instead of silently using the default proof', () => {
     const state = opened();
-    const code = projectionRoute(state);
-    const changed = run(state, { type: 'set-solution-route', route: code });
-    const before = explain(state);
-    const after = explain(changed);
-    expect(changed.solutionRoute).toEqual(code);
-    expect(after.route).toEqual(code);
-    expect(after.routeFallback).toBeUndefined();
-    expect(answerKey(after)).toBe(answerKey(before));
-    expect(after.steps.map((step) => step.title)).not.toEqual(before.steps.map((step) => step.title));
+    const changed = run(state, { type: 'set-solution-route', route: SAVED_PROJECTION });
+    expect(explain(state).steps.length).toBeGreaterThan(0);
+    expect(changed.solutionRoute).toEqual(SAVED_PROJECTION);
+    const outcome = solve(TASK.kind, { ...libraryInput(TASK).input, method: changed.solutionMethod, route: changed.solutionRoute });
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) throw Error('An unsupported saved route must not be replaced');
+    expect(outcome.error).toContain('Сохранённое построение не даёт здесь полного вывода');
+    expect(outcome).not.toHaveProperty('solution');
   });
 
   it('resets the step reveal like a method change, keeps the question and bumps the revision', () => {
     let state = opened();
     state = run(state, { type: 'reveal-all', stepIds: ['given', 'answer'] }, { type: 'toggle-hide-answer' });
-    const changed = reducer(state, { type: 'set-solution-route', route: projectionRoute(state) });
+    const changed = reducer(state, { type: 'set-solution-route', route: SAVED_PROJECTION });
     expect(changed.revealed).toBe(0);
     expect(changed.activeStepId).toBeNull();
     expect(changed.hideAnswer).toBe(true);
@@ -67,21 +62,21 @@ describe('the chosen solution route', () => {
 
   it('returns to the default with null, and a method change clears it', () => {
     const state = opened();
-    const chosen = run(state, { type: 'set-solution-route', route: projectionRoute(state) });
+    const chosen = run(state, { type: 'set-solution-route', route: SAVED_PROJECTION });
     expect(run(chosen, { type: 'set-solution-route', route: null }).solutionRoute).toBeUndefined();
     expect(run(chosen, { type: 'set-solution-method', method: 'coordinate' }).solutionRoute).toBeUndefined();
   });
 
   it('keeps the code through an edit of the task data', () => {
     const state = opened();
-    const chosen = run(state, { type: 'set-solution-route', route: projectionRoute(state) });
+    const chosen = run(state, { type: 'set-solution-route', route: SAVED_PROJECTION });
     const edited = reducer(chosen, { type: 'set-scale', scale: chosen.scale });
     expect(edited.solutionRoute).toEqual(chosen.solutionRoute);
   });
 
   it('round-trips through the document without importing reveal state', () => {
     const state = opened();
-    const code = projectionRoute(state);
+    const code = SAVED_PROJECTION;
     const chosen = run(state, { type: 'set-solution-route', route: code }, { type: 'reveal-all', stepIds: ['given'] });
     const document = toDocumentState(chosen);
     expect(document.solutionRoute).toEqual(code);
@@ -92,17 +87,21 @@ describe('the chosen solution route', () => {
     const reopened = applyDocumentState(createInitialState(), parsed.document);
     expect(reopened.solutionRoute).toEqual(code);
     expect(reopened.revealed).toBe(0);
-    expect(explain(reopened).route).toEqual(code);
+    const outcome = solve(TASK.kind, { ...libraryInput(TASK).input, method: reopened.solutionMethod, route: reopened.solutionRoute });
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) throw Error('Reload must not discard the saved pin');
+    expect(outcome.error).toContain('Сохранённое построение не даёт здесь полного вывода');
   });
 
-  it('round-trips every route the task lists, `via` of a plane route included', () => {
-    const state = opened(LIBRARY.find((task) => task.id === 'supplement1-box-plane-cm-b1d')!);
-    const routes = explain(
-      state,
-      LIBRARY.find((task) => task.id === 'supplement1-box-plane-cm-b1d'),
-    ).routes!;
-    expect(routes.some((option) => option.code.kind === 'plane' && option.code.via)).toBe(true);
-    for (const { code } of routes) {
+  it('round-trips every route code, including the intermediate carriers of a plane route', () => {
+    const state = opened();
+    const routes: RouteCode[] = [
+      SAVED_PROJECTION,
+      { kind: 'plane', points: ['A', 'B', 'C'], via: [['A', 'B', 'C1', 'D1']] },
+      { kind: 'parallel-plane', along: ['A', 'A1'] },
+      { kind: 'traces', sections: [['A', 'B', 'C1', 'D1']] },
+    ];
+    for (const code of routes) {
       const document = toDocumentState({ ...state, solutionRoute: code });
       const parsed = parseDocument(JSON.parse(JSON.stringify(document)));
       expect(parsed.ok, routeKey(code)).toBe(true);
@@ -129,21 +128,24 @@ describe('the chosen solution route', () => {
     if (!parsed.ok) expect(parsed.errors.map((error) => error.path)).toContain(path);
   });
 
-  it('falls back to the default, marked, when the code no longer fits — and keeps the code', () => {
+  it('refuses a code that no longer fits while keeping the saved preparation', () => {
     const state = opened();
     const stale: RouteCode = { kind: 'plane', points: ['A', 'B', 'C', 'D'] };
     const chosen = run(state, { type: 'set-solution-route', route: stale });
-    const solution = explain(chosen);
-    expect(solution.routeFallback).toBe(true);
-    expect(routeKey(solution.route!)).toBe(routeKey(solution.routes![0].code));
+    const outcome = solve(TASK.kind, { ...libraryInput(TASK).input, method: chosen.solutionMethod, route: chosen.solutionRoute });
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) throw Error('A stale saved route must refuse');
+    expect(outcome.error).toContain('Сохранённое построение не даёт здесь полного вывода');
     expect(chosen.solutionRoute).toEqual(stale);
   });
 });
 
 describe('a task-book route pin', () => {
   const PINNED: LibraryTask = {
-    ...TASK,
+    ...LIBRARY.find((task) => task.id === 'supplement1-box-plane-a1dc1')!,
     id: 'pinned-test',
+    // The pin is a projection of the geometric argument: the fixture opens on that method, which the entry itself no longer does.
+    method: 'synthetic',
     route: { kind: 'projection', points: ['A', 'A1', 'D1', 'D'], along: ['A1', 'C1'] },
   };
 
@@ -162,8 +164,10 @@ describe('a task-book route pin', () => {
   it('is applied when the task opens and dropped by the next task', () => {
     const state = run(createInitialState(), { type: 'load-library-task', task: PINNED });
     expect(state.solutionRoute).toEqual(PINNED.route);
-    const pinnedSolution = explain(state, PINNED);
-    expect(pinnedSolution.route?.kind).toBe('projection');
+    const outcome = solve(PINNED.kind, { ...libraryInput(PINNED).input, method: state.solutionMethod, route: state.solutionRoute });
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) throw Error('The unsupported catalogue pin must not be discarded');
+    expect(outcome.error).toContain('сохранённому построению');
     expect(run(state, { type: 'load-library-task', task: TASK }).solutionRoute).toBeUndefined();
   });
 });

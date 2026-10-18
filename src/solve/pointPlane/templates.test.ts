@@ -128,15 +128,16 @@ describe('checked point-plane mathematical templates', () => {
     expect(step.note).toContain('равносторонний');
   });
 
-  it('keeps an auxiliary lateral-face altitude distinct from the final base-plane distance', () => {
+  it('uses the original given height before scaling the target volume and recovering its height', () => {
     const result = proof('school-pyramid4-edge-height-ratio', 'volume');
-    const app = result.checkedProof.applications.find((app) => app.rule === 'metric.right-triangle-altitude')!;
-    expect(app).toBeDefined();
-    const block = result.plan.blocks.find((block) => block.applications.includes(app))!;
+    expect(result.checkedProof.applications.some((app) => app.rule === 'metric.right-triangle-altitude')).toBe(false);
+    const height = result.checkedProof.applications.find((app) => app.rule === 'pyramid.stated-height')!;
+    const block = result.plan.blocks.find((block) => block.applications.includes(height))!;
     const step = result.solution.steps.find((step) => step.id === block.id)!;
-    expect(step.note).not.toContain('искомое расстояние от центра');
+    expect(step.note).toContain('Длина высоты задана');
     const final = result.checkedProof.applications.find((app) => app.id === result.checkedProof.root.app)!;
     expect(final.rule).toBe('distance.from-volume');
+    expect(result.solution.steps).toHaveLength(5);
   });
 
   it('refuses to render a proof under a different semantic target', () => {

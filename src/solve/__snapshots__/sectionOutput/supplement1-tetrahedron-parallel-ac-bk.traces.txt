@@ -51,33 +51,35 @@ warnings: none
    \dfrac{BP_{1}}{BC}=\dfrac{BP_{2}}{BA}=\dfrac{1}{3}
    \dfrac{BP_{1}}{P_{1}C}=\dfrac{1}{2}
    note: P₂P₁ ∥ AC — так проведён след, поэтому прямая P₂P₁ отсекает от сторон угла B пропорциональные отрезки: BP₁ : BC = BP₂ : BA.
-9. Длина P₁P₂ из подобия  [school-step-14]
-   P_{1}P_{2}=\dfrac{1}{3}\,AC=\dfrac{1}{3}\cdot 6=2
-   note: Треугольники BP₂P₁ и BAC подобны с коэффициентом 1/3 (доказано выше), поэтому P₁P₂ = 1/3·AC.
-10. Длина P₃L из подобия  [school-step-15]
-   P_{3}L=\dfrac{1}{2}\,CA=\dfrac{1}{2}\cdot 6=3
-   note: P₃L — средняя линия треугольника DCA (доказано выше), она равна половине CA.
-11. Теорема косинусов в треугольнике LCP₁  [school-step-19]
-   CL=\dfrac{1}{2}\,DC=\dfrac{1}{2}\cdot 6=3
-   CP_{1}=\dfrac{2}{3}\,BC=\dfrac{2}{3}\cdot 6=4
-   \angle LCP_{1}=\angle DCB=60^\circ
-   LP_{1}^{2}=LC^2+CP_{1}^2-2\,LC\cdot CP_{1}\cdot\cos 60^\circ
-   \begin{aligned}LP_{1}^{2}={}&9+16\\&-2\cdot 3\cdot 4\cdot \dfrac{1}{2}\end{aligned}
-   LP_{1}^{2}=13
-   LP_{1}=\sqrt{13}
-   note: L — середина DC по условию, поэтому CL равна половине DC. CP₁ — часть отрезка BC: её длина равна произведению доли и длины всего отрезка. Стороны треугольника DCB равны, поэтому он равносторонний и его углы равны 60°. Точка L лежит на CD, точка P₁ — на CB, поэтому ∠LCP₁ = ∠DCB. Теорема косинусов в треугольнике LCP₁.
-12. Теорема косинусов в треугольнике P₃AP₂  [school-step-23]
-   AP_{3}=\dfrac{1}{2}\,AD=\dfrac{1}{2}\cdot 6=3
-   AP_{2}=\dfrac{2}{3}\,AB=\dfrac{2}{3}\cdot 6=4
-   \angle P_{3}AP_{2}=\angle DAB=60^\circ
-   P_{3}P_{2}^{2}=P_{3}A^2+AP_{2}^2-2\,P_{3}A\cdot AP_{2}\cdot\cos 60^\circ
-   \begin{aligned}P_{3}P_{2}^{2}={}&9+16\\&-2\cdot 3\cdot 4\cdot \dfrac{1}{2}\end{aligned}
-   P_{3}P_{2}^{2}=13
-   P_{3}P_{2}=\sqrt{13}
-   note: P₃ — середина AD, поэтому AP₃ равна половине AD. AP₂ — часть отрезка AB: её длина равна произведению доли и длины всего отрезка. Стороны треугольника DAB равны, поэтому он равносторонний и его углы равны 60°. Точка P₃ лежит на AD, точка P₂ — на AB, поэтому ∠P₃AP₂ = ∠DAB. Теорема косинусов в треугольнике P₃AP₂.
-13. Площадь равнобедренной трапеции P₁P₂P₃L  [school-step-24]
-   h^2=P_{1}L^2-\left(\dfrac{P_{1}P_{2}-P_{3}L}2\right)^2
-   h^2=13-\dfrac{1}{4}\cdot 1=\dfrac{51}{4}
-   S_{P_{1}P_{2}P_{3}L}=\dfrac{P_{1}P_{2}+P_{3}L}2\,h
-   S_{P_{1}P_{2}P_{3}L}=\dfrac{5}{2}\cdot \dfrac{\sqrt{51}}{2}=\dfrac{5\sqrt{51}}{4}
-   note: Основания параллельны, а найденные боковые стороны равны: сечение — равнобедренная трапеция. Высоты от концов меньшего основания отсекают равные прямоугольные треугольники. Их горизонтальный катет равен половине разности оснований; по теореме Пифагора находим высоту и применяем формулу площади трапеции.
+9. Система координат и координаты вершин основания  [traces-coordinate-frame]
+   \vec e_x\perp\vec e_y,\quad\vec e_z\perp Oxy
+   |\vec e_x|=|\vec e_y|=|\vec e_z|=1
+   A=(0;0;0),\quad Ox\uparrow\uparrow AB
+   \ell=AB=6,\quad n=3,\quad\theta=\dfrac{360^\circ}{n}=120^\circ
+   B=(\ell;0;0)=\left(6;\ 0;\ 0\right)
+   \begin{aligned}C&=B+\ell\left(\cos 120^\circ;\ \sin 120^\circ;\ 0\right)\\&=\left(3;\ 3\sqrt{3};\ 0\right)\end{aligned}
+   note: Начало координат — вершина A; Ox — вдоль AB, Oy — в плоскости основания, Oz — перпендикулярно основанию, в сторону вершины D. Основание лежит в плоскости Oxy (z = 0). ℓ — сторона основания, первая лежит на Ox, каждая следующая повёрнута на θ: вершина — предыдущая плюс ℓ(cos φ; sin φ), φ = 0°, θ, 2θ и т. д.
+10. Координаты вершины D  [traces-coordinate-height]
+   \begin{aligned}\vec c&=\left(\dfrac{\ell}{2};\dfrac{\ell}{2\operatorname{tg} 60^\circ};0\right)\\&=\left(3;\ \sqrt{3};\ 0\right)\end{aligned}
+   R=\dfrac{\ell}{\sqrt3}
+   h^2=\ell^2-R^2=\dfrac{2\ell^2}{3}=24
+   h=2\sqrt{6}
+   D=\vec c+(0;0;h)=\left(3;\ \sqrt{3};\ 2\sqrt{6}\right)
+   note: Вершина правильного тетраэдра проектируется в центр основания на расстоянии R = ℓ/√3 от его вершин. Высота h — катет прямоугольного треугольника с гипотенузой ℓ и катетом R.
+11. Точка L  [traces-derive-L]
+   \begin{aligned}L&=\dfrac{D+C}2\\&=\dfrac{\left(3;\ \sqrt{3};\ 2\sqrt{6}\right)+\left(3;\ 3\sqrt{3};\ 0\right)}{2}\\&=\left(3;\ 2\sqrt{3};\ \sqrt{6}\right)\end{aligned}
+   note: Координаты середины — полусуммы соответствующих координат концов отрезка.
+12. Вершины сечения из построения  [traces-ratio-corners]
+   P_{3}=A+\dfrac{1}{2}\,\overrightarrow{AD}=\left(\dfrac{3}{2};\ \dfrac{\sqrt{3}}{2};\ \sqrt{6}\right)
+   P_{2}=A+\dfrac{2}{3}\,\overrightarrow{AB}=\left(4;\ 0;\ 0\right)
+   P_{1}=B+\dfrac{1}{3}\,\overrightarrow{BC}=\left(5;\ \sqrt{3};\ 0\right)
+   note: Вершины сечения на рёбрах берём из построения: отношения, в которых они делят рёбра, найдены выше.
+13. Площадь сечения  [section-area]
+   \vec{u_{1}}=\overrightarrow{P_{1}P_{2}}\times \overrightarrow{P_{1}P_{3}}=\left(-3\sqrt{2};\ \sqrt{6};\ -3\sqrt{3}\right)
+   \vec{u_{2}}=\overrightarrow{P_{1}P_{3}}\times \overrightarrow{P_{1}L}=\left(-\dfrac{9\sqrt{2}}{2};\ \dfrac{3\sqrt{6}}{2};\ -\dfrac{9\sqrt{3}}{2}\right)
+   \vec{u}=\vec{u_{1}}+\vec{u_{2}}=\left(-\dfrac{15\sqrt{2}}{2};\ \dfrac{5\sqrt{6}}{2};\ -\dfrac{15\sqrt{3}}{2}\right)
+   \begin{aligned}\left|\vec{u}\right|^{2}&=\left(-\dfrac{15\sqrt{2}}{2}\right)^2+\left(\dfrac{5\sqrt{6}}{2}\right)^2\\&{}+\left(-\dfrac{15\sqrt{3}}{2}\right)^2\end{aligned}
+   \left|\vec{u}\right|=\sqrt{\dfrac{1275}{4}}=\dfrac{5\sqrt{51}}{2}
+   S = \dfrac{1}{2}\cdot\dfrac{5\sqrt{51}}{2}
+   S = \dfrac{5\sqrt{51}}{4}
+   note: Сечение разбиваем на треугольники с общей вершиной P₁. Векторное произведение сторон одного треугольника по длине равно удвоенной его площади и перпендикулярно плоскости сечения, поэтому все слагаемые направлены одинаково: длина их суммы — удвоенная площадь всего многоугольника. Половина этой длины и есть ответ.

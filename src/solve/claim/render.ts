@@ -1,3 +1,4 @@
+import { describeTeachingMotifs } from './teachingMotifs';
 import { checkSchoolPresentation, prepareSchoolPresentation, schoolPresentationGraph } from './schoolPresentation';
 import { isSchoolContinuationPlan, schoolPlanRootBlock } from './schoolRenderPlan';
 import type {
@@ -8,6 +9,7 @@ import type {
   SchoolRenderTemplates,
 } from './schoolRenderPlanTypes';
 import { planeReference } from './planes';
+import { regularRadiusIntroductionGroup } from './regularIntroductionGroup';
 import { applicationShape, stableKey } from './identity';
 import { applicationCost } from './policy';
 import { claimPoints, definitionParents } from './truth';
@@ -129,6 +131,15 @@ function checkedIntroductions(snapshot: ProofSnapshot, graph: Graph, application
     return;
   }
   if (introduced.length <= 1) return;
+  if (
+    !snapshot.section &&
+    regularRadiusIntroductionGroup(
+      snapshot,
+      applications.map((id) => graph.applications.get(id)!),
+      graph.ancestry,
+    )
+  )
+    return;
   requireRender(snapshot.section, 'multi-introduction grouping requires a section policy');
   const corners = new Set(snapshot.section.goalCorners.map((role) => role.point));
   if (introduced.every((point) => corners.has(point))) {
@@ -177,7 +188,7 @@ export function buildRenderPlan(
   }
   requireRender(cost === proof.cost, 'replayed cost mismatch');
   const policy = options.policy;
-  return buildGraphRenderPlan(presentationGraph(snapshot, proof, graph), {
+  const plan = buildGraphRenderPlan(presentationGraph(snapshot, proof, graph), {
     anchors,
     inlineToAncestor: (app) => app.rule !== 'metric.pythagoras' && !(snapshot.section && app.rule === 'projection.division'),
     requestedGroups: options.requestedGroups,
@@ -185,12 +196,20 @@ export function buildRenderPlan(
       ? {
           policy: {
             id: policy.id,
+            ...(policy.priority ? { priority: (applications: readonly Application[]) => policy.priority!(applications, proof) } : {}),
+            ...(policy.partition ? { partition: () => policy.partition!(proof) } : {}),
             ...(policy.group ? { group: (blocks: readonly RenderBlock[]) => policy.group!(blocks, proof) } : {}),
             split: (block: RenderBlock) => policy.split(block, proof),
           },
         }
       : {}),
   });
+  describeTeachingMotifs(
+    snapshot,
+    proof,
+    plan.blocks.map((block) => block.applications.map((app) => app.id)),
+  );
+  return plan;
 }
 
 function presentationGraph(snapshot: ProofSnapshot, proof: ReplayedProof, graph: Graph): RenderGraph<Application> {
@@ -202,9 +221,15 @@ function presentationGraph(snapshot: ProofSnapshot, proof: ReplayedProof, graph:
 }
 
 /** Templates own all mathematical wording; school validation stays outside the presentation kernel. */
-export function renderProof(snapshot: ProofSnapshot, proof: ReplayedProof, plan: RenderPlan, template: BlockTemplate): RenderedProof {
+export function renderProof(
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+  plan: RenderPlan,
+  template: BlockTemplate,
+  fixedNames: Readonly<Record<string, string>> = {},
+): RenderedProof {
   const graph = proofGraph(snapshot, proof);
-  return renderGraphProof(presentationGraph(snapshot, proof, graph), renderScene(snapshot, proof), plan, template);
+  return renderGraphProof(presentationGraph(snapshot, proof, graph), renderScene(snapshot, proof), plan, template, fixedNames);
 }
 
 function renderScene(snapshot: ProofSnapshot, proof: ReplayedProof): RenderScene {

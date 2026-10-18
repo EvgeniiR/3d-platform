@@ -1,0 +1,125 @@
+import { preparePointPlane } from '../pointPlane/prepare';
+import { solvePreparedPointPlane } from '../pointPlane/solve';
+import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
+import * as planeStrategies from '../pointPlane/strategies';
+import * as remainingPlaneStrategies from '../pointPlane/remainingStrategies';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { templateScene } from '../../test/scenes';
+import { assembleSolveInput } from '../../tasks/taskSolveInput';
+import { ANGLE_RULES } from '../angles/registry';
+import { prepareAngle } from '../angles/prepare';
+import { solvePreparedAngle } from '../angles/solve';
+import { POINT_LINE_RULES } from '../pointLine/registry';
+import { preparePointLine } from '../pointLine/prepare';
+import { solvePreparedPointLine } from '../pointLine/solve';
+import * as lineStrategies from '../pointLine/strategies';
+import { PERPENDICULAR_RULES } from '../perpendicular/registry';
+import { preparePerpendicular } from '../perpendicular/prepare';
+import { solvePreparedPerpendicular } from '../perpendicular/solve';
+import { prepareMeasure } from '../measures/prepare';
+import { solvePreparedMeasure } from '../measures/solve';
+import { MEASURE_RULES } from '../measures/registry';
+import * as measureStrategies from '../measures/strategies';
+import { prepareSkew } from '../skew/prepare';
+import { solvePreparedSkew } from '../skew/solve';
+import { SKEW_RULES } from '../skew/registry';
+import * as skewStrategies from '../skew/strategies';
+import * as perpendicularStrategies from '../perpendicular/strategies';
+
+vi.mock('../angles/registry', async (load) => {
+  const actual = await load<typeof import('../angles/registry')>();
+  return { ...actual, ANGLE_PLANNERS: Object.fromEntries(Object.keys(actual.ANGLE_PLANNERS).map((kind) => [kind, () => []])) };
+});
+afterEach(() => vi.restoreAllMocks());
+const limits = { proposals: 50000, combinations: 50000, applications: 512, facts: 512, depth: 40, auxiliaries: 3 };
+const scene = () => templateScene('box', { a: '2', b: '3', c: '4' });
+
+describe('preparation independent of specialized planners', () => {
+  it('constructs and proves a point-line altitude when every special point-line recipe is disabled', () => {
+    vi.spyOn(lineStrategies, 'planPointLine').mockReturnValue([]);
+    const task = preparePointLine(assembleSolveInput({ scene: scene(), slots: { point: ['A1'], line: ['B', 'C'] } }));
+    expect(task.status).toBe('ready');
+    if (task.status !== 'ready') return;
+    expect(task.plans.every((plan) => plan.recipe.id.startsWith('goal.'))).toBe(true);
+    expect(task.capability.generation).toMatchObject({ emitted: 1, unsearched: 0, limits: { auxiliaries: 3, candidates: 8 } });
+    const found = solvePreparedPointLine(task, { rules: POINT_LINE_RULES, limits });
+    expect(found.status).toBe('proved');
+    if (found.status === 'proved') expect(found.proof.applications.some((app) => app.rule === 'construction.foot-line')).toBe(true);
+  });
+  it('constructs and proves a common-ray angle without the angle planner registry', () => {
+    const task = prepareAngle('angle-lines', assembleSolveInput({ scene: scene(), slots: { l1: ['A', 'B'], l2: ['A', 'C'] } }));
+    expect(task.status).toBe('ready');
+    if (task.status !== 'ready') return;
+    expect(task.plans.every((plan) => plan.recipe.id.startsWith('goal.'))).toBe(true);
+    expect(solvePreparedAngle(task, { rules: ANGLE_RULES, limits }).status).toBe('proved');
+  });
+  it('proves native perpendicular directions without the perpendicular recipe planner', () => {
+    vi.spyOn(perpendicularStrategies, 'planPerpendicular').mockReturnValue([]);
+    const task = preparePerpendicular(
+      'prove-lines-perpendicular',
+      assembleSolveInput({ scene: scene(), slots: { l1: ['A', 'A1'], l2: ['A', 'B'] } }),
+    );
+    expect(task.status).toBe('ready');
+    if (task.status !== 'ready') return;
+    expect(task.plans.every((plan) => plan.recipe.id.startsWith('goal.'))).toBe(true);
+    expect(solvePreparedPerpendicular(task, { rules: PERPENDICULAR_RULES, limits }).status).toBe('proved');
+  });
+  it.each([
+    ['angle-line-plane', { line: ['A', 'C1'], plane: ['A', 'B', 'C'] }],
+    ['angle-planes', { plane1: ['A', 'B', 'C'], plane2: ['A', 'B', 'B1'] }],
+    ['dihedral-edge', { edge: ['A', 'B'], p1: ['C'], p2: ['B1'] }],
+  ] as const)('constructs and proves %s without its specialized registry', (kind, slots) => {
+    const task = prepareAngle(
+      kind,
+      assembleSolveInput({
+        scene: scene(),
+        slots: Object.fromEntries(Object.entries(slots).map(([field, points]) => [field, [...points]])),
+      }),
+    );
+    expect(task.status).toBe('ready');
+    if (task.status !== 'ready') return;
+    expect(task.plans.every((plan) => plan.recipe.id.startsWith('goal.'))).toBe(true);
+    const found = solvePreparedAngle(task, { rules: ANGLE_RULES, limits });
+    expect(found.status).toBe('proved');
+  });
+  it('constructs and proves skew distance without a specialized skew planner', () => {
+    vi.spyOn(skewStrategies, 'planSkew').mockReturnValue([]);
+    const task = prepareSkew(assembleSolveInput({ scene: scene(), slots: { l1: ['A', 'B'], l2: ['C', 'C1'] } }));
+    expect(task.status).toBe('ready');
+    if (task.status !== 'ready') return;
+    expect(task.plans.every((plan) => plan.recipe.id.startsWith('goal.'))).toBe(true);
+    const found = solvePreparedSkew(task, { rules: SKEW_RULES, limits });
+    expect(found.status).toBe('proved');
+  });
+  it.each([
+    ['segment-length', { segment: ['A', 'C1'] }],
+    ['segment-ratio', { s1: ['A', 'B'], s2: ['A', 'C'] }],
+    ['triangle-area', { tri: ['A', 'B', 'C1'] }],
+    ['tetrahedron-volume', { tetra: ['A', 'B', 'D', 'A1'] }],
+  ] as const)('proves %s without the measure recipe selector', (kind, slots) => {
+    vi.spyOn(measureStrategies, 'planMeasure').mockReturnValue([]);
+    const task = prepareMeasure(
+      kind,
+      assembleSolveInput({
+        scene: scene(),
+        slots: Object.fromEntries(Object.entries(slots).map(([field, points]) => [field, [...points]])),
+      }),
+    );
+    expect(task.status).toBe('ready');
+    if (task.status !== 'ready') return;
+    expect(task.plans.every((plan) => plan.recipe.id.startsWith('goal.'))).toBe(true);
+    const found = solvePreparedMeasure(task, { rules: MEASURE_RULES, limits });
+    expect(found.status).toBe('proved');
+  });
+
+  it('proves a native point-plane normal without strategy matching or special projection recipes', () => {
+    vi.spyOn(planeStrategies, 'matchPointPlaneStrategy').mockReturnValue(null);
+    vi.spyOn(remainingPlaneStrategies, 'remainingPointPlaneStrategies').mockReturnValue([]);
+    const task = preparePointPlane(assembleSolveInput({ scene: scene(), slots: { point: ['A1'], plane: ['A', 'B', 'C'] } }));
+    expect(task.status).toBe('ready');
+    if (task.status !== 'ready') return;
+    expect(task.plans.every((plan) => plan.recipe?.id.startsWith('goal.'))).toBe(true);
+    const found = solvePreparedPointPlane(task, { rules: POINT_PLANE_RULES, limits });
+    expect(found.status).toBe('proved');
+  });
+});

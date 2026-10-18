@@ -6,6 +6,7 @@ import { getMethodOptions, type SolutionMethodOption } from '../solve/methods';
 import { TASK_SPECS, type SolutionMethod } from '../solve/types';
 import { LIBRARY } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
+import { getSolutionMethodSpec } from '../solve/solutionMethodSpecs';
 import { MethodChooser } from './MethodChooser';
 
 let root: Root | null = null;
@@ -21,7 +22,7 @@ afterEach(() => {
 async function render(
   options: readonly SolutionMethodOption[],
   method: SolutionMethod,
-  extra: { ready?: boolean; reason?: string | null; onChange?: (method: SolutionMethod) => void } = {},
+  extra: { status?: 'pending' | 'error'; ready?: boolean; reason?: string | null; onChange?: (method: SolutionMethod) => void } = {},
 ): Promise<HTMLElement> {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   if (root) act(() => root!.unmount());
@@ -35,6 +36,7 @@ async function render(
         method={method}
         options={options}
         ready={extra.ready ?? true}
+        status={extra.status}
         formulaOnly={false}
         reason={extra.reason ?? null}
         onChange={extra.onChange ?? (() => undefined)}
@@ -50,6 +52,18 @@ const opener = (node: HTMLElement) => [...node.querySelectorAll('button')].find(
 const radios = (node: HTMLElement) => [...node.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
 
 describe('the method list is one radio per method', () => {
+  it.each(['pending', 'error'] as const)('keeps methods selectable while availability is %s', async (status) => {
+    const options = (['synthetic', 'coordinate'] as const).map((method) => ({ ...getSolutionMethodSpec(method), available: false }));
+    const onChange = vi.fn();
+    const node = await render(options, 'synthetic', { status, onChange });
+    await act(async () => opener(node).click());
+    expect(radios(node).every((input) => !input.disabled)).toBe(true);
+    expect(node.querySelector('.method-options')?.textContent?.includes('Проверяем метод…')).toBe(status === 'pending');
+    expect(node.querySelector('.is-unavailable')).toBeNull();
+    await act(async () => radios(node)[1].click());
+    expect(onChange).toHaveBeenCalledWith('coordinate');
+  });
+
   it('names the method in a line, and shows no list until “Change” is pressed', async () => {
     const task = LIBRARY.find((entry) => entry.kind === 'angle-lines')!;
     const options = getMethodOptions(task.kind, libraryInput(task).input);

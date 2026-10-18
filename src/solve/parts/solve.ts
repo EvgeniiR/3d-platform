@@ -9,17 +9,24 @@ import { partConfiguration, partSourceAuthority } from './authority';
 import { preparePartVolume } from './prepare';
 import { PART_RULES } from './registry';
 import { createPartRenderPolicy } from './renderPolicy';
-import { planPartVolume } from './strategies';
 import { renderPartSolution } from './templates';
 import { requestedPartValue } from './value';
-import type { PartKind, PartPreparation, PartQuestion, PartSolveInput, PartValue, PreparedPartTask } from './types';
+import {
+  type PartKind,
+  type PartPreparation,
+  type PartQuestion,
+  type PartSolveInput,
+  type PartValue,
+  type PreparedPartTask,
+} from './types';
 export { requestedPartValue } from './value';
 
 export interface PartSolveOptions {
   readonly rules?: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
+  readonly candidateBudget?: number;
 }
-export type PartOutcome =
+export type PartOutcome = (
   | Exclude<PartPreparation, PreparedPartTask>
   | Exclude<CompetitionResult<PartValue>, { status: 'proved' }>
   | (CompetitionCertificate<PartValue> & {
@@ -30,7 +37,8 @@ export type PartOutcome =
       readonly proofBlocks: number;
       readonly visibleSteps: number;
     })
-  | (CompetitionCertificate<PartValue> & { readonly status: 'render-error'; readonly reason: 'presentation'; readonly error: string });
+  | (CompetitionCertificate<PartValue> & { readonly status: 'render-error'; readonly reason: 'presentation'; readonly error: string })
+) & { readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[] };
 
 export function partGoalPolicy(snapshot: ProofSnapshot, question: PartQuestion): GoalProofPolicy {
   const target = immutable(question),
@@ -51,23 +59,10 @@ export function partGoalPolicy(snapshot: ProofSnapshot, question: PartQuestion):
         !requestedPartValue(target, claim)
       )
         return false;
-      if (proof.applications.some((app) => app.introduces.length || !PART_RULES.some((rule) => rule.id === app.rule))) return false;
-      if (target.kind === 'solid-volume-ratio' && target.numerator.id === target.denominator.id)
-        return root.rule === 'volume.ratio-identity';
-      if (target.kind === 'solid-volume' && configuration.roles[target.body.id] === 'whole')
-        return root.rule === 'volume.selected-tetrahedron';
-      const cut = configuration.cut;
-      if (
-        !cut ||
-        !(target.kind === 'solid-volume'
-          ? root.rule === 'volume.part-scale'
-          : root.rule === 'volume.tetrahedron-cut' || root.rule === 'volume.partition-ratio')
-      )
-        return false;
-      const partitionKey = factKey({ kind: 'tetrahedron-partition', tetra: configuration.tetra, cut });
-      return proof.applications.some(
-        (app) => app.rule === 'volume.tetrahedron-cut' && app.outputs.some((output) => factKey(output) === partitionKey),
-      );
+      // The requested claim carries body membership and ordered operands. Every volume rule
+      // checks its own independent dimensions or partition premises during replay; a second
+      // root-rule or partition-script whitelist would reject alternative valid arguments.
+      return true;
     },
   });
 }
@@ -79,21 +74,16 @@ export function solvePreparedPartVolume(task: PreparedPartTask, options: PartSol
   if (task.context.method !== 'synthetic') return { status: 'outside-framework', reason: 'method' };
   if (
     !task.plans.length ||
-    task.plans.length > 2 ||
     new Set(task.plans.map((plan) => plan.recipe.id)).size !== task.plans.length ||
     task.plans.some(
       ({ snapshot, recipe }) =>
-        !partConfiguration(snapshot, task.question) ||
-        recipe.demands.length > 48 ||
-        Object.keys(recipe.auxiliaries).length ||
-        Object.values(snapshot.points).some((point) => point.origin === 'auxiliary') ||
-        !planPartVolume(snapshot, task.question).some((expected) => stableKey(expected) === stableKey(recipe)),
+        !partConfiguration(snapshot, task.question) || recipe.demands.some((demand) => !recipe.ruleIds.includes(demand.binding.kind)),
     )
   )
     return { status: 'invalid-input', reason: 'definitions' };
   const registry = options.rules ?? PART_RULES,
     policy = createPartRenderPolicy(task.plans.map((plan) => plan.snapshot));
-  const found = compete<PartValue>({
+  const searched = compete<PartValue>({
     plans: task.plans.map(({ recipe, snapshot }) => ({
       id: recipe.id,
       snapshot,
@@ -101,15 +91,25 @@ export function solvePreparedPartVolume(task: PreparedPartTask, options: PartSol
       goal: (claim) => requestedPartValue(task.question, claim) !== null,
       goalPolicy: partGoalPolicy(snapshot, task.question),
     })),
+    candidateBudget: options.candidateBudget,
     context: task.context,
     authority: partSourceAuthority(task.question),
     registry,
     renderPolicy: policy,
-    limits: { ...options.limits, auxiliaries: 0, goalCorners: 0 },
+    limits: {
+      ...options.limits,
+      auxiliaries: Math.min(options.limits?.auxiliaries ?? 3, 3),
+      goalCorners: 0,
+    },
     readValue: (_plan, claim) => requestedPartValue(task.question, claim),
     equalValues: (a, b) =>
       'squared' in a && 'squared' in b ? radEq(a.squared, b.squared) : 'ratio' in a && 'ratio' in b && radEq(a.ratio, b.ratio),
   });
+  const found = {
+    ...searched,
+    generation: task.generation,
+    ...(searched.status === 'proved' && task.generation?.some((stage) => stage.capHit) ? { search: 'bounded' as const } : {}),
+  };
   if (found.status !== 'proved') return found;
   try {
     const result = renderPartSolution(found.snapshot, found.proof, registry, task.question, policy, found.renderPlan);

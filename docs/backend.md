@@ -473,7 +473,7 @@ test doubles are in `src/testing/`.
 
 ## Tests
 
-**Server tests are integration tests against real PostgreSQL**, brought up through PGlite (the same database
+**Database and API tests** (`npm run test:integration`) run against real PostgreSQL, brought up through PGlite (the same database
 compiled to WASM), so `CHECK` constraints, partial unique indexes, triggers and transactions work for real. The app
 is created by the factory and queried through `app.inject()`; one database per file, isolation by table cleanup (a
 rollback does not fit, since server code opens its own transactions). They cover access without a session and to

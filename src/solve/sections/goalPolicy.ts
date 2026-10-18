@@ -1,7 +1,8 @@
 /** Final argument obligations complement source admission and independent theorem replay. */
 import { factKey, hasSnapshotIdentity, immutable, stableKey } from '../claim/identity';
 import type { Application, Claim, EvidenceRef, GoalProofPolicy, ProofContext, ProofSnapshot } from '../claim/types';
-import { SECTION_AUTHORITY, homotheticSectionCycle, sectionCapability } from '../rules/sectionSources';
+import { SECTION_AUTHORITY } from '../rules/sectionSources';
+import { sectionBoundaryInventory, boundaryInventoryCycle } from '../rules/sectionBoundaryInventory';
 
 export function sectionGoalPolicy(snapshot: ProofSnapshot, context: ProofContext): GoalProofPolicy {
   const request = immutable(snapshot.section),
@@ -38,19 +39,9 @@ export function sectionGoalPolicy(snapshot: ProofSnapshot, context: ProofContext
       )
         return false;
       if ((root.kind !== 'section-area-sq' && root.kind !== 'section-kind') || root.plane !== request.plane) return false;
-      const capability = sectionCapability(candidate);
-      const expectedCycle =
-        capability?.family === 'homothetic-section'
-          ? homotheticSectionCycle(capability, request.goalCorners)
-          : capability?.family === 'native-section'
-            ? capability.cycle
-            : root.cycle;
-      if (
-        !expectedCycle ||
-        !capability ||
-        factKey({ kind: 'convex-polygon', cycle: root.cycle }) !== factKey({ kind: 'convex-polygon', cycle: expectedCycle })
-      )
-        return false;
+      const inventory = sectionBoundaryInventory(candidate);
+      const expectedCycle = inventory && boundaryInventoryCycle(inventory, request.goalCorners, root.cycle);
+      if (!expectedCycle) return false;
       const boundaryKey = factKey({ kind: 'section-boundary', plane: request.plane, cycle: root.cycle });
       function ancestors(app: Application): Set<string> | null {
         const result = new Set<string>(),
@@ -75,7 +66,6 @@ export function sectionGoalPolicy(snapshot: ProofSnapshot, context: ProofContext
       const boundary = boundaryRef && output(boundaryRef)?.kind === 'section-boundary' ? apps.get(boundaryRef.app) : undefined;
       if (!boundary || boundary.rule !== 'section.boundary') return false;
       if (
-        (capability.family === 'native-section' || capability.family === 'homothetic-section') &&
         !root.cycle.every((point) =>
           boundary.premises.some((ref) => ref.fact === factKey({ kind: 'in-plane', point, plane: request.plane })),
         )

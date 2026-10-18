@@ -71,6 +71,11 @@ const octahedron: Figure = {
     'ru',
   ),
 };
+const cube: Figure = {
+  template: { id: 'cube', params: { a: '6' } },
+  title: tr('Куб', [], 'ru'),
+  opening: tr('В кубе {figure} ребро равно {param:a}.', [], 'ru'),
+};
 const midpoint = (name: string, a: string, b: string): LibraryExtraPoint => ({ name, def: { kind: 'midpoint', a, b } });
 const ratio = (name: string, a: string, b: string, m: string, n: string): LibraryExtraPoint => ({
   name,
@@ -251,6 +256,7 @@ const ENTRIES: BookEntry[] = [
     id: 'school-prism3-skew-diagonals-angle',
     title: tr('диагонали соседних боковых граней', [], 'ru'),
     kind: 'angle-lines',
+    methods: ['coordinate'],
     slots: { l1: ['A', 'B1'], l2: ['B', 'C1'] },
     value: '23/50',
     focus: tr('Параллельный перенос прямой и теорема косинусов.', [], 'ru'),
@@ -748,6 +754,81 @@ const ENTRIES: BookEntry[] = [
     topic: 'areas',
     level: 'foundation',
   }),
+  // Perpendicularity proofs have no coordinate argument (D-091); the geometric proof is their only method.
+  {
+    id: 'school-pyramid4-diagonals-perpendicular',
+    title: `${squarePyramid.title}: ${tr('перпендикулярность диагоналей основания', [], 'ru')}`,
+    template: squarePyramid.template,
+    statement: [squarePyramid.opening, tr('Докажите, что прямые {field:l1} и {field:l2} перпендикулярны.', [], 'ru')].join(' '),
+    kind: 'prove-lines-perpendicular',
+    slots: { l1: ['A', 'C'], l2: ['B', 'D'] },
+    methods: ['synthetic'],
+    topic: 'linear-angle',
+    focus: tr('Диагонали квадрата перпендикулярны и точкой пересечения делятся пополам.', [], 'ru'),
+    expected: 'AC\\perp BD',
+    expectedText: tr('Прямые AC и BD перпендикулярны', [], 'ru'),
+  },
+  {
+    id: 'school-pyramid4-diagonal-plane-perpendicular',
+    title: `${squarePyramid.title}: ${tr('диагональ основания перпендикулярна диагональному сечению', [], 'ru')}`,
+    template: squarePyramid.template,
+    statement: [squarePyramid.opening, tr('Докажите, что прямая {field:line} перпендикулярна плоскости {field:plane}.', [], 'ru')].join(
+      ' ',
+    ),
+    kind: 'prove-line-plane-perpendicular',
+    slots: { line: ['A', 'C'], plane: ['S', 'B', 'D'] },
+    methods: ['synthetic'],
+    topic: 'linear-angle',
+    focus: tr(
+      'Признак перпендикулярности прямой и плоскости: две пересекающиеся прямые плоскости, перпендикулярные данной прямой.',
+      [],
+      'ru',
+    ),
+    expected: 'AC\\perp (SBD)',
+    expectedText: tr('Прямая AC перпендикулярна плоскости SBD', [], 'ru'),
+  },
+  {
+    id: 'school-pyramid4-axial-plane-perpendicular',
+    title: `${squarePyramid.title}: ${tr('перпендикулярность диагонального сечения основанию', [], 'ru')}`,
+    template: squarePyramid.template,
+    statement: [squarePyramid.opening, tr('Докажите, что плоскости {field:plane1} и {field:plane2} перпендикулярны.', [], 'ru')].join(' '),
+    kind: 'prove-planes-perpendicular',
+    slots: { plane1: ['S', 'A', 'C'], plane2: ['A', 'B', 'C'] },
+    methods: ['synthetic'],
+    topic: 'linear-angle',
+    focus: tr('Признак перпендикулярности плоскостей: плоскость проходит через перпендикуляр к другой плоскости.', [], 'ru'),
+    expected: '(SAC)\\perp (ABC)',
+    expectedText: tr('Плоскости SAC и ABC перпендикулярны', [], 'ru'),
+  },
+  {
+    id: 'school-cube-corner-volume-ratio',
+    title: `${cube.title}: ${tr('отношение объёмов частей угла', [], 'ru')}`,
+    template: cube.template,
+    statement: [
+      cube.opening,
+      tr(
+        'Точки {point:P}, {point:Q} и {point:R} — середины рёбер {line:A,B}, {line:A,D} и {line:A,A1}. Плоскость {point:P}{point:Q}{point:R} отсекает от тетраэдра {point:A}{point:B}{point:D}{point:A1} тетраэдр {point:A}{point:P}{point:Q}{point:R}. Найдите отношение объёма тела {field:numerator} к объёму тела {field:denominator}.',
+        [],
+        'ru',
+      ),
+    ].join(' '),
+    extras: [
+      { name: 'P', def: { kind: 'on-line', a: 'A', b: 'B', t: '1/2' } },
+      { name: 'Q', def: { kind: 'on-line', a: 'A', b: 'D', t: '1/2' } },
+      { name: 'R', def: { kind: 'on-line', a: 'A', b: 'A1', t: '1/2' } },
+    ],
+    // The tetrahedron the plane cuts is a selected body too: the geometric argument takes the part ratio from it.
+    polyhedra: [
+      ['A', 'B', 'D', 'A1'],
+      ['A', 'P', 'Q', 'R'],
+      ['B', 'D', 'A1', 'P', 'Q', 'R'],
+    ],
+    kind: 'volume-ratio',
+    slots: { numerator: ['polyhedron-2'], denominator: ['polyhedron-3'] },
+    topic: 'similarity',
+    focus: tr('Отношение объёмов тетраэдров с общим трёхгранным углом равно произведению отношений рёбер.', [], 'ru'),
+    expected: '\\dfrac{V_{APQR}}{V_{BDA_{1}PQR}}=\\dfrac{1}{7}',
+  },
 ];
 
 export const SCHOOL_CORPUS: LibraryTask[] = ENTRIES.map(SCHOOL);

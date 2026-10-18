@@ -6,7 +6,11 @@ The step-by-step solvers, the contract of a step, how the arguments relate, meth
 
 Solvers in `src/solve/` do not depend on Three.js. They return steps, formulas and semantic cues (a
 vector, a normal, an angle arc, a perpendicular, a polygon); `src/scene/` only draws them and
-never re-solves a task. Every answer is exact, and an input outside a method's certified support returns
+never re-solves a task. Transient execution evidence preserves generation limits, actual search
+allocation and work, unsearched candidates, active rules and cap hits through selected results and method
+discovery; admitted coordinate sections share request accounting separately from proof certificates,
+while legacy section fallback leaves typed preflight evidence explicitly unavailable. Every answer is
+exact, and an input outside a method's certified support returns
 an explanation, never a relabelled coordinate proof or a silent fallback (D-069, D-091).
 
 ### Module map of `src/solve/`
@@ -15,37 +19,36 @@ an explanation, never a relabelled coordinate proof or a silent fallback (D-069,
 |---|---|---|
 | Contract | `types.ts`, `question.ts`, `steps.ts` | Task kinds and field specs (`SlotSpec`, the target a body field names), `Solution`/`SolutionStep`/`Cue`, `SolveInput`, the note budget and the one way a wording is fitted to it, reconciliation of revealed steps after a recompute |
 | Entry and registry | `solvers.ts`, `methodScope.ts`, `solveMemo.ts`, `solveInputFaces.ts`, `methods.ts`, `methodSupport.ts`, `routes.ts` | `solve()` dispatches a kind to its method (after the one scope gate, `methodScope.ts`, which refuses a method that never answers the kind with a sentence of its own) and solves each method once per input (`solveMemo.ts`: the key is the input's own immutable objects plus the kind, method, route, language, curriculum chapter and symbolic scale, so a changed scene is another key); method labels, availability and `KIND_METHODS` (which arguments can ever answer a kind) with the refusal wording, which names the other methods in a placeholder that is filled in once the methods that answer are known, so nothing is solved again to reword a refusal; the faces of an input are put into the order of the figure's own hull first (`solveInputFaces.ts`), so a solution never depends on the order they were handed in; routes of one argument and their cost |
-| Coordinate-vector method | `coordinate.ts` (the table of solvers, exhaustive over task kinds) with `coordinateShared.ts`, `coordinateSolids.ts`, `coordinateAngles.ts`, `coordinateDistances.ts`, `coordinateLengths.ts`, `coordinateMeasures.ts`, `coordinateSections.ts`, `templateCoordinates.ts`, `constructedPoints.ts`, `roundPointCoordinates.ts`, `sectionCoordinates.ts`, `segmentPlaneCoordinates.ts`, `planeSteps.ts`, `polyhedronMeasureSteps.ts`, `proofSolvers.ts`, `lineMeeting.ts` | A frame from the verified template, coordinates derived only as the task needs them, then exact vector arithmetic; the coordinate proofs of the proof tasks |
-| Geometric (school) method | `school.ts`, `schoolFigures.ts`, `schoolKinds.ts`, `angleLinesSchool.ts`, `segmentMeasureSchool.ts`, `distancePointPlaneSchool.ts`, `angleLinePlaneSchool.ts`, `dihedralSchool.ts`, `skewLinesSchool.ts`, `sectionSchool.ts`, `solidSchool.ts`, `schoolRoutes.ts`, `schoolOrthogonality.ts`, `planarRatio.ts`, `parallelProof.ts`, `linesPositionSchool.ts`, `meetingRatioSchool.ts`, `projectionRatioSchool.ts`, `concurrencySchool.ts`, `segmentPlaneSchool.ts`, `skewProjection.ts`, `pointBodySchool.ts`, `similarityBodySchool.ts`, `trapezoidPrismSchool.ts`, `regularOctahedronSchool.ts`, `sixEdge*.ts`, `roundSection*.ts`, `syntheticSectionKind.ts`, `sectionVertexRatios.ts`, `traceSimilarity.ts` | A justified chain of textbook theorems over a small proof graph (`SchoolProof`), each file owns the arguments for one family of tasks or figures. `school.ts` only dispatches: `schoolFigures.ts` decides what is settled about the figure and the kind before a proof is built, and each family of task kinds is a module behind one interface (`schoolKinds.ts`) with its cases and the routes of each as a table, so a new route is a file and a line of that table |
-| School primitives | `schoolText.ts`, `schoolProof.ts`, `schoolProofState.ts`, `schoolProofError.ts`, `figureFacts.ts`, `schoolLengths.ts`, `schoolFoot.ts`, `schoolSeed.ts`, `schoolDivisions.ts`, `schoolParallel.ts`, `schoolProjection.ts`, `schoolAngle.ts`, `schoolArea.ts`, `schoolVolume.ts`, `schoolChoose.ts`, `schoolFinish.ts` | The building blocks of a school argument, layered in that order with no import going back up: how points, segments and planes are named for the proof at hand, the proof itself (`SchoolProof` holds the points, facts and divisions that can be copied and adopted whole, and the premises; the figure's definition facts are `figureFacts.ts`; the proved lengths, the foot of a perpendicular, the seeding from the figure's definition and the divisions are modules that take the proof), parallelism the figure gives, the foot of a perpendicular, angles, areas, the volume method (one for every figure, including the tetrahedron given by its six edges: a figure only supplies the volumes of its bases), the choice between arguments (`schoolChoose.ts`: a plan declares whether its routes compete by printed length or by listed preference, every attempt is built on a copy of the proof and only the printed one is kept (D-100), derivations built from facts alone are ranked by the same measure, and a test can trace which route won), and the one pipeline that turns built steps into the printed list and prices a candidate route by it. The shortcuts and the dispatcher import them directly |
-| Typed proof framework | `claim/`, `rules/`, `pointPlane/`, `pointLine/`, `angles/`, `perpendicular/`, `perpendicularPublic.ts`, `parts/`, `partsPublic.ts`, `pilot/` | Immutable proof provenance, semantic plane carriers, independent replay and checked application grouping (`claim/`), semantic source admission and typed theorem hypotheses (`rules/`), and bounded angle, distance and perpendicularity strategies with a standalone pilot wrapper; search ranks pedagogical cost before printed length under explicit curriculum context (each school technique is priced as itself: the height share costs as much as the textbook derivation it abbreviates, distance scaling along a line is one step; a candidate the presenter cannot print is dropped and recorded, never shown), and production dispatch preserves semantic names and transient checked-DAG diagnostics for admitted angle, point-to-line and point-to-plane configurations (D-091) |
-| Trace method | `traces.ts`, `traceTypes.ts`, `traceFaces.ts`, `traceContext.ts`, `traceDirections.ts`, `traceReach.ts`, `traceRoute.ts`, `traceWalk.ts`, `traceBoard.ts`, `traceWording.ts`, `traceSentences.ts`, `traceMeasurement.ts`, `standardSections.ts`, `figureParallels.ts`, `constructionTraces.ts` | The school construction of a section by traces on face planes and the diagonal sections of the catalogue; proves nothing metric. A construction is three explicit objects, one per stage: the context a task fixes (letters, premises, given points, sides, the figure's parallels), the closure of the face planes a route reaches, and one walk round the section with its board; the stages' functions take their object, and the wording of a step is kept apart from the choice of what to draw |
+| Coordinate-vector method | `coordinate.ts` (the table of solvers, exhaustive over task kinds) with `coordinateShared.ts`, `coordinateSolids.ts`, `coordinateAngles.ts`, `coordinateDistances.ts`, `coordinateLengths.ts`, `coordinateMeasures.ts`, `coordinateSections.ts`, `coordinates/`, `templateCoordinates.ts`, `constructedPoints.ts`, `roundPointCoordinates.ts`, `sectionCoordinates.ts`, `segmentPlaneCoordinates.ts`, `planeSteps.ts`, `polyhedronMeasureSteps.ts`, `proofSolvers.ts`, `lineMeeting.ts` | Source-bound affine coefficients for dimensionless vector demands, or a metric frame from verified original template givens with coordinates derived only as needed; legacy section and body consumers retain full-contour parallelogram and central-triangle area witnesses, share source-bound raw cross products with signed references and explicit proportional-normal factors, and cancel common determinants for complementary tetrahedron volumes; bounded section algebra compares distinct vertex fans, checked parallelograms and directed boundary vector sums over shared source provenance, prices their exact operations independently of printed blocks, and folds scalar and geometric fragments into a dependency-checked presentation; the coordinate proofs of the proof tasks |
+| Typed proof framework | `claim/`, `rules/`, `pointPlane/`, `pointLine/`, `angles/`, `sections/`, `positions/`, `measures/`, `skew/`, `solids/`, `templates/`, `planning/`, `perpendicular/`, `perpendicularPublic.ts`, `parts/`, `partsPublic.ts`, `inverseVolume/`, `inverseVolumePublic.ts`, `pilot/` | Immutable proof provenance, semantic plane carriers, independent replay and checked application grouping (`claim/`, with complete semantic partitions checked before heuristic inlining), semantic source admission and typed theorem hypotheses (`rules/`), and bounded strategies for angles, distances, perpendicularity, section areas and classification, measures, whole-solid and selected volumes with a standalone pilot wrapper; goal-directed theorem and construction generation complements recipe accelerators under recorded bounds, with geometry and provenance families sampled before deeper variants, targeted scale/congruence/angle transfers and ready finite descriptor jobs served first and independent fact-driven discovery resumed cyclically after each proposal; replayed proofs rank by school technique costs, distinct computations and auxiliary construction burden under explicit curriculum context, then semantic wiring, with compound operations retaining their full work independently of printed blocks (a candidate the presenter cannot print is dropped and recorded, never shown); the expected winners and lengths of library tasks live in the preference table `bench/preferences.ts`, and enrolled references require independently replayed provenance and absolute final-step ceilings, with pedagogical review status and held-out membership recorded separately; production dispatch preserves semantic names and transient checked-DAG diagnostics for admitted angle, point-to-line and point-to-plane configurations (D-091, D-100) |
+| Trace method | `traces.ts`, `traceTypes.ts`, `traceFaces.ts`, `traceContext.ts`, `traceDirections.ts`, `traceReach.ts`, `traceRoute.ts`, `traceWalk.ts`, `traceBoard.ts`, `traceWording.ts`, `traceSentences.ts`, `traceMeasurement.ts`, `traceSchoolMeasurement.ts`, `standardSections.ts`, `traceAuxiliaryCarriers.ts`, `figureParallels.ts`, `constructionTraces.ts`, `sectionVertexRatios.ts`, `traceSimilarity.ts`, `planarRatio.ts`, `tracePrimitives.ts` | The school construction of a section by traces on native faces and justified auxiliary carriers; measurement belongs to a separately checked continuation. A construction is three explicit objects, one per stage: the context a task fixes (letters, premises, given points, sides, the figure's parallels), the closure of the face planes a route reaches, and one walk round the section with its board; the stages' functions take their object; geometric recognition and walk mutations select typed teaching events for pure trace templates to render |
 | Construction tasks | `constructionTasks.ts`, `parallelSections.ts`, `givenPlane.ts` | Tasks whose answer is a constructed object, over the pure cores of `model/parallelPlans.ts` |
 | Classification | `sectionKind.ts`, `polyhedronKind.ts` (with `geometry/polygonKind.ts`, `polyhedronKind.ts`), `claims.ts`, `incidence.ts` | Exact naming of a section polygon or a polyhedron; decisions made once before any method runs |
-| Presentation | `stepViews.ts`, `cueLabels.ts`, `solutionLabels.ts`, `planeNames.ts`, `answerShape.ts`, `helpers.ts` | Where each step is looked at from, point and plane lettering, answer shape checks, shared formula and sum generators |
+| Presentation | `stepViews.ts`, `cueLabels.ts`, `solutionLabels.ts`, `planeNames.ts`, `answerShape.ts`, `helpers.ts` | Where each step is looked at from, point and plane lettering, answer shape checks, shared formula and sum generators; checked teaching motifs own finite geometric witnesses and comparison roles independently of proof dependency coverage |
 | Dimensions | `dimensions.ts`, `roundDimensions.ts`, `templateDimensionSteps.ts` | Normalizing and scale-restoring steps; derived round-body dimensions |
 
-A new task kind needs a spec in `types.ts`, a row in the coordinate table (an explicit refusal until supported), a place in `KIND_METHODS` and exact-result tests; perpendicularity and selected-part volume adapters retain separate activation gates, and ordered volume ratios use only the geometric family.
+A new task kind needs a spec in `types.ts`, a row in the coordinate table (an explicit refusal until supported), a place in `KIND_METHODS` and exact-result tests; bounded section, skew-distance, perpendicularity, measure, selected-part and whole-solid adapters are enabled for their certified source domains, and ordered volume ratios use coordinate volume decompositions or certified geometric comparisons.
 
 ### The step contract
 
 - **Every step has a non-empty set of cues**, because the active step's drawing replaces the previous one
   entirely; an empty set would mean "erase everything" and an arithmetic step would extinguish the
   construction whose numbers it discusses. A cue set shared by several steps is declared once in the solver.
-  The dimension layer knows nothing about its own points: the normalizing step takes the drawing of the first
-  step, the scale-restoring step that of the last. `solvers.test.ts` checks the rule over the corpus.
+  Normalization uses the first drawing unless the proof constructs points, when only source point and body cues
+  remain; scale restoration keeps the final drawing. `solvers.test.ts` checks the rule over the corpus.
 - **Every step has a non-empty `note`** that explains the mathematics of that step, not the branch the
   solver took, and is bounded by a note budget in `types.ts` (the walkthrough column is ~309 px wide: a sentence fits under
   a screen of formulas). A note describes the solution on screen, not the construction in general. A step's
   title says what its lines actually hold and names its own objects; titles in one solution are unique
-  (`printedProof.test.ts`, `school.test.ts`).
+  (`printedProof.regression.test.ts`).
 - A step may name where it is read from (`SolutionStep.view`, D-060): one rule per geometric situation in
   `stepViews.ts`, applied to every method alike, decided in exact arithmetic from the step's cues, never from
   a title or an id (dihedral angle along its edge, line–line angle across both lines, line–plane angle across
-  the line and the normal, distance to a plane along the plane, triangle/section face on, none for a plane
+  the line and the normal, distance to a plane along the plane, complete planar triangle witnesses before
+  the task's section or distance view, otherwise triangle/section face on, none for a plane
   equation, volume, surface). `trueShape` means the step's figure lies in a plane across the view direction;
   the view is turned to the side of the opening isometry so two methods agree and a flight is under a quarter
-  turn. `stepViews.test.ts` checks every step of every library task against an oracle.
+  turn. `stepViews.regression.test.ts` checks every step of every library task against an oracle.
 - A point the solution builds is announced where it is defined (`SolutionStep.defines`), and a point is
   defined before the class first reads its name even though premises enter lazily (the finished list is
   ordered, not patched per construction). Auxiliary points are numbered by the ones the class sees (gaps are
@@ -54,7 +57,7 @@ A new task kind needs a spec in `types.ts`, a row in the coordinate table (an ex
   (one rule in `helpers.ts`: the teacher's names first, then `P₁…` along the polygon), because switching method must
   not rename a corner.
 - A refusal states a limit of the platform in mathematical words, names what is missing for this figure or
-  task, and sends the teacher only to arguments that answer these data; it never exposes search internals or
+  task from its retained premise, point-construction or measurement boundary, and sends the teacher only to arguments that answer these data; it never exposes search internals or
   claims school mathematics cannot do something. A degenerate task (by its own statement) is answered once,
   before any method.
 - Some answers are words ("Lines AB and CC₁ are skew"); KaTeX has no Cyrillic, so `Solution.answerText`
@@ -68,41 +71,43 @@ A new task kind needs a spec in `types.ts`, a row in the coordinate table (an ex
 
 ### How the arguments relate
 
-- **One registry.** `methods.ts` holds labels, explanations and availability; the app memoizes one
+- **One registry.** `solutionMethodSpecs.ts` holds labels and explanations without importing the solver;
+  `methods.ts` computes availability, and the app assembles one
   `SolveInput` (structured fields, resolved points, faces, bodies, the original scene) that serves
   availability and the chosen solver. It is assembled in one place (`tasks/taskSolveInput.ts`) for the
   app, the task book and the tests alike; the app only prunes it to the question on view. A task-book
   entry states the argument it opens with and the ones it advertises (`method`, `methods` in
   `tasks/library.ts`). Round-body tasks are formula-only (shown as "Solid formulas", D-091). Labels are
   never inferred from a title or prose. Template premises hold only while rebuilding the template
-  reproduces the current vertices.
+  reproduces the current vertices; admitted inverse cube, box and regular-pyramid dimensions retain the stated diagonals, lateral edges or apothems and derive missing edges and heights through checked Pythagorean arguments, while general-source metric proofs retain the authored SAS/SSS base and height premises; inverse volume givens retain the original volume and known dimensions separately from the recovered length, deriving a semantically identified canonical edge or height through a replayed school formula proof before the coordinate frame uses it.
 - **The geometric method is a complete school argument** (D-091). Coordinates may certify a candidate and
   place cues, but a displayed proof derives lengths and perpendiculars through theorems; area, length and
-  position are checked against the coordinate result before they are shown. `SchoolProof` restricts premises
-  to native vertices and the closure of the selected points, reserves all scene names before allocating
-  auxiliary ones, and dedupes repeated steps. A right angle or parallel the figure's definition gives is a
-  premise (`figureParallels.ts`, `schoolOrthogonality.ts`), valid only while the polyhedron is still exactly
-  its template. A geometric section is subject to the 1.5 printed-step limit only against a legacy
-  coordinate solution; a checked coordinate proof retains the independently supported geometric method.
+  position are checked against the coordinate result before they are shown. Typed claims carry admitted
+  premises and theorem applications through independent replay and checked presentation; the shared section
+  source inventory owns admissible edge slots; bounded source-face closure derives incidences, directions
+  and directed shares, while goal-driven metric, partition and projection proposals compete independently
+  of accelerator recipes under the shared proof-quality objective, and unsupported requests are refused. In regular tetrahedra, unique authored line–line and unshifted line–plane intersections retain their definitions and admit only incidence and parallelism; the bounded median-ratio proof counts its four parallel-projection and intersection auxiliaries explicitly.
 - **The volume method must derive the volume independently of the distance it then computes**: when the
   supporting height equals the answer it refuses by name (symmetric figures) and points to the geometric
   argument; a vertical the figure states is a given, not a re-derivation.
-- **The trace method** (`traces.ts`) proves nothing metric: its steps are the drawing. It reads the plane
+- **The trace construction** (`traces.ts`) proves incidence and directed shares; measurement has its own proof. It reads the plane
   field (a plane by parallelism is argued from its own construction), closes the knowledge of which face
-  planes have a known trace, walks the section both ways round and shows the shorter walk. Faces and the
-  catalogue's diagonal sections are carriers; routes (`routes.ts`) are priced and the cheapest is the
-  default, the others listed. Every meeting is computed twice and the closed polygon is compared with the
-  exact section; a disagreement is a refusal, never a step (D-069). It refuses naming the face when only a
-  similarity proof or an auxiliary plane outside the catalogue would reach it, and the reason is what the
-  greyed-out method shows. `traces*.test.ts` sweep grids of figures and point triples, plane forms and
-  routes. The geometric method takes the trace construction as it is and derives each corner's share from it
-  (`sectionVertexRatios.ts`), never by guessing and checking: the share comes from one lemma about the trace
-  that built the corner (`traceSimilarity.ts`: the triangles the trace makes with the segment it was drawn
-  parallel to, or with the edges of its through-points), and a search over planes and projections is only the
-  fallback. The same lemma proves that a trace passes through a vertex it is said to pass through. The trace
-  method measures the section it drew, and the ratio or length of a segment cut by a plane, from those same ratios
-  (`traceMeasurement.ts`; school formulas include the similar figure, the projection area S/cos φ and the standard
-  rectangles and trapezoids) and turns to coordinates only where none applies or the school route is longer.
+  planes have a known trace through checked direction transfers between parallel native faces, allocates bounded branches by exterior auxiliary burden, walks the section both ways round and chooses its walk by mathematical event work and auxiliary burden, then semantic wiring. Carriers include
+  native faces and catalogue sections, plus bounded triangular sections through named hull vertices whose
+  sides lie in native faces and whose initial trace follows two source-defined point incidences or one
+  with a contained premise line;
+  routes (`routes.ts`) are priced and the cheapest is the default, the others listed. Every meeting is
+  computed twice and the closed polygon is compared with the exact section; a disagreement is a refusal,
+  never a step (D-069). A refusal names the missing justified construction or an incomplete carrier search
+  when its recorded allocation stops enumeration. `traces*.test.ts` sweep grids of figures and point triples, plane forms and
+  routes. Construction provenance supplies exact corner ratios through planar similarity
+  (`sectionVertexRatios.ts`, `traceSimilarity.ts`, `planarRatio.ts`); every claimed vertex incidence
+  requires a displayed derivation, and unsupported claims refuse the route. Certified section and
+  segment–plane measurements replay the retained construction definitions, incidences and directed shares
+  from original source authority with the same point names, and segment–plane certificates also serve the geometric method (`traceSchoolMeasurement.ts`,
+  `traceSchoolContinuation.ts`); failed school attempts remain separate from a selected coordinate
+  continuation, and explicitly saved legacy routes and other retained boundaries continue
+  with coordinate derivations identified separately from the stable trace-method name by the selected solution’s continuation (`traceMeasurement.ts`, `sectionCoordinates.ts`).
 - **Constructions answer with the object** (group "Constructions"): the section, parallel sections, a line
   through a point parallel to a line, a projection. The answer is the constructed object's sentence and
   certificate; nothing is built on reveal, the object appears on the drawing only through the explicit press
@@ -110,7 +115,7 @@ A new task kind needs a spec in `types.ts`, a row in the coordinate table (an ex
   `model/parallelPlans.ts`; the geometric method refuses constructions.
 - **Classification** (`geometry/polygonKind.ts`, `geometry/polyhedronKind.ts`) is exact (squared lengths,
   exact parallelism, zero scalar products, never a tolerance), the most specific name wins, and it selects
-  and certifies a candidate but does not supply the displayed proof. A plane that only touches the polyhedron
+  and certifies a candidate but does not supply the displayed proof; `classification/` independently proves the selected six cube face centres using a square, opposite polar arrangement, complete supporting triangular fans and midpoint edge lengths; it shares the source-bound midpoint frame with selected face-centre volumes, whose complete bipyramid partition precedes the two pyramid formulas. A plane that only touches the polyhedron
   is refused once, before any method.
 - **Measurements** are shared exact model data: `model/solidMeasures.ts` (round solids; the factor before π
   as a sum of rational multiples of square roots), `model/polyhedronMeasures.ts` (volume by a signed
@@ -148,11 +153,11 @@ These are enforced piecemeal by corpus tests, not by one rule, so they are recor
   `e2e/walkthrough-formula-width.spec.ts`, a property test over every line of every library task by every
   method.
 - A positive number is not written starting with a minus. A quotient is not stacked
-  bar-over-bar: it is written with a colon and the divisor is bracketed whatever its shape. A directed share
+  bar-over-bar: a colon replaces nested fraction bars, with the divisor bracketed unless it is a whole number or one fraction. A directed share
   is substituted where it stands. Heron's factors are multiplied out in pairs.
 - A triangle is not a sum of triangles; a sentence never names steps that do not exist; a step whose whole
   content is a construction draws that construction; a premise states the one reason that applies to it.
-- A TeX command needs a double backslash in a TypeScript string; `printedProof.test.ts` finds bare command
+- A TeX command needs a double backslash in a TypeScript string; `printedProof.regression.test.ts` finds bare command
   words (`dfrac`) over the corpus.
 
 ### Method and route choice
@@ -173,13 +178,16 @@ Every step has a stable `id`; reveal state is tracked by id, and `src/solve/step
 counter).
 
 **The freshness boundary.** Editing the figure, the task kind or the data invalidates the previous solution;
-switching the length unit does not (it changes how the answer is recorded, so it recomputes synchronously); an
+switching the length unit preserves reveal progress while the answer is recomputed; an
 undo that touched none of them does not either.
+`src/app/solverService.ts` owns a cancellable Web Worker: selected results precede method availability,
+request generations reject stale replies, and pending computation hides previous answers and cues while
+retaining progress for reconciliation; a bounded worker-local inventory reuses exact inputs across cloned requests, and worker faults offer retry rather than synchronous fallback.
 
 - **"Update answer as you edit"** (D-024) moves the boundary for one deliberate exploration: transient
   `AppState.exploring`, set under a shown answer. An edit, a drag end or an undo/redo whose question keeps its
-  `questionShape`, task kind and data keeps `solved`, the answer, open steps, stage and active cue and
-  recomputes from the new values (during a drag on every snapped step). Any other change invalidates. The
+  `questionShape`, task kind and data keeps the reveal intent and recomputes from the latest values
+  (exploration coalesces drag updates; ordinary dragging waits for its end). Any other change invalidates. The
   reducer ends it whenever the task stops being solved or the answer is hidden. A refused position shows the
   refusal in the answer's place and the reveal progress waits, returning when the point does.
 - **Inside the walkthrough** (D-024, D-099) what the teacher draws after entry is drawing, not question, until
@@ -187,9 +195,9 @@ undo that touched none of them does not either.
   object, task data or a statement token is built from or names is reached). `questionView(state)` is the scene
   without them, and every comparison reads it (reducer invalidation, drag end, exploration, `taskKey`, the solver input); the solver input is pruned with the key, or a stale solution would stay on screen. With
   nothing excluded it is the scene object itself, so outside the walkthrough nothing differs.
-- **A point the teacher creates never takes a label the shown solution writes**: the workspace reports the
-  solution's letters as transient `reservedLabels` and the reducer reserves them around every action, so one
-  seam covers every naming path.
+- **A point the teacher creates never takes a reserved solution label**: transient `reservedLabels`
+  survive pending recomputation, while a returned proof that conflicts with an existing lesson addition
+  waits for the teacher to rename or remove that point; authored names are never changed by the solver.
 
 **Two-press steps.** The saved `stepReveal` option and the transient `revealedStage` let a step open in two
 presses: at `question` it shows number, title and cues (it becomes the active step, D-060) while formulas and
@@ -229,7 +237,7 @@ steps; nothing becomes read-only. State is `AppState.walkthrough` (`'card' | 'co
 
 - **Entering and leaving.** The press in the problem column is disabled with its reason while data are
   incomplete, a blocked surface refuses the task or the method does not fit (`src/app/taskReadiness.ts`).
-  `App.openWalkthrough` computes the solution through the cache the render reads; a refusal is shown in the
+  Opening waits for the worker result bound to the current task and opening intent; a refusal is shown in the
   problem column, an accepted solution is entered by `enter-walkthrough`, which cancels what is half done,
   folds the construction column to its stub and puts the problem column away. Leaving restores both columns and
   keeps the tool, the solution and its progress; Escape does not leave it. **The solution is visible only inside

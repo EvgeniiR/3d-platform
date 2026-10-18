@@ -48,9 +48,11 @@ export interface PreparedAnglePlan {
 }
 export interface PreparedAngleTask {
   readonly status: 'ready';
+  readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
   readonly question: AngleQuestion;
   readonly context: ProofContext;
   readonly capability: {
+    readonly generation?: import('../planning/goalConstructions').GoalConstructionDiagnostics;
     readonly partition: string;
     readonly sourceKind: FigureSource['kind'];
     readonly sourceMode: Extract<FigureSource, { readonly mode: string }>['mode'];
@@ -64,6 +66,7 @@ export type AnglePreparation =
   | PreparedAngleTask
   | {
       readonly status: 'outside-framework';
-      readonly reason: 'method' | 'route' | 'source-mode' | 'closure' | 'configuration' | 'plane-form';
+      readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
+      readonly reason: 'method' | 'route' | 'source-mode' | 'closure' | 'configuration' | 'generation-budget' | 'plane-form';
     }
   | { readonly status: 'invalid-input'; readonly reason: 'fields' | 'geometry' | 'point-mismatch' | 'definitions' };

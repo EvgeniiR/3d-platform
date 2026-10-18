@@ -34,7 +34,7 @@ describe('section theorem registry', () => {
       ['box-corner-triangle', 'box', { a: '3', b: '4', c: '5' }, ['B', 'D', 'A1']],
       ['box-diagonal-rectangle', 'box', { a: '3', b: '4', c: '5' }, ['A', 'C', 'A1']],
       ['box-opposite-edge-rectangle', 'box', { a: '3', b: '4', c: '5' }, ['A', 'D', 'C1']],
-      ['box-midpoint-triangle', 'cube', { a: '4' }, ['B', 'D', 'M']],
+      ['box-edge-point-triangle', 'cube', { a: '4' }, ['B', 'D', 'M']],
       ['prism6-long-rectangle', 'prism', { n: '6', a: '3', h: '4' }, ['A', 'D', 'A1']],
       ['prism6-short-rectangle', 'prism', { n: '6', a: '3', h: '4' }, ['A', 'C', 'A1']],
       ['octahedron-central-square', 'octahedron', { a: '3' }, ['A', 'B', 'C']],
@@ -43,7 +43,7 @@ describe('section theorem registry', () => {
     expect(SECTION_AREA_PLANNERS).toContain(nativeSectionAreaPlanner);
     for (const [orbit, shape, dimensions, anchors] of fixtures) {
       let scene = templateScene(shape, dimensions);
-      if (orbit === 'box-midpoint-triangle')
+      if (orbit === 'box-edge-point-triangle')
         scene = addPoint(scene, { name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'A1' } }).scene;
       const original = assembleSolveInput({ scene, taskKind: 'section', slots: { target: ['figure'], plane: [...anchors] } });
       const before = stableKey(original.scene);

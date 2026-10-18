@@ -173,21 +173,27 @@ describe('finite parallel direction theorems', () => {
       ]),
     ).toBeNull();
   });
-  it('charges only demanded raw candidates and requires actual evidence', () => {
+  it('charges finite hints and fact-driven direction joins and requires actual evidence', () => {
     for (const [f, rule] of [
       [polygon(6), regularParallelChords],
       [directions(), parallelTransitive],
     ] as const) {
       const facts = f.inputs.map((claim) => ({ claim, key: factKey(claim) }));
-      expect([
+      let inferredWork = 0;
+      const inferred = [
         ...rule.propose({
           snapshot: f.snapshot,
           facts,
           spend: () => {
-            throw Error('No demands');
+            inferredWork++;
+            return true;
           },
         }),
-      ]).toEqual([]);
+      ];
+      if (rule === parallelTransitive) {
+        expect(inferred).toEqual([{ binding: f.binding, premises: f.inputs.map(factKey) }]);
+        expect(inferredWork).toBeGreaterThan(0);
+      } else expect(inferred).toEqual([]);
       let charged = 0;
       const proposed = [
         ...rule.propose({

@@ -1,9 +1,13 @@
-import { figureVertices } from '../claim/sectionTruth';
+import { appendNativeAltitude, appendNativeChord, appendDivisionRightTriangle } from './nativeMetric';
+import { appendGeneralNativeLength, appendGeneralOrthogonal } from './generalMetric';
+import { inverseBoxDemands } from './inverseDimensionDemands';
+import { figureFaces, figureVertices } from '../claim/sectionTruth';
+import { directedScaleValue } from '../rules/sectionRatios';
 import { planeTriple } from '../claim/planes';
 /** Finite school metric spines shared by bounded theorem planners; this module never executes proof search. */
-import { RAD_ONE, radEq, radIsZero, radFromRat, radSub, type Rad } from '../../math/rad';
+import { RAD_ONE, radEq, radIsZero, radFromRat, radSub, radMul, type Rad } from '../../math/rad';
 import { rat } from '../../math/rational';
-import { vCross, vEq, vIsZero, vSub } from '../../math/vec3';
+import { vDot, vCross, vEq, vIsZero, vLenSq, vSub } from '../../math/vec3';
 import { auxiliaryId, compare, factKey, immutable, planeId, stableKey } from '../claim/identity';
 import { resolvePoint } from '../claim/truth';
 import type {
@@ -36,32 +40,70 @@ export class MetricSpine {
   readonly auxiliaries: Record<string, Omit<PointRecord, 'origin'> & { readonly origin: 'auxiliary' }> = {};
   readonly planes: Record<string, PlaneRecord>;
   readonly demands: RuleDemand[] = [];
+  private readonly demandIndex = new Map<string, number>();
+  private readonly measuredSegments = new Map<string, LineRef>();
   private readonly metrics = new Map<string, 'active' | 'proved' | 'unsupported'>();
   private readonly members = new Set<string>();
+  private readonly activeOrthogonals = new Set<string>();
   private readonly constructed = new Set<string>();
   private readonly divisions = new Map<string, Division>();
   private readonly native: ReadonlySet<string>;
 
-  constructor(readonly base: ProofSnapshot) {
+  constructor(
+    readonly base: ProofSnapshot,
+    readonly reuseMeasuredTriangles = false,
+  ) {
     this.planes = { ...base.planes };
     const f = base.figure;
     this.native = new Set(f ? figureVertices(f) : []);
+    for (const { binding, facts } of inverseBoxDemands(f)) this.add(binding, facts);
+    if (f?.kind === 'box' && f.mode !== 'edges')
+      for (const [source, record] of Object.entries(base.sources))
+        if (record.claim.kind === 'length-sq') this.add({ kind: 'source.admit', source });
     if (f?.kind === 'box') this.add({ kind: 'definition.box', source: 'figure' });
     if (f?.kind === 'regular-prism') this.add({ kind: 'definition.prism', source: 'figure' });
     if (f?.kind === 'regular-octahedron') this.add({ kind: 'definition.octahedron', source: 'figure' });
     for (const cycle of this.cycles())
       if (f?.kind !== 'regular-octahedron') this.add({ kind: 'definition.regular-base', source: 'figure', cycle });
   }
+  /** A competing construction owns its caches, points and theorem requests. */
+  fork(reuseMeasuredTriangles = this.reuseMeasuredTriangles): MetricSpine {
+    const result = new MetricSpine(this.base, reuseMeasuredTriangles);
+    Object.assign(result.auxiliaries, this.auxiliaries);
+    Object.assign(result.planes, this.planes);
+    result.demands.length = 0;
+    result.demands.push(...this.demands);
+    result.reindexDemands();
+    for (const [key, value] of this.measuredSegments) result.measuredSegments.set(key, value);
+    for (const [key, value] of this.metrics) result.metrics.set(key, value);
+    for (const key of this.members) result.members.add(key);
+    for (const key of this.constructed) result.constructed.add(key);
+    for (const [key, value] of this.divisions) result.divisions.set(key, value);
+    return result;
+  }
   get snapshot(): ProofSnapshot {
     return { ...this.base, points: { ...this.base.points, ...this.auxiliaries }, planes: this.planes };
   }
-  add(binding: RuleBinding, facts: readonly ClaimDemand[] = []): void {
-    const previous = this.demands.find((entry) => stableKey(entry.binding) === stableKey(binding));
-    if (previous) {
-      const all = [...new Map([...previous.facts, ...facts].map((fact) => [stableKey(fact), fact])).values()];
-      this.demands[this.demands.indexOf(previous)] = { binding, facts: all };
-    } else this.demands.push({ binding, facts });
+  private reindexDemands(): void {
+    this.demandIndex.clear();
+    this.demands.forEach((demand, at) => this.demandIndex.set(stableKey(demand.binding), at));
   }
+  add(binding: RuleBinding, facts: readonly ClaimDemand[] = []): void {
+    // Existing planners reset the public demand list before merging their tail.
+    // Rebuild only at that explicit boundary; ordinary additions use constant-time lookup.
+    if (this.demands.length !== this.demandIndex.size) this.reindexDemands();
+    const key = stableKey(binding),
+      at = this.demandIndex.get(key);
+    if (at !== undefined) {
+      const previous = this.demands[at];
+      const all = [...new Map([...previous.facts, ...facts].map((fact) => [stableKey(fact), fact])).values()];
+      if (all.length !== previous.facts.length) this.demands[at] = immutable({ binding: previous.binding, facts: all });
+    } else {
+      this.demandIndex.set(key, this.demands.length);
+      this.demands.push(immutable({ binding, facts }));
+    }
+  }
+
   addAux(definition: PointDefinition, preferredName = 'H'): string {
     const division =
       definition.kind === 'midpoint' ? { a: definition.a, b: definition.b, t: HALF } : definition.kind === 'division' ? definition : null;
@@ -80,8 +122,10 @@ export class MetricSpine {
         return (
           d.kind !== 'fixed' &&
           d.kind !== 'face-center' &&
+          d.kind !== 'authored-intersection' &&
           definition.kind !== 'fixed' &&
           definition.kind !== 'face-center' &&
+          definition.kind !== 'authored-intersection' &&
           auxiliaryId(d) === auxiliaryId(definition)
         );
       });
@@ -113,6 +157,8 @@ export class MetricSpine {
       if (!record || record.origin === 'given') return [];
       const d = record.definition;
       if (d.kind === 'midpoint' || d.kind === 'division') return [this.division(point)!];
+      if (d.kind === 'line-intersection' || d.kind === 'parallel-intersection')
+        return [{ kind: 'on-line', point, line: d.kind === 'line-intersection' ? d.first : d.carrier }];
       if (d.kind === 'translation') return [{ kind: 'equal-directed-segments', first: [d.origin, point], second: [d.from, d.to] }];
       return d.kind === 'foot-line' ? [{ kind: 'foot-line', point: d.point, line: metricLine(...d.line), foot: point }] : [];
     });
@@ -122,6 +168,13 @@ export class MetricSpine {
     const record = this.snapshot.points[point];
     if (!record) return false;
     const d = record.definition;
+    // A caller may register a division only with its separately demanded theorem.
+    // Metric rules still retain that division as an explicit premise, whose ancestry
+    // owns the existing intersection; this does not construct another coincident point.
+    if (record.origin === 'auxiliary' && this.divisions.has(point)) {
+      this.constructed.add(point);
+      return true;
+    }
     if (record.origin === 'given') {
       if (this.native.has(point)) {
         this.constructed.add(point);
@@ -184,6 +237,10 @@ export class MetricSpine {
     if (radEq(d.t, RAD_ONE)) return this.onLine(d.b, carrier, new Set(active));
     return this.onLine(d.a, carrier, new Set(active)) && this.onLine(d.b, carrier, new Set(active));
   }
+  /** Caller separately demands the theorem establishing this membership. */
+  registerMembership(point: string, carrier: Carrier): void {
+    this.members.add(stableKey([point, carrier]));
+  }
   membership(point: string, carrier: Carrier): boolean {
     const id = stableKey([point, carrier]);
     if (this.members.has(id)) return true;
@@ -202,10 +259,7 @@ export class MetricSpine {
     if (!defining) return false;
     if (defining.includes(point)) {
       if (!defining.every((parent) => this.construct(parent))) return false;
-      this.add({ kind: 'incidence.definition', point, carrier }, [
-        ...this.evidence(defining),
-        ...(carrier.kind === 'line' ? [lengthDemand(...carrier.line)] : []),
-      ]);
+      this.add({ kind: 'incidence.definition', point, carrier }, this.evidence(defining));
     } else {
       const d = this.division(point);
       if (d) {
@@ -224,6 +278,8 @@ export class MetricSpine {
       } else if (carrier.kind === 'plane') {
         const cycle = this.face(carrier.plane);
         if (!cycle?.includes(point)) return false;
+        if (this.base.figure?.kind === 'general-prism' || this.base.figure?.kind === 'general-pyramid')
+          this.add({ kind: 'section.native-face', cycle, plane: carrier.plane });
         // Native definition rules emit this fourth-vertex membership for the declared face.
       } else return false;
     }
@@ -234,17 +290,18 @@ export class MetricSpine {
     const triple = planeTriple(this, plane),
       f = this.base.figure;
     if (!triple || !f) return null;
-    const faces: Cycle[] =
-      f.kind === 'box' || f.kind === 'regular-prism'
-        ? [f.bottom, f.top, ...f.bottom.map((a, i) => [a, f.bottom[(i + 1) % f.bottom.length], f.top[(i + 1) % f.top.length], f.top[i]])]
-        : [...this.cycles()];
+    const faces: readonly Cycle[] =
+      f.kind === 'general-prism' || f.kind === 'general-pyramid'
+        ? figureFaces(f)
+        : f.kind === 'box' || f.kind === 'regular-prism'
+          ? [f.bottom, f.top, ...f.bottom.map((a, i) => [a, f.bottom[(i + 1) % f.bottom.length], f.top[(i + 1) % f.top.length], f.top[i]])]
+          : [...this.cycles()];
     return faces.find((cycle) => triple.every((point) => cycle.includes(point))) ?? null;
   }
   contained(carrier: LineRef, plane: string): boolean {
     if (!carrier.every((point) => this.membership(point, { kind: 'plane', plane }))) return false;
     this.add({ kind: 'incidence.line-in-plane', line: carrier, plane }, [
       ...carrier.map((point): ClaimDemand => ({ kind: 'in-plane', point, plane })),
-      lengthDemand(...carrier),
       ...this.evidence(carrier),
     ]);
     return true;
@@ -262,10 +319,24 @@ export class MetricSpine {
     return true;
   }
   orthogonal(first: LineRef, second: LineRef): boolean {
+    const key = stableKey([metricLine(...first), metricLine(...second)].sort((a, b) => compare(stableKey(a), stableKey(b))));
+    if (this.activeOrthogonals.has(key)) return false;
+    this.activeOrthogonals.add(key);
+    try {
+      return this.orthogonalSpine(first, second);
+    } finally {
+      this.activeOrthogonals.delete(key);
+    }
+  }
+  private orthogonalSpine(first: LineRef, second: LineRef): boolean {
     first = metricLine(...first);
     second = metricLine(...second);
     const f = this.base.figure;
     if (!f) return false;
+    if (appendNativeAltitude(this, first, second)) return true;
+    if (f.kind === 'general-prism' || f.kind === 'general-pyramid') {
+      if (appendGeneralOrthogonal(this, first, second)) return true;
+    }
     // Replace a selected affine subcarrier by its actual definition carrier, with proof.
     for (const [candidate, other] of [
       [first, second],
@@ -336,7 +407,8 @@ export class MetricSpine {
         [second, first],
       ] as const)
         if (sameLine(normal, [f.apex, centre]) && this.contained(inPlane, f.basePlane)) {
-          this.height(centre);
+          if (f.mode === 'side-height') this.pyramidHeight(centre);
+          else this.heightDirection(centre);
           this.add({ kind: 'perpendicular.plane-direction', normal, line: inPlane, plane: f.basePlane }, [
             { kind: 'line-perp-plane', line: normal, plane: f.basePlane },
             { kind: 'line-in-plane', line: inPlane, plane: f.basePlane },
@@ -457,13 +529,63 @@ export class MetricSpine {
       { kind: 'polygon-centre', point: centre, cycle },
     ]);
   }
-  private height(centre: string): void {
+  private heightDirection(centre: string): void {
     const f = this.base.figure;
-    if (f?.kind !== 'regular-pyramid') return;
+    if (f?.kind === 'regular-pyramid')
+      this.add({ kind: 'pyramid.height-direction', apex: f.apex, centre, base: f.basePlane }, [
+        { kind: 'polygon-centre', point: centre, cycle: f.base },
+      ]);
+  }
+  /** Derive an inverse height through the same ordinary metric claims used by downstream planners. */
+  pyramidHeight(centre: string): boolean {
+    const f = this.base.figure;
+    if (f?.kind !== 'regular-pyramid') return false;
+    this.heightDirection(centre);
     const facts: ClaimDemand[] = [{ kind: 'polygon-centre', point: centre, cycle: f.base }];
-    this.add({ kind: 'pyramid.height-direction', apex: f.apex, centre, base: f.basePlane }, facts);
-    this.add({ kind: 'pyramid.stated-height', apex: f.apex, centre, base: f.basePlane }, facts);
+    if (f.mode === 'side-height') this.add({ kind: 'pyramid.stated-height', apex: f.apex, centre, base: f.basePlane }, facts);
+    else {
+      const midpoint = f.mode === 'side-apothem' ? this.addAux({ kind: 'midpoint', a: f.base[0], b: f.base[1] }, 'M') : undefined;
+      const radial = midpoint ?? f.base[0];
+      this.radius(f.base, f.base[0]);
+      if (midpoint) {
+        if (!this.construct(midpoint)) return false;
+        const radiusFacts: ClaimDemand[] = [
+          { kind: 'regular-polygon', cycle: f.base },
+          ...facts,
+          lengthDemand(f.base[0], f.base[1]),
+          this.division(midpoint)!,
+        ];
+        if (f.base.length >= 8)
+          radiusFacts.push({ kind: 'angle', target: { kind: 'rays', at: centre, first: f.base[0], second: f.base[1] } });
+        this.add({ kind: 'regular.radius', cycle: f.base, centre, vertex: f.base[0], sideMidpoint: midpoint }, radiusFacts);
+        this.add({ kind: 'pyramid.stated-apothem', apex: f.apex, midpoint, side: [f.base[0], f.base[1]] }, [
+          { kind: 'regular-polygon', cycle: f.base },
+          this.division(midpoint)!,
+        ]);
+        this.metrics.set(stableKey(metricLine(centre, midpoint)), 'proved');
+        this.metrics.set(stableKey(metricLine(f.apex, midpoint)), 'proved');
+      } else if (!this.ensureLength(f.apex, radial)) return false;
+      if (!this.contained([centre, radial], f.basePlane)) return false;
+      this.add(
+        { kind: 'perpendicular.plane-direction', normal: metricLine(f.apex, centre), line: metricLine(centre, radial), plane: f.basePlane },
+        [
+          { kind: 'line-perp-plane', line: metricLine(f.apex, centre), plane: f.basePlane },
+          { kind: 'line-in-plane', line: metricLine(centre, radial), plane: f.basePlane },
+        ],
+      );
+      this.add({ kind: 'metric.pythagoras-leg', at: centre, a: radial, b: f.apex }, [
+        orthogonalDemand([centre, radial], [centre, f.apex]),
+        lengthDemand(centre, radial),
+        lengthDemand(radial, f.apex),
+      ]);
+    }
     this.metrics.set(stableKey(metricLine(f.apex, centre)), 'proved');
+    return true;
+  }
+  /** The caller has appended a checked metric rule with these exact endpoints. */
+  registerLength(a: string, b: string): void {
+    this.metrics.set(stableKey(metricLine(a, b)), 'proved');
+    this.measuredSegments.set(stableKey(metricLine(a, b)), metricLine(a, b));
   }
   ensureLength(a: string, b: string): boolean {
     if (a === b) return false;
@@ -472,11 +594,190 @@ export class MetricSpine {
     if (!first || !second || vEq(first, second)) return false;
     const id = stableKey(metricLine(a, b)),
       state = this.metrics.get(id);
-    if (state) return state === 'proved';
+    if (state === 'active' || state === 'proved') return state === 'proved';
     this.metrics.set(id, 'active');
     const success = this.lengthSpine(a, b);
     this.metrics.set(id, success ? 'proved' : 'unsupported');
+    if (success) this.measuredSegments.set(id, metricLine(a, b));
     return success;
+  }
+  /** Only a requested segment explores this finite relation frontier; checked rules still own every transfer. */
+  private structuralLength(a: string, b: string): boolean {
+    const target = metricLine(a, b);
+    const relations: Extract<ClaimDemand, { kind: 'directed-scale' | 'equal-directed-segments' | 'equal-length' }>[] = [];
+    for (const { binding, facts } of this.demands) {
+      // A requested hypothesis is not a producer. Only declared geometric consequences enter this frontier.
+      if (binding.kind === 'source.admit') {
+        const fact = this.base.sources[binding.source]?.claim;
+        if (fact && (fact.kind === 'directed-scale' || fact.kind === 'equal-directed-segments' || fact.kind === 'equal-length'))
+          relations.push(fact);
+      }
+      if (binding.kind === 'parallel.midpoint-transfer' || binding.kind === 'section.parallel-division-transfer')
+        relations.push({ kind: 'equal-directed-segments', first: [binding.h, binding.m], second: [binding.a, binding.p] });
+      if (binding.kind === 'section.equal-length') relations.push({ kind: 'equal-length', first: binding.first, second: binding.second });
+      if (binding.kind === 'metric.congruent-right-triangles')
+        relations.push({
+          kind: 'equal-length',
+          first: [binding.first[1], binding.first[2]],
+          second: [binding.second[1], binding.second[2]],
+        });
+      if (binding.kind === 'section.congruent-cevians')
+        relations.push({
+          kind: 'equal-length',
+          first: [binding.firstTriangle[2], binding.first],
+          second: [binding.secondTriangle[2], binding.second],
+        });
+      if (binding.kind === 'section.scale-compose') {
+        const actual = facts.filter(
+          (c): c is Extract<import('../claim/types').Claim, { kind: 'directed-scale' | 'equal-directed-segments' }> =>
+            c.kind === 'equal-directed-segments' || (c.kind === 'directed-scale' && 'scale' in c),
+        );
+        const x = actual.map((c) => directedScaleValue(c, binding.first, binding.via)).find((t) => !!t),
+          y = actual.map((c) => directedScaleValue(c, binding.via, binding.second)).find((t) => !!t);
+        if (x && y) relations.push({ kind: 'directed-scale', first: binding.first, second: binding.second, scale: radMul(x, y) });
+      }
+      if (binding.kind === 'section.thales-converse') {
+        const d = this.division(binding.second[0]);
+        if (d && [d.a, d.b].includes(binding.apex) && (d.a === binding.apex ? d.b : d.a) === binding.first[0])
+          relations.push({
+            kind: 'directed-scale',
+            first: binding.second,
+            second: binding.first,
+            scale: d.a === binding.apex ? d.t : radSub(RAD_ONE, d.t),
+          });
+      }
+    }
+    // Equal affine shares on two sides create their own targeted Thales demand.
+    const left = this.division(a),
+      right = this.division(b);
+    if (left && right && !relations.some((c) => sameLine(c.first, target) || sameLine(c.second, target))) {
+      for (const apex of [left.a, left.b]) {
+        if (![right.a, right.b].includes(apex)) continue;
+        const x = left.a === apex ? left.b : left.a,
+          y = right.a === apex ? right.b : right.a;
+        const t = left.a === apex ? left.t : radSub(RAD_ONE, left.t),
+          u = right.a === apex ? right.t : radSub(RAD_ONE, right.t);
+        if (x === y || radIsZero(t) || !radEq(t, u) || !this.construct(a) || !this.construct(b) || !this.noncollinear(apex, x, y)) continue;
+        const first: LineRef = [x, y],
+          second: LineRef = [a, b];
+        const face = this.base.figure && figureFaces(this.base.figure).find((c) => [apex, x, y].every((p) => c.includes(p)));
+        if (!face) continue;
+        const plane = this.carrier([face[0], face[1], face[2]]);
+        this.add({ kind: 'section.native-face', cycle: face, plane });
+        this.add({ kind: 'section.noncollinear', cycle: face, triangle: [apex, x, y] }, [{ kind: 'convex-polygon', cycle: face }]);
+        this.add({ kind: 'section.thales-converse', apex, first, second }, [{ kind: 'noncollinear', triangle: [apex, x, y] }, left, right]);
+        relations.unshift({ kind: 'directed-scale', first: second, second: first, scale: t });
+      }
+    }
+    const visited = new Set<string>();
+    for (const relation of relations) {
+      const other = sameLine(relation.first, target) ? relation.second : sameLine(relation.second, target) ? relation.first : null;
+      if (!other || sameLine(other, target) || visited.has(stableKey(metricLine(...other)))) continue;
+      visited.add(stableKey(metricLine(...other)));
+      // A native edge/diagonal must not expand backwards into an unproved affine construction.
+      if (
+        this.native.has(a) &&
+        this.native.has(b) &&
+        !other.every((p) => this.native.has(p)) &&
+        this.metrics.get(stableKey(metricLine(...other))) !== 'proved'
+      )
+        continue;
+      if (!this.ensureLength(...other)) continue;
+      if (relation.kind === 'equal-length' || relation.kind === 'equal-directed-segments')
+        this.add({ kind: 'metric.equal-segment', first: metricLine(...other), second: target }, [relation, lengthDemand(...other)]);
+      else this.add({ kind: 'section.scale-length', first: target, second: metricLine(...other) }, [relation, lengthDemand(...other)]);
+      return true;
+    }
+    return false;
+  }
+  /** A previously evaluated native right triangle supplies a congruent face diagonal. */
+  private congruentNativeDiagonal(a: string, b: string): boolean {
+    const bits = this.boxBits(),
+      vertices = [...bits.keys()];
+    const right = (x: string, y: string) =>
+      vertices.filter(
+        (p) =>
+          p !== x &&
+          p !== y &&
+          bits.get(p)!.every((bit, i) => bit === bits.get(x)![i] || bit === bits.get(y)![i]) &&
+          bits.get(x)!.filter((bit, i) => bit !== bits.get(p)![i]).length === 1 &&
+          bits.get(y)!.filter((bit, i) => bit !== bits.get(p)![i]).length === 1,
+      );
+    const squared = (x: string, y: string) => vLenSq(vSub(resolvePoint(this.snapshot, x)!, resolvePoint(this.snapshot, y)!));
+    for (const [knownId, [c, d]] of this.measuredSegments) {
+      if (this.metrics.get(knownId) !== 'proved' || !this.native.has(c) || !this.native.has(d) || sameLine([a, b], [c, d])) continue;
+      for (const o of right(a, b))
+        for (const p of right(c, d)) {
+          if (!radEq(squared(o, a), squared(p, c)) || !radEq(squared(o, b), squared(p, d))) continue;
+          if (
+            ![
+              [o, a],
+              [o, b],
+              [p, c],
+              [p, d],
+            ].every(([x, y]) => this.ensureLength(x, y)) ||
+            !this.orthogonal([o, a], [o, b]) ||
+            !this.orthogonal([p, c], [p, d])
+          )
+            continue;
+          this.add({ kind: 'metric.congruent-right-triangles', first: [o, a, b], second: [p, c, d] }, [
+            orthogonalDemand([o, a], [o, b]),
+            orthogonalDemand([p, c], [p, d]),
+            lengthDemand(o, a),
+            lengthDemand(o, b),
+            lengthDemand(p, c),
+            lengthDemand(p, d),
+          ]);
+          this.add({ kind: 'metric.equal-segment', first: metricLine(c, d), second: metricLine(a, b) }, [
+            { kind: 'equal-length', first: metricLine(a, b), second: metricLine(c, d) },
+            lengthDemand(c, d),
+          ]);
+          return true;
+        }
+    }
+    return false;
+  }
+  /** Reuse an already evaluated right triangle through proved equal legs, including trace points. */
+  private congruentMeasuredTriangle(a: string, b: string): boolean {
+    const pa = resolvePoint(this.snapshot, a),
+      pb = resolvePoint(this.snapshot, b);
+    if (!pa || !pb) return false;
+    const known = this.demands.flatMap(({ binding }) => (binding.kind === 'metric.pythagoras' ? [binding] : []));
+    for (const prior of known) {
+      if (sameLine([a, b], [prior.a, prior.b]) || this.metrics.get(stableKey(metricLine(prior.a, prior.b))) !== 'proved') continue;
+      const p = resolvePoint(this.snapshot, prior.at),
+        c = resolvePoint(this.snapshot, prior.a),
+        d = resolvePoint(this.snapshot, prior.b);
+      if (!p || !c || !d) continue;
+      for (const at of Object.keys(this.snapshot.points).sort(compare)) {
+        if (at === a || at === b) continue;
+        const o = resolvePoint(this.snapshot, at);
+        if (!o || !radIsZero(vDot(vSub(pa, o), vSub(pb, o)))) continue;
+        for (const [first, second] of [
+          [prior.a, prior.b],
+          [prior.b, prior.a],
+        ]) {
+          const x = resolvePoint(this.snapshot, first)!,
+            y = resolvePoint(this.snapshot, second)!;
+          if (!radEq(vLenSq(vSub(pa, o)), vLenSq(vSub(x, p))) || !radEq(vLenSq(vSub(pb, o)), vLenSq(vSub(y, p)))) continue;
+          if (!this.ensureLength(at, a) || !this.ensureLength(at, b) || !this.orthogonal([at, a], [at, b])) continue;
+          this.add({ kind: 'metric.congruent-right-triangles', first: [at, a, b], second: [prior.at, first, second] }, [
+            orthogonalDemand([at, a], [at, b]),
+            orthogonalDemand([prior.at, first], [prior.at, second]),
+            lengthDemand(at, a),
+            lengthDemand(at, b),
+            lengthDemand(prior.at, first),
+            lengthDemand(prior.at, second),
+          ]);
+          this.add({ kind: 'metric.equal-segment', first: metricLine(prior.a, prior.b), second: metricLine(a, b) }, [
+            { kind: 'equal-length', first: metricLine(a, b), second: metricLine(prior.a, prior.b) },
+            lengthDemand(prior.a, prior.b),
+          ]);
+          return true;
+        }
+      }
+    }
+    return false;
   }
   private lengthSpine(a: string, b: string): boolean {
     const source = Object.entries(this.base.sources).find(
@@ -486,6 +787,56 @@ export class MetricSpine {
       this.add({ kind: 'source.admit', source: source[0] });
       return true;
     }
+    if (this.structuralLength(a, b)) return true;
+    const general = this.base.figure;
+    if (
+      (general?.kind === 'general-prism' || general?.kind === 'general-pyramid') &&
+      this.demands.some(({ binding }) => binding.kind === 'definition.general-height' && sameLine([a, b], [binding.apex, binding.foot]))
+    )
+      return true;
+    if ((general?.kind === 'general-prism' || general?.kind === 'general-pyramid') && this.native.has(a) && this.native.has(b))
+      return appendGeneralNativeLength(this, a, b);
+    const nativePyramid = this.base.figure;
+    if (
+      nativePyramid?.kind === 'regular-pyramid' &&
+      nativePyramid.mode !== 'side-height' &&
+      (a === nativePyramid.apex || b === nativePyramid.apex)
+    ) {
+      const other = a === nativePyramid.apex ? b : a;
+      if (other === this.centre(nativePyramid.base)) return this.pyramidHeight(other);
+      if (nativePyramid.mode === 'side-apothem') {
+        const d = this.division(other);
+        if (
+          d &&
+          radEq(d.t, HALF) &&
+          nativePyramid.base.some((point, at) => sameLine([d.a, d.b], [point, nativePyramid.base[(at + 1) % nativePyramid.base.length]]))
+        ) {
+          if (!this.construct(other)) return false;
+          this.add({ kind: 'pyramid.stated-apothem', apex: nativePyramid.apex, midpoint: other, side: metricLine(d.a, d.b) }, [
+            { kind: 'regular-polygon', cycle: nativePyramid.base },
+            d,
+          ]);
+          return true;
+        }
+      }
+    }
+    // A native metric uses the solid's edges even if a trace also parameterizes a vertex.
+    const nativeBox = this.base.figure;
+    if (nativeBox?.kind === 'box' && this.native.has(a) && this.native.has(b)) {
+      const bits = this.boxBits(),
+        first = bits.get(a),
+        second = bits.get(b);
+      if (!first || !second) return false;
+      const differing = first.map((value, i) => (value !== second[i] ? i : -1)).filter((i) => i >= 0);
+      if (differing.length === 1 && nativeBox.mode !== 'edges') return true;
+      if (differing.length < 2) return false;
+      if (differing.length === 2 && this.congruentNativeDiagonal(a, b)) return true;
+      const split = first.map((value, i) => (i === differing[0] ? second[i] : value));
+      const at = [...bits].find(([, value]) => value.every((bit, i) => bit === split[i]))![0];
+      return this.pythagoras(at, a, b);
+    }
+    if (this.reuseMeasuredTriangles && this.congruentMeasuredTriangle(a, b)) return true;
+    if (appendDivisionRightTriangle(this, a, b)) return true;
     const firstDivision = this.division(a),
       secondDivision = this.division(b);
     if (firstDivision && secondDivision && sameLine([firstDivision.a, firstDivision.b], [secondDivision.a, secondDivision.b])) {
@@ -534,17 +885,7 @@ export class MetricSpine {
     }
     const f = this.base.figure;
     if (!f) return false;
-    if (f.kind === 'box') {
-      const bits = this.boxBits(),
-        first = bits.get(a),
-        second = bits.get(b);
-      if (!first || !second) return false;
-      const differing = first.map((value, i) => (value !== second[i] ? i : -1)).filter((i) => i >= 0);
-      if (differing.length < 2) return false;
-      const split = first.map((value, i) => (i === differing[0] ? second[i] : value));
-      const at = [...bits].find(([, value]) => value.every((bit, i) => bit === split[i]))![0];
-      return this.pythagoras(at, a, b);
-    }
+    if (f.kind === 'box') return false;
     if (f.kind === 'regular-prism') {
       for (const cycle of [f.bottom, f.top]) if (cycle.includes(a) && cycle.includes(b)) return this.chord(cycle, a, b);
       const ia = f.bottom.includes(a) ? f.bottom.indexOf(a) : f.top.indexOf(a),
@@ -558,7 +899,7 @@ export class MetricSpine {
       const vertex = a === f.apex ? b : b === f.apex ? a : undefined;
       if (!vertex || !f.base.includes(vertex)) return false;
       const centre = this.radius(f.base, vertex);
-      this.height(centre);
+      if (!this.pyramidHeight(centre)) return false;
       return this.pythagoras(centre, f.apex, vertex);
     }
     if (f.kind === 'regular-octahedron') {
@@ -570,6 +911,10 @@ export class MetricSpine {
     return false;
   }
   private chord(cycle: Cycle, a: string, b: string): boolean {
+    if (appendNativeChord(this, cycle, a, b)) return true;
+    // A square diagonal has a native right-triangle proof and needs no centre.
+    if (cycle.length === 4 && Math.abs(cycle.indexOf(a) - cycle.indexOf(b)) === 2)
+      return this.pythagoras(cycle[(cycle.indexOf(a) + 1) % 4], a, b);
     const centre = this.radius(cycle, a);
     this.centralAngle(cycle, centre, a, b);
     const [first, second] = metricLine(a, b);
@@ -591,7 +936,6 @@ export class MetricSpine {
     return true;
   }
   finish(id: string): DistanceRecipe | null {
-    if (Object.keys(this.auxiliaries).length > 3) return null;
     return immutable({
       id,
       argument: 'geometry',

@@ -1,14 +1,27 @@
+import { recipeAlternatives } from '../planning/recipeAlternatives';
 import { canonicalLine, stableKey } from '../claim/identity';
 import { planeTriple } from '../claim/planes';
 import type { LineRef, Triple } from '../claim/types';
+import { planPyramidPerpendicular } from './pyramidStrategies';
+import { planSquareDiagonalPerpendicular } from './squareDiagonalStrategies';
+import { planCarrierPerpendicular } from './carrierStrategies';
 import { MetricSpine, orthogonalDemand } from '../planning/metricDemands';
 import type { PerpendicularPlannerInput, PerpendicularRecipe } from './types';
 
 const same = (a: LineRef, b: LineRef) => stableKey(canonicalLine(a)) === stableKey(canonicalLine(b));
 
-/** Three native edge orbits and six native faces, never coordinate-selected point tuples. */
-export function planPerpendicular({ base, context, question }: PerpendicularPlannerInput): readonly PerpendicularRecipe[] {
+/** Native criteria precede proved affine subcarriers; no point tuple is selected by coordinates. */
+export function planPerpendicular(input: PerpendicularPlannerInput): readonly PerpendicularRecipe[] {
+  return recipeAlternatives([
+    ...planNativePerpendicular(input),
+    ...planSquareDiagonalPerpendicular(input),
+    ...planCarrierPerpendicular(input),
+  ]);
+}
+
+function planNativePerpendicular({ base, context, question }: PerpendicularPlannerInput): readonly PerpendicularRecipe[] {
   const f = base.figure;
+  if (f?.kind === 'regular-pyramid') return planPyramidPerpendicular({ base, context, question });
   if (
     !base.admission ||
     f?.kind !== 'box' ||

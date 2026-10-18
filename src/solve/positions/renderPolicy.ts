@@ -2,7 +2,8 @@
 import { concurrencyPresentation } from './concurrencyPresentation';
 import { factKey } from '../claim/identity';
 import type { Application, Claim, ProofSnapshot, RenderPolicy, ReplayedProof } from '../claim/types';
-import { consumedSlots } from '../templates/math';
+import { sectionNoteEnvelope } from '../sections/renderPolicy';
+import { consumedSlots, formulaProfile } from '../templates/math';
 import { positionNoteProfile, positionProfile } from '../templates/positions';
 import { sectionIncidenceProfile } from '../templates/sectionIncidence';
 import { sectionShapesProfile } from '../templates/sectionShapes';
@@ -43,7 +44,7 @@ export function nativeDirectionOutputs(app: Application, applications: readonly 
   const consumed = consumedSlots(proof);
   return app.outputs.filter(
     (claim, index) =>
-      claim.kind === 'parallel-directions' &&
+      ['parallel-directions', 'orthogonal-directions', 'equal-directed-segments'].includes(claim.kind) &&
       consumed.get(app.id)?.has(index) &&
       !applications.some(
         (consumer) =>
@@ -93,7 +94,11 @@ function bounds(applications: readonly Application[], proof: ReplayedProof, snap
               sectionRatiosProfile(app, consumed) ??
               sectionShapesProfile(app, consumed) ??
               sectionIncidenceProfile(app, consumed) ??
-              (app.rule === 'construction.midpoint' ? 1 : 0)));
+              (app.rule === 'construction.midpoint'
+                ? 1
+                : app.rule === 'source.admit'
+                  ? app.outputs.filter((_, i) => consumed.get(app.id)?.has(i)).length
+                  : formulaProfile(app, consumed))));
     if (divisionParallelProof(proof)) {
       const stage = divisionParallelStage(app);
       notes.set(stage, divisionParallelNoteBound(stage));
@@ -141,7 +146,7 @@ function bounds(applications: readonly Application[], proof: ReplayedProof, snap
           parallelPropertiesNoteProfile(app) ??
           (snapshot ? sectionRatiosNoteProfile(app, snapshot) : null) ??
           sourceNote ??
-          (nativeNote || sectionNote),
+          (nativeNote || sectionNote || (snapshot ? sectionNoteEnvelope(app, snapshot, proof) : 0)),
       );
     }
   }
@@ -160,7 +165,8 @@ export function positionRenderPolicy(snapshot?: ProofSnapshot): RenderPolicy {
     split(block, proof) {
       const concurrency = concurrencyPresentation(proof);
       if (concurrency) return concurrency.groups;
-      const criterion = (app: Application) => app.rule.startsWith('position.');
+      // Intermediate position criteria may feed further direction transfer; only the requested conclusion is last.
+      const criterion = (app: Application) => app.id === proof.root.app;
       const introduction = block.applications.findIndex((app) => app.rule === 'construction.midpoint');
       const phases =
         diagonalPositionProof(proof) && introduction >= 0

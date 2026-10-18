@@ -50,7 +50,7 @@ export function fixedPartProof(input: PartSolveInput, kind: 'solid-volume' | 'so
     applications: Application[] = [],
     evidence = new Map<string, EvidenceRef>(),
     facts = new Map<string, Claim>();
-  const rules = focusRules(snapshot, recipe.demands, PART_RULES, recipe.ruleIds);
+  const rules = focusRules(snapshot, recipe.demands, PART_RULES, recipe.ruleIds, { finiteOnly: true });
   let visits = 0;
   for (const demand of recipe.demands) {
     const rule = rules.find((rule) => rule.id === demand.binding.kind)!;

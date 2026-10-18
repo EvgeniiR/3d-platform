@@ -207,7 +207,7 @@ describe('independent native perpendicular certificates without graph search', (
     expect(request.limits).toBe(limits);
     expect(request.renderPolicy).toBe(PERPENDICULAR_RENDER_POLICY);
     expect(request.authority).toBe(FIGURE_AUTHORITY);
-    expect(request.plans).toHaveLength(2);
+    expect(request.plans).toHaveLength(task.plans.length);
     expect(
       request.plans.every((plan) => plan.rules.every((rule) => rule.check === PERPENDICULAR_RULES.find((r) => r.id === rule.id)?.check)),
     ).toBe(true);
@@ -222,7 +222,7 @@ describe('independent native perpendicular certificates without graph search', (
     expect(failed.candidate).toBe(result.candidate);
     expect(execute).toHaveBeenCalledOnce();
     execute.mockClear();
-    const badPlan = immutable({ ...task, plans: [{ ...task.plans[0], recipe: { ...task.plans[0].recipe, demands: [] } }] });
+    const badPlan = immutable({ ...task, plans: [{ ...task.plans[0], recipe: { ...task.plans[0].recipe, argument: 'volume' as const } }] });
     expect(solvePreparedPerpendicular(badPlan, { rules: PERPENDICULAR_RULES })).toMatchObject({ status: 'invalid-input' });
     expect(execute).not.toHaveBeenCalled();
     expect(stableKey(task.question)).toBe(stableKey(readyReference(reference.fixture, reference.question).task.question));

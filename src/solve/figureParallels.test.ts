@@ -17,8 +17,6 @@ import { resolveScene } from '../model/resolveScene';
 import { sceneFromTemplate } from '../model/sceneTemplate';
 import { getTemplate } from '../model/templates';
 import type { Scene } from '../model/types';
-import { SchoolProof } from './schoolProof';
-import { SCHOOL_PROOF_TEMPLATES } from './schoolProofState';
 import { edgesOf, parallelFaceIndices, parallelFacesReason, parallelSegmentsReason, readFigure } from './figureParallels';
 import { templateScene } from '../test/scenes';
 
@@ -153,13 +151,5 @@ describe('the definitional parallels of the general bodies', () => {
     const prism = templateScene('prism', { n: '6', a: '2', h: '5' });
     const prismFigure = readFigure(prism, hullFaces(prism))!;
     expect(parallelSegmentsReason(prismFigure, [0, 1], [3, 4], (i) => 'ABCDEF'[i])).toBe('ABCDEF — правильный шестиугольник');
-  });
-
-  it('is not admitted by the geometric argument, which keeps its six templates', () => {
-    for (const id of IDS) {
-      expect(SCHOOL_PROOF_TEMPLATES as readonly string[]).not.toContain(id);
-      const scene = templateScene(id, { ...SIDES, angle: '60', foot: 'A' });
-      expect(() => new SchoolProof(scene), id).toThrow('таких готовых свойств нет');
-    }
   });
 });

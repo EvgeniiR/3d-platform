@@ -20,8 +20,9 @@ import {
 interface PositionSolveOptions {
   readonly rules: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
+  readonly candidateBudget?: number;
 }
-export type PositionOutcome =
+export type PositionOutcome = (
   | Exclude<PositionPreparation, PreparedPositionTask>
   | Exclude<CompetitionResult<PositionConclusion>, { status: 'proved' }>
   | (CompetitionCertificate<PositionConclusion> & {
@@ -36,39 +37,19 @@ export type PositionOutcome =
       readonly status: 'render-error';
       readonly reason: 'presentation';
       readonly error: string;
-    });
+    })
+) & { readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[] };
 
 export function positionGoalPolicy(snapshot: ProofSnapshot, question: PositionQuestion): GoalProofPolicy {
   const target = immutable(question),
     snapshotId = snapshot.id;
-  const rootRule =
-    target.kind === 'prove-segments-concurrent'
-      ? 'position.concurrent'
-      : target.kind === 'prove-line-plane-parallel'
-        ? 'position.parallel-line-plane'
-        : target.kind === 'prove-planes-parallel'
-          ? 'position.parallel-planes'
-          : target.kind === 'prove-lines-skew'
-            ? 'position.skew'
-            : target.kind === 'lines-position'
-              ? null
-              : 'position.parallel-lines';
   return Object.freeze({
     id: `position-method:${stableKey([snapshotId, target])}`,
     accept(candidateSnapshot, proof) {
       if (candidateSnapshot.id !== snapshotId || proof.snapshot !== snapshotId || proof.context.method !== 'synthetic') return false;
       const root = proof.applications.find((app) => app.id === proof.root.app),
         claim = root?.outputs[proof.root.output];
-      return (
-        (rootRule
-          ? root?.rule === rootRule
-          : ['position.parallel-lines', 'position.skew', 'position.intersection'].includes(root?.rule ?? '')) &&
-        !!claim &&
-        factKey(claim) === proof.root.fact &&
-        requestedPosition(target, claim) !== null &&
-        (['position.intersection', 'position.concurrent'].includes(root?.rule ?? '') ||
-          proof.applications.some((app) => app.rule === 'position.native-outside'))
-      );
+      return !!claim && factKey(claim) === proof.root.fact && requestedPosition(target, claim) !== null;
     },
   } as GoalProofPolicy);
 }
@@ -77,30 +58,13 @@ export function solvePreparedPosition(task: PreparedPositionTask, options: Posit
   if (
     task.plans.some(
       ({ recipe, snapshot }) =>
-        ![
-          'position.native-lines',
-          'position.native-line-plane',
-          'position.native-planes',
-          'position.division-skew',
-          'position.division-parallel',
-          'position.crossing-diagonals',
-          'position.tetrahedron-bimedians',
-        ].includes(recipe.id) ||
         recipe.argument !== 'geometry' ||
         recipe.auxiliaryAllowance !== undefined ||
-        Object.keys(recipe.auxiliaries).length >
-          (['position.crossing-diagonals', 'position.tetrahedron-bimedians'].includes(recipe.id) ? 1 : 0) ||
-        Object.entries(snapshot.points).some(
-          ([id, p]) =>
-            p.origin === 'auxiliary' &&
-            (!['position.crossing-diagonals', 'position.tetrahedron-bimedians'].includes(recipe.id) ||
-              p.definition.kind !== 'midpoint' ||
-              !recipe.auxiliaries[id]),
-        ),
+        Object.entries(snapshot.points).some(([id, p]) => p.origin === 'auxiliary' && !recipe.auxiliaries[id]),
     )
   )
     return { status: 'invalid-input', reason: 'definitions' };
-  const result = compete<PositionConclusion>({
+  const searched = compete<PositionConclusion>({
     plans: task.plans.map(({ recipe, snapshot }) => ({
       id: recipe.id,
       snapshot,
@@ -108,14 +72,20 @@ export function solvePreparedPosition(task: PreparedPositionTask, options: Posit
       goal: (claim) => requestedPosition(task.question, claim) !== null,
       goalPolicy: positionGoalPolicy(snapshot, task.question),
     })),
+    candidateBudget: options.candidateBudget,
     context: task.context,
     authority: FIGURE_AUTHORITY,
     registry: options.rules,
     renderPolicy: positionRenderPolicy(task.plans[0]?.snapshot),
-    limits: options.limits,
+    limits: { ...options.limits, auxiliaries: Math.min(options.limits?.auxiliaries ?? 3, 3) },
     readValue: (_plan, claim) => requestedPosition(task.question, claim),
     equalValues: (a, b) => factKey(a) === factKey(b),
   });
+  const result = {
+    ...searched,
+    generation: task.generation,
+    ...(searched.status === 'proved' && task.generation?.some((stage) => stage.capHit) ? { search: 'bounded' as const } : {}),
+  };
   if (result.status !== 'proved') return result;
   try {
     const { solution, plan, rendered } = renderPositionSolution(

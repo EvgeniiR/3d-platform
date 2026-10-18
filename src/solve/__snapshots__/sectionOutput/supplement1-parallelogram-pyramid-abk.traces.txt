@@ -2,72 +2,53 @@ question: Сечение плоскостью ABK
 answer: S = \dfrac{32\sqrt{3}}{3} \approx 18,4752
 warnings: none
 
-1. След на грани ABCD  [traces-face-ABCD]
-   \alpha=(ABK)
-   A,B\in AB
-   AB\subset\alpha
-   \alpha\cap(ABCD)=AB
-   note: A и B лежат на ребре AB и в секущей плоскости, поэтому всё ребро AB лежит в α и есть след α на грани ABCD. Сторона сечения — AB.
-2. След на грани BCS  [traces-face-BCS]
-   B\in(BCS)
-   K\in CS\subset(BCS)
-   \alpha\cap(BCS)=BK
-   note: B — вершина грани BCS, K лежит на ребре CS: обе точки лежат в секущей плоскости и в плоскости грани BCS, поэтому прямая BK — след α на этой грани. Внутри грани след — сторона сечения BK.
-3. След на грани CDS параллелен CD  [traces-face-CDS]
-   K\in CS\subset(CDS)
-   AB\subset\alpha
-   AB\parallel CD
-   \alpha\cap(CDS)=KP_{1}\parallel CD
-   KP_{1}\cap DS=P_{1}
-   note: Плоскость сечения проходит через прямую AB, параллельную CD (ABCD — параллелограмм), поэтому она пересекает плоскость грани CDS по прямой, параллельной CD, — проводим её через K. Сторона сечения — KP₁; P₁ — пересечение следа с ребром DS.
-4. След на грани ADS  [traces-face-ADS]
-   A\in(ADS)
-   P_{1}\in DS\subset(ADS)
-   \alpha\cap(ADS)=AP_{1}
-   note: A — вершина грани ADS, P₁ лежит на ребре DS: обе точки лежат в секущей плоскости и в плоскости грани ADS, поэтому прямая AP₁ — след α на этой грани. Внутри грани след — сторона сечения AP₁.
-5. Замыкаем многоугольник сечения  [traces-close]
-   \alpha\cap ABCDS=BAP_{1}K
-   note: На каждой грани, которую пересекает плоскость, найдена сторона сечения: она лежит и на поверхности многогранника, и в секущей плоскости. У выпуклого многогранника замкнутый контур этих сторон и есть всё сечение — четырёхугольник BAP₁K.
-6. Подобие треугольников SKP₁ и SCD  [trace-similarity-P1]
-   KP_{1}\parallel CD
-   \triangle SKP_{1}\sim\triangle SCD
-   \dfrac{SP_{1}}{SD}=\dfrac{SK}{SC}=\dfrac{1}{3}
-   \dfrac{DP_{1}}{P_{1}S}=2
-   note: KP₁ ∥ CD — так проведён след, поэтому прямая KP₁ отсекает от сторон угла S пропорциональные отрезки: SP₁ : SD = SK : SC.
-7. Система координат  [traces-coordinate-frame]
-   \vec e_x\perp\vec e_y,\quad\vec e_z\perp Oxy
-   |\vec e_x|=|\vec e_y|=|\vec e_z|=1
-   A=(0;0;0),\quad Ox\uparrow\uparrow AB
-   note: Начало координат — вершина A; Ox — вдоль AB, Oy — в плоскости основания, Oz — перпендикулярно основанию, в сторону вершины S. Основание лежит в плоскости Oxy (z = 0).
-8. Координаты основания  [traces-coordinate-base]
-   \ell=AB=6,\quad b=4,\quad\varphi=60^\circ
-   B=(\ell;0;0)=\left(6;\ 0;\ 0\right)
-   u=b\cos\varphi=2,\quad v=b\sin\varphi=2\sqrt{3}
-   D=(u;v;0)=\left(2;\ 2\sqrt{3};\ 0\right)
-   C=B+D=\left(8;\ 2\sqrt{3};\ 0\right)
-   note: Проекции второй заданной стороны на Ox и Oy равны b cos φ и b sin φ. В параллелограмме четвёртую вершину получаем сложением векторов сторон.
-9. Координаты вершины пирамиды  [traces-coordinate-height]
-   \vec f=\dfrac{A+C}2=\left(4;\ \sqrt{3};\ 0\right)
-   S=\vec f+(0;0;6)=\left(4;\ \sqrt{3};\ 6\right)
-   note: Сначала вычисляем координаты заданного основания высоты в плоскости основания. Прибавляем высоту по Oz.
-10. Точка K  [traces-derive-K]
-   t=\dfrac{1}{1+2}=\dfrac{1}{3}
-   \begin{aligned}K&=S+\dfrac{1}{3}\,\overrightarrow{SC}\\&=\left(4;\ \sqrt{3};\ 6\right)+\dfrac{1}{3}\,\left(4;\ \sqrt{3};\ -6\right)\\&=\left(\dfrac{16}{3};\ \dfrac{4\sqrt{3}}{3};\ 4\right)\end{aligned}
-   note: Точка K отрезка SC имеет вид S + t(C − S). При делении отрезка в отношении m:n параметр t равен m/(m+n), считая от первого конца.
-11. Вершина сечения из построения  [traces-ratio-corners]
-   P_{1}=D+\dfrac{2}{3}\,\overrightarrow{DS}=\left(\dfrac{10}{3};\ \dfrac{4\sqrt{3}}{3};\ 4\right)
-   note: Вершину сечения на ребре берём из построения: отношение, в котором она делит ребро, найдено выше.
-12. Векторное произведение для сечения  [section-area-vector]
-   \vec{u_{1}} = \overrightarrow{BA} \times \overrightarrow{BP_{1}}
-   \vec{u_{1}} = \left(0;\ 24;\ -8\sqrt{3}\right)
-   \vec{u_{2}} = \overrightarrow{BP_{1}} \times \overrightarrow{BK}
-   \vec{u_{2}} = \left(0;\ 8;\ -\dfrac{8\sqrt{3}}{3}\right)
-   \vec{u} = \vec{u_{1}}+\vec{u_{2}}
-   note: Сечение разбиваем на треугольники с общей вершиной B. Векторное произведение сторон одного треугольника по длине равно удвоенной его площади и перпендикулярно плоскости сечения, поэтому все слагаемые направлены одинаково: длина их суммы — удвоенная площадь многоугольника.
-13. Площадь сечения  [section-area]
-   \vec{u} = \left(0;\ 32;\ -\dfrac{32\sqrt{3}}{3}\right)
-   \begin{aligned}\left|\vec{u}\right|^{2}&=0^2+32^2\\&{}+\left(-\dfrac{32\sqrt{3}}{3}\right)^2\end{aligned}
-   \left|\vec{u}\right|=\sqrt{\dfrac{4096}{3}}=\dfrac{64\sqrt{3}}{3}
-   S = \dfrac{1}{2}\cdot\dfrac{64\sqrt{3}}{3}
-   S = \dfrac{32\sqrt{3}}{3}
-   note: Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.
+1. Параллельные основания сечения  [proof-26e61f5c9626cb440ee1b1ee0fd9ef70]
+   ABCD:\quad AB\parallel DC,\quad AD\parallel BC
+   P_{1}\in (DS),\quad KP_{1}\parallel CD
+   \dfrac{\overline{SK}}{\overline{SC}}=\dfrac{1}{3},\quad \dfrac{\overline{SP_{1}}}{\overline{SD}}=\dfrac{1}{3}
+   \Sigma=ABKP_{1}
+   CD=AB=6
+   KP_{1}=\dfrac{1}{3}\cdot CD=\dfrac{1}{3}\cdot 6=2
+   note: Основание — параллелограмм, поэтому его противоположные стороны параллельны. Через данную точку проводим параллель в боковой грани; теорема Фалеса даёт долю на втором ребре и длину отрезка. Полные отрезки на пересечённых гранях образуют весь замкнутый контур сечения.
+2. Диагональ и центр основания  [proof-66a604bdf026b12bc974ce7f39b47703]
+   BC=AD=4
+   \angle ABC=180^{\circ}-\angle BAD
+   AC^{2}+2\cdot BA\cdot BC\cdot \cos\angle ABC=BA^{2}+BC^{2}
+   AC^{2}+2\cdot 6\cdot 4\cdot (-\dfrac{1}{2})=36+16=52
+   AC^{2}=76
+   AO=OC,\quad O\in AC
+   AO=\dfrac{1}{2}\cdot AC=\dfrac{1}{2}\cdot 2\sqrt{19}=\sqrt{19}
+   CO=\dfrac{1}{2}\cdot AC=\dfrac{1}{2}\cdot 2\sqrt{19}=\sqrt{19}
+   SO=6,\quad SO\perp (ABC)
+   note: Соседние углы параллелограмма в сумме равны развёрнутому углу. Теорема косинусов даёт диагональ. Диагонали делятся пополам, поэтому их точка пересечения — середина диагонали. Высота пирамиды дана в условии и перпендикулярна плоскости основания.
+3. Боковые рёбра пирамиды  [proof-c1c1ecea5ff8b1186954e6900a771ef8]
+   CS^{2}=OC^{2}+OS^{2}
+   CS^{2}=19+36=55
+   BO^{2}+\dfrac{1}{4}\cdot AC^{2}=\dfrac{1}{2}\cdot BA^{2}+\dfrac{1}{2}\cdot BC^{2}
+   BO^{2}+\dfrac{1}{4}\cdot 76=\dfrac{1}{2}\cdot 36+\dfrac{1}{2}\cdot 16=26
+   BO^{2}=7
+   BS^{2}=OB^{2}+OS^{2}
+   BS^{2}=7+36=43
+   AS^{2}=OA^{2}+OS^{2}
+   AS^{2}=19+36=55
+   note: Высота перпендикулярна прямым основания через её основание; применяем теорему Пифагора. Квадрат медианы находим, исключая общий косинус из двух треугольников. Полученные расстояния до центра затем дают оставшиеся боковые рёбра.
+4. Расстояния до точки сечения  [proof-43e50c9e791e9fc8ac1b01902eb74ed8]
+   AK^{2}+\dfrac{2}{9}\cdot SC^{2}=\dfrac{2}{3}\cdot AS^{2}+\dfrac{1}{3}\cdot AC^{2}
+   AK^{2}+\dfrac{2}{9}\cdot 55=\dfrac{2}{3}\cdot 55+\dfrac{1}{3}\cdot 76=62
+   AK^{2}=\dfrac{448}{9}
+   BK^{2}+\dfrac{2}{9}\cdot SC^{2}=\dfrac{2}{3}\cdot BS^{2}+\dfrac{1}{3}\cdot BC^{2}
+   BK^{2}+\dfrac{2}{9}\cdot 55=\dfrac{2}{3}\cdot 43+\dfrac{1}{3}\cdot 16=34
+   BK^{2}=\dfrac{196}{9}
+   F\in (AB),\quad KF\perp AB
+   note: В каждой паре треугольников с общей вершиной исключаем общий косинус; доказанная доля на ребре даёт квадрат расстояния до точки деления. Затем опускаем перпендикуляр на прямую основания трапеции.
+5. Высота и площадь трапеции  [proof-5b6c756371a70f418d89b6c152bf9d19]
+   2\cdot AB\cdot \overline{AF}+KB^{2}=KA^{2}+AB^{2}
+   2\cdot 6\cdot \overline{AF}+\dfrac{196}{9}=\dfrac{448}{9}+36=\dfrac{772}{9}
+   \overline{AF}=\dfrac{16}{3}
+   KF^{2}+AF^{2}=KA^{2}
+   KF^{2}+\dfrac{256}{9}=\dfrac{448}{9}
+   KF^{2}=\dfrac{64}{3}
+   S=\dfrac{(AB+KP_{1})\cdot KF}2
+   S=\dfrac12\cdot (6+2)\cdot \dfrac{8\sqrt{3}}{3}
+   S=\dfrac{32\sqrt{3}}{3}
+   note: Вычитаем равенства Пифагора для двух треугольников с общей высотой: получаем направленную проекцию на основание. Второе равенство даёт высоту. Площадь трапеции равна произведению полусуммы параллельных оснований на высоту.

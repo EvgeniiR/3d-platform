@@ -17,20 +17,23 @@ export interface PerpendicularPlannerInput {
 }
 export interface PreparedPerpendicularTask {
   readonly status: 'ready';
+  readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
   readonly question: PerpendicularQuestion;
   readonly context: ProofContext;
   readonly plans: readonly PreparedDistancePlan[];
   readonly capability: {
+    readonly generation?: import('../planning/goalConstructions').GoalConstructionDiagnostics;
     readonly partition: string;
     readonly recipeIds: readonly string[];
-    readonly sourceKind: 'box';
+    readonly sourceKind: 'box' | 'regular-prism' | 'regular-pyramid';
   };
 }
 export type PerpendicularPreparation =
   | PreparedPerpendicularTask
   | {
       readonly status: 'outside-framework';
-      readonly reason: 'method' | 'route' | 'plane-form' | 'source-mode' | 'closure' | 'configuration';
+      readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
+      readonly reason: 'method' | 'route' | 'plane-form' | 'source-mode' | 'closure' | 'configuration' | 'generation-budget';
     }
   | { readonly status: 'invalid-input'; readonly reason: 'fields' | 'geometry' | 'definitions' | 'point-mismatch' };
 

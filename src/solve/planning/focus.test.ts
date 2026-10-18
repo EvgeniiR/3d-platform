@@ -8,7 +8,9 @@ import { search } from '../claim/search';
 import type { Claim, FactEntry, FactRevision, RuleBinding, RuleSpec, RuleView } from '../claim/types';
 import { boundPremises, makeRule } from '../rules/pilotIncidence';
 import { metricPythagoras } from '../rules/pilotMetric';
-import { focusRules } from './focus';
+import { focusRules as inferRules } from './focus';
+const focusRules: typeof inferRules = (snapshot, demands, registry, ruleIds, options) =>
+  inferRules(snapshot, demands, registry, ruleIds, { finiteOnly: true, ...options });
 
 const binding: RuleBinding = { kind: 'metric.pythagoras', at: 'A', a: 'B', b: 'C' };
 const entries = (claims: readonly Claim[]): readonly FactEntry[] => immutable(claims.map((claim) => ({ key: factKey(claim), claim })));
@@ -38,6 +40,77 @@ function observedRule() {
 }
 
 describe('finite focused proposal enumeration', () => {
+  it('keeps ordered triangle hints and independently checked metadata when sharing polygon inference', () => {
+    const seen: RuleView[] = [];
+    const original: RuleSpec = {
+      ...metricPythagoras,
+      *propose(view) {
+        seen.push(view);
+      },
+    };
+    const polygon = ['A', 'B', 'C', 'D'];
+    const focused = focusRules(snapshot, [], [original], [], { infer: [original.id], inferPolygons: [polygon] });
+    collect(focused[0], []);
+    expect(seen[0].requestedTriangles).toEqual([
+      ['C', 'A', 'B'],
+      ['C', 'D', 'A'],
+      ['D', 'B', 'C'],
+      ['D', 'A', 'B'],
+    ]);
+    expect(Object.isFrozen(seen[0].requestedTriangles)).toBe(true);
+    expect(seen[0].requestedTriangleScope).toBe(true);
+    expect(focused[0].check).toBe(original.check);
+    expect(focused[0].revision).toBe(original.revision);
+  });
+
+  it('rejects missing, disabled and conflicting theorem declarations before search', () => {
+    const demand = { binding, facts: [R] };
+    expect(() => focusRules(snapshot, [demand], [])).toThrow('unregistered rule: metric.pythagoras');
+    expect(() => focusRules(snapshot, [demand], [metricPythagoras], [])).toThrow('disables a requested rule');
+    expect(() => focusRules(snapshot, [], [metricPythagoras], [], { infer: ['source.admit'] })).toThrow('unregistered rule');
+    expect(() => focusRules(snapshot, [], [metricPythagoras, metricPythagoras])).toThrow('Duplicate rule registration');
+  });
+
+  it('discovers undeclared theorem applications while keeping checked source admission focused', () => {
+    const sourceDemand = { binding: { kind: 'source.admit' as const, source: 'edge' }, facts: [] };
+    const inferred = graphRule(binding, [R], [X], 1);
+    const rules = [source(), inferred];
+    const focused = focusRules(snapshot, [sourceDemand], rules, undefined, { infer: [binding.kind] });
+    expect(focused[1]).toBe(inferred);
+    const found = search({
+      snapshot,
+      rules: focused,
+      authority: fixtureAuthority,
+      context: PILOT_PROOF_CONTEXT,
+      goal: (claim) => factKey(claim) === factKey(X),
+    });
+    expect(found.status).toBe('proved');
+    if (found.status !== 'proved') return;
+    expect(found.proof.applications.map((app) => app.rule)).toContain(binding.kind);
+    expect(replay(snapshot, found.candidate, found.store, rules, {}, fixtureAuthority, { context: PILOT_PROOF_CONTEXT }).ok).toBe(true);
+    const omitted = search({
+      snapshot,
+      rules: focusRules(snapshot, [sourceDemand], rules),
+      authority: fixtureAuthority,
+      context: PILOT_PROOF_CONTEXT,
+      goal: (claim) => factKey(claim) === factKey(X),
+    });
+    expect(omitted.status).toBe('not-found');
+  });
+
+  it('keeps ready finite requests when the same theorem also has explicit independent inference', () => {
+    const requested = { binding, facts: [R] };
+    const original = graphRule(binding, [R], [X]);
+    const [focused] = focusRules(snapshot, [requested], [original], undefined, { infer: [binding.kind], gated: true });
+    expect(focused.discovery).toMatchObject({ kind: 'fact-shapes', shapes: [factShape(R)] });
+    expect(focused.deferredDiscovery).toBeTypeOf('function');
+    expect(focused.check).toBe(original.check);
+    expect(focused.cost).toBe(original.cost);
+    const view: RuleView = { snapshot, facts: entries([R]), spend: () => true };
+    expect([...focused.deferredDiscovery!(view)]).toEqual([...original.propose(view)]);
+    expect([...focused.propose(view)]).toEqual([...original.propose(view)]);
+  });
+
   it('passes exact immutable ordered bindings and the complete per-rule fact union', () => {
     const reverse: RuleBinding = { kind: 'metric.pythagoras', at: 'A', a: 'C', b: 'B' };
     let seen: RuleView | undefined;

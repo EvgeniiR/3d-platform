@@ -215,6 +215,7 @@ describe('a moved section and its task', () => {
       // No press repeats the sentence as the reason it cannot build corners that are not there.
       const actions = objectActions({ state: moved, faces: facesOf(moved.scene), projectionBase: null }, { kind: 'section', id });
       expect(actions.map((action) => action.id)).not.toContain('section-parts');
+      expect(actions.map((action) => action.id)).not.toContain('section-polyhedra');
       expect(actions.some((action) => action.hint?.includes('касается'))).toBe(false);
     }
   });

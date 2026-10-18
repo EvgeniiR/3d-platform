@@ -1,4 +1,5 @@
 /** Area theorems consume proved metric and partition evidence, never coordinate areas. */
+import { polygonFans } from '../claim/polygonFans';
 import { factKey } from '../claim/identity';
 import type { BoundRuleView, Claim, Cycle, RuleBinding, RuleRegistry, RuleView, Square, Triple } from '../claim/types';
 import {
@@ -155,12 +156,8 @@ export const sectionAreaFan = makeRule({
     for (const { claim } of view.facts) {
       if (!view.spend()) return;
       if (claim.kind !== 'convex-polygon' || !validCycle(claim.cycle)) continue;
-      for (let start = 0; start < claim.cycle.length; start++) {
-        if (!view.spend()) return;
-        const cycle = [...claim.cycle.slice(start), ...claim.cycle.slice(0, start)];
-        const triangles: Triple[] = cycle.slice(1, -1).map((p, i) => [cycle[0], p, cycle[i + 2]]);
-        yield { kind: 'section.area-fan', cycle: claim.cycle, triangles };
-      }
+      if (view.requestedPolygons && !view.requestedPolygons.some((cycle) => sameCycle(cycle, claim.cycle))) continue;
+      for (const triangles of polygonFans(claim.cycle, view.spend)) yield { kind: 'section.area-fan', cycle: claim.cycle, triangles };
     }
   },
   bound: {
@@ -376,6 +373,8 @@ export const sectionAreaProjection = makeRule({
             if (!view.spend()) return;
             if (a.claim.kind !== 'convex-polygon' || b.claim.kind !== 'convex-polygon' || a.claim.cycle.length !== b.claim.cycle.length)
               continue;
+            const targetCycle = a.claim.cycle;
+            if (view.requestedPolygons && !view.requestedPolygons.some((cycle) => sameCycle(cycle, targetCycle))) continue;
             for (const order of [b.claim.cycle, [...b.claim.cycle].reverse()])
               for (let start = 0; start < order.length; start++) {
                 if (!view.spend()) return;

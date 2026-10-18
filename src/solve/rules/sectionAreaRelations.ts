@@ -78,7 +78,30 @@ export const sectionAreaParallelBases = makeRule({
   chapter: 'planimetry',
   cost: 1,
   print: 'step',
-  bindings: (view) => demanded(view, 'section.area-parallel-bases'),
+  *bindings(view) {
+    // Explicit requests remain optional acceleration; the theorem's mathematical
+    // roles can be enumerated from any proved quadrilateral and known altitude.
+    yield* demanded(view, 'section.area-parallel-bases');
+    for (const { claim } of view.facts) {
+      if (!view.spend()) return;
+      if (claim.kind !== 'convex-polygon' || claim.cycle.length !== 4) continue;
+      if (view.requestedPolygons && !view.requestedPolygons.some((cycle) => sameCycle(cycle, claim.cycle))) continue;
+      const cycle = claim.cycle as readonly [string, string, string, string];
+      for (let at = 0; at < 4; at++) {
+        const first = [cycle[at], cycle[(at + 1) % 4]] as const;
+        const second = [cycle[(at + 2) % 4], cycle[(at + 3) % 4]] as const;
+        for (const { claim: incidence } of view.facts) {
+          if (!view.spend()) return;
+          if (incidence.kind !== 'on-line' || !sameLine(incidence.line, first)) continue;
+          for (const vertex of second) {
+            if (!view.spend()) return;
+            if (vertex !== incidence.point)
+              yield { kind: 'section.area-parallel-bases', cycle, bases: [first, second], vertex, foot: incidence.point };
+          }
+        }
+      }
+    }
+  },
   hypotheses(snapshot, { cycle, bases, vertex, foot }, facts) {
     if (
       cycle.length !== 4 ||

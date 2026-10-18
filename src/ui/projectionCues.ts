@@ -23,6 +23,7 @@ import type { Pt2, Vec } from '../geometry/vec';
 import { radToNumber } from '../math/rad';
 import { vApprox } from '../math/vec3';
 import { angleMark } from '../scene/cueShapes';
+import { ownsCueStroke, uniqueCues } from '../scene/cueStrokes';
 import { cssColor, PALETTE } from '../scene/palette';
 import type { Cue } from '../solve/types';
 
@@ -159,6 +160,7 @@ function across(from: Pt2, to: Pt2): Pt2 {
  * its own place draws no second letter there, as in the scene.
  */
 export function projectCues(projection: Projection, cues: readonly Cue[], named: readonly NamedPoint[] = []): ProjectionOverlay[] {
+  cues = uniqueCues(cues);
   const flat = (at: Vec): Pt2 => spaceToFlat(projection, at);
   const shapes: ProjectionOverlay[] = [];
   const span = Math.max(projection.bounds.max[0] - projection.bounds.min[0], projection.bounds.max[1] - projection.bounds.min[1], 1e-6);
@@ -208,19 +210,21 @@ export function projectCues(projection: Projection, cues: readonly Cue[], named:
       case 'vector': {
         const from = flat(vApprox(cue.from));
         const to = flat(vApprox(cue.to));
-        shapes.push({
-          id,
-          kind: 'segment',
-          at: [from, to],
-          color,
-          ...(cue.kind === 'segment' && cue.dashed ? { dashed: true } : {}),
-          ...(cue.kind === 'vector' ? { arrow: true } : {}),
-        });
+        if (ownsCueStroke(cues, index, cue.from, cue.to, false))
+          shapes.push({
+            id,
+            kind: 'segment',
+            at: [from, to],
+            color,
+            ...(cue.kind === 'segment' && cue.dashed ? { dashed: true } : {}),
+            ...(cue.kind === 'vector' ? { arrow: true } : {}),
+          });
         // A vector is named past its middle, towards the arrow, as in the scene. A segment seen
         // end-on is a point of the drawing: its name would print over that vertex's letter.
         const share = cue.kind === 'vector' ? 0.55 : 0.5;
         const endOn = (to[0] - from[0]) ** 2 + (to[1] - from[1]) ** 2 <= near;
-        if (!endOn) label(cue.label, [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share], across(from, to));
+        if (!endOn && (cue.kind !== 'vector' || ownsCueStroke(cues, index, cue.from, cue.to, false)))
+          label(cue.label, [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share], across(from, to));
         break;
       }
       case 'polygon': {
@@ -228,6 +232,7 @@ export function projectCues(projection: Projection, cues: readonly Cue[], named:
         shapes.push({ id, kind: 'polygon', at: corners.map(flat), color, filled: cue.filled });
         // The outline follows the shared visibility rule, like the section's own sides.
         for (let side = 0; side < corners.length; side += 1) {
+          if (!ownsCueStroke(cues, index, cue.points[side], cue.points[(side + 1) % corners.length], false)) continue;
           const spans = projectVisibilitySpans(projection, corners[side], corners[(side + 1) % corners.length]);
           for (const [piece, part] of spans.entries()) {
             shapes.push({ id: `${id}-side-${side}-${piece}`, kind: 'segment', at: [part.a, part.b], color, hidden: part.hidden });

@@ -3,6 +3,9 @@ import type { Cycle, LineRef, Placement, PlaneRecord, PointId, PointRecord, Proo
 import type { RuleDemand } from '../planning/demandTypes';
 import type { RouteCode } from '../routes';
 
+/** Default search resource allowance; mathematical source admission does not depend on it. */
+export const DEFAULT_SECTION_AUXILIARIES = 8;
+
 export interface SectionPlanRecipe {
   readonly id: string;
   readonly question: { readonly kind: 'section' | 'section-kind'; readonly plane: string };

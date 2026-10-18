@@ -1,3 +1,5 @@
+import { polygonStructure } from './polygonStructure';
+import type { CoordinateCrossResult, CoordinateOperations } from './coordinateOperations';
 import { tr } from '../i18n/messages';
 /** Formatting of the derivations: numbers substituted into formulas the way a solution writes them. */
 
@@ -38,7 +40,7 @@ import {
 } from '../math/format';
 import { type V3, vCross, vEq, vLenSq, vSub } from '../math/vec3';
 import { polygonAreaVector } from '../geometry/section';
-import type { Pt, SolutionStep } from './types';
+import type { Cue, Pt, SolutionStep } from './types';
 
 /** A quantity known exactly, or only symbolically (when a root cannot be extracted). */
 export interface ExactOrApprox {
@@ -626,6 +628,19 @@ export function polygonAreaLines(
   return { lines: [...vector.lines, ...closing.lines], area: closing.area };
 }
 
+/** First use computes the raw vector; later uses explicitly read its established symbol. */
+export function coordinateCrossLines(result: CoordinateCrossResult, symbol: string): string[] {
+  const { operation, use, raw } = result;
+  const [a, b] = operation.operands;
+  const reference = `${use.orientation === -1 ? '-' : ''}${operation.symbol}`;
+  if (!use.establishes) return [`${symbol}=${reference}=${vecToTex(raw)}`];
+  return [
+    `${operation.symbol}=${vectorTex(a[0], a[1])}\\times${vectorTex(b[0], b[1])}`,
+    `${operation.symbol}=${crossDeterminantTex(vSub(a[1].position, a[0].position), vSub(b[1].position, b[0].position))}=${vecToTex(raw)}`,
+    ...(symbol === operation.symbol ? [] : [`${symbol}=${operation.symbol}`]),
+  ];
+}
+
 /**
  * The first half of `polygonAreaLines`: the cross product of each triangle's two sides and,
  * for a polygon of more than three corners, their sum, which is the vector `u⃗` whose length
@@ -657,31 +672,118 @@ export function polygonAreaVectorLines(
   return { lines, sum };
 }
 
+/** One checked structural identity replaces repeated triangle products while retaining the full contour. */
+export function structuralPolygonAreaVectorLines(
+  labels: readonly PolygonLabel[],
+  polygon: readonly V3[],
+  vector: string,
+  operations?: CoordinateOperations,
+  step = 'section-area-structure',
+): { lines: string[]; note: string; sum: V3; cues: Cue[]; defines?: string } | null {
+  const structure = polygonStructure(polygon);
+  if (!structure) return null;
+  const corners = operations && polygon.map((position, i) => operations.point(position, labels[i].display));
+  const checked = corners && operations?.areaStructure(corners, step);
+  const product = checked?.product;
+  const names = labels.map((label) => label.tex);
+  const arrow = (a: number, b: number) => `\\overrightarrow{${names[a]}${names[b]}}`;
+  const cross = product?.use.establishes ? product.operation.symbol : `${vector}_{*}`;
+  const lines: string[] = [];
+  let note: string;
+  let defines: string | undefined;
+  const cues: Cue[] = [];
+  if (structure.kind === 'parallelogram') {
+    lines.push(`${arrow(0, 1)}=${arrow(3, 2)}=${vecToTex(structure.first)}`, `${arrow(0, 3)}=${arrow(1, 2)}=${vecToTex(structure.second)}`);
+    if (product && !product.use.establishes) lines.push(`${cross}=${arrow(0, 1)}\\times${arrow(0, 3)}`);
+    lines.push(
+      ...(product ? coordinateCrossLines(product, cross) : [`${cross}=${arrow(0, 1)}\\times${arrow(0, 3)}=${vecToTex(structure.cross)}`]),
+    );
+    lines.push(`${vector}=2${cross}=${vecToTex(structure.sum)}`);
+    note = tr(
+      'Противоположные стороны попарно равны как векторы: многоугольник — параллелограмм. Диагональ — сумма соседних сторон, поэтому линейность позволяет использовать уже найденное произведение любого треугольника контура. Его удвоение даёт векторную площадь.',
+    );
+  } else {
+    const centerName = product?.operation.operands[0][0].name;
+    defines = centerName && checked?.introducesCenter ? displayName(centerName) : undefined;
+    cues.push(
+      { kind: 'point', at: structure.center, ...(centerName ? { label: displayName(centerName) } : {}), color: 'b' },
+      ...polygon.map((point): Cue => ({ kind: 'segment', from: structure.center, to: point, color: 'aux' })),
+      { kind: 'polygon', points: [structure.center, polygon[0], polygon[1]], filled: true, color: 'a' },
+    );
+    const c = centerName ? `\\mathbf r_{${escapeName(centerName)}}` : '\\mathbf c';
+    // Indexed formulas cover the whole retained cycle without widening a formula to dozens of letters.
+    lines.push(
+      `${c}=\\dfrac1{${polygon.length}}\\sum_{i=1}^{${polygon.length}}\\mathbf r_i=${vecToTex(structure.center)}`,
+      `\\|\\mathbf r_i-${c}\\|^2=${radToTex(structure.radiusSquared)}`,
+      `\\|\\mathbf r_{i+1}-\\mathbf r_i\\|^2=${radToTex(structure.sideSquared)},\\quad 1\\le i\\le ${polygon.length}`,
+      `${cross}=(\\mathbf r_1-${c})\\times(\\mathbf r_2-${c})`,
+      ...(product && !product.use.establishes
+        ? coordinateCrossLines(product, cross)
+        : [`${cross}=${crossDeterminantTex(structure.first, structure.second)}=${vecToTex(structure.cross)}`]),
+      `${vector}=${polygon.length}${cross}=${vecToTex(structure.sum)}`,
+    );
+    note = tr(
+      'Радиус-векторы rᵢ следуют полному обходу многоугольника, rₙ₊₁ = r₁. Центр — их среднее. Равные радиусы и стороны дают равные центральные треугольники; их векторные площади сонаправлены, поэтому достаточно одного произведения и множителя n.',
+    );
+  }
+  return { lines, note, sum: structure.sum, cues, ...(defines ? { defines } : {}) };
+}
+
 /** Triangulation, accumulation, and conversion to area are distinct mathematical actions. */
 export function polygonAreaSteps(
   labels: readonly PolygonLabel[],
   polygon: readonly V3[],
   namedTriangle?: (triangle: readonly V3[]) => string | null,
+  operations?: CoordinateOperations,
 ): SolutionStep[] {
   const cue = { kind: 'polygon' as const, points: [...polygon], color: 'result' as const, filled: true };
   const sum = polygonAreaVector(polygon);
   const steps: SolutionStep[] = [];
+  const structural = structuralPolygonAreaVectorLines(labels, polygon, '\\vec{u}', operations);
+  if (structural) {
+    steps.push({
+      id: 'section-area-structure',
+      title: tr('Векторная площадь многоугольника'),
+      lines: structural.lines,
+      note: structural.note,
+      ...(structural.defines ? { defines: structural.defines } : {}),
+      cues: [cue, ...structural.cues],
+    });
+    steps.push({
+      id: 'section-area',
+      title: tr('Площадь сечения'),
+      lines: areaFromVectorLines('u', 'S', sum).lines,
+      note: tr('Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.'),
+      cues: [cue],
+    });
+    return steps;
+  }
   for (let corner = 1; corner + 1 < polygon.length; corner += 1) {
     const u = vSub(polygon[corner], polygon[0]);
     const v = vSub(polygon[corner + 1], polygon[0]);
     const piece = polygon.length === 3 ? '\\vec{u}' : `\\vec{u_{${corner}}}`;
     const triangle = [polygon[0], polygon[corner], polygon[corner + 1]];
     const name = namedTriangle?.(triangle) ?? `${labels[0].display}${labels[corner].display}${labels[corner + 1].display}`;
+    const stepId = `section-area-triangle-${corner}`;
+    const points = triangle.map((position, index) => operations?.point(position, labels[[0, corner, corner + 1][index]].display));
+    const product = operations?.cross([points[0]!, points[1]!], [points[0]!, points[2]!], stepId);
     steps.push({
-      id: `section-area-triangle-${corner}`,
+      id: stepId,
       title: tr('Векторное произведение для треугольника {{0}}', [name]),
-      lines: [
-        `${piece}=\\overrightarrow{${labels[0].tex}${labels[corner].tex}}\\times\\overrightarrow{${labels[0].tex}${labels[corner + 1].tex}}`,
-        equalityChainTex([piece, crossDeterminantTex(u, v), vecToTex(vCross(u, v))]),
-      ],
-      note: tr(
-        'Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.',
-      ),
+      lines: product
+        ? coordinateCrossLines(product, piece)
+        : [
+            `${piece}=\\overrightarrow{${labels[0].tex}${labels[corner].tex}}\\times\\overrightarrow{${labels[0].tex}${labels[corner + 1].tex}}`,
+            equalityChainTex([piece, crossDeterminantTex(u, v), vecToTex(vCross(u, v))]),
+          ],
+      note:
+        product && !product.use.establishes
+          ? tr(
+              'Используем уже найденное векторное произведение с учётом порядка сомножителей; его длина равна удвоенной площади треугольника.',
+            )
+          : tr(
+              'Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.',
+            ),
       cues: [{ kind: 'polygon', points: triangle, color: 'a', filled: true }],
     });
   }

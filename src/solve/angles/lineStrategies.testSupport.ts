@@ -19,12 +19,14 @@ import { focusAngleRules } from './demands';
 import { regularDiameterIncidence } from '../rules/regularDiameter';
 import { sectionDiagonalMidpoints, sectionParallelogram } from '../rules/sectionShapes';
 import { definitionNativeRectangle } from '../rules/nativeSolidProperties';
+import { squareDiagonalDirections } from '../rules/pilotSquarePyramid';
 import { planLines } from './lineStrategies';
 
 export const LINE_TEST_RULES: RuleRegistry = [
   ...new Map(
     [
       ...POINT_PLANE_RULES,
+      squareDiagonalDirections,
       ...ELEMENTARY_METRIC_RULES,
       ...ANGLE_METRIC_RULES,
       ...TRANSLATION_RULES,

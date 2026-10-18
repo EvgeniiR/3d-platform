@@ -300,4 +300,11 @@ export const ORACLE_REASONS: Readonly<Record<string, string>> = {
     'Exact check with the Gram matrix of the prism: the bases KLM and NPQ are equilateral triangles with squared side 9 (midlines of the base), and the lateral edges KN, LP, MQ are equal to AA1, parallel to each other and perpendicular to the base, so it is a regular triangular prism.',
   'supplement1-prism-polyhedron-volume-midpoints':
     'The base is an equilateral triangle with side 3 (area 9*sqrt(3)/4) and the height is the lateral edge 6, so V=9*sqrt(3)/4*6=27*sqrt(3)/2.',
+  'school-pyramid4-diagonals-perpendicular': 'The base is a square; with AB and AD as vectors, AC·BD = (AB+AD)·(AD-AB) = |AD|²-|AB|² = 0.',
+  'school-pyramid4-diagonal-plane-perpendicular':
+    'AC is perpendicular to BD (square) and to the height SO, with SO and BD meeting at O in the plane SBD; so AC is perpendicular to that plane.',
+  'school-pyramid4-axial-plane-perpendicular':
+    'The height SO lies in the plane SAC and is perpendicular to the base ABC, so the planes are perpendicular.',
+  'school-cube-corner-volume-ratio':
+    'With the cube edge as unit, V(ABDA1)=1/6 and V(APQR)=(1/2)^3*1/6=1/48, so the remainder is 1/6-1/48=7/48 and the ratio is 1/7.',
 };

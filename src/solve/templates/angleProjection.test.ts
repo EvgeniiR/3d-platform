@@ -9,7 +9,8 @@ import { replay } from '../claim/replay';
 import { holds } from '../claim/truth';
 import type { Application, Claim, NamingContext, PointRecord, RuleBinding, RuleSpec } from '../claim/types';
 import { ANGLE_PROJECTION_RULES } from '../rules/angleProjection';
-import { LIBRARY, loadLibraryTask } from '../../tasks/library';
+import { LIBRARY } from '../../tasks/library';
+import { librarySolve } from '../../tasks/libraryCorpus.testSupport';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { solve } from '../solvers';
 import { templateScene } from '../../test/scenes';
@@ -250,14 +251,7 @@ describe('a line-plane proof ends in the function the answer is written with', (
   it('covers a sweep of the book', () => expect(tasks.length).toBeGreaterThanOrEqual(8));
   it.each(tasks.map((task) => task.id))('closes %s in its answer function', (id) => {
     const task = tasks.find((candidate) => candidate.id === id)!;
-    const loaded = loadLibraryTask(task);
-    if (!loaded.ok) throw Error(loaded.error);
-    const input = assembleSolveInput({
-      ...loaded.loaded,
-      taskKind: task.kind,
-      statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false, generator: { kind: 'library', taskId: task.id } },
-    });
-    const result = solve(task.kind, { ...input, method: 'synthetic', scale: null });
+    const result = librarySolve(task, 'synthetic', { scale: null });
     if (!result.ok) return;
     const closing = result.solution.steps
       .flatMap((step) => step.lines)

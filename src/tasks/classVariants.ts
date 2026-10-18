@@ -107,7 +107,7 @@ import { tr } from '../i18n/messages';
 import type { AnswerDefinitions } from '../solve/answerDefinitions';
 import { storedStatement, type StatementState } from '../app/document';
 import type { AppState } from '../app/store';
-import { PLAIN_SCALE, dimensionalPlain } from '../math/dimension';
+import { PLAIN_SCALE, dimensionalPlain, measuredLabel } from '../math/dimension';
 import { decimalLabel } from '../i18n/numbers';
 import { radIsSimpleRational } from '../math/format';
 import { tryParseExact } from '../math/parse';
@@ -116,7 +116,7 @@ import { mapBodyRefs } from '../model/bodies';
 import { computeFigure } from '../model/figure';
 import { resolveScene } from '../model/resolveScene';
 import { rebuildFromTemplate, sceneFromTemplate } from '../model/sceneTemplate';
-import { activeParams, getTemplate, parameterSentenceLabel } from '../model/templates';
+import { activeParams, getTemplate, parameterSentenceLabel, resolveTemplateDimensions } from '../model/templates';
 import { presentTemplate } from '../model/templatePresentation';
 import { templateNativeSlots } from '../model/templateNativeSlots';
 import type { PointDef, Scene, SceneBody } from '../model/types';
@@ -243,6 +243,7 @@ function numberOf(raw: string): number | null {
 interface Group {
   keys: string[];
   original: Frac;
+  dimensionPower: 1 | 2 | 3;
 }
 
 interface Plan {
@@ -255,8 +256,10 @@ interface Plan {
   /** The lengths that vary, one group each. */
   groups: Group[];
   /** Every length of the template in its order, with its group (or -1: held as written) and original value. */
-  profile: { key: string; group: number; original: number }[];
+  profile: { key: string; group: number; original: number; dimensionPower: 1 | 2 | 3 }[];
   manualNumbers: boolean;
+  /** Inverse givens keep the proportions of the actual derived lengths, never compare volume with length. */
+  derivedProfile?: Record<string, number>;
 }
 
 function stableJson(value: unknown): string {
@@ -363,7 +366,13 @@ function statedLengths(
       }
     }
     if (value && stated) varied.push({ key, value });
-    profile.push({ key, group: -1, original: value ? fracValue(value) : (numberOf(base[key]) ?? 1) });
+    const definition = getTemplate(templateId)?.params.find((param) => param.key === key);
+    profile.push({
+      key,
+      group: -1,
+      original: value ? fracValue(value) : (numberOf(base[key]) ?? 1),
+      dimensionPower: definition?.kind === 'expr' ? (definition.dimensionPower ?? 1) : 1,
+    });
   }
   return { varied, profile };
 }
@@ -391,14 +400,46 @@ function planOf(task: ClassVariantsTask): PlanOutcome {
   if (varied.length === 0) return { ok: false, code: 'no-stated-lengths' };
 
   // Two parameters that happen to hold the same number are a coincidence of the numbers, not a property of the figure.
-  const groups: Group[] = varied.map(({ key, value }) => ({ keys: [key], original: value }));
+  const groups: Group[] = varied.map(({ key, value }) => {
+    const definition = lengths.find((param) => param.key === key)!;
+    return { keys: [key], original: value, dimensionPower: definition.dimensionPower ?? 1 };
+  });
   for (const entry of profile) entry.group = groups.findIndex((group) => group.keys.includes(entry.key));
 
   const manualNumbers = task.statement.nodes.some((node) => node.kind === 'text' && /[0-9]/.test(node.text));
   const presented = presentTemplate(template, task.scene).params;
   const labels = Object.fromEntries(presented.map((param) => [param.key, param.label]));
   const sentenceLabels = Object.fromEntries(presented.map((param) => [param.key, parameterSentenceLabel(param)]));
-  return { ok: true, plan: { templateId: state.id, labels, sentenceLabels, base, groups, profile, manualNumbers } };
+  let derivedProfile: Record<string, number> | undefined;
+  if (groups.some((group) => group.dimensionPower > 1)) {
+    try {
+      const lengthKeys = new Set(
+        template.params
+          .filter((parameter) => parameter.kind === 'expr' && (parameter.dimensionPower ?? 1) === 1)
+          .map((parameter) => parameter.key),
+      );
+      derivedProfile = Object.fromEntries(
+        Object.entries(resolveTemplateDimensions(state.id, base))
+          .filter(([key]) => lengthKeys.has(key))
+          .map(([key, value]) => [key, radToNumber(value)]),
+      );
+    } catch {
+      return { ok: false, code: 'literal-points' };
+    }
+  }
+  return {
+    ok: true,
+    plan: {
+      templateId: state.id,
+      labels,
+      sentenceLabels,
+      base,
+      groups,
+      profile,
+      manualNumbers,
+      ...(derivedProfile ? { derivedProfile } : {}),
+    },
+  };
 }
 
 /** One scale for the whole figure: every length of the template moves together. */
@@ -447,6 +488,8 @@ export interface ClassVariantsLength {
   label: string;
   /** The value in the document, as written. */
   original: string;
+  dimensionPower?: 1 | 2 | 3;
+  inputLabel?: string;
 }
 
 /** The lengths a teacher types for a variant of their own, in the template's order; empty for a task that cannot have variants. */
@@ -460,6 +503,12 @@ export function classVariantsLengths(task: ClassVariantsTask): ClassVariantsLeng
       key,
       label: planned.plan.labels[key] ?? key,
       original: planned.plan.base[key],
+      dimensionPower: planned.plan.groups.find((group) => group.keys.includes(key))!.dimensionPower,
+      inputLabel: measuredLabel(
+        planned.plan.labels[key] ?? key,
+        task.scale,
+        planned.plan.groups.find((group) => group.keys.includes(key))!.dimensionPower,
+      ),
     }));
 }
 
@@ -514,7 +563,21 @@ interface Candidate {
 }
 
 /** The numerators a length may take, for a sweep: from half the original up to `growth` times it. */
-function rangeOf(original: Frac, single: boolean, sweep: Sweep): { low: number; high: number; unrestricted: boolean } {
+function rangeOf(original: Frac, single: boolean, sweep: Sweep, power = 1): { low: number; high: number; unrestricted: boolean } {
+  if (power > 1) {
+    const root = Math.round(fracValue(original) ** (1 / power));
+    if (single && root ** power === fracValue(original) && root <= SINGLE_LENGTH_RANGE.high)
+      return {
+        low: SINGLE_LENGTH_RANGE.low ** power * original.d,
+        high: SINGLE_LENGTH_RANGE.high ** power * original.d,
+        unrestricted: true,
+      };
+    return {
+      low: Math.max(1, Math.ceil(original.n / SPREAD ** power)),
+      high: Math.min(Math.floor(original.n * sweep.growth ** power), Math.max(sweep.integerCeiling ** power * original.d, original.n)),
+      unrestricted: false,
+    };
+  }
   if (single && original.d === 1 && original.n <= SINGLE_LENGTH_RANGE.high) return { ...SINGLE_LENGTH_RANGE, unrestricted: true };
   const low = Math.max(1, Math.ceil(original.n / SPREAD));
   const high =
@@ -532,6 +595,38 @@ function valuesOf(original: Frac, single: boolean, sweep: Sweep): Frac[] {
   return values
     .sort((a, b) => near(a) - near(b) || fracValue(a) - fracValue(b))
     .slice(0, unrestricted ? values.length : sweep.valuesPerGroup);
+}
+
+/** Numeric givens scale with their dimension: a volume changes by the cube of a length factor. */
+function quantityValues(group: Group, single: boolean, sweep: Sweep): Frac[] {
+  const power = group.dimensionPower;
+  if (power === 1) return valuesOf(group.original, single, sweep);
+  const n = Math.round(group.original.n ** (1 / power)),
+    d = Math.round(group.original.d ** (1 / power));
+  const root = n ** power === group.original.n && d ** power === group.original.d ? frac(n, d) : null;
+  const values = root
+    ? valuesOf(root, single, sweep).map((value) => frac(value.n ** power, value.d ** power))
+    : [
+        [1, 2],
+        [2, 3],
+        [3, 4],
+        [4, 5],
+        [1, 1],
+        [5, 4],
+        [4, 3],
+        [3, 2],
+        [2, 1],
+        [3, 1],
+      ].map(([n, d]) => frac(group.original.n * n ** power, group.original.d * d ** power));
+  const { low, high } = rangeOf(group.original, single, sweep, power);
+  return values.filter(
+    (value) =>
+      Number.isSafeInteger(value.n) &&
+      Number.isSafeInteger(value.d) &&
+      (group.original.d !== 1 || value.d === 1) &&
+      fracValue(value) * group.original.d >= low &&
+      fracValue(value) * group.original.d <= high,
+  );
 }
 
 function compareValues(a: readonly Frac[], b: readonly Frac[]): number {
@@ -568,11 +663,38 @@ function profileHolds(plan: Plan, valueOf: (entry: ProfileEntry) => number | nul
       const b = plan.profile[j];
       const vb = valueOf(b);
       // Two lengths of one group move together: their ratio is the original's.
-      if (vb === null || (a.group >= 0 && a.group === b.group)) continue;
+      if (vb === null || a.dimensionPower !== b.dimensionPower || (a.group >= 0 && a.group === b.group)) continue;
       if (!pairAllowed(a, va, b, vb)) return false;
     }
   }
   return true;
+}
+
+/** Geometric proportions use the lengths resolved from volume, with exact reconstruction before numeric ranking. */
+function derivedProfileHolds(plan: Plan, params: Record<string, string>): boolean {
+  if (!plan.derivedProfile) return true;
+  try {
+    const dimensions = resolveTemplateDimensions(plan.templateId, params);
+    const entries = Object.entries(plan.derivedProfile);
+    for (let i = 0; i < entries.length; i++)
+      for (let j = i + 1; j < entries.length; j++) {
+        const [a, originalA] = entries[i],
+          [b, originalB] = entries[j];
+        if (!dimensions[a] || !dimensions[b]) return false;
+        if (
+          !pairAllowed(
+            { key: a, group: -1, original: originalA, dimensionPower: 1 },
+            radToNumber(dimensions[a]),
+            { key: b, group: -1, original: originalB, dimensionPower: 1 },
+            radToNumber(dimensions[b]),
+          )
+        )
+          return false;
+      }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** The lengths of a candidate or of a variant as one string, in the order of the groups: its identity within a task. */
@@ -592,7 +714,7 @@ function lengthsKey(plan: Plan, params: Record<string, string>): string {
  * numbers stay whole and values lie in the range of the sweep.
  */
 function enumerateCandidates(plan: Plan, sweep: Sweep, skip: ReadonlySet<string>): Candidate[] {
-  const choices = plan.groups.map((group) => valuesOf(group.original, plan.groups.length === 1, sweep));
+  const choices = plan.groups.map((group) => quantityValues(group, plan.groups.length === 1, sweep));
   const result: Candidate[] = [];
   const chosen: Frac[] = [];
   const valueOf = (entry: ProfileEntry): number | null => {
@@ -601,11 +723,13 @@ function enumerateCandidates(plan: Plan, sweep: Sweep, skip: ReadonlySet<string>
   };
   const walk = (depth: number): void => {
     if (depth === choices.length) {
+      if (!derivedProfileHolds(plan, paramsFor(plan, chosen))) return;
       const same = chosen.every((value, index) => value.n === plan.groups[index].original.n && value.d === plan.groups[index].original.d);
       const key = chosen.map(fracText).join('|');
       if (!same && !skip.has(key)) {
         const distance = chosen.reduce(
-          (sum, value, index) => sum + Math.abs(Math.log(fracValue(value) / fracValue(plan.groups[index].original))),
+          (sum, value, index) =>
+            sum + Math.abs(Math.log(fracValue(value) / fracValue(plan.groups[index].original))) / plan.groups[index].dimensionPower,
           0,
         );
         result.push({ values: [...chosen], distance, key });
@@ -626,11 +750,15 @@ function enumerateCandidates(plan: Plan, sweep: Sweep, skip: ReadonlySet<string>
 function withinProfile(plan: Plan, values: readonly Frac[]): boolean {
   const single = plan.groups.length === 1;
   const inRange = plan.groups.every((group, index) => {
-    const { low, high } = rangeOf(group.original, single, SECOND_SWEEP);
+    const { low, high } = rangeOf(group.original, single, SECOND_SWEEP, group.dimensionPower);
     const scaled = fracValue(values[index]) * group.original.d;
     return scaled >= low - EPSILON && scaled <= high + EPSILON && (group.original.d !== 1 || values[index].d === 1);
   });
-  return inRange && profileHolds(plan, (entry) => (entry.group < 0 ? entry.original : fracValue(values[entry.group])));
+  return (
+    inRange &&
+    profileHolds(plan, (entry) => (entry.group < 0 ? entry.original : fracValue(values[entry.group]))) &&
+    derivedProfileHolds(plan, paramsFor(plan, values))
+  );
 }
 
 /** The name of a length in the middle of a sentence: «высота», «AB». */
@@ -642,7 +770,7 @@ function lengthName(plan: Plan, key: string): string {
 function profileProblem(plan: Plan, values: readonly Frac[]): ProfileProblem | null {
   const single = plan.groups.length === 1;
   for (const [index, group] of plan.groups.entries()) {
-    const { low, high } = rangeOf(group.original, single, SECOND_SWEEP);
+    const { low, high } = rangeOf(group.original, single, SECOND_SWEEP, group.dimensionPower);
     const scaled = fracValue(values[index]) * group.original.d;
     const length = lengthName(plan, group.keys[0]);
     if (scaled < low - EPSILON || scaled > high + EPSILON) {
@@ -663,7 +791,7 @@ function profileProblem(plan: Plan, values: readonly Frac[]): ProfileProblem | n
     const a = plan.profile[i];
     for (let j = i + 1; j < plan.profile.length; j += 1) {
       const b = plan.profile[j];
-      if (a.group >= 0 && a.group === b.group) continue;
+      if (a.dimensionPower !== b.dimensionPower || (a.group >= 0 && a.group === b.group)) continue;
       const va = valueOf(a);
       const vb = valueOf(b);
       const first = lengthName(plan, a.key);
@@ -790,7 +918,7 @@ const PROBE_FACTORS = [2, 3];
 function answerNeverMoves(task: ClassVariantsTask, plan: Plan, method: SolutionMethod, original: Evaluation): boolean {
   const moves: Frac[][] = [];
   for (const factor of PROBE_FACTORS) {
-    const scaled = plan.groups.map((group) => frac(group.original.n * factor, group.original.d));
+    const scaled = plan.groups.map((group) => frac(group.original.n * factor ** group.dimensionPower, group.original.d));
     if (plan.groups.length > 1) {
       plan.groups.forEach((_, index) => moves.push(plan.groups.map((other, at) => (at === index ? scaled[index] : other.original))));
     }
@@ -1534,10 +1662,13 @@ export function variantStatementText(variant: ClassVariant): string {
 export function variantGivens(variant: ClassVariant): { label: string; text: string }[] {
   const template = getTemplate(variant.task.scene.template?.id ?? '');
   const presented = template ? presentTemplate(template, variant.task.scene) : undefined;
-  return Object.entries(variant.lengths).map(([key, value]) => ({
-    label: presented?.params.find((param) => param.key === key)?.label ?? key,
-    text: dimensionalPlain(value, 1, variant.task.scale),
-  }));
+  return Object.entries(variant.lengths).map(([key, value]) => {
+    const parameter = presented?.params.find((param) => param.key === key);
+    return {
+      label: parameter?.label ?? key,
+      text: dimensionalPlain(value, parameter?.kind === 'expr' ? (parameter.dimensionPower ?? 1) : 1, variant.task.scale),
+    };
+  });
 }
 
 /** The answer of the variant written now: the words of an answer in words follow the language in force. */

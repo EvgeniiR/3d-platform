@@ -3,7 +3,7 @@ import type { LineRef, PlaneRecord, PointId, PointRecord, ProofContext, ProofSna
 import type { RuleDemand } from './demandTypes';
 import type { RouteCode } from '../routes';
 
-export type { ClaimDemand, RuleDemand } from './demandTypes';
+export type { ClaimDemand } from './demandTypes';
 
 export type DistanceQuestion =
   | { readonly kind: 'distance-point-line'; readonly point: PointId; readonly line: LineRef }
@@ -22,7 +22,7 @@ export interface DistanceRecipe {
   readonly auxiliaryAllowance?: 4;
 }
 
-export interface DistanceStrategyInput {
+interface DistanceStrategyInput {
   readonly question: DistanceQuestion;
   readonly base: ProofSnapshot;
   readonly context: ProofContext;

@@ -1,16 +1,23 @@
+import { squarePolarFrame, squareBipyramidFaces, squareBipyramidEdges, supportingSquareFans } from '../../geometry/squareBipyramid';
+import { certifiesPolygonPartition } from './polygonPartitions';
+import { definitionRefs } from '../../model/definitions';
 import { readPlaneRef, resolvePlaneDef } from '../../model/planeRef';
 import { planeDependencies, planeReference, validPlaneRecord } from './planes';
 import { convexHullFaces } from '../../geometry/hull';
 import { measuresOfPolyhedron } from '../../model/polyhedronMeasures';
 import { figureFaces, sectionTruth } from './sectionTruth';
-import { footOnLine, planeFromPoints, type Plane } from '../../geometry/section';
+import { footOnLine, footOnPlane, planeFromPoints, type Plane } from '../../geometry/section';
 import { radDiv, radEq, radIsZero, radSign, radSquare, radFromInt, radMul, radSub, radSqrt, RAD_ONE } from '../../math/rad';
 import { vAdd, vCentroid, vCross, vDot, vEq, vIsZero, vLenSq, vMid, vParallel, vScale, vSub, type V3 } from '../../math/vec3';
 import type { Claim, PointDefinition, ProofSnapshot } from './types';
-import { canonicalSurfaceTerms, stableKey } from './identity';
+import { canonicalSurfaceTerms, factKey, stableKey } from './identity';
 
 export function definitionParents(definition: PointDefinition): readonly string[] {
   switch (definition.kind) {
+    case 'authored-intersection':
+      return definitionRefs(definition.definition);
+    case 'parallel-plane-intersection':
+      return [definition.through, ...definition.direction, ...definition.plane];
     case 'face-center':
       return definition.refs;
     case 'line-intersection':
@@ -26,6 +33,8 @@ export function definitionParents(definition: PointDefinition): readonly string[
       return [definition.a, definition.b];
     case 'foot-line':
       return [definition.point, ...definition.line];
+    case 'foot-plane':
+      return [definition.point, ...definition.plane];
   }
 }
 /** Exact realization of the two authored meanings, without regularity or metric premises. */
@@ -116,6 +125,29 @@ function tetrahedronPartitionHolds(claim: Extract<Claim, { kind: 'tetrahedron-pa
   // Strict edge cuts and opposite halfspaces certify the partition, not a volume-sum coincidence.
   return !!whole && !!small && !!remainder && sharedFace(small.faces) && sharedFace(remainder.faces);
 }
+/** Common strict homothety and opposing halfspaces certify a real two-body partition. */
+function pyramidPartitionHolds(claim: Extract<Claim, { kind: 'pyramid-partition' }>, point: (id: string) => V3): boolean {
+  const { apex, base, cut } = claim;
+  if (base.length !== 4 || cut.length !== 4 || new Set([apex, ...base, ...cut]).size !== 9) return false;
+  const origin = point(apex),
+    bottom = base.map(point),
+    top = cut.map(point);
+  const normal = vCross(vSub(bottom[1], bottom[0]), vSub(bottom[2], bottom[0]));
+  if (vIsZero(normal) || bottom.some((p) => !radIsZero(vDot(vSub(p, bottom[0]), normal)))) return false;
+  const shares = top.map((p, i) => radDiv(vDot(vSub(p, origin), vSub(bottom[i], origin)), vLenSq(vSub(bottom[i], origin))));
+  if (!shares[0] || !top.every((p, i) => inOpenSegment(p, origin, bottom[i]) && !!shares[i] && radEq(shares[0]!, shares[i]!))) return false;
+  const sectionNormal = vCross(vSub(top[1], top[0]), vSub(top[2], top[0]));
+  const side = radSign(vDot(vSub(origin, top[0]), sectionNormal));
+  if (!side || !bottom.every((p) => radSign(vDot(vSub(p, top[0]), sectionNormal)) === -side)) return false;
+  const whole = convexSolidGeometry([apex, ...base], point),
+    small = convexSolidGeometry([apex, ...cut], point),
+    remainder = convexSolidGeometry([...base, ...cut], point);
+  const face = (faces: readonly (readonly string[])[]) => faces.some((face) => face.length === 4 && face.every((id) => cut.includes(id)));
+  const baseFace = whole?.faces.some(
+    (face) => face.length === 4 && factKey({ kind: 'convex-polygon', cycle: face }) === factKey({ kind: 'convex-polygon', cycle: base }),
+  );
+  return !!baseFace && !!small && !!remainder && face(small.faces) && face(remainder.faces);
+}
 /** Candidate geometry only. Neither resolution nor truth establishes a point in a proof. */
 export function resolvePoint(snapshot: ProofSnapshot, id: string): V3 | null {
   let remaining = 512;
@@ -134,13 +166,35 @@ export function resolvePoint(snapshot: ProofSnapshot, id: string): V3 | null {
     else {
       const parents = definitionParents(def).map((parent) => resolve(parent, depth + 1));
       if (parents.every((parent): parent is V3 => parent !== null)) {
-        if (def.kind === 'face-center') position = faceCentrePosition(def.definition, parents);
+        if (def.kind === 'authored-intersection') {
+          const d = def.definition;
+          const at = (id: string) => resolve(id, depth + 1)!;
+          const u = d.along ? vSub(at(d.along[1]), at(d.along[0])) : vSub(at(d.b!), at(d.a));
+          if (d.kind === 'cross-lines') position = intersection(at(d.a), u, at(d.c), vSub(at(d.d), at(d.c)));
+          else if (d.shift === undefined) {
+            const read = readPlaneRef(d, { exactlyThree: true });
+            if (typeof read !== 'string') {
+              const plane = resolvePlaneDef(
+                read,
+                (id) => ({ position: at(id) }),
+                (id) => id,
+              );
+              if (plane.ok) position = planeIntersection(at(d.a), u, plane.plane);
+            }
+          }
+        } else if (def.kind === 'parallel-plane-intersection') {
+          const plane = planeFromPoints(parents[3], parents[4], parents[5]);
+          if (plane) position = planeIntersection(parents[0], vSub(parents[2], parents[1]), plane);
+        } else if (def.kind === 'face-center') position = faceCentrePosition(def.definition, parents);
         else if (def.kind === 'midpoint') position = vMid(parents[0], parents[1]);
         else if (def.kind === 'division') position = vAdd(parents[0], vScale(vSub(parents[1], parents[0]), def.t));
         else if (def.kind === 'translation') {
           if (!vEq(parents[1], parents[2])) position = vAdd(parents[0], vSub(parents[2], parents[1]));
         } else if (def.kind === 'foot-line') position = footOnLine(parents[0], parents[1], parents[2]);
-        else if (def.kind === 'line-intersection')
+        else if (def.kind === 'foot-plane') {
+          const plane = planeFromPoints(parents[1], parents[2], parents[3]);
+          if (plane) position = footOnPlane(parents[0], plane);
+        } else if (def.kind === 'line-intersection')
           position = intersection(parents[0], vSub(parents[1], parents[0]), parents[2], vSub(parents[3], parents[2]));
         else position = intersection(parents[0], vSub(parents[2], parents[1]), parents[3], vSub(parents[4], parents[3]));
       }
@@ -154,6 +208,11 @@ export function resolvePoint(snapshot: ProofSnapshot, id: string): V3 | null {
   } catch {
     return null;
   }
+}
+function planeIntersection(a: V3, u: V3, plane: Plane): V3 | null {
+  if (vIsZero(u)) return null;
+  const t = radDiv(vDot(vSub(plane.point, a), plane.normal), vDot(u, plane.normal));
+  return t ? vAdd(a, vScale(u, t)) : null;
 }
 /** Unique finite intersection of supporting lines; skew, coincident and parallel lines reject. */
 function intersection(a: V3, u: V3, b: V3, v: V3): V3 | null {
@@ -181,10 +240,20 @@ export function resolvePlane(snapshot: ProofSnapshot, id: string): Plane | null 
 export function claimPoints(snapshot: ProofSnapshot, claim: Claim): readonly string[] {
   const plane = (id: string) => planeDependencies(snapshot, id);
   switch (claim.kind) {
+    case 'bipyramid-partition':
+      return [...claim.equator, ...claim.poles, claim.centre, ...plane(claim.plane)];
+    case 'bipyramid-poles':
+      return [...claim.equator, ...claim.poles, claim.centre];
+    case 'square-bipyramid-boundary':
+      return [...claim.equator, ...claim.poles, ...claim.faces.flat()];
+    case 'polyhedron-kind':
+      return claim.vertices;
     case 'segments-concurrent':
       return [...claim.segments.flat(), claim.point];
     case 'volume-ratio':
       return [...claim.numerator, ...claim.denominator];
+    case 'pyramid-partition':
+      return [claim.apex, ...claim.base, ...claim.cut];
     case 'tetrahedron-partition':
       return [...claim.tetra, ...claim.cut];
     case 'angle': {
@@ -212,6 +281,8 @@ export function claimPoints(snapshot: ProofSnapshot, claim: Claim): readonly str
       return [...claim.cycle, ...plane(claim.plane)];
     case 'distance-to-line-sq':
       return [claim.point, ...claim.line];
+    case 'polygon-partition':
+      return [...claim.cycle, ...claim.parts.flat()];
     case 'convex-polygon':
     case 'shape':
     case 'polygon-area-sq':
@@ -295,6 +366,64 @@ export function holds(snapshot: ProofSnapshot, claim: Claim): boolean {
       return radDiv(radSquare(vDot(vSub(point(id), carrier.point), carrier.normal)), vLenSq(carrier.normal));
     };
     switch (claim.kind) {
+      case 'bipyramid-partition': {
+        if (new Set([...claim.equator, ...claim.poles, claim.centre]).size !== 7) return false;
+        const eq = claim.equator.map(point),
+          o = point(claim.centre),
+          carrier = plane(claim.plane);
+        const u = vSub(eq[1], eq[0]),
+          v = vSub(eq[3], eq[0]),
+          n = vCross(u, v);
+        const offsets = claim.poles.map((p) => vSub(point(p), o));
+        return (
+          !vIsZero(n) &&
+          vEq(vMid(eq[0], eq[2]), o) &&
+          vEq(vMid(eq[1], eq[3]), o) &&
+          eq.every((p) => radIsZero(vDot(vSub(p, carrier.point), carrier.normal))) &&
+          offsets.every((w) => radIsZero(vDot(w, u)) && radIsZero(vDot(w, v))) &&
+          radSign(vDot(offsets[0], n)) * radSign(vDot(offsets[1], n)) === -1 &&
+          supportingSquareFans(eq, claim.poles.map(point))
+        );
+      }
+      case 'bipyramid-poles':
+        return (
+          new Set([...claim.equator, ...claim.poles, claim.centre]).size === 7 &&
+          squarePolarFrame(claim.equator.map(point), claim.poles.map(point), point(claim.centre))
+        );
+      case 'square-bipyramid-boundary': {
+        if (claim.equator.length !== 4 || claim.poles.length !== 2 || new Set([...claim.equator, ...claim.poles]).size !== 6) return false;
+        const expected = squareBipyramidFaces(claim.equator, claim.poles),
+          key = (f: readonly string[]) => stableKey([...f].sort());
+        return (
+          claim.faces.length === 8 &&
+          new Set(claim.faces.map(key)).size === 8 &&
+          expected.every((f) => claim.faces.some((g) => key(f) === key(g))) &&
+          squarePolarFrame(claim.equator.map(point), claim.poles.map(point), vMid(point(claim.equator[0]), point(claim.equator[2]))) &&
+          supportingSquareFans(claim.equator.map(point), claim.poles.map(point))
+        );
+      }
+      case 'polyhedron-kind': {
+        if (claim.value !== 'regular-octahedron' || claim.vertices.length !== 6 || new Set(claim.vertices).size !== 6) return false;
+        // Independent exact verification enumerates polar pairs; the theorem still requires
+        // its boundary and all twelve metric premises during replay.
+        for (let i = 0; i < 6; i++)
+          for (let j = i + 1; j < 6; j++) {
+            const poles = [point(claim.vertices[i]), point(claim.vertices[j])],
+              centre = vMid(...(poles as [V3, V3]));
+            const remaining = claim.vertices.filter((_, k) => k !== i && k !== j).map(point);
+            for (const order of [
+              [0, 1, 2, 3],
+              [0, 1, 3, 2],
+              [0, 2, 1, 3],
+            ]) {
+              const equator = order.map((k) => remaining[k]);
+              if (!squarePolarFrame(equator, poles, centre) || !supportingSquareFans(equator, poles)) continue;
+              const lengths = squareBipyramidEdges(equator, poles).map(([a, b]) => vLenSq(vSub(a, b)));
+              if (lengths.every((length) => radEq(length, lengths[0]))) return true;
+            }
+          }
+        return false;
+      }
       case 'segments-concurrent': {
         if (claim.segments.length !== 3) return false;
         const directions = claim.segments.map(direction),
@@ -315,6 +444,8 @@ export function holds(snapshot: ProofSnapshot, claim: Claim): boolean {
         const value = numerator && denominator && radDiv(numerator.measures.volume, denominator.measures.volume);
         return !!value && radEq(value, claim.value);
       }
+      case 'pyramid-partition':
+        return pyramidPartitionHolds(claim, point);
       case 'tetrahedron-partition':
         return tetrahedronPartitionHolds(claim, point);
       case 'triangle-centroid': {
@@ -384,6 +515,11 @@ export function holds(snapshot: ProofSnapshot, claim: Claim): boolean {
       }
       case 'equal-length':
         return radEq(vLenSq(direction(claim.first)), vLenSq(direction(claim.second)));
+      case 'polygon-partition':
+        return (
+          certifiesPolygonPartition(claim.cycle, claim.parts) &&
+          sectionTruth(snapshot, { kind: 'convex-polygon', cycle: claim.cycle }, point, plane)
+        );
       case 'convex-polygon':
       case 'shape':
       case 'polygon-area-sq':

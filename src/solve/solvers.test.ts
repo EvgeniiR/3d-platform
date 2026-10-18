@@ -9,7 +9,7 @@ import { addPoint } from '../model/sceneObjects';
 import { sceneFromTemplate } from '../model/sceneTemplate';
 import { computeFigure, faceBoundaryEdges, toSolvePoints } from '../model/figure';
 import { solve } from './solvers';
-import { NOTE_BUDGET, TASK_SPECS, type Pt, type SolveOutcome, type TaskKind } from './types';
+import { NOTE_BUDGET, TASK_SPECS, answerKey, type Pt, type SolveOutcome, type TaskKind } from './types';
 import { KIND_METHODS } from './methodSupport';
 import { templateScene } from '../test/scenes';
 
@@ -225,7 +225,7 @@ describe('lengths and ratios of segments', () => {
     expect(answer('segment-ratio', { s1: [A, C], s2: [M, N] })).toBe('AC:MN = 2:1');
   });
 
-  it('agrees between the coordinate and the geometric argument on the cube', () => {
+  it('answers exact cube lengths and ratios by the geometric argument with the coordinate answer', () => {
     const cube = sceneFromTemplate('cube', { a: '4' });
     if (!cube.ok) throw new Error(cube.error);
     const geometry = computeFigure(cube.scene, resolveScene(cube.scene));
@@ -240,9 +240,21 @@ describe('lengths and ratios of segments', () => {
     ] as [TaskKind, Record<string, Pt[]>][]) {
       const coordinate = solve(kind, { ...input, slots, method: 'coordinate' });
       const geometric = solve(kind, { ...input, slots, method: 'synthetic' });
-      if (!coordinate.ok || !geometric.ok)
-        throw new Error(`${kind}: ${!coordinate.ok ? coordinate.error : !geometric.ok ? geometric.error : ''}`);
-      expect(geometric.solution.answerTex, kind).toBe(coordinate.solution.answerTex);
+      expect(coordinate.ok).toBe(true);
+      if (!coordinate.ok) throw new Error(coordinate.error);
+      expect(coordinate.solution.answerTex, kind).toBe(answer(kind, slots));
+      expect(geometric.ok, `${kind}: ${geometric.ok ? '' : geometric.error}`).toBe(true);
+      if (!geometric.ok) throw new Error(geometric.error);
+      expect(answerKey(geometric.solution), kind).toBe(answerKey(coordinate.solution));
+      expect(geometric.diagnostics?.kind, kind).toBe('semantic-proof');
+      if (geometric.diagnostics?.kind === 'semantic-proof') {
+        const proof = geometric.diagnostics.proof;
+        const root = proof.applications.find((application) => application.id === proof.root.app)!;
+        expect(root.outputs[proof.root.output].kind).toBe(kind === 'segment-length' ? 'length-sq' : 'length-ratio-sq');
+        expect(new Set(Object.values(geometric.diagnostics.blocks).flat())).toEqual(
+          new Set(proof.applications.map((application) => application.id)),
+        );
+      }
     }
   });
 
@@ -405,10 +417,13 @@ describe('a plane and a segment', () => {
     expect(same.ok).toBe(false);
   });
 
-  it('refuses the geometric method on a bare set of points, with the way out', () => {
-    const result = solve('segment-plane-ratio', { method: 'synthetic', slots: { plane: [A1, D, C1], from: [B], to: [D1] } });
+  it('recommends only the coordinate method when a bare set of points has no trace construction', () => {
+    const input = { slots: { plane: [A1, D, C1], from: [B], to: [D1] } };
+    const result = solve('segment-plane-ratio', { ...input, method: 'synthetic' });
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toMatch(/Выберите метод следов или координатно-векторный\.$/);
+    expect(solve('segment-plane-ratio', { ...input, method: 'traces' }).ok).toBe(false);
+    expect(solve('segment-plane-ratio', { ...input, method: 'coordinate' }).ok).toBe(true);
+    if (!result.ok) expect(result.error).toMatch(/Выберите координатно-векторный метод\.$/);
   });
 
   it('takes the next free letter when K is a point of the scene', () => {
@@ -1032,6 +1047,31 @@ describe('step drawing', () => {
     { name: 'вырожденный треугольник', kind: 'triangle-area', input: { slots: { tri: [A, B, P('X', '8', '0', '0')] } } },
     { name: 'объём тетраэдра', kind: 'tetrahedron-volume', input: { slots: { tetra: [A, B, D, A1] } } },
     { name: 'компланарный тетраэдр', kind: 'tetrahedron-volume', input: { slots: { tetra: [A, B, C, D] } } },
+    {
+      name: 'отношение объёмов тетраэдра и куба',
+      kind: 'volume-ratio',
+      input: {
+        slots: {},
+        targetSlots: { numerator: 'polyhedron-A+A1+B+D', denominator: 'figure' },
+        polyhedra: [
+          {
+            id: 'polyhedron-A+A1+B+D',
+            label: 'тетраэдр ABDA₁',
+            name: 'ABDA₁',
+            refs: ['A', 'B', 'D', 'A1'],
+            faces: [
+              [A, B, D],
+              [A, B, A1],
+              [A, D, A1],
+              [B, D, A1],
+            ].map((face) => face.map((point) => point.position)),
+            error: null,
+          },
+        ],
+        faces: cubeFaces,
+        allPoints: cubePoints,
+      },
+    },
     {
       name: 'объём круглого тела',
       kind: 'solid-volume',

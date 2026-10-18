@@ -9,6 +9,9 @@ import type { SolutionMethod } from '../types';
 import type { ReferenceExpected } from './references.expected';
 import type { ReferenceEvidence } from './references.exact';
 import { EXPANDED_REFERENCES } from './references.expanded';
+import { SOLVER_DEVELOPMENT_REFERENCES } from './references.solver-development';
+import { PREFERENCES } from './preferences';
+import type { ReferenceYardstick } from './scorer';
 
 export interface TeacherReference {
   readonly task: string;
@@ -34,9 +37,10 @@ export interface TeacherReference {
       | 'src/solve/bench/references.general-source-fixtures.ts'
       | 'src/solve/bench/references.phase4-fixtures.ts'
       | 'src/solve/bench/references.coordinate-c2-fixtures.ts'
-      | 'src/solve/bench/references.solid-quality-fixtures.ts';
+      | 'src/solve/bench/references.solid-quality-fixtures.ts'
+      | 'src/solve/bench/references.solver-development.regression.test.ts';
     readonly basis: 'task-definitions';
-    readonly date: '2026-10-16';
+    readonly date: '2026-10-16' | '2026-10-19';
   };
 }
 
@@ -49,9 +53,10 @@ const squared = (n: number, d = 1): Rad => radFromRat(rat(n, d));
 
 export type ReferenceDraft = Omit<TeacherReference, 'validation' | 'provenance'> & {
   readonly source?: TeacherReference['provenance']['source'];
+  readonly date?: TeacherReference['provenance']['date'];
 };
 
-function reference({ source, ...data }: ReferenceDraft): TeacherReference {
+function reference({ source, date, ...data }: ReferenceDraft): TeacherReference {
   return {
     ...data,
     validation: {
@@ -64,7 +69,7 @@ function reference({ source, ...data }: ReferenceDraft): TeacherReference {
       status: 'agent-drafted/unreviewed',
       source: source ?? (data.task.startsWith('school-') ? 'src/tasks/book/schoolCorpus.ts' : 'src/tasks/book/core.ts'),
       basis: 'task-definitions',
-      date: '2026-10-16',
+      date: date ?? '2026-10-16',
     },
   };
 }
@@ -193,12 +198,20 @@ export const TEACHER_REFERENCES: readonly TeacherReference[] = [
     task: 'cube-line-plane',
     method: 'synthetic',
     teacherSteps: [
-      'Let M be the midpoint of BD, also the centre of square ABCD. Since AA₁ is parallel to CC₁, it makes the same angle with plane BDC₁ as CC₁ does. BD is perpendicular to MC and to the vertical through M, hence to plane MCC₁.',
-      'In plane MCC₁ draw CH perpendicular to MC₁, with H on MC₁. CH is also perpendicular to the line through H parallel to BD, so CH is perpendicular to plane BDC₁. The orthogonal projection of C₁C onto this plane is C₁H, and the required angle is φ = angle CC₁H = angle CC₁M.',
-      'Triangle MCC₁ is right at C, with CM = AC/2 = 2sqrt(2) and CC₁ = 4. Hence MC₁ = sqrt(8 + 16) = 2sqrt(6).',
-      'In this triangle sin φ = CM/MC₁ = 2sqrt(2)/(2sqrt(6)) = sqrt(3)/3. Therefore φ = arcsin(sqrt(3)/3).',
+      'Let O be the intersection of the diagonals of square ABCD. The diagonals bisect each other, so O is the midpoint of AC and BD.',
+      'The square diagonals give BD perpendicular to AC. The vertical through O is perpendicular to the base, hence to BD. Therefore BD is perpendicular to plane ACC₁.',
+      'Since BD lies in BDC₁, the planes ACC₁ and BDC₁ are perpendicular. Their common line is C₁O, because O lies on BD and AC.',
+      'AA₁ is parallel to CC₁, so their angles with BDC₁ are equal. The perpendicular-plane projection theorem reduces the angle of CC₁ with BDC₁ to its angle with C₁O. This identifies a projection line; O is not the perpendicular foot from C.',
+      'Triangle CC₁O is right at C. The square gives CO = AC/2 = 2sqrt(2), while CC₁ = 4.',
+      'Thus tan φ = CO/CC₁ = 1/sqrt(2), so φ = arctan(1/sqrt(2)); equivalently sin²φ = 1/3.',
     ],
-    keyRules: ['parallel-line-angle', 'perpendicular-line-plane', 'orthogonal-projection-angle', 'pythagoras'],
+    keyRules: [
+      'diagonal-midpoint',
+      'square-diagonals-perpendicular',
+      'perpendicular-line-plane',
+      'perpendicular-planes',
+      'angle.line-plane-section',
+    ],
     expected: { quantity: 'sine-angle', squared: squared(1, 3), tex: '\\varphi = \\arcsin(\\sqrt{3}/3)' },
   }),
   reference({
@@ -213,4 +226,70 @@ export const TEACHER_REFERENCES: readonly TeacherReference[] = [
     expected: { quantity: 'area', squared: squared(192), tex: 'S = 8\\sqrt{3}' },
   }),
   ...EXPANDED_REFERENCES.map(reference),
+  ...SOLVER_DEVELOPMENT_REFERENCES.map(reference),
 ];
+
+/** Already migrated point-to-plane source references; enrollment never follows a solver result. */
+const POINT_PLANE_REFERENCE_TASKS = new Set([
+  'school-pyramid4-far-vertex-face-distance',
+  'school-prism3-oblique-plane-distance',
+  'cube-distance-point-plane',
+  'school-box-distance-diagonal-plane',
+  'school-box-distance-intercepts',
+  'school-pyramid4-centre-face-distance',
+  'school-prism3-distance-side-face',
+  'school-tetrahedron-height',
+  'school-pyramid3-vertex-face-distance',
+  'school-pyramid6-centre-side-face',
+  'school-pyramid4-edge-height-ratio',
+  'school-tetrahedron-half-edge-height',
+]);
+
+/** Public typed distance/angle domains; disabled families retain their separate activation gates. */
+const OTHER_PUBLIC_TYPED_REFERENCE_TASKS = new Set([
+  'cube-distance-point-line',
+  'school-box-altitude-space-triangle',
+  'cube-face-diagonals',
+  'cube-midpoint-angle',
+  'cube-planes-angle',
+  'school-box-diagonal-base',
+  'school-pyramid4-opposite-lateral-lines',
+  'school-octahedron-obtuse-dihedral',
+  'school-pyramid3-base-dihedral',
+  'school-prism3-face-diagonal-inclination',
+]);
+
+const DEVELOPMENT_REFERENCE_TASKS = new Set(SOLVER_DEVELOPMENT_REFERENCES.map((reference) => reference.task));
+
+/** Existing preference bounds take precedence; other enrolled references retain their independent draft ceiling. */
+export const BENCHMARK_REFERENCES = TEACHER_REFERENCES.map<TeacherReference & ReferenceYardstick>((reference) => {
+  const preference = PREFERENCES.find(
+    (row) => row.task === reference.task && row.method === reference.method && row.chapter === undefined && !('refused' in row),
+  );
+  return preference && 'maxSteps' in preference
+    ? {
+        ...reference,
+        acceptance: { basis: 'engineering-milestone', membership: 'calibration', maxSteps: preference.maxSteps },
+      }
+    : (POINT_PLANE_REFERENCE_TASKS.has(reference.task) && (reference.method === 'synthetic' || reference.method === 'volume')) ||
+        (OTHER_PUBLIC_TYPED_REFERENCE_TASKS.has(reference.task) && reference.method === 'synthetic') ||
+        (DEVELOPMENT_REFERENCE_TASKS.has(reference.task) && reference.method === 'traces')
+      ? { ...reference, acceptance: { basis: 'engineering-milestone', membership: 'calibration' } }
+      : reference;
+});
+
+export const POINT_PLANE_ACCEPTANCE_REFERENCES = BENCHMARK_REFERENCES.filter(
+  (reference) => POINT_PLANE_REFERENCE_TASKS.has(reference.task) && (reference.method === 'synthetic' || reference.method === 'volume'),
+);
+
+/** These source families use trace-continuation or selected-body replay, outside the ordinary angle/distance adapter. */
+export const SOLVER_DEVELOPMENT_ACCEPTANCE_REFERENCES = BENCHMARK_REFERENCES.filter(
+  (reference) => DEVELOPMENT_REFERENCE_TASKS.has(reference.task) && reference.acceptance,
+);
+
+export const ORDINARY_TYPED_ACCEPTANCE_REFERENCES = BENCHMARK_REFERENCES.filter(
+  (reference) =>
+    reference.acceptance &&
+    !DEVELOPMENT_REFERENCE_TASKS.has(reference.task) &&
+    (reference.method === 'synthetic' || reference.method === 'volume'),
+);

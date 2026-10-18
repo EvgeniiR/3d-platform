@@ -169,6 +169,13 @@ export const positionParallelLines = makeRule({
 });
 
 export const positionParallelLinePlane = makeRule({
+  bound: {
+    domain: ({ snapshot }, b) => !!direction(snapshot, b.line) && !!planeNormal(snapshot, b.plane),
+    *select(view, b) {
+      const premises = boundPremises(view, [inDirection(b.line, b.plane), on(b.witness, b.line), outside(b.witness, b.plane)]);
+      if (premises) yield premises;
+    },
+  },
   id: 'position.parallel-line-plane',
   family: 'stereometry',
   chapter: 'parallelism',
@@ -189,7 +196,55 @@ export const positionParallelLinePlane = makeRule({
   conclude: (_s, b) => result({ kind: 'line-plane-parallel', line: b.line, plane: b.plane }),
 });
 
+/** A strictly parallel carrier is disjoint from the plane at every point, including exterior shares. */
+export const positionParallelCarrierOutside = makeRule({
+  id: 'position.parallel-carrier-outside',
+  family: 'stereometry',
+  chapter: 'parallelism',
+  cost: 1,
+  bound: {
+    domain: ({ snapshot }, b) => !!direction(snapshot, b.line) && !!planeNormal(snapshot, b.plane),
+    *select(view, b) {
+      const premises = boundPremises(view, [on(b.point, b.line), { kind: 'line-plane-parallel', line: b.line, plane: b.plane }]);
+      if (premises) yield premises;
+    },
+  },
+  *bindings(view) {
+    const facts = evidence(view);
+    if (!facts) return;
+    const byLine = new Map<string, Of<'on-line'>[]>();
+    for (const claim of facts('on-line')) {
+      if (!view.spend()) return;
+      const key = stableKey(line(...claim.line));
+      byLine.set(key, [...(byLine.get(key) ?? []), claim]);
+    }
+    for (const parallel of facts('line-plane-parallel')) {
+      if (!view.spend()) return;
+      for (const claim of byLine.get(stableKey(line(...parallel.line))) ?? []) {
+        if (!view.spend()) return;
+        yield { kind: 'position.parallel-carrier-outside', point: claim.point, line: line(...parallel.line), plane: parallel.plane };
+      }
+    }
+  },
+  hypotheses: (s, b) =>
+    direction(s, b.line) && planeNormal(s, b.plane)
+      ? [on(b.point, b.line), { kind: 'line-plane-parallel', line: b.line, plane: b.plane }]
+      : null,
+  conclude: (_s, b) => result(outside(b.point, b.plane)),
+});
+
 export const positionPlaneDirections = makeRule({
+  bound: {
+    domain: (v, b) =>
+      !!planeNormal(v.snapshot, b.first) && !!planeNormal(v.snapshot, b.second) && b.directions.every((d) => !!direction(v.snapshot, d)),
+    *select(v, b) {
+      const selected = boundPremises(v, [
+        ...b.directions.flatMap((d) => [inDirection(d, b.first), inDirection(d, b.second)]),
+        { kind: 'not-parallel-directions', first: b.directions[0], second: b.directions[1] },
+      ]);
+      if (selected) yield selected;
+    },
+  },
   id: 'position.plane-directions',
   family: 'stereometry',
   chapter: 'parallelism',
@@ -358,6 +413,7 @@ export const POSITION_RULES = [
   positionDivisionOutside,
   positionParallelLines,
   positionParallelLinePlane,
+  positionParallelCarrierOutside,
   positionPlaneDirections,
   positionParallelPlanes,
   positionIntersection,

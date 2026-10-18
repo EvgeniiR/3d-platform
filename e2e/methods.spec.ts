@@ -6,7 +6,6 @@ import {
   expectMethod,
   expectMethodAvailable,
   expectOpenedTask,
-  focusStep,
   nextFrames,
   openFigureEditor,
   openLibraryTaskWithMethod,
@@ -100,8 +99,8 @@ test('changing a scale preserves the selected explanation and the steps already 
   const first = await page.locator('.step__title').allTextContents();
   await chooseScale(page, 'масштаб a');
   await expectMethod(page, 'synthetic');
-  const after = await page.locator('.step__title').allTextContents();
-  expect(after).toEqual(['Нормировка масштаба', ...first]);
+  // The solution is rebuilt for the new scale, so the steps come back with the scale step in front.
+  await expect(page.locator('.step__title')).toHaveText(['Нормировка масштаба', ...first]);
   await expect(page.locator('.answer__value')).toHaveCount(0);
 });
 
@@ -127,7 +126,10 @@ test('an unavailable reopened lesson recovers its explanation from the problem c
  * be shown V = S·h or the coordinate decomposition, so the ordinary control and its
  * comparison must be on screen — and the two arguments must reach the same answer.
  */
-for (const title of ['Правильная четырёхугольная пирамида: объём', 'Правильная шестиугольная призма: полная поверхность']) {
+for (const [title, closing] of [
+  ['Правильная четырёхугольная пирамида: объём', 'Объём пирамиды SABCD'],
+  ['Правильная шестиугольная призма: полная поверхность', 'Площадь полной поверхности'],
+] as const) {
   test(`a polyhedron volume or surface task compares both arguments: ${title}`, async ({ page }) => {
     await openTaskbookTask(page, title);
     await expect(page.locator('.solution-method__name')).toHaveCount(0);
@@ -137,7 +139,8 @@ for (const title of ['Правильная четырёхугольная пир
     await showSolution(page);
     const geometric = await page.locator('.answer__value').textContent();
     expect(geometric).toBeTruthy();
-    await expect(await focusStep(page, 1)).toContainText(/призм|пирамид/);
+    // The geometric argument is the polyhedron's own: its last step is the formula of the solid.
+    await expect(page.locator('.step__title').last()).toHaveText(closing);
 
     await chooseMethod(page, 'coordinate');
     await expect(page.locator('.answer__value')).toHaveCount(0);
@@ -163,7 +166,8 @@ test('an octahedron volume is available to the geometric argument and agrees wit
   await chooseMethod(page, 'synthetic');
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await showSolution(page);
-  await expect(await focusStep(page, 1)).toContainText(/пирамид/);
+  // A regular octahedron is two pyramids: the proof finds both heights.
+  await expect(page.locator('.step__title').filter({ hasText: 'Высоты двух пирамид' })).toHaveCount(1);
   expect(await page.locator('.answer__value').textContent()).toBe(coordinate);
 });
 

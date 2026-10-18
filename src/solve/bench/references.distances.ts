@@ -8,6 +8,7 @@ import {
   length,
   mean,
   mid,
+  parallel,
   perpendicular,
   volume,
   type ExpandedReferenceDraft,
@@ -233,6 +234,94 @@ export const DISTANCE_REFERENCES: readonly ExpandedReferenceDraft[] = [
         { name: 'H', at: along('B', mid('A', 'C'), 2, 3) },
       ],
       assertions: [length('S', 'O', 16), length('M', 'H', 64, 9), perpendicular('M', 'H', 'A', 'B'), perpendicular('M', 'H', 'A', 'D')],
+    },
+  ),
+];
+
+/** Additional task-definition drafts; appended separately to preserve the foundation's order. */
+export const DISTANCE_COMPLETION_REFERENCES: readonly ExpandedReferenceDraft[] = [
+  draft(
+    'school-box-vertex-base-line',
+    'synthetic',
+    [
+      'In the rectangular box, BC is perpendicular to BA and BB₁, hence to plane ABB₁A₁. Therefore BC is perpendicular to A₁B. Since B lies on BC, A₁B is the required perpendicular.',
+      'Right triangle ABA₁ gives A₁B² = AB² + AA₁² = 3² + 12² = 153. Thus dist(A₁,BC) = 3sqrt(17).',
+    ],
+    ['perpendicular-line-plane', 'pythagoras'],
+    answer('distance', 153, 1, 'd = 3\\sqrt{17}'),
+    {
+      kind: 'distance-point-line',
+      assumptions: ['The box edges AB, AD, AA₁ equal 3, 4, 12 respectively; BC denotes the complete line.'],
+      assertions: [
+        perpendicular('B', 'C', 'B', 'A'),
+        perpendicular('B', 'C', 'B', 'B1'),
+        perpendicular('A1', 'B', 'B', 'C'),
+        length('A', 'B', 9),
+        length('A', 'A1', 144),
+        length('A1', 'B', 153),
+      ],
+    },
+  ),
+  draft(
+    'school-tetrahedron-half-edge-height',
+    'synthetic',
+    [
+      'Let O be the centre of equilateral ABC. Since DA = DB = DC, the altitude from D meets the base at O. The base median has length 3sqrt(3), so AO = (2/3)·3sqrt(3) = 2sqrt(3).',
+      'Right triangle DAO gives DO² = DA² − AO² = 36 − 12 = 24, hence DO = 2sqrt(6).',
+      'M is the given midpoint of AD. Let N be the midpoint of AO. The midline of triangle ADO gives MN parallel to DO and MN = DO/2. Thus MN is perpendicular to plane ABC, N lies in that plane, and dist(M,(ABC)) = MN = sqrt(6).',
+    ],
+    ['equidistant-projection', 'centroid', 'pythagoras', 'triangle-midline', 'parallel-perpendicular-transfer'],
+    answer('distance', 6, 1, 'd = \\sqrt{6}'),
+    {
+      kind: 'distance-point-plane',
+      assumptions: ['All six edges of ABCD equal 6; M is the given midpoint of AD.'],
+      constructions: [
+        { name: 'O', at: mean('A', 'B', 'C') },
+        { name: 'M', at: mid('A', 'D') },
+        { name: 'N', at: mid('A', 'O') },
+      ],
+      assertions: [
+        length('A', 'O', 12),
+        length('D', 'O', 24),
+        perpendicular('D', 'O', 'A', 'B'),
+        perpendicular('D', 'O', 'A', 'C'),
+        parallel('M', 'N', 'D', 'O'),
+        perpendicular('M', 'N', 'A', 'B'),
+        perpendicular('M', 'N', 'A', 'C'),
+        length('M', 'N', 6),
+      ],
+    },
+  ),
+  draft(
+    'school-pyramid3-vertex-face-distance',
+    'synthetic',
+    [
+      'Let M be the midpoint of BC and O the centre of equilateral ABC. Its median AM = sqrt(6² − 3²) = 3sqrt(3), and OM = AM/3 = sqrt(3). The given altitude SO = 6 gives SM² = SO² + OM² = 36 + 3 = 39.',
+      'BC is perpendicular to AM and to the line through M parallel to SO, hence to plane SAM. In that plane draw AH perpendicular to SM, with H on SM. AH is also perpendicular to the line through H parallel to BC; this line and SM lie in plane SBC, so AH is perpendicular to plane SBC.',
+      'Since O lies on AM, the area of triangle SAM is AM·SO/2 = 9sqrt(3). Using SM as its base gives AH = 2S(SAM)/SM = 18sqrt(3)/sqrt(39) = 18/sqrt(13). Thus dist(A,(SBC)) = AH = 18sqrt(13)/13.',
+    ],
+    ['centroid', 'pythagoras', 'perpendicular-line-plane', 'altitude-via-area'],
+    answer('distance', 324, 13, 'd = 18\\sqrt{13}/13'),
+    {
+      kind: 'distance-point-plane',
+      assumptions: ['The regular triangular pyramid has base side 6 and altitude 6.'],
+      constructions: [
+        { name: 'O', at: mean('A', 'B', 'C') },
+        { name: 'M', at: mid('B', 'C') },
+        { name: 'H', at: foot('A', 'S', 'M') },
+      ],
+      assertions: [
+        length('A', 'M', 27),
+        length('O', 'M', 3),
+        length('S', 'O', 36),
+        length('S', 'M', 39),
+        perpendicular('B', 'C', 'A', 'M'),
+        perpendicular('B', 'C', 'S', 'O'),
+        perpendicular('A', 'H', 'S', 'M'),
+        perpendicular('A', 'H', 'B', 'C'),
+        area('S', 'A', 'M', 243),
+        length('A', 'H', 324, 13),
+      ],
     },
   ),
 ];

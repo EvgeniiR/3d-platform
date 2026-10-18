@@ -12,24 +12,20 @@ warnings: none
    \begin{aligned}\vec c&=\left(\dfrac{\ell}{2};\dfrac{\ell}{2\operatorname{tg} 15^\circ};0\right)\\&=\left(1;\ 2+\sqrt{3};\ 0\right)\end{aligned}
    A=-\vec c=\left(-1;\ -2-\sqrt{3};\ 0\right)
    \begin{aligned}B&=(\ell;0;0)-\vec c\\&=\left(1;\ -2-\sqrt{3};\ 0\right)\end{aligned}
-   \begin{aligned}C&=B+\ell\left(\cos 30^\circ;\ \sin 30^\circ;\ 0\right)\\&=\left(1+\sqrt{3};\ -1-\sqrt{3};\ 0\right)\end{aligned}
-   \begin{aligned}D&=C+\ell\left(\cos 60^\circ;\ \sin 60^\circ;\ 0\right)\\&=\left(2+\sqrt{3};\ -1;\ 0\right)\end{aligned}
-   \begin{aligned}E&=D+\ell\left(\cos 90^\circ;\ \sin 90^\circ;\ 0\right)\\&=\left(2+\sqrt{3};\ 1;\ 0\right)\end{aligned}
-   \begin{aligned}F&=E+\ell\left(\cos 120^\circ;\ \sin 120^\circ;\ 0\right)\\&=\left(1+\sqrt{3};\ 1+\sqrt{3};\ 0\right)\end{aligned}
-   \begin{aligned}G&=F+\ell\left(\cos 150^\circ;\ \sin 150^\circ;\ 0\right)\\&=\left(1;\ 2+\sqrt{3};\ 0\right)\end{aligned}
-   \begin{aligned}H&=G+\ell\left(\cos 180^\circ;\ \sin 180^\circ;\ 0\right)\\&=\left(-1;\ 2+\sqrt{3};\ 0\right)\end{aligned}
-   \begin{aligned}K&=H+\ell\left(\cos 210^\circ;\ \sin 210^\circ;\ 0\right)\\&=\left(-1-\sqrt{3};\ 1+\sqrt{3};\ 0\right)\end{aligned}
-   \begin{aligned}L&=K+\ell\left(\cos 240^\circ;\ \sin 240^\circ;\ 0\right)\\&=\left(-2-\sqrt{3};\ 1;\ 0\right)\end{aligned}
-   \begin{aligned}M&=L+\ell\left(\cos 270^\circ;\ \sin 270^\circ;\ 0\right)\\&=\left(-2-\sqrt{3};\ -1;\ 0\right)\end{aligned}
-   \begin{aligned}N&=M+\ell\left(\cos 300^\circ;\ \sin 300^\circ;\ 0\right)\\&=\left(-1-\sqrt{3};\ -1-\sqrt{3};\ 0\right)\end{aligned}
-   note: ℓ — сторона основания, первая сторона лежит на Ox; каждая следующая повёрнута на θ, поэтому следующая вершина — предыдущая плюс вектор стороны ℓ(cos φ; sin φ), где φ последовательно равен 0°, θ, 2θ и так далее. Вектор c из первой вершины в центр O: половина стороны и радиус вписанной окружности; начало в центре, поэтому вычитаем c.
+   C=B+\ell\left(\cos\theta;\ \sin\theta;\ 0\right)
+   C=\left(1+\sqrt{3};\ -1-\sqrt{3};\ 0\right),\quad D=\left(2+\sqrt{3};\ -1;\ 0\right)
+   E=\left(2+\sqrt{3};\ 1;\ 0\right),\quad F=\left(1+\sqrt{3};\ 1+\sqrt{3};\ 0\right)
+   G=\left(1;\ 2+\sqrt{3};\ 0\right),\quad H=\left(-1;\ 2+\sqrt{3};\ 0\right)
+   K=\left(-1-\sqrt{3};\ 1+\sqrt{3};\ 0\right),\quad L=\left(-2-\sqrt{3};\ 1;\ 0\right)
+   M=\left(-2-\sqrt{3};\ -1;\ 0\right),\quad N=\left(-1-\sqrt{3};\ -1-\sqrt{3};\ 0\right)
+   note: ℓ — сторона основания, первая лежит на Ox, каждая следующая повёрнута на θ: вершина — предыдущая плюс ℓ(cos φ; sin φ), φ = 0°, θ, 2θ и т. д. c — вектор из первой вершины в центр O; начало в центре, поэтому вычитаем c.
 3. Координаты вершины S  [coordinate-height]
    S=(0;0;h)=\left(0;\ 0;\ 3\right)
    note: Вершина правильной пирамиды проектируется в центр основания, поэтому её x и y — координаты центра, а z равна высоте h.
 4. Нормаль плоскости  [cutting-plane-normal]
-   \vec{w} = \overrightarrow{SA} \times \overrightarrow{SG}
-   \vec{w} = \begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-1 & -2-\sqrt{3} & -3\\1 & 2+\sqrt{3} & -3\end{vmatrix}
-   \vec{w} = \left(12+6\sqrt{3};\ -6;\ 0\right)
+   \vec{w}_{SAG}=\overrightarrow{SA}\times\overrightarrow{SG}
+   \vec{w}_{SAG}=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-1 & -2-\sqrt{3} & -3\\1 & 2+\sqrt{3} & -3\end{vmatrix}=\left(12+6\sqrt{3};\ -6;\ 0\right)
+   \vec{w}=\vec{w}_{SAG}
    \vec{n} = \dfrac{1}{6}\cdot \vec{w}
    \vec{n} = \left(2+\sqrt{3};\ -1;\ 0\right)
    note: Два непараллельных вектора из одной точки задают плоскость. Векторное произведение перпендикулярно обоим, а всякий вектор плоскости раскладывается по ним — значит, оно перпендикулярно и всей плоскости. Пропорциональный вектор перпендикулярен той же плоскости, поэтому нормаль сокращаем.
@@ -54,9 +50,8 @@ warnings: none
    S\to A\to G
    note: Найденные точки соединяем по общим граням; вершины перечислены в порядке обхода. Сечение — треугольник SAG.
 9. Векторное произведение для треугольника SAG  [section-area-triangle-1]
-   \vec{u}=\overrightarrow{SA}\times\overrightarrow{SG}
-   \begin{aligned}\vec{u}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-1 & -2-\sqrt{3} & -3\\1 & 2+\sqrt{3} & -3\end{vmatrix}\\&=\left(12+6\sqrt{3};\ -6;\ 0\right)\end{aligned}
-   note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
+   \vec{u}=\vec{w}_{SAG}=\left(12+6\sqrt{3};\ -6;\ 0\right)
+   note: Используем уже найденное векторное произведение с учётом порядка сомножителей; его длина равна удвоенной площади треугольника.
 10. Площадь сечения  [section-area]
    \vec{u} = \left(12+6\sqrt{3};\ -6;\ 0\right)
    \begin{aligned}\left|\vec{u}\right|^{2}&=\left(12+6\sqrt{3}\right)^2+\left(-6\right)^2\\&{}+0^2\end{aligned}

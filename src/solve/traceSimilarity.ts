@@ -54,7 +54,7 @@ import { type V3, vAdd, vCross, vDot, vEq, vIsZero, vLenSq, vParallel, vScale, v
 import { edgesOf, parallelSegmentsPremise, type FigureReading } from './figureParallels';
 import type { PointHow } from './planarRatio';
 import type { StepKind } from './routes';
-import { segmentCue, texPoint } from './schoolText';
+import { segmentCue, texPoint } from './tracePrimitives';
 import { type Cue, type Pt, type SolutionStep, fitNote } from './types';
 
 // ─────────────────────────────── the interface ───────────────────────────────
@@ -112,7 +112,7 @@ export interface TraceSimilarity {
   introduces: Pt | null;
   /** The points whose place the derivation read. */
   reads: Pt[];
-  /** The proved similarity of two triangles, for the lengths that follow from it (`SchoolProof.recordSimilarity`). */
+  /** The proved similarity of two triangles, for subsequent derivations. */
   similar: { first: [Pt, Pt, Pt]; second: [Pt, Pt, Pt]; k: Rad; triangles: [string, string]; shared: boolean } | null;
 }
 

@@ -24,6 +24,7 @@ export const sectionAreaProfile: AngleFragmentProfile = (app) => {
     case 'section.area-perpendicular-diagonals':
       return 6;
     case 'section.area-fan':
+      if (app.binding.triangles.length === 1) return 0;
       return 2 * Math.ceil(app.binding.triangles.length / 2) + 3;
     case 'section.area-corner-cuts':
       return 2 * Math.ceil((app.binding.cuts.length + 1) / 2) + 3;
@@ -127,8 +128,7 @@ export function createSectionAreaTemplate(snapshot: ProofSnapshot, proof: Replay
         const lhs = area(binding.cycle),
           out = outputArea();
         if (binding.triangles.length === 1) {
-          lines.push(`${lhs}=${rootValue(out.value).tex}`);
-          notes.push(tr('Контур является этим треугольником; его площадь уже доказана.'));
+          // The complete teaching partition keeps this identity beside its area producer.
           cue(binding.cycle);
           break;
         }
@@ -225,7 +225,8 @@ export function createSectionAreaTemplate(snapshot: ProofSnapshot, proof: Replay
       }
       case 'section.area-goal': {
         title ||= tr('Площадь сечения {{0}}', [plainLabel(binding.cycle)]);
-        notes.push(tr('Доказанный замкнутый контур является полным сечением; найденная площадь многоугольника даёт площадь сечения.'));
+        // A checked identity reading adds no arithmetic or separate teaching stage.
+        outputArea();
         cue(binding.cycle);
         planes.push(binding.plane);
         plane(binding.plane);

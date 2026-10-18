@@ -370,7 +370,7 @@ describe('checked skew distance fragments', () => {
     expect(f.fragment.lines[6]).toBe('d^{2}=\\dfrac{36V^{2}}{a^{2}b^{2}s}');
     expect(f.fragment.lines[7]).toContain(' : ');
     expect(f.fragment.lines.at(-1)).toBe('d(AB,A_{1}C_{1})=d=\\dfrac{5}{3}');
-    expect(f.fragment.notes[0]).toContain('противоположными рёбрами');
+    expect(f.fragment.notes[0]).toContain('По теореме об объёме тетраэдра через противоположные рёбра');
     expect(f.fragment.notes[0]).not.toContain('независим');
     expect(f.fragment.segments).toHaveLength(6);
     expect(f.fragment.planes).toEqual([]);

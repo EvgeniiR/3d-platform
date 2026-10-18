@@ -1,3 +1,4 @@
+import { recipeAlternatives } from '../planning/recipeAlternatives';
 import { figureVertices } from '../claim/sectionTruth';
 /** Pure native measure subgoals; callers merge declarations before their one competition. */
 import { compare, stableKey } from '../claim/identity';
@@ -142,7 +143,7 @@ export function nativeTriangleRecipes(base: ProofSnapshot, triangle: Triple, _co
               : 'right-triangle',
       });
   }
-  return recipes;
+  return recipeAlternatives(recipes);
 }
 
 function appendBaseHeight(plan: MetricSpine, apex: string, requestedBase: Triple, foot: string, plane: string): boolean {
@@ -187,7 +188,6 @@ function boxVolume(base: ProofSnapshot, tetra: Tetra): readonly MeasureRecipe[] 
     ]);
     const recipe = plan.finish('measure.tetra.trirectangular');
     if (recipe) recipes.push({ ...recipe, argument: 'trirectangular' });
-    break;
   }
   const cornerSets: readonly Tetra[] = [
     [figure.bottom[0], figure.bottom[2], figure.top[1], figure.top[3]],
@@ -230,9 +230,8 @@ function boxVolume(base: ProofSnapshot, tetra: Tetra): readonly MeasureRecipe[] 
       continue;
     const recipe = plan.finish('measure.tetra.base-height');
     if (recipe) recipes.push({ ...recipe, argument: 'base-height' });
-    break;
   }
-  return recipes.slice(0, 2);
+  return recipeAlternatives(recipes);
 }
 
 /** Two isosceles altitudes and converse Pythagoras establish the actual octahedron height. */
@@ -309,7 +308,7 @@ export function nativeTetrahedronRecipes(base: ProofSnapshot, tetra: Tetra, cont
       candidates.push({ apex: figure.apex, triangle: triangle as unknown as Triple, cycle: figure.base, foot: null });
   }
   const recipes: MeasureRecipe[] = [];
-  for (const candidate of candidates.slice(0, 1))
+  for (const candidate of candidates)
     for (const argument of ['elementary', 'sides'] as const) {
       const plan = new MetricSpine(base),
         plane = plan.carrier(candidate.triangle);
@@ -327,5 +326,5 @@ export function nativeTetrahedronRecipes(base: ProofSnapshot, tetra: Tetra, cont
       if (recipe) recipes.push({ ...recipe, argument: 'base-height' });
     }
   void context;
-  return recipes;
+  return recipeAlternatives(recipes);
 }

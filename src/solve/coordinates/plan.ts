@@ -1,8 +1,9 @@
-/** One finite C1 recipe: all native coordinates, all edges, complete oriented fan. */
+/** Bounded algebra search shares the admitted frame and boundary, then enumerates exact area arguments. */
 import { RAD_ONE, radDiv, radSign, radSub } from '../../math/rad';
 import { vAdd, vEq, vScale, vSub } from '../../math/vec3';
 import { coordinateSourceValidationWork } from './affineSources';
 import { CoordinateBudget } from './budget';
+import { coordinateFanPartitionKey } from './areaAlgebra';
 import { coordinateAuthoredOrder, coordinateDefinition, coordinateDirections, coordinatePlaneRoles } from './semanticPlanes';
 import { immutable } from '../claim/identity';
 import { coordinateEdge, validateCoordinateSource } from './sources';
@@ -39,7 +40,7 @@ export function planCoordinate(
   const retained: CoordinateCandidate[] = [];
   let budget: CoordinateBudget | undefined;
   try {
-    const limits = coordinateLimits(requested);
+    const limits = coordinateLimits(c2 ? requested : { candidates: 2, primitives: 32768, ...requested });
     budget = options.budget ?? (c2 ? new CoordinateBudget(requested) : undefined);
     budget?.constrain(requested);
     if (!validateCoordinateSource(source, budget)) return { status: 'unsupported', reason: 'source' };
@@ -103,11 +104,26 @@ export function planCoordinate(
       return { app: id, kind };
     }
     const origin = source.vertices[0];
-    const dimensions = [1, 3, 4].map((i) => add({ kind: 'source.length', edge: coordinateEdge(origin, source.vertices[i]) }, 'length'));
-    const frame = add({ kind: 'frame', frame: 'coord:frame' }, 'frame', dimensions);
-    const positions = new Map(
-      source.vertices.map((point) => [point, add({ kind: 'template.vertex', point, frame: 'coord:frame' }, 'position', [frame])]),
-    );
+    let frame: CoordinateRef<'frame'>;
+    let positions: Map<string, CoordinateRef<'position'>>;
+    if (source.regular) {
+      const dimensions = (['a', 'h'] as const).map((parameter) => add({ kind: 'source.regular-dimension', parameter }, 'dimension'));
+      frame = add({ kind: 'regular.frame', frame: 'coord:frame' }, 'frame', dimensions);
+      const base = add({ kind: 'regular.base', frame: 'coord:frame' }, 'regular-base', [frame]);
+      positions = new Map(
+        source.vertices.map((point) => [point, add({ kind: 'regular.vertex', point, frame: 'coord:frame' }, 'position', [base])]),
+      );
+    } else {
+      const dimensions = [1, 3, 4].map((i) => {
+        const edge = coordinateEdge(origin, source.vertices[i]);
+        const given = add({ kind: 'source.length', edge }, 'length');
+        return c2 ? add({ kind: 'length.from-source', edge }, 'length', [given]) : given;
+      });
+      frame = add({ kind: 'frame', frame: 'coord:frame' }, 'frame', dimensions);
+      positions = new Map(
+        source.vertices.map((point) => [point, add({ kind: 'template.vertex', point, frame: 'coord:frame' }, 'position', [frame])]),
+      );
+    }
     const authored = (point: string): CoordinateRef<'position'> => {
       const existing = positions.get(point);
       if (existing) return existing;
@@ -174,6 +190,13 @@ export function planCoordinate(
     });
     const boundary = add({ kind: 'section.boundary', plane: 'coord:plane' }, 'boundary', [plane, ...edges]);
     const prefixLength = applications.length;
+    const reset = () => {
+      for (const app of applications.splice(prefixLength)) {
+        byId.delete(app.id);
+        depths.delete(app.id);
+        ancestry.delete(app.id);
+      }
+    };
     let sum: CoordinateRef<'vector'> | undefined,
       symbol = '';
     for (let i = 1; i + 1 < usage.sectionCorners; i++) {
@@ -221,7 +244,7 @@ export function planCoordinate(
           vEq(vSub(c.position, b.position), vSub(d.position, a.position))
         ) {
           if (retained.length >= limits.candidates) throw new CoordinateLimitError('candidates');
-          applications.splice(prefixLength);
+          reset();
           const evidence = add({ kind: 'section.parallelogram', plane: 'coord:plane' }, 'parallelogram', [boundary]);
           const cross = add({ kind: 'area.parallelogram-cross', plane: 'coord:plane', symbol: 'coord:parallelogram' }, 'vector', [
             boundary,
@@ -234,6 +257,55 @@ export function planCoordinate(
           retain(root, 'box-parallelogram');
         }
       }
+      const n = polygon.cycle.length;
+      const seen = new Set<string>();
+      const fanKey = (origin: number) =>
+        coordinateFanPartitionKey(
+          polygon.cycle.map((corner) => corner.point),
+          origin,
+        );
+      seen.add(fanKey(0));
+      // Every vertex is eligible; a quadrilateral's opposite vertices yield the same partition.
+      for (let origin = 1; origin < n; origin++) {
+        const key = fanKey(origin);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (retained.length >= limits.candidates) throw new CoordinateLimitError('candidates');
+        reset();
+        let sum: CoordinateRef<'vector'> | undefined,
+          symbol = '';
+        for (let i = 1; i + 1 < n; i++) {
+          const next = `coord:fan:${origin}:${i}`;
+          const cross = add({ kind: 'area.fan-cross', plane: 'coord:plane', origin, index: i, symbol: next }, 'vector', [boundary]);
+          if (!sum) {
+            sum = cross;
+            symbol = next;
+          } else {
+            const combined = `coord:sum:${origin}:${i}`;
+            sum = add({ kind: 'vector.sum', first: symbol, second: next, symbol: combined }, 'vector', [sum, cross]);
+            symbol = combined;
+          }
+        }
+        const root = add({ kind: 'area.from-cross', plane: 'coord:plane', sum: symbol }, 'area', [boundary, sum!]);
+        retain(root, candidate.recipe);
+      }
+      if (retained.length >= limits.candidates) throw new CoordinateLimitError('candidates');
+      reset();
+      let edgeSum: CoordinateRef<'vector'> | undefined,
+        edgeSymbol = '';
+      for (let i = 0; i < n; i++) {
+        const next = `coord:boundary-cross:${i}`;
+        const cross = add({ kind: 'area.edge-cross', plane: 'coord:plane', index: i, symbol: next }, 'vector', [boundary]);
+        if (!edgeSum) {
+          edgeSum = cross;
+          edgeSymbol = next;
+        } else {
+          const combined = `coord:boundary-sum:${i}`;
+          edgeSum = add({ kind: 'vector.sum', first: edgeSymbol, second: next, symbol: combined }, 'vector', [edgeSum, cross]);
+          edgeSymbol = combined;
+        }
+      }
+      retain(add({ kind: 'area.from-cross', plane: 'coord:plane', sum: edgeSymbol }, 'area', [boundary, edgeSum!]), 'polygon-vector-area');
       if (!options.budget) {
         const replayed = replayCoordinateCandidates(source, retained, requested, { budget });
         if (replayed.status !== 'ok') return { status: 'unsupported', reason: 'arithmetic' };
@@ -247,6 +319,7 @@ export function planCoordinate(
     if (checked.status !== 'ok') return { status: 'unsupported', reason: 'arithmetic' };
     return { status: 'complete', candidates: [candidate], usage: checked.proof.usage };
   } catch (error) {
+    if (error instanceof CoordinateLimitError) budget?.recordCap(error.cap);
     return error instanceof CoordinateLimitError
       ? { status: 'bounded', candidates: budget ? retained : [], cap: error.cap, usage: budget?.usage ?? usage }
       : { status: 'unsupported', reason: 'arithmetic' };

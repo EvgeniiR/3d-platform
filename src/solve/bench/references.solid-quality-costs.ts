@@ -122,19 +122,6 @@ export const SOLID_QUALITY_COST_ITEMS: Readonly<Record<SolidQualityId, readonly 
     item('solid.surface-sum', 'base and eight lateral triangles'),
   ],
 };
-/** Zero-cost incidence/foot readings are necessary obligations, not invented paid theorems.
- * This list is not an ApplicationStore: theorem premises and reachability are not replay-certified. */
-export const SOLID_QUALITY_COST_SCOPE = {
-  status: 'static-estimate/unreviewed',
-  accounting: 'unique retained paid applications plus explicit introductions and chapter surcharges',
-  zeroCostObligations: [
-    'Semantic plane definitions, native point/line incidence and construction memberships must be retained when consumed.',
-    'Pyramid8: O,M and AB lie in the base; projection.foot-plane(S,O,base) and projection.foot-line(O,M,AB) are required by perpendicular.three.',
-    'Octahedron: the three central squares, midpoint division and equator incidence precede the contractual central-axes lemma.',
-  ],
-  proofReplay: 'not-implemented',
-  optimality: 'not-claimed',
-} as const;
 const CHAPTERS: readonly Chapter[] = ['foundations', 'planimetry', 'parallelism', 'perpendicularity', 'polyhedra', 'volumes'];
 export function solidReferenceCost(items: readonly SolidCostItem[], context: ProofContext) {
   if (!CHAPTERS.includes(context.chapter) || context.method !== 'synthetic' || context.allowBeyondSyllabus !== false)

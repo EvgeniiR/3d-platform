@@ -128,7 +128,7 @@ export const createSkewDistanceTemplate: AngleTemplateFactory = (snapshot, proof
           `${line(binding.carrier)}\\subset (${plane(binding.plane)})`,
           `\\overrightarrow{${second}}\\parallel\\overrightarrow{${line(binding.carrier)}}`,
           `${tex(binding.point)}\\in ${second}`,
-          angleLine(),
+          inputs.some((claim) => claim.kind === 'angle') ? angleLine() : `${first}\\nparallel ${line(binding.carrier)}`,
           `${distance}=d(${tex(binding.point)},(${plane(binding.plane)}))=${rootValue(output.value).tex}`,
         );
         notes.push(
@@ -164,7 +164,7 @@ export const createSkewDistanceTemplate: AngleTemplateFactory = (snapshot, proof
         );
         notes.push(
           tr(
-            'У тетраэдра с противоположными рёбрами {{0}} и {{1}} объём равен ab·d·sin φ/6, где d — расстояние между прямыми рёбер, φ — угол между ними. Выражаем d из этой формулы и подставляем доказанные объём, длины и угол.',
+            'По теореме об объёме тетраэдра через противоположные рёбра {{0}} и {{1}}, 6V=ab·d·sin φ. Здесь d — расстояние между прямыми рёбер, φ — угол между ними. Выражаем d и подставляем доказанные объём, длины и угол.',
             [plainLine(...binding.first), plainLine(...binding.second)],
           ),
         );

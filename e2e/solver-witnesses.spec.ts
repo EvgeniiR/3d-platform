@@ -1,0 +1,111 @@
+import { expect, test } from './fixtures';
+import { createInitialState, reducer } from '../src/app/store';
+import { findLibraryTask, loadLibraryTask } from '../src/tasks/library';
+import { assembleSolveInput } from '../src/tasks/taskSolveInput';
+import { solve } from '../src/solve/solvers';
+import { vEq } from '../src/math/vec3';
+import type { SolutionMethod } from '../src/solve/types';
+import { focusStep, nextFrames, openDocumentState, openWalkthrough, waitForScene, walkthroughCard } from './helpers';
+
+const cases: [string, SolutionMethod, string | RegExp, string[], ('ru' | 'en')?][] = [
+  ...['school-box-triangular-section', 'school-pyramid4-trapezoid-section', 'supplement1-cube-hexagon'].flatMap((id) =>
+    (['ru', 'en'] as const).map((locale): [string, SolutionMethod, string, string[], 'ru' | 'en'] => [
+      id,
+      'synthetic',
+      'section-area-root',
+      [],
+      locale,
+    ]),
+  ),
+  ['cube-line-plane', 'synthetic', /\\cap/, ['C₁', 'C', 'O'], 'ru'],
+  ['cube-line-plane', 'synthetic', /\\cap/, ['C₁', 'C', 'O'], 'en'],
+  ['supplement1-cube-polyhedron-volume-face-centres', 'synthetic', /V_.*V_.*V_/, ['O₁', 'O₂', 'O₃', 'O₄', 'O₅', 'O₆', 'O'], 'ru'],
+  ['supplement1-cube-polyhedron-volume-face-centres', 'synthetic', /V_.*V_.*V_/, ['O₁', 'O₂', 'O₃', 'O₄', 'O₅', 'O₆', 'O'], 'en'],
+  ['supplement1-prism-plane-bm-parallel-nk', 'synthetic', /\\triangle LCX/, ['L', 'C', 'X', 'A', 'M'], 'ru'],
+  ['supplement1-prism-plane-bm-parallel-nk', 'synthetic', /\\triangle LCX/, ['L', 'C', 'X', 'A', 'M'], 'en'],
+  ['cube-distance-skew', 'synthetic', /\\nparallel/, ['A', 'B₁', 'D₁'], 'ru'],
+  ['cube-distance-skew', 'synthetic', /\\nparallel/, ['A', 'B₁', 'D₁'], 'en'],
+  ['school-sphere-latitude-section', 'coordinate', 'body-section-circle', ['r', 'R', 'd']],
+  ['school-cone-half-height-section', 'coordinate', 'body-section-circle', ['r', 'R', 'h', 'h₁']],
+  ['school-prism6-triangle-altitude', 'synthetic', /2S_/, ['AC', 'AF₁', 'CF₁']],
+  ['cube-distance-skew', 'coordinate', 'common-perpendicular', ['AB₁', 'BC₁', 'u×v']],
+  ['cube-distance-skew', 'volume', /\\cos\\varphi=\|\\cos\\theta\|/, ['AB₁', 'BC₁', 'AD₁', '∠B₁AD₁']],
+  ['prism6-diagonals', 'synthetic', /\\cos\\varphi=\|\\cos\\theta\|/, ['AD', 'BE', 'OA', 'OB', '∠AOB']],
+];
+
+for (const [id, method, selector, labels, locale = 'ru'] of cases) {
+  test(`${id} / ${method} / ${locale}: its mathematical witnesses survive direct navigation and reopening`, async ({ page }) => {
+    const task = findLibraryTask(id)!;
+    const loaded = loadLibraryTask(task);
+    if (!loaded.ok) throw Error(loaded.error);
+    const scene = loaded.loaded.scene;
+    let state = { ...createInitialState(), scene, templateId: task.template.id, templateParams: task.template.params };
+    state = reducer(state, { type: 'set-task-kind', kind: task.kind });
+    state = { ...state, slots: loaded.loaded.slots, solutionMethod: method };
+    const input = { ...assembleSolveInput({ scene, taskKind: task.kind, slots: loaded.loaded.slots }), method };
+    const result = solve(task.kind, input);
+    if (!result.ok) throw Error(result.error);
+    let index = result.solution.steps.findIndex((step) =>
+      typeof selector === 'string' ? step.id === selector : step.lines.some((line) => selector.test(line)),
+    );
+    let focusedLabels = labels;
+    if (selector === 'section-area-root') {
+      if (result.diagnostics?.kind !== 'semantic-proof') throw Error('A focused contour needs a checked section');
+      const { proof, blocks } = result.diagnostics;
+      const root = proof.applications.find((app) => app.id === proof.root.app)!.outputs[proof.root.output];
+      if (root.kind !== 'section-area-sq') throw Error('Missing section area root');
+      const block = Object.entries(blocks).find(([, applications]) => applications.includes(proof.root.app));
+      if (!block) throw Error('Missing section reading block');
+      index = result.solution.steps.findIndex((step) => step.id === block[0]);
+      const step = result.solution.steps[index];
+      focusedLabels = root.cycle.map((point) => {
+        const cue = step.cues.find((cue) => cue.kind === 'point' && vEq(cue.at, proof.points[point]));
+        if (!cue || cue.kind !== 'point' || !cue.label) throw Error('A focused area needs every contour vertex');
+        return cue.label;
+      });
+    }
+    expect(index).toBeGreaterThanOrEqual(0);
+    await page.goto(`/?lang=${locale}`);
+    await waitForScene(page);
+    await openDocumentState(page, state, locale);
+    for (const reopened of [false, true]) {
+      if (reopened) {
+        await page.reload();
+        await waitForScene(page);
+      }
+      const board = test.info().project.name === 'board';
+      if (locale === 'ru') await openWalkthrough(page, { tap: board });
+      else {
+        const entry = page.getByRole('button', { name: 'Solution walkthrough', exact: true });
+        if (board) await entry.tap();
+        else await entry.click();
+        await expect(walkthroughCard(page)).toBeVisible();
+      }
+      const showAll = walkthroughCard(page).getByRole('button', {
+        name: locale === 'ru' ? 'Показать все шаги' : 'Show all steps',
+        exact: true,
+      });
+      if (board) await showAll.tap();
+      else await showAll.click();
+      for (const step of [index + 1, 1, index + 1]) {
+        if (board) {
+          const button = walkthroughCard(page)
+            .locator('.steps > li')
+            .nth(step - 1)
+            .locator('button.step');
+          await button.tap();
+          await expect(button).toHaveAttribute('aria-current', 'step');
+        } else await focusStep(page, step);
+        await nextFrames(page);
+        if (step !== index + 1) continue;
+        for (const label of focusedLabels) {
+          const cue = page.locator('.scene-label:not(.scene-label--origin)').filter({ hasText: new RegExp(`^${label}$`) });
+          await expect(cue).toHaveCount(1);
+          await expect(cue).toBeVisible();
+        }
+        await expect(walkthroughCard(page).getByTestId('walkthrough-step').locator('.katex-error')).toHaveCount(0);
+      }
+      await page.screenshot({ path: test.info().outputPath(`${id}-${reopened ? 'reopened' : 'direct'}.png`), fullPage: true });
+    }
+  });
+}

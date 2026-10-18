@@ -155,13 +155,13 @@ for (const profile of ['desktop', 'touch-board'] as const)
         await expect(page.locator('.scene-label--cue')).toHaveCount(0);
       });
     }
-    test('tetrahedron proofs show the bisector and the base centre with readable formulas and step cues', async ({ page }) => {
+    test('tetrahedron proofs show the face median and the base centre with readable formulas and step cues', async ({ page }) => {
       if (profile === 'touch-board') await useCoarsePointer(page);
       await page.goto('/');
       await waitForScene(page);
       for (const [title, stepTitle, label] of [
-        ['Тетраэдр: медиана грани и её сторона', 'Медиана, высота и биссектриса', 'median-bisector'],
-        ['Тетраэдр: высота правильного тетраэдра', 'Радиус основания по медиане', 'base-centre'],
+        ['Тетраэдр: медиана грани и её сторона', 'Длины отрезков AC, AB, BC, AM', 'median-height'],
+        ['Тетраэдр: высота правильного тетраэдра', 'Точка O на прямой AH', 'base-centre'],
       ]) {
         await openTask(page, title);
         await chooseMethod(page, 'synthetic');

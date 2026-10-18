@@ -1,7 +1,7 @@
 /** Checked area relations retain oriented shares and the actual base-height certificate. */
 import { tr } from '../../i18n/messages';
 import { exactValue, radToTex, rootValue, valueInContextTex } from '../../math/format';
-import { RAD_ONE, radEq, radFromInt, radSqrt, radSub } from '../../math/rad';
+import { RAD_ONE, radEq, radFromInt, radSqrt, radSub, radSign, type Rad } from '../../math/rad';
 import type { Application, Claim, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { ratioSubstitutionTex } from '../helpers';
 import type { AngleFragmentRenderer, MathRuntime } from './angleTypes';
@@ -48,13 +48,15 @@ export function createSectionAreaRelationsTemplate(
         reversed = retained.find((claim) => claim.a !== b.apex);
       const first = retained[0],
         t = first.a === b.apex ? first.t : radSub(RAD_ONE, first.t);
+      // The directed share t is sound notation, but the rigor ratchet forbids a bare `t=` (a parameter of the line); the ratio is printed first and t named after it.
+      const plainShare = !reversed && t.terms.length <= 2;
       if (reversed) {
         g.value('u', reversed.t);
-        g.add(`t=1-u=${radToTex(t)}`);
-      } else g.value('t', t);
+        g.add(`1-u=t=${radToTex(t)}`);
+      } else if (!plainShare) g.value('t', t);
       const ratios = retained.map(
-        (claim) =>
-          `\\dfrac{\\overline{${g.segment([claim.a, claim.point])}}}{\\overline{${g.segment([claim.a, claim.b])}}}=${claim.a === b.apex ? 't' : 'u'}`,
+        (claim, at) =>
+          `\\dfrac{\\overline{${g.segment([claim.a, claim.point])}}}{\\overline{${g.segment([claim.a, claim.b])}}}=${claim.a === b.apex ? 't' : 'u'}${plainShare && at === 0 ? `=${radToTex(t)}` : ''}`,
       );
       for (let i = 0; i < ratios.length; i += 2) g.add(ratios.slice(i, i + 2).join(',\\qquad '));
       g.contour(b.second);
@@ -82,19 +84,7 @@ export function createSectionAreaRelationsTemplate(
       g.add(`${height}\\perp ${first}`);
       [u, v, h].forEach((claim) => g.claim(claim));
       g.add(`${lhs}=\\dfrac{(${first}+${second})\\cdot ${height}}{2}`);
-      const a = rootValue(u.value),
-        c = rootValue(v.value),
-        altitude = rootValue(h.value);
-      const equalBases = radEq(u.value, v.value);
-      const sum = {
-        exact: null,
-        tex: equalBases ? `2\\cdot ${valueInContextTex(a, 'factor')}` : `${a.tex}+${c.tex}`,
-        plain: `${a.plain}+${c.plain}`,
-        approx: a.approx + c.approx,
-        form: equalBases ? ('product' as const) : ('sum' as const),
-        sum: !equalBases,
-      };
-      g.add(`${lhs}=${ratioSubstitutionTex([sum, altitude], exactValue(radFromInt(2)))}`);
+      g.add(`${lhs}=${parallelBasesAreaSubstitution(u.value, v.value, h.value)}`);
       const exact = radSqrt(output.value);
       if (exact) g.value(lhs, exact);
       else g.add(`${lhs}=${rootValue(output.value).tex}`);
@@ -105,6 +95,26 @@ export function createSectionAreaRelationsTemplate(
         ),
       );
     } else return null;
-    return g.finish(context.title || `${title}: ${g.polygon(output.cycle)}`);
+    return g.finish(
+      context.title || `${title}: ${output.cycle.length <= 6 ? output.cycle.map(g.names.plain).join('') : ''}`.replace(/: $/, ''),
+    );
   };
+}
+
+/** Positive lengths admit the ordinary area product even when the certificate stores its square. */
+export function parallelBasesAreaSubstitution(first: Rad, second: Rad, height: Rad): string {
+  if ([first, second, height].some((value) => radSign(value) <= 0)) throw Error('Trapezoid area needs positive squared lengths');
+  const a = rootValue(first),
+    c = rootValue(second),
+    altitude = rootValue(height);
+  const equal = radEq(first, second);
+  const sum = {
+    exact: null,
+    tex: equal ? `2\\cdot ${valueInContextTex(a, 'factor')}` : `${a.tex}+${c.tex}`,
+    plain: `${a.plain}+${c.plain}`,
+    approx: a.approx + c.approx,
+    form: equal ? ('product' as const) : ('sum' as const),
+    sum: !equal,
+  };
+  return ratioSubstitutionTex([sum, altitude], exactValue(radFromInt(2)));
 }

@@ -30,7 +30,7 @@ const isConstruction = (kind: TaskKind): boolean =>
 function schoolScope(kind: TaskKind, input: SolveInput, method: 'synthetic' | 'volume'): string | null {
   const inScope = KIND_METHODS[kind].includes(method);
   if (!inScope && kind === 'plane-equation')
-    return tr('Уравнение плоскости записывается в системе координат. Для этой задачи выберите координатно-векторный метод.');
+    return tr('Уравнение плоскости записывается в системе координат.') + ' ' + otherMethodsTail(kind, method);
   if (!inScope && isConstruction(kind))
     return (
       whenOffered(
@@ -51,7 +51,7 @@ function schoolScope(kind: TaskKind, input: SolveInput, method: 'synthetic' | 'v
   /*
    * A round body wears the same task kind and is answered by its own formula: there is nothing for a
    * school proof to add, and saying so is not the polyhedron's limit. The gate covers every kind
-   * `usesBodyFormulas` names, section included, and stands before `SchoolProof`, whose constructor would
+   * `usesBodyFormulas` names, section included, and stands before proof preparation, which would
    * otherwise refuse a cylinder for having no cube, box or prism in it.
    */
   if (usesBodyFormulas(kind, input.targets?.[kind] ?? FIGURE_TARGET))
@@ -92,11 +92,7 @@ export function scopeRefusal(kind: TaskKind, input: SolveInput): string | null {
   if (method === 'coordinate')
     return KIND_METHODS[kind].includes(method)
       ? null
-      : (kind === 'volume-ratio'
-          ? tr('Для отношения объёмов тел координатно-векторный метод пока недоступен.')
-          : tr('Для доказательств перпендикулярности координатно-векторный метод пока недоступен.')) +
-          ' ' +
-          otherMethodsTail(kind, method);
+      : tr('Для доказательств перпендикулярности координатно-векторный метод пока недоступен.') + ' ' + otherMethodsTail(kind, method);
   const refusal = schoolScope(kind, input, method);
   return refusal === null ? null : retargetable(refusal, kind, method);
 }

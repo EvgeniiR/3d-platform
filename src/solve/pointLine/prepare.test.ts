@@ -1,3 +1,4 @@
+import * as goalConstructions from '../planning/goalConstructions';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { addPoint } from '../../model/sceneObjects';
@@ -44,7 +45,7 @@ describe('point-line preparation from the original scene', () => {
       expect(Object.isFrozen(task.context)).toBe(true);
       expect(task.context.method).toBe('synthetic');
       expect(task.plans.length).toBeGreaterThan(0);
-      expect(task.plans.length).toBeLessThanOrEqual(2);
+      expect(new Set(task.plans.map((plan) => plan.recipe.id)).size).toBe(task.plans.length);
       expect(new Set(task.plans.map(({ recipe }) => recipe.id)).size).toBe(task.plans.length);
       expect(task.capability.recipeIds).toEqual(task.plans.map(({ recipe }) => recipe.id).sort());
       for (const { snapshot, recipe } of task.plans) {
@@ -135,7 +136,7 @@ describe('point-line preparation from the original scene', () => {
       recipe = ready(input).plans[0].recipe;
     const planner = vi.spyOn(strategies, 'planPointLine');
     planner.mockReturnValue([recipe, recipe, recipe]);
-    expect(() => preparePointLine(input)).toThrow('one or two uniquely named recipes');
+    expect(() => preparePointLine(input)).toThrow('uniquely named recipes');
     for (const invalid of [
       { ...recipe, auxiliaryAllowance: 4 as const },
       { ...recipe, argument: 'volume' as const },
@@ -155,6 +156,24 @@ describe('point-line preparation from the original scene', () => {
       }),
     );
     planner.mockReturnValue([{ ...recipe, auxiliaries }]);
-    expect(() => preparePointLine(input)).toThrow('Invalid bounded point-line recipe');
+    const bounded = preparePointLine(input);
+    expect(bounded.status).toBe('ready');
+    if (bounded.status === 'ready') {
+      expect(bounded.capability.generation?.sourceBudget).toMatchObject({ unsearched: 1, auxiliaries: 3 });
+      expect(bounded.plans.every((plan) => Object.keys(plan.recipe.auxiliaries).length <= 3)).toBe(true);
+    }
+    vi.spyOn(goalConstructions, 'constructPointLineGoals').mockReturnValue({
+      plans: [],
+      diagnostics: { attempted: 1, emitted: 0, unsupported: 1, unsearched: 0, boundary: 'school-construction' },
+    });
+    const omittedOnly = preparePointLine(input);
+    expect(omittedOnly).toMatchObject({
+      status: 'outside-framework',
+      reason: 'generation-budget',
+      generation: [
+        { id: 'goal-constructions', capHit: true },
+        { id: 'construction-sources', examined: 1, generated: 0, capHit: true, limits: { auxiliaries: 3 } },
+      ],
+    });
   });
 });

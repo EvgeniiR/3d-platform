@@ -1,5 +1,7 @@
 import { factKey } from '../claim/identity';
+import { isProofMethod } from '../claim/policy';
 import type { EvidenceRef, ProofContext } from '../claim/types';
+import type { ProofQuality } from '../claim/proofQuality';
 import type { SemanticProofDiagnostics, SolutionMethod, SolutionStep } from '../types';
 
 type ProofStep = Pick<SolutionStep, 'id' | 'dependsOn'>;
@@ -26,6 +28,7 @@ export interface SerializedProofDiagnostics {
   snapshot: string;
   context: ProofContext;
   cost: number;
+  quality?: ProofQuality;
   root: EvidenceRef;
   applications: DiagnosticApplication[];
   blocks: Record<string, string[]>;
@@ -40,6 +43,7 @@ export interface ProofAssessment {
   generatedProse: 'unreviewed';
   pedagogy: 'unreviewed';
   cost: number | null;
+  quality?: ProofQuality;
   context: ProofContext | null;
   usedRuleIds: string[];
   applicationCount: number;
@@ -54,6 +58,16 @@ const isCount = (value: unknown): value is number => Number.isSafeInteger(value)
 const isIds = (value: unknown): value is string[] => Array.isArray(value) && value.every(isId);
 const isEvidence = (value: unknown): value is EvidenceRef =>
   isRecord(value) && isId(value.app) && isCount(value.output) && isId(value.fact);
+function isQuality(value: unknown): value is ProofQuality {
+  if (!isRecord(value)) return false;
+  const keys = ['theoremCost', 'computations', 'auxiliaryPoints', 'auxiliaryLines', 'auxiliaryPlanes', 'drawingComplexity', 'cost'];
+  if (!keys.every((key) => isCount(value[key]))) return false;
+  return (
+    value.drawingComplexity ===
+      2 * (value.auxiliaryPoints as number) + (value.auxiliaryLines as number) + (value.auxiliaryPlanes as number) &&
+    value.cost === (value.theoremCost as number) + (value.computations as number) + (value.drawingComplexity as number)
+  );
+}
 function hasShape(value: unknown): value is SerializedProofDiagnostics {
   if (!isRecord(value)) return false;
   const context = value.context;
@@ -65,11 +79,11 @@ function hasShape(value: unknown): value is SerializedProofDiagnostics {
     value.pedagogy === 'unreviewed' &&
     isId(value.snapshot) &&
     isCount(value.cost) &&
+    (value.quality === undefined || isQuality(value.quality)) &&
     isRecord(context) &&
     typeof context.chapter === 'string' &&
     ['foundations', 'planimetry', 'parallelism', 'perpendicularity', 'polyhedra', 'volumes'].includes(context.chapter) &&
-    typeof context.method === 'string' &&
-    ['synthetic', 'volume'].includes(context.method) &&
+    isProofMethod(context.method) &&
     context.allowBeyondSyllabus === false &&
     isEvidence(value.root) &&
     isIds(value.usedRuleIds) &&
@@ -203,7 +217,10 @@ export function inspectProofDiagnostics(value: unknown, steps: readonly ProofSte
     result.usedRuleIds = ruleIds;
     result.applicationCount = proof.applications.length;
     result.blockCount = Object.keys(proof.blocks).length;
-    if (!issues.length) result.cost = proof.cost;
+    if (!issues.length) {
+      result.cost = proof.cost;
+      if (proof.quality) result.quality = { ...proof.quality };
+    }
   }
   result.status = issues.length ? 'invalid' : 'measured';
   result.coreReplay = issues.length ? 'invalid-evidence' : 'completed';
@@ -231,6 +248,7 @@ export function serializeProofDiagnostics(
       allowBeyondSyllabus: proof.context.allowBeyondSyllabus,
     },
     cost: proof.cost,
+    ...(proof.quality ? { quality: { ...proof.quality } } : {}),
     root: { ...proof.root },
     applications: proof.applications.map((app) => ({
       id: app.id,

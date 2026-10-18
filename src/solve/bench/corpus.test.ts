@@ -98,6 +98,20 @@ describe('printed corpus collector', () => {
     ]);
   });
 
+  it('retains registry execution failures instead of counting them as ordinary refusals', () => {
+    const snapshot = collectCorpus([task], {
+      options: () =>
+        options().map((option) => ({
+          ...option,
+          available: false,
+          reason: 'Computation failed',
+          failure: { reason: 'internal-error' as const, detail: 'A rule raised an exception' },
+        })),
+    });
+    expect(snapshot.records.every((record) => record.status === 'error')).toBe(true);
+    expect(snapshot.records.every((record) => record.reason === 'A rule raised an exception')).toBe(true);
+  });
+
   it('fixes the snapshot locale and restores the caller locale on success and failure', () => {
     const previous = appLocale();
     try {

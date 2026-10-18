@@ -1,5 +1,5 @@
 /** Finite semantic configurations and their carriers; no theorem is inferred from coordinates. */
-import { RAD_ONE, radEq, radFromRat, radSub, type Rad } from '../../math/rad';
+import { RAD_ONE, radAsRat, radEq, radFromRat, radSign, radSub, type Rad } from '../../math/rad';
 import { rat } from '../../math/rational';
 import type { Scene } from '../../model/types';
 import { auxiliaryId, compare, planeId, stableKey } from '../claim/identity';
@@ -36,7 +36,6 @@ export interface PointPlaneStrategy {
   readonly apex?: string;
 }
 const HALF = radFromRat(rat(1, 2));
-const THIRD = radFromRat(rat(1, 3));
 const TWO_THIRDS = radFromRat(rat(2, 3));
 const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && new Set(a).size === a.length && a.every((point) => b.includes(point));
@@ -60,6 +59,14 @@ function rings(bottom: Cycle, top?: Cycle): { base: Cycle; top?: Cycle }[] {
 function share(scene: Scene, closure: ReadonlySet<string>, point: string, a: string, b: string, t: Rad): boolean {
   const d = authoredDivision(scene, closure, point);
   return !!d && ((d.a === a && d.b === b && radEq(d.t, t)) || (d.a === b && d.b === a && radEq(d.t, radSub(RAD_ONE, t))));
+}
+
+/** A source-defined interior share, oriented from the named anchor independently of endpoint order. */
+function interiorShare(scene: Scene, closure: ReadonlySet<string>, point: string, a: string, b: string): Rad | null {
+  const d = authoredDivision(scene, closure, point);
+  if (!d || !((d.a === a && d.b === b) || (d.a === b && d.b === a))) return null;
+  const t = d.a === a ? d.t : radSub(RAD_ONE, d.t);
+  return radAsRat(t) && radSign(t) > 0 && radSign(radSub(RAD_ONE, t)) > 0 ? t : null;
 }
 
 /** Capability is decided from verified native roles and authored definitions before search. */
@@ -92,7 +99,7 @@ export function matchPointPlaneStrategy(
   } else if (source.kind === 'regular-pyramid') {
     for (const { base: b } of rings(source.base)) {
       const apex = source.apex;
-      if (b.length === 4 && face.every((point) => b.includes(point)) && share(scene, closure, target, apex, b[1], THIRD))
+      if (b.length === 4 && face.every((point) => b.includes(point)) && interiorShare(scene, closure, target, b[1], apex))
         matches.push({ id: 'pyramid-square-height-share', base: b, apex });
       if (!sameSet(face, [apex, b[0], b[1]])) continue;
       if (b.length === 4 && share(scene, closure, target, b[0], b[2], HALF)) matches.push({ id: 'pyramid-square-centre', base: b, apex });
@@ -169,6 +176,7 @@ export function pointPlaneCarriers(
     carrier(source.top.slice(0, 3) as unknown as Triple);
   }
   carrier([b[0], b[1], b[2]]);
+  if (source.kind === 'regular-pyramid' && source.mode === 'side-apothem') midpoint(b[0], b[1], 'M');
   switch (strategy.id) {
     case 'remaining-direct':
       throw new Error('Direct-source recipes own their finite carriers');
@@ -206,9 +214,14 @@ export function pointPlaneCarriers(
     case 'pyramid-triangle-vertex':
     case 'pyramid-hexagon-centre': {
       const o = centre(b.length === 3 ? [b[2], b[0], b[1]] : b);
-      if (argumentPlan === 'geometry') {
+      if (
+        argumentPlan === 'geometry' ||
+        strategy.id === 'pyramid-square-far' ||
+        strategy.id === 'pyramid-triangle-vertex' ||
+        (source.kind === 'regular-pyramid' && source.mode === 'side-apothem')
+      ) {
         const m = midpoint(b[0], b[1], 'M');
-        foot(o, s!, m);
+        if (argumentPlan === 'geometry') foot(o, s!, m);
         carrier([s!, o, m]);
       }
       if (strategy.id === 'pyramid-square-centre' || strategy.id === 'pyramid-hexagon-centre') carrier([o, b[0], b[1]]);
@@ -216,9 +229,11 @@ export function pointPlaneCarriers(
     }
     case 'pyramid-square-height-share': {
       const o = centre(b);
-      // The textbook parallel to the height through the target meets AO at the target's share from the base vertex.
-      if (argumentPlan === 'geometry') division(b[1], o, TWO_THIRDS, 'H');
-      if (argumentPlan === 'volume') {
+      // Parallel projection onto the base preserves the authored share from the edge's base endpoint.
+      const t = interiorShare(scene, closure, target, b[1], s!);
+      if (!t) throw new Error('Height-share strategy requires an interior source division');
+      if (argumentPlan === 'geometry') division(b[1], o, t, 'H');
+      if (argumentPlan === 'volume' && source.kind === 'regular-pyramid' && source.mode !== 'side-height') {
         const m = midpoint(b[0], b[1], 'M');
         foot(o, s!, m);
         carrier([s!, o, m]);
@@ -246,7 +261,6 @@ export function pointPlaneCarriers(
     }
   }
   const targetPlane = carrier(face, displayOrder);
-  if (Object.keys(auxiliaries).length > 3) throw new Error('Point-plane strategy exceeds its auxiliary budget');
   return { planes, auxiliaries, roles: { target, targetPlane } };
 }
 
@@ -291,6 +305,7 @@ export function rulesForPointPlaneStrategy(
   strategy: PointPlaneStrategy,
   argumentPlan: PointPlaneArgumentPlan,
   registry: RuleRegistry,
+  figure: FigureSource | undefined,
 ): RuleRegistry {
   let selected: readonly RuleId[];
   switch (strategy.id) {
@@ -341,7 +356,15 @@ export function rulesForPointPlaneStrategy(
     case 'pyramid-hexagon-centre':
       selected =
         argumentPlan === 'volume'
-          ? [...CENTRE_CONSTRUCTION, ...REGULAR, 'pyramid.height-direction', 'pyramid.stated-height', 'metric.pythagoras', ...VOLUME]
+          ? [
+              ...CENTRE_CONSTRUCTION,
+              ...REGULAR,
+              'pyramid.height-direction',
+              'pyramid.stated-height',
+              'metric.pythagoras',
+              'perpendicular.two-directions',
+              ...VOLUME,
+            ]
           : [...AXIAL, 'distance.perpendicular', 'distance.affine-scale', 'distance.share-scale'];
       break;
     case 'pyramid-square-height-share':
@@ -379,6 +402,12 @@ export function rulesForPointPlaneStrategy(
       ];
       break;
   }
-  const allowed = new Set<RuleId>([...INCIDENCE, ...selected]);
+  const inverse: readonly RuleId[] =
+    figure?.kind === 'box' && figure.mode !== 'edges'
+      ? ['inverse.box-edge', 'metric.equal-segment']
+      : figure?.kind === 'regular-pyramid' && figure.mode !== 'side-height'
+        ? ['metric.pythagoras-leg', 'regular.radius', ...(figure.mode === 'side-apothem' ? ['pyramid.stated-apothem' as const] : [])]
+        : [];
+  const allowed = new Set<RuleId>([...INCIDENCE, ...selected, ...inverse]);
   return registry.filter((rule) => allowed.has(rule.id));
 }

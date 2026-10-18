@@ -77,7 +77,7 @@ stands lives in `src/scene/frame.ts`, apart from the scene, and is swept over co
 - **The isometry** looks from one standard direction unless a face would be a sliver: `isoView.ts` scores a view by
   its worst face and takes the least change of azimuth and elevation that clears it, never onto an axis or
   diagonal plane of the placement, and turns a tetrahedron when two lines from a vertex nearly coincide on
-  screen; `isoView.test.ts` sweeps templates and regular pyramids of every proportion.
+  screen; `isoView.regression.test.ts` sweeps templates and regular pyramids of every proportion.
 - **Standard views** are the isometry, the four axis views (top, downward, front, side) and "fit". An axis view
   aims a ten-thousandth off the axis because the camera's up is `Oz` and a coincident direction leaves the frame
   undefined; looking from below is its own view, and an axis letter that looks the camera in the eye is not drawn.
@@ -87,9 +87,9 @@ stands lives in `src/scene/frame.ts`, apart from the scene, and is swept over co
 **Opening frame of a solution.** `src/scene/cueFrame.ts` collects the finite points of a prepared
 explanation independently of the visible cues. The opening frame fits the figure, the solution's
 own cues and the steps within a small multiple of the figure radius; a step that draws farther
-(a dashed copy of the solid, the end of a prolonged trace) widens the frame once when revealed
+(the end of a prolonged trace) widens the frame once when revealed
 and never back, so one far construction does not shrink the figure for the whole solution. Only
-an automatic camera is widened; any OrbitControls gesture, preset, flight or Fit records teacher
+an automatic camera is widened or turned to keep the active step’s plane and normal readable; any OrbitControls gesture, preset, requested flight or Fit records teacher
 intent. Infinite line/plane backgrounds define no bounds. The camera position is transient viewport
 state; documents keep lesson view settings, not an arbitrary orbit.
 
@@ -120,7 +120,7 @@ One visibility rule serves the 3D scene and the orthographic projection (D-005):
 `src/geometry/visible.ts` holds its primitives, `src/geometry/sceneVisibility.ts` composes them per kind of
 object (edge, construction line, circle on a face, circle on a round solid, a solid's outline) into hidden
 and visible spans in space, and `src/scene/` and `src/geometry/project.ts` only map those spans to Three.js
-lines and to the flat drawing; `sceneVisibility.test.ts` sweeps both over a grid of eyes.
+lines and to the flat drawing; `sceneVisibility.regression.test.ts` sweeps both over a grid of eyes.
 
 - The polyhedron and the round solids occlude together. A convex body's edge is classified by the
   orientation of its incident faces; with round solids present the edge is also cut by the shared

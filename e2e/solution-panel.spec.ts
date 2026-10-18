@@ -76,12 +76,12 @@ test('the method is one line before and after solving, and “Change” opens th
   }
 
   // Choosing a method folds the list, returns the focus to its button and restarts the solution.
-  await group.locator('input[value="synthetic"]').click();
+  await group.locator('input[value="traces"]').click();
   await expect(group).toHaveCount(0);
   await expect(open).toBeFocused();
   // The new argument is prepared at once, and its answer is hidden again.
   await expect(card.locator('.answer__value')).toHaveCount(0);
-  await expect(card.locator('.method-line')).toContainText('Геометрический');
+  await expect(card.locator('.method-line')).toContainText('Метод следов');
 });
 
 test('the reason a method is unavailable is said once, and its row points at it', async ({ page }) => {
@@ -264,20 +264,22 @@ test('the step in focus is written larger on the card than in a row, and never b
   expect((await card.getByRole('button', { name: /^Сменить/ }).boundingBox())!.height).toBeGreaterThanOrEqual(40);
 });
 
-for (const title of [
-  CUBE,
-  'Куб: плоскость через C₁M параллельно BD₁',
-  PRISM,
-  'Пирамида: прямая через K параллельно SC',
-  'Куб: вид многогранника с вершинами в центрах граней',
+// Each entry opens on a method that answers it: the geometric one answers none of these.
+for (const [title, method] of [
+  [CUBE, 'traces'],
+  ['Куб: плоскость через C₁M параллельно BD₁', 'traces'],
+  [PRISM, 'coordinate'],
+  ['Пирамида: прямая через K параллельно SC', 'traces'],
+  ['Куб: вид многогранника с вершинами в центрах граней', 'coordinate'],
   // A long trace solution, and a proof.
-  'Куб: сечение через точки на AB, AA₁ и C₁D₁',
-  'Параллелепипед: ребро AA₁ и плоскость DD₁C₁',
-]) {
+  ['Куб: сечение через точки на AB, AA₁ и C₁D₁', 'traces'],
+  ['Параллелепипед: ребро AA₁ и плоскость DD₁C₁', 'coordinate'],
+] as const) {
   test(`at 1366 the answer is on the first screen of the walkthrough: ${title}`, async ({ page }) => {
     await start(page, 1366, 768);
     await openTaskbookTask(page, title);
     await openDrawer(page);
+    await chooseMethod(page, method);
     const card = await openWalkthrough(page);
     await expect(card.locator('.answer')).toBeVisible();
     const answer = (await card.locator('.answer').boundingBox())!;

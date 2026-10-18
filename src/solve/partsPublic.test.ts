@@ -9,7 +9,6 @@ import * as preparation from './parts/prepare';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 import * as search from './claim/search';
 import type { SearchStats } from './claim/types';
-import * as school from './school';
 import * as coordinate from './coordinate';
 import * as lettering from './cueLabels';
 import { solve, solveAmong } from './solvers';
@@ -17,6 +16,7 @@ import { getMethodOptions } from './methods';
 import { partsOutcome, supportsPartVolume } from './partsPublic';
 import { applyMeasureScale } from './dimensions';
 import { packAnswerDefinitions } from './answerDefinitions';
+import { callsForMethod } from './refusalProbe.testSupport';
 import type { SolveInput, TaskKind } from './types';
 
 const activation = vi.hoisted(() => ({ enabled: false, production: false }));
@@ -85,7 +85,6 @@ function spies() {
   return {
     prepare: vi.spyOn(preparation, 'preparePartVolume'),
     family: vi.spyOn(family, 'solvePreparedPartVolume'),
-    school: vi.spyOn(school, 'solveSchool'),
     coordinate: vi.spyOn(coordinate, 'solveCoordinate'),
   };
 }
@@ -100,7 +99,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('disabled public parts dispatch', () => {
+describe('public parts dispatch', () => {
   it('returns the identity quotient for equal selected targets with one unambiguous body cue', () => {
     const source = input('volume-ratio');
     const same = { ...source, targetSlots: { numerator: source.targetSlots!.numerator, denominator: source.targetSlots!.numerator } };
@@ -113,48 +112,46 @@ describe('disabled public parts dispatch', () => {
     expect(result.solution.cues.filter((cue) => cue.kind === 'body')).toEqual([
       { kind: 'body', id: same.targetSlots.numerator, color: 'result' },
     ]);
-    expect(s.school).not.toHaveBeenCalled();
   });
-  it('keeps ratio activation false and leaves existing selected-volume dispatch intact while disabled', () => {
-    expect(activation.production).toBe(false);
+  it('is active in production, and a closed gate refuses selected-volume tasks without preparing', () => {
+    expect(activation.production).toBe(true);
     activation.enabled = false;
     const s = spies();
-    s.school.mockReturnValue({ ok: false, error: 'Legacy selected-volume fixture' });
     expect(solve('volume-ratio', input('volume-ratio')).ok).toBe(false);
-    expect(solve('solid-volume', input('solid-volume'))).toEqual({ ok: false, error: 'Legacy selected-volume fixture' });
+    expect(solve('solid-volume', input('solid-volume')).ok).toBe(false);
     expect(s.prepare).not.toHaveBeenCalled();
     expect(s.family).not.toHaveBeenCalled();
-    expect(s.school).toHaveBeenCalledTimes(1);
   });
 
-  it('preserves native whole-volume and existing coordinate methods when the new family is enabled', () => {
+  it('never takes a whole-figure volume into the selected-part family and preserves the coordinate method', () => {
     const s = spies(),
       source = input('solid-volume');
-    s.school.mockReturnValue({ ok: false, error: 'Native whole-volume fixture' });
     s.coordinate.mockReturnValue({ ok: false, error: 'Coordinate volume fixture' });
-    expect(solve('solid-volume', { ...source, targetSlots: { body: 'figure' }, targets: { 'solid-volume': 'figure' } })).toEqual({
+    const whole = solve('solid-volume', { ...source, targetSlots: { body: 'figure' }, targets: { 'solid-volume': 'figure' } });
+    // The selected-part family neither prepares nor searches a whole-figure volume, and the geometric path never asks the coordinate solver.
+    expect(callsForMethod(s.coordinate, 'synthetic')).toHaveLength(0);
+    expect(whole.ok).toBe(false);
+    expect(solve('solid-volume', { ...source, method: 'coordinate' })).toEqual({
       ok: false,
-      error: 'Native whole-volume fixture',
+      error: 'Coordinate volume fixture',
+      search: { status: 'not-searched', family: 'coordinate', outcome: 'direct-computation' },
     });
-    expect(solve('solid-volume', { ...source, method: 'coordinate' })).toEqual({ ok: false, error: 'Coordinate volume fixture' });
     expect(s.prepare).not.toHaveBeenCalled();
     expect(s.family).not.toHaveBeenCalled();
-    expect(s.school).toHaveBeenCalledTimes(1);
-    expect(s.coordinate).toHaveBeenCalledTimes(1);
+    expect(callsForMethod(s.coordinate, 'coordinate').filter(({ args }) => args[1].targetSlots === source.targetSlots)).toHaveLength(1);
   });
 
-  it('retains the existing selected-volume argument outside the new family capability', () => {
+  it('refuses selected-volume tasks outside the family capability', () => {
     const s = spies();
     s.prepare.mockReturnValue({ status: 'outside-framework', reason: 'configuration' });
-    s.school.mockReturnValue({ ok: false, error: 'Existing selected-volume argument' });
-    expect(solve('solid-volume', input('solid-volume'))).toEqual({ ok: false, error: 'Existing selected-volume argument' });
+    expect(solve('solid-volume', input('solid-volume')).ok).toBe(false);
+    expect(callsForMethod(s.coordinate, 'synthetic')).toHaveLength(0);
     expect(s.family).not.toHaveBeenCalled();
-    expect(s.school).toHaveBeenCalledTimes(1);
   });
 
   it('rejects unsupported ratio methods and missing role fields before the family', () => {
     const s = spies();
-    for (const method of ['coordinate', 'volume', 'traces', undefined] as const) {
+    for (const method of ['volume', 'traces'] as const) {
       const result = solveAmong('volume-ratio', { ...input('volume-ratio'), method }, []);
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.error.length).toBeGreaterThan(30);
@@ -170,8 +167,14 @@ describe('disabled public parts dispatch', () => {
     }
     expect(s.prepare).not.toHaveBeenCalled();
     expect(s.family).not.toHaveBeenCalled();
-    expect(s.school).not.toHaveBeenCalled();
     expect(s.coordinate).not.toHaveBeenCalled();
+    // The coordinate method (named, or the default of an unnamed one) answers by its own derivation, never by the family.
+    for (const method of ['coordinate', undefined] as const) {
+      const result = solve('volume-ratio', { ...input('volume-ratio'), method });
+      expect(result.ok, result.ok ? '' : result.error).toBe(true);
+    }
+    expect(s.prepare).not.toHaveBeenCalled();
+    expect(s.family).not.toHaveBeenCalled();
   });
 
   it('uses exact family preparation for support and refuses figure-target ratios without selecting hidden bodies', () => {
@@ -186,16 +189,15 @@ describe('disabled public parts dispatch', () => {
     expect(supportsPartVolume('volume-ratio', source)).toBe(false);
     expect(solve('volume-ratio', source).ok).toBe(false);
     expect(s.family).not.toHaveBeenCalled();
-    expect(s.school).not.toHaveBeenCalled();
   });
 
   it.each(['budget', 'pruned', 'closure-exhausted'] as const)('owns admitted %s refusals without legacy rescue', (reason) => {
     const s = spies();
     s.family.mockReturnValue({ status: 'not-found', reason, attempts: [], stats });
     for (const kind of ['volume-ratio', 'solid-volume'] as const) expect(solve(kind, input(kind)).ok).toBe(false);
-    expect(s.family).toHaveBeenCalledTimes(2);
-    expect(s.school).not.toHaveBeenCalled();
-    expect(s.coordinate).not.toHaveBeenCalled();
+    expect(callsForMethod(s.family, 'synthetic')).toHaveLength(2);
+    // The refusal advises other methods and probes them; the refused method is never rescued.
+    expect(callsForMethod(s.coordinate, 'synthetic')).toHaveLength(0);
   });
 
   it.each(['volume-ratio', 'solid-volume'] as const)(
@@ -225,7 +227,6 @@ describe('disabled public parts dispatch', () => {
         expect(result.solution.steps.filter((step) => step.id === 'scale-restore')).toHaveLength(1);
       }
       expect(letter).not.toHaveBeenCalled();
-      expect(s.school).not.toHaveBeenCalled();
       expect(s.coordinate).not.toHaveBeenCalled();
     },
   );
@@ -241,15 +242,16 @@ describe('disabled public parts dispatch', () => {
       s.family.mockReturnValue(outcome);
       expect(solve('volume-ratio', input('volume-ratio')).ok).toBe(false);
     }
-    expect(s.school).not.toHaveBeenCalled();
-    expect(s.coordinate).not.toHaveBeenCalled();
+    expect(callsForMethod(s.coordinate, 'synthetic')).toHaveLength(0);
     activation.enabled = false;
     const options = getMethodOptions('volume-ratio', input('volume-ratio'));
-    expect(options).toHaveLength(4);
-    for (const option of options) {
-      expect(option.available).toBe(false);
-      expect(option.reason?.length).toBeGreaterThan(30);
-    }
+    expect(options.map((option) => [option.method, option.available])).toEqual([
+      ['synthetic', false],
+      ['traces', false],
+      ['volume', false],
+      ['coordinate', true],
+    ]);
+    for (const option of options.filter((candidate) => !candidate.available)) expect(option.reason?.length).toBeGreaterThan(30);
   });
 
   it('keeps dimension-zero answer aliases numeric and adds no scale step for ratios', () => {

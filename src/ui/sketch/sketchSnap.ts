@@ -1,190 +1,30 @@
 /**
- * Snap resolution for the “Sketch” drawing tools.
+ * Pure snap resolution for sketch placement. `sketchPlacement.ts` supplies model-space
+ * pointers, visible line spans and viewport-derived tolerances; preview and commit both
+ * resolve their own event position through that entry point.
  *
- * A tap on the flat sketch page already lands on a plain `[x, y]`; this module decides
- * whether that raw position is worth pulling onto something more exact first — an
- * existing point, a line already drawn, a clean direction from where a line started, level
- * alignment with some other point already on the sketch, the direction of a line already
- * drawn, or the coordinate grid — before `SketchPanel.tsx` either shows it as a live
- * preview or turns it into a dispatched action.
+ * Priority: reuse an existing point, then choose a circle feature (intersection, centre,
+ * outline), then try a direction from the line's start, optionally composed with one
+ * straight-line constraint. Without a direction lock, use two crossing constraints or the
+ * pointer's foot on one. With no candidate, use the grid or the raw pointer. A resolved
+ * position coinciding with an existing point reuses that point instead of creating a twin.
  *
- * Pure arithmetic, no React and no DOM, for the same reason `sketchCloud.ts` and
- * `sketchPick.ts` are pure: a `.tsx` module cannot be reached by the node-environment unit
- * suite at all, and every defect this feature exists to prevent — a diagonal masquerading
- * as a right angle, a line almost-but-not-quite parallel to another, a point offered as
- * "level" with a neighbour it is actually a hair's breadth off — lives in exactly the kind
- * of parameter (pointer angle, distance to a candidate, how many candidates compete) that a
- * single worked example cannot cover. `SketchPanel` calls `resolveDrawSnap` twice for the
- * same gesture: once on every pointer move, to render the preview, and once more on the
- * terminating tap, using that tap's own final position — never the preview state — so what
- * gets drawn can never promise a placement the tap does not actually commit (the same
- * click/preview symmetry the round-solid surface ladder keeps, `docs/architecture/scene.md`).
+ * Drawn lines and horizontal/vertical alignments share one constraint model. Two independent
+ * constraints determine a position, so at most two guides apply: two constraints or a
+ * direction and one constraint. `constraintBetter` ranks by perpendicular offset, source
+ * distance, then stable candidate order. Near-parallel crossings are rejected rather than
+ * producing distant intersections; the numerical bound is beside `MIN_COMPOSE_ANGLE_DEG`.
  *
- * **Point alignment — design.** The product ask was to
- * notice when a teacher is trying to place — or finish a line — exactly level (horizontally
- * or vertically) with some *other* point already on the drawing, the way a layout tool's
- * "smart guides" or the Cities: Skylines road tool offer an alignment as the cursor nears
- * it. Two axes only: horizontal and vertical through another point (`kind: 'align'`).
- * Rejected on purpose:
- *  - A 45° ray through another point. The fixed ladder already gives 45° from the line's
- *    *own* start, which is the case that actually comes up (a diagonal brace, a roof
- *    slope); a second, independent 45° candidate anchored at every other point on the sketch
- *    would multiply candidates six-fold (2 axes → 6 ladder rungs) for a case nobody asked
- *    for, turning a sketch with a dozen points into exactly the "thicket" this feature must
- *    avoid.
- *  - A line's midpoint as a source. Only named, model-level points (`SketchSnapPoint`) are
- *    candidates — a midpoint is a computed position the teacher never placed and cannot see
- *    as a thing to align to; offering it would be a snap firing for a reason invisible in
- *    the drawing itself, which is the "unasked" failure mode the brief calls out by name.
- *  - A plane cloud. `sketchCloud.ts`'s cloud is a deliberately wobbly hand-drawn boundary
- *    with no exact centre or edge a teacher would expect a straight line to land on.
+ * Tolerance is measured against the raw pointer so a lock cannot manufacture eligibility
+ * for another. Reach limits an alignment's source distance so a distant point cannot
+ * silently claim a row or column. Drawn-line constraints cover only the visible stroke,
+ * with authored endpoints kept separately for extension directions. `anchor` controls directions and alignments;
+ * landing on existing points, drawn lines and circle features remains available without it.
  *
- * Alignment sits behind the same `options.anchor` toggle as the direction ladder — it *is*
- * a reference direction, just one anchored at a point elsewhere on the sketch rather than at
- * the line's own start — and applies in both placing tools: a standalone point (`start ===
- * null`) has nothing else to lock onto but the grid, so alignment is the entire point of
- * turning the toggle on there; a line's free end tries the direction-from-start candidates
- * first (below), same as ever, but a direction lock and an alignment are no longer treated
- * as two offers for the same thing that must fight over the same point. **They compose.** A
- * direction constrains which way the segment points; an alignment constrains one coordinate
- * of where it ends — different degrees of freedom, and a single point can satisfy both at
- * once: the intersection of the direction ray (from `start`, along the locked angle) with
- * the alignment line (through the other point, at its own row or column). Composing is what
- * lets a teacher draw level with an earlier horizontal line *and* land exactly under its
- * far end in the same gesture, instead of picking one or the other (the bug this design
- * exists to fix: the direction lock used to win outright and alignment never got a say once
- * one had already fired). Composition only fires when the ray and the alignment line
- * actually cross somewhere useful — see `MIN_COMPOSE_ANGLE_DEG` below for the near-parallel
- * case where they do not — and when it does not, the direction lock alone still resolves
- * exactly as before, so "parallel to a drawn line" and "extend the line I started" never
- * regress into worse guesses than they already were.
- *
- * The composition is one rule, not three special cases. A point in the plane has exactly
- * two degrees of freedom, and every guide this module ever draws claims exactly one of
- * them — a direction guide claims "which way", an alignment guide claims "row" or "column".
- * At most two guides can ever apply for that reason alone, whichever combination supplies
- * them: two alignment axes (row and column, from two different points — the standalone-point
- * case, and the same fallback a line's free end reaches when no direction locked) or one
- * direction and one alignment axis (this composition). A *second* alignment axis can never
- * join a direction lock — a direction ray already pins both coordinates down to a single
- * free parameter (distance along it), so only one more constraint fits before the point is
- * fully determined; asking for two would generically ask the ray to pass through two
- * unrelated lines at once, which it cannot. When both a row and a column candidate are
- * available to compose with an active direction, the same comparator that already picks the
- * winner within one axis (`alignCandidateBetter`) picks which axis gets to compose — nearest
- * to the pointer wins, exactly the same "closest, then reach, then array order" rule used
- * everywhere else in this module.
- *
- * **Tolerance.** Reuses `pointRadius` — the same "close enough to be touching" pixel radius
- * (10px mouse / 20px touch, converted by `SketchPanel`) that already decides whether the
- * pointer is *on* a point at all. An alignment candidate's own tolerance is a perpendicular
- * offset from the point's row or column, not a Euclidean distance, so it forms a straight
- * corridor along the guide rather than a circle around the point — a fixed pixel width, the
- * same value already used for "how close counts as intentional" everywhere else on this
- * page, so the feature does not ask a teacher to learn a second, differently-tuned notion of
- * closeness. Crucially, this offset is always measured against the raw pointer (`raw[axis]`
- * in `bestAlignCandidate`), never against a point already moved by some other lock — a
- * direction lock composing with alignment still asks "is *the pointer* near this point's row
- * or column", not "does the direction ray happen to pass near it eventually". Testing the
- * composed point instead would let a far-off intersection satisfy a corridor the teacher
- * never actually aimed the pointer through, the same unasked-for-lock failure mode the
- * midpoint and plane-cloud rejections above exist to avoid.
- *
- * **Reach.** A row or a column reaches across the whole plane, so without a second limit
- * the nearest point on it may be one the teacher cannot even see: a mark left in a far
- * corner of the drawing, or scrolled off the page entirely, quietly claiming the placement
- * and drawing a rail towards nothing on screen. `alignReach` is how far from the pointer an
- * alignment's *source point* may sit and still offer its row or column — a plain distance
- * to the point itself, so the rule reads the same in every direction, and one `SketchPanel`
- * derives from the page actually on screen (`alignReachFor`: `ALIGN_REACH_SHARE` of the
- * shorter visible side, so both ends of the promised rail fit on the page together). Past
- * it the candidate is dropped exactly as if the pointer had never been level with it — the
- * grid, or the raw pointer, resolves instead, never a jump towards the far point. Lines are
- * deliberately *not* limited this way: a line constraint only ever fires with the pointer
- * on the stroke itself, which is on screen by definition.
- *
- * **The grid and a lock — one point, two rules, no fight.** “Snap to grid” and the
- * locks above are not two answers to the same question, and the page used to treat them as
- * if they were: whichever lock fired first returned, and the grid never got a say. The
- * result was a grid that quietly stopped working at exactly the directions a schematic is
- * made of — a line drawn horizontally, vertically or at 45° ended wherever the pointer
- * happened to be along its ray, while the same line drawn at 63° landed on a grid node,
- * because there no lock had fired to skip the grid. A teacher who keeps both switches on is
- * asking for both promises at once, and both can be kept.
- *
- * They can be kept because a lock and the grid claim *different* degrees of freedom. A
- * point has two; a direction ray claims "which way" and leaves the length free; a single
- * constraint (a row, a column, a drawn line) claims one coordinate and leaves sliding along
- * itself free. The grid takes exactly that leftover freedom and nothing else: the resolved
- * point slides **along** the locked line to the nearest grid crossing (`slideOntoGrid`),
- * never off it. So the old objection to combining them — that rounding both coordinates
- * would nudge the point off the very angle or alignment just caught — no longer applies,
- * because no coordinate is rounded on its own any more.
- *
- * Where there is no freedom left, the grid stays out: two constraints crossing, a ray
- * crossing a constraint, an existing point, a circle centre, a line×ellipse intersection.
- * Those are already fully determined, and moving them would break the very crossing that
- * defined them. A point on a circle's outline is left alone too — its remaining freedom
- * runs along an arc, not a straight line, and this rule is stated over straight lines.
- *
- * **At most one candidate per axis** (the nearest — smallest perpendicular offset, ties
- * broken by the candidate closer to the pointer overall, then by earlier point in `points`
- * for a stable, reproducible choice), so **at most two guides ever draw at once** — see the
- * degrees-of-freedom argument above for why two is the ceiling regardless of whether they
- * come from two alignment axes or a direction plus one alignment axis. The two-alignment
- * crossing is the case named in the brief — "place a point beside one and level with
- * another" — and the direction-plus-alignment crossing is the one the bug report asked for —
- * "draw a line straight and level with another at the same time".
- *
- * **The degenerate case.** A direction ray composes with an alignment line by solving for
- * where they cross; when the ray runs (near-)parallel to the alignment line — a horizontal
- * direction meeting a *row* alignment, or a near-horizontal `'parallel'`/`'extension'`
- * direction meeting one — that crossing is at best undefined and at worst a division by a
- * near-zero number that flings the resolved point arbitrarily far off screen: a "lock" that
- * is really numerical noise, not a placement anyone aimed for. `MIN_COMPOSE_ANGLE_DEG`
- * (10°, see its own doc comment below) is the least angle between the ray and the alignment
- * line's own direction for composition to be attempted at all; below it, the alignment
- * candidate is dropped and the direction lock alone resolves, exactly as if no alignment
- * candidate had been nearby — the same fallback "what happens instead" as no candidate
- * existing, never a jump to a distant point.
- * When several points tie for the same axis, only the winner draws — showing two competing
- * horizontal rails without saying which one the pointer will actually land on would be the
- * unexplained-jerk failure mode with an extra step.
- *
- * **Landing on a drawn line — design.** A point marked *on* a line is the commonest thing a
- * schematic asks for: the foot of a height, where a section crosses an edge, the point a
- * segment is divided at. Before this existed, the page could only place a point on a
- * horizontal or a vertical line, and then only by accident — the row/column alignment
- * through the line's own endpoint happened to run along it. On a slanted line there was no
- * candidate at all, so a teacher could not put a point on one however carefully they aimed
- * (the bug this rule fixes).
- *
- * An existing line is therefore a snap candidate in its own right, and — this is the whole
- * simplification — the *same kind* of candidate an alignment already was. A row alignment is
- * the horizontal line through another point; a column alignment is the vertical one; a drawn
- * line is a line through two points. All three are one thing: a straight line the resolved
- * point must lie on, claiming exactly one of the point's two degrees of freedom
- * (`Constraint` below). Every rule this module already had is stated over that one type
- * instead of over alignments alone, so the cases it now covers are not new special cases:
- *  - one constraint alone → the pointer's perpendicular foot on it (an alignment locks a
- *    row or a column, exactly as before; a line puts the point on the line);
- *  - two constraints → their crossing (two alignment axes, exactly as before; a line and an
- *    alignment; **two lines**, which is how a teacher marks the point where two drawn lines
- *    cross — the intersection of the diagonals, a section meeting an edge);
- *  - a direction lock plus one constraint → where the ray crosses it (an alignment, exactly
- *    as before; or a drawn line, which is how a line being drawn at a locked angle ends
- *    exactly on another line).
- * `MIN_COMPOSE_ANGLE_DEG` guards every one of those crossings against the near-parallel case,
- * for the reason its own doc comment gives, and a drawn line only ever counts where the
- * teacher can see it: both the pointer's own foot and any crossing must land *between* the
- * segment's two endpoints, never on its imagined continuation. Extending a line past its end
- * is what the `'extension'` direction lock is for, and it says so with a guide ray.
- *
- * A line candidate is **not** gated behind `options.anchor`, unlike an alignment. It belongs
- * with the "land on the existing point rather than a twin a pixel away" rule, which is not
- * gated either: both are about landing on geometry that is already drawn and visible, not
- * about the construction aids “Snap to directions” offers. A teacher who taps a line
- * means the line.
+ * The grid and a lock compose only along a remaining straight degree of freedom: slide
+ * along a direction ray or a lone constraint to a grid crossing, preserving the lock.
+ * Fully determined intersections and circle features stay fixed. `slideOntoGrid` keeps the
+ * travel bound and the callers enforce the visible span and forward-ray restrictions.
  */
 
 import { COORD_STEP, snapTo } from '../../model/drag';

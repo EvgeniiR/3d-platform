@@ -1,6 +1,7 @@
 import { planeReference } from '../claim/planes';
 import { describe, expect, it } from 'vitest';
 import { parseExact } from '../../math/parse';
+import { exactValue, lengthAnswer } from '../../math/format';
 import { addPoint } from '../../model/sceneObjects';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
@@ -71,13 +72,14 @@ describe('semantic point-plane preparation', () => {
     }
   });
 
-  it('declares at most two independent recipes without changing the public proof context', () => {
+  it('declares independent arguments without changing the public proof context', () => {
     for (const [id, strategy] of ROWS) {
       const input = bookInput(id);
       const task = preparePointPlane(input);
       if (task.status !== 'ready') throw new Error(task.status);
       const expected = strategy.startsWith('box-') ? ['volume'] : strategy === 'tetrahedron-height' ? ['geometry'] : ['geometry', 'volume'];
-      expect(task.plans.map((plan) => plan.argumentPlan)).toEqual(expected);
+      expect([...new Set(task.plans.map((plan) => plan.argumentPlan))].sort()).toEqual([...expected].sort());
+      expect(new Set(task.plans.map((plan) => plan.recipe?.id ?? plan.argumentPlan)).size).toBe(task.plans.length);
       expect(Object.isFrozen(task)).toBe(true);
       expect(Object.isFrozen(task.context)).toBe(true);
       expect(Object.isFrozen(task.plans)).toBe(true);
@@ -88,7 +90,7 @@ describe('semantic point-plane preparation', () => {
         expect(plan.context.method).toBe('synthetic');
         expect(Object.values(plan.snapshot.points).filter((point) => point.origin === 'auxiliary').length).toBeLessThanOrEqual(3);
       }
-      if (task.plans.length === 2) expect(task.plans[0].snapshot).not.toBe(task.plans[1].snapshot);
+      expect(new Set(task.plans.map((plan) => plan.snapshot)).size).toBe(task.plans.length);
     }
   });
 
@@ -202,13 +204,21 @@ describe('semantic point-plane preparation', () => {
     expect(Object.values(prepared.snapshot.points).filter((point) => point.origin === 'auxiliary')).toHaveLength(3);
   });
 
-  it('leaves a triangular-base centre whose snapshot is inadmissible to the other solvers', () => {
+  it('refuses an inadmissible triangular-base centre and retains the exact coordinate answer', () => {
     const base = templateScene('pyramid', { n: '3', a: '6', h: '4' });
     const scene = addPoint(base, { name: 'Q', role: 'aux', def: { kind: 'face-incenter', refs: ['A', 'B', 'C'] } }).scene;
     const input = assembleSolveInput({ scene, slots: { point: ['Q'], plane: ['S', 'A', 'B'] }, taskKind: 'distance-point-plane' });
     expect(preparePointPlane(input)).toEqual({ status: 'outside-framework', reason: 'configuration' });
-    const answered = solve('distance-point-plane', { ...input, method: 'synthetic' });
-    expect(answered.ok, answered.ok ? '' : answered.error).toBe(true);
+    for (const method of ['synthetic', 'volume'] as const) {
+      const outcome = solve('distance-point-plane', { ...input, method });
+      expect(outcome.ok).toBe(false);
+      if (!outcome.ok) expect(outcome.error).toContain(method === 'synthetic' ? 'перпендикуляр' : 'независим');
+    }
+    const coordinate = solve('distance-point-plane', { ...input, method: 'coordinate' });
+    expect(coordinate.ok).toBe(true);
+    // The centre has base-face distance r = sqrt(3); the lateral altitude
+    // is sqrt(4² + r²), giving d = 4r / sqrt(19).
+    if (coordinate.ok) expect(coordinate.solution.answerTex).toBe(`d = ${lengthAnswer(exactValue(parseExact('4*sqrt(57)/19')))}`);
   });
 
   it('reuses reverse authored division definitions in the selected closure', () => {

@@ -1,3 +1,4 @@
+import { coordinateFanIndices } from './areaAlgebra';
 import { requireCoordinateC1Application, requireCoordinateC1Proof } from './c1Compatibility';
 /** Exact scalar decomposition only: no new proof operation and no formula formatter. */
 import { radSub, type Rad } from '../../math/rad';
@@ -50,6 +51,18 @@ function requirePresentationApplication(app: CoordinateApplication, layout: Coor
     return;
   }
   switch (app.binding.kind) {
+    case 'source.regular-dimension':
+      requireThat(app.output.kind === 'dimension', 'dimension output mismatch');
+      return;
+    case 'regular.frame':
+      requireThat(app.output.kind === 'frame', 'regular frame output mismatch');
+      return;
+    case 'regular.base':
+      requireThat(app.output.kind === 'regular-base', 'regular base output mismatch');
+      return;
+    case 'regular.vertex':
+      requireThat(app.output.kind === 'position', 'regular vertex output mismatch');
+      return;
     case 'source.division':
       requireThat(app.output.kind === 'division', 'division output mismatch');
       return;
@@ -70,6 +83,12 @@ function requirePresentationApplication(app: CoordinateApplication, layout: Coor
       return;
     case 'area.parallelogram-cross':
       requireThat(app.output.kind === 'vector' && app.output.role === 'parallelogram', 'parallelogram cross output mismatch');
+      return;
+    case 'area.fan-cross':
+      requireThat(app.output.kind === 'vector' && app.output.role === 'fan', 'fan output mismatch');
+      return;
+    case 'area.edge-cross':
+      requireThat(app.output.kind === 'vector' && app.output.role === 'edge-cross', 'boundary cross output mismatch');
       return;
     case 'area.from-parallelogram':
       requireThat(app.output.kind === 'area', 'parallelogram area output mismatch');
@@ -128,6 +147,10 @@ function slotsOf(app: CoordinateApplication, proof: CheckedCoordinateProof): Coo
   const vector = (kind: 'frame.position' | 'position.value' | 'vector.value' | 'normal.cross' | 'plane.normal') =>
     axes.map((axis): CoordinateScalarSlot => ({ owner, kind, axis }));
   switch (output.kind) {
+    case 'dimension':
+      return [{ owner, kind: 'dimension.value' }];
+    case 'regular-base':
+      return [];
     case 'division':
       return [{ owner, kind: 'division.share' }];
     case 'parallelogram':
@@ -208,6 +231,9 @@ function readSlot(proof: CheckedCoordinateProof, apps: ReadonlyMap<string, Coord
         b = operand(apps, app, 2, 'position').output;
       return radSub(b.value[slot.axis], a.value[slot.axis]);
     }
+    case 'dimension.value':
+      if (o.kind === 'dimension') return o.value;
+      break;
     case 'length.value':
       if (o.kind === 'length') return o.value;
       break;
@@ -256,7 +282,8 @@ function readSlot(proof: CheckedCoordinateProof, apps: ReadonlyMap<string, Coord
     case 'fan-side-component': {
       requireThat(app.binding.kind === 'area.fan-cross', 'fan selector on another operation');
       const boundary = operand(apps, app, 0, 'boundary').output;
-      return radSub(boundary.cycle[app.binding.index + slot.side - 1].position[slot.axis], boundary.cycle[0].position[slot.axis]);
+      const indices = coordinateFanIndices(app.binding, boundary.cycle.length);
+      return radSub(boundary.cycle[indices[slot.side]].position[slot.axis], boundary.cycle[indices[0]].position[slot.axis]);
     }
   }
   return fail('scalar output mismatch');
@@ -295,11 +322,17 @@ function ownerPoints(
   };
   let result: readonly string[];
   switch (o.kind) {
+    case 'dimension':
+      result = proof.source.vertices.slice(0, 2);
+      break;
+    case 'regular-base':
+      result = proof.source.vertices;
+      break;
     case 'length':
       result = [...o.edge, ...o.givenEdge];
       break;
     case 'frame':
-      result = [o.origin, ...o.ends];
+      result = o.ends && o.origin ? [o.origin, ...o.ends] : proof.source.vertices;
       break;
     case 'division':
       result = [o.point, o.from, o.to];
@@ -331,9 +364,8 @@ function ownerPoints(
     case 'vector':
       if (app.binding.kind === 'vector.difference') result = [app.binding.from, app.binding.to];
       else if (app.binding.kind === 'area.fan-cross') {
-        const b = operand(apps, app, 0, 'boundary').output,
-          i = app.binding.index;
-        result = [b.cycle[0].point, b.cycle[i].point, b.cycle[i + 1].point];
+        const b = operand(apps, app, 0, 'boundary').output;
+        result = coordinateFanIndices(app.binding, b.cycle.length).map((i) => b.cycle[i].point);
       } else result = o.role === 'normal' ? roles : boundary();
       break;
   }
@@ -351,8 +383,10 @@ function fanOperands(
   axis: CoordinateAxis,
 ): CoordinateScalarSlot[] {
   requireThat(app.binding.kind === 'area.fan-cross', 'not a fan operation');
-  const owner = operand(apps, app, 0, 'boundary').id;
-  return [app.binding.index + side - 1, 0].map((index) => ({ owner, kind: 'boundary.corner', index, axis }));
+  const boundary = operand(apps, app, 0, 'boundary');
+  const owner = boundary.id,
+    indices = coordinateFanIndices(app.binding, boundary.output.cycle.length);
+  return [indices[side], indices[0]].map((index) => ({ owner, kind: 'boundary.corner', index, axis }));
 }
 
 /** Structural sketches mirror the fixed operation phases, never inspect generated TeX. */
@@ -366,8 +400,15 @@ function wholeRows(
     o = app.output;
   const vector = (at: number) => vectorSlots(operand(apps, app, at, 'vector').id, 'vector.value');
   switch (app.binding.kind) {
-    case 'source.division':
+    case 'source.regular-dimension':
+    case 'regular.vertex':
       return [row(1, own)];
+    case 'regular.frame':
+      return [row(), row()];
+    case 'regular.base':
+      return [row(), row(), row()];
+    case 'source.division':
+      return [row(2, own)];
     case 'point.affine':
       return [
         row(2, [
@@ -423,6 +464,19 @@ function wholeRows(
       ];
     case 'plane.normal':
       return [row(), row(), row(1, vector(0)), row(1, vector(1)), row(1, own)];
+    case 'area.edge-cross': {
+      const b = operand(apps, app, 0, 'boundary');
+      const endpoints = [app.binding.index, (app.binding.index + 1) % b.output.cycle.length];
+      return [
+        row(),
+        row(1, [
+          ...endpoints.flatMap((index) =>
+            axes.map((axis): CoordinateScalarSlot => ({ owner: b.id, kind: 'boundary.corner', index, axis })),
+          ),
+          ...own,
+        ]),
+      ];
+    }
     case 'area.fan-cross':
       if (c2)
         return [
@@ -516,6 +570,18 @@ function substitutionRows(apps: ReadonlyMap<string, CoordinateApplication>, app:
           axes.map((axis) => component(1, 'vector', axis)),
         ),
       ];
+    case 'area.edge-cross': {
+      const b = operand(apps, app, 0, 'boundary');
+      return [
+        row(),
+        ...[app.binding.index, (app.binding.index + 1) % b.output.cycle.length].map((index) =>
+          row(
+            1,
+            axes.map((axis): CoordinateScalarSlot => ({ owner: b.id, kind: 'boundary.corner', index, axis })),
+          ),
+        ),
+      ];
+    }
     case 'area.fan-cross':
       return [
         row(),

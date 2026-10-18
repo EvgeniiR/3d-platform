@@ -209,7 +209,7 @@ describe('the selected mathematical givens across the document', () => {
     expect(checked.ok).toBe(true);
     if (!checked.ok) return;
     expect(checked.variant.answerTex).toContain('128\\sqrt{2}');
-    expect(checked.variant.params).toEqual({ definition: 'face-diagonal', faceDiagonal: '8' });
+    expect(checked.variant.params).toEqual({ definition: 'face-diagonal', faceDiagonal: '8', volumeUnknown: 'none' });
     expect(variantGivens(checked.variant)).toEqual([{ label: 'Диагональ грани', text: '8' }]);
     expect(variantStatementText(checked.variant)).toContain('диагональ грани = 8');
     expect(parameterKeys(checked.variant.task)).toEqual(['faceDiagonal']);

@@ -10,10 +10,11 @@
 import * as THREE from 'three';
 import { circlePath, pathSpans } from '../geometry/circle';
 import { radToNumber } from '../math/rad';
-import { vApprox } from '../math/vec3';
+import { vApprox, type V3 } from '../math/vec3';
 import type { Cue } from '../solve/types';
 import type { DashedLines } from './dashing';
 import { angleMark } from './cueShapes';
+import { ownsCueStroke, uniqueCues } from './cueStrokes';
 import type { SceneGroups } from './groups';
 import { makeLabel, type LineKit } from './lineKit';
 import { basisFor, fanGeometry, projectOnPlane, solidMesh, toTriple, toVector } from './meshes';
@@ -54,10 +55,10 @@ export class CueLayer {
 
   /** Draw exactly these cues, replacing the ones drawn before. */
   set(cues: readonly Cue[]): void {
-    this.current = cues;
+    this.current = uniqueCues(cues);
     this.host.kit.clear(this.groups.cues);
     this.cueLines.length = 0;
-    for (const cue of cues) this.add(cue);
+    for (const [index, cue] of this.current.entries()) this.add(cue, index);
   }
 
   /**
@@ -74,7 +75,8 @@ export class CueLayer {
     return this.host.figure().points.some((point) => point.name === text && at.distanceToSquared(new THREE.Vector3(...point.xyz)) <= near);
   }
 
-  private add(cue: Cue): void {
+  private add(cue: Cue, index: number): void {
+    const owns = (from: V3, to: V3) => ownsCueStroke(this.current, index, from, to);
     const color = PALETTE.cue[cue.color];
     switch (cue.kind) {
       case 'body': {
@@ -123,7 +125,7 @@ export class CueLayer {
       case 'segment': {
         const from = toVector(cue.from);
         const to = toVector(cue.to);
-        this.groups.cues.add(this.host.kit.fatLine([from, to], color, 3.6, cue.dashed, true));
+        if (owns(cue.from, cue.to)) this.groups.cues.add(this.host.kit.fatLine([from, to], color, 3.6, cue.dashed, true));
         if (cue.label) {
           this.groups.cues.add(makeLabel(cue.label, from.clone().add(to).multiplyScalar(0.5), 'cue', cue.color));
         }
@@ -133,7 +135,7 @@ export class CueLayer {
         const from = toVector(cue.from);
         const to = toVector(cue.to);
         const direction = to.clone().sub(from);
-        if (direction.lengthSq() < 1e-12) break;
+        if (direction.lengthSq() === 0 || !Number.isFinite(direction.lengthSq()) || !owns(cue.from, cue.to)) break;
         const head = Math.min(this.host.unit() * 0.08 * this.host.drawScale(), direction.length() * 0.3);
         const unit = direction.clone().normalize();
         this.groups.cues.add(this.host.kit.fatLine([from, to.clone().addScaledVector(unit, -head * 0.9)], color, 3.6, false, true));
@@ -181,7 +183,11 @@ export class CueLayer {
         this.groups.cues.add(this.host.kit.fatLine([...corners, corners[0]], color, 1.6, true));
         if (cue.outline && cue.outline.length >= 3) {
           const outline = cue.outline.map(toVector);
-          this.groups.cues.add(this.host.kit.fatLine([...outline, outline[0]], color, 3, false, true));
+          for (let side = 0; side < outline.length; side++) {
+            const next = (side + 1) % outline.length;
+            if (owns(cue.outline[side], cue.outline[next]))
+              this.groups.cues.add(this.host.kit.fatLine([outline[side], outline[next]], color, 3, false, true));
+          }
         }
         if (cue.label) this.groups.cues.add(makeLabel(cue.label, corners[0], 'cue', cue.color));
         break;
@@ -192,6 +198,7 @@ export class CueLayer {
         for (let index = 0; index < points.length; index += 1) {
           const from = points[index];
           const to = points[(index + 1) % points.length];
+          if (!owns(cue.points[index], cue.points[(index + 1) % points.length])) continue;
           const solid = this.host.kit.fatSegments([[from, to]], color, 3.4, false, true);
           const dashed = this.host.kit.fatSegments([[from, to]], color, 3.4, true, true, 1.65);
           this.groups.cues.add(solid, dashed);

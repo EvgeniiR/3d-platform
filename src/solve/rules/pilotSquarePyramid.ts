@@ -103,6 +103,31 @@ const centreClaims = (binding: { readonly square: Square; readonly centre: strin
   { kind: 'centre', point: binding.centre, square: binding.square },
   { kind: 'polygon-centre', point: binding.centre, cycle: binding.square },
 ];
+/** The full diagonals need only the square premise, without constructing its centre. */
+export const squareDiagonalDirections = makeRule({
+  id: 'square.diagonal-directions',
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 1,
+  *bindings(view) {
+    for (const { claim } of view.facts) {
+      if (!view.spend()) return;
+      if (claim.kind === 'square') yield { kind: 'square.diagonal-directions', square: claim.cycle };
+    }
+  },
+  bound: {
+    domain: () => true,
+    *select(view, binding) {
+      const premises = boundPremises(view, [squareClaim(binding.square)]);
+      if (premises) yield premises;
+    },
+  },
+  hypotheses: (_snapshot, binding) => [squareClaim(binding.square)],
+  conclude(_snapshot, binding) {
+    const [a, b, c, d] = binding.square;
+    return result(orthogonal(line(a, c), line(b, d)));
+  },
+});
 /** The diagonals of a square are perpendicular; through its centre this holds for every pair of half-diagonals. */
 export const squareDiagonals = makeRule({
   id: 'square.diagonals',
@@ -208,7 +233,7 @@ export const pyramidStatedHeight = makeRule({
   cost: 0,
   *bindings(view) {
     const template = view.snapshot.figure;
-    if (template?.kind !== 'regular-pyramid') return;
+    if (template?.kind !== 'regular-pyramid' || template.mode !== 'side-height') return;
     for (const { claim } of view.facts) {
       if (!view.spend()) return;
       if (claim.kind === 'centre' || claim.kind === 'polygon-centre')
@@ -217,7 +242,13 @@ export const pyramidStatedHeight = makeRule({
   },
   hypotheses(snapshot, binding, facts) {
     const template = validateFigureSource(snapshot);
-    if (template?.kind !== 'regular-pyramid' || binding.apex !== template.apex || binding.base !== template.basePlane) return null;
+    if (
+      template?.kind !== 'regular-pyramid' ||
+      template.mode !== 'side-height' ||
+      binding.apex !== template.apex ||
+      binding.base !== template.basePlane
+    )
+      return null;
     const legacy =
       template.base.length === 4
         ? findClaim(
@@ -232,7 +263,7 @@ export const pyramidStatedHeight = makeRule({
   },
   conclude(snapshot, binding) {
     const template = validateFigureSource(snapshot);
-    return template?.kind === 'regular-pyramid'
+    return template?.kind === 'regular-pyramid' && template.mode === 'side-height'
       ? result({ kind: 'length-sq', segment: line(binding.apex, binding.centre), value: radMul(template.height, template.height) })
       : null;
   },

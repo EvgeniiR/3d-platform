@@ -10,9 +10,7 @@ import { resolveBodies } from '../model/bodies';
 import { radToNumber } from '../math/rad';
 import type { PlaneRef } from '../model/planeRef';
 import { givenPlane } from './givenPlane';
-
 import type { GivenPlane, Pt, SolveInput } from './types';
-import { budgetFor } from '../test/tier';
 import { templateScene } from '../test/scenes';
 
 export type Vec = [number, number, number];
@@ -95,13 +93,10 @@ export function combos<T>(list: readonly T[], size: number): T[][] {
  * instead, by a fixed seed, so raising the cap only ever adds configurations and a failure
  * always reproduces.
  *
- * The cap is where the sweep runs out of time, not where it runs out of findings: the same
- * grid was swept once by hand at a cap of 2000 — 106 154 solutions, 57 236 of the 163 436
- * configurations these nine figures hold — and reported the same three zeros. Raising it is
- * how to audit deeper after a change to the machinery; a minute of `npm test` buys the
- * number below.
+ * The fixed cap bounds the regression sweep. Raising it adds configurations without
+ * removing any of the existing cells.
  */
-export const CAP = budgetFor(120, 10);
+export const CAP = 120;
 const SEED = 20260917;
 
 export function spread<T>(list: readonly T[], cap: number): T[] {

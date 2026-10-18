@@ -8,14 +8,13 @@ import * as angles from './angles/solve';
 import * as linePreparation from './pointLine/prepare';
 import * as pointLine from './pointLine/solve';
 import * as pointPlane from './pointPlane/solve';
-import * as school from './school';
 import * as coordinate from './coordinate';
 import * as lettering from './cueLabels';
-import * as schoolFinish from './schoolFinish';
 import * as views from './stepViews';
 import * as questions from './question';
 import * as dimensions from './dimensions';
 import { solve, solveAmong } from './solvers';
+import { callsForMethod } from './refusalProbe.testSupport';
 import type { SearchStats } from './claim/types';
 import { VOLUME_IDEA_ID } from './templates/volumeIntro';
 import type { SolutionMethod, SolveInput } from './types';
@@ -75,7 +74,6 @@ function adapters() {
     linePrepare: vi.spyOn(linePreparation, 'preparePointLine'),
     angleSearch: vi.spyOn(angles, 'solvePreparedAngle'),
     lineSearch: vi.spyOn(pointLine, 'solvePreparedPointLine'),
-    legacy: vi.spyOn(school, 'solveSchool'),
     coordinate: vi.spyOn(coordinate, 'solveCoordinate'),
   };
 }
@@ -103,12 +101,12 @@ describe('angle and point-line admission boundary', () => {
       const { kind, input } = fixture(id);
       expect(solve(kind, input).ok).toBe(false);
     }
-    expect(spies.anglePrepare).toHaveBeenCalledTimes(1);
-    expect(spies.linePrepare).toHaveBeenCalledTimes(1);
-    expect(spies.angleSearch).toHaveBeenCalledTimes(1);
-    expect(spies.lineSearch).toHaveBeenCalledTimes(1);
-    expect(spies.legacy).not.toHaveBeenCalled();
-    expect(spies.coordinate).not.toHaveBeenCalled();
+    // A refusal also probes the other methods for its advice; only the calls made for the refused method count.
+    expect(callsForMethod(spies.anglePrepare, 'synthetic')).toHaveLength(1);
+    expect(callsForMethod(spies.linePrepare, 'synthetic')).toHaveLength(1);
+    expect(callsForMethod(spies.angleSearch, 'synthetic')).toHaveLength(1);
+    expect(callsForMethod(spies.lineSearch, 'synthetic')).toHaveLength(1);
+    expect(callsForMethod(spies.coordinate, 'synthetic')).toHaveLength(0);
   });
 
   it.each(cases)('prepares once and never rescues an admitted %s %s search failure', (id, method) => {
@@ -123,16 +121,17 @@ describe('angle and point-line admission boundary', () => {
     expect(result.error).not.toMatch(/Поиск|бюджет|budget|prun/i);
     const prepare = kind === 'distance-point-line' ? spies.linePrepare : spies.anglePrepare;
     const search = kind === 'distance-point-line' ? spies.lineSearch : spies.angleSearch;
-    expect(prepare).toHaveBeenCalledTimes(1);
-    const prepared = prepare.mock.results[0].value;
+    const preparations = callsForMethod(prepare, method);
+    expect(preparations).toHaveLength(1);
+    const prepared = preparations[0].result;
     expect(prepared.status).toBe('ready');
     expect(prepared.context).toEqual({ chapter: input.chapter, method, allowBeyondSyllabus: false });
-    expect(search).toHaveBeenCalledTimes(1);
-    expect(search.mock.calls[0][0]).toBe(prepared);
+    const searches = callsForMethod(search, method);
+    expect(searches).toHaveLength(1);
+    expect(searches[0].args[0]).toBe(prepared);
     expect(solve(kind, { ...input })).toEqual(result);
-    expect(search).toHaveBeenCalledTimes(1);
-    expect(spies.legacy).not.toHaveBeenCalled();
-    expect(spies.coordinate).not.toHaveBeenCalled();
+    expect(callsForMethod(search, method)).toHaveLength(1);
+    expect(callsForMethod(spies.coordinate, method)).toHaveLength(0);
   });
 
   it.each(['budget', 'pruned', 'closure-exhausted'] as const)('keeps %s details out of both mathematical refusals', (reason) => {
@@ -147,7 +146,6 @@ describe('angle and point-line admission boundary', () => {
       expect(result.error).toContain('полное школьное доказательство');
       expect(result).not.toHaveProperty('diagnostics');
     }
-    expect(spies.legacy).not.toHaveBeenCalled();
   });
 
   it.each(cases)('preserves the explicit outside-framework boundary for %s %s', (id, method) => {
@@ -155,9 +153,17 @@ describe('angle and point-line admission boundary', () => {
     const spies = adapters();
     spies.anglePrepare.mockReturnValue({ status: 'outside-framework', reason: 'configuration' });
     spies.linePrepare.mockReturnValue({ status: 'outside-framework', reason: 'configuration' });
-    spies.legacy.mockReturnValue({ ok: false, error: 'Legacy boundary fixture' });
-    expect(solve(kind, input)).toEqual({ ok: false, error: 'Legacy boundary fixture' });
-    expect(spies.legacy).toHaveBeenCalledExactlyOnceWith(kind, input, method);
+    const outcome = solve(kind, input);
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) throw Error('A missing framework capability must refuse');
+    expect(outcome.error).toContain(
+      method === 'volume'
+        ? 'независимо от искомой высоты'
+        : kind === 'distance-point-line'
+          ? 'построить перпендикуляр'
+          : 'углу в обоснованном треугольнике',
+    );
+    expect(callsForMethod(spies.coordinate, method)).toHaveLength(0);
     expect(spies.angleSearch).not.toHaveBeenCalled();
     expect(spies.lineSearch).not.toHaveBeenCalled();
   });
@@ -193,16 +199,15 @@ describe('angle and point-line admission boundary', () => {
     }
   });
 
-  it('keeps both disabled slices on legacy without preparing sources', () => {
+  it('refuses both disabled slices without preparing sources', () => {
     activation.angles = false;
     activation.pointLine = false;
     const spies = adapters();
-    spies.legacy.mockReturnValue({ ok: false, error: 'Disabled fixture' });
     for (const [id, method] of cases) {
       const { kind, input } = fixture(id, method);
-      expect(solve(kind, input)).toEqual({ ok: false, error: 'Disabled fixture' });
+      expect(solve(kind, input).ok).toBe(false);
     }
-    expect(spies.legacy).toHaveBeenCalledTimes(cases.length);
+    for (const method of ['synthetic', 'volume'] as const) expect(callsForMethod(spies.coordinate, method)).toHaveLength(0);
     expect(spies.anglePrepare).not.toHaveBeenCalled();
     expect(spies.linePrepare).not.toHaveBeenCalled();
   });
@@ -217,7 +222,6 @@ describe('angle and point-line admission boundary', () => {
     }
     expect(spies.angleSearch).not.toHaveBeenCalled();
     expect(spies.lineSearch).not.toHaveBeenCalled();
-    expect(spies.legacy).not.toHaveBeenCalled();
   });
 
   it('never treats an outside-framework result after admission as permission to retry legacy', () => {
@@ -228,7 +232,6 @@ describe('angle and point-line admission boundary', () => {
       const { kind, input } = fixture(id);
       expect(solve(kind, input).ok).toBe(false);
     }
-    expect(spies.legacy).not.toHaveBeenCalled();
   });
 
   it('keeps field, scope and incidence decisions before semantic preparation', () => {
@@ -250,13 +253,11 @@ describe('angle and point-line admission boundary', () => {
   it.each(['school-box-diagonal-base', 'school-pyramid4-edge-base'])(
     'refuses the volume method for %s, whose derived distance is a perpendicular the figure gives',
     (id) => {
-      const spies = adapters();
       const { kind, input } = fixture(id, 'volume');
       const result = solve(kind, input);
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.error).toContain('Высота, на которой держится объём');
       // The answer is still available by the method that does not derive the given.
-      expect(spies.legacy).not.toHaveBeenCalled();
       expect(solve(kind, { ...input, method: 'synthetic' }).ok).toBe(true);
     },
   );
@@ -277,7 +278,6 @@ describe('real angle and point-line semantic finishing', () => {
   it.each(cases)('preserves the checked proof and semantic steps through one global finish for %s %s', (id, method) => {
     const { kind, input } = fixture(id, method);
     const spies = adapters();
-    const legacyFinish = vi.spyOn(schoolFinish, 'finishSchoolSteps');
     const letter = vi.spyOn(lettering, 'letterBuiltPoints');
     const view = vi.spyOn(views, 'withStepViews');
     const question = vi.spyOn(questions, 'solutionQuestion');
@@ -312,9 +312,7 @@ describe('real angle and point-line semantic finishing', () => {
     expect(result.solution.steps.filter((step) => step.id === 'scale-restore')).toHaveLength(kind === 'distance-point-line' ? 1 : 0);
     expect(result.diagnostics!.blocks).not.toHaveProperty('scale-normalization');
     expect(result).not.toHaveProperty('finish');
-    expect(spies.legacy).not.toHaveBeenCalled();
     expect(spies.coordinate).not.toHaveBeenCalled();
-    expect(legacyFinish).not.toHaveBeenCalled();
     expect(letter).not.toHaveBeenCalled();
   });
 

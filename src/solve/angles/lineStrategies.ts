@@ -1,9 +1,13 @@
+import { planSquareDiagonalPerpendicular } from '../perpendicular/squareDiagonalStrategies';
+import { recipeAlternatives } from '../planning/recipeAlternatives';
 /** Two finite line-angle recipes; school premises are delegated to the shared metric spine. */
 import { radEq, radFromRat } from '../../math/rad';
 import { rat } from '../../math/rational';
-import { compare, immutable, stableKey } from '../claim/identity';
+import { compare, stableKey } from '../claim/identity';
 import type { Cycle, LineRef, ProofSnapshot, Square } from '../claim/types';
 import { readsByTangent } from '../rules/angleMetric';
+import { vLenSq, vSub } from '../../math/vec3';
+import { resolvePoint } from '../claim/truth';
 import { direction } from '../rules/pilotIncidence';
 import { AngleMetricSpine, lengthDemand, metricLine, orthogonalDemand } from './metricDemands';
 import type { AnglePlanRecipe, AngleStrategyInput, ClaimDemand, RuleDemand } from './types';
@@ -172,7 +176,13 @@ function triangle(spine: AngleMetricSpine, at: string, a: string, b: string): bo
     }
   }
   if (spine.ensureLength(at, a) && spine.ensureLength(at, b) && spine.ensureLength(a, b)) {
-    spine.add({ kind: 'angle.cosine', at, a, b }, [lengthDemand(at, a), lengthDemand(at, b), lengthDemand(a, b)]);
+    const [p, q, r] = [at, a, b].map((point) => resolvePoint(spine.snapshot, point)!);
+    const equilateral = radEq(vLenSq(vSub(p, q)), vLenSq(vSub(p, r))) && radEq(vLenSq(vSub(p, q)), vLenSq(vSub(q, r)));
+    spine.add({ kind: equilateral ? 'angle.equilateral' : 'angle.cosine', at, a, b }, [
+      lengthDemand(at, a),
+      lengthDemand(at, b),
+      lengthDemand(a, b),
+    ]);
     proved = true;
   }
   return proved;
@@ -538,18 +548,17 @@ export function planLines(input: AngleStrategyInput): readonly AnglePlanRecipe[]
     reuse.add({ kind: 'angle.lines-directions', first, second }, [orthogonalDemand(first, second)]);
     hasReuse = true;
   }
-  const nativePerpendicular =
-    hexagonPrismPerpendicularReuse(base, first, second) ??
-    tetrahedronMedianReuse(base, first, second) ??
-    tetrahedronPerpendicularReuse(base, first, second) ??
-    boxPerpendicularReuse(base, first, second);
+  const nativePerpendicular = recipeAlternatives([
+    hexagonPrismPerpendicularReuse(base, first, second),
+    tetrahedronMedianReuse(base, first, second),
+    tetrahedronPerpendicularReuse(base, first, second),
+    boxPerpendicularReuse(base, first, second),
+  ]);
   const nativeDiameter = diameterReuse(reuse, first, second);
-  if (nativePerpendicular) merge(reuse, nativePerpendicular);
-  hasReuse ||= nativeDiameter || !!nativePerpendicular;
+  hasReuse ||= nativeDiameter;
   const secondByOrigin = new Map<string, RayRealization[]>();
-  for (const ray of nativeDiameter || nativePerpendicular ? [] : options(base, second))
-    secondByOrigin.set(ray.at, [...(secondByOrigin.get(ray.at) ?? []), ray]);
-  for (const ray1 of nativeDiameter || nativePerpendicular ? [] : options(base, first))
+  for (const ray of options(base, second)) secondByOrigin.set(ray.at, [...(secondByOrigin.get(ray.at) ?? []), ray]);
+  for (const ray1 of options(base, first))
     for (const ray2 of secondByOrigin.get(ray1.at) ?? []) {
       const spine = new AngleMetricSpine(base),
         at = ray1.at;
@@ -567,12 +576,22 @@ export function planLines(input: AngleStrategyInput): readonly AnglePlanRecipe[]
       merge(reuse, recipe);
       hasReuse = true;
     }
-  const plans: AnglePlanRecipe[] = [];
+  const structural = planSquareDiagonalPerpendicular({
+    base,
+    context: input.context,
+    question: { kind: 'prove-lines-perpendicular', first, second },
+  }).map((recipe): AnglePlanRecipe => ({
+    ...recipe,
+    id: `lines.${recipe.id}`,
+    ruleIds: [...recipe.ruleIds, 'angle.lines-directions'],
+    demands: [...recipe.demands, { binding: { kind: 'angle.lines-directions', first, second }, facts: [orthogonalDemand(first, second)] }],
+  }));
+  const plans: AnglePlanRecipe[] = [...structural, ...nativePerpendicular];
   const diagonals = parallelogramDiagonals(base, first, second);
   if (diagonals) plans.push(diagonals);
   const reused = hasReuse ? reuse.finish('lines.reuse') : null;
   if (reused) plans.push(reused);
-  // The role orbit has only eight choices; the first complete structural recipe is canonical.
+  // The finite role orbit has eight choices; complete alternatives compete by checked proof cost.
   const roles = [
     [first, second],
     [second, first],
@@ -627,8 +646,7 @@ export function planLines(input: AngleStrategyInput): readonly AnglePlanRecipe[]
     const recipe = spine.finish('lines.translate');
     if (recipe) {
       plans.push(recipe);
-      break;
     }
   }
-  return immutable(plans);
+  return recipeAlternatives(plans);
 }

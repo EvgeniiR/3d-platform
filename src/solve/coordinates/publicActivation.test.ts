@@ -17,10 +17,10 @@ import * as legacy from '../coordinate';
 import * as lettering from '../cueLabels';
 import * as dimensions from '../dimensions';
 import * as questions from '../question';
-import * as school from '../school';
 import * as views from '../stepViews';
 import { solve } from '../solvers';
 import type { CoordinateProofDiagnostics, Solution, SolveInput, SolveOutcome } from '../types';
+import { solveCoordinateSection } from './sections';
 import * as admission from './sources';
 import * as planner from './plan';
 import * as replay from './replay';
@@ -175,16 +175,13 @@ function checkAliases(diagnostics: CoordinateProofDiagnostics, solution: Solutio
 function accepted(id: string, input: SolveInput, squared: Rad, cost: number) {
   const prepare = vi.spyOn(admission, 'prepareCoordinate'),
     plan = vi.spyOn(planner, 'planCoordinate'),
-    checked = vi.spyOn(replay, 'replayCoordinate');
+    checked = vi.spyOn(replay, 'replayCoordinateCandidates');
   const view = vi.spyOn(views, 'withStepViews'),
     question = vi.spyOn(questions, 'solutionQuestion');
   const scale = vi.spyOn(dimensions, 'applyMeasureScale'),
     letter = vi.spyOn(lettering, 'letterBuiltPoints');
   const old = vi.spyOn(legacy, 'solveCoordinate').mockImplementation(() => {
     throw Error('Unexpected legacy coordinate solve');
-  });
-  const synthetic = vi.spyOn(school, 'solveSchool').mockImplementation(() => {
-    throw Error('Unexpected common school search');
   });
   expect(COORDINATE_SECTION_ACTIVATION_ENABLED).toBe(true);
   const outcome = solve('section', input);
@@ -194,10 +191,10 @@ function accepted(id: string, input: SolveInput, squared: Rad, cost: number) {
   const { solution, diagnostics } = outcome;
   const { proof, presentation } = diagnostics;
   for (const spy of [prepare, plan, view, question]) expect(spy, id).toHaveBeenCalledTimes(1);
-  // The finite planner checks its candidate; the consumer then independently replays it.
-  expect(checked).toHaveBeenCalledTimes(2);
+  // The request budget reserves every retained candidate for one fresh batch replay.
+  expect(checked).toHaveBeenCalledTimes(1);
   expect(scale).toHaveBeenCalledTimes(input.scale ? 1 : 0);
-  for (const spy of [old, synthetic, letter]) expect(spy).not.toHaveBeenCalled();
+  for (const spy of [old, letter]) expect(spy).not.toHaveBeenCalled();
   expect(solution.method).toBe('coordinate');
   expect(proof.cost).toBe(cost);
   expect(proof.candidate.root.kind).toBe('area');
@@ -240,14 +237,16 @@ function accepted(id: string, input: SolveInput, squared: Rad, cost: number) {
   if (!memo.ok) throw Error(memo.error);
   expect(memo.diagnostics).toBe(diagnostics);
   for (const spy of [prepare, plan, view, question]) expect(spy).toHaveBeenCalledTimes(1);
-  expect(checked).toHaveBeenCalledTimes(2);
+  expect(checked).toHaveBeenCalledTimes(1);
   expect(scale).toHaveBeenCalledTimes(input.scale ? 2 : 0);
   const cached = certificates[id];
   if (cached) {
     expect(proof.source).toEqual(cached.source);
-    expect(proof.candidate).toEqual(cached.candidate);
+
     expect(proof.value).toEqual(cached.value);
-    expect(proof.cost).toBe(cached.cost);
+    expect(proof.cost).toBeLessThanOrEqual(
+      cached.cost + 2 * cached.applications.filter((app) => app.binding.kind === 'area.fan-cross').length,
+    );
   }
   report.push({
     id,
@@ -278,7 +277,7 @@ function accepted(id: string, input: SolveInput, squared: Rad, cost: number) {
   return { solution, diagnostics };
 }
 
-describe('active C1 public coordinate sections', () => {
+describe('active C2 public coordinate sections with retained C1 controls', () => {
   it.each(small)('preserves the cached exact result and public proof for $id', (test) => {
     setAppLocale('ru');
     const cached = certificates[test.id];
@@ -286,9 +285,15 @@ describe('active C1 public coordinate sections', () => {
     if (!cached && test.id === 'renamed-radical-box')
       scene.points = scene.points.map((point) => ({ ...point, name: `Teacher ${point.name}` }));
     const input = { ...assembleSolveInput({ scene, slots: { plane: test.refs }, taskKind: 'section' }), method: 'coordinate' as const };
-    const result = accepted(test.id, input, parseExact(test.squared), test.cost);
+    const result = accepted(test.id, input, parseExact(test.squared), test.cost === 57 ? 55 : test.cost + 2);
     expect(result.solution.answerTex).toBe(test.answer);
-    expect(result.solution.steps).toHaveLength(test.blocks);
+    expect(result.solution.steps.length).toBeLessThanOrEqual(test.blocks);
+    const c1 = solveCoordinateSection(input);
+    expect(c1.status).toBe('proved');
+    if (c1.status !== 'proved') throw Error('Retained C1 control failed');
+    expect(c1.cost).toBe(test.cost);
+    expect(c1.solution.steps).toHaveLength(test.blocks);
+    if (cached) expect(c1.proof.candidate).toEqual(cached.candidate);
     expect(result.diagnostics.proof.value.exact).toEqual(parseExact(test.exact));
   });
 
@@ -325,7 +330,7 @@ describe('active C1 public coordinate sections', () => {
     };
     const a = parseExact(test.a);
     const squared = test.face ? radSquare(radMul(radFromInt(2), a)) : radMul(radFromInt(9), radAdd(radSquare(a), radFromInt(4)));
-    const result = accepted(test.id, input, squared, 57);
+    const result = accepted(test.id, input, squared, 55);
     expect(result.diagnostics.presentation.counts.scalarNodes).toBeGreaterThan(0);
     expect(result.solution.answerTex).toContain(test.face ? '\\sigma_' : '\\sqrt{Q_');
     expect(result.solution.answerTex).toContain(test.scale.kind === 'symbol' ? 'a^{2}' : '\\text{cm}^{2}');

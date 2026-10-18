@@ -1,9 +1,11 @@
+import { solveAffineVectorDemand } from './affineVectorSolvers';
 import { solveAngleLinePlane, solveAngleLines, solveAnglePlanes, solveDihedralEdge } from './coordinateAngles';
 import { solveDistancePointLine, solveDistancePointPlane, solveDistanceSkewLines } from './coordinateDistances';
 import { solveLinesPosition, solveSegmentLength, solveSegmentRatio } from './coordinateLengths';
 import { solvePlaneEquation, solveTetrahedronVolume, solveTriangleArea } from './coordinateMeasures';
 import { solveConstructParallelSections, solveConstructSection, solveSection, solveSectionKind } from './coordinateSections';
 import { solvePolyhedronKind, solveSolidMeasure } from './coordinateSolids';
+import { solveVolumeRatio } from './coordinateVolumeRatio';
 import { solveConstructionCoordinate } from './constructionTasks';
 import { solveProof } from './proofSolvers';
 import { solveSegmentPlane } from './segmentPlaneCoordinates';
@@ -47,7 +49,7 @@ const COORDINATE_SOLVERS: { [Kind in TaskKind]: CoordinateSolver } = {
   'plane-equation': solvePlaneEquation,
   'triangle-area': solveTriangleArea,
   'tetrahedron-volume': solveTetrahedronVolume,
-  'volume-ratio': (input) => unsupportedCoordinate('volume-ratio', input),
+  'volume-ratio': solveVolumeRatio,
   'solid-volume': (input) => solveSolidMeasure(input, 'volume'),
   'solid-surface-area': (input) => solveSolidMeasure(input, 'surface'),
   'polyhedron-kind': solvePolyhedronKind,
@@ -60,11 +62,11 @@ const COORDINATE_SOLVERS: { [Kind in TaskKind]: CoordinateSolver } = {
 };
 
 export function solveCoordinate(kind: TaskKind, input: SolveInput): SolveOutcome {
-  return COORDINATE_SOLVERS[kind](input);
+  return solveAffineVectorDemand(kind, input) ?? COORDINATE_SOLVERS[kind](input);
 }
 
-/** Exhaustive entries refuse until a coordinate proof adapter exists (D-091). */
-function unsupportedCoordinate(kind: PerpendicularTaskKind | 'volume-ratio', input: SolveInput): SolveOutcome {
+/** Perpendicularity proofs have no coordinate argument; the entry refuses and names the geometric one (D-091). */
+function unsupportedCoordinate(kind: PerpendicularTaskKind, input: SolveInput): SolveOutcome {
   const error = scopeRefusal(kind, { ...input, method: 'coordinate' });
   if (error === null) throw new Error('Missing unsupported coordinate method refusal');
   return { ok: false, error: wordRefusal(error, null) };

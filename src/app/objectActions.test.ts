@@ -1227,6 +1227,7 @@ describe('a section leans on the three points of its plane', () => {
     // them with the rest of the tail — the order every object's list is built in.
     expect(ids(objectActions(objectContext(state), selection))).toEqual([
       'section-parts',
+      'section-polyhedra',
       'bold',
       'section-area-task',
       'hidden',

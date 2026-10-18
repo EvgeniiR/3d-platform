@@ -1,3 +1,4 @@
+import type { CoordinateCrossResult, CoordinateOperations } from './coordinateOperations';
 import { tr } from '../i18n/messages';
 /**
  * The parts of a coordinate solution that several solvers write the same way: the step that
@@ -5,12 +6,21 @@ import { tr } from '../i18n/messages';
  * of the plane and its equation, for every form a plane field can hold (D-097).
  */
 
-import { planeEquationTex, toSmallestIntegers, simplifyDirection, valueInContextTex, vecToTex, displayName } from '../math/format';
-import { radDiv, radIsZero, radNeg } from '../math/rad';
+import {
+  planeEquationTex,
+  toSmallestIntegers,
+  simplifyDirection,
+  valueInContextTex,
+  vecToTex,
+  displayName,
+  escapeName,
+} from '../math/format';
+import { RAD_ONE, RAD_ZERO, radDiv, radIsZero, radNeg } from '../math/rad';
 import type { MeasureScale } from '../math/dimension';
 import { type V3, vCross, vDot, vIsZero, vSub } from '../math/vec3';
 import { coordinateSymbols } from './dimensions';
-import { coordsTex, crossDeterminantTex, vectorTex } from './helpers';
+import { normalPlaneCues } from './coordinateCueGeometry';
+import { coordinateCrossLines, coordsTex, crossDeterminantTex, vectorTex } from './helpers';
 import type { Cue, GivenPlane, Pt, SolutionStep } from './types';
 
 export function coordsStep(points: Pt[]): SolutionStep {
@@ -30,8 +40,39 @@ export function vectorLine(from: Pt, to: Pt, value: V3): string {
 }
 
 /** Keep the computed cross product distinct from the chosen proportional normal. */
-export function normalOfPlane(p: Pt, q: Pt, r: Pt, name: 'n' | 'n_1' | 'n_2'): { normal: V3; lines: string[]; note: string } | null {
-  return normalOfVectors(vSub(q.position, p.position), vSub(r.position, p.position), vectorTex(p, q), vectorTex(p, r), name);
+export function normalOfPlane(
+  p: Pt,
+  q: Pt,
+  r: Pt,
+  name: 'n' | 'n_1' | 'n_2',
+  operations?: CoordinateOperations,
+  step = 'plane-normal',
+): { normal: V3; lines: string[]; note: string; coordinatePlane?: true } | null {
+  // Three noncollinear points with one zero coordinate certify a coordinate plane.
+  // Its axis normal is already justified by the chosen frame.
+  const axis = (['x', 'y', 'z'] as const).find((axis) => [p, q, r].every((point) => radIsZero(point.position[axis])));
+  if (axis !== undefined && !operations) {
+    if (vIsZero(vCross(vSub(q.position, p.position), vSub(r.position, p.position)))) return null;
+    const normal = { x: RAD_ZERO, y: RAD_ZERO, z: RAD_ZERO, [axis]: RAD_ONE };
+    const coordinatePlane = { x: 'Oyz', y: 'Oxz', z: 'Oxy' }[axis];
+    return {
+      normal,
+      coordinatePlane: true,
+      lines: [`(${escapeName(p.name)}${escapeName(q.name)}${escapeName(r.name)})=${coordinatePlane}`, `\\vec{${name}}=${vecToTex(normal)}`],
+      note: tr(
+        'Три неколлинеарные точки имеют нулевую координату {{0}}, поэтому задают координатную плоскость {{1}}. Единичный вектор оси {{0}} — её нормаль.',
+        [axis, coordinatePlane],
+      ),
+    };
+  }
+  return normalOfVectors(
+    vSub(q.position, p.position),
+    vSub(r.position, p.position),
+    vectorTex(p, q),
+    vectorTex(p, r),
+    name,
+    operations?.cross([p, q], [p, r], step),
+  );
 }
 
 /** The normal as the cross product of two plane directions, written under their own names. */
@@ -41,18 +82,18 @@ function normalOfVectors(
   uTex: string,
   vTex: string,
   name: 'n' | 'n_1' | 'n_2',
+  shared?: CoordinateCrossResult,
 ): { normal: V3; lines: string[]; note: string } | null {
-  const raw = vCross(u, v);
+  const raw = shared?.raw ?? vCross(u, v);
   if (vIsZero(raw)) return null;
   const { vector, changed } = simplifyDirection(raw);
+  shared?.normal(vector);
   const nameTex = `\\vec{${name}}`;
   const productName = changed ? name.replace('n', 'w') : name;
   const productTex = `\\vec{${productName}}`;
-  const lines = [
-    `${productTex} = ${uTex} \\times ${vTex}`,
-    `${productTex} = ${crossDeterminantTex(u, v)}`,
-    `${productTex} = ${vecToTex(raw)}`,
-  ];
+  const lines = shared
+    ? coordinateCrossLines(shared, productTex)
+    : [`${productTex} = ${uTex} \\times ${vTex}`, `${productTex} = ${crossDeterminantTex(u, v)}`, `${productTex} = ${vecToTex(raw)}`];
   /*
    * The one substantive moment of the coordinate method, and it must be said whether or
    * not the cross product happened to need reducing. Saying only «векторное
@@ -73,10 +114,9 @@ function normalOfVectors(
     const axis = (['x', 'y', 'z'] as const).find((axis) => !radIsZero(raw[axis]))!;
     // A changed simplifyDirection result has rational components; the chosen divisor is nonzero.
     const factor = radDiv(vector[axis], raw[axis])!;
-    // A product along one axis with a root, `(0; 0; 18√3)`, is the axis direction itself: no factor to print.
     const rational = factor.terms.every((term) => term.r === 1n);
     lines.push(
-      ...(rational ? [`${nameTex} = ${valueInContextTex(factor, 'factor')}\\cdot ${productTex}`] : []),
+      ...(shared || rational ? [`${nameTex} = ${valueInContextTex(factor, 'factor')}\\cdot ${productTex}`] : []),
       `${nameTex} = ${vecToTex(vector)}`,
     );
     return {
@@ -110,6 +150,7 @@ export function cuttingPlaneStep(
     title: tr('Секущая плоскость'),
     pointsNote: tr('Плоскость сечения задаём уравнением — по нему проверяем, с какой стороны лежит каждая вершина.'),
   },
+  operations?: CoordinateOperations,
 ): { points: Pt[]; normal: V3; step: SolutionStep; steps: SolutionStep[] } | null {
   const [p, q, r] = given.through;
   const name = (point: Pt) => displayName(point.name);
@@ -119,7 +160,7 @@ export function cuttingPlaneStep(
   let note: string;
   switch (given.form) {
     case 'points':
-      derived = normalOfPlane(p, q, r, options.normal ?? 'n');
+      derived = normalOfPlane(p, q, r, options.normal ?? 'n', operations, `${options.id}-normal`);
       points = [p, q, r];
       note = options.pointsNote;
       break;
@@ -131,6 +172,7 @@ export function cuttingPlaneStep(
         vectorTex(p, q),
         vectorTex(line[0], line[1]),
         options.normal ?? 'n',
+        operations?.cross([p, q], line, `${options.id}-normal`),
       );
       points = [p, q, line[0], line[1]];
       note =
@@ -146,6 +188,7 @@ export function cuttingPlaneStep(
         vectorTex(first[0], first[1]),
         vectorTex(second[0], second[1]),
         options.normal ?? 'n',
+        operations?.cross(first, second, `${options.id}-normal`),
       );
       points = [p, first[0], first[1], second[0], second[1]];
       note =
@@ -161,6 +204,7 @@ export function cuttingPlaneStep(
         vectorTex(a, b),
         vectorTex(a, c),
         options.normal ?? 'n',
+        operations?.cross([a, b], [a, c], `${options.id}-normal`),
       );
       points = [p, ...given.parallelTo!];
       note = tr('Параллельные плоскости имеют общую нормаль: берём нормаль плоскости {{0}} и проводим плоскость через {{1}}.', [
@@ -174,6 +218,28 @@ export function cuttingPlaneStep(
   const dValue = radNeg(vDot(derived.normal, p.position));
   const integers = toSmallestIntegers([derived.normal.x, derived.normal.y, derived.normal.z, dValue]);
   const cueOutline = given.form === 'points' ? planeOutline(p, q, r) : outline;
+  const directions: [[V3, V3], [V3, V3]] =
+    given.form === 'points'
+      ? [
+          [p.position, q.position],
+          [p.position, r.position],
+        ]
+      : given.form === 'parallel-line'
+        ? [[p.position, q.position], given.lines[0].map((p) => p.position) as [V3, V3]]
+        : given.form === 'parallel-lines'
+          ? (given.lines.map((pair) => pair.map((p) => p.position)) as [[V3, V3], [V3, V3]])
+          : [
+              [given.parallelTo![0].position, given.parallelTo![1].position],
+              [given.parallelTo![0].position, given.parallelTo![2].position],
+            ];
+  const cues = normalPlaneCues(
+    p.position,
+    directions,
+    (options.normal ?? 'n').replace('_1', '₁').replace('_2', '₂'),
+    cueOutline,
+    true,
+    derived.normal,
+  );
   return {
     points,
     normal: derived.normal,
@@ -183,7 +249,7 @@ export function cuttingPlaneStep(
         title: tr('Нормаль плоскости'),
         lines: derived.lines,
         note: derived.note,
-        cues: [{ kind: 'plane', plane: given.plane, ...(cueOutline ? { outline: cueOutline } : {}), color: 'a' }],
+        cues,
       },
       {
         id: options.id,
@@ -193,7 +259,7 @@ export function cuttingPlaneStep(
           ...(integers ? [planeEquationTex(integers[0], integers[1], integers[2], integers[3], coordinateSymbols(scale))] : []),
         ],
         note,
-        cues: [{ kind: 'plane', plane: given.plane, ...(cueOutline ? { outline: cueOutline } : {}), color: 'a' }],
+        cues,
       },
     ],
     step: {
@@ -207,7 +273,7 @@ export function cuttingPlaneStep(
           : `\\vec{${options.normal ?? 'n'}}\\cdot((${coordinateSymbols(scale).join(';')})-${vecToTex(p.position)})=0`,
       ],
       note,
-      cues: [{ kind: 'plane', plane: given.plane, ...(cueOutline ? { outline: cueOutline } : {}), color: 'a' }],
+      cues,
     },
   };
 }

@@ -5,6 +5,7 @@ import {
   canvas,
   clickScene,
   findPointSpot,
+  openTaskbookTask,
   openTaskFields,
   waitForScene,
   waitForStoredWork,
@@ -149,18 +150,17 @@ test('the ratio in which a plane divides a segment: three vertices, two ends, th
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
 });
 
-test('the geometric method divides a segment that lies in a diagonal section: a trace in the section, then similarity', async ({
-  page,
-}) => {
-  await askPlaneAndSegment(page, 'segment-plane-ratio', ['A1', 'D', 'C1'], ['B', 'D1']);
+test('the trace method divides a segment by a trace in a diagonal section, then finds the share by coordinates', async ({ page }) => {
+  // The geometric argument divides no segment of a plane through three vertices; the trace method does it
+  // for a plane given by a point and a parallel line, which only a task-book entry sets.
+  await openTaskbookTask(page, 'Куб: плоскость через C₁M параллельно BD₁');
+  await chooseMethod(page, 'traces');
   await openWalkthrough(page);
-  await chooseMethod(page, 'synthetic');
-  await page.getByRole('button', { name: 'Показать ответ' }).click();
-  // The same answer as the coordinates give, argued in a section that holds BD₁ (§8 пр. 4).
-  await expect(page.locator('.answer__value annotation')).toHaveText(/^BK:KD_\{1\} = 2:1/);
   await page.getByRole('button', { name: 'Показать все шаги' }).click();
-  await expect(page.getByText(/След на диагональном сечении/).first()).toBeVisible();
-  await expect(page.getByText(/Отношение BK : KD₁/).first()).toBeVisible();
+  await expect(page.locator('.step__title').filter({ hasText: /^След на диагональном сечении BCD₁A₁ параллелен BD₁$/ })).toHaveCount(1);
+  await expect(page.locator('.step__title').last()).toHaveText('Отношение BK : KC');
+  await page.getByRole('button', { name: 'Показать ответ' }).click();
+  await expect(page.locator('.answer__value annotation')).toHaveText(/^BK:KC = 2:1/);
 });
 
 test('a plane parallel to the line of the segment is refused in words and no answer is shown', async ({ page }) => {

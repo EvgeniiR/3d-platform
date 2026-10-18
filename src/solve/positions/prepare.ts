@@ -1,3 +1,5 @@
+import { boundConstructedPlans, constructionStages } from '../planning/sourceGoalGeneration';
+import { generatePositionGoals } from './goalGeneration';
 /** Native P0 capability is selected before search and retains its immutable source envelope. */
 import { planeFromPoints } from '../../geometry/section';
 import { vEq } from '../../math/vec3';
@@ -12,7 +14,14 @@ import { planPositionClosure } from './closureStrategies';
 import { planPositionConcurrency } from './concurrencyRecipes';
 import type { PositionKind, PositionPreparation, PositionQuestion } from './types';
 
-export function preparePosition(kind: PositionKind, input: SolveInput): PositionPreparation {
+export function preparePosition(
+  kind: PositionKind,
+  input: SolveInput,
+  options: {
+    planners?: readonly ((input: import('./types').PositionPlannerInput) => readonly import('./types').PositionRecipe[])[];
+    concurrencyPlanners?: readonly (typeof planPositionConcurrency)[];
+  } = {},
+): PositionPreparation {
   if (input.method && input.method !== 'synthetic') return { status: 'outside-framework', reason: 'method' };
   if (input.route) return { status: 'outside-framework', reason: 'route' };
   const fields =
@@ -101,22 +110,26 @@ export function preparePosition(kind: PositionKind, input: SolveInput): Position
     if (!actual || !vEq(actual, point.position)) return { status: 'invalid-input', reason: 'point-mismatch' };
   }
   const context = proofContext({ chapter: input.chapter ?? 'parallelism', method: 'synthetic', allowBeyondSyllabus: false });
-  const recipes =
+  const generic = generatePositionGoals(base, question);
+  const accelerated =
     question.kind === 'prove-segments-concurrent'
-      ? planPositionConcurrency(immutable({ base, segments: question.segments, context }))
-      : (() => {
-          const plannerInput = immutable({ base, question, context });
-          const nativeRecipes = planPosition(plannerInput);
-          return nativeRecipes.length ? nativeRecipes : planPositionClosure(plannerInput);
-        })();
+      ? (options.concurrencyPlanners ?? [planPositionConcurrency]).flatMap((planner) =>
+          planner(immutable({ base, segments: question.segments, context })),
+        )
+      : (options.planners ?? [planPosition, planPositionClosure]).flatMap((planner) => planner(immutable({ base, question, context })));
+  const bounded = boundConstructedPlans([...accelerated, ...generic.plans]),
+    recipes = bounded.plans;
+  const generation = {
+    ...generic.generation,
+    emitted: recipes.length,
+    unsearched: generic.generation.unsearched + bounded.generation.unsearched,
+  };
   if (!recipes.length) return { status: 'outside-framework', reason: 'configuration' };
-  if (recipes.length > 2 || new Set(recipes.map((r) => r.id)).size !== recipes.length) throw new Error('Invalid position plan competition');
+  if (new Set(recipes.map((r) => r.id)).size !== recipes.length) throw new Error('Invalid position plan competition');
   const plans = recipes.map((recipe) => {
     if (
       recipe.argument !== 'geometry' ||
       recipe.auxiliaryAllowance !== undefined ||
-      Object.keys(recipe.auxiliaries).length >
-        (['position.crossing-diagonals', 'position.tetrahedron-bimedians'].includes(recipe.id) ? 1 : 0) ||
       recipe.demands.some((d) => !recipe.ruleIds.includes(d.binding.kind))
     )
       throw new Error('Invalid native position recipe');
@@ -128,6 +141,7 @@ export function preparePosition(kind: PositionKind, input: SolveInput): Position
   });
   return immutable({
     status: 'ready',
+    generation: constructionStages('position-goals', generation),
     question,
     context,
     plans,

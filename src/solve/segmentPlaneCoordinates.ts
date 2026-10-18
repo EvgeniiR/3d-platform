@@ -238,6 +238,7 @@ export function solveSegmentPlane(
   return {
     ok: true,
     solution: {
+      ...(kind === 'segment-plane-ratio' && stated ? { coordinateFrame: 'affine' as const } : {}),
       question:
         kind === 'segment-plane-ratio'
           ? tr('Отношение, в котором плоскость {{0}} делит отрезок {{1}}, считая от {{2}}', [planeName, label, start])

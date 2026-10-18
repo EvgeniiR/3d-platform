@@ -12,6 +12,7 @@ import {
   stableKey,
 } from './identity';
 import { applicationCost, proofContext, ruleMetadata } from './policy';
+import { checkedProofQuality } from './proofQuality';
 import { claimPoints, definitionParents, holds, resolvePoint } from './truth';
 import type {
   Application,
@@ -43,11 +44,10 @@ const DEFAULT_LIMITS: Readonly<SearchLimits> = Object.freeze({
   alternatives: 3,
   replayOperations: 32768,
 });
-export function searchLimits(overrides: Partial<SearchLimits> = {}, snapshot?: Pick<ProofSnapshot, 'section'>): SearchLimits {
+export function searchLimits(overrides: Partial<SearchLimits> = {}, _snapshot?: Pick<ProofSnapshot, 'section'>): SearchLimits {
   const limits = { ...DEFAULT_LIMITS, ...overrides };
   for (const value of Object.values(limits))
     if (!Number.isSafeInteger(value) || value < 0 || value > 1_000_000) throw new Error('Invalid proof budget');
-  if (snapshot?.section) limits.auxiliaries = Math.min(limits.auxiliaries, DEFAULT_LIMITS.auxiliaries);
   return limits;
 }
 
@@ -59,6 +59,48 @@ function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly 
     return planeDependencies(snapshot, id);
   };
   switch (binding.kind) {
+    case 'structure.box-centre-frame':
+    case 'volume.bipyramid-partition':
+    case 'volume.bipyramid-sum':
+      return [...binding.equator, ...binding.poles, binding.centre, ...plane(binding.plane)];
+    case 'classification.cube-equator':
+    case 'classification.cube-poles':
+    case 'classification.bipyramid-boundary':
+    case 'classification.cube-centre-edges':
+    case 'classification.regular-octahedron':
+      return [...binding.equator, ...binding.poles, binding.centre];
+    case 'incidence.replace-carrier':
+      return [binding.point, ...binding.line, ...binding.carrier];
+    case 'incidence.replace-collinear':
+      return [...binding.triangle, binding.point];
+    case 'construction.parallel-plane-intersection':
+      return [binding.point, binding.through, ...binding.direction, ...plane(binding.plane)];
+    case 'projection.parallel-line':
+    case 'projection.parallel-division':
+      return [
+        binding.point,
+        binding.a,
+        binding.b,
+        binding.foot,
+        binding.firstFoot,
+        binding.secondFoot,
+        ...binding.direction,
+        ...plane(binding.plane),
+      ];
+    case 'projection.parallel-segment':
+      return [...binding.first, ...binding.second, ...binding.reference, ...binding.direction, ...plane(binding.plane)];
+    case 'inverse.volume-source': {
+      const source = snapshot.sources[binding.source];
+      if (!source) throw new Error('Unknown inverse volume source');
+      return claimPoints(snapshot, source.claim);
+    }
+    case 'inverse.volume-length':
+      return [...binding.segment];
+    case 'inverse.box-edge': {
+      const figure = snapshot.figure;
+      if (figure?.kind !== 'box') throw new Error('Missing box source');
+      return [...figure.bottom, ...figure.top];
+    }
     case 'definition.general-base': {
       const figure = snapshot.figure;
       if (figure?.kind !== 'general-prism' && figure?.kind !== 'general-pyramid') throw new Error('Missing general figure source');
@@ -71,6 +113,8 @@ function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly 
     }
     case 'definition.general-height':
       return [binding.apex, binding.foot, ...plane(binding.base)];
+    case 'metric.perpendicular-offset-length':
+      return [binding.corner, binding.firstEnd, binding.secondEnd, binding.first, binding.second, binding.point];
     case 'length.cosine':
       return [binding.at, binding.first, binding.second];
     case 'definition.native-rectangle':
@@ -83,8 +127,15 @@ function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly 
       return [binding.apex, ...binding.first, ...binding.second];
     case 'section.area-parallel-bases':
       return [...binding.cycle, ...binding.bases.flat(), binding.vertex, binding.foot];
+    case 'section.area-trapezoid-strip':
+      return [...binding.cycle, ...binding.parts.flat(), ...binding.bases.flat(), ...binding.transversal];
     case 'position.concurrent':
       return [...binding.segments.flat(), binding.point];
+    case 'volume.pyramid-whole':
+      return [binding.apex, ...binding.base];
+    case 'volume.pyramid-cut':
+    case 'volume.pyramid-partition-ratio':
+      return [binding.apex, ...binding.base, ...binding.cut];
     case 'volume.selected-tetrahedron':
       return binding.tetra;
     case 'volume.tetrahedron-cut':
@@ -105,6 +156,10 @@ function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly 
       return [...binding.triangle, ...plane(binding.plane)];
     case 'projection.division':
       return [binding.point, binding.a, binding.b, binding.foot, binding.firstFoot, binding.secondFoot, ...plane(binding.plane)];
+    case 'metric.right-triangle-offset-altitude':
+      return [binding.point, binding.a, binding.b, binding.right, binding.foot];
+    case 'section.rhombus-diagonals':
+    case 'section.area-parallelogram':
     case 'section.area-perpendicular-diagonals':
       return binding.cycle;
     case 'centre.triangle-median':
@@ -122,6 +177,8 @@ function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly 
         binding.witness.point,
         ...(binding.witness.kind === 'outside-plane' ? plane(binding.witness.plane) : []),
       ];
+    case 'position.parallel-carrier-outside':
+      return [binding.point, ...binding.line, ...plane(binding.plane)];
     case 'position.parallel-line-plane':
       return [...binding.line, ...plane(binding.plane), binding.witness];
     case 'position.plane-directions':
@@ -164,6 +221,12 @@ function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly 
       return [binding.point, binding.through, ...binding.direction, ...plane(binding.plane)];
     case 'section.triangle-scale':
       return [...binding.first, ...binding.second, ...binding.knownFirst, ...binding.knownSecond];
+    case 'measure.trace-meeting':
+      return [binding.point, binding.a, binding.b, ...plane(binding.plane)];
+    case 'section.transversal-nonparallel':
+      return [...binding.first, ...binding.second];
+    case 'section.menelaus':
+      return [...binding.triangle, binding.first, binding.second, binding.target];
     case 'section.thales':
       return [binding.apex, ...binding.first, ...binding.second];
     case 'section.thales-converse':
@@ -180,16 +243,28 @@ function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly 
       return [...binding.first, ...binding.via, ...binding.second];
     case 'section.division-solve':
       return [...[...binding.equations, binding.target].flatMap((ref) => [ref.point, ref.a, ref.b])];
+    case 'section.parallelogram-trace-direction':
+      return [...binding.cycle, binding.first, binding.second];
+    case 'section.parallelogram-trace-division':
+      return [...binding.cycle, binding.first, binding.second, binding.point];
+    case 'section.parallel-intercept':
     case 'section.parallel-division-transfer':
       return [binding.a, binding.b, binding.p, binding.q, binding.h, binding.m];
+    case 'section.pyramid-lateral-congruence':
+      return [...binding.cycle, binding.apex, binding.centre];
+    case 'section.congruent-cevians':
+      return [...binding.firstTriangle, ...binding.secondTriangle, binding.first, binding.second];
     case 'section.scale-length':
       return [...binding.first, ...binding.second];
     case 'section.equal-length':
       return [...binding.first, ...binding.second];
+    case 'angle.parallelogram-supplement':
     case 'section.parallelogram':
       return [...binding.cycle];
     case 'section.diagonal-midpoints':
       return [...binding.cycle, binding.point];
+    case 'section.parallelogram-bimedian':
+      return [...binding.cycle, binding.centre, binding.first, binding.second];
     case 'section.shape':
       return [...binding.cycle];
     case 'section.boundary':
@@ -201,10 +276,18 @@ function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly 
       ];
     case 'section.area-rectangle':
       return [...binding.cycle];
+    case 'section.polygon-partition':
+    case 'section.area-partition':
+      return [...binding.cycle, ...binding.parts.flat()];
+    case 'regular.transversal-direction':
+      return [...binding.cycle, ...binding.first, ...binding.second];
+    case 'regular.transversal-division':
+      return [...binding.cycle, ...binding.first, ...binding.second, binding.point];
     case 'section.area-fan':
       return [...binding.cycle, ...binding.triangles.flat()];
     case 'section.area-corner-cuts':
       return [...binding.rectangle, ...binding.outline, ...binding.cuts.flatMap((c) => [c.incoming, c.outgoing])];
+    case 'polygon.projection-convex':
     case 'section.area-projection':
       return [...binding.cycle, ...binding.projected, ...plane(binding.first), ...plane(binding.second)];
     case 'section.area-goal':
@@ -228,9 +311,14 @@ function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly 
     case 'metric.foot-line-lengths':
       return [binding.point, binding.a, binding.b, binding.foot];
     case 'metric.pythagoras-converse':
+    case 'angle.equilateral':
     case 'angle.cosine':
     case 'angle.rays-directions':
       return [binding.at, binding.a, binding.b];
+    case 'metric.congruent-right-triangles':
+      return [...binding.first, ...binding.second];
+    case 'angle.scaled-rays':
+      return [binding.at, binding.a, binding.b, ...binding.reference];
     case 'angle.right-ratio':
     case 'angle.right-tangent':
       return [binding.at, binding.a, binding.b, binding.right];
@@ -238,12 +326,27 @@ function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly 
       return [...binding.first, ...binding.second, binding.at, binding.a, binding.b];
     case 'angle.lines-directions':
       return [...binding.first, ...binding.second];
+    case 'metric.parallel-heights':
+      return [
+        binding.first,
+        binding.second,
+        binding.firstFoot,
+        binding.secondFoot,
+        binding.firstTop,
+        binding.secondTop,
+        binding.helper,
+        ...plane(binding.plane),
+      ];
+    case 'angle.area-projection':
+      return [...binding.triangle, ...binding.projected, ...plane(binding.first), ...plane(binding.second)];
     case 'angle.line-plane-projection':
       return [...binding.line, ...plane(binding.plane), binding.at, binding.far, binding.foot];
+    case 'angle.line-plane-section':
+      return [...binding.line, binding.at, binding.far, binding.along, ...plane(binding.plane), ...plane(binding.section)];
     case 'angle.line-plane-normal':
       return [...binding.line, ...plane(binding.plane), ...binding.normal];
     case 'angle.line-plane-distance':
-      return [...binding.line, ...plane(binding.plane), binding.at, binding.far];
+      return [...binding.line, ...plane(binding.plane), binding.at, binding.far, ...(binding.foot ? [binding.foot] : [])];
     case 'perpendicular.planes':
       return [...plane(binding.first), ...plane(binding.second), ...binding.line];
     case 'perpendicular.plane-section':
@@ -280,6 +383,12 @@ function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly 
       return [binding.point, ...binding.line, binding.foot];
     case 'regular.diameter-incidence':
       return [...binding.cycle, binding.centre, ...binding.diameter];
+    case 'regular.inscribed-right-angle':
+      return [...binding.cycle, ...binding.diameter, binding.vertex];
+    case 'regular.hexagon-directions':
+      return [...binding.cycle];
+    case 'regular.hexagon-centre-directions':
+      return [...binding.cycle, binding.centre];
     case 'regular.chord':
     case 'regular.central-angle':
       return [...binding.cycle, binding.centre, binding.first, binding.second];
@@ -303,6 +412,8 @@ function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly 
       return [binding.point, binding.a, binding.b];
     case 'square.centre':
       return [...binding.square, binding.centre];
+    case 'square.diagonal-directions':
+      return [...binding.square];
     case 'square.diagonals':
       return [...binding.square, binding.centre];
     case 'similarity.parallel-division':
@@ -311,6 +422,9 @@ function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly 
       return [...binding.line, ...binding.normal, ...plane(binding.plane)];
     case 'square.midpoint-radius':
       return [...binding.square, binding.centre, binding.midpoint];
+    case 'pyramid.stated-apothem':
+      return [binding.apex, binding.midpoint, ...binding.side];
+    case 'pyramid.apothem-height':
     case 'pyramid.stated-height':
       return [binding.apex, binding.centre, ...plane(binding.base)];
     case 'incidence.definition':
@@ -409,6 +523,28 @@ function introductionMatches(snapshot: ProofSnapshot, app: Application, point: s
   if (!record || record.origin !== 'auxiliary') return false;
   const definition = record.definition,
     binding = app.binding;
+  if (binding.kind === 'angle.line-plane-distance' && binding.foot === point && definition.kind === 'foot-plane') {
+    const carrier = snapshot.planes[binding.plane];
+    return (
+      !!carrier &&
+      'triple' in carrier &&
+      definition.point === binding.far &&
+      auxiliaryId(definition) === auxiliaryId({ kind: 'foot-plane', point: binding.far, plane: carrier.triple })
+    );
+  }
+  if (
+    binding.kind === 'construction.parallel-plane-intersection' &&
+    binding.point === point &&
+    definition.kind === 'parallel-plane-intersection'
+  ) {
+    const record = snapshot.planes[binding.plane];
+    return (
+      !!record &&
+      'triple' in record &&
+      auxiliaryId(definition) ===
+        auxiliaryId({ kind: 'parallel-plane-intersection', through: binding.through, direction: binding.direction, plane: record.triple })
+    );
+  }
   if (binding.kind === 'construction.line-intersection' && binding.point === point && definition.kind === 'line-intersection')
     return auxiliaryId(definition) === auxiliaryId({ kind: 'line-intersection', first: binding.first, second: binding.second });
   if (binding.kind === 'construction.parallel-intersection' && binding.point === point && definition.kind === 'parallel-intersection')
@@ -661,7 +797,8 @@ function replayInternal(
     const points = Object.fromEntries(
       [...new Set([...given, ...owners.keys()])].sort(compare).map((point) => [point, resolvePoint(snapshot, point)!]),
     );
-    const proof = immutable({ context, snapshot: snapshot.id, root: candidate.root, applications: ordered, points, cost });
+    const quality = checkedProofQuality(snapshot, { context, root: candidate.root, applications: ordered }, rules);
+    const proof = immutable({ context, snapshot: snapshot.id, root: candidate.root, applications: ordered, points, quality, cost });
     if (!cache && options?.goalPolicy && !options.goalPolicy.accept(snapshot, proof))
       throw new Error('Goal proof policy rejected candidate');
     return { ok: true, proof };

@@ -1,3 +1,7 @@
+import { constructionGenerationStages } from '../planning/goalConstructions';
+import { recipeAlternatives } from '../planning/recipeAlternatives';
+import { constructMeasureGoals } from './goalConstructions';
+import { budgetConstructionSources } from '../planning/goalConstructions';
 /** Original direct-source admission and native-role capability precede bounded measure search. */
 import { vCross, vDot, vEq, vIsZero, vSub } from '../../math/vec3';
 import { radIsZero } from '../../math/rad';
@@ -5,7 +9,7 @@ import { immutable, planeId, stableKey } from '../claim/identity';
 import { proofContext } from '../claim/policy';
 import { resolvePoint } from '../claim/truth';
 import type { LineRef, PlaneRecord, Tetra, Triple } from '../claim/types';
-import { checkedFigureSource, createFigureSnapshot } from '../rules/figureSources';
+import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
 import type { SolveInput } from '../types';
 import { nativeMeasurePoints } from './recipes';
 import { admittedMeasurePoints } from './divisionRecipes';
@@ -33,8 +37,7 @@ export function prepareMeasure(kind: MeasureKind, input: SolveInput): MeasurePre
   if (!input.scene) return { status: 'outside-framework', reason: 'source-mode' };
   const scene = structuredClone(input.scene),
     source = checkedFigureSource(scene, {});
-  if (!source || source.kind === 'general-prism' || source.kind === 'general-pyramid')
-    return { status: 'outside-framework', reason: 'source-mode' };
+  if (!source) return { status: 'outside-framework', reason: 'source-mode' };
   const native = nativeMeasurePoints(source),
     selected = points.map((point) => point.id);
   const question: MeasureQuestion =
@@ -48,8 +51,15 @@ export function prepareMeasure(kind: MeasureKind, input: SolveInput): MeasurePre
   const planes: Record<string, PlaneRecord> = {};
   if (question.kind === 'triangle-area') planes[planeId(question.triangle)] = { triple: question.triangle };
   const base = createFigureSnapshot(scene, selected, planes, {});
-  if (!base) return { status: 'outside-framework', reason: 'closure' };
-  if (!admittedMeasurePoints(base, selected, kind === 'segment-ratio')) return { status: 'outside-framework', reason: 'closure' };
+  if (!base) {
+    const closure = selectedDefinitionClosure(scene, selected);
+    const intersections =
+      closure &&
+      scene.points.some((point) => closure.has(point.id) && (point.def.kind === 'cross-lines' || point.def.kind === 'cross-plane'));
+    return { status: 'outside-framework', reason: intersections ? 'intersection-source' : 'closure' };
+  }
+  if (!admittedMeasurePoints(base, selected, kind === 'segment-ratio' || kind === 'tetrahedron-volume'))
+    return { status: 'outside-framework', reason: 'closure' };
   if (
     points.some((point) => {
       const exact = resolvePoint(base, point.id);
@@ -62,12 +72,29 @@ export function prepareMeasure(kind: MeasureKind, input: SolveInput): MeasurePre
     method: input.method ?? 'synthetic',
     allowBeyondSyllabus: false,
   });
-  const recipes = planMeasure(immutable({ question, base, context, route: input.route }));
-  if (!recipes.length) return { status: 'outside-framework', reason: 'configuration' };
-  if (recipes.length > 2 || new Set(recipes.map((recipe) => recipe.id)).size !== recipes.length)
-    throw Error('Measure recipes need one or two distinct IDs');
+  const proposedRecipes = planMeasure(immutable({ question, base, context, route: input.route }));
+  const generated = constructMeasureGoals(base, question);
+  const attempts = question.kind === 'tetrahedron-volume' ? question.tetra.length : 1;
+  const sourceBudget = budgetConstructionSources(
+    recipeAlternatives([...proposedRecipes, ...generated]),
+    {
+      attempted: attempts,
+      emitted: generated.length,
+      unsupported: attempts - generated.length,
+      unsearched: 0,
+      boundary: 'school-construction',
+    },
+    (recipe) => recipe.auxiliaryAllowance ?? 3,
+  );
+  const recipes = sourceBudget.plans;
+  if (!recipes.length)
+    return {
+      status: 'outside-framework',
+      reason: sourceBudget.diagnostics.unsearched ? 'generation-budget' : 'configuration',
+      generation: constructionGenerationStages(sourceBudget.diagnostics),
+    };
+  if (new Set(recipes.map((recipe) => recipe.id)).size !== recipes.length) throw Error('Measure recipes need distinct IDs');
   const plans = recipes.map((recipe) => {
-    if (Object.keys(recipe.auxiliaries).length > 3) throw Error('Measure recipe exceeds the ordinary auxiliary allowance');
     for (const [id, record] of Object.entries(base.planes))
       if (recipe.planes[id] && stableKey(recipe.planes[id]) !== stableKey(record)) throw Error('Measure recipe rewrites an existing plane');
     const snapshot = createFigureSnapshot(
@@ -81,14 +108,16 @@ export function prepareMeasure(kind: MeasureKind, input: SolveInput): MeasurePre
   });
   return immutable({
     status: 'ready',
+    generation: constructionGenerationStages(sourceBudget.diagnostics),
     question,
     context,
     plans,
     capability: {
+      generation: sourceBudget.diagnostics,
       partition: stableKey([
         kind,
         source.kind,
-        source.mode,
+        'mode' in source ? source.mode : source.base.given.mode,
         selected.map((id) => (native.includes(id) ? native.indexOf(id) : base.points[id].definition)),
         recipes.map((recipe) => recipe.id),
       ]),
@@ -96,4 +125,3 @@ export function prepareMeasure(kind: MeasureKind, input: SolveInput): MeasurePre
     },
   });
 }
-export const supportsMeasure = (kind: MeasureKind, input: SolveInput): boolean => prepareMeasure(kind, input).status === 'ready';

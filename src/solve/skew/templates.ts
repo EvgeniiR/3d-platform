@@ -35,6 +35,12 @@ import type { AngleFragmentRenderer, AngleMathFragment } from '../templates/angl
 import { createSkewDistanceTemplate } from '../templates/skewDistance';
 import { createSectionShapesTemplate } from '../templates/sectionShapes';
 import { createLinearAngleTemplate } from '../templates/linearAngle';
+import { createParallelPropertiesTemplate } from '../templates/parallelProperties';
+import { createPointPlaneTemplate } from '../pointPlane/templates';
+import { squarePyramidTeaching } from './squarePyramidTeaching';
+import { isFaceDiagonalBlock } from './faceDiagonalTeaching';
+import { createTetrahedronTeachingTemplate, tetrahedronBlock } from './tetrahedronTeaching';
+import { createSectionIncidenceTemplate } from '../templates/sectionIncidence';
 import { equalPythagoreanCalculations } from '../angles/renderPolicy';
 import {
   SKEW_RENDER_POLICY,
@@ -46,8 +52,12 @@ import {
 
 /** Assembly supplies labels and cues; every theorem sentence and formula comes from its shared owner. */
 export function createSkewTemplate(snapshot: ProofSnapshot, proof: ReplayedProof, question: SkewQuestion): BlockTemplate {
+  const square = squarePyramidTeaching(proof);
+  const pointPlane = square && createPointPlaneTemplate(snapshot, square.pointPlaneProof, square.goal, '');
   const math = createMathTemplate(snapshot, proof);
   const extensions: readonly AngleFragmentRenderer[] = [
+    createSectionIncidenceTemplate(snapshot, proof, math),
+    createParallelPropertiesTemplate(snapshot, proof, math),
     createEqualSideCosineTemplate(snapshot, proof),
     createSkewDistanceTemplate(snapshot, proof, math),
     createSectionShapesTemplate(snapshot, proof, math),
@@ -61,12 +71,15 @@ export function createSkewTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
     createAngleMetricTemplate(snapshot, proof, math),
   ];
   return (block, naming) => {
+    if (square && pointPlane && block.applications.every((app) => square.pointPlaneIds.has(app.id))) return pointPlane(block, naming);
+    if (tetrahedronBlock(block.applications, proof)) return createTetrahedronTeachingTemplate(snapshot, proof)(block, naming);
+    const face = isFaceDiagonalBlock(block.applications, proof);
     const used = new Set<string>(),
       lines: string[] = [],
       notes: string[] = [];
     const segments = new Map<string, LineRef>(),
       planes = new Set<string>();
-    const calculations = equalPythagoreanCalculations(block.applications, proof);
+    const calculations = face ? [face.calculations] : equalPythagoreanCalculations(block.applications, proof);
     const medianGroups = skewIsoscelesCalculations(block.applications, proof);
     const medians = medianGroups.map((group) => ({
       group,
@@ -87,6 +100,29 @@ export function createSkewTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
       }
       fragment ??= math.renderApplication(app, context);
       if (!fragment) throw new Error(`Skew presentation has no mathematical fragment for ${app.rule}`);
+      if (
+        snapshot.figure?.kind === 'regular-prism' &&
+        app.binding.kind === 'definition.regular-base' &&
+        app.binding.cycle.length === 4 &&
+        math.neededOutputs(app).some((claim) => claim.kind === 'orthogonal-directions')
+      )
+        fragment = {
+          ...fragment,
+          notes: [...fragment.notes, tr('Соседние стороны квадрата перпендикулярны и равны.')],
+        };
+      if (face && (app === face.cosine || app === face.angle)) {
+        const names = createMathNames(applicationNaming, (point) => used.add(point));
+        const b = app.binding;
+        fragment = {
+          ...fragment,
+          lines:
+            b.kind === 'angle.cosine'
+              ? [`\\theta=\\angle ${names.tex(b.a)}${names.tex(b.at)}${names.tex(b.b)}=60^\\circ`]
+              : b.kind === 'angle.lines'
+                ? [`\\varphi=\\angle(${names.line(b.first)},${names.line(b.second)})=\\theta`]
+                : [],
+        };
+      }
       title = fragment.title || title;
       const calculation = calculations.find((group) => group.includes(app));
       const median = medians.find((entry) => entry.group.includes(app));
@@ -103,7 +139,8 @@ export function createSkewTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         notes.push(...fragment.notes);
       } else {
         const names = createMathNames(applicationNaming, (point) => used.add(point));
-        if (app.binding.kind !== 'metric.pythagoras') throw new Error('Invalid shared Pythagorean calculation');
+        if (app.binding.kind !== 'metric.pythagoras' && !(face && app.binding.kind === 'metric.equal-segment'))
+          throw new Error('Invalid shared diagonal calculation');
         const output = app.outputs.find((claim) => claim.kind === 'length-sq')!;
         let collected = displayed.get(calculation);
         if (!collected) {
@@ -113,7 +150,8 @@ export function createSkewTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
           lines.push('');
           notes.push('');
         }
-        collected.triangles.push([app.binding.a, app.binding.at, app.binding.b].map(names.plain).join(''));
+        if (app.binding.kind === 'metric.pythagoras')
+          collected.triangles.push([app.binding.a, app.binding.at, app.binding.b].map(names.plain).join(''));
         collected.names.set(stableKey(output.segment), names.line(output.segment));
       }
       fragment.uses.forEach((point) => used.add(point));
@@ -136,6 +174,28 @@ export function createSkewTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
       fragment.uses.forEach((point) => used.add(point));
     }
     const names = createMathNames(naming, (point) => used.add(point));
+    if (face) {
+      const b = face.parallelogram.binding;
+      if (b.kind !== 'section.parallelogram') throw Error('Missing checked parallelogram');
+      notes.splice(
+        0,
+        notes.length,
+        tr(
+          'В прямоугольных треугольниках {{0}} катеты попарно равны, поэтому подстановка по Пифагору одна. Равные сонаправленные стороны задают параллелограмм {{1}} и перенос направления. Треугольник {{2}} равносторонний, его угол равен 60°.',
+          [
+            face.pythagorean
+              .map((app) =>
+                app.binding.kind === 'metric.pythagoras' ? [app.binding.a, app.binding.at, app.binding.b].map(names.plain).join('') : '',
+              )
+              .join(', '),
+            b.cycle.map(names.plain).join(''),
+            face.cosine.binding.kind === 'angle.cosine'
+              ? [face.cosine.binding.at, face.cosine.binding.a, face.cosine.binding.b].map(names.plain).join('')
+              : '',
+          ],
+        ),
+      );
+    }
     const given = unstatedLengths(givenLengths(block.applications, consumedSlots(proof)), lines, names.line);
     if (given.length) {
       lines.unshift(...givenLengthLines(given, names.line));

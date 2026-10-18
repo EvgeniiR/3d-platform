@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { equalIsoscelesCalculations, equalIsoscelesProfile } from '../templates/equalIsosceles';
 import { checkedEqualSideCosine, equalSideCosineProfile } from '../templates/equalSideCosine';
+import { createConciseCosineTemplate } from '../templates/cosineCalculation';
 import { setAppLocale } from '../../i18n/locale';
 import { templateScene } from '../../test/scenes';
 import { application, candidate, ref } from '../claim/core.testSupport';
 import { auxiliaryId, factKey, planeId, stableKey } from '../claim/identity';
 import { replay } from '../claim/replay';
-import type { Application, Claim, EvidenceRef, LineRef, ProofSnapshot, RuleBinding } from '../claim/types';
+import type { Application, Claim, EvidenceRef, LineRef, NamingContext, ProofSnapshot, RuleBinding } from '../claim/types';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { ANGLE_RULES } from './registry';
 import { equalPythagoreanCalculations, orthogonalMedianReuse } from './renderPolicy';
@@ -568,6 +569,31 @@ function checkRender(
   return results[0];
 }
 describe('native angle grouping from checked rule applications', () => {
+  it.each([
+    ['1/3', '\\left(2\\cdot \\dfrac{2}{9}-\\dfrac{2}{9}\\right) : \\left(2\\cdot \\dfrac{2}{9}\\right)'],
+    [{ a: '4', b: '4', c: '2/3' }, '\\left(2\\cdot \\dfrac{148}{9}-32\\right) : \\left(2\\cdot \\dfrac{148}{9}\\right)'],
+  ] as const)('substitutes fractional checked cosine sides without nested fraction bars for %s', (dimensions, substituted) => {
+    const input = faceProof(dimensions),
+      rendered = checkRender(input),
+      app = input.proof.applications.find((member) => member.binding.kind === 'angle.cosine')!,
+      block = rendered.plan.blocks.find((member) => member.applications.some((application) => application.id === app.id))!;
+    const naming: NamingContext = {
+      names: Object.fromEntries(Object.entries(input.snapshot.points).map(([id, point]) => [id, point.name ?? id])),
+      point: (id) => ({ id, name: naming.names[id], position: input.proof.points[id] }),
+      plane: () => {
+        throw new Error('The cosine fragment has no plane');
+      },
+      planeRef: () => {
+        throw new Error('The cosine fragment has no plane');
+      },
+      forApplication: () => naming,
+    };
+    const fragment = createConciseCosineTemplate(input.proof)(app, { block, naming });
+    expect(fragment).not.toBeNull();
+    expect(fragment!.lines).toHaveLength(4);
+    expect(fragment!.lines[2]).toBe(`\\cos\\theta=${substituted}`);
+    expect(fragment!.lines[3]).not.toContain('\\dfrac{\\dfrac');
+  });
   it.each(['4', '1/3', 'sqrt(3)'])('keeps all three Pythagorean apps while sharing equal calculations for cube edge %s', (edge) => {
     const input = faceProof(edge),
       rendered = checkRender(input);
@@ -672,11 +698,13 @@ describe('native angle grouping from checked rule applications', () => {
       group = equalIsoscelesCalculations(input.proof.applications, input.proof)[0];
     expect(equalIsoscelesProfile(group, input.proof)).toBe(9);
     expect(input.proof.cost).toBe(octahedron ? 7 : 6);
-    expect(rendered.plan.blocks).toHaveLength(octahedron ? 5 : 4);
+    expect(rendered.plan.blocks).toHaveLength(octahedron ? 4 : 3);
     const root = input.proof.applications.find((app) => app.id === input.proof.root.app)!.outputs[input.proof.root.output];
     expect(root.kind === 'angle' && root.value.cosSign).toBe(octahedron ? -1 : 1);
     const lines = rendered.solution.steps.flatMap((step) => step.lines).join(' ');
     expect(lines).toContain(octahedron ? 'SH=S_{1}H=2\\sqrt{3}' : 'CH=DH=2\\sqrt{3}');
+    expect(lines).not.toContain('\\dfrac{-');
+    if (octahedron) expect(lines).toContain('-\\dfrac{8}{24}');
     expect(
       rendered.solution.steps.flatMap((step) => step.lines).filter((line) => line.startsWith(octahedron ? 'SH^{2}=16-' : 'CH^{2}=16-')),
     ).toHaveLength(1);
@@ -706,7 +734,7 @@ describe('native angle grouping from checked rule applications', () => {
     const input = cubePlaneAngle(),
       rendered = checkRender(input);
     expect(input.proof.cost).toBe(10);
-    expect(rendered.solution.steps).toHaveLength(5);
+    expect(rendered.solution.steps).toHaveLength(4);
     const calculations = rendered.plan.blocks.filter((block) => block.applications.some((app) => app.binding.kind === 'metric.pythagoras'));
     expect(calculations).toHaveLength(1);
     expect(calculations[0].applications.filter((app) => app.binding.kind === 'metric.pythagoras')).toHaveLength(3);

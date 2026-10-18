@@ -164,6 +164,14 @@ describe('the precedence of the strip', () => {
     expect(asked).toBe(1);
   });
 
+  it('explains a pending solution without asking for a different method', () => {
+    expect(stripStatus({ ...resting(), task: { ready: true, pending: true, methodUnavailable: false, solutionReadable: false } })).toEqual({
+      mode: null,
+      message: 'Подготавливаем решение…',
+      kind: 'default',
+    });
+  });
+
   it('ends with the task: method warning, the solved line, the hint to open the solution, the default', () => {
     const ready = { ready: true, methodUnavailable: false, solutionReadable: false };
     expect(stripStatus({ ...resting(), task: { ...ready, methodUnavailable: true } })).toEqual({

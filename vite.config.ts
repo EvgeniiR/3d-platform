@@ -67,6 +67,21 @@ function sitePages(): Plugin {
   };
 }
 
+/** Main-thread and worker assets obey the same per-file hosting limit. */
+function runtimeChunk(id: string): string | undefined {
+  if (id.includes('/node_modules/three/')) return 'three';
+  if (id.includes('/node_modules/katex/')) return 'katex';
+  // Keep the exact model below both solver chunks. Its plane adapter and runtime task
+  // contract live in solve/, but the model imports them too; splitting those off would
+  // make exact and solve import each other during translated metadata initialization.
+  if (/\/src\/(?:math|geometry|model)\//.test(id) || /\/src\/solve\/(?:types|answerDefinitions|givenPlane)\.ts$/.test(id)) return 'exact';
+  // These proof primitives depend only on the exact model and translations, never on
+  // the feature adapters. Keep the dependency direction exact <- solve-proof <- solve.
+  if (/\/src\/solve\/(?:claim|rules|planning)\//.test(id)) return 'solve-proof';
+  if (id.includes('/src/solve/')) return 'solve';
+  if (id.includes('/src/i18n/')) return 'i18n';
+}
+
 /**
  * An ordinary asset build: the three documents plus hashed scripts, the stylesheet and the
  * help pictures under `assets/`, with `base: './'` so that the same files work at
@@ -75,14 +90,16 @@ function sitePages(): Plugin {
  *
  * Googlebot reads only the first 2 MB of an HTML file and of each script or stylesheet it
  * loads, so every emitted file stays under about 1.9 MB. The heavy parts therefore have
- * chunks of their own: the 3D library, the formula typesetter, the exact solver and the
- * translation table. A chunk assigned by name pulls in the dependencies nothing else
- * claims, so the translation table must be named too — otherwise it follows the solver
+ * chunks of their own: the 3D library, the formula typesetter, the exact model, the proof
+ * primitives, the solver adapters and the translation table. A chunk assigned by name
+ * pulls in the dependencies nothing else claims, so the translation table must be named
+ * too — otherwise it follows the solver
  * into a 2 MB chunk. The translations stay together with `locale.ts`, whose
  * `localeReady` the table awaits (`messages.ts`).
  */
 export default defineConfig({
   base: './',
+  worker: { format: 'es', rollupOptions: { output: { manualChunks: runtimeChunk } } },
   define: { 'import.meta.env.VITE_BUILD_ID': JSON.stringify(buildId) },
   plugins: [
     react(),
@@ -119,12 +136,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 1900,
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('/node_modules/three/')) return 'three';
-          if (id.includes('/node_modules/katex/')) return 'katex';
-          if (id.includes('/src/solve/')) return 'solve';
-          if (id.includes('/src/i18n/')) return 'i18n';
-        },
+        manualChunks: runtimeChunk,
       },
     },
   },

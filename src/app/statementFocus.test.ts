@@ -28,13 +28,14 @@ function prepare(state: AppState) {
 }
 
 describe('statement references highlight mathematical objects', () => {
-  it('every polyhedral template uses its entire hull for each body-target task, implicit or explicit', () => {
+  it('every polyhedral template uses its entire hull for each body-target task, implicit where a default exists or explicit', () => {
     for (const template of TEMPLATES) {
       const base = reducer(createInitialState(), { type: 'set-template', id: template.id });
       if (!base.scene.points.some((point) => point.role === 'vertex')) continue;
       for (const spec of TASK_SPECS.filter((task) => task.slots.some((slot) => slot.target))) {
         const slot = spec.slots.find((candidate) => candidate.target)!;
-        for (const value of [[], ['figure']]) {
+        // A slot without a default target (the numerator of a volume ratio) has no implicit body to highlight.
+        for (const value of slot.defaultTarget === null ? [['figure']] : [[], ['figure']]) {
           const state = { ...base, taskKind: spec.kind, slots: { [slot.key]: value } };
           const { focus, geometry } = prepare(state);
           const highlighted = focus(field(slot.key));

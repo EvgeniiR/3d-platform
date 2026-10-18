@@ -221,6 +221,12 @@ export function existence(snapshot: ProofSnapshot, points: readonly string[], fa
     if (!record) return null;
     if (record.origin === 'given') continue;
     const definition = record.definition;
+    if (definition.kind === 'parallel-plane-intersection') {
+      const placed = findClaim(facts, 'in-plane', (c) => c.point === point);
+      if (!placed) return null;
+      evidence.push(placed);
+      continue;
+    }
     if (definition.kind === 'line-intersection' || definition.kind === 'parallel-intersection') {
       const carrier = definition.kind === 'line-intersection' ? definition.first : definition.carrier;
       const placed = findClaim(facts, 'on-line', (claim) => factKey(claim) === factKey({ kind: 'on-line', point, line: carrier }));
@@ -276,7 +282,9 @@ export function* boundExistence(view: BoundRuleView, points: readonly string[]):
     if (record.origin === 'given') continue;
     const d = record.definition;
     let found: Claim[];
-    if (d.kind === 'line-intersection' || d.kind === 'parallel-intersection') {
+    if (d.kind === 'parallel-plane-intersection') {
+      found = [...view.matching('in-plane', (c) => c.point === point)];
+    } else if (d.kind === 'line-intersection' || d.kind === 'parallel-intersection') {
       const actual = view.lookup({ kind: 'on-line', point, line: d.kind === 'line-intersection' ? d.first : d.carrier });
       found = actual ? [actual] : [];
     } else if (d.kind === 'midpoint' || d.kind === 'division') {

@@ -98,6 +98,119 @@ const text: GraphBlockTemplate<Fragment> = (block, naming) => {
 };
 
 describe('the shared presentation kernel', () => {
+  it('uses semantic priorities only among dependency-ready blocks and preserves introduction order', () => {
+    const policy: GraphRenderPolicy<Fragment> = {
+      id: 'fixture.ready-priority',
+      priority: (apps) => (apps.some((app) => app.id === 'goal') ? 0 : apps.some((app) => app.id === 'second') ? 1 : 2),
+      split: (block) => [block.applications.map((app) => app.id)],
+    };
+    for (const independent of [false, true]) {
+      const f = fixture(independent);
+      const plan = buildGraphRenderPlan(f.graph, { anchors: f.anchors, policy });
+      expect(plan.blocks.map((block) => block.applications[0].id)).toEqual(
+        independent ? ['source', 'second', 'first', 'goal'] : ['source', 'first', 'second', 'goal'],
+      );
+      expect(plan.cost).toBe(f.graph.cost);
+      expect(() => renderGraphProof(f.graph, f.scene, plan, text)).not.toThrow();
+      for (const rank of [-1, NaN, Infinity, 1.5])
+        expect(() => buildGraphRenderPlan(f.graph, { anchors: f.anchors, policy: { ...policy, priority: () => rank } })).toThrow(
+          'invalid ready-block priority',
+        );
+    }
+  });
+
+  it('keeps an aliased point semantic until its introduction and omits a second authored definition', () => {
+    const { graph, scene, anchors } = fixture();
+    const aliased = { ...scene, pointAliases: [{ point: 'P', target: 'collision', owner: 'first' }] };
+    const plan = buildGraphRenderPlan(graph, { anchors });
+    let semantic: string | undefined;
+    const rendered = renderGraphProof(
+      graph,
+      aliased,
+      plan,
+      (block, context) => {
+        if (block.applications.some((app) => app.id === 'first')) semantic = context.point('P').id;
+        return text(block, context);
+      },
+      { P: 'H' },
+    );
+    expect(semantic).toBe('P');
+    expect(rendered.names.P).toBe('H');
+    const first = rendered.steps.find(
+      (step) => step.id === plan.blocks.find((block) => block.applications.some((app) => app.id === 'first'))!.id,
+    )!;
+    expect(first.defines).toBeUndefined();
+    expect(first.definedPoints).toBeUndefined();
+    expect(graph.applications.get('first')!.introduces).toEqual(['P']);
+    expect(graph.cost).toBe(9);
+    for (const aliases of [
+      [{ point: 'P', target: 'collision', owner: 'second' }],
+      [{ point: 'Q', target: 'collision', owner: 'second' }],
+      [{ point: 'P', target: 'Q', owner: 'first' }],
+    ])
+      expect(() => renderGraphProof(graph, { ...scene, pointAliases: aliases }, plan, text)).toThrow();
+    expect(() => renderGraphProof(graph, aliased, plan, text, { P: 'Other' })).toThrow('fixed name rewrites an authored alias');
+  });
+  it('checks every semantic partition of a dependency chain before heuristic absorption', () => {
+    const { graph, anchors } = fixture();
+    // Sweep all assignments to three groups. A group may not leave and re-enter
+    // a dependency chain: that contraction creates a cycle in the quotient.
+    for (let code = 0; code < 3 ** graph.order.length; code++) {
+      const labels = graph.order.map((_, i) => Math.floor(code / 3 ** i) % 3);
+      const groups = [...new Set(labels)].map((label) => graph.order.filter((_, i) => labels[i] === label));
+      const runs = labels.filter((label, i) => i === 0 || label !== labels[i - 1]);
+      const acyclic = new Set(runs).size === runs.length;
+      const build = () =>
+        buildGraphRenderPlan(graph, {
+          anchors,
+          policy: { ...merge, partition: () => groups },
+        });
+      if (!acyclic) expect(build).toThrow('cyclic block dependencies');
+      else {
+        const plan = build();
+        expect(plan.cost).toBe(graph.cost);
+        expect(plan.blocks.flatMap((block) => block.applications.map((app) => app.id))).toEqual(graph.order);
+        expect(plan.blocks).toHaveLength(groups.length);
+      }
+    }
+  });
+
+  it('rejects incomplete, duplicate, foreign and introduction-invalid semantic partitions', () => {
+    const { graph, anchors } = fixture();
+    const build = (partition: readonly (readonly string[])[], id = 'semantic') =>
+      buildGraphRenderPlan(graph, {
+        anchors,
+        policy: { ...merge, id, partition: () => partition },
+      });
+    for (const groups of [[], [[]], [['source']], [['source', 'source', 'first', 'second', 'goal']], [['foreign']]])
+      expect(() => build(groups)).toThrow();
+    expect(() => build([graph.order], '')).toThrow('empty render policy identity');
+    expect(() =>
+      buildGraphRenderPlan(
+        {
+          ...graph,
+          checkIntroductions: () => {
+            throw Error('Rejected construction grouping');
+          },
+        },
+        {
+          anchors,
+          policy: { ...merge, partition: () => [graph.order] },
+        },
+      ),
+    ).toThrow('Rejected construction grouping');
+    expect(() =>
+      buildGraphRenderPlan(graph, {
+        anchors,
+        requestedGroups: [['source', 'first']],
+        policy: { ...merge, partition: () => graph.order.map((id) => [id]) },
+      }),
+    ).toThrow('requested group');
+    expect(buildGraphRenderPlan(graph, { anchors, policy: { ...merge, partition: () => null } })).toEqual(
+      buildGraphRenderPlan(graph, { anchors, policy: merge }),
+    );
+  });
+
   it('preserves typed payload identity, names, cost and complete provenance across partitions', () => {
     for (const independent of [false, true]) {
       const { graph, scene, anchors } = fixture(independent);
@@ -121,6 +234,19 @@ describe('the shared presentation kernel', () => {
       expect(Object.isFrozen(after.names)).toBe(true);
       expect(Object.isFrozen(after.diagnostics)).toBe(true);
     }
+  });
+
+  it('binds auxiliary presentation names without rewriting source names or permitting collisions', () => {
+    const { graph, scene, anchors } = fixture();
+    const plan = buildGraphRenderPlan(graph, { anchors });
+    const bound = renderGraphProof(graph, scene, plan, text, { P: 'P1', Q: 'P2' });
+    expect(bound.names).toMatchObject({ A: 'Authored A', P: 'P1', Q: 'P2' });
+    expect(Object.values(bound.diagnostics).flat()).toEqual(graph.order);
+    expect(() => renderGraphProof(graph, scene, plan, text, { A: 'Renamed' })).toThrow('rewrites authored');
+    expect(() => renderGraphProof(graph, scene, plan, text, { P: 'H' })).toThrow('reserved');
+    expect(() => renderGraphProof(graph, scene, plan, text, { P: 'P1', Q: 'P₁' })).toThrow('duplicate');
+    expect(() => renderGraphProof(graph, scene, plan, text, { foreign: 'X' })).toThrow('invalid fixed');
+    expect(() => renderGraphProof(graph, scene, plan, text, { P: ' ' })).toThrow('invalid fixed');
   });
 
   it('keeps semantic IDs and naming stable when the application map is reordered', () => {

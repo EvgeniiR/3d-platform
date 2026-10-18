@@ -66,6 +66,7 @@ export interface StripInput {
   selectionStatus: () => ContextStatus | null;
   task: {
     ready: boolean;
+    pending?: boolean;
     methodUnavailable: boolean;
     /** A solution is on hand to read the answer from. */
     solutionReadable: boolean;
@@ -253,6 +254,7 @@ export function stripStatus(input: StripInput): StripStatus {
     if (contextual) return status(contextual.mode, contextual.message, 'action');
   }
   if (input.task.ready) {
+    if (input.task.pending) return status(null, tr('Подготавливаем решение…'));
     if (input.task.methodUnavailable) return status(null, input.taskPanelHint(tr('Выберите доступный метод')), 'warning');
     // The task is already solved — calling to press «Разбор решения» is dishonest, on the lesson
     // screen too. A stale answer does not come through here: the edit that made it stale

@@ -7,11 +7,11 @@ import { definitionRefs, parseRatioParts } from '../../model/definitions';
 import { resolveScene } from '../../model/resolveScene';
 import { figureFollowsTemplate } from '../../model/sceneTemplate';
 import { templateNativeSlots } from '../../model/templateNativeSlots';
-import { getTemplate, templateBuildContext } from '../../model/templates';
+import { getTemplate, templateBuildContext, resolveTemplateDimensions } from '../../model/templates';
 import type { Scene } from '../../model/types';
 import { auxiliaryId, compare, freezeSnapshot, immutable, isImmutableData, planeId, stableKey } from '../claim/identity';
 import { figureFaces, figureVertices } from '../claim/sectionTruth';
-import { faceCentrePosition } from '../claim/truth';
+import { faceCentrePosition, holds } from '../claim/truth';
 import type {
   Claim,
   FigureSource,
@@ -29,7 +29,13 @@ import type {
 } from '../claim/types';
 import { line, planeNormal, position } from './pilotIncidence';
 
-const GENERAL_TEMPLATES = ['parallelogram-pyramid', 'parallelepiped', 'general-prism', 'general-tetrahedron'] as const;
+const GENERAL_TEMPLATES = [
+  'parallelogram-pyramid',
+  'parallelepiped',
+  'general-prism',
+  'general-triangular-pyramid',
+  'general-tetrahedron',
+] as const;
 
 /** General heights refer to an actual native base, never a relative plane with coincident anchors. */
 function generalBasePlane(base: readonly string[], planes: Readonly<Record<string, PlaneRecord>>): string | null {
@@ -46,10 +52,11 @@ function generalBasePlane(base: readonly string[], planes: Readonly<Record<strin
   return planes[fallback] && !native(planes[fallback]) ? null : fallback;
 }
 
-/** Direct mode selection precedes rebuilding, so inverse-mode resolved dimensions cannot leak in. */
+/** Active authored modes select source givens before rebuilt geometry is inspected. */
 export function checkedFigureSource(input: Scene, planes: Readonly<Record<string, PlaneRecord>> = {}): FigureSource | null {
   const scene = structuredClone(input);
   const id = scene.template?.id;
+  if (scene.template?.params.volumeUnknown && scene.template.params.volumeUnknown !== 'none') return null;
   if (
     !id ||
     !['cube', 'box', 'prism', 'pyramid', 'tetrahedron', 'octahedron', ...GENERAL_TEMPLATES].includes(id) ||
@@ -64,10 +71,14 @@ export function checkedFigureSource(input: Scene, planes: Readonly<Record<string
     if (GENERAL_TEMPLATES.some((candidate) => candidate === id)) {
       // Mode selection uses authored parameters before any resolved dimensions.
       const mode = context.choice('baseMode');
-      if (mode !== 'sas' && !(mode === 'sss' && (id === 'general-prism' || id === 'general-tetrahedron'))) return null;
+      if (
+        mode !== 'sas' &&
+        !(mode === 'sss' && (id === 'general-prism' || id === 'general-triangular-pyramid' || id === 'general-tetrahedron'))
+      )
+        return null;
       if (context.choice('verticalMode') !== 'height') return null;
       generalMode = mode;
-      if (context.choice('foot') !== (id === 'parallelogram-pyramid' ? 'center' : 'A')) return null;
+      if (id === 'parallelogram-pyramid' ? !['center', 'A'].includes(context.choice('foot')) : context.choice('foot') !== 'A') return null;
       if (mode === 'sas') {
         const angle = context.choice('angle');
         if (angle !== '60' && angle !== '90') return null;
@@ -75,12 +86,13 @@ export function checkedFigureSource(input: Scene, planes: Readonly<Record<string
       }
     }
     const n = id === 'prism' || id === 'pyramid' ? Number(context.choice('n')) : 4;
-    if ((id === 'cube' && context.choice('definition') !== 'edge') || (id === 'box' && context.choice('definition') !== 'edges'))
-      return null;
+    const boxMode = id === 'cube' || id === 'box' ? context.choice('definition') : undefined;
+    if (id === 'cube' && !['edge', 'face-diagonal', 'space-diagonal'].includes(boxMode!)) return null;
+    if (id === 'box' && !['edges', 'space-diagonal', 'face-diagonals'].includes(boxMode!)) return null;
     if ((id === 'prism' || id === 'pyramid') && ![3, 4, 6, 8, 12].includes(n)) return null;
     if (
       ((id === 'prism' || id === 'pyramid') && context.choice('baseMeasure') !== 'side') ||
-      (id === 'pyramid' && context.choice('heightMode') !== 'height')
+      (id === 'pyramid' && !['height', 'lateral-edge', 'apothem'].includes(context.choice('heightMode')))
     )
       return null;
     const slots = templateNativeSlots(template, scene);
@@ -127,7 +139,7 @@ export function checkedFigureSource(input: Scene, planes: Readonly<Record<string
         mode: 'height',
         value: positive('h'),
         foot:
-          id === 'parallelogram-pyramid' && base.kind === 'parallelogram'
+          id === 'parallelogram-pyramid' && context.choice('foot') === 'center' && base.kind === 'parallelogram'
             ? { kind: 'parallelogram-centre', cycle: base.cycle }
             : { kind: 'base-vertex', point: base.cycle[0] },
       };
@@ -140,19 +152,51 @@ export function checkedFigureSource(input: Scene, planes: Readonly<Record<string
           basePlane,
           vertical,
         };
-      } else if (id === 'parallelogram-pyramid' || id === 'general-tetrahedron') {
+      } else if (id === 'parallelogram-pyramid' || id === 'general-triangular-pyramid' || id === 'general-tetrahedron') {
         source = { kind: 'general-pyramid', templateId: id, base, apex: ids[count], basePlane, vertical };
       } else return null;
     } else if (id === 'cube' || id === 'box') {
       if (ids.length !== 8) return null;
-      const a = positive('a');
-      source = {
-        kind: 'box',
+      const direct = boxMode === 'edge' || boxMode === 'edges';
+      const dimensions = resolveTemplateDimensions(id, scene.template!.params);
+      const a = dimensions.a;
+      if (!a) return null;
+      const given = direct
+        ? undefined
+        : id === 'cube'
+          ? boxMode === 'face-diagonal'
+            ? { mode: 'cube-face-diagonal' as const, diagonal: positive('faceDiagonal') }
+            : { mode: 'cube-space-diagonal' as const, diagonal: positive('spaceDiagonal') }
+          : boxMode === 'space-diagonal'
+            ? { mode: 'space-diagonal' as const, a: positive('a'), b: positive('b'), diagonal: positive('spaceDiagonal') }
+            : {
+                mode: 'face-diagonals' as const,
+                base: positive('baseDiagonal'),
+                first: positive('faceDiagonalAB'),
+                second: positive('faceDiagonalAD'),
+              };
+      const geometry = {
+        kind: 'box' as const,
         bottom: ids.slice(0, 4) as unknown as Square,
         top: ids.slice(4) as unknown as Square,
-        edges: id === 'cube' ? [a, a, a] : [a, positive('b'), positive('c')],
-        mode: 'edges',
+        edges: (id === 'cube' ? [a, a, a] : [a, dimensions.b, dimensions.c]) as readonly [Rad, Rad, Rad],
       };
+      switch (given?.mode) {
+        case 'cube-face-diagonal':
+          source = { ...geometry, mode: given.mode, given };
+          break;
+        case 'cube-space-diagonal':
+          source = { ...geometry, mode: given.mode, given };
+          break;
+        case 'space-diagonal':
+          source = { ...geometry, mode: given.mode, given };
+          break;
+        case 'face-diagonals':
+          source = { ...geometry, mode: given.mode, given };
+          break;
+        default:
+          source = { ...geometry, mode: 'edges' };
+      }
     } else if (id === 'prism') {
       if (ids.length !== 2 * n) return null;
       source = {
@@ -171,7 +215,14 @@ export function checkedFigureSource(input: Scene, planes: Readonly<Record<string
           .sort(compare)
           .find((plane) => validPlaneRecord(planes[plane]) && planeTriple({ planes }, plane)?.every((point) => base.includes(point))) ??
         planeId(base.slice(0, 3) as unknown as Triple);
-      source = { kind: 'regular-pyramid', base, basePlane, apex: ids[n], side: positive('a'), height: positive('h'), mode: 'side-height' };
+      const geometry = { kind: 'regular-pyramid' as const, base, basePlane, apex: ids[n], side: positive('a') };
+      const mode = context.choice('heightMode');
+      source =
+        mode === 'height'
+          ? { ...geometry, height: positive('h'), mode: 'side-height' }
+          : mode === 'lateral-edge'
+            ? { ...geometry, lateralEdge: positive('lateralEdge'), mode: 'side-lateral-edge' }
+            : { ...geometry, apothem: positive('apothem'), mode: 'side-apothem' };
     } else if (id === 'octahedron') {
       if (ids.length !== 6) return null;
       source = {
@@ -278,6 +329,48 @@ export function authoredFaceCentre(
   });
 }
 
+/** Only unshifted, uniquely resolvable authored line/plane intersections in the admitted tetrahedron family. */
+export function authoredIntersection(
+  scene: Scene,
+  selected: ReadonlySet<string>,
+  figure: FigureSource,
+  point: string,
+): Extract<PointDefinition, { kind: 'authored-intersection' }> | null {
+  if (figure.kind !== 'regular-tetrahedron' || !selected.has(point)) return null;
+  const definition = scene.points.find((entry) => entry.id === point)?.def;
+  if (!definition || (definition.kind !== 'cross-lines' && definition.kind !== 'cross-plane')) return null;
+  if (definition.kind === 'cross-plane' && definition.shift !== undefined) return null;
+  if (!definitionRefs(definition).every((id) => selected.has(id))) return null;
+  return { kind: 'authored-intersection', definition: structuredClone(definition) };
+}
+export function authoredIntersectionPlane(
+  definition: Extract<PointDefinition, { kind: 'authored-intersection' }>,
+): { id: string; record: PlaneRecord } | null {
+  const d = definition.definition;
+  if (d.kind !== 'cross-plane') return null;
+  const r = d.refs;
+  const record: PlaneRecord | null =
+    d.form === undefined && r.length === 3
+      ? { triple: [r[0], r[1], r[2]] }
+      : d.form === 'parallel-line' && r.length === 4
+        ? { definition: { form: d.form, points: [r[0], r[1]], line: [r[2], r[3]] } }
+        : d.form === 'parallel-lines' && r.length === 5
+          ? {
+              definition: {
+                form: d.form,
+                point: r[0],
+                lines: [
+                  [r[1], r[2]],
+                  [r[3], r[4]],
+                ],
+              },
+            }
+          : d.form === 'parallel-plane' && r.length === 4
+            ? { definition: { form: d.form, point: r[0], reference: [r[1], r[2], r[3]] } }
+            : null;
+  return record && validPlaneRecord(record) ? { id: `authored-plane:${stableKey({ refs: d.refs, form: d.form })}`, record } : null;
+}
+
 function sourceTable(scene: Scene, selected: ReadonlySet<string>, figure: FigureSource): Record<string, SourceFact> {
   const sources: Record<string, SourceFact> = {};
   const edge = (a: string, b: string, value: Rad, clause: string) => {
@@ -314,9 +407,23 @@ function sourceTable(scene: Scene, selected: ReadonlySet<string>, figure: Figure
         };
     }
   } else if (figure.kind === 'box') {
-    for (const cycle of [figure.bottom, figure.top])
-      for (let i = 0; i < 4; i++) edge(cycle[i], cycle[(i + 1) % 4], figure.edges[i % 2], 'stated-box-edge');
-    for (let i = 0; i < 4; i++) edge(figure.bottom[i], figure.top[i], figure.edges[2], 'stated-box-edge');
+    const b = figure.bottom,
+      t = figure.top,
+      given = figure.given;
+    if (figure.mode === 'edges') {
+      for (const cycle of [b, t]) for (let i = 0; i < 4; i++) edge(cycle[i], cycle[(i + 1) % 4], figure.edges[i % 2], 'stated-box-edge');
+      for (let i = 0; i < 4; i++) edge(b[i], t[i], figure.edges[2], 'stated-box-edge');
+    } else if (given?.mode === 'cube-face-diagonal') edge(b[0], b[2], given.diagonal, 'stated-face-diagonal');
+    else if (given?.mode === 'cube-space-diagonal') edge(b[0], t[2], given.diagonal, 'stated-space-diagonal');
+    else if (given?.mode === 'space-diagonal') {
+      edge(b[0], b[1], given.a, 'stated-box-edge');
+      edge(b[0], b[3], given.b, 'stated-box-edge');
+      edge(b[0], t[2], given.diagonal, 'stated-space-diagonal');
+    } else if (given?.mode === 'face-diagonals') {
+      edge(b[0], b[2], given.base, 'stated-face-diagonal');
+      edge(b[0], t[1], given.first, 'stated-face-diagonal');
+      edge(b[0], t[3], given.second, 'stated-face-diagonal');
+    }
   } else if (figure.kind === 'regular-prism') {
     for (const cycle of [figure.bottom, figure.top])
       for (let i = 0; i < cycle.length; i++) edge(cycle[i], cycle[(i + 1) % cycle.length], figure.side, 'stated-side');
@@ -333,6 +440,9 @@ function sourceTable(scene: Scene, selected: ReadonlySet<string>, figure: Figure
     for (let i = 0; i < figure.base.length; i++)
       edge(figure.base[i], figure.base[(i + 1) % figure.base.length], figure.side, 'stated-side');
   }
+
+  if (figure.kind === 'regular-pyramid' && figure.mode === 'side-lateral-edge')
+    for (const point of figure.base) edge(figure.apex, point, figure.lateralEdge, 'stated-lateral-edge');
 
   // The compatibility clauses keep the pilot's exact source identities while sharing admission.
   if (figure.kind === 'regular-pyramid' && figure.base.length === 4) {
@@ -355,6 +465,20 @@ function sourceTable(scene: Scene, selected: ReadonlySet<string>, figure: Figure
     const division = authoredDivision(scene, selected, point);
     if (division)
       sources[`definition.${point}`] = { claim: { kind: 'division', point, ...division }, origin: { kind: 'point-definition', point } };
+    const intersection = authoredIntersection(scene, selected, figure, point);
+    if (intersection) {
+      const d = intersection.definition;
+      const add = (suffix: string, claim: Claim) => {
+        sources[`definition.${point}.${suffix}`] = { claim, origin: { kind: 'point-definition', point } };
+      };
+      if (d.b) add('first', { kind: 'on-line', point, line: [d.a, d.b] });
+      else add('parallel', { kind: 'parallel-directions', first: [d.a, point], second: d.along! });
+      if (d.kind === 'cross-lines') add('second', { kind: 'on-line', point, line: [d.c, d.d] });
+      else {
+        const plane = authoredIntersectionPlane(intersection);
+        if (plane) add('plane', { kind: 'in-plane', point, plane: plane.id });
+      }
+    }
     const centre = authoredFaceCentre(scene, selected, figure, point);
     if (centre) sources[`definition.${point}`] = { claim: centre.claim, origin: { kind: 'point-definition', point } };
   }
@@ -393,7 +517,12 @@ function checkAdmission(snapshot: ProofSnapshot): CheckedAdmission | null {
     } else {
       const division = authoredDivision(original.scene, closure, point);
       const centre = authoredFaceCentre(original.scene, closure, figure, point);
-      const definition = division ? { kind: 'division', ...division } : centre?.definition;
+      const intersection = authoredIntersection(original.scene, closure, figure, point);
+      if (intersection?.definition.kind === 'cross-plane') {
+        const plane = authoredIntersectionPlane(intersection);
+        if (!plane || stableKey(snapshot.planes[plane.id]) !== stableKey(plane.record)) return null;
+      }
+      const definition = division ? { kind: 'division', ...division } : (centre?.definition ?? intersection);
       if (!definition || stableKey(record.definition) !== stableKey(definition)) return null;
     }
   }
@@ -406,10 +535,16 @@ function checkAdmission(snapshot: ProofSnapshot): CheckedAdmission | null {
       (original.scene.points.some((entry) => entry.id === point) ||
         record.definition.kind === 'fixed' ||
         record.definition.kind === 'face-center' ||
+        record.definition.kind === 'authored-intersection' ||
         auxiliaryId(record.definition) !== point)
     )
       return null;
-    if (!position(snapshot, point)) return null;
+    const retained = position(snapshot, point);
+    if (!retained) return null;
+    if (record.origin === 'given') {
+      const actual = resolved.byId.get(point)?.position;
+      if (!actual || !vEq(retained, actual)) return null;
+    }
   }
   for (const [plane, record] of Object.entries(snapshot.planes)) {
     if (!validPlaneRecord(record) || !planeNormal(snapshot, plane)) return null;
@@ -422,6 +557,13 @@ function checkAdmission(snapshot: ProofSnapshot): CheckedAdmission | null {
   const sources = sourceTable(original.scene, closure, figure);
   // Every offered source is independently authorized, even if the selected proof never reads it.
   if (stableKey(sources) !== stableKey(snapshot.sources)) return null;
+  for (const source of Object.values(sources))
+    if (
+      source.origin.kind === 'point-definition' &&
+      authoredIntersection(original.scene, closure, figure, source.origin.point) &&
+      !holds(snapshot, source.claim)
+    )
+      return null;
   return { figure, sources };
 }
 export function validateFigureSource(snapshot: ProofSnapshot): FigureSource | null {
@@ -448,6 +590,14 @@ export function createFigureSnapshot(
     const [a, b, c] = figure.base.cycle;
     planes[figure.basePlane] = { triple: [a, b, c] };
   }
+  for (const point of closure) {
+    const intersection = authoredIntersection(scene, closure, figure, point);
+    if (intersection?.definition.kind === 'cross-plane') {
+      const plane = authoredIntersectionPlane(intersection);
+      if (!plane || (planes[plane.id] && stableKey(planes[plane.id]) !== stableKey(plane.record))) return null;
+      planes[plane.id] = plane.record;
+    }
+  }
   const resolved = resolveScene(structuredClone(scene)),
     native = new Set(figureVertices(figure)),
     points: Record<string, PointRecord> = {};
@@ -457,12 +607,15 @@ export function createFigureSnapshot(
     if (!authored || !actual) return null;
     const division = authoredDivision(scene, closure, point);
     const centre = authoredFaceCentre(scene, closure, figure, point);
-    if (!native.has(point) && authored.def.kind !== 'coords' && !division && !centre) return null;
+    const intersection = authoredIntersection(scene, closure, figure, point);
+    if (!native.has(point) && authored.def.kind !== 'coords' && !division && !centre && !intersection) return null;
     points[point] = {
       origin: 'given',
       name: authored.name,
       definition:
-        !native.has(point) && division ? { kind: 'division', ...division } : (centre?.definition ?? { kind: 'fixed', position: actual }),
+        !native.has(point) && division
+          ? { kind: 'division', ...division }
+          : (centre?.definition ?? intersection ?? { kind: 'fixed', position: actual }),
     };
   }
   for (const [point, record] of Object.entries(auxiliaries).sort(([a], [b]) => compare(a, b))) {
@@ -471,6 +624,7 @@ export function createFigureSnapshot(
       record.origin !== 'auxiliary' ||
       record.definition.kind === 'fixed' ||
       record.definition.kind === 'face-center' ||
+      record.definition.kind === 'authored-intersection' ||
       auxiliaryId(record.definition) !== point
     )
       return null;

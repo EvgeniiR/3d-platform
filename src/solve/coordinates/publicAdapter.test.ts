@@ -10,14 +10,14 @@ import * as views from '../stepViews';
 import * as questions from '../question';
 import * as scale from '../dimensions';
 import * as lettering from '../cueLabels';
-import * as school from '../school';
 import * as sections from './sections';
 import * as replay from './replay';
 import { planCoordinate } from './plan';
 import { prepareCoordinate } from './sources';
 import { planeOfSlot } from '../givenPlane';
+import { callsForMethod } from '../refusalProbe.testSupport';
 import { solve } from '../solvers';
-import type { SolveInput } from '../types';
+import { answerKey, type SolveInput } from '../types';
 import { coordinateSectionOutcome } from './publicAdapter';
 
 const activation = vi.hoisted(() => ({ enabled: false, production: false }));
@@ -69,7 +69,11 @@ describe('coordinate section public seam', () => {
     activation.enabled = false;
     const native = vi.spyOn(sections, 'solveCoordinateSection');
     const old = vi.spyOn(legacy, 'solveCoordinate').mockReturnValue({ ok: false, error: 'Legacy fixture' });
-    expect(solve('section', input())).toEqual({ ok: false, error: 'Legacy fixture' });
+    expect(solve('section', input())).toEqual({
+      ok: false,
+      error: 'Legacy fixture',
+      search: { status: 'unavailable', family: 'coordinate', outcome: 'legacy-computation', reason: 'typed-preflight-not-retained' },
+    });
     expect(native).not.toHaveBeenCalled();
     expect(old).toHaveBeenCalledTimes(1);
   });
@@ -84,7 +88,11 @@ describe('coordinate section public seam', () => {
     });
     const old = vi.spyOn(legacy, 'solveCoordinate').mockReturnValue({ ok: false, error: 'Outside fixture' });
     const source = input();
-    expect(solve('section', { ...source, targets: { section: 'sphere' } })).toEqual({ ok: false, error: 'Outside fixture' });
+    expect(solve('section', { ...source, targets: { section: 'sphere' } })).toEqual({
+      ok: false,
+      error: 'Outside fixture',
+      search: { status: 'unavailable', family: 'coordinate', outcome: 'legacy-computation', reason: 'typed-preflight-not-retained' },
+    });
     expect(native).toHaveBeenCalledTimes(1);
     expect(old).toHaveBeenCalledTimes(1);
     expect(old.mock.calls[0][1].targets?.section).toBe('sphere');
@@ -171,37 +179,29 @@ describe('coordinate section public seam', () => {
     const old = vi.spyOn(legacy, 'solveCoordinate').mockReturnValue({ ok: false, error: 'Other kind fixture' });
     const source = input();
     const [a, b] = source.slots.plane;
-    expect(solve('segment-length', { ...source, slots: { segment: [a, b] } })).toEqual({ ok: false, error: 'Other kind fixture' });
+    expect(solve('segment-length', { ...source, slots: { segment: [a, b] } })).toEqual({
+      ok: false,
+      error: 'Other kind fixture',
+      search: { status: 'not-searched', family: 'coordinate', outcome: 'direct-computation' },
+    });
     expect(old).toHaveBeenCalledTimes(1);
-    const synthetic = vi.spyOn(school, 'solveSchool').mockReturnValue({ ok: false, error: 'School fixture' });
-    expect(solve('section', { ...source, method: 'synthetic' })).toEqual({ ok: false, error: 'School fixture' });
-    expect(synthetic).toHaveBeenCalledTimes(1);
-    expect(native).not.toHaveBeenCalled();
+    // The geometric method answers by its own family: it never reaches the native coordinate path or the legacy solvers.
+    expect(solve('section', { ...source, method: 'synthetic' }).ok).toBe(true);
+    expect(callsForMethod(native, 'synthetic')).toHaveLength(0);
   });
 
-  it.each([
-    { checked: true, schoolSteps: 30, allowed: true },
-    { checked: false, schoolSteps: 12, allowed: true },
-    { checked: false, schoolSteps: 13, allowed: false },
-  ])('preserves school support at the checked/legacy boundary: $checked, $schoolSteps', ({ checked, schoolSteps, allowed }) => {
-    const f = rendered();
+  it.each([true, false])('answers geometric sections independently of coordinate activation: %s', (checked) => {
     activation.enabled = checked;
-    const native = vi.spyOn(sections, 'solveCoordinateSection').mockReturnValue({ status: 'proved', finish: 'semantic-proof', ...f });
-    const old = vi.spyOn(legacy, 'solveCoordinate').mockReturnValue({ ok: true, solution: f.solution });
-    const geometric = vi.spyOn(school, 'solveSchool').mockReturnValue({
-      ok: true,
-      solution: {
-        ...f.solution,
-        method: 'synthetic',
-        steps: Array.from({ length: schoolSteps }, (_, index) => ({ ...f.solution.steps[0], id: `school-${index}`, dependsOn: [] })),
-      },
-    });
+    const native = vi.spyOn(sections, 'solveCoordinateSection');
+    const old = vi.spyOn(legacy, 'solveCoordinate');
     const result = solve('section', { ...input(), method: 'synthetic' });
-    expect(result.ok).toBe(allowed);
-    if (result.ok) expect(result.solution.steps).toHaveLength(schoolSteps);
-    else expect(result.error).toContain('намного длиннее координатно-векторного');
-    expect(geometric).toHaveBeenCalledTimes(1);
-    expect(native).toHaveBeenCalledTimes(checked ? 1 : 0);
-    expect(old).toHaveBeenCalledTimes(checked ? 0 : 1);
+    expect(result.ok, result.ok ? '' : result.error).toBe(true);
+    if (!result.ok) return;
+    // The coordinate derivation of the same section is the independent oracle of the geometric answer.
+    const exact = solve('section', input());
+    expect(exact.ok).toBe(true);
+    if (exact.ok) expect(answerKey(result.solution)).toBe(answerKey(exact.solution));
+    expect(callsForMethod(native, 'synthetic')).toHaveLength(0);
+    expect(callsForMethod(old, 'synthetic')).toHaveLength(0);
   });
 });

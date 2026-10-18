@@ -1,9 +1,4 @@
-/**
- * The length limit of the geometric section (`sectionLimit.test.ts`) on a section a teacher draws by parallelism: a
- * regular triangular pyramid cut through K on SA and the midpoint L of SB, parallel to SC. The traces of this section
- * give the geometric solution its corners, so it stays within one and a half times the coordinate-vector solution
- * and is shown; the limit is the single reason the geometric method would be refused here.
- */
+/** A user-drawn parallel section retains trace construction and exact coordinates outside the school framework. */
 import { describe, expect, it } from 'vitest';
 import { createInitialState, reducer, type Action, type AppState } from '../app/store';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
@@ -34,23 +29,27 @@ function pyramidThroughKLParallelToSC() {
   return assembleSolveInput(state);
 }
 
-describe('the length limit on a section by parallelism', () => {
+describe('method support on a section by parallelism', () => {
   const input = pyramidThroughKLParallelToSC();
 
-  it('shows the geometric solution while it is at most 1.5 times as long as the coordinate-vector one, with the same answer', () => {
+  it('refuses the unactivated geometric proof and retains the trace construction with its exact answer', () => {
     const geometric = solve('section', { ...input, method: 'synthetic' });
+    expect(geometric.ok).toBe(false);
+    if (!geometric.ok) expect(geometric.error.trim().length).toBeGreaterThan(0);
+    const traces = solve('section', { ...input, method: 'traces' });
     const coordinate = solve('section', { ...input, method: 'coordinate' });
-    expect(geometric.ok).toBe(true);
+    expect(traces.ok).toBe(true);
     expect(coordinate.ok).toBe(true);
-    if (!geometric.ok || !coordinate.ok) return;
-    expect(geometric.solution.steps.length * 2).toBeLessThanOrEqual(coordinate.solution.steps.length * 3);
-    expect(geometric.solution.answerTex).toBe(coordinate.solution.answerTex);
+    if (traces.ok && coordinate.ok) {
+      expect(traces.solution.answerTex).toBe(coordinate.solution.answerTex);
+      expect(traces.solution.steps.some((step) => step.cues.some((cue) => cue.kind === 'segment'))).toBe(true);
+    }
   });
 
-  it('offers all three methods', () => {
+  it('offers the supported methods and explains the geometric limit', () => {
     expect(getMethodOptions('section', input).map((option) => [option.method, option.available])).toEqual(
       expect.arrayContaining([
-        ['synthetic', true],
+        ['synthetic', false],
         ['traces', true],
         ['coordinate', true],
       ]),

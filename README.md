@@ -169,11 +169,10 @@ along the edge of a dihedral angle, face on to a triangle.
 - distances from a point to a line or plane, and between skew lines; segment lengths and ratios; the mutual
   position of two lines; the ratio in which a plane divides a segment and the length to where it meets a line;
 - proofs that lines are parallel or skew, that a line or planes are parallel, and that three segments meet in one
-  point, with a school proof where one exists (a false claim is refused in words, with what is true instead);
+  point, with an exact proof (a false claim is refused in words, with what is true instead);
 - plane equations, triangle areas and tetrahedron volumes;
-- the kind of a convex polyhedron (“regular octahedron”, “right triangular prism”) and of a section polygon
-  (“isosceles trapezoid”, “regular hexagon”), argued from exact coordinates, with a geometric proof for supported
-  shapes;
+- the kind of a convex polyhedron (“regular octahedron”, “right triangular prism”), argued from exact coordinates;
+  the kind of a section polygon (“isosceles trapezoid”, “regular hexagon”), with coordinate or supported geometric proofs;
 - plane sections and their areas, with point and edge contacts identified and given zero area;
 - construction tasks (a section, parallel sections, a line through a point parallel to a line, a projection),
   answered by the constructed object, which the teacher can then put on the drawing;

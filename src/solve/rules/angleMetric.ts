@@ -1,9 +1,23 @@
 import { compare, factKey } from '../claim/identity';
-import type { AngleValue, Claim, LineRef, ProofSnapshot, RuleSpec, RuleView } from '../claim/types';
+import type { AngleValue, Claim, LineRef, ProofSnapshot, RuleBinding, RuleSpec, RuleView } from '../claim/types';
 import { preferredAngle } from '../../math/format';
-import { RAD_ONE, RAD_ZERO, radAdd, radDiv, radFromInt, radMul, radSign, radSqrt, radSquare, radSub, type Rad } from '../../math/rad';
+import {
+  RAD_ONE,
+  RAD_ZERO,
+  radEq,
+  radAdd,
+  radDiv,
+  radFromInt,
+  radMul,
+  radSign,
+  radSqrt,
+  radSquare,
+  radSub,
+  type Rad,
+} from '../../math/rad';
 import { vLenSq, vSub } from '../../math/vec3';
 import { boundPremises, direction, findClaim, line, makeRule, orthogonal, position, result, sameLine } from './pilotIncidence';
+import { directedScaleValue } from './sectionRatios';
 import { parallelRelation } from './parallelTransport';
 
 type Length = Extract<Claim, { kind: 'length-sq' }>;
@@ -48,6 +62,110 @@ function* measuredTriangles(view: RuleView): Iterable<{ at: string; a: string; b
       }
   }
 }
+
+/** Three checked equal positive sides establish an equilateral triangle and its sixty-degree angle. */
+export const angleEquilateral = makeRule({
+  id: 'angle.equilateral',
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 1,
+  print: 'step',
+  *bindings(view) {
+    if (view.requestedBindings !== undefined) {
+      for (const b of view.requestedBindings) {
+        if (!view.spend()) return;
+        if (b.kind === 'angle.equilateral') yield b;
+      }
+    } else for (const triangle of measuredTriangles(view)) yield { kind: 'angle.equilateral', ...triangle };
+  },
+  hypotheses(_snapshot, { at, a, b }, facts) {
+    if (new Set([at, a, b]).size !== 3) return null;
+    const x = length(facts, at, a),
+      y = length(facts, at, b),
+      z = length(facts, a, b);
+    return x && y && z && radEq(x.value, y.value) && radEq(x.value, z.value) ? [x, y, z] : null;
+  },
+  conclude: (_snapshot, { at, a, b }) => result(ray(at, a, b, squareValue(radDiv(RAD_ONE, radFromInt(4))!, 1))),
+});
+
+function scaledRayPremises(
+  { at, a, b, reference: [o, u, v] }: Extract<RuleBinding, { kind: 'angle.scaled-rays' }>,
+  facts: readonly Claim[],
+): readonly Claim[] | null {
+  const angle = findClaim(
+    facts,
+    'angle',
+    (c) => c.target.kind === 'rays' && c.target.at === o && sameLine([c.target.first, c.target.second], [u, v]),
+  );
+  const scale = (first: LineRef, second: LineRef) =>
+    facts.find(
+      (c) => (c.kind === 'directed-scale' || c.kind === 'equal-directed-segments') && directedScaleValue(c, first, second) !== null,
+    );
+  const x = scale([at, a], [o, u]),
+    y = scale([at, b], [o, v]);
+  return angle && x && y ? [...new Map([angle, x, y].map((c) => [factKey(c), c])).values()] : null;
+}
+
+/** A negative directed scale reverses one ray and supplements its checked reference angle. */
+export const angleScaledRays = makeRule({
+  id: 'angle.scaled-rays',
+  family: 'planimetry',
+  chapter: 'parallelism',
+  cost: 1,
+  print: 'step',
+  *bindings(view) {
+    for (const b of view.requestedBindings ?? []) {
+      if (!view.spend()) return;
+      if (b.kind === 'angle.scaled-rays') yield b;
+    }
+  },
+  bound: {
+    domain: () => true,
+    *select(view, { at, a, b, reference: [o, u, v] }) {
+      const angles: Claim[] = [],
+        first: Claim[] = [],
+        second: Claim[] = [];
+      for (const { claim } of view.facts) {
+        if (!view.spend()) return;
+        if (
+          claim.kind === 'angle' &&
+          claim.target.kind === 'rays' &&
+          claim.target.at === o &&
+          sameLine([claim.target.first, claim.target.second], [u, v])
+        )
+          angles.push(claim);
+        if (claim.kind === 'directed-scale' || claim.kind === 'equal-directed-segments') {
+          if (directedScaleValue(claim, [at, a], [o, u]) !== null) first.push(claim);
+          if (directedScaleValue(claim, [at, b], [o, v]) !== null) second.push(claim);
+        }
+      }
+      for (const angle of angles)
+        for (const x of first)
+          for (const y of second) {
+            if (!view.spend()) return;
+            yield [...new Map([angle, x, y].map((c) => [factKey(c), c])).values()];
+          }
+    },
+  },
+  hypotheses: (_snapshot, binding, facts) => scaledRayPremises(binding, facts),
+  conclude(_snapshot, { at, a, b, reference: [o, u, v] }, premises) {
+    const angle = premises.find((c): c is Extract<Claim, { kind: 'angle' }> => c.kind === 'angle');
+    if (!angle) return null;
+    const scale = (first: LineRef, second: LineRef) => {
+      for (const c of premises)
+        if (c.kind === 'directed-scale' || c.kind === 'equal-directed-segments') {
+          const t = directedScaleValue(c, first, second);
+          if (t) return t;
+        }
+      return null;
+    };
+    const x = scale([at, a], [o, u]),
+      y = scale([at, b], [o, v]);
+    return x && y
+      ? result(ray(at, a, b, { cosSquared: angle.value.cosSquared, cosSign: (angle.value.cosSign * radSign(radMul(x, y))) as -1 | 0 | 1 }))
+      : null;
+  },
+});
 
 export const angleCosine = makeRule({
   id: 'angle.cosine',
@@ -317,7 +435,7 @@ export const angleRightTangent: RuleSpec = {
 };
 
 /** Endpoint identity is definitional; every other realization has explicit school evidence. */
-export function lineRealization(
+function lineRealization(
   snapshot: ProofSnapshot,
   facts: readonly Claim[],
   carrier: LineRef,
@@ -424,8 +542,16 @@ export const angleLinesDirections = makeRule({
   *bindings(view) {
     for (const { claim } of view.facts) {
       if (!view.spend()) return;
-      if (claim.kind === 'parallel-directions' || claim.kind === 'orthogonal-directions' || claim.kind === 'equal-directed-segments')
-        yield { kind: 'angle.lines-directions', first: line(...claim.first), second: line(...claim.second) };
+      if (claim.kind === 'parallel-directions' || claim.kind === 'orthogonal-directions' || claim.kind === 'equal-directed-segments') {
+        // A relation is symmetric; finite planner demands may name its two carriers in either order.
+        for (const [first, second] of [
+          [claim.first, claim.second],
+          [claim.second, claim.first],
+        ] as const) {
+          if (!view.spend()) return;
+          yield { kind: 'angle.lines-directions', first: line(...first), second: line(...second) };
+        }
+      }
     }
   },
   hypotheses(snapshot, { first, second }, facts) {
@@ -564,6 +690,8 @@ export const parallelOnLine = makeRule({
 
 export const ANGLE_METRIC_RULES = [
   angleCosine,
+  angleEquilateral,
+  angleScaledRays,
   angleRightRatio,
   angleRightTangent,
   angleLines,

@@ -1,14 +1,14 @@
 import type { DimensionPower, MeasureScale } from '../math/dimension';
 
 /** Transient answer display data. Numeric truth belongs to the producing family's checker. */
-export interface AnswerDefinitionRow {
+interface AnswerDefinitionRow {
   readonly id: string;
   readonly symbol: string;
   readonly uses: readonly string[];
   readonly tex: string;
 }
 
-export interface AnswerDefinitionBlock {
+interface AnswerDefinitionBlock {
   readonly id: string;
   readonly rows: readonly AnswerDefinitionRow[];
 }
@@ -22,7 +22,7 @@ export interface AnswerDefinitions {
 }
 
 /** Derived by the family checker/renderer, including additive expressions nested inside a term. */
-export interface AnswerDefinitionProfile {
+interface AnswerDefinitionProfile {
   readonly physicalRows: number;
   readonly maxSummands: number;
 }

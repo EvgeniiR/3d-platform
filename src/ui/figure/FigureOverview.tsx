@@ -102,9 +102,9 @@ export function FigureOverview({
         if (parameter.summary === 'labelled') return `${parameterSentenceLabel(parameter)} ${shown}`;
         return shown;
       }
-      // Only a length carries the magnitude's label — the same rule the generated
+      // A numeric given carries its declared dimensional power — the same rule the generated
       // statement follows for this parameter (`src/tasks/statement.ts`, `case 'parameter'`).
-      return `${parameterSentenceLabel(parameter)} ${dimensionalPlain(value, 1, state.scale)}`;
+      return `${parameterSentenceLabel(parameter)} ${dimensionalPlain(value, parameter.dimensionPower ?? 1, state.scale)}`;
     })
     .join(' · ');
 

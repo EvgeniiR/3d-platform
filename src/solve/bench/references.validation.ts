@@ -174,11 +174,20 @@ export function validateReference(
           len('Each side of triangle BDC₁ is 4sqrt(2)', x, y, 32);
         equal('S(BDC₁) = 8sqrt(3)', areaSquared(b0, d, c1), q(192));
       } else {
-        const h = foot('H', c0, m, c1, target);
-        equal('H lies between M and C₁ (MH/MC₁ = 1/3)', quotient(vDot(vSub(h, m), vSub(c1, m)), lengthSquared(m, c1)), q(1, 3));
+        const section = plane(a0, c0, c1);
         check('AA₁ is parallel to CC₁', vParallel(vSub(a1, a0), vSub(c1, c0)));
-        check('Angle CC₁H uses the same ray as CC₁M', radSign(vDot(vSub(h, c1), vSub(m, c1))) > 0);
-        equal('sin²(angle CC₁M) = CM²/MC₁² = 1/3', quotient(lengthSquared(c0, m), lengthSquared(m, c1)), q(1, 3));
+        check('The section plane is perpendicular to BDC₁', perpendicular(section.normal, target.normal));
+        check(
+          'The common line OC₁ belongs to both distinct planes',
+          radIsZero(vDot(vSub(m, target.point), target.normal)) &&
+            radIsZero(vDot(vSub(c1, target.point), target.normal)) &&
+            radIsZero(vDot(vSub(m, section.point), section.normal)) &&
+            !vEq(m, c1),
+          'construction',
+        );
+        check('O is not the perpendicular foot from C to BDC₁', !vParallel(vSub(m, c0), target.normal));
+        equal('tan²(angle CC₁O) = CO²/CC₁² = 1/2', quotient(lengthSquared(c0, m), lengthSquared(c0, c1)), q(1, 2));
+        equal('sin²(angle CC₁O) = CO²/OC₁² = 1/3', quotient(lengthSquared(c0, m), lengthSquared(m, c1)), q(1, 3));
       }
       break;
     }

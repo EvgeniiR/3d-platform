@@ -2,12 +2,14 @@ import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
   chooseMethod,
+  dragScene,
   nextFrames,
   openTaskbookTask,
   openWalkthrough,
   pointLabelAnchors,
   setParallelProjection,
   showAllSteps,
+  steadyReading,
   waitForScene,
   waitForStoredWork,
   walkthroughCard,
@@ -144,6 +146,8 @@ for (const parallel of [false, true]) {
 
 test('another base chosen in the list returns the drawing to the lesson', async ({ page }) => {
   await openTaskbookTask(page, CUBE);
+  // The task opens with its school method; this check reads the coordinate method's own drawing.
+  await chooseMethod(page, 'coordinate');
   const column = await openWalkthrough(page);
   await activateLastStep(page, column);
   await column.getByRole('button', { name: FLATTEN, exact: true }).click();
@@ -180,3 +184,33 @@ test('on the card both presses stand under the revealed step in focus and do the
   await expect.poll(() => chosenBase(page)).toMatch(STEP_PLANE);
   expect(await entryFits(page), 'the chosen entry fits the list beside the card').toBe(true);
 });
+
+for (const parallel of [false, true]) {
+  test(`coordinate normal arrows stay readable and step changes respect a hand-turned camera — ${parallel ? 'parallel' : 'perspective'}`, async ({
+    page,
+  }) => {
+    await openTaskbookTask(page, 'Куб: сечение плоскостью BDA₁');
+    await chooseMethod(page, 'coordinate');
+    await setParallelProjection(page, parallel);
+    const column = await openWalkthrough(page);
+    await showAllSteps(page);
+    const normal = column
+      .locator('.steps > li')
+      .filter({ has: page.locator('.step__title', { hasText: /нормаль/i }) })
+      .first()
+      .locator('.step');
+    await normal.click();
+    for (const name of ['u', 'v', 'n']) {
+      await expect(page.locator('.viewport-labels .scene-label--cue').filter({ hasText: new RegExp(`^${name}$`) })).toHaveCount(1);
+    }
+    await dragScene(page, [0.55, 0.55], [0.72, 0.62]);
+    const before = await steadyReading(page, () => pointLabelAnchors(page));
+    await column.locator('.steps > li').last().locator('.step').click();
+    const after = await steadyReading(page, () => pointLabelAnchors(page));
+    expect(after, 'a teacher orbit owns the camera across solution steps').toEqual(before);
+    await normal.click();
+    const normalAfter = await steadyReading(page, () => pointLabelAnchors(page));
+    expect(normalAfter).toEqual(before);
+    await expect(page.locator('.viewport-labels .scene-label--cue').filter({ hasText: /^n$/ })).toHaveCount(1);
+  });
+}

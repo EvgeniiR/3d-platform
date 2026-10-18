@@ -1,11 +1,12 @@
 /** Goal-independent fragments owned by checked polygon applications. */
+import { polygonName } from '../../geometry/polygonKind';
 import { tr } from '../../i18n/messages';
 import { radToTex } from '../../math/format';
 import { RAD_ONE, radAdd, radEq, radSign, type Rad } from '../../math/rad';
 import { equalityChainTex } from '../helpers';
 import type { Application, Claim, ProofSnapshot, ReplayedProof, SectionKindValue } from '../claim/types';
 import { createMathNames } from './math';
-import { directedEqualityTex } from './sectionIncidence';
+import { directedEqualityTex, parallelRelationTex } from './parallelRelation';
 import type { AngleFragmentRenderer, MathRuntime } from './angleTypes';
 
 /** Exact sums use at most two radical terms on each physical formula row. */
@@ -35,7 +36,12 @@ const LABELS: Readonly<Record<SectionKindValue, string>> = {
   'right-trapezoid': 'прямоугольная трапеция',
   'isosceles-trapezoid': 'равнобедренная трапеция',
   'regular-polygon': 'правильный многоугольник',
+  polygon: 'многоугольник',
 };
+/** Localized display name; proof snapshots retain the enum code. */
+export const sectionKindLabel = (value: SectionKindValue, corners?: number): string =>
+  value === 'polygon' && corners !== undefined ? polygonName(corners) : tr(LABELS[value]);
+
 const REASONS = {
   parallelogram: 'Обе пары противоположных сторон выпуклого четырёхугольника параллельны.',
   rectangle: 'В параллелограмме достаточно одного прямого угла, чтобы все углы были прямыми.',
@@ -47,16 +53,73 @@ const REASONS = {
   'right-trapezoid': 'В трапеции одна боковая сторона перпендикулярна основаниям.',
   'isosceles-trapezoid': 'Боковые стороны трапеции равны.',
 } as const;
-export function sectionShapesProfile(app: Application, _consumed: ReadonlyMap<string, ReadonlySet<number>>): number | null {
+export function sectionShapesProfile(
+  app: Application,
+  _consumed: ReadonlyMap<string, ReadonlySet<number>>,
+  proof?: ReplayedProof,
+): number | null {
   switch (app.binding.kind) {
     case 'section.parallelogram':
     case 'section.diagonal-midpoints':
       return 2;
+    case 'section.parallelogram-bimedian':
+      return 3;
     case 'section.equal-length':
       return 9;
-    case 'section.shape':
-    case 'section.kind-goal':
-      return 9;
+    case 'section.shape': {
+      if (!proof) return 9;
+      const premises = app.premises.map((ref) => proof.applications.find((parent) => parent.id === ref.app)!.outputs[ref.output]);
+      // Evidence prints at most one relation per premise; a measured sum occupies
+      // one row per two radical terms. Equal-value grouping can only reduce this.
+      return Math.max(
+        1,
+        premises.reduce(
+          (rows, claim) =>
+            rows +
+            (claim.kind === 'length-sq'
+              ? Math.max(1, Math.ceil(claim.value.terms.length / 2))
+              : [
+                    'equal-length',
+                    'equal-directed-segments',
+                    'parallel-directions',
+                    'not-parallel-directions',
+                    'orthogonal-directions',
+                    'angle',
+                  ].includes(claim.kind)
+                ? 1
+                : 0),
+          0,
+        ),
+      );
+    }
+    case 'section.kind-goal': {
+      if (app.binding.value === 'square') return 2;
+      if (app.binding.value === 'equilateral-triangle') return 1;
+      if (app.binding.value === 'regular-polygon') return 2;
+      if (app.binding.value !== 'isosceles-triangle' || !proof) return 9;
+      const groups = new Map<string, { value: Rad; count: number }>();
+      let rows = 4;
+      for (const ref of app.premises) {
+        const claim = proof.applications.find((parent) => parent.id === ref.app)!.outputs[ref.output];
+        if (claim.kind === 'length-sq') {
+          const key = radToTex(claim.value),
+            previous = groups.get(key);
+          groups.set(key, { value: claim.value, count: (previous?.count ?? 0) + 1 });
+        } else if (claim.kind === 'angle') rows += Math.max(1, Math.ceil(claim.value.cosSquared.terms.length / 2));
+        else if (
+          ['equal-length', 'equal-directed-segments', 'parallel-directions', 'not-parallel-directions', 'orthogonal-directions'].includes(
+            claim.kind,
+          )
+        )
+          rows++;
+      }
+      // The strict triangle tail prints the retained evidence, one unequal-side
+      // relation and all three nonright exclusions. Match evidence()'s groups.
+      for (const { value, count } of groups.values())
+        for (let at = 0; at < count; at += 2)
+          rows += value.terms.length <= 2 ? 1 : Math.ceil(value.terms.length / 2) + (at + 1 < count ? 1 : 0);
+      return rows;
+    }
     default:
       return null;
   }
@@ -83,18 +146,29 @@ export function createSectionShapesTemplate(snapshot: ProofSnapshot, proof: Repl
     const add = (value: string) => {
       if (!lines.includes(value)) lines.push(value);
     };
-    const evidence = (claims: readonly Claim[]) => {
+    const row = (value: string | null) => {
+      if (value) add(value);
+    };
+    /** `rightAngles`: a perpendicularity of two lines through one point is stated as the right angle it makes, for the parallelogram that has it. */
+    const evidence = (claims: readonly Claim[], rightAngles = false) => {
       const lengths = new Map<string, Extract<Claim, { kind: 'length-sq' }>[]>();
       for (const claim of claims) {
         if (claim.kind === 'length-sq') {
           const key = radToTex(claim.value);
           lengths.set(key, [...(lengths.get(key) ?? []), claim]);
         } else if (claim.kind === 'equal-length') add(`${line(claim.first)}=${line(claim.second)}`);
-        else if (claim.kind === 'equal-directed-segments') add(directedEqualityTex(line(claim.first), line(claim.second), null));
-        else if (claim.kind === 'parallel-directions') add(`${line(claim.first)}\\parallel ${line(claim.second)}`);
+        else if (claim.kind === 'equal-directed-segments') row(directedEqualityTex(claim.first, claim.second, names, null));
+        else if (claim.kind === 'parallel-directions') row(parallelRelationTex(claim.first, claim.second, names));
         else if (claim.kind === 'not-parallel-directions') add(`${line(claim.first)}\\nparallel ${line(claim.second)}`);
-        else if (claim.kind === 'orthogonal-directions') add(`${line(claim.first)}\\perp ${line(claim.second)}`);
-        else if (claim.kind === 'angle') {
+        else if (claim.kind === 'orthogonal-directions') {
+          const corner = rightAngles ? claim.first.find((point) => claim.second.includes(point)) : undefined;
+          if (corner === undefined) add(`${line(claim.first)}\\perp ${line(claim.second)}`);
+          else {
+            const first = claim.first.find((point) => point !== corner)!,
+              second = claim.second.find((point) => point !== corner)!;
+            add(`\\angle ${tex(first)}${tex(corner)}${tex(second)}=90^\\circ`);
+          }
+        } else if (claim.kind === 'angle') {
           const target = claim.target;
           if (target.kind === 'rays')
             add(valueFormula(`\\cos^2\\angle ${tex(target.first)}${tex(target.at)}${tex(target.second)}`, claim.value.cosSquared));
@@ -157,8 +231,8 @@ export function createSectionShapesTemplate(snapshot: ProofSnapshot, proof: Repl
           (claim) => claim.kind === 'equal-directed-segments' || (claim.kind === 'directed-scale' && radEq(claim.scale, RAD_ONE)),
         )
       ) {
-        add(directedEqualityTex(line([a, b0]), line([d, c]), null));
-        add(directedEqualityTex(line([a, d]), line([b0, c]), null));
+        row(directedEqualityTex([a, b0], [d, c], names, null));
+        row(directedEqualityTex([a, d], [b0, c], names, null));
         notes.push(
           tr(
             'Равные сонаправленные противоположные стороны невырожденного четырёхугольника определяют параллелограмм; обе пары его противоположных сторон равны и параллельны.',
@@ -184,13 +258,31 @@ export function createSectionShapesTemplate(snapshot: ProofSnapshot, proof: Repl
       notes.push(
         tr('Диагонали параллелограмма делятся точкой пересечения пополам. Середина одной диагонали поэтому является серединой другой.'),
       );
+    } else if (b.kind === 'section.parallelogram-bimedian') {
+      title = tr('Центр и середины противоположных сторон');
+      const [a, b0, c, d] = b.cycle;
+      add(`${line([a, b.first])}=${line([b.first, b0])},\\quad ${line([c, b.second])}=${line([b.second, d])}`);
+      add(`${line([a, b.centre])}=${line([b.centre, c])}`);
+      add(`${tex(b.centre)}\\in ${line([b.first, b.second])},\\quad ${line([b.first, b.centre])}=${line([b.centre, b.second])}`);
+      segments.push([a, c], [b.first, b.second]);
+      notes.push(
+        tr(
+          'Центральная симметрия параллелограмма переводит противоположные стороны и их середины друг в друга. Поэтому центр диагоналей является серединой отрезка между этими серединами.',
+        ),
+      );
     } else if (b.kind === 'section.shape') {
       title = `${tr(LABELS[b.property])}: ${polygon}`;
-      evidence(premises);
+      evidence(premises, b.property === 'rectangle');
       notes.push(tr(REASONS[b.property]), tr('{{0}} — {{1}}.', [polygon, tr(LABELS[b.property])]));
     } else if (b.kind === 'section.kind-goal') {
       title = `${tr('Вид сечения')}: ${polygon}`;
-      if (b.value === 'regular-polygon' && !premises.some((claim) => claim.kind === 'regular-polygon')) {
+      if (b.value === 'regular-polygon' && premises.some((claim) => claim.kind === 'regular-polygon')) {
+        add(`s_i=s_1,\\quad 2\\le i\\le ${cycle.length}`);
+        add(`\\alpha_i=\\alpha_1,\\quad 2\\le i\\le ${cycle.length}`);
+        notes.push(
+          tr('Здесь sᵢ — длина i-й стороны, αᵢ — внутренний угол. Доказанный контур сечения совпадает с этим правильным многоугольником.'),
+        );
+      } else if (b.value === 'regular-polygon') {
         add(`s_i=s_1,\\quad 2\\le i\\le ${cycle.length}`);
         const shortDiagonals = premises.some((claim) => claim.kind === 'length-sq' || claim.kind === 'equal-length');
         const hasAngles = premises.some((claim) => claim.kind === 'angle');
@@ -202,6 +294,12 @@ export function createSectionShapesTemplate(snapshot: ProofSnapshot, proof: Repl
           ),
         );
       } else evidence(premises);
+      if (b.value === 'polygon') {
+        const sides = cycle.map((point, i) => [point, cycle[(i + 1) % cycle.length]] as const);
+        outer: for (let first = 0; first < sides.length; first++)
+          for (let second = first + 1; second < sides.length; second++) if (unequal(sides[first], sides[second])) break outer;
+        notes.push(tr('Неравные стороны исключают правильный многоугольник.'));
+      }
       if (b.value === 'rectangle' || b.value === 'parallelogram') {
         for (let i = 0; i < cycle.length; i++)
           if (unequal([cycle[i], cycle[(i + 1) % cycle.length]], [cycle[(i + 1) % cycle.length], cycle[(i + 2) % cycle.length]])) break;
@@ -230,7 +328,12 @@ export function createSectionShapesTemplate(snapshot: ProofSnapshot, proof: Repl
           break;
         }
       }
-      notes.push(tr('{{0}} — {{1}}.', [polygon, tr(LABELS[b.value])]));
+      if (b.value === 'equilateral-triangle') add(equalityChainTex(cycle.map((p, i) => line([p, cycle[(i + 1) % cycle.length]]))));
+      if (b.value === 'square') {
+        add(`${line([cycle[0], cycle[1]])}=${line([cycle[1], cycle[2]])}`);
+        add(`${line([cycle[0], cycle[1]])}\\perp ${line([cycle[1], cycle[2]])}`);
+      }
+      notes.push(tr('{{0}} — {{1}}.', [polygon, sectionKindLabel(b.value, cycle.length)]));
       if (b.value === 'rectangle') notes.push(tr('Неравные соседние стороны исключают квадрат.'));
       if (b.value === 'rhombus') notes.push(tr('Непрямой угол исключает квадрат.'));
       if (b.value === 'parallelogram') notes.push(tr('Неравные соседние стороны исключают ромб, а непрямой угол — прямоугольник.'));

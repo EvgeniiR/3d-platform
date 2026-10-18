@@ -17,6 +17,7 @@ import { vLenSq, vSub, type V3 } from '../math/vec3';
 import { productSubstitutionTex } from './helpers';
 import { sphereSectionRadiusStep } from './roundSectionDerivation';
 import type { Cue, Pt, SolutionStep } from './types';
+import { coneRadiusWitnessCues, type CircleRadiusWitness } from './roundSectionWitnesses';
 
 /** A label must remain distinct from existing point names in both renderers. */
 export function sectionCenterName(points: readonly Pt[], scene?: Scene): string {
@@ -36,6 +37,7 @@ interface CircleContext {
   planeCue: Cue;
   /** The remark of the section computation (`solidSection`), shown with the last step. */
   note: string;
+  witness: CircleRadiusWitness | null;
 }
 
 export interface RoundSectionRoute {
@@ -160,7 +162,7 @@ function levelRoute(
     },
   ];
   const radius = rootValue(geometry.radiusSq);
-  const circle = ({ center, centerName, planeCue }: CircleContext): SolutionStep[] => {
+  const circle = ({ center, centerName, planeCue, witness }: CircleContext): SolutionStep[] => {
     const centerCue: Cue = { kind: 'point', at: center, label: displayName(centerName), color: 'result' };
     if (!cone)
       return [
@@ -194,16 +196,21 @@ function levelRoute(
       {
         id: 'body-section-circle',
         title: tr('Радиус сечения из подобия'),
+        definedPoints: [...(witness!.introduced ? [displayName(witness!.point.name)] : []), displayName(witness!.basePointName)],
         lines: [
           `${o}${o1}=h_{${names[0]}}=${level}`,
           `\\dfrac{R}{r}=\\dfrac{${s}${o1}}{${s}${o}}=\\dfrac{h-${level}}{h}=${radToTex(ratio)}`,
           `R=${productSubstitutionTex([ratio, radius])}=${lengthAnswer(rootValue(radMul(geometry.radiusSq, radMul(ratio, ratio))))}`,
         ],
         note: tr(
-          '{{0}} — точка пересечения оси с плоскостью сечения, поэтому {{1}}{{0}} равно высоте точек сечения, а {{2}}{{0}} = h − {{1}}{{0}}. Плоскость, параллельная основанию, отсекает от конуса подобный ему конус с вершиной {{2}}, откуда R : r = {{2}}{{0}} : {{2}}{{1}}.',
-          [shown, displayName(base.name), displayName(apex!.name)],
+          '{{0}} — пересечение оси с плоскостью сечения. Продлеваем образующую через {{3}} до точки {{4}} основания. В общей осевой плоскости радиусы параллельны, оба треугольника прямоугольные и имеют общий угол при {{2}}. По двум углам они подобны: R : r = {{2}}{{0}} : {{2}}{{1}}.',
+          [shown, displayName(base.name), displayName(apex!.name), displayName(witness!.point.name), displayName(witness!.basePointName)],
         ),
-        cues: [planeCue, centerCue, { kind: 'segment', from: center, to: geometry.apex, color: 'aux' }],
+        cues: [
+          ...coneRadiusWitnessCues(geometry, center, centerName, ratio, witness!)!,
+          { kind: 'point', at: geometry.base, label: displayName(base.name), color: 'aux' },
+          { kind: 'point', at: geometry.apex, label: displayName(apex!.name), color: 'aux' },
+        ],
       },
     ];
   };
@@ -257,7 +264,7 @@ function sphereRoute(
       cues: pointCuesOf(selected),
     },
   ];
-  const circle = ({ center, centerName, planeCue, note, radiusSq }: CircleContext): SolutionStep[] => {
+  const circle = ({ center, centerName, planeCue, note, radiusSq, witness }: CircleContext): SolutionStep[] => {
     if (equator) return [centreStep(centre, [], radius, [planeCue])];
     const centerCue: Cue = { kind: 'point', at: center, label: displayName(centerName), color: 'aux' };
     const distanceSq = vLenSq(vSub(center, geometry.center));
@@ -265,7 +272,7 @@ function sphereRoute(
     const sine = sinDeg(radAsRat(radAbs(latitude!))!);
     const o = escapeName(centre.name),
       o1 = escapeName(centerName);
-    const last = sphereSectionRadiusStep(geometry, radiusSq, distanceSq, planeCue, centerCue);
+    const last = sphereSectionRadiusStep(geometry, radiusSq, distanceSq, planeCue, centerCue, center, centerName, witness, centre.name);
     return [
       {
         id: 'body-section-distance',

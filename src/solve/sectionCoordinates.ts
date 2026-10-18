@@ -4,7 +4,7 @@
  * construction (`traceCoordinateSteps`).
  */
 import { tr } from '../i18n/messages';
-import type { Plane } from '../geometry/section';
+import { polygonAreaVector, type Plane } from '../geometry/section';
 import { displayName, escapeName, radToTex, vecToTex, valueInContextTex, simplifyDirection } from '../math/format';
 import { RAD_ONE, radCmp, radDiv, radEq, radIsZero, radSign, radSub, radNeg, type Rad } from '../math/rad';
 import { vAdd, vCross, vDot, vEq, vIsZero, vScale, vSub } from '../math/vec3';
@@ -15,6 +15,7 @@ import { coordinateSteps } from './constructedPoints';
 import {
   approximateWidth,
   areaFromVectorLines,
+  structuralPolygonAreaVectorLines,
   CHAIN_GLYPHS,
   polygonAreaLines,
   polygonAreaVectorLines,
@@ -23,9 +24,8 @@ import {
   quotientSubstitutionTex,
   type PolygonLabel,
 } from './helpers';
-import { segmentMeetsPlane } from './segmentPlane';
 
-import type { Cue, GivenPlane, Pt, SolutionStep, SolveInput } from './types';
+import { NOTE_BUDGET, type Cue, type GivenPlane, type Pt, type SolutionStep, type SolveInput } from './types';
 import type { V3 } from '../math/vec3';
 
 /**
@@ -63,7 +63,8 @@ export function sectionCoordinateSteps(
   const planeSymbol = options.planeSymbol ?? '\\alpha';
   const scalar = planeSymbol === '\\alpha' ? 'f' : 'g';
   const normal = simplifyDirection(plane.normal).vector;
-  const sign = (point: Pt) => vDot(normal, vSub(point.position, plane.point));
+  const signs = new Map(vertices.map((point) => [point.id, vDot(normal, vSub(point.position, plane.point))]));
+  const sign = (point: Pt) => signs.get(point.id)!;
   const pointCues: Cue[] = vertices.map((point) => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' }));
   const given = options.given ?? planeOfSlot(input, 'plane');
   const steps: SolutionStep[] = [];
@@ -158,14 +159,21 @@ export function sectionCoordinateSteps(
     });
   const settled = [...onPlane.map((point) => point.position)];
   const provided: { index: number; edge: [Pt, Pt] }[] = [];
+  const edgeParameters: { first: Rad; second: Rad; value: Rad }[] = [];
   // The corners are found in the order of the polygon, so that P₁ is met before P₂ whatever the order of the edges.
-  const meetings: { index: number; step: SolutionStep }[] = [];
+  const meetings: { index: number; a: Pt; b: Pt; sa: Rad; sb: Rad; t: Rad; step: SolutionStep }[] = [];
   for (const [a, b] of edges) {
     const sa = sign(a),
       sb = sign(b);
     if (radSign(sa) * radSign(sb) >= 0) continue;
-    const meeting = segmentMeetsPlane(a.position, b.position, plane);
-    if (!meeting.ok || meeting.where !== 'inside' || settled.some((point) => vEq(point, meeting.point))) continue;
+    const known = edgeParameters.find(
+      (entry) => (radEq(entry.first, sa) && radEq(entry.second, sb)) || (radEq(entry.first, sb) && radEq(entry.second, sa)),
+    );
+    const t = known ? (radEq(known.first, sa) ? known.value : radSub(RAD_ONE, known.value)) : radDiv(radNeg(sa), radSub(sb, sa));
+    if (!t || radSign(t) <= 0 || radCmp(t, RAD_ONE) >= 0) continue;
+    if (!known) edgeParameters.push({ first: sa, second: sb, value: t });
+    const meeting = { t, point: vAdd(a.position, vScale(vSub(b.position, a.position), t)) };
+    if (settled.some((point) => vEq(point, meeting.point))) continue;
     const index = polygon.findIndex((point) => vEq(point, meeting.point));
     if (index < 0) continue;
     settled.push(meeting.point);
@@ -182,6 +190,11 @@ export function sectionCoordinateSteps(
     const ids = [a.id, b.id].sort().join('-');
     meetings.push({
       index,
+      a,
+      b,
+      sa,
+      sb,
+      t: meeting.t,
       step: {
         id: `${prefix}section-edge-${ids}`,
         title: tr('Пересечение с ребром {{0}}', [`${displayName(a.name)}${displayName(b.name)}`]),
@@ -209,7 +222,46 @@ export function sectionCoordinateSteps(
       },
     });
   }
-  steps.push(...meetings.sort((x, y) => x.index - y.index).map((meeting) => meeting.step));
+  const parameters: typeof meetings = [];
+  steps.push(
+    ...meetings
+      .sort((x, y) => x.index - y.index)
+      .map((meeting) => {
+        const previous = parameters.find(
+          (p) => (radEq(p.sa, meeting.sa) && radEq(p.sb, meeting.sb)) || (radEq(p.sa, meeting.sb) && radEq(p.sb, meeting.sa)),
+        );
+        const parameter = (p: typeof meeting) => `t_{${escapeName(p.a.name)}${escapeName(p.b.name)}}`;
+        const ownParameter = parameter(meeting);
+        const placement = `${labels[meeting.index].tex}=${escapeName(meeting.a.name)}+${ownParameter}\\,\\overrightarrow{${escapeName(meeting.a.name)}${escapeName(meeting.b.name)}}`;
+        if (!previous) {
+          parameters.push(meeting);
+          const slope = radSub(meeting.sb, meeting.sa);
+          return {
+            ...meeting.step,
+            lines: [
+              placement,
+              `${radToTex(meeting.sa)}+${ownParameter}\\cdot${valueInContextTex(slope, 'factor')}=0`,
+              `${ownParameter}=${quotientSubstitutionTex([{ tex: radToTex(radNeg(meeting.sa)) }], [radToTex(slope)])}=${radToTex(meeting.t)}`,
+              `0<${ownParameter}<1`,
+              ...meeting.step.lines.slice(4),
+            ],
+          };
+        }
+        const same = radEq(previous.sa, meeting.sa) && radEq(previous.sb, meeting.sb);
+        return {
+          ...meeting.step,
+          lines: [
+            placement,
+            `${scalar}(${escapeName(meeting.a.name)})=${scalar}(${escapeName((same ? previous.a : previous.b).name)}),\\quad ${scalar}(${escapeName(meeting.b.name)})=${scalar}(${escapeName((same ? previous.b : previous.a).name)})`,
+            `${ownParameter}=${same ? '' : '1-'}${parameter(previous)}=${radToTex(meeting.t)}`,
+            ...meeting.step.lines.slice(4),
+          ],
+          note: tr(
+            'Значения линейной функции на концах совпадают с уже рассмотренной парой, поэтому повторять решение уравнения не нужно. При обратном порядке концов параметр заменяем на 1 − t. Подставляем долю в координаты нового ребра.',
+          ),
+        };
+      }),
+  );
   if (provided.length)
     steps.push({
       id: `${prefix}section-given-corners`,
@@ -272,6 +324,57 @@ export interface DerivedCorner {
   index: number;
   edge: [Pt, Pt];
   t: Rad;
+}
+
+/**
+ * Adjacent coordinate steps and the area of the section are one step as far as they fit the nine rows and the note of a
+ * step: the trace method spends its steps on the metric part only, like the coordinate argument. A step keeps the id of
+ * the area it ends with, else the id of its first part.
+ */
+export function foldMetricSteps(steps: readonly SolutionStep[]): SolutionStep[] {
+  const foldable = (step: SolutionStep) => /(^|-)coordinate-[a-z-]+$|^section-area(-vector)?$/.test(step.id);
+  const rowsOf = (group: readonly SolutionStep[]) =>
+    group.flatMap((step) => step.lines).reduce((sum, line) => sum + 1 + (line.match(/\\\\/g)?.length ?? 0), 0);
+  const noteOf = (group: readonly SolutionStep[]) =>
+    group
+      .map((step) => step.note)
+      .filter(Boolean)
+      .join(' ');
+  const named = (cue: Cue) => (cue.kind === 'point' ? (cue.label ?? '') : null);
+  const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+  const merged = (group: readonly SolutionStep[]): SolutionStep => {
+    if (group.length === 1) return group[0];
+    const first = group[0];
+    const last = group[group.length - 1];
+    const cues = group
+      .flatMap((step) => step.cues)
+      .filter((cue, at, all) => named(cue) === null || all.findIndex((other) => named(other) === named(cue)) === at);
+    return {
+      ...first,
+      id: last.id.startsWith('section-area') ? last.id : first.id,
+      title: tr('{{0}} и {{1}}', [first.title, lowerFirst(last.title)]),
+      lines: group.flatMap((step) => step.lines),
+      note: noteOf(group),
+      cues,
+    };
+  };
+  const out: SolutionStep[] = [];
+  let group: SolutionStep[] = [];
+  const flush = () => {
+    if (group.length > 0) out.push(merged(group));
+    group = [];
+  };
+  for (const step of steps) {
+    const joined = [...group, step];
+    if (group.length > 0 && foldable(step) && rowsOf(joined) <= 9 && noteOf(joined).length <= NOTE_BUDGET) group = joined;
+    else {
+      flush();
+      group = [step];
+    }
+    if (!foldable(step)) flush();
+  }
+  flush();
+  return out;
 }
 
 /**
@@ -432,11 +535,46 @@ function ratioCornerStep(
 /**
  * The area of a section polygon from the coordinates the steps before it printed, in the fewest
  * steps that keep each mathematical action apart: the vector whose length is twice the area,
- * and its length. A triangle is one step, since its vector is a single cross product.
+ * and its length. A triangle is one step, since its vector is a single cross product; so is a
+ * quadrilateral, whose two cross products fit on a line each.
  */
+function quadrilateralAreaLines(names: readonly string[], polygon: readonly V3[]): string[] {
+  const side = (corner: number) => vSub(polygon[corner], polygon[0]);
+  const arrow = (corner: number) => `\\overrightarrow{${names[0]}${names[corner]}}`;
+  const crosses = [1, 2].map((corner) => ({
+    piece: `\\vec{u_{${corner}}}`,
+    tex: `\\vec{u_{${corner}}}=${arrow(corner)}\\times ${arrow(corner + 1)}=${vecToTex(vCross(side(corner), side(corner + 1)))}`,
+  }));
+  const sum = polygonAreaVector(polygon);
+  return [
+    ...crosses.map(({ tex }) => tex),
+    `\\vec{u}=${crosses.map(({ piece }) => piece).join('+')}=${vecToTex(sum)}`,
+    ...areaFromVectorLines('u', 'S', sum).lines.slice(1),
+  ];
+}
+
 export function sectionAreaSteps(labels: readonly PolygonLabel[], polygon: readonly V3[]): SolutionStep[] {
   const cue: Cue = { kind: 'polygon', points: [...polygon], color: 'result', filled: true };
   const names = labels.map((label) => label.tex);
+  const structural = structuralPolygonAreaVectorLines(labels, polygon, '\\vec{u}');
+  if (structural)
+    return [
+      {
+        id: 'section-area-vector',
+        title: tr('Векторная площадь многоугольника'),
+        lines: structural.lines,
+        note: structural.note,
+        ...(structural.defines ? { defines: structural.defines } : {}),
+        cues: [cue, ...structural.cues],
+      },
+      {
+        id: 'section-area',
+        title: tr('Площадь сечения'),
+        lines: areaFromVectorLines('u', 'S', structural.sum).lines,
+        note: tr('Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.'),
+        cues: [cue],
+      },
+    ];
   if (polygon.length === 3) {
     return [
       {
@@ -448,6 +586,16 @@ export function sectionAreaSteps(labels: readonly PolygonLabel[], polygon: reado
       },
     ];
   }
+  if (polygon.length === 4)
+    return [
+      {
+        id: 'section-area',
+        title: tr('Площадь сечения'),
+        lines: quadrilateralAreaLines(names, polygon),
+        note: sectionAreaNote(labels[0].display, 4),
+        cues: [cue],
+      },
+    ];
   const vector = polygonAreaVectorLines(names, polygon);
   return [
     {

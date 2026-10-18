@@ -2,7 +2,7 @@ import { tr } from '../i18n/messages';
 import { displayName, escapeName } from '../math/format';
 import { vEq, vParallel, vSub } from '../math/vec3';
 import { parallelPlaneSlot, planeOfSlot } from './givenPlane';
-import { segmentCue } from './schoolText';
+import { segmentCue } from './tracePrimitives';
 
 import type { Cue, Pt, SolutionStep, SolveOutcome, TaskKind, SolveInput } from './types';
 

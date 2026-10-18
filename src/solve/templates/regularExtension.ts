@@ -38,6 +38,8 @@ export const regularExtensionProfile: AngleFragmentProfile = (app, consumed) => 
       return 3;
     case 'regular.chord':
       return 5;
+    case 'regular.inscribed-right-angle':
+      return 2;
     default:
       return null;
   }
@@ -56,7 +58,11 @@ export const createRegularExtensionTemplate: AngleTemplateFactory = (snapshot, p
     if (app.snapshot !== snapshot.id || archive.get(app.id) !== app)
       throw new Error('Regular fragment application is outside its checked proof');
     const binding = app.binding;
-    if (!['definition.octahedron', 'regular.central-angle', 'regular.chord'].includes(binding.kind) && !extendedRadius(app)) return null;
+    if (
+      !['definition.octahedron', 'regular.central-angle', 'regular.chord', 'regular.inscribed-right-angle'].includes(binding.kind) &&
+      !extendedRadius(app)
+    )
+      return null;
     const names = createMathNames(naming, onUse),
       { tex, plain, line } = names;
     const lines: string[] = [],
@@ -98,6 +104,22 @@ export const createRegularExtensionTemplate: AngleTemplateFactory = (snapshot, p
         ),
       );
       for (const { cycle } of squares) cycle.forEach((point, at) => segments.push([point, cycle[(at + 1) % 4]]));
+    } else if (binding.kind === 'regular.inscribed-right-angle') {
+      const [a, b] = binding.diameter,
+        v = binding.vertex;
+      const angle = app.outputs.find((claim): claim is Angle => claim.kind === 'angle');
+      if (!angle || !premises.some((claim) => claim.kind === 'regular-polygon'))
+        throw new Error('Inscribed angle needs its checked regular polygon');
+      const label = addAngle(angle);
+      title ||= tr('Прямой вписанный угол {{0}}', [[a, v, b].map(plain).join('')]);
+      lines.push(`${label}=90^\\circ`, `${line([v, a])}\\perp ${line([v, b])}`);
+      notes.push(
+        tr(
+          'Отрезок {{0}} соединяет противоположные вершины правильного многоугольника и является диаметром его описанной окружности. Вписанный угол {{1}} опирается на этот диаметр, поэтому он прямой.',
+          [[a, b].map(plain).join(''), [a, v, b].map(plain).join('')],
+        ),
+      );
+      segments.push(binding.diameter);
     } else if (binding.kind === 'regular.central-angle') {
       const angle = needed.find((claim): claim is Angle => claim.kind === 'angle');
       if (!angle) throw new Error('Central angle fragment has no consumed angle');
@@ -106,9 +128,13 @@ export const createRegularExtensionTemplate: AngleTemplateFactory = (snapshot, p
       const gap = Math.abs(binding.cycle.indexOf(binding.first) - binding.cycle.indexOf(binding.second)),
         k = Math.min(gap, n - gap);
       const cos = cosine(angle);
+      // The angle between lines reads this angle as θ and cannot define it; elsewhere θ may mean another angle of the proof.
+      const named = proof.applications.some(
+        (other) => other.binding.kind === 'angle.lines' && other.premises.some((ref) => ref.app === app.id),
+      );
       title ||= tr('Центральный угол {{0}}', [[binding.first, binding.centre, binding.second].map(plain).join('')]);
       lines.push(
-        `\\theta=${label}=\\dfrac{${k}\\cdot360^\\circ}{${n}}`,
+        `${named ? '\\theta=' : ''}${label}=\\dfrac{${k}\\cdot360^\\circ}{${n}}`,
         `${label}=${angleAnswer('arccos', cos).tex}`,
         `\\cos ${label}=${radToTex(cos)}`,
       );

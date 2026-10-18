@@ -87,6 +87,8 @@ export interface ScenePanelProps {
   /** Every developable component that moves under the one fold control. */
   foldPlan: FoldPlan;
   cues: readonly Cue[];
+  /** The active solution picture alone; hover highlights cannot request a camera turn. */
+  stepCues?: readonly Cue[];
   /** Non-disclosing extents of the prepared explanation. */
   framingCues: readonly Cue[];
   /** The cues of each step, in order: those near the figure join the opening frame, the rest widen it when shown. */
@@ -343,6 +345,10 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   useEffect(() => {
     viewportRef.current?.setCues(props.cues);
   }, [props.cues]);
+
+  useEffect(() => {
+    viewportRef.current?.revealCues(props.stepCues ?? []);
+  }, [props.stepCues]);
 
   // The lesson rebuilds its answer on every render, so the scene is told about it by what
   // it says rather than by the identity of the object that says it.

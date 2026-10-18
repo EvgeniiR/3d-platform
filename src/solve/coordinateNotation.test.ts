@@ -91,9 +91,19 @@ describe('the plane equation and the distance to it', () => {
 
 describe('the area steps', () => {
   it('call the cross product a cross product', () => {
-    const titles = coordinateSolution('cube-section-hexagon').steps.map((candidate) => candidate.title);
-    expect(titles.some((title) => /^Векторное произведение для треугольника /.test(title))).toBe(true);
-    expect(titles.some((title) => title.includes('Вектор площади'))).toBe(false);
+    const task = LIBRARY.find((task) => task.id === 'cube-section-hexagon')!;
+    const result = solve(task.kind, { ...libraryInput(task).input, method: 'coordinate', scale: null });
+    if (!result.ok || result.diagnostics?.kind !== 'coordinate-proof') throw Error('Expected a checked coordinate section');
+    const { proof, presentation, blocks } = result.diagnostics;
+    const fan = proof.applications.filter((app) => app.binding.kind === 'area.fan-cross');
+    expect(fan).toHaveLength(4);
+    for (const app of fan) {
+      const owned = new Set(presentation.nodes.filter((node) => node.owner === app.id).map((node) => node.id));
+      const steps = result.solution.steps.filter((step) => blocks[step.id]?.some((node) => owned.has(node)));
+      expect(steps.some((step) => step.lines.some((line) => line.includes('\\times')))).toBe(true);
+      expect(steps.some((step) => /векторн[а-яё]* произведени[а-яё]*/i.test(step.note ?? '') && /площад/.test(step.note ?? ''))).toBe(true);
+    }
+    expect(result.solution.steps.some((step) => step.title.includes('Вектор площади'))).toBe(false);
   });
 
   it('do not cut a triangular face into triangles', () => {

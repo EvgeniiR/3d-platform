@@ -102,7 +102,7 @@ export function solidMeasuresNoteProfile(
   proof?: ReplayedProof,
   block: readonly Application[] = [],
 ): number | null {
-  if (app.binding.kind === 'area.triangle-polygon' && proof && solidIdentityFold(app, proof, block)) return 0;
+  if (proof && solidIdentityFold(app, proof, block)) return 0;
   switch (app.binding.kind) {
     case 'area.triangle-polygon':
       return 61;
@@ -306,8 +306,10 @@ export function createSolidMeasuresTemplate(snapshot: ProofSnapshot, proof: Repl
       }
       case 'solid.tetrahedron-volume':
         title ||= tr('Объём тетраэдра {{0}}', [abbreviatedLabel(binding.vertices.map(plain))]);
-        if (!solidIdentityFold(app, proof, context.block.applications)) lines.push(`V=${volume().tex}`);
-        notes.push(tr('Этот тетраэдр составляет всё тело; его объём уже доказан.'));
+        if (!solidIdentityFold(app, proof, context.block.applications)) {
+          lines.push(`V=${volume().tex}`);
+          notes.push(tr('Этот тетраэдр составляет всё тело; его объём уже доказан.'));
+        }
         binding.vertices.forEach((p, i) => binding.vertices.slice(i + 1).forEach((q) => segments.push([p, q])));
         break;
       case 'solid.octahedron-volume': {
@@ -332,7 +334,7 @@ export function createSolidMeasuresTemplate(snapshot: ProofSnapshot, proof: Repl
         plain(binding.centre);
         lines.push(
           `h=${firstName}+${secondName}`,
-          `h=${rootValue(first.value).tex}+${rootValue(second.value).tex}`,
+          `h=${rootValue(first.value).tex}+${rootValue(second.value).tex}=${radToTex(h)}`,
           `V=\\dfrac13 ${areaName(binding.equator)}\\cdot h`,
           `V=${ratioSubstitutionTex([rootValue(area.value), exactValue(h)], exactValue(radFromInt(3)))}`,
           `V=${volume().tex}`,

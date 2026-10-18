@@ -120,7 +120,7 @@ function fixture(kind: string, leafKind: 'base' | 'extrusion' | 'height', scale 
 }
 afterEach(() => setAppLocale('ru'));
 describe('paired source-authorized general definition fragments', () => {
-  it('prints exact directed output pairs with every native object retained and nine or fewer rows', () => {
+  it('prints every consumed directed output pair with its native objects and nine or fewer rows', () => {
     for (const [kind, leafKind] of [
       ['parallelepiped', 'base'],
       ['parallelogram-pyramid', 'base'],
@@ -138,7 +138,15 @@ describe('paired source-authorized general definition fragments', () => {
         expect(fragment.notes.join(' ').length).toBeLessThanOrEqual(generalDefinitionsNoteProfile(f.actual, f.snapshot)!);
         expect(fragment.notes.join(' ').length).toBeLessThanOrEqual(340);
         expect(fragment.lines.every((row) => !/[+−]|undefined|NaN/.test(row))).toBe(true);
-        for (const output of f.actual.outputs) {
+        for (const [at, output] of f.actual.outputs.entries()) {
+          if (
+            f.actual.binding.kind === 'definition.general-extrusion' &&
+            !consumedSlots(f.proof).get(f.actual.id)?.has(at) &&
+            !consumedSlots(f.proof)
+              .get(f.actual.id)
+              ?.has(at + 1)
+          )
+            continue;
           if (output.kind === 'shape') for (const id of output.cycle) expect(fragment.uses).toContain(id);
           if (output.kind === 'equal-directed-segments') {
             const named = (ids: readonly string[]) => ids.map((id) => escapeName(f.renderContext.naming.names[id])).join('');

@@ -1,3 +1,7 @@
+import { radToTex } from '../math/format';
+import { radAbs, radMulRat } from '../math/rad';
+import { rat } from '../math/rational';
+import { vCross, vDot, vSub } from '../math/vec3';
 import { describe, expect, it } from 'vitest';
 import { sceneFromTemplate } from '../model/sceneTemplate';
 import { getTemplate } from '../model/templates';
@@ -5,14 +9,9 @@ import { solve } from './solvers';
 import type { SolveInput } from './types';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 
-/**
- * The volume of a prism on a triangle and of a pyramid on a triangle or on a parallelogram is
- * the base area times the height (or a third of it), both from the template givens. It is
- * swept over every way a base is given (two sides and an angle, three sides, two sides and a
- * diagonal), every way the apex is given (a height, or a lateral edge with the foot it projects
- * to) and every foot the template offers, against the answer of the coordinate method: where the
- * geometric solution answers it agrees, and where it cannot derive the foot it says so.
- */
+/** Exact base-height volume witnesses over the template's base modes and apex feet.
+ * The coordinate hull measurement agrees with an independent triangular/parallelogram base determinant;
+ * the geometric volume argument either proves the same value or refuses explicitly. */
 
 const BASES: Record<string, Record<string, string>[]> = {
   'general-prism': [
@@ -38,13 +37,14 @@ function inputOf(templateId: string, params: Record<string, string>): SolveInput
   return assembleSolveInput({ scene: built.scene, slots: {} });
 }
 
-describe('the volume of a prism or a pyramid on a general base, from the base area and the height', () => {
+describe('exact general-base volumes by the coordinate and the geometric argument', () => {
   for (const [templateId, bases] of Object.entries(BASES)) {
     it(templateId, () => {
       const footParam = getTemplate(templateId)!.params.find((param) => param.key === 'foot');
       const feet = footParam?.kind === 'choice' ? footParam.options.map((option) => option.value) : [];
       expect(feet.length).toBeGreaterThan(3);
       let answered = 0,
+        proved = 0,
         refused = 0;
       for (const base of bases)
         for (const foot of feet)
@@ -61,23 +61,29 @@ describe('the volume of a prism or a pyramid on a general base, from the base ar
               continue;
             }
             const reference = solve('solid-volume', { ...input, method: 'coordinate' });
-            if (!reference.ok) continue;
+            expect(reference.ok, reference.ok ? label : `${label}: ${reference.error}`).toBe(true);
+            if (!reference.ok) throw new Error(reference.error);
+            const points = new Map(input.allPoints!.map((point) => [point.id, point.position]));
+            const A = points.get('A')!,
+              B = points.get('B')!,
+              C = points.get('C')!;
+            const apex = points.get(templateId === 'general-prism' ? 'A1' : 'S')!;
+            const triple = radAbs(vDot(vCross(vSub(B, A), vSub(C, A)), vSub(apex, A)));
+            const expected = radMulRat(triple, rat(1, templateId === 'general-prism' ? 2 : templateId === 'parallelogram-pyramid' ? 3 : 6));
+            expect(reference.solution.answerTex.split(' \\approx ')[0], label).toBe(`V = ${radToTex(expected)}`);
+            answered += 1;
             const result = solve('solid-volume', { ...input, method: 'synthetic' });
-            if (!result.ok) {
+            if (result.ok) {
+              // A proved geometric value is the independent determinant value, never merely a plausible one.
+              expect(result.solution.answerTex.split(' \\approx ')[0], label).toBe(`V = ${radToTex(expected)}`);
+              proved += 1;
+            } else {
               expect(result.error.length, label).toBeGreaterThan(20);
               expect(result.error, label).not.toMatch(/не знает свойств|за \d+ шаг/);
               refused += 1;
-              continue;
             }
-            answered += 1;
-            expect(result.solution.answerTex, label).toBe(reference.solution.answerTex);
-            expect(result.solution.steps.at(-1)!.title, label).toMatch(/^Объём (призмы|пирамиды|тетраэдра) /);
-            expect(
-              result.solution.steps.every((step) => step.cues.length > 0 && step.lines.length > 0),
-              label,
-            ).toBe(true);
-            expect(result.solution.steps.flatMap((step) => step.lines).join(' '), label).not.toMatch(/\\vec|\\overrightarrow/);
           }
+      expect(proved + refused).toBe(answered);
       expect(answered, `${templateId}: answered ${answered}, refused ${refused}`).toBeGreaterThan(10);
     });
   }

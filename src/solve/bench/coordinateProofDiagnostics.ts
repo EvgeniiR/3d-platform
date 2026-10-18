@@ -1,13 +1,11 @@
-import {
-  isCoordinateC1Binding,
-  requireCoordinateC1Application,
-  requireCoordinateC1Proof,
-  type CoordinateC1BindingKind,
-  type CoordinateC1Output,
-} from '../coordinates/c1Compatibility';
+import { checkCoordinatePointAliases } from '../coordinates/pointAliases';
+import { plainName } from '../../math/format';
+import { isCoordinateC1Binding, requireCoordinateC1Application, requireCoordinateC1Proof } from '../coordinates/c1Compatibility';
 /** JSON evidence for coordinate proofs. Inspection checks structure, never replays mathematics. */
+import { coordinateC2PhaseRowBases } from '../coordinates/presentationStructure';
+import type { CoordinateBinding, CoordinateOutput } from '../coordinates/types';
 import { stableKey } from '../claim/identity';
-import { COORDINATE_COST, COORDINATE_LIMITS } from '../coordinates/replay';
+import { COORDINATE_COST, COORDINATE_LIMITS, coordinateOperationCost } from '../coordinates/replay';
 import { coordinateScalarKey } from '../coordinates/presentationScalars';
 import type {
   CoordinateNodeMetadata,
@@ -36,9 +34,9 @@ interface Issue {
 interface DiagnosticApplication {
   id: string;
   source: string;
-  binding: CoordinateC1BindingKind;
+  binding: CoordinateBinding['kind'];
   premises: (CoordinateRef & { key: string })[];
-  output: { kind: CoordinateC1Output['kind']; key: string; corners: number; crossing: boolean; exactRoot: boolean; reduced: boolean };
+  output: { kind: CoordinateOutput['kind']; key: string; corners: number; crossing: boolean; exactRoot: boolean; reduced: boolean };
   introduces: string[];
   defines: string[];
   uses: string[];
@@ -53,7 +51,19 @@ interface DiagnosticScalar {
 export interface SerializedCoordinateProofDiagnostics {
   kind: 'coordinate-proof';
   schemaVersion: 1;
-  layoutVersion: 1 | 2;
+  layoutVersion: 1 | 2 | 3 | 4;
+  pointAliases?: {
+    point: string;
+    target: string;
+    owner: string;
+    source: string;
+    name: string;
+    definition: 'midpoint' | 'ratio' | 'on-line';
+    edge: string[];
+    shareKey: string;
+    positionKeys: string[];
+  }[];
+  regular?: { kind: 'prism' | 'pyramid'; n: 3 | 4; origin: 'vertex' | 'center' };
   answerDefinitions?: CoordinateAnswerDefinitionEvidence;
   answerLocale?: AppLocale;
   answer?: SerializedPublicAnswer;
@@ -102,7 +112,21 @@ const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as numb
 const ids = (v: unknown): v is string[] => Array.isArray(v) && v.every(id);
 const same = (a: unknown, b: unknown) => stableKey(a) === stableKey(b);
 const unique = (v: readonly string[]) => new Set(v).size === v.length;
-const kinds = ['length', 'frame', 'position', 'vector', 'plane', 'evaluation', 'edge', 'boundary', 'area'];
+const kinds = [
+  'length',
+  'frame',
+  'position',
+  'vector',
+  'plane',
+  'evaluation',
+  'edge',
+  'boundary',
+  'area',
+  'division',
+  'parallelogram',
+  'dimension',
+  'regular-base',
+];
 const isRef = (v: unknown): v is CoordinateRef => record(v) && id(v.app) && kinds.includes(String(v.kind));
 
 /** Diagnostic identity only: the runtime fingerprint contains the original scene and must not be dumped. */
@@ -119,18 +143,21 @@ function slotShape(v: unknown): v is CoordinateScalarSlot {
   if (!record(v) || !id(v.owner) || !id(v.kind)) return false;
   let fields = ['kind', 'owner'];
   switch (v.kind) {
+    case 'dimension.value':
     case 'length.value':
     case 'evaluation.value':
     case 'plane.offset':
     case 'area.squared':
     case 'root.exact':
     case 'edge.share':
+    case 'division.share':
       break;
     case 'frame.position':
     case 'position.value':
     case 'vector.value':
     case 'normal.cross':
     case 'plane.normal':
+    case 'affine.delta':
       fields.push('axis');
       break;
     case 'frame.axis':
@@ -146,6 +173,10 @@ function slotShape(v: unknown): v is CoordinateScalarSlot {
       fields.push('axis', 'index');
       if (!count(v.index)) return false;
       break;
+    case 'parallelogram.side':
+      fields.push('axis', 'side');
+      if (![0, 1, 2, 3].includes(v.side as number)) return false;
+      break;
     case 'fan-side-component':
       fields.push('axis', 'side');
       if (v.side !== 1 && v.side !== 2) return false;
@@ -157,10 +188,13 @@ function slotShape(v: unknown): v is CoordinateScalarSlot {
 }
 function payloadShape(v: unknown): v is CoordinatePresentationPayload {
   if (!record(v)) return false;
-  if (v.kind === 'operation')
+  if (v.kind === 'operation') {
+    if (v.phase === 'fan-side') return [1, 2].includes(v.side as number) && same(Object.keys(v).sort(), ['kind', 'phase', 'side']);
+    if (v.phase === 'equality') return [0, 1].includes(v.pair as number) && same(Object.keys(v).sort(), ['kind', 'pair', 'phase']);
     return v.phase === 'component'
       ? same(Object.keys(v).sort(), ['kind', 'phase', 'slot']) && slotShape(v.slot)
       : ['whole', 'formula', 'substitution', 'completion'].includes(String(v.phase)) && same(Object.keys(v).sort(), ['kind', 'phase']);
+  }
   if (v.kind === 'scalar-prefix')
     return (
       same(Object.keys(v).sort(), ['kind', 'prefixEnd', 'previous', 'slot']) &&
@@ -203,11 +237,35 @@ function answerEvidenceShape(v: unknown): v is CoordinateAnswerDefinitionEvidenc
 function shape(v: unknown): v is SerializedCoordinateProofDiagnostics {
   if (
     !record(v) ||
+    (v.regular !== undefined &&
+      ((v.layoutVersion !== 3 && v.layoutVersion !== 4) ||
+        !record(v.regular) ||
+        !['vertex', 'center'].includes(String(v.regular.origin)) ||
+        !((v.regular.kind === 'prism' && v.regular.n === 3) || (v.regular.kind === 'pyramid' && v.regular.n === 4)))) ||
     v.kind !== 'coordinate-proof' ||
     v.schemaVersion !== 1 ||
-    (v.layoutVersion !== 1 && v.layoutVersion !== 2) ||
+    (v.layoutVersion !== 1 && v.layoutVersion !== 2 && v.layoutVersion !== 3 && v.layoutVersion !== 4) ||
     (v.layoutVersion === 1 && (v.answerDefinitions !== undefined || v.answerLocale !== undefined || v.answer !== undefined)) ||
     (v.layoutVersion === 2 && (!answerEvidenceShape(v.answerDefinitions) || !['ru', 'en'].includes(String(v.answerLocale)))) ||
+    (v.layoutVersion === 4 && (!Array.isArray(v.pointAliases) || !v.pointAliases.length)) ||
+    (v.pointAliases !== undefined &&
+      (v.layoutVersion !== 4 ||
+        !Array.isArray(v.pointAliases) ||
+        !v.pointAliases.every(
+          (a) =>
+            record(a) &&
+            id(a.point) &&
+            id(a.target) &&
+            id(a.owner) &&
+            id(a.source) &&
+            id(a.name) &&
+            ['midpoint', 'ratio', 'on-line'].includes(String(a.definition)) &&
+            ids(a.edge) &&
+            a.edge.length === 2 &&
+            id(a.shareKey) &&
+            ids(a.positionKeys) &&
+            a.positionKeys.length === 3,
+        ))) ||
     v.method !== 'coordinate' ||
     v.manifest !== COORDINATE_MANIFEST ||
     v.coreReplay !== 'completed' ||
@@ -231,7 +289,8 @@ function shape(v: unknown): v is SerializedCoordinateProofDiagnostics {
         id(a.id) &&
         id(a.source) &&
         typeof a.binding === 'string' &&
-        isCoordinateC1Binding(a.binding) &&
+        (isCoordinateC1Binding(a.binding) ||
+          ((v.layoutVersion === 3 || v.layoutVersion === 4) && Object.hasOwn(COORDINATE_COST, a.binding))) &&
         Array.isArray(a.premises) &&
         a.premises.every((p) => isRef(p) && record(p) && id(p.key)) &&
         record(a.output) &&
@@ -305,6 +364,12 @@ function legalSlots(app: DiagnosticApplication, root: string): CoordinateScalarS
     axes.map((axis) => ({ owner, kind, axis }));
   let result: CoordinateScalarSlot[];
   switch (app.output.kind) {
+    case 'dimension':
+      result = [{ owner, kind: 'dimension.value' }];
+      break;
+    case 'regular-base':
+      result = [];
+      break;
     case 'length':
       result = [{ owner, kind: 'length.value' }];
       break;
@@ -314,6 +379,12 @@ function legalSlots(app: DiagnosticApplication, root: string): CoordinateScalarS
         ...([0, 1, 2] as const).flatMap((index) => axes.map((axis) => ({ owner, kind: 'frame.axis' as const, index, axis }))),
         ...([0, 1, 2] as const).map((index) => ({ owner, kind: 'frame.length' as const, index })),
       ];
+      break;
+    case 'division':
+      result = [{ owner, kind: 'division.share' }];
+      break;
+    case 'parallelogram':
+      result = ([0, 1, 2, 3] as const).flatMap((side) => axes.map((axis) => ({ owner, kind: 'parallelogram.side' as const, side, axis })));
       break;
     case 'position':
       result = vector('position.value');
@@ -350,6 +421,7 @@ function legalSlots(app: DiagnosticApplication, root: string): CoordinateScalarS
           axis,
         })),
       );
+  if (app.binding === 'point.affine') result.push(...axes.map((axis) => ({ owner, kind: 'affine.delta' as const, axis })));
   if (app.binding === 'area.fan-cross')
     result.push(...([1, 2] as const).flatMap((side) => axes.map((axis) => ({ owner, kind: 'fan-side-component' as const, side, axis }))));
   return result;
@@ -359,7 +431,16 @@ function rowBases(
   app: DiagnosticApplication,
   payload: CoordinatePresentationPayload,
   scalars: ReadonlyMap<string, DiagnosticScalar>,
-): number[] {
+  c2 = false,
+): readonly number[] {
+  if (c2 && payload.kind === 'operation')
+    return coordinateC2PhaseRowBases(app.binding, payload, {
+      planeTerms: ['x', 'y', 'z'].filter(
+        (axis) => scalars.get(coordinateScalarKey({ owner: app.id, kind: 'plane.normal', axis: axis as 'x' | 'y' | 'z' }))?.termCount,
+      ).length,
+      crossing: app.output.crossing,
+      reduced: app.output.reduced,
+    });
   if (payload.kind !== 'operation') return [payload.kind === 'scalar-prefix' ? 2 : 1];
   if (payload.phase === 'formula') return app.binding === 'frame' ? [1, 1] : [1];
   if (payload.phase === 'component') return [payload.slot.kind === 'fan-side-component' ? 2 : 1];
@@ -452,13 +533,38 @@ export function inspectCoordinateProofDiagnostics(
     for (const key of Object.keys(COORDINATE_LIMITS) as (keyof CoordinateLimits)[])
       if (p.usage[key] > p.limits[key] || p.limits[key] > COORDINATE_LIMITS[key]) issue('invalid-limit-usage', key);
     // The native replay manifest charges each geometric introduction once, never each printed fragment.
-    if (p.cost !== p.applications.reduce((sum, a) => sum + COORDINATE_COST[a.binding] + 2 * a.introduces.length, 0))
+    if (
+      p.cost !==
+      p.applications.reduce(
+        (sum, a) =>
+          sum +
+          (a.binding === 'regular.base' && p.regular
+            ? p.regular.n - 1 + (p.regular.kind === 'pyramid' || p.regular.origin === 'center' ? p.regular.n : 0)
+            : coordinateOperationCost(
+                a.binding,
+                !p.applications.some((app) => ['length.from-source', 'regular.frame', 'point.affine'].includes(app.binding)),
+              )) +
+          2 * a.introduces.length,
+        0,
+      )
+    )
       issue('manifest-cost-mismatch', 'cost');
     if (p.applications.length > p.usage.applications) issue('usage-application-mismatch', 'usage');
     const nativeDefinitions = new Map<string, string>(),
       introduced = new Map<string, string>(),
       ancestry = new Map<string, Set<string>>();
-    const outputKinds: Record<CoordinateC1BindingKind, CoordinateOutputKind> = {
+    const outputKinds: Record<CoordinateBinding['kind'], CoordinateOutputKind> = {
+      'source.regular-dimension': 'dimension',
+      'regular.frame': 'frame',
+      'regular.base': 'regular-base',
+      'regular.vertex': 'position',
+      'source.division': 'division',
+      'point.affine': 'position',
+      'plane.equation-defined': 'plane',
+      'edge.meet-authored': 'edge',
+      'section.parallelogram': 'parallelogram',
+      'area.parallelogram-cross': 'vector',
+      'area.from-parallelogram': 'area',
       'source.length': 'length',
       'length.from-source': 'length',
       frame: 'frame',
@@ -470,6 +576,7 @@ export function inspectCoordinateProofDiagnostics(
       'edge.meet': 'edge',
       'section.boundary': 'boundary',
       'area.fan-cross': 'vector',
+      'area.edge-cross': 'vector',
       'vector.sum': 'vector',
       'area.from-cross': 'area',
     };
@@ -483,7 +590,8 @@ export function inspectCoordinateProofDiagnostics(
         a.output.corners > p.limits.sectionCorners ||
         (a.output.kind === 'edge' && a.output.corners > 2) ||
         (!['edge', 'boundary'].includes(a.output.kind) && a.output.corners !== 0) ||
-        (a.output.crossing && (a.output.kind !== 'edge' || a.output.corners !== 1 || a.introduces.length !== 1)) ||
+        (a.output.crossing &&
+          (a.output.kind !== 'edge' || a.output.corners !== 1 || a.introduces.length !== (a.binding === 'edge.meet-authored' ? 0 : 1))) ||
         (a.output.exactRoot && (a.id !== p.root.app || a.output.kind !== 'area')) ||
         (a.output.reduced && a.binding !== 'plane.normal')
       )
@@ -518,6 +626,34 @@ export function inspectCoordinateProofDiagnostics(
       if (!same(expected, actual)) issue('incomplete-scalar-layout', a.id);
       if (!a.cuePoints.length || !unique(a.cuePoints) || a.cuePoints.some((point) => !points.has(point)))
         issue('invalid-cue-allocation', a.id);
+    }
+    const pointAliases = new Set<string>(),
+      aliasTargets = new Set<string>(),
+      aliasNames = new Set<string>();
+    for (const alias of p.pointAliases ?? []) {
+      const app = apps.get(alias.owner)?.app;
+      const share = scalars.get(coordinateScalarKey({ owner: alias.owner, kind: 'edge.share' }));
+      const positions = (['x', 'y', 'z'] as const).map(
+        (axis) => scalars.get(coordinateScalarKey({ owner: alias.owner, kind: 'edge.corner', index: 0, axis }))?.valueKey,
+      );
+      if (
+        alias.source !== p.source ||
+        app?.binding !== 'edge.meet' ||
+        !app.output.crossing ||
+        !same(app.introduces, [alias.point]) ||
+        points.get(alias.point)?.owner !== alias.owner ||
+        !same(points.get(alias.point)?.parents, alias.edge) ||
+        share?.valueKey !== alias.shareKey ||
+        !same(positions, alias.positionKeys) ||
+        introduced.has(alias.target) ||
+        pointAliases.has(alias.point) ||
+        aliasTargets.has(alias.target) ||
+        aliasNames.has(plainName(alias.name))
+      )
+        issue('invalid-point-alias', alias.point);
+      pointAliases.add(alias.point);
+      aliasTargets.add(alias.target);
+      aliasNames.add(plainName(alias.name));
     }
     for (const scalar of p.scalars)
       if (!apps.has(scalar.slot.owner) || scalar.key !== coordinateScalarKey(scalar.slot)) issue('invalid-scalar-owner', scalar.key);
@@ -583,19 +719,28 @@ export function inspectCoordinateProofDiagnostics(
       }
       if (list[0].payload.kind === 'operation' && list[0].payload.phase === 'whole') {
         consume({ kind: 'operation', phase: 'whole' });
-        if (p.scalars.some((s) => s.slot.owner === owner && s.slot.kind !== 'fan-side-component' && s.termCount > 1))
+        if (
+          p.scalars.some((s) => s.slot.owner === owner && !['fan-side-component', 'affine.delta'].includes(s.slot.kind) && s.termCount > 1)
+        )
           issue('omitted-scalar-expansion', owner);
       } else {
         consume({ kind: 'operation', phase: 'formula' });
         const slots = legalSlots(app, p.root.app);
-        for (const slot of slots.filter((s) => s.kind === 'fan-side-component')) {
+        for (const slot of slots.filter((s) => s.kind === 'fan-side-component' || s.kind === 'affine.delta')) {
           consume({ kind: 'operation', phase: 'component', slot });
           expand(slot);
         }
-        consume({ kind: 'operation', phase: 'substitution' });
-        for (const slot of slots.filter((s) => s.kind !== 'fan-side-component')) {
+        if (p.layoutVersion >= 3 && app.binding === 'area.fan-cross') {
+          consume({ kind: 'operation', phase: 'fan-side', side: 1 });
+          consume({ kind: 'operation', phase: 'fan-side', side: 2 });
+        } else if (app.binding !== 'section.parallelogram') consume({ kind: 'operation', phase: 'substitution' });
+        for (const slot of slots.filter((s) => s.kind !== 'fan-side-component' && s.kind !== 'affine.delta')) {
           expand(slot);
           consume({ kind: 'operation', phase: 'component', slot });
+        }
+        if (app.binding === 'section.parallelogram') {
+          consume({ kind: 'operation', phase: 'equality', pair: 0 });
+          consume({ kind: 'operation', phase: 'equality', pair: 1 });
         }
         consume({ kind: 'operation', phase: 'completion' });
       }
@@ -633,12 +778,16 @@ export function inspectCoordinateProofDiagnostics(
         n.profile.maxSummands > 2
       )
         issue('invalid-row-profile', n.id);
-      const bases = rowBases(app, n.payload, scalars);
+      const bases = rowBases(app, n.payload, scalars, p.layoutVersion >= 3);
       if (n.profile.rows.length !== bases.length) issue('phase-row-count', n.id);
       for (const [at, row] of n.profile.rows.entries()) {
         const terms = row.scalars.map((ref) => (ref.kind === 'literal' ? (scalars.get(coordinateScalarKey(ref.slot))?.termCount ?? 0) : 1));
         const fanRow =
-          n.payload.kind === 'operation' && n.payload.phase === 'whole' && app.binding === 'area.fan-cross' && (at === 2 || at === 3);
+          n.payload.kind === 'operation' &&
+          n.payload.phase === 'whole' &&
+          app.binding === 'area.fan-cross' &&
+          p.layoutVersion < 3 &&
+          (at === 2 || at === 3);
         const nested = fanRow ? [0, 2, 4].map((i) => (terms[i] ?? 0) + (terms[i + 1] ?? 0)) : terms;
         const expected = Math.max(
           bases[at] ?? 0,
@@ -762,7 +911,7 @@ export function inspectCoordinateProofDiagnostics(
         deps = step?.dependsOn ?? [];
       if (!ids(deps) || !unique(deps) || !same([...deps].sort(), [...(requiredBlocks.get(block) ?? [])].sort()))
         issue('block-dependency-mismatch', block);
-      const intros = members.flatMap((id) => nodes.get(id)?.node.introduces ?? []);
+      const intros = members.flatMap((id) => nodes.get(id)?.node.introduces ?? []).filter((id) => !pointAliases.has(id));
       const names = step?.definedPoints ?? (step?.defines ? [step.defines] : []);
       // C0 defines display names, not point IDs; allocation still has to match the geometric count.
       if (!ids(names) || names.length !== intros.length || !unique(names) || (step?.defines !== undefined && names[0] !== step.defines))
@@ -771,7 +920,7 @@ export function inspectCoordinateProofDiagnostics(
     const rootKind = apps.get(p.root.app)?.app.output.exactRoot ? 'root.exact' : 'area.squared';
     const rootAlias = p.symbols.find((s) => s.kind === 'alias' && s.owner === p.root.app && s.slot.kind === rootKind);
     const expectedUses = rootAlias ? [rootAlias.id] : [];
-    if (p.layoutVersion === 2) {
+    if (p.layoutVersion === 2 || p.answerDefinitions) {
       const beforeAttachment = result.structuralIssues.length;
       const evidence = p.answerDefinitions!;
       if (!same(evidence.root, p.root) || evidence.rootCompletion !== p.completion[p.root.app])
@@ -846,7 +995,8 @@ export function serializeCoordinateProofDiagnostics(
   answer?: Pick<Solution, 'answerTex' | 'answerText' | 'answerDefinitions'>,
 ): SerializedCoordinateProofDiagnostics {
   const { proof, presentation } = diagnostics;
-  requireCoordinateC1Proof(proof);
+  const pointAliases = checkCoordinatePointAliases(proof, diagnostics.pointAliases ?? []);
+  if (presentation.layout !== 'c2a') requireCoordinateC1Proof(proof);
   const source = fingerprint(proof.source.fingerprint);
   const appMap = new Map(proof.applications.map((a) => [a.id, a]));
   const first = new Map<string, (typeof presentation.nodes)[number]>();
@@ -854,7 +1004,25 @@ export function serializeCoordinateProofDiagnostics(
   const result: SerializedCoordinateProofDiagnostics = {
     kind: 'coordinate-proof',
     schemaVersion: 1,
-    layoutVersion: diagnostics.answerDefinitions ? 2 : 1,
+    ...(proof.source.regular
+      ? { regular: { kind: proof.source.regular.kind, n: proof.source.regular.n, origin: proof.source.regular.origin } }
+      : {}),
+    layoutVersion: pointAliases.length ? 4 : presentation.layout === 'c2a' ? 3 : diagnostics.answerDefinitions ? 2 : 1,
+    ...(pointAliases.length
+      ? {
+          pointAliases: pointAliases.map((alias) => ({
+            point: alias.point,
+            target: alias.target,
+            owner: alias.owner,
+            source,
+            name: alias.name,
+            definition: alias.definition,
+            edge: [...alias.edge],
+            shareKey: stableKey(alias.share),
+            positionKeys: [alias.position.x, alias.position.y, alias.position.z].map(stableKey),
+          })),
+        }
+      : {}),
     ...(diagnostics.answerDefinitions
       ? {
           answerDefinitions: structuredClone(diagnostics.answerDefinitions),
@@ -874,7 +1042,7 @@ export function serializeCoordinateProofDiagnostics(
     limits: { ...proof.candidate.limits },
     usage: { ...proof.usage },
     applications: proof.applications.map((a) => {
-      requireCoordinateC1Application(a);
+      if (presentation.layout !== 'c2a') requireCoordinateC1Application(a);
       return {
         id: a.id,
         source: fingerprint(a.source),

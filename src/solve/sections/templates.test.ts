@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
+import { templateScene } from '../../test/scenes';
+import { createFigureSnapshot } from '../rules/figureSources';
 import { application, ref } from '../claim/core.testSupport';
 import { auxiliaryId } from '../claim/identity';
 import { applicationCost } from '../claim/policy';
@@ -110,6 +112,37 @@ describe('ordered section fragment composition', () => {
           if (fact.claim.kind === 'in-plane') expect(result.steps[0].lines[0]).toContain('in ');
         }
       }
+    }
+  });
+  it.each([
+    ['60', '\\dfrac{1}{2}'],
+    ['90', '0'],
+  ] as const)('prints an independently admitted %s degree source angle with both actual ray cues', (angle, cosine) => {
+    const scene = templateScene('parallelepiped', { a: '3', b: '4', angle, h: '5', foot: 'A' });
+    const snapshot = createFigureSnapshot(scene, [], {}, {});
+    if (!snapshot) throw Error('Expected admitted general figure');
+    const entry = Object.entries(snapshot.sources).find(([, source]) => source.claim.kind === 'angle');
+    if (!entry || entry[1].claim.kind !== 'angle' || entry[1].claim.target.kind !== 'rays')
+      throw Error('Expected an actual stated ray angle');
+    const binding = { kind: 'source.admit' as const, source: entry[0] },
+      checked = sourceAdmit.check(snapshot, binding, []);
+    if (!checked) throw Error('Expected independent source admission');
+    const app = application(snapshot, binding, [], checked.outputs),
+      proof: ReplayedProof = {
+        snapshot: snapshot.id,
+        context: { chapter: 'polyhedra', method: 'synthetic', allowBeyondSyllabus: false },
+        root: ref(app),
+        applications: [app],
+        cost: 0,
+        points: Object.fromEntries(Object.keys(snapshot.points).map((id) => [id, resolvePoint(snapshot, id)!])),
+      };
+    const plan = buildRenderPlan(snapshot, proof, [sourceAdmit]);
+    for (const locale of ['ru', 'en'] as const) {
+      setAppLocale(locale);
+      const result = renderProof(snapshot, proof, plan, createSectionMathTemplate(snapshot, proof));
+      expect(result.steps[0].lines).toEqual([`\\cos\\angle BAD=${cosine}`]);
+      expect(result.steps[0].cues.filter((c) => c.kind === 'segment')).toHaveLength(2);
+      expect(result.steps[0].note!.length).toBeLessThanOrEqual(NOTE_BUDGET);
     }
   });
   it('preserves canonical naming and cost when the input application order changes', () => {

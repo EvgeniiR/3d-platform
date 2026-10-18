@@ -1,3 +1,4 @@
+import { generalSolidRecipes } from './generalSource';
 /** Native base/height and face-orbit recipes; no nested solve or numerical oracle premises. */
 import { immutable } from '../claim/identity';
 import { radEq } from '../../math/rad';
@@ -16,6 +17,24 @@ import {
   appendRegularArea,
   appendTrianglePolygon,
 } from './nativeAreas';
+
+/** The source apothem and base inradius determine the altitude without an extra named side foot. */
+function appendPyramidHeight(plan: MetricSpine, centre: string): boolean {
+  const f = plan.base.figure;
+  if (f?.kind !== 'regular-pyramid') return false;
+  if (f.mode !== 'side-apothem' || ![3, 4, 6].includes(f.base.length)) return plan.pyramidHeight(centre);
+  if (!plan.ensureLength(f.base[0], f.base[1])) return false;
+  const origin: ClaimDemand = { kind: 'polygon-centre', point: centre, cycle: f.base },
+    normal: ClaimDemand = { kind: 'line-perp-plane', line: metricLine(f.apex, centre), plane: f.basePlane };
+  plan.add({ kind: 'pyramid.height-direction', apex: f.apex, centre, base: f.basePlane }, [origin]);
+  plan.add({ kind: 'pyramid.apothem-height', apex: f.apex, centre, base: f.basePlane }, [
+    { kind: 'regular-polygon', cycle: f.base },
+    origin,
+    normal,
+    lengthDemand(f.base[0], f.base[1]),
+  ]);
+  return true;
+}
 
 function baseHeightS0({ base, question }: SolidStrategyInput): readonly SolidRecipe[] {
   const figure = base.figure;
@@ -45,7 +64,7 @@ function baseHeightS0({ base, question }: SolidStrategyInput): readonly SolidRec
     if (!square) return [];
     plan.add({ kind: 'source.admit', source: square[0] });
     const centre: ClaimDemand = { kind: 'polygon-centre', point: foot, cycle };
-    plan.add({ kind: 'pyramid.stated-height', apex, centre: foot, base: basePlane }, [centre]);
+    if (!appendPyramidHeight(plan, foot)) return [];
     plan.add({ kind: 'pyramid.height-direction', apex, centre: foot, base: basePlane }, [centre]);
   }
   if (!plan.ensureLength(cycle[0], cycle[1]) || !plan.ensureLength(cycle[1], cycle[2])) return [];
@@ -141,7 +160,7 @@ function regularBaseVolume({ base, question }: SolidStrategyInput, hexagon: 'apo
     if (!plan.ensureLength(apex, foot)) return [];
   } else {
     const centre: ClaimDemand = { kind: 'polygon-centre', point: foot, cycle };
-    plan.add({ kind: 'pyramid.stated-height', apex, centre: foot, base: basePlane }, [centre]);
+    if (!appendPyramidHeight(plan, foot)) return [];
     plan.add({ kind: 'pyramid.height-direction', apex, centre: foot, base: basePlane }, [centre]);
   }
   for (const point of new Set([...cycle, foot])) if (!plan.membership(point, { kind: 'plane', plane: basePlane })) return [];
@@ -286,6 +305,7 @@ function octahedronCentralAxes({ base, question }: SolidStrategyInput): readonly
 export function planSolid(input: SolidStrategyInput): readonly SolidRecipe[] {
   const figure = input.base.figure;
   if (!figure) return [];
+  if (figure.kind === 'general-prism' || figure.kind === 'general-pyramid') return generalSolidRecipes(input);
   const hexagon =
     (figure.kind === 'regular-prism' && figure.bottom.length === 6) || (figure.kind === 'regular-pyramid' && figure.base.length === 6);
   if (hexagon) {
@@ -293,7 +313,7 @@ export function planSolid(input: SolidStrategyInput): readonly SolidRecipe[] {
     return immutable([...planner(input, 'apothem'), ...planner(input, 'equilateral')]);
   }
   if (input.question.kind === 'solid-surface-area')
-    return figure.kind === 'regular-pyramid' && figure.base.length === 8
+    return figure.kind === 'regular-pyramid' && [3, 8].includes(figure.base.length)
       ? immutable([...surface(input), ...surface(input, 'apothem', 'apothem')])
       : surface(input);
   if (figure.kind === 'box' || (figure.kind === 'regular-pyramid' && figure.base.length === 4)) return baseHeightS0(input);

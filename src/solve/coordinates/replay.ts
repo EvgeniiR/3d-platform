@@ -1,4 +1,6 @@
 /** Independent coordinate replay: exact operands, complete topology, retained ancestry and bounds. */
+import { coordinateCandidateKey, coordinateFanIndices } from './areaAlgebra';
+import { coordinateRegularTable } from './regularSources';
 import { RAD_ONE, RAD_ZERO, radDiv, radEq, radFromInt, radMul, radSign, radSqrt, radSub } from '../../math/rad';
 import { V3_ZERO, v3int, vAdd, vCross, vDot, vEq, vIsZero, vLenSq, vScale, vSub } from '../../math/vec3';
 import { crossSection } from '../../geometry/section';
@@ -33,6 +35,10 @@ import type {
 
 /** Coordinate arithmetic burden, separate from school rule/chapter costs. */
 export const COORDINATE_COST: Readonly<Record<CoordinateBinding['kind'], number>> = Object.freeze({
+  'source.regular-dimension': 0,
+  'regular.frame': 1,
+  'regular.base': 0,
+  'regular.vertex': 1,
   'source.division': 0,
   'point.affine': 2,
   'plane.equation-defined': 1,
@@ -50,16 +56,25 @@ export const COORDINATE_COST: Readonly<Record<CoordinateBinding['kind'], number>
   'plane.value': 1,
   'edge.meet': 2,
   'section.boundary': 1,
-  'area.fan-cross': 3,
+  'area.fan-cross': 5,
+  'area.edge-cross': 3,
   'vector.sum': 1,
   'area.from-cross': 2,
 });
+/** Historical C1 certificates retain their original valuation; current algebra charges both side differences. */
+export function coordinateOperationCost(kind: CoordinateBinding['kind'], legacy = false): number {
+  return legacy && kind === 'area.fan-cross' ? 3 : COORDINATE_COST[kind];
+}
 export type CoordinateSpend = (operations: number) => void;
 const equal = (a: unknown, b: unknown) => stableKey(a) === stableKey(b);
 function requireThat(condition: unknown): asserts condition {
   if (!condition) throw new Error('Invalid coordinate operation');
 }
 const FIELDS: Readonly<Record<CoordinateBinding['kind'], readonly string[]>> = {
+  'source.regular-dimension': ['parameter'],
+  'regular.frame': ['frame'],
+  'regular.base': ['frame'],
+  'regular.vertex': ['frame', 'point'],
   'source.division': ['point'],
   'point.affine': ['point', 'frame'],
   'plane.equation-defined': ['normal', 'plane'],
@@ -78,6 +93,7 @@ const FIELDS: Readonly<Record<CoordinateBinding['kind'], readonly string[]>> = {
   'edge.meet': ['plane', 'edge'],
   'section.boundary': ['plane'],
   'area.fan-cross': ['plane', 'index', 'symbol'],
+  'area.edge-cross': ['plane', 'index', 'symbol'],
   'vector.sum': ['first', 'second', 'symbol'],
   'area.from-cross': ['plane', 'sum'],
 };
@@ -176,7 +192,15 @@ export function evaluateCoordinate(
   spend: CoordinateSpend,
 ): Pick<CoordinateApplication, 'output' | 'introduces' | 'defines' | 'uses'> {
   spend(1 + premises.length);
-  requireThat(FIELDS[binding.kind] && equal(Object.keys(binding).sort(compare), ['kind', ...FIELDS[binding.kind]].sort(compare)));
+  requireThat(
+    FIELDS[binding.kind] &&
+      equal(
+        Object.keys(binding).sort(compare),
+        ['kind', ...FIELDS[binding.kind], ...(binding.kind === 'area.fan-cross' && binding.origin !== undefined ? ['origin'] : [])].sort(
+          compare,
+        ),
+      ),
+  );
   const read = <K extends CoordinateOutputKind>(at: number, kind: K): Extract<CoordinateOutput, { kind: K }> => {
     const output = premises[at];
     requireThat(output?.kind === kind);
@@ -188,6 +212,60 @@ export function evaluateCoordinate(
     defines: readonly string[] = [],
     uses: readonly string[] = [];
   switch (binding.kind) {
+    case 'source.regular-dimension': {
+      arity(0);
+      requireThat(source.regular && (binding.parameter === 'a' || binding.parameter === 'h'));
+      output = {
+        kind: 'dimension',
+        parameter: binding.parameter,
+        value: binding.parameter === 'a' ? source.regular.side : source.regular.height,
+      };
+      break;
+    }
+    case 'regular.frame': {
+      arity(2);
+      const a = read(0, 'dimension'),
+        h = read(1, 'dimension');
+      requireThat(
+        source.regular &&
+          a.parameter === 'a' &&
+          h.parameter === 'h' &&
+          radEq(a.value, source.regular.side) &&
+          radEq(h.value, source.regular.height),
+      );
+      output = {
+        kind: 'frame',
+        symbol: binding.frame,
+        origin: source.regular.origin === 'vertex' ? source.vertices[0] : null,
+        position: V3_ZERO,
+        axes: [v3int(1, 0, 0), v3int(0, 1, 0), v3int(0, 0, 1)],
+        ends: null,
+        lengths: [a.value, a.value, h.value],
+      };
+      defines = [binding.frame];
+      break;
+    }
+    case 'regular.base': {
+      arity(1);
+      const frame = read(0, 'frame');
+      requireThat(source.regular && frame.symbol === binding.frame);
+      spend(source.regular.n * 18);
+      const table = coordinateRegularTable(source.regular);
+      output = { kind: 'regular-base', frame: binding.frame, ...table };
+      uses = [binding.frame];
+      break;
+    }
+    case 'regular.vertex': {
+      arity(1);
+      const table = read(0, 'regular-base');
+      const index = source.vertices.indexOf(binding.point);
+      requireThat(
+        source.regular && table.frame === binding.frame && index >= 0 && vEq(table.vertices[index], source.points[binding.point].position),
+      );
+      output = { kind: 'position', frame: binding.frame, point: binding.point, value: table.vertices[index] };
+      uses = [binding.frame];
+      break;
+    }
     case 'source.division': {
       arity(0);
       const record = source.divisions?.[binding.point];
@@ -199,6 +277,7 @@ export function evaluateCoordinate(
         to: record.to,
         share: record.share,
         definition: record.definition,
+        ...(record.ratio ? { ratio: record.ratio } : {}),
       };
       break;
     }
@@ -546,14 +625,45 @@ export function evaluateCoordinate(
       arity(1);
       const polygon = read(0, 'boundary');
       const i = binding.index;
+      const origin = binding.origin ?? 0;
+      requireThat(Number.isInteger(origin) && origin >= 0 && origin < polygon.cycle.length);
+      const [p, q, r] = coordinateFanIndices(binding, polygon.cycle.length);
       requireThat(polygon.plane === binding.plane && Number.isInteger(i) && i >= 1 && i + 1 < polygon.cycle.length);
       spend(20);
       const value = vCross(
-        vSub(polygon.cycle[i].position, polygon.cycle[0].position),
-        vSub(polygon.cycle[i + 1].position, polygon.cycle[0].position),
+        vSub(polygon.cycle[q].position, polygon.cycle[p].position),
+        vSub(polygon.cycle[r].position, polygon.cycle[p].position),
       );
       requireThat(radSign(vDot(value, polygon.normal)) > 0);
-      output = { kind: 'vector', frame: polygon.frame, symbol: binding.symbol, role: 'fan', plane: polygon.plane, triangles: [i], value };
+      output = {
+        kind: 'vector',
+        frame: polygon.frame,
+        symbol: binding.symbol,
+        role: 'fan',
+        plane: polygon.plane,
+        triangles: [i],
+        ...(binding.origin !== undefined ? { fanOrigin: origin } : {}),
+        value,
+      };
+      defines = [binding.symbol];
+      uses = [polygon.plane];
+      break;
+    }
+    case 'area.edge-cross': {
+      arity(1);
+      const polygon = read(0, 'boundary'),
+        i = binding.index;
+      requireThat(polygon.plane === binding.plane && Number.isInteger(i) && i >= 0 && i < polygon.cycle.length);
+      spend(9);
+      output = {
+        kind: 'vector',
+        frame: polygon.frame,
+        symbol: binding.symbol,
+        role: 'edge-cross',
+        plane: polygon.plane,
+        boundaryEdges: [i],
+        value: vCross(polygon.cycle[i].position, polygon.cycle[(i + 1) % polygon.cycle.length].position),
+      };
       defines = [binding.symbol];
       uses = [polygon.plane];
       break;
@@ -568,11 +678,13 @@ export function evaluateCoordinate(
           a.frame === b.frame &&
           a.plane &&
           a.plane === b.plane &&
-          a.triangles?.length &&
-          b.triangles?.length,
+          ((a.triangles?.length && b.triangles?.length) || (a.boundaryEdges?.length && b.boundaryEdges?.length)),
       );
-      requireThat(['fan', 'sum'].includes(a.role) && ['fan', 'sum'].includes(b.role));
-      requireThat(a.triangles[a.triangles.length - 1] + 1 === b.triangles[0]);
+      requireThat(['fan', 'edge-cross', 'sum'].includes(a.role) && ['fan', 'edge-cross', 'sum'].includes(b.role));
+      requireThat(a.fanOrigin === b.fanOrigin);
+      const first = a.triangles ?? a.boundaryEdges!,
+        second = b.triangles ?? b.boundaryEdges!;
+      requireThat(first[first.length - 1] + 1 === second[0]);
       spend(3);
       output = {
         kind: 'vector',
@@ -580,7 +692,9 @@ export function evaluateCoordinate(
         symbol: binding.symbol,
         role: 'sum',
         plane: a.plane,
-        triangles: [...a.triangles, ...b.triangles],
+        ...(a.triangles
+          ? { triangles: [...a.triangles, ...b.triangles!], ...(a.fanOrigin !== undefined ? { fanOrigin: a.fanOrigin } : {}) }
+          : { boundaryEdges: [...a.boundaryEdges!, ...b.boundaryEdges!] }),
         value: vAdd(a.value, b.value),
       };
       defines = [binding.symbol];
@@ -596,12 +710,14 @@ export function evaluateCoordinate(
           sum.symbol === binding.sum &&
           sum.plane === polygon.plane &&
           sum.frame === polygon.frame &&
-          ['fan', 'sum'].includes(sum.role),
+          ['fan', 'edge-cross', 'sum'].includes(sum.role),
       );
       requireThat(
         equal(
-          sum.triangles,
-          Array.from({ length: polygon.cycle.length - 2 }, (_, i) => i + 1),
+          sum.triangles ?? sum.boundaryEdges,
+          sum.triangles
+            ? Array.from({ length: polygon.cycle.length - 2 }, (_, i) => i + 1)
+            : Array.from({ length: polygon.cycle.length }, (_, i) => i),
         ),
       );
       spend(6);
@@ -621,8 +737,9 @@ export function replayCoordinate(
   candidate: CoordinateCandidate,
   options: { budget?: CoordinateBudget } = {},
 ): CoordinateReplayResult {
+  let budget: CoordinateBudget | undefined;
   try {
-    const budget =
+    budget =
       options.budget ??
       (source.target.kind !== 'section' || Object.keys(source.divisions ?? {}).length ? new CoordinateBudget(candidate.limits) : undefined);
     budget?.beginReplay(candidate);
@@ -647,7 +764,7 @@ export function replayCoordinate(
     bound('applications', candidate.applications.length);
     if (
       candidate.source !== source.fingerprint ||
-      !['box-native-fan', 'box-affine-defined-fan', 'box-parallelogram'].includes(candidate.recipe)
+      !['box-native-fan', 'box-affine-defined-fan', 'box-parallelogram', 'polygon-vector-area'].includes(candidate.recipe)
     )
       return { status: 'invalid', reason: 'source' };
     const checked = new Map<string, CoordinateApplication>(),
@@ -656,6 +773,9 @@ export function replayCoordinate(
       symbols = new Map<string, string>(),
       introductions = new Set<string>();
     let cost = 0;
+    const general = candidate.applications.some(
+      (app) => app.binding.kind === 'length.from-source' || app.binding.kind === 'regular.frame' || app.binding.kind === 'point.affine',
+    );
     for (const app of candidate.applications) {
       if (app.source !== source.fingerprint || app.id !== coordinateApplicationId(app.binding) || checked.has(app.id))
         return { status: 'invalid', reason: 'identity' };
@@ -694,7 +814,11 @@ export function replayCoordinate(
       checked.set(app.id, app);
       depths.set(app.id, depth);
       ancestry.set(app.id, ancestors);
-      cost += COORDINATE_COST[app.binding.kind] + result.introduces.length * 2;
+      cost +=
+        (app.binding.kind === 'regular.base'
+          ? source.regular!.n - 1 + (source.regular!.origin === 'center' || source.regular!.kind === 'pyramid' ? source.regular!.n : 0)
+          : coordinateOperationCost(app.binding.kind, !general)) +
+        result.introduces.length * 2;
     }
     const root = checked.get(candidate.root.app);
     if (
@@ -705,8 +829,9 @@ export function replayCoordinate(
     )
       return { status: 'invalid', reason: 'target' };
     if (ancestry.get(root.id)!.size + 1 !== checked.size) return { status: 'invalid', reason: 'ancestry' };
-    const expectedRecipe =
-      root.binding.kind === 'area.from-parallelogram'
+    const expectedRecipe = candidate.applications.some((app) => app.binding.kind === 'area.edge-cross')
+      ? 'polygon-vector-area'
+      : root.binding.kind === 'area.from-parallelogram'
         ? 'box-parallelogram'
         : source.target.kind === 'section' && !Object.keys(source.divisions ?? {}).length
           ? 'box-native-fan'
@@ -742,6 +867,7 @@ export function replayCoordinate(
       }),
     };
   } catch (error) {
+    if (error instanceof CoordinateLimitError) budget?.recordCap(error.cap);
     return { status: 'invalid', reason: error instanceof CoordinateLimitError ? 'limit' : 'operation' };
   }
 }
@@ -757,11 +883,20 @@ export function replayCoordinateCandidates(
   try {
     budget = options.budget ?? new CoordinateBudget(limits);
     budget.constrain(limits);
-  } catch {
+  } catch (error) {
+    if (error instanceof CoordinateLimitError) options.budget?.recordCap(error.cap);
     return { status: 'invalid', reason: 'limit', usage: options.budget?.usage ?? coordinateUsage() };
   }
-  if (!candidates.length || candidates.length > 2 || new Set(candidates.map((c) => c.recipe)).size !== candidates.length)
+  try {
+    if (
+      !candidates.length ||
+      candidates.length > budget.limits.candidates ||
+      new Set(candidates.map(coordinateCandidateKey)).size !== candidates.length
+    )
+      return { status: 'invalid', reason: 'candidates', usage: budget.usage };
+  } catch {
     return { status: 'invalid', reason: 'candidates', usage: budget.usage };
+  }
   const proofs = [];
   for (const candidate of candidates) {
     const result = replayCoordinate(source, candidate, { budget });

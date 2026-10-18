@@ -1,3 +1,5 @@
+import { withDistinctTitles } from './restatedLines';
+import { schoolSegmentPlaneContinuation } from './traceSchoolContinuation';
 import { tr } from '../i18n/messages';
 /**
  * The trace method (“Trace method”): the section of a polyhedron built the way it is
@@ -36,7 +38,8 @@ import { tr } from '../i18n/messages';
  * points from them. Each way through — faces only, or through one or two sections — is a
  * route priced by `routes.ts`; the cheapest is shown and the others are listed.
  *
- * What the method does not do is draw any other auxiliary plane — an internal projection —
+ * General incidence carriers add goal-relevant triangular sections through named native vertices,
+ * each side lying on a native face. The method does not construct an internal projection
  * or derive a parallel by similarity: where a face plane can be reached only that way, the
  * method says which face plane it could not reach and what it had there, and the geometric
  * or the coordinate argument stays available (D-091).
@@ -47,7 +50,7 @@ import { type V3, vEq } from '../math/vec3';
 import { meetingPointName, segmentMeetsPlane } from './segmentPlane';
 import { constructedSection } from './sectionKind';
 import { carrierName, type CarrierRef } from './planarRatio';
-import { chooseRoute, compareRoutes, routeCost, routeKey, routeLabels, type RouteCode, type RouteOption, type StepKind } from './routes';
+import { chooseRoute, compareRoutes, routeCost, routeKey, routeLabels, type RouteCode, type RouteOption } from './routes';
 import {
   alphaCorners,
   constructedPair,
@@ -64,6 +67,7 @@ import { solveSegmentPlane } from './segmentPlaneCoordinates';
 import { bindRefusalKind, otherMethodsTail } from './methodSupport';
 import {
   getTaskSpec,
+  type MethodSolveOutcome,
   type Cue,
   type GivenPlane,
   type Pt,
@@ -76,13 +80,15 @@ import {
 import {
   Face,
   MISMATCH_TEXT,
+  TRACE_VERTEX_UNSUPPORTED,
+  chooseOtherMethods,
   NAME_ORDER,
   PlaneTrace,
   RouteRun,
   TraceMeasure,
+  TraceContext,
   TraceOutcome,
   TraceRoute,
-  TraceSegmentMeasure,
   TraceVertexProofs,
   Work,
   mismatchFor,
@@ -90,6 +96,7 @@ import {
 import { inPlane, onLine, readFaces, verticesStep, withinSegment } from './traceFaces';
 import { carrierRef } from './traceSentences';
 import { traceContext } from './traceContext';
+import { noSearchDiagnostics } from './searchDiagnostics';
 import { runRoute } from './traceRoute';
 
 /**
@@ -103,11 +110,15 @@ import { runRoute } from './traceRoute';
  * the caller that will speak of such a corner afterwards needs the construction to call it
  * the same.
  */
-export function traceConstruction(input: SolveInput, names: readonly { at: V3; name: string }[] = []): TraceOutcome {
-  const work = traceWork(input, names, null);
+export function traceConstruction(
+  input: SolveInput,
+  names: readonly { at: V3; name: string }[] = [],
+  auxiliaryCarrierLimit?: number,
+): TraceOutcome {
+  const work = traceWork(input, names, null, auxiliaryCarrierLimit);
   if (!work.ok) return work;
   if ('full' in work) return work.full;
-  return { ok: false, error: mismatchFor() };
+  return { ok: false, error: mismatchFor(), search: work.search, carrierGeneration: work.carrierGeneration };
 }
 
 /**
@@ -132,7 +143,7 @@ export function traceOnPlane(
   const shaped = (option: (typeof options)[number]) => ({ ...option, code: option.route });
   return (
     (route && options.find((option) => routeKey(option.route) === routeKey(route))) ||
-    options.reduce((best, option) => (compareShapes(shaped(option), shaped(best)) < 0 ? option : best))
+    options.reduce((best, option) => (compareRoutes(shaped(option), shaped(best)) < 0 ? option : best))
   );
 }
 
@@ -142,11 +153,11 @@ export function traceOnPlane(
  * argues on each (stage 7, E): a trace that reaches the carrier through another section may put a
  * different point on the drawing — the textbook's point beyond the figure in §7 пр. 5.
  */
-export function tracesOnPlane(
+function tracesOnPlane(
   input: SolveInput,
   carrier: CarrierRef,
   names: readonly { at: V3; name: string }[] = [],
-): { ok: true; traces: Extract<PlaneTrace, { ok: true }>[] } | { ok: false; error: string } {
+): { ok: true; traces: Extract<PlaneTrace, { ok: true }>[]; search?: SolveOutcome['search'] } | Extract<PlaneTrace, { ok: false }> {
   const work = traceWork(
     input,
     names,
@@ -163,8 +174,11 @@ export function tracesOnPlane(
     };
   return {
     ok: true,
+    search: work.search,
     traces: work.partial.map((option) => ({
       ok: true,
+      carrierGeneration: work.carrierGeneration,
+      search: work.search,
       steps: option.steps,
       line: option.line,
       points: option.points,
@@ -178,24 +192,52 @@ export function tracesOnPlane(
   };
 }
 
-/** The route order of `routes.ts` over trace routes, which carry their steps rather than a solution. */
-function compareShapes(a: { code: RouteCode; label: string; shape: StepKind[]; steps: SolutionStep[] }, b: typeof a): number {
-  const option = (route: typeof a): RouteOption => ({
-    code: route.code,
-    label: route.label,
-    cost: routeCost(route.shape),
-    shape: route.shape,
-    solution: { question: '', answerTex: '', cues: [], warnings: [], steps: route.steps },
-  });
-  return compareRoutes(option(a), option(b));
+/** Retain each actual construction invocation, including repeated carrier discovery on different planes. */
+function combinedTraceSearch(searches: readonly SolveOutcome['search'][]): SolveOutcome['search'] {
+  const generation = searches.flatMap(
+    (search, index) =>
+      (search && 'generation' in search ? search.generation : undefined)?.map((stage) => ({ ...stage, id: `${stage.id}:${index + 1}` })) ??
+      [],
+  );
+  return generation.length
+    ? noSearchDiagnostics(
+        'traces',
+        'deterministic-construction',
+        generation.some((stage) => stage.capHit) ? 'generation-budget' : undefined,
+        generation,
+      )
+    : undefined;
 }
 
-function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[], target: readonly V3[] | null): Work {
-  const prepared = traceContext(input, names, target);
+function traceWork(
+  input: SolveInput,
+  names: readonly { at: V3; name: string }[],
+  target: readonly V3[] | null,
+  auxiliaryCarrierLimit?: number,
+): Work {
+  const prepared = traceContext(input, names, target, auxiliaryCarrierLimit);
   if ('stop' in prepared) return prepared.stop;
   const { ctx } = prepared;
+  const work = traceWorkOnContext(ctx, target);
+  const generation = ctx.carrierGeneration;
+  if (!generation) return work;
+  const evidence = {
+    carrierGeneration: generation,
+    search: noSearchDiagnostics('traces', 'deterministic-construction', generation.capHit ? 'generation-budget' : undefined, [
+      {
+        id: 'trace-carriers',
+        examined: generation.candidatesExamined,
+        generated: generation.produced,
+        capHit: generation.capHit,
+        limits: { carriers: generation.limit },
+      },
+    ]),
+  };
+  return 'full' in work ? { ...work, ...evidence, full: { ...work.full, ...evidence } } : { ...work, ...evidence };
+}
 
-  // ─── the routes: faces only, one diagonal section, and two where one is not enough ───
+function traceWorkOnContext(ctx: TraceContext, target: readonly V3[] | null): Work {
+  // Routes use native faces alone, one justified auxiliary carrier, or a pair.
   const targetFace = target
     ? ([...ctx.read.faces, ...ctx.sections].find(
         (carrier) => carrier.vertices.length === target.length && target.every((at) => carrier.vertices.some((v) => vEq(v, at))),
@@ -204,10 +246,12 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
   if (target && !targetFace) {
     return {
       ok: false,
-      error: tr(
-        'Секущая плоскость не даёт следа, который метод следов строит на этой плоскости: она не грань и не диагональное сечение фигуры, или параллельна ей. {{0}}',
-        [ctx.chooseOther],
-      ),
+      error: ctx.carrierGeneration?.capHit
+        ? tr('Платформа проверила не все вспомогательные плоскости: поиск построения этого сечения не завершён. {{0}}', [ctx.chooseOther])
+        : tr(
+            'Платформа пока не строит след на этой вспомогательной плоскости по данным задачи, либо она параллельна секущей плоскости. {{0}}',
+            [ctx.chooseOther],
+          ),
     };
   }
   const runs: { route: Face[]; run: RouteRun }[] = [];
@@ -224,11 +268,22 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
     for (let i = 0; i < ctx.sections.length; i += 1)
       for (let j = i + 1; j < ctx.sections.length; j += 1) attempt([ctx.sections[i], ctx.sections[j]]);
   }
-  if (runs.length === 0) return { ok: false, error: faceError ?? ctx.mismatch };
+  if (runs.length === 0)
+    return {
+      ok: false,
+      error: ctx.carrierGeneration?.capHit
+        ? tr('Платформа проверила не все вспомогательные плоскости: поиск построения этого сечения не завершён. {{0}}', [ctx.chooseOther])
+        : (faceError ?? ctx.mismatch),
+    };
   const described = runs.map(({ route, run }) => ({
     run,
     code: { kind: 'traces', sections: route.map((section) => section.refs.map((point) => point.id)) } as RouteCode,
-    label: route.length === 0 ? routeLabels.tracesFaces() : routeLabels.tracesSections(route.map((section) => section.name.display)),
+    label:
+      route.length === 0
+        ? routeLabels.tracesFaces()
+        : route.some((section) => section.section?.auxiliary)
+          ? tr('следами через вспомогательные плоскости {{0}}', [route.map((section) => section.name.display).join(tr(' и '))])
+          : routeLabels.tracesSections(route.map((section) => section.name.display)),
     shape: run.shape,
     steps: run.steps,
   }));
@@ -257,7 +312,7 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
     built: run.built,
     known: run.known,
   }));
-  const best = routes.reduce((chosen, option) => (compareShapes(option, chosen) < 0 ? option : chosen));
+  const best = routes.reduce((chosen, option) => (compareRoutes(option, chosen) < 0 ? option : chosen));
   return {
     ok: true,
     full: {
@@ -281,18 +336,15 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
  * The line of such a segment is the line of an edge, and the plane meets an edge at a corner
  * of its section. The construction is the trace on a face that holds the edge, with the steps
  * it needs (`tracesOnPlane`): it ends where the meeting point is a point of the drawing, and
- * the rest of the section is not drawn. The number is then read the way the coordinate method
- * reads it (`solveSegmentPlane`), without finding the point again — or from the statement
- * itself, where the plane is drawn through the point that gives the division. A segment that is
+ * the rest of the section is not drawn. A checked continuation derives the measure from the
+ * retained construction. The geometric method requires this certificate; the trace method
+ * may retain an explicitly identified coordinate continuation. A segment that is
  * not on an edge has no such corner to build, and the method says so instead of answering by
  * other means (D-091).
  */
-function solveSegmentPlaneByTraces(
-  kind: 'segment-plane-ratio' | 'segment-plane-length',
-  input: SolveInput,
-  measureSegment?: TraceSegmentMeasure,
-): SolveOutcome {
-  const chooseCoordinate = otherMethodsTail(kind, 'traces');
+export function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment-plane-length', input: SolveInput): MethodSolveOutcome {
+  const schoolOnly = input.method === 'synthetic';
+  const chooseCoordinate = otherMethodsTail(kind, input.method ?? 'traces');
   const fieldOrError = planeOfSlot(input, 'plane');
   if (typeof fieldOrError === 'string') return { ok: false, error: fieldOrError };
   const field = fieldOrError;
@@ -350,9 +402,13 @@ function solveSegmentPlaneByTraces(
   if (!read.ok) return read;
   // The two faces of the edge each carry a trace through the meeting; the cheapest route of either is the default.
   let failure: string | null = null;
+  const generationSearches: SolveOutcome['search'][] = [];
+  const schoolAttempts: NonNullable<SolveOutcome['search']>[] = [];
   const byRoute = new Map<string, RouteOption>();
+  const continuations = new Map<Solution, Extract<MethodSolveOutcome, { ok: true }>>();
   for (const face of read.faces.filter((candidate) => inPlane(candidate, a.position) && inPlane(candidate, b.position))) {
     const traced = tracesOnPlane(input, carrierRef(face), [{ at: meeting.point, name }]);
+    generationSearches.push(traced.search);
     if (!traced.ok) {
       failure ??= traced.error;
       continue;
@@ -360,31 +416,70 @@ function solveSegmentPlaneByTraces(
     for (const trace of traced.traces) {
       // The trace must reach the meeting itself, as a point it names.
       if (!trace.points.some((entry) => vEq(entry.point.position, meeting.point))) continue;
-      const coordinates = solveSegmentPlane(input, kind, { before: trace.steps, prefix: 'traces-' });
-      if (!coordinates.ok) return coordinates;
-      // The share the construction established finishes the solution; the coordinates only certify it (D-069).
-      const school =
-        trace.known && trace.built
-          ? measureSegment?.(kind, input, { route: { steps: trace.steps, known: trace.known, built: trace.built }, meeting: meeting.point })
-          : null;
-      const tail: Extract<SolveOutcome, { ok: true }> = school
-        ? { ok: true, solution: { ...coordinates.solution, steps: [...trace.steps, ...school] } }
-        : coordinates;
+      const school = schoolSegmentPlaneContinuation(kind, input, trace, { id: `trace-${name}`, name, position: meeting.point });
+      if (school.search) schoolAttempts.push(school.search);
+      if (!school.ok && schoolOnly) continue;
+      const measured = school.ok ? school : solveSegmentPlane(input, kind, { before: trace.steps, prefix: 'traces-' });
+      if (!measured.ok) {
+        failure ??= measured.error;
+        continue;
+      }
+      const continuation: Extract<MethodSolveOutcome, { ok: true }> = school.ok
+        ? school
+        : {
+            ...measured,
+            solution: { ...measured.solution, argument: 'traces-coordinate' },
+            search: {
+              status: 'not-searched',
+              family: 'traces',
+              outcome: 'coordinate-continuation',
+              schoolAttempts: school.search ? [school.search] : [],
+            },
+          };
+      continuations.set(measured.solution, continuation);
       const option: RouteOption = {
         code: trace.route,
         label: trace.label,
         cost: routeCost(trace.shape),
         shape: trace.shape,
-        solution: tail.solution,
+        solution: measured.solution,
       };
       const kept = byRoute.get(routeKey(option.code));
       if (!kept || compareRoutes(option, kept) < 0) byRoute.set(routeKey(option.code), option);
     }
   }
   const options = [...byRoute.values()];
-  if (options.length === 0) return { ok: false, error: failure ?? `${MISMATCH_TEXT} ${chooseCoordinate}` };
-  // One route and no choice to honour: the solution carries no route field.
-  return { ok: true, solution: options.length === 1 && !input.route ? options[0].solution : chooseRoute(options, input.route) };
+  const search = combinedTraceSearch(generationSearches);
+  if (options.length === 0)
+    return {
+      ok: false,
+      error:
+        schoolOnly && schoolAttempts.length
+          ? tr('Не удалось завершить точное школьное доказательство для этих данных. {{0}}', [chooseCoordinate])
+          : (failure ?? `${MISMATCH_TEXT} ${chooseCoordinate}`),
+      search: schoolAttempts.length
+        ? { ...(search ?? noSearchDiagnostics('trace-measure', 'continuation-refused')), schoolAttempts }
+        : search,
+    };
+  // Preserve the chosen route’s own proof and failed attempts; rival routes never lend evidence.
+  const selected =
+    (input.route && options.find((o) => routeKey(o.code) === routeKey(input.route!))) ||
+    options.reduce((best, option) => (compareRoutes(option, best) < 0 ? option : best));
+  const continuation = continuations.get(selected.solution)!;
+  const solution =
+    options.length === 1 && !input.route
+      ? continuation.solution
+      : chooseRoute(
+          options.map((option) => ({ ...option, solution: continuations.get(option.solution)!.solution })),
+          input.route,
+        );
+  return {
+    ...continuation,
+    solution,
+    search: continuation.search
+      ? { ...continuation.search, ...(search && 'generation' in search && search.generation ? { generation: search.generation } : {}) }
+      : search,
+  };
 }
 
 /**
@@ -432,49 +527,58 @@ class UnmeasuredRoute extends Error {
   }
 }
 
+/** The completed contour also lists its vertices; both are the same construction conclusion. */
+function finishConstructionContour(proved: readonly SolutionStep[], vertices: SolutionStep): SolutionStep[] {
+  const closing = proved.at(-1);
+  if (closing?.id !== 'traces-close') return [...proved, vertices];
+  return [...proved.slice(0, -1), { ...closing, lines: [...new Set([...closing.lines, ...vertices.lines])] }];
+}
+
 /** The trace method as a solver: the construction, then the same measurement every method ends with. */
 export function solveTraces(
   kind: TaskKind,
   input: SolveInput,
   measure: TraceMeasure,
   proveVertices: TraceVertexProofs,
-  measureSegment?: TraceSegmentMeasure,
-): SolveOutcome {
-  const outcome = solveTracesFor(kind, input, measure, proveVertices, measureSegment);
-  return outcome.ok ? outcome : { ok: false, error: bindRefusalKind(outcome.error, kind) };
+): MethodSolveOutcome {
+  const outcome = solveTracesFor(kind, input, measure, proveVertices);
+  return outcome.ok
+    ? { ...outcome, solution: { ...outcome.solution, steps: withDistinctTitles(outcome.solution.steps) } }
+    : { ...outcome, error: bindRefusalKind(outcome.error, kind) };
 }
 
-function solveTracesFor(
-  kind: TaskKind,
-  input: SolveInput,
-  measure: TraceMeasure,
-  proveVertices: TraceVertexProofs,
-  measureSegment?: TraceSegmentMeasure,
-): SolveOutcome {
+function solveTracesFor(kind: TaskKind, input: SolveInput, measure: TraceMeasure, proveVertices: TraceVertexProofs): MethodSolveOutcome {
   if (input.surfaceError) return { ok: false, error: input.surfaceError };
-  if (kind === 'segment-plane-ratio' || kind === 'segment-plane-length') return solveSegmentPlaneByTraces(kind, input, measureSegment);
+  if (kind === 'segment-plane-ratio' || kind === 'segment-plane-length') return solveSegmentPlaneByTraces(kind, input);
   if (kind === 'construct-parallel-sections') return solveParallelSections(input, proveVertices);
   const construction = traceConstruction(input);
   if (!construction.ok) return construction;
+  const finish = (outcome: SolveOutcome): SolveOutcome => ({ ...outcome, ...(construction.search ? { search: construction.search } : {}) });
   if (kind === 'construct-section') {
     // The answer of a construction is the section built; the trace construction is the argument.
     const { step, polygonCue, corners } = verticesStep(construction.polygon, construction.labels, tr('Сечение построено: его вершины.'));
-    return {
-      ok: true,
-      solution: routed(construction, input, (route) => ({
-        question: getTaskSpec(kind).title,
-        steps: [...proveVertices(input, route), step],
-        ...constructedSection(construction.polygon, construction.labels),
-        cues: [polygonCue, ...corners],
-        warnings: [],
-      }))!,
-    };
+    const solution = routed(construction, input, (route) => {
+      const proved = proveVertices(input, route);
+      return proved
+        ? {
+            question: getTaskSpec(kind).title,
+            steps: finishConstructionContour(proved, step),
+            ...constructedSection(construction.polygon, construction.labels),
+            cues: [polygonCue, ...corners],
+            warnings: [],
+          }
+        : null;
+    });
+    return finish(solution ? { ok: true, solution } : { ok: false, error: `${TRACE_VERTEX_UNSUPPORTED} ${chooseOtherMethods()}` });
   }
   const given = planeOfSlot(input, 'plane');
   if (typeof given === 'string') return { ok: false, error: given };
   // The construction is the method's own. What it measures (the area, or what the polygon is called)
   // is read from the vertices the construction located (`traceMeasurement.ts`), route by route.
+  let hasJustifiedRoute = false;
   const solution = routed(construction, input, (route) => {
+    if (!proveVertices(input, route)) return null;
+    hasJustifiedRoute = true;
     const measured = measure(kind === 'section-kind' ? 'section-kind' : 'section', input, {
       route,
       polygon: construction.polygon,
@@ -483,6 +587,7 @@ function solveTracesFor(
     if (!measured) return null;
     return {
       question: getTaskSpec(kind === 'section-kind' ? kind : 'section').title,
+      argument: measured.argument,
       steps: measured.steps,
       answerTex: measured.answerTex,
       ...(measured.answerText === undefined ? {} : { answerText: measured.answerText }),
@@ -490,7 +595,16 @@ function solveTracesFor(
       warnings: [],
     };
   });
-  return solution ? { ok: true, solution } : { ok: false, error: mismatchFor() };
+  return finish(
+    solution
+      ? { ok: true, solution }
+      : {
+          ok: false,
+          error: !hasJustifiedRoute
+            ? `${TRACE_VERTEX_UNSUPPORTED} ${chooseOtherMethods()}`
+            : tr('Платформа пока не выводит точное измерение этого сечения.') + ' ' + chooseOtherMethods(),
+        },
+  );
 }
 
 /**
@@ -524,7 +638,8 @@ function solveParallelSections(input: SolveInput, proveVertices: TraceVertexProo
     .filter((point) => point.kind === 'aux')
     .map((point, index) => ({ id: `trace-alpha-aux-${index}`, name: plainName(point.label.display), position: point.at }));
   const second = run(beta, [...alphaCorners(alphaPolygon, labels.alpha), ...auxiliary]);
-  if (!second.ok) return second;
+  const search = combinedTraceSearch([first.search, second.search]);
+  if (!second.ok) return { ...second, search };
 
   const heading = (given: GivenPlane, second: boolean, polygon: readonly V3[]): SolutionStep => {
     const [p, q] = given.through;
@@ -548,12 +663,13 @@ function solveParallelSections(input: SolveInput, proveVertices: TraceVertexProo
       cues: [cue],
     };
   };
-  const block = (construction: Extract<TraceOutcome, { ok: true }>, second: boolean): SolutionStep[] => {
+  const block = (construction: Extract<TraceOutcome, { ok: true }>, second: boolean): SolutionStep[] | null => {
     const color = second ? 'b' : 'a';
     const { step } = verticesStep(construction.polygon, construction.labels, tr('Сечение построено: его вершины.'));
     const route = construction.routes.find((candidate) => candidate.steps === construction.steps)!;
     const proved = proveVertices(inputs.get(second ? beta : alpha)!, route);
-    const all = [...proved, step].map((one) => retinted(one, color));
+    if (!proved) return null;
+    const all = finishConstructionContour(proved, step).map((one) => retinted(one, color));
     // The construction calls its plane α; the second one is β, and its steps must say so.
     const asBeta = (one: SolutionStep): SolutionStep => ({
       ...one,
@@ -570,15 +686,19 @@ function solveParallelSections(input: SolveInput, proveVertices: TraceVertexProo
     return (second ? all.map(asBeta) : all).map(owned);
   };
 
+  const firstBlock = block(first, false),
+    secondBlock = block(second, true);
+  if (!firstBlock || !secondBlock) return { ok: false, error: `${TRACE_VERTEX_UNSUPPORTED} ${chooseOtherMethods()}`, search };
   return {
     ok: true,
+    search,
     solution: {
       question: getTaskSpec('construct-parallel-sections').title,
       steps: [
         heading(alpha, false, alphaPolygon),
-        ...block(first, false),
+        ...firstBlock,
         heading(beta, true, betaPolygon),
-        ...block(second, true),
+        ...secondBlock,
         parallelPlanesByLinesStep(
           alpha,
           beta,

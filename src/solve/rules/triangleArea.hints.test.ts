@@ -3,6 +3,7 @@ import { parseExact as q } from '../../math/parse';
 import { v3int } from '../../math/vec3';
 import { compare, factKey, freezeSnapshot, stableKey } from '../claim/identity';
 import type { Claim, ProofSnapshot, RuleBinding, RuleSpec, RuleView, Triple } from '../claim/types';
+import { graphRule } from '../claim/core.testSupport';
 import { focusRules } from '../planning/focus';
 import type { RuleDemand } from '../planning/demandTypes';
 import { areaBaseAltitude, areaEquilateral, areaHeron, areaRightTriangle, areaEdgeScale } from './triangleArea';
@@ -46,6 +47,18 @@ function propose(rule: RuleSpec, snapshot: ProofSnapshot, claims: readonly Claim
 }
 
 describe('finite triangle area proposal hints', () => {
+  it('discovers a proved polygon fan without retained planes or requested triangle bindings', () => {
+    const f = fixture();
+    const claims: Claim[] = [...f.facts, { kind: 'convex-polygon', cycle: first }];
+    const proposals = propose(areaRightTriangle, f.snapshot, claims).proposals;
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0].binding).toEqual(f.demands[0].binding);
+    const view: RuleView = { snapshot: f.snapshot, facts: claims.map((claim) => ({ key: factKey(claim), claim })), spend: () => true };
+    expect([...areaRightTriangle.boundDiscovery!.propose(view, f.demands[0].binding)]).toEqual(proposals);
+    const missing = claims.filter((claim) => factKey(claim) !== factKey(f.groups[0][1]));
+    expect(propose(areaRightTriangle, f.snapshot, missing).proposals).toEqual([]);
+  });
+
   it('discovers PBQ and DU0V0 from explicit demands without adding planes or supplying missing premises', () => {
     const f = fixture(),
       [focused] = focusRules(f.snapshot, f.demands, [areaRightTriangle]);
@@ -85,11 +98,11 @@ describe('finite triangle area proposal hints', () => {
     });
     const baseline = propose(areaRightTriangle, snapshot, f.facts);
     expect(baseline.proposals.map((proposal) => proposal.binding)).toEqual(f.demands.map((demand) => demand.binding));
-    expect(baseline.spent).toBe(10); // Four plane scans, three vertex bindings per unique triangle.
+    expect(baseline.spent).toBe(10 + f.facts.length); // Plane enumeration and the paid polygon-fact scan.
     expect(propose(areaRightTriangle, snapshot, f.facts, [])).toEqual(baseline);
     const duplicate = propose(areaRightTriangle, snapshot, f.facts, [first, first, second]);
     expect(duplicate.proposals).toEqual(baseline.proposals);
-    expect(duplicate.spent).toBe(23); // Two retained-order keys and three charged duplicate hint lookups.
+    expect(duplicate.spent).toBe(23 + f.facts.length); // Two retained-order keys and three charged duplicate hint lookups.
     const onePlane = freezeSnapshot({ ...f.snapshot, planes: { original: { triple: first } } });
     expect(propose(areaRightTriangle, onePlane, f.facts, [second]).proposals.map((proposal) => proposal.binding)).toEqual(
       f.demands.map((demand) => demand.binding),
@@ -139,15 +152,19 @@ describe('finite triangle area proposal hints', () => {
         yield* rule.propose(view);
       },
     }));
-    for (const rule of focusRules(f.snapshot, demands, registry)) propose(rule, f.snapshot, f.facts, [['B', 'Q', 'U0']]);
+    for (const rule of focusRules(f.snapshot, demands, [
+      ...registry,
+      graphRule({ kind: 'section.noncollinear-area', triangle: ['B', 'Q', 'U0'] }, [], []),
+    ]))
+      propose(rule, f.snapshot, f.facts, [['B', 'Q', 'U0']]);
     expect([...seen.values()]).toEqual([[first], [second], [first], [second], undefined]);
   });
 
   it('charges each hinted scan, normalization, lookup and emission and stops at the supplied budget', () => {
     const f = fixture();
-    expect(propose(areaRightTriangle, f.snapshot, f.facts, [first, second]).spent).toBe(14);
-    expect(propose(areaRightTriangle, f.snapshot, f.facts, [first, first, second]).spent).toBe(17);
-    for (let limit = 0; limit <= 14; limit++) {
+    expect(propose(areaRightTriangle, f.snapshot, f.facts, [first, second]).spent).toBe(14 + f.facts.length);
+    expect(propose(areaRightTriangle, f.snapshot, f.facts, [first, first, second]).spent).toBe(17 + f.facts.length);
+    for (let limit = 0; limit <= 14 + f.facts.length; limit++) {
       const found = propose(areaRightTriangle, f.snapshot, f.facts, [first, second], limit);
       expect(found.spent).toBeLessThanOrEqual(limit + 1);
       if (limit < 5) expect(found.proposals).toEqual([]);

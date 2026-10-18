@@ -20,8 +20,9 @@ export function createIncidenceSeparationTemplate(snapshot: ProofSnapshot, proof
       const g = createSectionGeometry(context),
         [noncollinear] = math.premises(app);
       if (noncollinear.kind !== 'noncollinear') throw Error('Missing retained noncollinearity');
-      g.claim(noncollinear);
+      // The premise is the earlier step's conclusion; this step states what it gives, the triangle itself.
       g.contour(app.binding.triangle);
+      g.add(`\\triangle ${g.polygon(app.binding.triangle)}`);
       g.notes.push(tr('Три точки, не лежащие на одной прямой, образуют выпуклый треугольник.'));
       return g.finish(context.title || tr('Выпуклый треугольник'));
     }

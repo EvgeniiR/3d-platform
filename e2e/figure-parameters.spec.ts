@@ -374,3 +374,32 @@ test('restoring a figure with a deleted native vertex never promotes an auxiliar
   await openFigureEditor(page);
   await expect(page.locator('.coords tbody tr')).toHaveCount(7);
 });
+
+test('a cube edge from volume uses cubic units, rejects an unsupported root, and survives history and reload', async ({ page }) => {
+  await openFigureRoute(page, 'overview');
+  await page.getByLabel('Единица длины', { exact: true }).selectOption('unit:cm');
+  await openFigureEditor(page);
+  const definition = page.getByLabel('Фигура задана', { exact: true });
+  await definition.selectOption('a');
+  const volume = page.getByLabel('Объём, см³', { exact: true });
+  await expect(volume).toHaveValue('64');
+  await expect(page.getByLabel('Длина ребра, см', { exact: true })).toHaveCount(0);
+  await volume.fill('125');
+  await expect(page.getByLabel('x вершины B', { exact: true })).toHaveValue('5');
+  await page.getByLabel('История изменений').getByRole('button', { name: 'Отменить', exact: true }).click();
+  await expect(volume).toHaveValue('64');
+  await page.getByLabel('История изменений').getByRole('button', { name: 'Вернуть', exact: true }).click();
+  await expect(volume).toHaveValue('125');
+  await volume.fill('2');
+  await expect(page.getByText(/точный кубический корень пока не поддерживается/)).toBeVisible();
+  await expect(page.getByLabel('x вершины B', { exact: true })).toHaveValue('5');
+  await openFigureRoute(page, 'overview');
+  await expect(page.locator('.overview-card__summary').first()).toContainText('125 см³');
+  await waitForStoredWork(page);
+  await page.reload();
+  await waitForScene(page);
+  await openFigureEditor(page);
+  await expect(definition).toHaveValue('a');
+  await expect(volume).toHaveValue('125');
+  await expect(page.getByLabel('x вершины B', { exact: true })).toHaveValue('5');
+});

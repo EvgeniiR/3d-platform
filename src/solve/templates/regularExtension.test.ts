@@ -204,6 +204,7 @@ describe('checked regular figure render extension', () => {
       for (const locale of ['ru', 'en'] as const) {
         setAppLocale(locale);
         const rendered = bounded(f);
+        expect(rendered.lines.join(' ')).not.toContain('\\theta');
         expect(rendered.lines[0]).toContain(`\\dfrac{${gap}\\cdot360^\\circ}{${n}}`);
         expect(rendered.lines[1]).toContain(`${degrees}^\\circ`);
         expect(rendered.lines[2]).toContain(degrees > 90 ? '=-' : degrees === 90 ? '=0' : '=');

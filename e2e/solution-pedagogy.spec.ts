@@ -83,9 +83,9 @@ for (const profile of [
       if (await welcome.isVisible()) await press(welcome.getByRole('button', { name: 'Пропустить', exact: true }), profile.touch);
       for (const [id, title, method, checkpoint] of [
         ['midpoint', 'Куб: M — середина CC₁, угол между AM и BB₁', 'coordinate', 'Точка M'],
-        ['section-coordinates', 'Куб: сечение через середины рёбер', 'coordinate', 'Пересечение с ребром'],
-        ['prism-section', 'Шестиугольная призма: сечение через A₁B₁ и ED', 'synthetic', 'Площадь сечения через площадь проекции'],
-        ['octahedron', 'Октаэдр: объём двух пирамид', 'synthetic', 'Длина высоты пирамиды'],
+        ['section-coordinates', 'Куб: сечение через середины рёбер', 'coordinate', 'Пересечения с рёбрами'],
+        ['prism-section', 'Шестиугольная призма: сечение через A₁B₁ и ED', 'traces', 'Площадь сечения'],
+        ['octahedron', 'Октаэдр: объём двух пирамид', 'synthetic', 'Высоты двух пирамид'],
       ]) {
         await openTask(page, title, profile.touch);
         // A task answered by body formulas alone has no choice to open; every other one has the line.
@@ -127,7 +127,7 @@ for (const profile of [
       await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', 'Октаэдр: объём двух пирамид');
       await press(walkthroughEntry(page), profile.touch);
       await press(page.getByRole('button', { name: 'Показать все шаги', exact: true }), profile.touch);
-      await press(page.locator('.step').filter({ hasText: 'Длина высоты пирамиды' }), profile.touch);
+      await press(page.locator('.step').filter({ hasText: 'Высоты двух пирамид' }), profile.touch);
 
       await expect(page.getByTestId('walkthrough')).toBeVisible();
       await expect(page.locator('.scene-label--origin')).toBeHidden();
@@ -138,7 +138,7 @@ for (const profile of [
       expect(pageErrors).toEqual([]);
     });
 
-    test('reads projection definitions and compact coordinate derivations across figures', async ({ page }, testInfo) => {
+    test('reads trace definitions and compact coordinate derivations across figures', async ({ page }, testInfo) => {
       test.setTimeout(180_000);
       const pageErrors: string[] = [],
         consoleMessages: string[] = [];
@@ -153,7 +153,7 @@ for (const profile of [
       const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
       if (await welcome.isVisible()) await press(welcome.getByRole('button', { name: 'Пропустить', exact: true }), profile.touch);
       for (const [id, title, method, checkpoint] of [
-        ['projection-definition', 'Куб: плоскость через D₁ параллельно CEK', 'synthetic', 'Пересечение проекции отрезка со следом'],
+        ['trace-definition', 'Куб: площадь сечения через D₁ параллельно плоскости CEK', 'synthetic', 'Внешний след второго направления'],
         ['section-side-pairs', 'Куб: вид сечения через середины трёх рёбер', 'coordinate', 'Стороны '],
         ['prism-coordinates', 'Двенадцатиугольная призма: полная поверхность', 'coordinate', 'Координаты вершин основания'],
         ['cone-coordinates', 'Конус: сечение через середины образующих', 'coordinate', 'Радиус сечения из подобия'],
@@ -175,10 +175,11 @@ for (const profile of [
           .filter({ has: page.locator('.step__title', { hasText: checkpoint }) })
           .first();
         await press(chosen, profile.touch);
-        if (id === 'projection-definition') {
+        if (id === 'trace-definition') {
+          // The trace that defines the second direction stands before the vertices it produces.
           const headings = await page.locator('.step__title').allTextContents();
           expect(headings.findIndex((text) => text.includes(checkpoint))).toBeLessThan(
-            headings.findIndex((text) => text.includes('Подобные треугольники')),
+            headings.findIndex((text) => text.includes('Две вершины и диагональ сечения')),
           );
         }
         if (id === 'section-side-pairs') await expect(page.locator('.walkthrough__lines .formula--block')).toHaveCount(4);

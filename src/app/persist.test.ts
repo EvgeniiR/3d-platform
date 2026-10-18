@@ -1107,6 +1107,36 @@ describe('sketch in the document', () => {
     expect(withBrokenBlob.warnings.find((issue) => issue.path === 'scene.sketch')?.message).toContain('scene.sketch.blobs[0].path');
   });
 
+  it('keeps sketch normalization warnings alongside the single recovery warning', () => {
+    const parsed = parseDocument(
+      authored({
+        scene: {
+          template: { id: 'cube', params: { a: '4' } },
+          sketch: {
+            points: [
+              { id: 'a', name: 'A', x: 0, y: 0 },
+              { id: 'b', name: 'B', x: 1, y: 0 },
+            ],
+            lines: [{ a: 'a', b: 'b', kind: 'ray', dashed: false, equalMarks: 1, parallelMarks: 0 }],
+            labels: [{ text: 'Authored note', x: 'invalid', y: 0 }],
+            circles: [{ cx: 0, cy: 0, rx: -1, ry: 1, style: 'solid' }],
+          },
+        },
+      }),
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.scene.sketch).toEqual(emptySketch());
+    expect(parsed.document.scene.points).toHaveLength(8);
+    expect(parsed.warnings.filter((issue) => issue.path.startsWith('scene.sketch')).map((issue) => issue.path)).toEqual([
+      'scene.sketch.lines[0].equalMarks',
+      'scene.sketch',
+    ]);
+    const recovery = parsed.warnings.find((issue) => issue.path === 'scene.sketch');
+    expect(recovery?.message).toContain('scene.sketch.labels[0].x');
+    expect(recovery?.message).toContain('scene.sketch.circles[0]');
+  });
+
   // The document itself still refuses to open when the corruption is not in the sketch —
   // the sketch's own recovery must not spill into general leniency for the rest of the
   // scene, which other objects' identity and references still depend on.
@@ -2008,7 +2038,7 @@ describe('a plane given by parallelism in the document', () => {
   });
 
   it('writes the current version and refuses a newer version', () => {
-    expect(DOCUMENT_VERSION).toBe(24);
+    expect(DOCUMENT_VERSION).toBe(25);
     const future = parseDocument({ ...base(), version: DOCUMENT_VERSION + 1 });
     expect(future.ok).toBe(false);
   });
@@ -2197,6 +2227,7 @@ describe('alternate-given document version boundary', () => {
     const raw = JSON.parse(JSON.stringify(written));
     raw.version = 21;
     delete raw.scene.template.params.definition;
+    delete raw.scene.template.params.volumeUnknown;
     raw.scene.points[0].name = 'Teacher vertex';
     raw.scene.points[0].def.x = '1/7';
     raw.statement = {

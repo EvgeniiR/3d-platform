@@ -2,93 +2,69 @@ question: Сечение плоскостью KLM
 answer: S = \dfrac{7\sqrt{181}}{4} \approx 23,5438
 warnings: none
 
-1. Система координат  [coordinate-frame]
-   \vec e_x\perp\vec e_y,\quad\vec e_z\perp Oxy
-   |\vec e_x|=|\vec e_y|=|\vec e_z|=1
-   A=(0;0;0)
-   Ox\uparrow\uparrow AB,\quad Oy\uparrow\uparrow AD,\quad Oz\uparrow\uparrow AA_{1}
-   note: Начало координат — вершина A; оси Ox, Oy, Oz направлены вдоль рёбер AB, AD, AA₁. Основание лежит в плоскости Oxy (z = 0).
-2. Координаты точек A₁, D₁, C₁, C  [coordinate-box]
-   A_{1}\left(0;\ 0;\ 6\right)
-   D_{1}\left(0;\ 6;\ 6\right)
-   C_{1}\left(6;\ 6;\ 6\right)
-   C\left(6;\ 6;\ 0\right)
-   note: У куба с ребром 6 каждая координата вершины равна нулю или длине ребра.
-3. Координаты точек D, B, A, B₁  [coordinate-box-2]
-   D\left(0;\ 6;\ 0\right)
+1. Система координат из заданных рёбер  [proof-0ca92bd6704d8df8904c8bcce6189a70]
+   O=A,\quad Ox\uparrow\uparrow AB
+   Oy\uparrow\uparrow AD,\quad Oz\uparrow\uparrow AA_{1}
    B\left(6;\ 0;\ 0\right)
-   A\left(0;\ 0;\ 0\right)
+   C\left(6;\ 6;\ 0\right)
+   D\left(0;\ 6;\ 0\right)
+   A_{1}\left(0;\ 0;\ 6\right)
    B_{1}\left(6;\ 0;\ 6\right)
-   note: Координаты точек D, B, A, B₁ записаны в той же прямоугольной системе координат.
-4. Точка K  [derive-K]
-   t=\dfrac{2}{2+1}=\dfrac{2}{3}
-   \begin{aligned}K&=A_{1}+\dfrac{2}{3}\,\overrightarrow{A_{1}D_{1}}\\&=\left(0;\ 0;\ 6\right)+\dfrac{2}{3}\,\left(0;\ 6;\ 0\right)\\&=\left(0;\ 4;\ 6\right)\end{aligned}
-   note: Точка K отрезка A₁D₁ имеет вид A₁ + t(D₁ − A₁). При делении отрезка в отношении m:n параметр t равен m/(m+n), считая от первого конца.
-5. Точка L  [derive-L]
-   t=\dfrac{2}{2+1}=\dfrac{2}{3}
-   \begin{aligned}L&=D_{1}+\dfrac{2}{3}\,\overrightarrow{D_{1}C_{1}}\\&=\left(0;\ 6;\ 6\right)+\dfrac{2}{3}\,\left(6;\ 0;\ 0\right)\\&=\left(4;\ 6;\ 6\right)\end{aligned}
-   note: Точка L отрезка D₁C₁ имеет вид D₁ + t(C₁ − D₁). При делении отрезка в отношении m:n параметр t равен m/(m+n), считая от первого конца.
-6. Точка M  [derive-M]
-   \begin{aligned}M&=\dfrac{C+D}2\\&=\dfrac{\left(6;\ 6;\ 0\right)+\left(0;\ 6;\ 0\right)}{2}\\&=\left(3;\ 6;\ 0\right)\end{aligned}
-   note: Координаты середины — полусуммы соответствующих координат концов отрезка.
-7. Нормаль плоскости  [cutting-plane-normal]
-   \vec{w} = \overrightarrow{KL} \times \overrightarrow{KM}
-   \vec{w} = \begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\4 & 2 & 0\\3 & 2 & -6\end{vmatrix}
-   \vec{w} = \left(-12;\ 24;\ 2\right)
-   \vec{n} = \left(-\dfrac{1}{2}\right)\cdot \vec{w}
-   \vec{n} = \left(6;\ -12;\ -1\right)
-   note: Два непараллельных вектора из одной точки задают плоскость. Векторное произведение перпендикулярно обоим, а всякий вектор плоскости раскладывается по ним — значит, оно перпендикулярно и всей плоскости. Пропорциональный вектор перпендикулярен той же плоскости, поэтому нормаль сокращаем.
-8. Секущая плоскость  [cutting-plane]
-   \vec{n}\cdot((x;y;z)-\left(0;\ 4;\ 6\right))=0
-   6x-12y-z+54 = 0
-   note: Плоскость сечения задаём уравнением — по нему проверяем, с какой стороны лежит каждая вершина.
-9. Положение вершин относительно плоскости  [section-signs]
-   \begin{aligned}f(x;y;z)&=\left(6;\ -12;\ -1\right)\\&{}\cdot((x;y;z)-\left(0;\ 4;\ 6\right))\end{aligned}
-   f(D)=-18
-   f(C)=18
-   f(B)=90
-   f(A)=54
-   f(B_{1})=84
-   f(A_{1})=48
-   f(D_{1})=-24
-   f(C_{1})=12
-   note: Подставляем вершины в уравнение плоскости. Нулевое значение означает принадлежность плоскости; ребро с разными знаками на концах пересекает её внутри отрезка. При двух нулях всё ребро лежит в плоскости.
-10. Пересечение ребра с плоскостью  [section-intersection-rule]
-   \vec r(t)=\vec a+t(\vec b-\vec a),\qquad 0\le t\le1
-   f(\vec r(t))=f(\vec a)+t(f(\vec b)-f(\vec a))=0
-   note: Параметр t задаёт точку ребра между его концами. Подстановка в уравнение плоскости даёт линейное уравнение для t. Постоянные компоненты сохраняются, а меняющиеся вычисляем по найденному параметру.
-11. Пересечение с ребром AD  [section-edge-A-D]
-   P_{1}=A+t\,\overrightarrow{AD}
-   54+t\cdot\left(-72\right)=0
-   t=\dfrac{-54}{-72}=\dfrac{3}{4}
-   0<t<1
-   y_{P_{1}}=0+\dfrac{3}{4}\cdot6=\dfrac{9}{2}
-   P_{1}=\left(0;\ \dfrac{9}{2};\ 0\right)
-   note: Подстановка даёт параметр между 0 и 1: точка лежит на самом ребре. Вычисляем меняющиеся координаты; остальные совпадают с координатами обоих концов.
-12. Заданные вершины сечения  [section-given-corners]
-   M\in DC,\qquad M\in\alpha
-   K\in A_{1}D_{1},\qquad K\in\alpha
-   L\in D_{1}C_{1},\qquad L\in\alpha
-   note: Координаты этих точек уже получены из их определений, а секущая плоскость проходит через них по условию. На каждом указанном ребре это единственная точка пересечения.
-13. Вершины сечения  [section-polygon]
-   M\to P_{1}\to K\to L
-   note: Найденные точки соединяем по общим граням; вершины перечислены в порядке обхода. Сечение — четырёхугольник MP₁KL.
-14. Векторное произведение для треугольника MP₁K  [section-area-triangle-1]
-   \vec{u_{1}}=\overrightarrow{MP_{1}}\times\overrightarrow{MK}
-   \begin{aligned}\vec{u_{1}}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-3 & -\dfrac{3}{2} & 0\\-3 & -2 & 6\end{vmatrix}\\&=\left(-9;\ 18;\ \dfrac{3}{2}\right)\end{aligned}
-   note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
-15. Векторное произведение для треугольника KLM  [section-area-triangle-2]
-   \vec{u_{2}}=\overrightarrow{MK}\times\overrightarrow{ML}
-   \begin{aligned}\vec{u_{2}}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-3 & -2 & 6\\1 & 0 & 6\end{vmatrix}\\&=\left(-12;\ 24;\ 2\right)\end{aligned}
-   note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
-16. Сумма векторных произведений  [section-area-sum]
-   \vec{u} = \vec{u_{1}}+\vec{u_{2}}
-   \vec{u}=\left(-21;\ 42;\ \dfrac{7}{2}\right)
-   note: Треугольники имеют общую вершину и заполняют выпуклое сечение без наложений. Все векторные произведения направлены одинаково, поэтому длина их суммы равна удвоенной площади сечения.
-17. Площадь сечения  [section-area]
-   \vec{u} = \left(-21;\ 42;\ \dfrac{7}{2}\right)
-   \begin{aligned}\left|\vec{u}\right|^{2}&=\left(-21\right)^2+42^2\\&{}+\left(\dfrac{7}{2}\right)^2\end{aligned}
-   \left|\vec{u}\right|=\sqrt{\dfrac{8869}{4}}=\dfrac{7\sqrt{181}}{2}
-   S = \dfrac{1}{2}\cdot\dfrac{7\sqrt{181}}{2}
-   S = \dfrac{7\sqrt{181}}{4}
-   note: Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.
+   C_{1}\left(6;\ 6;\ 6\right)
+   D_{1}\left(0;\ 6;\ 6\right)
+   note: Все рёбра куба равны заданному ребру. Оси направляем вдоль трёх взаимно перпендикулярных рёбер; единичные векторы образуют ортонормированный базис. Координаты вершин получаем переносом вдоль этих рёбер.
+2. Координаты точек M, K, L  [proof-1b28644f9509917d2a3a7851daa197b5]
+   t_{K}=\dfrac{2}{2+1}=\dfrac{2}{3}
+   t_{L}=\dfrac{2}{2+1}=\dfrac{2}{3}
+   t_{M}=\dfrac{1}{2}
+   M=\left(6;\ 6;\ 0\right)+\dfrac{1}{2}\,(\left(0;\ 6;\ 0\right)-\left(6;\ 6;\ 0\right))
+   M\left(3;\ 6;\ 0\right)
+   K=\left(0;\ 0;\ 6\right)+\dfrac{2}{3}\,(\left(0;\ 6;\ 6\right)-\left(0;\ 0;\ 6\right))
+   K\left(0;\ 4;\ 6\right)
+   L=\left(0;\ 6;\ 6\right)+\dfrac{2}{3}\,(\left(6;\ 6;\ 6\right)-\left(0;\ 6;\ 6\right))
+   L\left(4;\ 6;\ 6\right)
+   note: Координаты заданной точки выводим из её определения: X = A + t·AB. Для середины t = 1/2, для отношения m:n берём t = m/(m+n), для точки на прямой сохраняем заданный направленный параметр t.
+3. Уравнение секущей плоскости  [proof-64ee86fa09a3779259b420949c1d59d6]
+   \mathbf u=\overrightarrow{KL}=L-K=\left(4;\ 2;\ 0\right)
+   \mathbf v=\overrightarrow{KM}=M-K=\left(3;\ 2;\ -6\right)
+   \mathbf m=\mathbf u\times \mathbf v=\left(-12;\ 24;\ 2\right)
+   \mathbf n=\dfrac{1}{2}\cdot \mathbf m=\left(-6;\ 12;\ 1\right)
+   d=\mathbf n\cdot \left(0;\ 4;\ 6\right)=54
+   g(x,y)=-6x+12y
+   f(x,y,z)=g(x,y)+z
+   \alpha: f(x,y,z)=d=54
+   note: Нормаль получаем из векторного произведения KL и KM, сокращая общий ненулевой множитель. В уравнение плоскости с этой нормалью подставляем координаты первой точки; две остальные точки также удовлетворяют полученному уравнению.
+4. Пересечения с рёбрами AD  [proof-86c82a26a005caa85f7eb9bc96da44b8]
+   f(A)-d=-54
+   f(D)-d=18
+   f(A_{1})-d=-48
+   f(B)-d=-90
+   f(B_{1})-d=-84
+   f(C)-d=-18
+   t=\dfrac{f(A)-d}{f(A)-f(D)}
+   t=\dfrac{3}{4},\quad 0<t<1
+   P_{1}=A+\dfrac{3}{4}\,\overrightarrow{AD}=\left(0;\ \dfrac{9}{2};\ 0\right)
+   note: Линейная функция f−d равна нулю в плоскости. Разные знаки на концах дают единственную точку ребра X = A + t·AB, где 0 < t < 1. При двух нулях лежит всё ребро, при одном — его конец; одинаковые ненулевые знаки исключают ребро. Граница проходит по общим граням.
+5. Пересечения с рёбрами CD, A₁D₁, C₁D₁  [proof-5b005f856b472b17c2d77b8b4c51326f]
+   f(C_{1})-d=-12
+   f(D_{1})-d=24
+   M\in[CD]\cap\alpha,\;K\in[A_{1}D_{1}]\cap\alpha,\;L\in[C_{1}D_{1}]\cap\alpha
+   \left([AA_{1}]\cup[AB]\cup[A_{1}B_{1}]\right)\cap\alpha=\varnothing
+   \left([BB_{1}]\cup[BC]\cup[B_{1}C_{1}]\right)\cap\alpha=\varnothing
+   \left([CC_{1}]\cup[DD_{1}]\right)\cap\alpha=\varnothing
+   \alpha\cap\mathcal B=KLMP_{1}
+   note: 𝓑 — Куб. Линейная функция f−d равна нулю в плоскости. Разные знаки на концах дают единственную точку ребра X = A + t·AB, где 0 < t < 1. При двух нулях лежит всё ребро, при одном — его конец; одинаковые ненулевые знаки исключают ребро. Граница проходит по общим граням.
+6. Векторы площадей треугольников 1, 2  [proof-fa8a29acc7a0b03ea59d114e2ecbe476]
+   \overrightarrow{KL}=L-K=\left(4;\ 2;\ 0\right)
+   \overrightarrow{KM}=M-K=\left(3;\ 2;\ -6\right)
+   \mathbf w_{1}=\overrightarrow{KL}\times\overrightarrow{KM}=\left(-12;\ 24;\ 2\right)
+   \overrightarrow{KP_{1}}=P_{1}-K=\left(0;\ \dfrac{1}{2};\ -6\right)
+   \mathbf w_{2}=\overrightarrow{KM}\times\overrightarrow{KP_{1}}=\left(-9;\ 18;\ \dfrac{3}{2}\right)
+   \mathbf W_{1}=\mathbf w_{1}+\mathbf w_{2}=\left(-21;\ 42;\ \dfrac{7}{2}\right)
+   note: Диагонали из первой вершины разбивают выпуклое сечение на треугольники. Векторные произведения двух сторон перпендикулярны плоскости и сонаправлены, их длины равны удвоенным площадям. Половина длины их суммы даёт площадь сечения.
+7. Площадь сечения  [proof-1b19010db4c18d03fd78672b2b5bc9fb]
+   S=\dfrac12\left\|\mathbf W_{1}\right\|
+   \begin{aligned}4S^2&=\left(-21\right)^2+42^2\\&{}+\left(\dfrac{7}{2}\right)^2=\dfrac{8869}{4}\end{aligned}
+   S^2=\dfrac{8869}{16}
+   S=\dfrac{7\sqrt{181}}{4}
+   note: Диагонали из первой вершины разбивают выпуклое сечение на треугольники. Векторные произведения двух сторон перпендикулярны плоскости и сонаправлены, их длины равны удвоенным площадям. Половина длины их суммы даёт площадь сечения.

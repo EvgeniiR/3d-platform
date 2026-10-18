@@ -17,16 +17,15 @@ import * as measures from './measures/solve';
 import * as measurePreparation from './measures/prepare';
 import * as skew from './skew/solve';
 import * as skewPreparation from './skew/prepare';
-import * as school from './school';
 import * as coordinate from './coordinate';
 import * as lettering from './cueLabels';
-import * as schoolFinish from './schoolFinish';
 import * as views from './stepViews';
 import * as questions from './question';
 import * as dimensions from './dimensions';
 import * as search from './claim/search';
 import { solve, solveAmong } from './solvers';
-import type { SolveInput, TaskKind } from './types';
+import { callsForMethod } from './refusalProbe.testSupport';
+import { answerKey, type SolveInput, type TaskKind } from './types';
 
 const activation = vi.hoisted(() => ({ measure: false, skew: false, productionMeasure: false, productionSkew: false }));
 vi.mock('./measures/registry', async (original) => {
@@ -50,6 +49,8 @@ vi.mock('./skew/registry', async (original) => {
   };
 });
 const cases = [
+  ['segment-length', 'synthetic'],
+  ['segment-ratio', 'synthetic'],
   ['triangle-area', 'synthetic'],
   ['tetrahedron-volume', 'synthetic'],
   ['distance-skew-lines', 'synthetic'],
@@ -57,11 +58,15 @@ const cases = [
 ] as const;
 function input(kind: TaskKind, method: 'synthetic' | 'volume' | 'coordinate' = 'synthetic'): SolveInput {
   const slots: Record<string, string[]> =
-    kind === 'triangle-area'
-      ? { tri: ['A', 'B', 'D'] }
-      : kind === 'tetrahedron-volume'
-        ? { tetra: ['A', 'B', 'D', 'A1'] }
-        : { l1: ['A', 'B1'], l2: ['B', 'C1'] };
+    kind === 'segment-length'
+      ? { segment: ['A', 'B'] }
+      : kind === 'segment-ratio'
+        ? { s1: ['A', 'C'], s2: ['A', 'C1'] }
+        : kind === 'triangle-area'
+          ? { tri: ['A', 'B', 'D'] }
+          : kind === 'tetrahedron-volume'
+            ? { tetra: ['A', 'B', 'D', 'A1'] }
+            : { l1: ['A', 'B1'], l2: ['B', 'C1'] };
   return { ...assembleSolveInput({ scene: templateScene('box', { a: '3', b: '4', c: '5' }), slots }), method, chapter: 'volumes' };
 }
 const stats: SearchStats = {
@@ -82,7 +87,6 @@ function spies() {
     skewPrepare: vi.spyOn(skewPreparation, 'prepareSkew'),
     measureSolve: vi.spyOn(measures, 'solvePreparedMeasure'),
     skewSolve: vi.spyOn(skew, 'solvePreparedSkew'),
-    legacy: vi.spyOn(school, 'solveSchool'),
     coordinate: vi.spyOn(coordinate, 'solveCoordinate'),
   };
 }
@@ -97,7 +101,10 @@ afterEach(() => {
 });
 
 /** Apply a short native theorem chain directly and independently replay it; no proof search runs. */
-function checkedMeasure(kind: MeasureKind, source: SolveInput): Extract<MeasureOutcome, { status: 'proved' }> {
+function checkedMeasure(
+  kind: Extract<MeasureKind, 'triangle-area' | 'tetrahedron-volume'>,
+  source: SolveInput,
+): Extract<MeasureOutcome, { status: 'proved' }> {
   const task = measurePreparation.prepareMeasure(kind, source);
   if (task.status !== 'ready') throw Error(task.reason);
   const { snapshot, recipe } = task.plans[0];
@@ -165,16 +172,31 @@ function checkedMeasure(kind: MeasureKind, source: SolveInput): Extract<MeasureO
   };
 }
 
-describe('disabled measure and skew public seams', () => {
-  it('keeps production flags false and disabled dispatch on the existing method', () => {
-    expect(activation.productionMeasure).toBe(false);
-    expect(activation.productionSkew).toBe(false);
+describe('activated measure and skew public seams', () => {
+  it('answers every family by its own bounded search, with the answer of the independent coordinate derivation', () => {
+    expect(activation.productionMeasure).toBe(true);
+    expect(activation.productionSkew).toBe(true);
+    const s = spies();
+    for (const [kind, method] of cases) {
+      const exact = solve(kind, input(kind, 'coordinate'));
+      expect(exact.ok, `${kind}/coordinate`).toBe(true);
+      const outcome = solve(kind, input(kind, method));
+      expect(outcome.ok, `${kind}/${method}: ${outcome.ok ? '' : outcome.error}`).toBe(true);
+      if (!exact.ok || !outcome.ok) continue;
+      expect(answerKey(outcome.solution), `${kind}/${method}`).toBe(answerKey(exact.solution));
+      expect(outcome.diagnostics?.kind, `${kind}/${method}`).toBe('semantic-proof');
+    }
+    expect(s.measureSolve).toHaveBeenCalled();
+    expect(s.skewSolve).toHaveBeenCalled();
+  });
+
+  it('refuses without preparing or searching while a gate is closed', () => {
     activation.measure = false;
     activation.skew = false;
     const s = spies();
-    s.legacy.mockReturnValue({ ok: false, error: 'Legacy fixture' });
-    for (const [kind, method] of cases) expect(solve(kind, input(kind, method))).toEqual({ ok: false, error: 'Legacy fixture' });
-    expect(s.legacy).toHaveBeenCalledTimes(4);
+    for (const [kind, method] of cases) expect(solve(kind, input(kind, method)).ok).toBe(false);
+    // A refusal also probes the coordinate method for its advice; the refused geometric methods never reach it.
+    for (const method of ['synthetic', 'volume'] as const) expect(callsForMethod(s.coordinate, method)).toHaveLength(0);
     expect(s.measurePrepare).not.toHaveBeenCalled();
     expect(s.skewPrepare).not.toHaveBeenCalled();
   });
@@ -188,13 +210,16 @@ describe('disabled measure and skew public seams', () => {
     expect(outcome.ok).toBe(false);
     const prepare = kind === 'distance-skew-lines' ? s.skewPrepare : s.measurePrepare;
     const run = kind === 'distance-skew-lines' ? s.skewSolve : s.measureSolve;
-    expect(prepare).toHaveBeenCalledTimes(1);
-    const prepared = prepare.mock.results[0].value;
+    // The skew-lines volume refusal also probes the geometric method; only the calls made for `method` are its own.
+    const preparations = callsForMethod(prepare, method);
+    expect(preparations).toHaveLength(1);
+    const prepared = preparations[0].result;
     expect(prepared.status).toBe('ready');
     expect(prepared.context).toEqual({ chapter: 'volumes', method, allowBeyondSyllabus: false });
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(run.mock.calls[0][0]).toBe(prepared);
-    const received = kind === 'distance-skew-lines' ? s.skewPrepare.mock.calls[0][0] : s.measurePrepare.mock.calls[0][1];
+    const searches = callsForMethod(run, method);
+    expect(searches).toHaveLength(1);
+    expect(searches[0].args[0]).toBe(prepared);
+    const received = preparations[0].args[kind === 'distance-skew-lines' ? 0 : 1] as SolveInput;
     expect(received.slots).toBe(source.slots);
     if (kind === 'distance-skew-lines') {
       expect(prepared.originalSkewQuestion).toEqual({
@@ -206,9 +231,8 @@ describe('disabled measure and skew public seams', () => {
         expect(prepared.plans.every((p: { recipe: { argument: string } }) => p.recipe.argument === 'volume')).toBe(true);
     }
     expect(solve(kind, { ...source })).toEqual(outcome);
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(s.legacy).not.toHaveBeenCalled();
-    expect(s.coordinate).not.toHaveBeenCalled();
+    expect(callsForMethod(run, method)).toHaveLength(1);
+    expect(callsForMethod(s.coordinate, method)).toHaveLength(0);
   });
 
   it.each(['budget', 'pruned', 'closure-exhausted'] as const)(
@@ -226,21 +250,24 @@ describe('disabled measure and skew public seams', () => {
         expect(outcome).not.toHaveProperty('diagnostics');
         if (kind !== 'distance-skew-lines') expect(outcome.error).not.toContain('расстояния');
       }
-      expect(s.legacy).not.toHaveBeenCalled();
-      expect(s.coordinate).not.toHaveBeenCalled();
+      for (const method of ['synthetic', 'volume'] as const) expect(callsForMethod(s.coordinate, method)).toHaveLength(0);
     },
   );
 
-  it.each(cases)('permits legacy only when preparation places %s %s outside capability', (kind, method) => {
+  it.each(cases)('refuses an unsupported explicit route for %s %s', (kind, method) => {
     const s = spies();
     const source = input(kind, method);
     source.route = { kind: 'traces', sections: [] };
-    s.legacy.mockReturnValue({ ok: false, error: 'Outside fixture' });
-    expect(solve(kind, source)).toEqual({ ok: false, error: 'Outside fixture' });
-    expect(s.measureSolve).not.toHaveBeenCalled();
-    expect(s.skewSolve).not.toHaveBeenCalled();
-    expect(s.legacy).toHaveBeenCalledTimes(1);
-    expect(s.legacy.mock.calls[0][1].route).toBe(source.route);
+    const outcome = solve(kind, source);
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) throw Error('An unsupported saved route must refuse');
+    expect(outcome.error).toContain(
+      kind === 'distance-skew-lines' ? 'Сохранённое построение не даёт здесь полного вывода' : 'сохранённому построению',
+    );
+    // Probes of the other methods drop the saved route and may search; the routed method never does.
+    expect(callsForMethod(s.measureSolve, method)).toHaveLength(0);
+    expect(callsForMethod(s.skewSolve, method)).toHaveLength(0);
+    expect(callsForMethod(s.coordinate, method)).toHaveLength(0);
   });
 
   it('never retries invalid input or a defensive outside result after admission', () => {
@@ -255,10 +282,9 @@ describe('disabled measure and skew public seams', () => {
     s.measureSolve.mockReturnValue({ status: 'outside-framework', reason: 'method' });
     s.skewSolve.mockReturnValue({ status: 'outside-framework', reason: 'method' });
     for (const [kind, method] of cases) expect(solve(kind, input(kind, method)).ok).toBe(false);
-    expect(s.legacy).not.toHaveBeenCalled();
   });
 
-  it('leaves fields, incidence, unsupported methods and future lengths before these seams', () => {
+  it('leaves fields, incidence and unsupported methods before these seams', () => {
     const s = spies();
     const triangle = input('triangle-area');
     expect(solve('triangle-area', { ...triangle, slots: { tri: [] } }).ok).toBe(false);
@@ -267,12 +293,6 @@ describe('disabled measure and skew public seams', () => {
     const zero = solve('distance-skew-lines', { ...lines, slots: { ...lines.slots, l2: [lines.slots.l1[0], lines.slots.l2[1]] } });
     expect(zero.ok && zero.solution.answerTex).toBe('d = 0');
     expect(zero).not.toHaveProperty('diagnostics');
-    s.legacy.mockReturnValue({ ok: false, error: 'Length fixture' });
-    expect(solve('segment-length', { ...triangle, slots: { segment: triangle.slots.tri.slice(0, 2) } })).toEqual({
-      ok: false,
-      error: 'Length fixture',
-    });
-    expect(s.legacy).toHaveBeenCalledTimes(1);
     expect(s.measurePrepare).not.toHaveBeenCalled();
     expect(s.skewPrepare).not.toHaveBeenCalled();
     for (const [kind] of cases) expect(solve(kind, input(kind, 'coordinate')).ok).toBe(true);
@@ -291,7 +311,6 @@ describe('disabled measure and skew public seams', () => {
       const s = spies();
       s.measureSolve.mockReturnValue(certificate);
       const letter = vi.spyOn(lettering, 'letterBuiltPoints');
-      const legacyFinish = vi.spyOn(schoolFinish, 'finishSchoolSteps');
       const view = vi.spyOn(views, 'withStepViews');
       const question = vi.spyOn(questions, 'solutionQuestion');
       const scale = vi.spyOn(dimensions, 'applyMeasureScale');
@@ -316,8 +335,6 @@ describe('disabled measure and skew public seams', () => {
       expect(question).toHaveBeenCalledTimes(1);
       expect(scale).toHaveBeenCalledTimes(1);
       expect(letter).not.toHaveBeenCalled();
-      expect(legacyFinish).not.toHaveBeenCalled();
-      expect(s.legacy).not.toHaveBeenCalled();
       expect(s.coordinate).not.toHaveBeenCalled();
       expect(noSearch).not.toHaveBeenCalled();
     },

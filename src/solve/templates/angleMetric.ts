@@ -19,6 +19,8 @@ import { vCross, vIsZero, vSub } from '../../math/vec3';
 
 const OWNED = new Set([
   'angle.cosine',
+  'angle.equilateral',
+  'angle.scaled-rays',
   'angle.right-ratio',
   'angle.right-tangent',
   'angle.lines',
@@ -35,6 +37,10 @@ export function angleMetricProfile(app: Application, consumed: ReadonlyMap<strin
   switch (app.rule) {
     case 'angle.cosine':
       return 9;
+    case 'angle.equilateral':
+      return 2;
+    case 'angle.scaled-rays':
+      return 4;
     case 'angle.right-ratio':
       return 5;
     case 'angle.right-tangent':
@@ -42,6 +48,7 @@ export function angleMetricProfile(app: Application, consumed: ReadonlyMap<strin
     case 'angle.lines':
       return 4;
     case 'angle.lines-directions':
+      return app.outputs.some((claim) => claim.kind === 'angle' && claim.value.cosSign === 0) ? 2 : 1;
     case 'angle.rays-directions':
       return 1;
     case 'construction.translation':
@@ -174,6 +181,43 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
       return '';
     };
     switch (binding.kind) {
+      case 'angle.equilateral': {
+        const { at, a, b } = binding;
+        title ||= tr('Угол равностороннего треугольника');
+        lines.push(`${line([at, a])}=${line([at, b])}=${line([a, b])}`, `\\angle ${tex(a)}${tex(at)}${tex(b)}=60^\\circ`);
+        segments.push([at, a], [at, b], [a, b]);
+        angles.push({ at, first: a, second: b });
+        notes.push(tr('Три стороны доказанно равны и положительны. Треугольник равносторонний, поэтому каждый его угол равен 60°.'));
+        break;
+      }
+      case 'angle.scaled-rays': {
+        const {
+          at,
+          a,
+          b,
+          reference: [o, u, v],
+        } = binding;
+        const reference = inputs.find((c) => c.kind === 'angle');
+        if (reference?.kind !== 'angle') throw Error('Ray transfer needs its checked reference angle');
+        const relations = inputs.filter((c) => c.kind === 'directed-scale' || c.kind === 'equal-directed-segments');
+        for (const relation of relations) {
+          const scale = relation.kind === 'directed-scale' ? radToTex(relation.scale) : '1';
+          if (!relation.first.every((id, i) => id === relation.second[i]))
+            lines.push(`\\overrightarrow{${line(relation.first)}}=${scale}\\,\\overrightarrow{${line(relation.second)}}`);
+          segments.push(relation.first, relation.second);
+        }
+        lines.push(`\\angle ${tex(u)}${tex(o)}${tex(v)}=${angleFromValue('arccos', cosine(reference.value)).tex}`);
+        lines.push(`\\angle ${tex(a)}${tex(at)}${tex(b)}=${angleFromValue('arccos', cosine(angle().value)).tex}`);
+        segments.push([at, a], [at, b], [o, u], [o, v]);
+        angles.push({ at, first: a, second: b }, { at: o, first: u, second: v });
+        title ||= tr('Угол между параллельными лучами');
+        notes.push(
+          tr(
+            'Доказанные направленные равенства задают ориентацию лучей. Одинаковые знаки коэффициентов сохраняют угол, разные заменяют его смежным. Используем доказанный угол между соответствующими лучами.',
+          ),
+        );
+        break;
+      }
       case 'angle.cosine': {
         const { at, a, b } = binding,
           first = measured(at, a),
@@ -297,7 +341,13 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
           `\\varphi=${angleFromValue('arccos', c).tex}`,
         );
         segments.push(binding.first, binding.second);
-        // The intermediate theta arc belongs to its ray application. The result uses actual carriers.
+        // This step replaces the preceding cue set: retain the checked rays that
+        // justify the carrier transfer, including a signed obtuse witness.
+        if (premise.target.kind === 'rays') {
+          const { at, first, second } = premise.target;
+          segments.push([at, first], [at, second]);
+          angles.push({ at, first, second });
+        }
         notes.push(
           replacedLineTie() +
             (premise.value.cosSign < 0
@@ -314,6 +364,7 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
       case 'angle.lines-directions': {
         title = tr('Угол между прямыми {{0}} и {{1}}', [plainLine(...binding.first), plainLine(...binding.second)]);
         segments.push(binding.first, binding.second);
+        if (angle().value.cosSign === 0) lines.push(`${line(binding.first)}\\perp ${line(binding.second)}`);
         lines.push(`\\varphi=${angle().value.cosSign === 0 ? '90' : '0'}^\\circ`);
         notes.push(
           angle().value.cosSign === 0

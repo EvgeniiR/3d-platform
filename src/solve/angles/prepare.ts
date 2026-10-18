@@ -1,3 +1,13 @@
+import { retainedPointPlane, ordinaryPointPlaneInput } from '../planning/pointPlaneInput';
+import { constructionGenerationStages } from '../planning/goalConstructions';
+import { recipeAlternatives } from '../planning/recipeAlternatives';
+import {
+  budgetConstructionSources,
+  constructLineAngleGoals,
+  constructLinePlaneAngleGoals,
+  constructPlaneAngleGoals,
+  supportedGoalConstructions,
+} from '../planning/goalConstructions';
 import { figureVertices } from '../claim/sectionTruth';
 /** Original-source admission and structural capability selection precede bounded angle search. */
 import { planeFromPoints } from '../../geometry/section';
@@ -9,7 +19,7 @@ import type { FigureSource, PlaneRecord, PointDefinition, Triple } from '../clai
 import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
 import { routeKey } from '../routes';
 import type { Pt, SolveInput } from '../types';
-import { ANGLE_PLANNERS } from './registry';
+import { ANGLE_PLANNERS, ANGLE_RULES } from './registry';
 import type { AngleKind, AnglePreparation, AngleQuestion } from './types';
 
 function nativePoints(source: FigureSource): readonly string[] {
@@ -31,11 +41,15 @@ function readQuestion(kind: AngleKind, input: SolveInput): ParseResult {
           ? ['plane1', 'plane2']
           : ['edge', 'p1', 'p2'];
   const sizes = kind === 'angle-lines' ? [2, 2] : kind === 'angle-line-plane' ? [2, 3] : kind === 'angle-planes' ? [3, 3] : [2, 1, 1];
-  if (fields.some((field) => input.planes?.[field])) return { status: 'outside-framework', reason: 'plane-form' };
-  if (Object.keys(input.unresolved ?? {}).length || fields.some((field, at) => input.slots[field]?.length !== sizes[at]))
+  const retained = kind === 'angle-line-plane' && input.planes?.plane ? retainedPointPlane(input, 'plane') : null;
+  if (fields.some((field) => input.planes?.[field]) && !retained) return { status: 'outside-framework', reason: 'plane-form' };
+  if (
+    Object.keys(input.unresolved ?? {}).length ||
+    fields.some((field, at) => !(retained && field === 'plane') && input.slots[field]?.length !== sizes[at])
+  )
     return { status: 'invalid-input', reason: 'fields' };
   if (input.surfaceError) return { status: 'invalid-input', reason: 'geometry' };
-  const points = fields.flatMap((field) => input.slots[field]);
+  const points = fields.flatMap((field) => (retained && field === 'plane' ? retained.points : input.slots[field]));
   const planes: Record<string, PlaneRecord> = {};
   function line(field: string): readonly [string, string] | null {
     const [a, b] = input.slots[field];
@@ -61,7 +75,8 @@ function readQuestion(kind: AngleKind, input: SolveInput): ParseResult {
     question = { kind, target: { kind: 'lines', first, second } };
   } else if (kind === 'angle-line-plane') {
     const carrier = line('line'),
-      face = plane(input.slots.plane);
+      face = retained ? retained.id : plane(input.slots.plane);
+    if (retained) planes[retained.id] = retained.record;
     if (!carrier || !face) return { status: 'invalid-input', reason: 'geometry' };
     question = { kind, target: { kind: 'line-plane', line: carrier, plane: face } };
   } else if (kind === 'angle-planes') {
@@ -80,6 +95,10 @@ function readQuestion(kind: AngleKind, input: SolveInput): ParseResult {
 
 /** The first slice admits native points and authored midpoint/ratio closure, never coordinate auxiliaries. */
 export function prepareAngle(kind: AngleKind, input: SolveInput): AnglePreparation {
+  const ordinary = ordinaryPointPlaneInput(input, kind === 'angle-planes' ? ['plane1', 'plane2'] : []);
+  if (typeof ordinary === 'string')
+    return ordinary === 'plane-form' ? { status: 'outside-framework', reason: ordinary } : { status: 'invalid-input', reason: ordinary };
+  input = ordinary;
   if (input.method && input.method !== 'synthetic' && !(kind === 'angle-line-plane' && input.method === 'volume'))
     return { status: 'outside-framework', reason: 'method' };
   const parsed = readQuestion(kind, input);
@@ -116,16 +135,33 @@ export function prepareAngle(kind: AngleKind, input: SolveInput): AnglePreparati
     allowBeyondSyllabus: false,
   });
   const planner = ANGLE_PLANNERS[kind];
-  if (!planner) return { status: 'outside-framework', reason: 'configuration' };
-  let recipes = planner(immutable({ question: parsed.question, base, context, route: input.route }));
+  const specialized = planner?.(immutable({ question: parsed.question, base, context, route: input.route })) ?? [];
+  if (new Set(specialized.map((recipe) => recipe.id)).size !== specialized.length)
+    throw new Error('Angle planner must declare uniquely named recipes');
+  const generated =
+    context.method === 'synthetic' && !input.route
+      ? parsed.question.kind === 'angle-lines'
+        ? constructLineAngleGoals(base, parsed.question.target)
+        : parsed.question.kind === 'angle-line-plane'
+          ? constructLinePlaneAngleGoals(base, parsed.question.target)
+          : constructPlaneAngleGoals(base, parsed.question.target)
+      : undefined;
+  const generation = generated ? supportedGoalConstructions(generated, ANGLE_RULES) : undefined;
+  let recipes = recipeAlternatives([...specialized, ...(generation?.plans ?? [])]);
   if (input.route) recipes = recipes.filter((recipe) => recipe.route && routeKey(recipe.route) === routeKey(input.route!));
-  if (!recipes.length) return { status: 'outside-framework', reason: input.route ? 'route' : 'configuration' };
-  if (recipes.length > 2 || new Set(recipes.map((recipe) => recipe.id)).size !== recipes.length)
-    throw new Error('Angle planner must declare one or two uniquely named recipes');
+  const sourceBudget = budgetConstructionSources(recipes, generation?.diagnostics);
+  recipes = sourceBudget.plans;
+  if (!recipes.length)
+    return {
+      status: 'outside-framework',
+      reason: input.route ? 'route' : sourceBudget.diagnostics.unsearched ? 'generation-budget' : 'configuration',
+      ...(input.route ? {} : { generation: constructionGenerationStages(sourceBudget.diagnostics) }),
+    };
+  if (new Set(recipes.map((recipe) => recipe.id)).size !== recipes.length)
+    throw new Error('Angle planner must declare uniquely named recipes');
   const plans = [];
   for (const recipe of recipes) {
-    if (Object.keys(recipe.auxiliaries).length > 3 || recipe.demands.some((demand) => !recipe.ruleIds.includes(demand.binding.kind)))
-      throw new Error('Invalid standalone angle recipe');
+    if (recipe.demands.some((demand) => !recipe.ruleIds.includes(demand.binding.kind))) throw new Error('Invalid standalone angle recipe');
     const witnesses = [...new Set([...selected, ...recipe.witnesses])].sort(compare);
     const closure = allowedClosure(witnesses);
     if (closure === 'invalid') return { status: 'invalid-input', reason: 'definitions' };
@@ -152,10 +188,12 @@ export function prepareAngle(kind: AngleKind, input: SolveInput): AnglePreparati
   }
   return immutable({
     status: 'ready',
+    generation: constructionGenerationStages(sourceBudget.diagnostics),
     question: parsed.question,
     context,
     plans,
     capability: {
+      generation: sourceBudget.diagnostics,
       partition: stableKey([
         kind,
         source.kind,

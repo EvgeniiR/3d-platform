@@ -1,26 +1,20 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import {
-  openTaskbookTask,
-  openWalkthrough,
-  pointLabelAnchors,
-  steadyReading,
-  waitForScene,
-  waitForStoredWork,
-  walkthroughCard,
-} from './helpers';
+import { chooseMethod, openTaskbookTask, openWalkthrough, waitForScene, waitForStoredWork, walkthroughCard } from './helpers';
 
 /**
- * The route of a school solution (stage 7, R2): §8, example 4, the diagonal BD₁ against the plane
- * A₁DC₁. The default argument goes through a diagonal section; the textbook's own is a parallel
- * projection. The choice lives inside the one-line method disclosure, as a native list.
+ * The route of a solution (stage 7, R2): the section of §8 through points on AB, AA₁ and C₁D₁, argued by
+ * traces. The default route stays on the faces; the other builds one trace in the diagonal section ABC₁D₁.
+ * The choice lives inside the one-line method disclosure, as a native list.
  */
-const TASK = 'Параллелепипед: диагональ BD₁ и плоскость A₁DC₁';
-const PROJECTION = /^параллельным проектированием на грань AA₁D₁D вдоль A₁C₁$/;
+const TASK = 'Куб: сечение через точки на AB, AA₁ и C₁D₁';
+const SECOND = /^следами через диагональное сечение ABC₁D₁$/;
 
 async function openTask(page: Page): Promise<void> {
   await openTaskbookTask(page, TASK);
   await openPanel(page);
+  // The geometric argument does not build this section, so the trace method is chosen in the list.
+  await chooseMethod(page, 'traces');
 }
 
 /** The task drawer is a toggle on a narrow window and always open on a wide one. */
@@ -38,8 +32,8 @@ async function solveAndOpenChoice(page: Page): Promise<void> {
   await expect(routeList(page)).toBeVisible();
 }
 
-async function chooseProjection(page: Page): Promise<void> {
-  const option = routeList(page).locator('option').filter({ hasText: PROJECTION });
+async function chooseSecond(page: Page): Promise<void> {
+  const option = routeList(page).locator('option').filter({ hasText: SECOND });
   await routeList(page).selectOption({ label: (await option.textContent())! });
 }
 
@@ -54,7 +48,7 @@ test('the route list sits inside the method disclosure, names the default and is
   await expect(routeList(page)).toHaveCount(0);
   await openWalkthrough(page);
   // The line says the method and the route; the list is folded away with the rest of the choice.
-  await expect(walkthroughCard(page).locator('.method-line')).toContainText('через диагональное сечение ABC₁D₁');
+  await expect(walkthroughCard(page).locator('.method-line')).toContainText('следами по граням');
   await expect(routeList(page)).toHaveCount(0);
   await page.getByRole('button', { name: /^Сменить/ }).click();
   await expect(routeList(page)).toBeVisible();
@@ -65,10 +59,10 @@ test('the route list sits inside the method disclosure, names the default and is
   expect(labels.slice(1).some((label) => label.endsWith('по умолчанию'))).toBe(false);
   // What a route changes stands under its list; the list of methods does not mention routes.
   await expect(page.locator('.method-body')).toContainText('Ответ тот же; меняются вспомогательные построения.');
-  await expect(page.locator('.method-options')).not.toContainText('проектированием');
+  await expect(page.locator('.method-options')).not.toContainText('диагональное сечение');
 });
 
-test('switching to the projection route shows its steps and the same answer, and resets the reveal', async ({ page }) => {
+test('switching to the other route shows its steps and the same answer, and resets the reveal', async ({ page }) => {
   await solveAndOpenChoice(page);
   await page.getByRole('button', { name: /^Сменить/ }).click();
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
@@ -77,15 +71,15 @@ test('switching to the projection route shows its steps and the same answer, and
   const first = await page.locator('.step__title').allTextContents();
 
   await page.getByRole('button', { name: /^Сменить/ }).click();
-  await chooseProjection(page);
+  await chooseSecond(page);
   // The steps are hidden again, as after a method change.
   await expect(page.locator('.step')).toHaveCount(0);
   await expect(page.locator('.answer__value')).toHaveCount(0);
-  await expect(walkthroughCard(page).locator('.method-line')).toContainText('параллельным проектированием');
+  await expect(walkthroughCard(page).locator('.method-line')).toContainText('через диагональное сечение ABC₁D₁');
   await page.getByRole('button', { name: /^Сменить/ }).click();
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
   const titles = await page.locator('.step__title').allTextContents();
-  expect(titles[0]).toBe('Проектируем на грань AA₁D₁D вдоль A₁C₁');
+  expect(titles[1]).toBe('След на диагональном сечении ABC₁D₁');
   expect(titles).not.toEqual(first);
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   expect(await page.locator('.answer__value').textContent()).toBe(answer);
@@ -93,23 +87,23 @@ test('switching to the projection route shows its steps and the same answer, and
 
 test('the chosen route survives a reload; the default is stored as no choice', async ({ page }) => {
   await solveAndOpenChoice(page);
-  await chooseProjection(page);
+  await chooseSecond(page);
   await waitForStoredWork(page);
   await page.reload();
   await waitForScene(page);
   await openPanel(page);
   await openWalkthrough(page);
-  await expect(walkthroughCard(page).locator('.method-line')).toContainText('параллельным проектированием на грань AA₁D₁D');
+  await expect(walkthroughCard(page).locator('.method-line')).toContainText('через диагональное сечение ABC₁D₁');
   await page.getByRole('button', { name: /^Сменить/ }).click();
-  await expect(routeList(page).locator('option:checked')).toHaveText(PROJECTION);
+  await expect(routeList(page).locator('option:checked')).toHaveText(SECOND);
   // Back to the default: the line follows the cheapest route again.
   await routeList(page).selectOption({ index: 0 });
-  await expect(walkthroughCard(page).locator('.method-line')).toContainText('через диагональное сечение ABC₁D₁');
+  await expect(walkthroughCard(page).locator('.method-line')).toContainText('следами по граням');
 });
 
 test('a stored route that no longer fits says so quietly beside the list and shows the default', async ({ page }) => {
   await solveAndOpenChoice(page);
-  await chooseProjection(page);
+  await chooseSecond(page);
   await waitForStoredWork(page);
   // A code over existing points that is no route of this task, as an edit of the data leaves behind.
   await page.evaluate(async () => {
@@ -143,20 +137,4 @@ test('a stored route that no longer fits says so quietly beside the list and sho
   // It is a note beside the list, never a callout in front of the class.
   await expect(page.locator('.callout').filter({ hasText: 'не подходит' })).toHaveCount(0);
   expect((await routeList(page).boundingBox())!.height).toBeGreaterThanOrEqual(40);
-});
-
-test('a route that draws beyond the figure widens the frame, so the dashed copy is not cut by the canvas', async ({ page }) => {
-  await openWalkthrough(page);
-  const span = async () => {
-    const places = Object.fromEntries((await pointLabelAnchors(page)).map(({ id, x, y }) => [id, [x, y]]));
-    return Math.hypot(places.A[0] - places.B[0], places.A[1] - places.B[1]);
-  };
-  const before = await steadyReading(page, span);
-  await page.getByRole('button', { name: /^Сменить/ }).click();
-  await chooseProjection(page);
-  await page.getByRole('button', { name: /^Сменить/ }).click();
-  await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  // The second step attaches “a congruent parallelepiped” by an edge: the figure now stands
-  // smaller in the frame, to leave room for the copy.
-  await expect.poll(() => steadyReading(page, span), { message: 'the frame widened for the copy' }).toBeLessThan(before * 0.8);
 });

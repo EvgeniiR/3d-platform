@@ -5,6 +5,12 @@ import type { AngleFragmentRenderer, MathRuntime } from './angleTypes';
 import { createSectionGeometry } from './sectionIncidence';
 
 const PRESENTATION = {
+  'position.parallel-carrier-outside': {
+    title: 'Точка прямой вне плоскости',
+    note: 'Прямая параллельна плоскости и не имеет с ней общих точек. Каждая точка этой прямой лежит вне плоскости.',
+    rows: 3,
+    noteBound: 135,
+  },
   'position.native-outside': {
     title: 'Вершина вне плоскости грани',
     note: 'У выпуклого многогранника вершина, не принадлежащая грани, лежит вне плоскости этой грани.',
@@ -132,6 +138,9 @@ export function createPositionTemplate(snapshot: ProofSnapshot, proof: ReplayedP
     if (b.kind !== 'position.plane-directions') app.outputs.forEach(renderClaim);
     if (b.kind === 'position.native-outside') g.contour(b.face);
     g.notes.push(tr(presentation.note));
-    return g.finish(context.title || tr(presentation.title));
+    // Which vertex lies outside the plane is the difference between two such steps of one solution.
+    const outside =
+      b.kind === 'position.native-outside' ? app.outputs.flatMap((c) => (c.kind === 'not-in-plane' ? [g.names.plain(c.point)] : [])) : [];
+    return g.finish(context.title || [tr(presentation.title), outside.join(', ')].filter(Boolean).join(': '));
   };
 }

@@ -1,20 +1,23 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { tr } from '../../i18n/messages';
+import { plainName } from '../../math/format';
 import type { ResolvedBody } from '../../model/bodies';
 import type { FigureGeometry } from '../../model/figure';
 import type { ResolvedPolyhedron } from '../../model/polyhedra';
-import { getMethodOptions } from '../../solve/methods';
+import { appLocale } from '../../i18n/locale';
+import type { SolutionMethodOption } from '../../solve/methods';
+import { getSolutionMethodSpec, SOLUTION_METHODS } from '../../solve/solutionMethodSpecs';
 import { solutionPointLabels } from '../../solve/solutionLabels';
-import { solve } from '../../solve/solvers';
 import type { SolveInput } from '../../solve/types';
 import { reconcileProgress } from '../../solve/steps';
-import type { Cue, Pt, Solution } from '../../solve/types';
+import type { Cue, Pt } from '../../solve/types';
 import type { ResolvedScene } from '../../model/types';
 import { describeLessonChanges, type LessonChanges } from '../lessonChanges';
 import { questionScene } from '../questionScene';
 import { buildSolveInput } from '../solveInput';
 import { type Action, type AppState, draftSnapshot } from '../store';
-import { createTaskComputationCache } from '../taskComputation';
+import { useTaskComputation } from '../taskComputation';
+import { FIGURE_TARGET, usesBodyFormulas } from '../../solve/types';
 import { taskIsReady } from '../taskReadiness';
 import { activeCuesOf, drawnSolutionOf, framingSteps as framingStepsOf, revealedCuesOf } from './cues';
 
@@ -63,62 +66,92 @@ export function useSolution(
     () =>
       JSON.stringify([
         state.taskKind,
+        solveInput.chapter,
         state.slots,
         questionScene(solveInput.scene!),
         solveInput.planeNames?.map((source) => source.map((point) => point.id)),
       ]),
     [state.taskKind, state.slots, solveInput],
   );
-  const computations = useRef(createTaskComputationCache());
-  const methodOptions = computations.current.methods(taskKey, () => getMethodOptions(state.taskKind, solveInput), state.dragging);
+  const locale = appLocale();
   const explanationKey = JSON.stringify([
+    state.documentId,
     taskKey,
     state.solutionMethod,
     state.solutionRoute ?? null,
     state.scale,
+    locale,
     (solveInput.bodies ?? []).map((body) => body.label),
   ]);
-  /**
-   * The explanation, computed with the key and the function the render uses. `requested`
-   * asks for it even when the task has not been solved yet: the walkthrough prepares it
-   * where the teacher pressed, so a refusal is shown there.
-   */
-  const explain = (requested: boolean, dragging: boolean) =>
-    computations.current.explanation(
-      explanationKey,
-      () => solve(state.taskKind, { ...solveInput, method: state.solutionMethod, route: state.solutionRoute, scale: state.scale }),
-      requested,
-      dragging,
-    );
-  // A drag hides the intermediate explanations — except while the teacher follows the
-  // answer, which is exactly what exploration asks for (D-024). The drag commits one
-  // position per snapped step, already coalesced to one per animation frame, and a library
-  // solution recomputes in milliseconds, so the answer needs no coalescing of its own.
-  const outcome = explain(state.solved, state.dragging && !state.exploring);
-
-  // The walkthrough explains a solution, so while it is open and nothing is solved — the
-  // question changed, or another method was chosen — the explanation is prepared again,
-  // hidden (D-024), without sending the teacher back to the problem column.
   const taskReady = taskIsReady(state);
+  const computation = useTaskComputation(
+    taskReady
+      ? {
+          key: explanationKey,
+          kind: state.taskKind,
+          input: { ...solveInput, method: state.solutionMethod, route: state.solutionRoute, scale: state.scale },
+          locale,
+        }
+      : null,
+    state.dragging && !state.exploring,
+    state.exploring && state.dragging,
+  );
+  // A refusal may recommend alternatives only after their availability is known.
+  const currentOutcome = computation.outcome?.ok === false && computation.methods === null ? null : computation.outcome;
+  const computationPending =
+    computation.pending || (!computation.error && computation.outcome?.ok === false && computation.methods === null);
+  const [openingKey, setOpeningKey] = useState<string | null>(null);
+  const opening = openingKey === explanationKey;
+  // An opening request belongs to the exact task that was pressed, including its method.
   useEffect(() => {
-    if (
-      state.walkthrough !== null &&
-      !state.solved &&
-      !state.dragging &&
-      taskReady &&
-      methodOptions.some((option) => option.method === state.solutionMethod && option.available)
-    ) {
+    if (openingKey !== null && !opening) setOpeningKey(null);
+    if (opening && currentOutcome && !currentOutcome.ok) {
+      setOpeningKey(null);
       dispatch({ type: 'solve' });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `dispatch` is the workspace's own
-  }, [state.walkthrough, state.solved, state.dragging, state.solutionMethod, taskReady, methodOptions]);
+  }, [openingKey, opening, currentOutcome, dispatch]);
+  const bodyFormulas = usesBodyFormulas(state.taskKind, solveInput.targets?.[state.taskKind] ?? FIGURE_TARGET);
+  const discoveredMethods: readonly SolutionMethodOption[] =
+    computation.methods ??
+    SOLUTION_METHODS.map(({ method }) => ({
+      ...getSolutionMethodSpec(method, state.taskKind, bodyFormulas),
+      available: method === state.solutionMethod && currentOutcome?.ok === true,
+    }));
+  // Discovery checks default routes. The chosen route's continuation comes only from its
+  // own result, including while discovery is pending or a saved legacy route is followed.
+  const methodOptions = discoveredMethods.map((option) =>
+    option.method === state.solutionMethod
+      ? { ...option, argument: currentOutcome?.ok ? currentOutcome.solution.argument : undefined }
+      : option,
+  );
+  const methodsPending = taskReady && computation.methods === null;
+  const selectedMethodUnavailable =
+    taskReady && computation.methods?.some((option) => option.method === state.solutionMethod && !option.available) === true;
+  const outcome = state.solved || opening ? currentOutcome : null;
+  const incomingSolution = currentOutcome?.ok ? currentOutcome.solution : null;
+  const incomingLabels = useMemo(() => [...solutionPointLabels(incomingSolution)].sort(), [incomingSolution]);
+  // Lesson additions remain outside the question, but their authored names still belong
+  // to the drawing. Never show a proof that gives one of those names another meaning.
+  const solutionNameConflict = useMemo(() => {
+    if (!incomingSolution || state.walkthrough === null) return null;
+    const questionIds = new Set(solveInput.scene!.points.map((point) => point.id));
+    const reserved = new Set(incomingLabels);
+    const point = state.scene.points.find((point) => !questionIds.has(point.id) && reserved.has(plainName(point.name)));
+    return point ? { id: point.id, name: point.name } : null;
+  }, [incomingSolution, incomingLabels, solveInput.scene, state.scene, state.walkthrough]);
+  const solution = state.solved && solutionNameConflict === null ? incomingSolution : null;
 
-  const solution = outcome?.ok ? outcome.solution : null;
+  // Re-enter the hidden explanation after a task/method change inside the walkthrough.
+  useEffect(() => {
+    if (state.walkthrough !== null && !state.solved && !state.dragging && currentOutcome?.ok) {
+      dispatch({ type: 'solve' });
+    }
+  }, [state.walkthrough, state.solved, state.dragging, currentOutcome, dispatch]);
 
   /*
    * What differs from the drawing the walkthrough began with, in words: the card says it while the
-   * walkthrough lasts, the strip offers to remove or keep it afterwards. A key is not computed
-   * for every frame of a drag; the answer stands until the pointer is let go.
+   * walkthrough lasts, the strip offers to remove or keep it afterwards. Comparing the drawing
+   * with its checkpoint waits until the drag ends.
    */
   const lastChanges = useRef<LessonChanges | null>(null);
   const changes = useMemo(() => {
@@ -131,24 +164,28 @@ export function useSolution(
   lastChanges.current = changes;
   const exitOffer = state.walkthrough === null ? changes : null;
 
-  /*
-   * What the card and the remote write. A drag hides the explanation for its duration (a proof
-   * and its cues must never describe intermediate dragged geometry), but the words around the
-   * drawing must not vanish and come back under the teacher's hand: while a pointer holds a
-   * point, they keep the solution they had.
-   */
-  const lastSolution = useRef<Solution | null>(null);
-  if (solution) lastSolution.current = solution;
-  else if (!state.dragging) lastSolution.current = null;
-  const readSolution = solution ?? (state.dragging && state.walkthrough !== null ? lastSolution.current : null);
-
-  // The letters the shown solution writes are taken: a point the teacher draws next must not
-  // be called by one of them. Reported whenever the solution changes, empty without one.
-  const solutionLabels = useMemo(() => [...solutionPointLabels(solution)].sort(), [solution]);
+  // A pending recompute must not release names that the returning proof may still use.
+  // On a collision, reserve both the previous proof and the incoming proof until recovery.
   useEffect(() => {
-    dispatch({ type: 'sync-solution-labels', labels: solutionLabels });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [solutionLabels]);
+    if (incomingSolution && state.solved) {
+      const labels = solutionNameConflict ? [...new Set([...state.reservedLabels, ...incomingLabels])].sort() : incomingLabels;
+      dispatch({ type: 'sync-solution-labels', labels });
+    } else if (state.solved && (computationPending || computation.error || state.exploring)) {
+      return;
+    } else {
+      dispatch({ type: 'sync-solution-labels', labels: [] });
+    }
+  }, [
+    incomingSolution,
+    incomingLabels,
+    solutionNameConflict,
+    state.solved,
+    state.reservedLabels,
+    state.exploring,
+    computationPending,
+    computation.error,
+    dispatch,
+  ]);
 
   /*
    * The solution is visible only in the walkthrough (D-099). Outside it no step and no answer
@@ -178,7 +215,11 @@ export function useSolution(
   useEffect(() => {
     const nextIds = solution?.steps.map((step) => step.id) ?? [];
     const previousIds = shownStepIds.current;
-    if (nextIds.length === 0 && state.exploring) return;
+    if (
+      nextIds.length === 0 &&
+      (computation.pending || state.exploring || solutionNameConflict !== null || (state.solved && currentOutcome === null))
+    )
+      return;
     shownStepIds.current = nextIds;
     if (previousIds.length === 0 || nextIds.length === 0) return;
 
@@ -200,14 +241,25 @@ export function useSolution(
     methodOptions,
     taskReady,
     solution,
-    readSolution,
+    readSolution: solution,
     changes,
     exitOffer,
     framingCues,
     revealedCues,
     framingSteps,
     cues,
-    /** Computes the explanation now, hidden or not: the walkthrough prepares it where the teacher pressed. */
-    prepareExplanation: () => explain(true, false),
+    methodsPending,
+    selectedMethodUnavailable,
+    computationPending,
+    computationError: computation.error,
+    solutionNameConflict,
+    retryComputation: computation.retry,
+    opening,
+    walkthroughPrepared: opening && currentOutcome?.ok === true && solutionNameConflict === null,
+    finishOpening: () => setOpeningKey(null),
+    prepareExplanation: () => {
+      setOpeningKey(explanationKey);
+      if (computation.status === 'error') computation.retry();
+    },
   };
 }

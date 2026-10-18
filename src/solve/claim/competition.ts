@@ -1,9 +1,10 @@
 /** Bounded competition between independently prepared immutable proof plans. */
-import { applicationShape, compare, stableKey } from './identity';
+import { compare, stableKey } from './identity';
 import { proofContext } from './policy';
+import { compareProofRank } from './ranking';
 import { replay, searchLimits } from './replay';
 import { search } from './search';
-import { schoolPlanRootBlock } from './schoolRenderPlan';
+import { proofSemanticSignature } from './proofQuality';
 import type { SchoolContinuationPolicy, SchoolRenderPlan } from './schoolRenderPlanTypes';
 import type {
   ApplicationStore,
@@ -16,6 +17,7 @@ import type {
   RenderPolicy,
   ReplayedProof,
   RuleRegistry,
+  SearchExecution,
   SearchLimits,
   SearchRequest,
   SearchResult,
@@ -23,8 +25,29 @@ import type {
   SourceAuthority,
 } from './types';
 
+/** Execution bounds, separate from plan admission and mathematical quality. */
+const DEFAULT_CANDIDATE_BUDGET = 32;
+const DEFAULT_CANDIDATE_BATCH_SIZE = 3;
+
+export interface CandidateAccounting {
+  readonly available: number;
+  readonly attempted: number;
+  /** Independent searches that returned a result, including bounded results. */
+  readonly completed: number;
+  readonly batchSize: number;
+  readonly budget: number;
+  readonly capHit: boolean;
+  readonly unsearchedPlanIds: readonly string[];
+}
+
 export interface CompetitionPlan {
   readonly id: string;
+  /** Generic technique family for fair bounded enumeration, never a proof-quality preference. */
+  readonly searchClass?: string;
+  /** Finite enumeration estimate within its technique family; never mathematical quality. */
+  readonly searchPriority?: number;
+  /** Canonical dependency family within a technique; variants share its initial opportunity. */
+  readonly searchApproach?: string;
   readonly snapshot: ProofSnapshot;
   /** Focused proposers retain the full registry's checks, revision and cost metadata. */
   readonly rules: RuleRegistry;
@@ -39,7 +62,7 @@ export interface CompetitionPlan {
   /**
    * Proposal budget sized to this plan's own recipe. It raises the equal share of the request's
    * proposal cap, never lowers it, and yields to a cap the request sets explicitly, so a larger
-   * recipe does not take work from a smaller one. Never evidence; the other limits keep their split.
+   * recipe does not take work from a smaller one. Never evidence; closure and archive capacities remain local to each plan.
    */
   readonly proposalAllowance?: number;
   /** Forwarded to the search: which producers of a fact it combines first. */
@@ -47,8 +70,12 @@ export interface CompetitionPlan {
 }
 export interface CompetitionRequest<Value, Presentation extends SchoolContinuationPolicy | undefined = undefined> {
   readonly schoolPresentation?: Presentation;
-  /** One or two distinct semantic plans; their archives never mix. */
+  /** Finite distinct semantic plans; their archives never mix and searched plans share one budget. */
   readonly plans: readonly CompetitionPlan[];
+  /** Maximum independent searches, allocated in round-robin technique batches. */
+  readonly candidateBudget?: number;
+  /** Runtime scheduling only: recycle unspent work before admitting the next batch. */
+  readonly candidateBatchSize?: number;
   readonly context: ProofContext;
   readonly authority: SourceAuthority;
   readonly registry: RuleRegistry;
@@ -58,12 +85,17 @@ export interface CompetitionRequest<Value, Presentation extends SchoolContinuati
   readonly readValue: (plan: CompetitionPlan, claim: Claim) => Value | null;
   readonly equalValues: (a: Value, b: Value) => boolean;
 }
-export interface CompetitionAttempt<Plan extends SchoolRenderPlan = RenderPlan> {
+interface CompetitionAttempt<Plan extends SchoolRenderPlan = RenderPlan> {
   readonly id: string;
   readonly allocatedLimits: SearchLimits;
+  readonly searchClass?: string;
+  readonly searchApproach?: string;
+  readonly searchPriority?: number;
+  readonly execution?: SearchExecution;
   readonly found: SearchResult<Plan>;
 }
 export interface CompetitionCertificate<Value, Plan extends SchoolRenderPlan = RenderPlan> {
+  readonly candidates?: CandidateAccounting;
   readonly planId: string;
   readonly snapshot: ProofSnapshot;
   readonly candidate: Candidate;
@@ -76,7 +108,7 @@ export interface CompetitionCertificate<Value, Plan extends SchoolRenderPlan = R
   readonly stats: SearchStats;
   readonly search: 'exhausted' | 'bounded';
 }
-export type CompetitionResult<Value, Plan extends SchoolRenderPlan = RenderPlan> =
+export type CompetitionResult<Value, Plan extends SchoolRenderPlan = RenderPlan> = { readonly candidates?: CandidateAccounting } & (
   | (CompetitionCertificate<Value, Plan> & { readonly status: 'proved' })
   | {
       readonly status: 'not-found';
@@ -89,23 +121,58 @@ export type CompetitionResult<Value, Plan extends SchoolRenderPlan = RenderPlan>
       readonly reason: 'plans' | 'inconsistent-plans' | 'replay';
       readonly attempts: readonly CompetitionAttempt<Plan>[];
       readonly stats: SearchStats;
-    };
+    }
+);
 
 /** The shared budget validator rejects any single limit above this value. */
 const MAX_PROPOSAL_ALLOWANCE = 1_000_000;
-const ADDITIVE_LIMITS = ['facts', 'applications', 'proposals', 'combinations', 'expansions', 'goals'] as const;
+// Facts and applications bound each isolated closure/archive, not computational work across rivals.
+const ADDITIVE_LIMITS = ['proposals', 'combinations', 'expansions', 'goals'] as const;
 type ProvedAttempt = CompetitionAttempt<SchoolRenderPlan> & {
   readonly found: Extract<SearchResult<SchoolRenderPlan>, { status: 'proved' }>;
 };
 
 function signature({ found }: ProvedAttempt): string {
-  const blocks = found.renderPlan.blocks;
-  return stableKey([
-    applicationShape(found.store[found.candidate.root.app]),
-    found.candidate.root.output,
-    schoolPlanRootBlock(found.renderPlan, found.candidate.root).id,
-    [...blocks].sort((a, b) => compare(a.id, b.id)).map((block) => [block.id, [...block.dependsOn].sort(compare)]),
-  ]);
+  return proofSemanticSignature(found.proof);
+}
+/** Fair technique batches ensure many equivalent fans cannot hide a projection or a height proof. */
+function candidateSchedule(plans: readonly CompetitionPlan[]): CompetitionPlan[] {
+  const classes = new Map<string, CompetitionPlan[]>();
+  for (const plan of plans) {
+    const key = plan.searchClass ?? 'unclassified';
+    const batch = classes.get(key) ?? [];
+    batch.push(plan);
+    classes.set(key, batch);
+  }
+  const families = [...classes]
+    .sort(([a], [b]) => compare(a, b))
+    .map(([, batch]) => {
+      const approaches = new Map<string, CompetitionPlan[]>();
+      for (const plan of batch) {
+        const key = plan.searchApproach ?? 'unclassified';
+        const group = approaches.get(key) ?? [];
+        group.push(plan);
+        approaches.set(key, group);
+      }
+      return [...approaches.values()]
+        .map((group) => group.sort((a, b) => (a.searchPriority ?? 0) - (b.searchPriority ?? 0) || compare(a.id, b.id)))
+        .sort(
+          (a, b) =>
+            (a[0].searchPriority ?? 0) - (b[0].searchPriority ?? 0) || compare(a[0].searchApproach ?? '', b[0].searchApproach ?? ''),
+        );
+    });
+  const result: CompetitionPlan[] = [];
+  for (let depth = 0; result.length < plans.length; depth++) {
+    const batches = families.map((groups) => groups.flatMap((group) => (group[depth] ? [group[depth]] : [])));
+    const count = batches.reduce((sum, batch) => sum + batch.length, 0);
+    for (let index = 0, added = 0; added < count; index++)
+      for (const batch of batches)
+        if (index < batch.length) {
+          result.push(batch[index]);
+          added++;
+        }
+  }
+  return result;
 }
 function aggregate(attempts: readonly CompetitionAttempt<SchoolRenderPlan>[]): SearchStats {
   const sum = (key: keyof Omit<SearchStats, 'caps' | 'pruned'>) => attempts.reduce((total, attempt) => total + attempt.found.stats[key], 0);
@@ -148,7 +215,7 @@ function compatibleRules(plans: readonly CompetitionPlan[], registry: RuleRegist
   );
 }
 
-/** One fixed allocation, one search per plan, then an independent replay of the best found proof. */
+/** Fair bounded batches recycle actual unspent work; the winner receives an independent replay. */
 export function compete<Value>(request: CompetitionRequest<Value>): CompetitionResult<Value>;
 export function compete<Value>(
   request: CompetitionRequest<Value, SchoolContinuationPolicy | undefined>,
@@ -157,7 +224,9 @@ export function compete<Value>(
   request: CompetitionRequest<Value, SchoolContinuationPolicy | undefined>,
 ): CompetitionResult<Value, SchoolRenderPlan> {
   const { authority, registry, renderPolicy, readValue, equalValues } = request;
-  const plans = [...request.plans].sort((a, b) => compare(a.id, b.id));
+  const available = [...request.plans].sort((a, b) => compare(a.id, b.id));
+  const candidateBudget = request.candidateBudget ?? DEFAULT_CANDIDATE_BUDGET;
+  const batchSize = request.candidateBatchSize ?? DEFAULT_CANDIDATE_BATCH_SIZE;
   const invalidPlans = (): CompetitionResult<Value, SchoolRenderPlan> => ({
     status: 'invalid-input',
     reason: 'plans',
@@ -165,17 +234,29 @@ export function compete<Value>(
     stats: aggregate([]),
   });
   if (
-    !plans.length ||
-    plans.length > 2 ||
-    plans.some((plan) => !plan.id.trim() || (plan.auxiliaryAllowance !== undefined && plan.auxiliaryAllowance !== 4)) ||
-    plans.some((plan) => plan.snapshot.section && plan.auxiliaryAllowance !== undefined) ||
-    plans.some(
+    !available.length ||
+    !Number.isSafeInteger(candidateBudget) ||
+    candidateBudget < 0 ||
+    candidateBudget > MAX_PROPOSAL_ALLOWANCE ||
+    !Number.isSafeInteger(batchSize) ||
+    batchSize <= 0 ||
+    batchSize > MAX_PROPOSAL_ALLOWANCE ||
+    available.some(
+      (plan) =>
+        !plan.id.trim() ||
+        (plan.searchClass !== undefined && !plan.searchClass.trim()) ||
+        (plan.searchApproach !== undefined && !plan.searchApproach.trim()) ||
+        (plan.searchPriority !== undefined && !Number.isFinite(plan.searchPriority)) ||
+        (plan.auxiliaryAllowance !== undefined && plan.auxiliaryAllowance !== 4),
+    ) ||
+    available.some((plan) => plan.snapshot.section && plan.auxiliaryAllowance !== undefined) ||
+    available.some(
       (plan) =>
         plan.proposalAllowance !== undefined &&
         (!Number.isSafeInteger(plan.proposalAllowance) || plan.proposalAllowance < 0 || plan.proposalAllowance > MAX_PROPOSAL_ALLOWANCE),
     ) ||
-    new Set(plans.map((plan) => plan.id)).size !== plans.length ||
-    !compatibleRules(plans, registry)
+    new Set(available.map((plan) => plan.id)).size !== available.length ||
+    !compatibleRules(available, registry)
   )
     return invalidPlans();
   let limits: SearchLimits;
@@ -187,43 +268,85 @@ export function compete<Value>(
   } catch {
     return invalidPlans();
   }
-  const attempts: CompetitionAttempt<SchoolRenderPlan>[] = plans.map((plan, index) => {
-    const allocatedLimits = { ...searchLimits(limits, plan.snapshot) };
-    if (plan.snapshot.section) allocatedLimits.goalCorners = Math.min(limits.goalCorners, plan.snapshot.section.goalCorners.length);
-    if (plan.auxiliaryAllowance === 4 && request.limits?.auxiliaries === undefined) allocatedLimits.auxiliaries = 4;
-    for (const key of ADDITIVE_LIMITS)
-      allocatedLimits[key] = Math.floor(limits[key] / plans.length) + (index < limits[key] % plans.length ? 1 : 0);
-    if (plan.proposalAllowance !== undefined && request.limits?.proposals === undefined)
-      allocatedLimits.proposals = Math.max(allocatedLimits.proposals, plan.proposalAllowance);
-    Object.freeze(allocatedLimits);
-    const found = search({
-      snapshot: plan.snapshot,
-      rules: plan.rules,
-      goal: plan.goal,
-      goalPolicy: plan.goalPolicy,
-      authority,
-      context,
-      renderPolicy,
-      schoolPresentation: request.schoolPresentation,
-      limits: allocatedLimits,
-      producers: plan.producers,
-    });
-    return { id: plan.id, allocatedLimits, found };
+  const scheduled = candidateSchedule(available);
+  const plans = scheduled.slice(0, candidateBudget);
+  const attempts: CompetitionAttempt<SchoolRenderPlan>[] = [];
+  const remaining = { ...limits };
+  const classes = new Set(plans.map((plan) => plan.searchClass ?? 'unclassified')).size;
+  // The schedule samples distinct approaches first. Reserve work by technique, rather
+  // than dividing it by every approach signature: otherwise a broad inventory can
+  // starve every closure. Later batches recycle unused work within the same envelope.
+  const firstRound = Math.min(plans.length, Math.max(batchSize, classes));
+  for (let start = 0; start < plans.length;) {
+    if (attempts.length && ADDITIVE_LIMITS.some((key) => remaining[key] <= 0)) break;
+    const end = Math.min(start + batchSize, start < firstRound ? firstRound : plans.length);
+    const batch = plans.slice(start, end),
+      pool = { ...remaining };
+    const divisor = start < firstRound ? firstRound - start : batch.length;
+    for (const [index, plan] of batch.entries()) {
+      const allocatedLimits = { ...searchLimits(limits, plan.snapshot) };
+      if (plan.snapshot.section) allocatedLimits.goalCorners = Math.min(limits.goalCorners, plan.snapshot.section.goalCorners.length);
+      if (plan.auxiliaryAllowance === 4 && request.limits?.auxiliaries === undefined) allocatedLimits.auxiliaries = 4;
+      for (const key of ADDITIVE_LIMITS)
+        allocatedLimits[key] = Math.min(MAX_PROPOSAL_ALLOWANCE, Math.floor(pool[key] / divisor) + (index < pool[key] % divisor ? 1 : 0));
+      if (plan.proposalAllowance !== undefined && request.limits?.proposals === undefined) {
+        // Legacy recipe-sized default allowances remain explicit per-plan budget extensions;
+        // an explicitly requested proposal quota never grows.
+        const extension = Math.max(0, plan.proposalAllowance - allocatedLimits.proposals);
+        remaining.proposals += extension;
+        allocatedLimits.proposals += extension;
+      }
+      Object.freeze(allocatedLimits);
+      const found = search({
+        snapshot: plan.snapshot,
+        rules: plan.rules,
+        goal: plan.goal,
+        goalPolicy: plan.goalPolicy,
+        authority,
+        context,
+        renderPolicy,
+        schoolPresentation: request.schoolPresentation,
+        limits: allocatedLimits,
+        producers: plan.producers,
+      });
+      attempts.push({
+        id: plan.id,
+        searchClass: plan.searchClass,
+        searchApproach: plan.searchApproach,
+        searchPriority: plan.searchPriority,
+        allocatedLimits,
+        found,
+        execution: Object.freeze({ ruleIds: Object.freeze(plan.rules.map((rule) => rule.id)), producers: plan.producers ?? 'all' }),
+      });
+      for (const key of ADDITIVE_LIMITS) remaining[key] = Math.max(0, remaining[key] - found.stats[key]);
+    }
+    start = end;
+  }
+  const candidates: CandidateAccounting = Object.freeze({
+    available: available.length,
+    attempted: attempts.length,
+    completed: attempts.length,
+    budget: candidateBudget,
+    batchSize,
+    capHit: attempts.length < available.length,
+    unsearchedPlanIds: Object.freeze(scheduled.slice(attempts.length).map((plan) => plan.id)),
   });
   const stats = aggregate(attempts);
   const proved = attempts.filter((attempt): attempt is ProvedAttempt => attempt.found.status === 'proved');
   if (!proved.length)
     return {
       status: 'not-found',
-      reason: stats.caps.length
-        ? 'budget'
-        : attempts.some((attempt) => attempt.found.status === 'not-found' && attempt.found.reason === 'presentation')
-          ? 'presentation'
-          : stats.pruned.length
-            ? 'pruned'
-            : 'closure-exhausted',
+      reason:
+        candidates.capHit || stats.caps.length
+          ? 'budget'
+          : attempts.some((attempt) => attempt.found.status === 'not-found' && attempt.found.reason === 'presentation')
+            ? 'presentation'
+            : stats.pruned.length
+              ? 'pruned'
+              : 'closure-exhausted',
       attempts,
       stats,
+      candidates,
     };
   const values = proved.map(({ id, found }) => {
     const plan = plans.find((item) => item.id === id)!;
@@ -232,13 +355,25 @@ export function compete<Value>(
   });
   const agreedValue = values[0];
   if (agreedValue === null || values.some((value) => value === null || !equalValues(value, agreedValue)))
-    return { status: 'invalid-input', reason: 'inconsistent-plans', attempts, stats };
+    return { status: 'invalid-input', reason: 'inconsistent-plans', attempts, stats, candidates };
   proved.sort(
     (a, b) =>
-      a.found.proof.cost - b.found.proof.cost ||
-      a.found.renderPlan.blocks.length - b.found.renderPlan.blocks.length ||
-      compare(signature(a), signature(b)) ||
-      compare(a.id, b.id),
+      compareProofRank(
+        {
+          cost: a.found.proof.quality?.cost ?? a.found.proof.cost,
+          blocks: a.found.renderPlan.blocks.length,
+          get signature() {
+            return signature(a);
+          },
+        },
+        {
+          cost: b.found.proof.quality?.cost ?? b.found.proof.cost,
+          blocks: b.found.renderPlan.blocks.length,
+          get signature() {
+            return signature(b);
+          },
+        },
+      ) || compare(a.id, b.id),
   );
   const { id, found, allocatedLimits } = proved[0];
   const plan = plans.find((item) => item.id === id)!;
@@ -247,16 +382,17 @@ export function compete<Value>(
     context,
     goalPolicy: plan.goalPolicy,
   });
-  if (!checked.ok) return { status: 'invalid-input', reason: 'replay', attempts, stats };
+  if (!checked.ok) return { status: 'invalid-input', reason: 'replay', attempts, stats, candidates };
   const root = rootClaim(checked.proof);
   const value = root && plan.goal(root) ? readValue(plan, root) : null;
   if (
     value === null ||
     !equalValues(value, agreedValue) ||
     checked.proof.cost !== found.proof.cost ||
+    stableKey(checked.proof.quality) !== stableKey(found.proof.quality) ||
     found.renderPlan.cost !== checked.proof.cost
   )
-    return { status: 'invalid-input', reason: 'replay', attempts, stats };
+    return { status: 'invalid-input', reason: 'replay', attempts, stats, candidates };
   return {
     status: 'proved',
     planId: id,
@@ -268,6 +404,7 @@ export function compete<Value>(
     value,
     attempts,
     stats,
-    search: stats.caps.length || stats.pruned.length ? 'bounded' : 'exhausted',
+    candidates,
+    search: candidates.capHit || stats.caps.length || stats.pruned.length ? 'bounded' : 'exhausted',
   };
 }

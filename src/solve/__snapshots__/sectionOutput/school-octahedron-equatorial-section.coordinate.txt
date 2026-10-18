@@ -17,9 +17,9 @@ warnings: none
    D\left(0;\ -2\sqrt{2};\ 0\right)
    note: Выписываем координаты всех точек, которые участвуют в решении.
 3. Нормаль плоскости  [cutting-plane-normal]
-   \vec{w} = \overrightarrow{AB} \times \overrightarrow{AC}
-   \vec{w} = \begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-2\sqrt{2} & 2\sqrt{2} & 0\\-4\sqrt{2} & 0 & 0\end{vmatrix}
-   \vec{w} = \left(0;\ 0;\ 16\right)
+   \vec{w}_{ABC}=\overrightarrow{AB}\times\overrightarrow{AC}
+   \vec{w}_{ABC}=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-2\sqrt{2} & 2\sqrt{2} & 0\\-4\sqrt{2} & 0 & 0\end{vmatrix}=\left(0;\ 0;\ 16\right)
+   \vec{w}=\vec{w}_{ABC}
    \vec{n} = \dfrac{1}{16}\cdot \vec{w}
    \vec{n} = \left(0;\ 0;\ 1\right)
    note: Два непараллельных вектора из одной точки задают плоскость. Векторное произведение перпендикулярно обоим, а всякий вектор плоскости раскладывается по ним — значит, оно перпендикулярно и всей плоскости. Пропорциональный вектор перпендикулярен той же плоскости, поэтому нормаль сокращаем.
@@ -43,19 +43,14 @@ warnings: none
 7. Вершины сечения  [section-polygon]
    A\to B\to C\to D
    note: Найденные точки соединяем по общим граням; вершины перечислены в порядке обхода. Сечение — четырёхугольник ABCD.
-8. Векторное произведение для треугольника ABC  [section-area-triangle-1]
-   \vec{u_{1}}=\overrightarrow{AB}\times\overrightarrow{AC}
-   \begin{aligned}\vec{u_{1}}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-2\sqrt{2} & 2\sqrt{2} & 0\\-4\sqrt{2} & 0 & 0\end{vmatrix}\\&=\left(0;\ 0;\ 16\right)\end{aligned}
-   note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
-9. Векторное произведение для треугольника ACD  [section-area-triangle-2]
-   \vec{u_{2}}=\overrightarrow{AC}\times\overrightarrow{AD}
-   \begin{aligned}\vec{u_{2}}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-4\sqrt{2} & 0 & 0\\-2\sqrt{2} & -2\sqrt{2} & 0\end{vmatrix}\\&=\left(0;\ 0;\ 16\right)\end{aligned}
-   note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
-10. Сумма векторных произведений  [section-area-sum]
-   \vec{u} = \vec{u_{1}}+\vec{u_{2}}
-   \vec{u}=\left(0;\ 0;\ 32\right)
-   note: Треугольники имеют общую вершину и заполняют выпуклое сечение без наложений. Все векторные произведения направлены одинаково, поэтому длина их суммы равна удвоенной площади сечения.
-11. Площадь сечения  [section-area]
+8. Векторная площадь многоугольника  [section-area-structure]
+   \overrightarrow{AB}=\overrightarrow{DC}=\left(-2\sqrt{2};\ 2\sqrt{2};\ 0\right)
+   \overrightarrow{AD}=\overrightarrow{BC}=\left(-2\sqrt{2};\ -2\sqrt{2};\ 0\right)
+   \vec{u}_{*}=\overrightarrow{AB}\times\overrightarrow{AD}
+   \vec{u}_{*}=\vec{w}_{ABC}=\left(0;\ 0;\ 16\right)
+   \vec{u}=2\vec{u}_{*}=\left(0;\ 0;\ 32\right)
+   note: Противоположные стороны попарно равны как векторы: многоугольник — параллелограмм. Диагональ — сумма соседних сторон, поэтому линейность позволяет использовать уже найденное произведение любого треугольника контура. Его удвоение даёт векторную площадь.
+9. Площадь сечения  [section-area]
    \vec{u} = \left(0;\ 0;\ 32\right)
    \begin{aligned}\left|\vec{u}\right|^{2}&=0^2+0^2\\&{}+32^2\end{aligned}
    \left|\vec{u}\right|=\sqrt{1024}=32

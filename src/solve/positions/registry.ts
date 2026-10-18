@@ -1,3 +1,5 @@
+import { areaHeron } from '../rules/triangleArea';
+import { metricPythagoras } from '../rules/pilotMetric';
 /** One object per theorem ID; production dispatch owns activation. */
 import type { RuleRegistry } from '../claim/types';
 import { definitionBox, definitionPrism } from '../rules/definitionBoxPrism';
@@ -13,8 +15,10 @@ import { POSITION_RULES } from '../rules/positions';
 import {
   sectionDirectionContained,
   sectionDirectionTransfer,
+  sectionPlaneDirectionTransfer,
   sectionNativeFace,
   sectionNoncollinear,
+  sectionNoncollinearArea,
   sectionNonparallel,
   sectionCollinearDirections,
   sectionNoncollinearTransfer,
@@ -23,6 +27,8 @@ import {
 
 const composed: RuleRegistry = [
   sourceAdmit,
+  areaHeron,
+  metricPythagoras,
   definitionBox,
   definitionPrism,
   definitionRegularBase,
@@ -39,9 +45,11 @@ const composed: RuleRegistry = [
   sectionNonparallelTransfer,
   sectionNativeFace,
   sectionNoncollinear,
+  sectionNoncollinearArea,
   sectionNonparallel,
   sectionDirectionContained,
   sectionDirectionTransfer,
+  sectionPlaneDirectionTransfer,
   ...PARALLEL_PROPERTY_RULES,
   ...POSITION_RULES,
   ...CONCURRENCY_RULES,

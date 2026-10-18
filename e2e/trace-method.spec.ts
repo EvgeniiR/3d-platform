@@ -71,7 +71,7 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-test('the trace method builds the hexagonal section step by step and answers like the geometric argument', async ({ page }) => {
+test('the trace method builds the hexagonal section step by step and answers like the coordinate argument', async ({ page }) => {
   await openTaskbookTask(page, 'Куб: сечение через середины рёбер', { exact: true });
   await expectMethodAvailable(page, 'traces', true);
   await chooseMethod(page, 'traces');
@@ -105,14 +105,14 @@ test('the trace method builds the hexagonal section step by step and answers lik
   await expect(page.locator('.steps')).not.toContainText('Продолжаем ребро');
 
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  await expect(page.locator('.step__title').last()).toHaveText('Площадь через равносторонние треугольники');
+  await expect(page.locator('.step__title').last()).toHaveText('Площадь сечения');
   await expect(page.locator('.steps')).toContainText('Замыкаем многоугольник сечения');
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   const traced = await page.locator('.answer__value').textContent();
   expect(traced).toContain('12');
 
-  // The geometric argument reaches the very same exact answer.
-  await chooseMethod(page, 'synthetic');
+  // The coordinate argument reaches the very same exact answer.
+  await chooseMethod(page, 'coordinate');
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await expect(page.locator('.scene-label--cue')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
@@ -171,13 +171,12 @@ test('the trace method builds a section through two points parallel to a line fr
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   const traced = await page.locator('.answer__value').textContent();
 
-  // The coordinate argument reaches the very same exact answer, and so does the geometric one: it locates the corners from
-  // the same traces, and its solution is within one and a half times the length of the coordinate-vector one, so it is shown.
-  for (const method of ['coordinate', 'synthetic'] as const) {
-    await expectMethodAvailable(page, method, true);
-    await chooseMethod(page, method);
-    await expect(page.locator('.answer__value')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
-    expect(await page.locator('.answer__value').textContent()).toBe(traced);
-  }
+  // The coordinate argument reaches the very same exact answer. The geometric one does not build this
+  // section from a parallel to a line, so its radio is disabled.
+  await expectMethodAvailable(page, 'synthetic', false);
+  await expectMethodAvailable(page, 'coordinate', true);
+  await chooseMethod(page, 'coordinate');
+  await expect(page.locator('.answer__value')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
+  expect(await page.locator('.answer__value').textContent()).toBe(traced);
 });

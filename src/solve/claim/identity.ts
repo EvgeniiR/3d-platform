@@ -20,6 +20,7 @@ const serialized = new WeakMap<object, string>();
 const factKeys = new WeakMap<Claim, string>();
 const shapes = new WeakMap<Application, string>();
 const validSnapshots = new WeakSet<ProofSnapshot>();
+const canonicalCycles = new WeakMap<Cycle, Cycle>();
 export const isImmutableData = (value: object): boolean => owned.has(value);
 
 /** Canonical, lossless serialization: BigInt is distinct from a string, and keys are sorted. */
@@ -120,10 +121,23 @@ export function semanticPlaneId(record: PlaneRecord): string {
   }
 }
 function canonicalCycle(cycle: Cycle): Cycle {
-  const cycles: Cycle[] = [];
+  const cached = canonicalCycles.get(cycle);
+  if (cached) return cached;
+  let best: Cycle | undefined, bestKey: string | undefined;
   for (const order of [cycle, [...cycle].reverse()])
-    for (let i = 0; i < cycle.length; i++) cycles.push([...order.slice(i), ...order.slice(0, i)]);
-  return cycles.sort((a, b) => compare(stableKey(a), stableKey(b)))[0];
+    for (let i = 0; i < cycle.length; i++) {
+      const candidate = [...order.slice(i), ...order.slice(0, i)],
+        key = stableKey(candidate);
+      if (bestKey === undefined || compare(key, bestKey) < 0) {
+        best = candidate;
+        bestKey = key;
+      }
+    }
+  if (best && owned.has(cycle)) {
+    best = immutable(best);
+    canonicalCycles.set(cycle, best);
+  }
+  return best!;
 }
 function canonicalAngleTarget(target: AngleTarget): unknown {
   switch (target.kind) {
@@ -155,6 +169,12 @@ function computeFactKey(claim: Claim): string {
       return stableKey({ ...claim, segments: claim.segments.map(canonicalLine) });
     case 'volume-ratio':
       return stableKey({ ...claim, numerator: [...claim.numerator].sort(compare), denominator: [...claim.denominator].sort(compare) });
+    case 'pyramid-partition': {
+      if (claim.base.length !== 4 || claim.cut.length !== 4) return stableKey(claim);
+      const pairs = claim.base.map((base, i) => [base, claim.cut[i]]);
+      const cycles = [pairs, [...pairs].reverse()].flatMap((cycle) => cycle.map((_, i) => [...cycle.slice(i), ...cycle.slice(0, i)]));
+      return stableKey({ kind: claim.kind, apex: claim.apex, pairs: cycles.map(stableKey).sort(compare)[0] });
+    }
     case 'tetrahedron-partition': {
       // Keep the common apex and each base vertex's corresponding cut point together.
       if (claim.tetra.length !== 4 || claim.cut.length !== 3) return stableKey(claim);
@@ -167,6 +187,12 @@ function computeFactKey(claim: Claim): string {
     case 'planes-parallel':
     case 'planes-perpendicular':
       return stableKey({ kind: claim.kind, planes: [claim.first, claim.second].sort(compare) });
+    case 'polygon-partition':
+      return stableKey({
+        ...claim,
+        cycle: canonicalCycle(claim.cycle),
+        parts: claim.parts.map(canonicalCycle).map(stableKey).sort(compare),
+      });
     case 'convex-polygon':
     case 'shape':
     case 'polygon-area-sq':
@@ -181,6 +207,19 @@ function computeFactKey(claim: Claim): string {
     case 'triangle-centroid':
     case 'triangle-area-sq':
       return stableKey({ ...claim, triangle: [...claim.triangle].sort(compare) });
+    case 'bipyramid-poles':
+      return stableKey({ ...claim, equator: canonicalCycle(claim.equator), poles: canonicalLine(claim.poles) });
+    case 'square-bipyramid-boundary':
+      return stableKey({
+        ...claim,
+        equator: canonicalCycle(claim.equator),
+        poles: canonicalLine(claim.poles),
+        faces: claim.faces
+          .map((face) => [...face].sort(compare))
+          .map(stableKey)
+          .sort(compare),
+      });
+    case 'polyhedron-kind':
     case 'solid-volume-sq':
     case 'polyhedron-volume-sq':
       return stableKey({ ...claim, vertices: [...claim.vertices].sort(compare) });
@@ -247,6 +286,10 @@ function computeFactKey(claim: Claim): string {
 }
 export function auxiliaryId(definition: PointDefinition): string {
   switch (definition.kind) {
+    case 'authored-intersection':
+      throw new Error('Authored intersections are given-only definitions');
+    case 'parallel-plane-intersection':
+      return `aux:${stableKey({ ...definition, direction: canonicalLine(definition.direction), plane: [...definition.plane].sort(compare) })}`;
     case 'face-center':
       throw new Error('Face centres are given-only definitions');
     case 'line-intersection':
@@ -255,6 +298,8 @@ export function auxiliaryId(definition: PointDefinition): string {
       return `aux:${stableKey({ ...definition, direction: canonicalLine(definition.direction), carrier: canonicalLine(definition.carrier) })}`;
     case 'translation':
       return `aux:${stableKey(definition)}`;
+    case 'foot-plane':
+      return `aux:${stableKey({ ...definition, plane: [...definition.plane].sort(compare) })}`;
     case 'midpoint':
       return `aux:${stableKey({ kind: definition.kind, ends: canonicalLine([definition.a, definition.b]) })}`;
     case 'foot-line':

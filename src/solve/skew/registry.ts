@@ -4,10 +4,22 @@ import { ANGLE_RULES } from '../angles/registry';
 import { POINT_LINE_RULES } from '../pointLine/registry';
 import { SKEW_DISTANCE_RULES } from '../rules/skewDistance';
 import { SECTION_SHAPE_RULES } from '../rules/sectionShapes';
+import { regularParallelChords } from '../rules/parallelProperties';
+import { sectionNoncollinearArea, sectionNonparallel } from '../rules/sectionIncidence';
+import { regularInscribedRightAngle } from '../rules/regularInscribed';
 
-export const SKEW_ACTIVATION_ENABLED: boolean = false;
+export const SKEW_ACTIVATION_ENABLED: boolean = true;
 
-const composed: RuleRegistry = [...ANGLE_RULES, ...POINT_LINE_RULES, ...SECTION_SHAPE_RULES, ...SKEW_DISTANCE_RULES];
+const composed: RuleRegistry = [
+  ...ANGLE_RULES,
+  ...POINT_LINE_RULES,
+  ...SECTION_SHAPE_RULES,
+  ...SKEW_DISTANCE_RULES,
+  regularParallelChords,
+  sectionNoncollinearArea,
+  sectionNonparallel,
+  regularInscribedRightAngle,
+];
 const unique = new Map<string, RuleRegistry[number]>();
 for (const rule of composed) {
   const previous = unique.get(rule.id);

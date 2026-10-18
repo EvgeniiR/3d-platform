@@ -54,3 +54,18 @@ describe('metric auxiliary lookup among given-only definitions', () => {
     expect(reuse.auxiliaries).toEqual({});
   });
 });
+
+it('terminates cyclic affine carrier replacement without inventing orthogonality', () => {
+  for (const share of ['1/4', '1/2', '3/4']) {
+    const scene = templateScene('cube', { a: '4' });
+    scene.points.push(
+      { id: 'P', name: 'P', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'A1', t: share } },
+      { id: 'Q', name: 'Q', role: 'aux', def: { kind: 'on-line', a: 'A1', b: 'A', t: share } },
+    );
+    const spine = new MetricSpine(createFigureSnapshot(scene, ['P', 'Q'], {}, {})!);
+    expect(spine.orthogonal(['A', 'P'], ['A1', 'Q'])).toBe(false);
+    expect(spine.orthogonal(['Q', 'A1'], ['P', 'A'])).toBe(false);
+    expect(spine.demands.some((demand) => demand.facts.some((fact) => fact.kind === 'orthogonal-directions'))).toBe(false);
+    expect(spine.orthogonal(['A', 'P'], ['A', 'B'])).toBe(true);
+  }
+});

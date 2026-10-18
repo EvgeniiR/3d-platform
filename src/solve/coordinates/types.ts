@@ -1,4 +1,5 @@
 /** Coordinate algebra is its own proof language; none of these outputs are school claims. */
+import type { CoordinateRegularSource } from './regularSources';
 import type { Rad } from '../../math/rad';
 import type { V3 } from '../../math/vec3';
 import type { PlaneRef } from '../../model/planeRef';
@@ -7,7 +8,7 @@ import type { Scene } from '../../model/types';
 import type { GivenPlane } from '../types';
 
 export type CoordinateEdge = readonly [string, string];
-export type CoordinateTriple = readonly [string, string, string];
+type CoordinateTriple = readonly [string, string, string];
 export type CoordinateRequest = { readonly kind: 'section'; readonly given: GivenPlane };
 /** Capability is explicit; supplying an execution ledger never widens admission. */
 export type CoordinateOptions =
@@ -31,12 +32,14 @@ export interface CoordinateDivision {
   readonly to: string;
   readonly share: Rad;
   readonly definition: 'midpoint' | 'ratio' | 'on-line';
+  readonly ratio?: { readonly m: Rad; readonly n: Rad };
 }
 export interface CoordinateSource {
   readonly fingerprint: string;
   readonly originalScene: Scene;
-  readonly template: 'cube' | 'box';
-  readonly mode: 'edge' | 'edges';
+  readonly template: 'cube' | 'box' | 'prism' | 'pyramid';
+  readonly regular?: CoordinateRegularSource;
+  readonly mode: 'edge' | 'edges' | 'regular-direct';
   readonly vertices: readonly string[];
   readonly points: Readonly<Record<string, { readonly name: string; readonly position: V3 }>>;
   readonly lengths: readonly {
@@ -57,6 +60,10 @@ export type CoordinatePreparation =
   | { readonly status: 'refused'; readonly reason: 'source' | 'plane' | 'input' | 'limit' };
 
 export type CoordinateBinding =
+  | { readonly kind: 'source.regular-dimension'; readonly parameter: 'a' | 'h' }
+  | { readonly kind: 'regular.frame'; readonly frame: string }
+  | { readonly kind: 'regular.base'; readonly frame: string }
+  | { readonly kind: 'regular.vertex'; readonly frame: string; readonly point: string }
   | { readonly kind: 'source.division'; readonly point: string }
   | { readonly kind: 'point.affine'; readonly point: string; readonly frame: string }
   | { readonly kind: 'plane.equation-defined'; readonly normal: string; readonly plane: string }
@@ -74,7 +81,8 @@ export type CoordinateBinding =
   | { readonly kind: 'plane.value'; readonly plane: string; readonly point: string; readonly symbol: string }
   | { readonly kind: 'edge.meet'; readonly plane: string; readonly edge: CoordinateEdge }
   | { readonly kind: 'section.boundary'; readonly plane: string }
-  | { readonly kind: 'area.fan-cross'; readonly plane: string; readonly index: number; readonly symbol: string }
+  | { readonly kind: 'area.fan-cross'; readonly plane: string; readonly index: number; readonly symbol: string; readonly origin?: number }
+  | { readonly kind: 'area.edge-cross'; readonly plane: string; readonly index: number; readonly symbol: string }
   | { readonly kind: 'vector.sum'; readonly first: string; readonly second: string; readonly symbol: string }
   | { readonly kind: 'area.from-cross'; readonly plane: string; readonly sum: string };
 
@@ -88,6 +96,14 @@ export type CoordinateEdgeMeeting =
   | { readonly kind: 'contained'; readonly corners: readonly [CoordinateCorner, CoordinateCorner] }
   | { readonly kind: 'crossing'; readonly share: Rad; readonly corner: CoordinateCorner };
 export type CoordinateOutput =
+  | { readonly kind: 'dimension'; readonly parameter: 'a' | 'h'; readonly value: Rad }
+  | {
+      readonly kind: 'regular-base';
+      readonly frame: string;
+      readonly base: readonly V3[];
+      readonly center: V3;
+      readonly vertices: readonly V3[];
+    }
   | {
       readonly kind: 'division';
       readonly point: string;
@@ -95,6 +111,7 @@ export type CoordinateOutput =
       readonly to: string;
       readonly share: Rad;
       readonly definition: CoordinateDivision['definition'];
+      readonly ratio?: CoordinateDivision['ratio'];
     }
   | {
       readonly kind: 'parallelogram';
@@ -122,10 +139,10 @@ export type CoordinateOutput =
   | {
       readonly kind: 'frame';
       readonly symbol: string;
-      readonly origin: string;
+      readonly origin: string | null;
       readonly position: V3;
       readonly axes: readonly [V3, V3, V3];
-      readonly ends: CoordinateTriple;
+      readonly ends: CoordinateTriple | null;
       readonly lengths: readonly [Rad, Rad, Rad];
     }
   | { readonly kind: 'position'; readonly frame: string; readonly point: string; readonly value: V3 }
@@ -136,11 +153,13 @@ export type CoordinateOutput =
       readonly value: V3;
       /** A normal is cut by the common positive factor of its coordinates; `cross` is the product it was cut from, present when they differ. */
       readonly cross?: V3;
-      readonly role: 'difference' | 'normal' | 'fan' | 'sum' | 'parallelogram';
+      readonly role: 'difference' | 'normal' | 'fan' | 'sum' | 'parallelogram' | 'edge-cross';
       readonly from?: string;
       readonly to?: string;
       readonly plane?: string;
       readonly triangles?: readonly number[];
+      readonly fanOrigin?: number;
+      readonly boundaryEdges?: readonly number[];
       readonly cycle?: readonly [string, string, string, string];
     }
   | {
@@ -201,9 +220,16 @@ export interface CoordinateLimits {
   readonly primitives: number;
 }
 export interface CoordinateUsage extends CoordinateLimits {}
+/** Request-local accounting, distinct from the selected certificate's own verification usage. */
+export interface CoordinateExecution {
+  readonly limits: CoordinateLimits;
+  readonly usage: CoordinateUsage;
+  readonly caps: readonly (keyof CoordinateLimits)[];
+  readonly recipes: readonly string[];
+}
 export interface CoordinateCandidate {
   readonly source: string;
-  readonly recipe: 'box-native-fan' | 'box-affine-defined-fan' | 'box-parallelogram';
+  readonly recipe: 'box-native-fan' | 'box-affine-defined-fan' | 'box-parallelogram' | 'polygon-vector-area';
   readonly limits: CoordinateLimits;
   readonly applications: readonly CoordinateApplication[];
   readonly root: CoordinateRef<'area'>;

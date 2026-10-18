@@ -23,6 +23,7 @@ import { tr } from '../i18n/messages';
 
 import type { DocumentEnvelope } from './document';
 import { copyDocument } from './document';
+import { jsonIdentity } from './jsonIdentity';
 import type { SceneRepository } from './repository';
 import { accountPersistenceScope } from './repository';
 import { cleanSceneTitle } from './repositoryPolicy';
@@ -182,7 +183,7 @@ function sameDocument(local: DocumentEnvelope, incoming: DocumentEnvelope): bool
   return (
     local.revision === incoming.revision &&
     local.updatedAt === incoming.updatedAt &&
-    JSON.stringify(local.payload) === JSON.stringify(incoming.payload)
+    jsonIdentity(local.payload) === jsonIdentity(incoming.payload)
   );
 }
 

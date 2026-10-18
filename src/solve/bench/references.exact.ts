@@ -15,6 +15,7 @@ import type { LibraryTask } from '../../tasks/library';
 import type { TaskKind } from '../types';
 import { area2, checkSectionBoundary, dist2, div, facesOf, len2, need, polygonArea2, q, sourcePlane, vol2 } from './references.geometry';
 import { validateQualitativeExpected } from './references.qualitative';
+import { selectedReferenceSolidFaces } from './references.selected-solid-validation';
 import type { MetricReferenceExpected } from './references.expected';
 import type { TeacherReference } from './references';
 import type { ReferenceCheck } from './references.validation';
@@ -46,6 +47,8 @@ export interface ReferenceEvidence {
   readonly assertions: readonly ReferenceAssertion[];
   /** Full cyclic boundary, not merely three points defining the plane. */
   readonly section?: readonly ReferencePoint[];
+  /** Complete supporting facet cycles, tied to the authored selected-body field. */
+  readonly solidFaces?: readonly (readonly string[])[];
 }
 
 export function validateExactEvidence(
@@ -244,9 +247,14 @@ export function validateExactEvidence(
     }
     case 'solid-volume':
     case 'solid-surface-area': {
-      if (Object.keys(source.slots).length) throw new Error('Reference validation: only the template solid is supported');
-      const faces = facesOf(source).map((f) => f.map(p));
-      const centre = vCentroid([...new Set(facesOf(source).flat())].map(p));
+      if (!Object.keys(source.slots).length && evidence.solidFaces)
+        throw new Error('Reference validation: declared selected boundary requires an authored body target');
+      const selected = Object.keys(source.slots).length
+        ? selectedReferenceSolidFaces(source, p, need(evidence.solidFaces, 'missing complete selected solid boundary'), check)
+        : { faces: facesOf(source), valid: true };
+      orientationHolds &&= selected.valid;
+      const faces = selected.faces.map((f) => f.map(p));
+      const centre = vCentroid([...new Set(selected.faces.flat())].map(p));
       let measure = q(0);
       for (const face of faces) {
         if (source.kind === 'solid-surface-area')

@@ -1,3 +1,4 @@
+import { recipeAlternatives } from '../planning/recipeAlternatives';
 import { planeTriple, requirePlaneTriple } from '../claim/planes';
 /** Direct-source distance recipes. Coordinates select witnesses; every conclusion requests a theorem. */
 import { RAD_ONE, radDiv, radIsZero, radSub } from '../../math/rad';
@@ -495,23 +496,17 @@ export const remainingPointPlaneStrategies: DistancePlanner = ({ question, base,
     boxVolume(base, point, plane) ??
     (base.figure.kind === 'regular-pyramid' && point === base.figure.apex ? pyramidBaseVolumeRecipe(base, plane) : null);
   if (context.method === 'volume') return volume ? [volume] : [];
-  let geometry = affineReuse(base, point, plane);
+  const geometry = [affineReuse(base, point, plane)];
   // General authored-plane closure remains outside this finite activation partition.
   // The native box projection has an independently certified volume competitor.
-  if (!geometry && volume?.id === 'point-plane.box-corners' && [point, ...triangle].every((id) => native.has(id))) {
+  if (volume?.id === 'point-plane.box-corners' && [point, ...triangle].every((id) => native.has(id))) {
     const candidates = triangle
       .map((c) => {
         const [a, b] = triangle.filter((id) => id !== c);
         return projection(base, point, plane, [a, b, c]);
       })
       .filter((value): value is DistanceRecipe => !!value);
-    geometry =
-      candidates.sort(
-        (a, b) =>
-          Number(a.id === 'point-plane.generic-projection') - Number(b.id === 'point-plane.generic-projection') ||
-          Object.keys(a.auxiliaries).length - Object.keys(b.auxiliaries).length ||
-          compare(stableKey(a), stableKey(b)),
-      )[0] ?? null;
+    geometry.push(...candidates);
   }
-  return [...(geometry ? [geometry] : []), ...(volume ? [volume] : [])];
+  return recipeAlternatives([...geometry, volume]);
 };

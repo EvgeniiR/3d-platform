@@ -1,3 +1,4 @@
+import { CoordinateOperations } from './coordinateOperations';
 import { tr } from '../i18n/messages';
 /**
  * Volume and total surface area of the figure itself, by the coordinate-vector method.
@@ -32,6 +33,8 @@ import {
   abbreviatedLabel,
   abbreviatedName,
   areaFromVectorLines,
+  structuralPolygonAreaVectorLines,
+  coordinateCrossLines,
   divideByRoot,
   dotSubstitutionLines,
   lengthDerivation,
@@ -80,7 +83,21 @@ function measuredFaceCues(groups: readonly { name: string; faces: readonly (read
  * its numbers from, so the panel and the class see one computation. What the solver adds
  * is the argument: which faces, which tetrahedra, and the sum.
  */
-export function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 'surface'): SolveOutcome {
+export function solvePolyhedronMeasure(
+  input: SolveInput,
+  requested: 'volume' | 'surface',
+  operations = new CoordinateOperations(input),
+  suffix = '',
+): SolveOutcome {
+  operations.assertSource(input);
+  const stepId = (id: string) => `${id}${suffix}`;
+  const physicalRows = (lines: readonly string[]) => lines.reduce((sum, line) => sum + 1 + (line.match(/\\\\/g)?.length ?? 0), 0);
+  const areaNote = (id: string, note: string) =>
+    operations.reusesAt(stepId(id))
+      ? tr(
+          'Используем уже найденные векторные произведения с учётом порядка сомножителей. Длина их согласованной суммы равна удвоенной площади грани.',
+        )
+      : note;
   const faces = input.faces ?? [];
   const order = polyhedronVertices(faces, input.allPoints);
   const measures = faces.length === 0 ? null : measuresOfPolyhedron(faces, order.positions[0]);
@@ -170,38 +187,65 @@ export function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 
       all.findIndex((other) => vEq(other.position, point.position)) === index,
   );
   const figureName = named.length === positions.length ? named.map((point) => displayName(point.name)).join('') : '';
-  const areaVectorLines = (vector: string, polygon: readonly V3[]): string[] => {
+  const structuralPresentations = new Map<string, { cues: Cue[]; defines?: string; note: string }>();
+  const areaVectorLines = (vector: string, polygon: readonly V3[], owner: string): string[] => {
     const cycle = displayCycle(polygon);
-    const start = labelAt(cycle[0]).tex;
-    const pieces = cycle
-      .slice(1, -1)
-      .map(
-        (point, index) =>
-          `\\overrightarrow{${start}${labelAt(point).tex}}\\times\\overrightarrow{${start}${labelAt(cycle[index + 2]).tex}}`,
-      );
-    return [...sumLines(vector, pieces, null), `${vector}=${vecToTex(polygonAreaVector(cycle))}`];
+    const corners = cycle.map((position) => operations.point(position, labelAt(position).display));
+    const structural = structuralPolygonAreaVectorLines(cycle.map(labelAt), cycle, vector, operations, stepId(owner));
+    if (structural) {
+      structuralPresentations.set(owner, structural);
+      return structural.lines;
+    }
+    const lines: string[] = [];
+    const pieces: string[] = [];
+    for (let i = 1; i + 1 < corners.length; i += 1) {
+      const cross = operations.cross([corners[0], corners[i]], [corners[0], corners[i + 1]], stepId(owner));
+      const piece =
+        corners.length === 3
+          ? vector
+          : `\\vec{w}_{${corners
+              .slice(0, 1)
+              .concat(corners.slice(i, i + 2))
+              .map((p) => labelAt(p.position).tex)
+              .join('')}}`;
+      pieces.push(piece);
+      lines.push(...coordinateCrossLines(cross, piece));
+    }
+    if (corners.length > 3) lines.push(...sumLines(vector, pieces, null), `${vector}=${vecToTex(polygonAreaVector(cycle))}`);
+    return lines;
   };
   const surfaceCues = polyhedronFaceCues(faces, 'result');
 
-  const answer = (steps: SolutionStep[]): SolveOutcome => ({
-    ok: true,
-    solution:
-      requested === 'surface'
-        ? {
-            question: tr('Площадь полной поверхности многогранника{{0}}', [figureName ? ` ${figureName}` : '']),
-            steps,
-            answerTex: `S = ${lengthAnswer(measures.surface)}`,
-            cues: surfaceCues,
-            warnings: [],
-          }
-        : {
-            question: tr('Объём многогранника{{0}}', [figureName ? ` ${figureName}` : '']),
-            steps,
-            answerTex: `V = ${lengthAnswer(exactValue(measures.volume))}`,
-            cues: surfaceCues,
-            warnings: [],
-          },
-  });
+  const answer = (rawSteps: SolutionStep[]): SolveOutcome => {
+    const steps = rawSteps.map((step) => {
+      const structural = structuralPresentations.get(step.id);
+      const presented = structural
+        ? { ...step, cues: [...step.cues, ...structural.cues], ...(structural.defines ? { defines: structural.defines } : {}) }
+        : step;
+      return presented.id.startsWith('polyhedron-') ? { ...presented, id: stepId(presented.id) } : presented;
+    });
+    return {
+      ok: true,
+      solution:
+        requested === 'surface'
+          ? {
+              coordinateOperations: operations.evidence(),
+              question: tr('Площадь полной поверхности многогранника{{0}}', [figureName ? ` ${figureName}` : '']),
+              steps,
+              answerTex: `S = ${lengthAnswer(measures.surface)}`,
+              cues: surfaceCues,
+              warnings: [],
+            }
+          : {
+              coordinateOperations: operations.evidence(),
+              question: tr('Объём многогранника{{0}}', [figureName ? ` ${figureName}` : '']),
+              steps,
+              answerTex: `V = ${lengthAnswer(exactValue(measures.volume))}`,
+              cues: surfaceCues,
+              warnings: [],
+            },
+    };
+  };
 
   /*
    * What the exact classifier says the figure is: a prism over `base` with the ring `top` above
@@ -258,22 +302,34 @@ export function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 
         );
 
   /** The base area step shared by the volume and the surface of a prism or a pyramid. */
-  const baseAreaStep = (): { step: SolutionStep; area: RootValue } => {
+  const baseAreaStep = (): { steps: SolutionStep[]; area: RootValue } => {
     const { cycle, vector } = solid!;
     const derivation = areaFromVectorLines('u', `S_{${baseName}}`, vector);
-    return {
-      area: derivation.area,
-      step: {
+    const structural = structuralPolygonAreaVectorLines(cycle.map(labelAt), cycle, '\\vec{u}');
+    const cues: Cue[] = [
+      ...baseCue('a'),
+      ...cycle.map((corner): Cue => ({ kind: 'point', at: corner, label: labelAt(corner).display, color: 'aux' })),
+    ];
+    const vectorLines = areaVectorLines('\\vec{u}', baseFace!, 'polyhedron-base-area');
+    const split = !!structural || physicalRows([...vectorLines, ...derivation.lines.slice(1)]) > 9;
+    const steps: SolutionStep[] = [
+      {
         id: 'polyhedron-base-area',
-        title: tr('Площадь основания {{0}}', [baseLabel]),
-        lines: [...areaVectorLines('\\vec{u}', baseFace!), ...derivation.lines.slice(1)],
-        note: noteBaseArea,
-        cues: [
-          ...baseCue('a'),
-          ...cycle.map((corner): Cue => ({ kind: 'point', at: corner, label: labelAt(corner).display, color: 'aux' })),
-        ],
+        title: split ? tr('Векторная площадь основания {{0}}', [baseLabel]) : tr('Площадь основания {{0}}', [baseLabel]),
+        lines: split ? vectorLines : [...vectorLines, ...derivation.lines.slice(1)],
+        note: structural?.note ?? areaNote('polyhedron-base-area', noteBaseArea),
+        cues,
       },
-    };
+    ];
+    if (split)
+      steps.push({
+        id: 'polyhedron-base-area-value',
+        title: tr('Площадь основания {{0}}', [baseLabel]),
+        lines: derivation.lines.slice(1),
+        note: tr('Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.'),
+        cues,
+      });
+    return { area: derivation.area, steps };
   };
 
   // ── volume: S·h of a prism, S·h/3 of a pyramid ──
@@ -285,7 +341,7 @@ export function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 
     const divisor = lifted === 'prism' ? 2n : 6n;
     // |u·AA₁|/2 (prism) or /6 (pyramid) is the volume; if it were not, the formula below would not apply.
     if (radIsZero(numerator) || !radEq(measures.volume, radMulRat(radAbs(numerator), rat(1n, divisor)))) return null;
-    const { step: areaStep, area } = baseAreaStep();
+    const { steps: areaSteps, area } = baseAreaStep();
     const start = labelAt(first).tex,
       end = labelAt(far).tex;
     const axes = (['x', 'y', 'z'] as const).filter((axis) => !radIsZero(vector[axis]));
@@ -352,7 +408,7 @@ export function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 
           : tr('Объём пирамиды равен трети произведения площади основания на высоту.'),
       cues: surfaceCues,
     };
-    return [...coordinateSteps(input, [...ring, farPoint]), areaStep, heightStep, volumeStep];
+    return [...coordinateSteps(input, [...ring, farPoint]), ...areaSteps, heightStep, volumeStep];
   };
 
   // ── surface ──
@@ -398,7 +454,7 @@ export function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 
     });
     const reach = vSub(far, first);
     const heightLength = lengthDerivation(`${vectorTex(ring[0], farPoint)}`, reach);
-    const { step: areaStep, area } = baseAreaStep();
+    const area = rootValue(radMulRat(vLenSq(solid.vector), rat(1n, 4n)));
     const groups: { sides: typeof sides }[] = [];
     for (const side of sides) {
       const same = groups.find((group) => radEq(group.sides[0].square, side.square));
@@ -426,6 +482,7 @@ export function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 
     // The total is checked against the exact core before it is written down.
     const total = 2 * area.approx + lateral.approx;
     if (Math.abs(total - measures.surface.approx) > 1e-9 * (1 + Math.abs(total))) return null;
+    const { steps: areaSteps } = baseAreaStep();
     const lateralStep: SolutionStep = {
       id: 'polyhedron-lateral-surface',
       title: tr('Боковая поверхность'),
@@ -455,7 +512,7 @@ export function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 
       note: tr('Полная поверхность призмы — две площади основания и боковая поверхность.'),
       cues: surfaceCues,
     };
-    return [...coordinateSteps(input, [...ring, farPoint]), areaStep, lateralStep, totalStep];
+    return [...coordinateSteps(input, [...ring, farPoint]), ...areaSteps, lateralStep, totalStep];
   };
 
   /** Every face once, with the faces known to be equal to it; the sum collects them into multiples. */
@@ -479,23 +536,41 @@ export function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 
       const symbol = groups.length > 1 ? `u_{${index + 1}}` : 'u';
       const first = group.faces[0];
       const derivation = areaFromVectorLines(symbol, names[0], polygonAreaVector(displayCycle(first.polygon)));
+      const owner = index === 0 ? 'polyhedron-face-areas' : `polyhedron-face-areas-${index + 1}`;
+      const vectorLines = areaVectorLines(`\\vec{${symbol}}`, first.polygon, owner);
+      const structural = structuralPresentations.get(owner);
+      const cues = measuredFaceCues([{ name: faceLabel(first.polygon), faces: group.faces.map((face) => face.polygon) }]);
+      const closing = [
+        ...derivation.lines.slice(1),
+        ...(names.length > 1
+          ? [`${names.length > 2 ? `${names[0]} = \\ldots ` : `${names[0]} `}= ${names.at(-1)} = ${first.area.tex}`]
+          : []),
+      ];
+      const split = !!structural || physicalRows([...vectorLines, ...closing]) > 9;
+      if (split)
+        steps.push({
+          id: owner,
+          title: tr('Векторная площадь грани {{0}}', [faceLabel(first.polygon)]),
+          lines: vectorLines,
+          note: structural?.note ?? areaNote(owner, triangleArea()),
+          cues,
+        });
       steps.push({
-        id: index === 0 ? 'polyhedron-face-areas' : `polyhedron-face-areas-${index + 1}`,
+        id: split ? `${owner}-value` : owner,
         title: tr('Площадь грани {{0}}', [faceLabel(first.polygon)]),
-        lines: [
-          ...areaVectorLines(`\\vec{${symbol}}`, first.polygon),
-          ...derivation.lines.slice(1),
-          ...(names.length > 1
-            ? [`${names.length > 2 ? `${names[0]} = \\ldots ` : `${names[0]} `}= ${names.at(-1)} = ${first.area.tex}`]
-            : []),
-        ],
+        lines: [...(split ? [] : vectorLines), ...closing],
         note:
-          (displayCycle(first.polygon).length === 3
-            ? triangleArea()
-            : tr(
-                'Разбиваем грань на треугольники с общей вершиной и складываем векторные произведения их сторон: длина суммы — удвоенная площадь грани. Площадь равна половине этой длины.',
+          (split
+            ? tr('Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.')
+            : areaNote(
+                owner,
+                displayCycle(first.polygon).length === 3
+                  ? triangleArea()
+                  : tr(
+                      'Разбиваем грань на треугольники с общей вершиной и складываем векторные произведения их сторон: длина суммы — удвоенная площадь грани. Площадь равна половине этой длины.',
+                    ),
               )) + (group.reason ? ` ${group.reason}` : ''),
-        cues: measuredFaceCues([{ name: faceLabel(first.polygon), faces: group.faces.map((face) => face.polygon) }]),
+        cues,
       });
     });
     steps.push({
@@ -600,8 +675,9 @@ export function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 
     steps.push({
       id: `polyhedron-pyramid-vector-${index + 1}`,
       title: tr('Векторное произведение для грани {{0}}', [faceLabel(piece.face.polygon)]),
-      lines: areaVectorLines(vector, piece.face.polygon),
-      note:
+      lines: areaVectorLines(vector, piece.face.polygon, `polyhedron-pyramid-vector-${index + 1}`),
+      note: areaNote(
+        `polyhedron-pyramid-vector-${index + 1}`,
         displayCycle(piece.face.polygon).length === 3
           ? tr(
               'Векторное произведение двух сторон треугольника перпендикулярно его плоскости, а по длине равно удвоенной площади треугольника.',
@@ -609,6 +685,7 @@ export function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 
           : tr(
               'Разбиваем грань на треугольники с общей вершиной. Складываем векторные произведения их сторон в порядке обхода: они направлены одинаково, и длина суммы равна удвоенной площади грани.',
             ),
+      ),
       cues: measuredFaceCues([{ name: faceLabel(piece.face.polygon), faces: group.pieces.map((piece) => piece.face.polygon) }]),
     });
     steps.push({
@@ -655,14 +732,5 @@ export function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 
     note: tr('Складываем объёмы пирамид разбиения; равные пирамиды собраны в кратные.'),
     cues: surfaceCues,
   });
-  return {
-    ok: true,
-    solution: {
-      question: tr('Объём многогранника{{0}}', [figureName ? ` ${figureName}` : '']),
-      steps,
-      answerTex: `V = ${lengthAnswer(exactValue(measures.volume))}`,
-      cues: surfaceCues,
-      warnings: [],
-    },
-  };
+  return answer(steps);
 }

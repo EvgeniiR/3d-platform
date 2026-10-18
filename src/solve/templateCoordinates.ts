@@ -49,7 +49,7 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
   const triple = `(${symbols.join(';')})`;
   const name = (index: number) => escapeName(vertices[index].name);
   const value = (key: string) => radToTex(dimensions[key] ?? parseExact(raw(key)));
-  const dimensionSteps = regularTemplateDimensionSteps(state, vertices, dimensions);
+  const dimensionSteps = regularTemplateDimensionSteps(state, vertices, dimensions, input.scale);
   const cues = vertices
     .filter((vertex) => points.some((point) => point.id === vertex.id))
     .map((point) => ({ kind: 'point' as const, at: point.position, label: displayName(point.name), color: 'aux' as const }));
@@ -212,14 +212,27 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
     const isListed = (point: Pt, index: number) => isUsed(point) || liftedHere.includes(upper[index]);
     // Each vertex is the previous one plus the next side, `C = B + ℓ(cos 60°; sin 60°; 0)`: the sides are walked one at a time, so every vertex up to the last one the solution reads is written.
     const lastListed = base.reduce((last, point, index) => (isListed(point, index) ? index : last), -1);
+    // Two or more vertices past the second are one rule applied again and again: the first shows it, the values of all are listed two to a row.
+    const tabled = base.filter((_, index) => index >= 2 && index <= lastListed);
+    const byValue = tabled.length >= 2;
     base.forEach((point, index) => {
-      if (index > lastListed || (index === 0 && !shifted)) return;
+      if (index > lastListed || (index === 0 && !shifted) || (byValue && index >= 2)) return;
       const previous = base[index - 1];
       const side = `\\ell\\left(\\cos ${(360 / n) * (index - 1)}^\\circ;\\ \\sin ${(360 / n) * (index - 1)}^\\circ;\\ 0\\right)`;
       const expression =
         index === 0 ? '-\\vec c' : index === 1 ? (shifted ? '(\\ell;0;0)-\\vec c' : '(\\ell;0;0)') : `${escapeName(previous.name)}+${side}`;
       baseLines.push(equalityChainTex([escapeName(point.name), expression, vecToTex(point.position)]));
     });
+    if (byValue) {
+      baseLines.push(`${escapeName(tabled[0].name)}=${escapeName(base[1].name)}+\\ell\\left(\\cos\\theta;\\ \\sin\\theta;\\ 0\\right)`);
+      for (let at = 0; at < tabled.length; at += 2)
+        baseLines.push(
+          tabled
+            .slice(at, at + 2)
+            .map((point) => `${escapeName(point.name)}=${vecToTex(point.position)}`)
+            .join(',\\quad '),
+        );
+    }
     const basePicture: Cue[] = base
       .filter(isListed)
       .map((point) => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' }));
@@ -229,14 +242,9 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
       lines: baseLines,
       note:
         tr(
-          'ℓ — сторона основания, первая сторона лежит на Ox; каждая следующая повёрнута на θ, поэтому следующая вершина — предыдущая плюс вектор стороны ℓ(cos φ; sin φ), где φ последовательно равен 0°, θ, 2θ и так далее.',
+          'ℓ — сторона основания, первая лежит на Ox, каждая следующая повёрнута на θ: вершина — предыдущая плюс ℓ(cos φ; sin φ), φ = 0°, θ, 2θ и т. д.',
         ) +
-        (shifted
-          ? tr(
-              ' Вектор c из первой вершины в центр {{0}}: половина стороны и радиус вписанной окружности; начало в центре, поэтому вычитаем c.',
-              [displayName(originRaw)],
-            )
-          : ''),
+        (shifted ? tr(' c — вектор из первой вершины в центр {{0}}; начало в центре, поэтому вычитаем c.', [displayName(originRaw)]) : ''),
       cues: basePicture,
     };
     const hasBase = baseLines.length > header;
@@ -492,6 +500,7 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
     return {
       steps: [
         frame,
+        ...dimensionSteps.sides,
         baseStep,
         {
           id: 'coordinate-height',
@@ -548,6 +557,7 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
     return {
       steps: [
         frame,
+        ...dimensionSteps.sides,
         {
           id: 'coordinate-base',
           title: tr('Координаты основания'),
@@ -584,7 +594,7 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
     frame.note = tr(
       'Начало — центр квадратного сечения октаэдра; оси направлены к трём попарно не противоположным вершинам. Полудиагональ квадрата равна половине стороны, умноженной на √2. Высота каждой пирамиды равна этой полудиагонали по теореме Пифагора.',
     );
-    return { steps: [frame], derivedIds: new Set() };
+    return { steps: [...dimensionSteps.sides, frame], derivedIds: new Set() };
   }
   return empty();
 }

@@ -15,9 +15,9 @@ import { sourceAdmit } from '../rules/pilotSources';
 import { createMathTemplate } from './math';
 import { createMeasureReadingTemplate, measureReadingNoteProfile, measureReadingProfile } from './measureReadings';
 
-function world(a = '3', b = '4') {
+function world(a = '3', b = '4', t = '-1/2') {
   const scene = templateScene('box', { a, b, c: '5' });
-  scene.points.push({ id: 'P', name: 'P', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'B', t: '-1/2' } });
+  scene.points.push({ id: 'P', name: 'P', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'B', t } });
   return createFigureSnapshot(scene, ['P'], {}, {})!;
 }
 /** Rule-checked fragment fixtures retain real claims; full provenance replay is checked separately below. */
@@ -66,9 +66,7 @@ describe('checked measurement ratio fragments', () => {
     expect(en.lines).toEqual(ru.lines);
     expect(en.segments).toEqual(ru.segments);
     expect(en.lines[0]).toBe('AP\\uparrow\\downarrow AB,\\quad AP=\\dfrac{1}{2}\\,AB');
-    expect(en.lines).toContain('k=-2');
-    expect(en.lines).toContain('\\overrightarrow{BA}=k\\,\\overrightarrow{PA}');
-    expect(en.lines).toContain('\\left(\\dfrac{BA}{PA}\\right)^{2}=\\left(-2\\right)^{2}');
+    expect(en.lines.join(' ')).not.toContain('^{2}');
     expect(en.lines.at(-1)).toBe('\\dfrac{BA}{PA}=2');
     expect(en.title).toBe('Ratio of the lengths of BA and PA');
     expect(en.notes.join(' ')).not.toMatch(/[А-Яа-яЁё]/);
@@ -86,13 +84,27 @@ describe('checked measurement ratio fragments', () => {
     }
     expect(relation).toEqual({ kind: 'directed-scale', first: ['A', 'P'], second: ['A', 'B'], scale: q('-1/2') });
   });
+  it.each(['-2/3', '1/3', '5/4'])('reads the absolute directed scale %s directly with rational simplification', (t) => {
+    const relation: Claim = { kind: 'directed-scale', first: ['A', 'P'], second: ['A', 'B'], scale: q(t) };
+    const f = fixture(world('3', '4', t), { kind: 'measure.ratio-scale', numerator: ['A', 'P'], denominator: ['A', 'B'] }, [relation]);
+    expect(f.fragment().lines.join(' ')).not.toContain('^{2}');
+    expect(f.fragment().lines.at(-1)).toContain(t === '5/4' ? '\\dfrac{5}{4}' : t === '1/3' ? '\\dfrac{1}{3}' : '\\dfrac{2}{3}');
+  });
+  it('rejects the degenerate zero-length directed ratio at the checked theorem boundary', () => {
+    const rule = MEASURE_READING_RULES.find((r) => r.id === 'measure.ratio-scale')!;
+    expect(
+      rule.check(world('3', '4', '0'), { kind: 'measure.ratio-scale', numerator: ['A', 'P'], denominator: ['A', 'B'] }, [
+        { kind: 'directed-scale', first: ['A', 'P'], second: ['A', 'B'], scale: q('0') },
+      ]),
+    ).toBeNull();
+  });
   it('shows the explicit equal-directed alternative and keeps the requested endpoint orientation', () => {
     const f = fixture(world(), { kind: 'measure.ratio-scale', numerator: ['B', 'A'], denominator: ['D', 'C'] }, [
       { kind: 'equal-directed-segments', first: ['A', 'B'], second: ['D', 'C'] },
     ]);
     const fragment = f.fragment();
     expect(fragment.lines[0]).toBe('AB\\parallel DC,\\quad AB=DC');
-    expect(fragment.lines).toContain('k=-1');
+    expect(fragment.lines.join(' ')).not.toContain('^{2}');
     expect(fragment.lines.at(-1)).toBe('\\dfrac{BA}{DC}=1');
     expect(fragment.segments).toEqual([
       ['A', 'B'],

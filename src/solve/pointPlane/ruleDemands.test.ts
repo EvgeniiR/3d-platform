@@ -13,13 +13,17 @@ import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import type { SolveInput } from '../types';
 import { pointPlaneMethodPolicy } from './pointPlaneMethodPolicy';
 import { preparePointPlane, type PreparedPointPlane } from './prepare';
-import { focusPointPlaneRules } from './ruleDemands';
+import { focusPointPlaneRules as inferPointPlaneRules } from './ruleDemands';
 import { solvePointPlane } from './solve';
 import { rulesForPointPlaneStrategy, type PointPlaneArgumentPlan } from './strategies';
 
+// These checks characterize the finite accelerator independently of open theorem discovery.
+const focusPointPlaneRules: typeof inferPointPlaneRules = (prepared, rules, registry = rules) =>
+  inferPointPlaneRules(prepared, rules, registry, { finiteOnly: true });
+
 /** Half of every additive default budget: the share of one of two competing plans. */
 const HALF_LIMITS: Partial<SearchLimits> = Object.fromEntries(
-  (['facts', 'applications', 'proposals', 'combinations', 'expansions', 'goals'] as const).map((key) => [key, searchLimits()[key] / 2]),
+  (['proposals', 'combinations', 'expansions', 'goals'] as const).map((key) => [key, searchLimits()[key] / 2]),
 );
 
 function input(id: string, method: 'synthetic' | 'volume', dimensions?: Readonly<Record<string, string>>): SolveInput {
@@ -56,7 +60,10 @@ function ready(
   return entry;
 }
 const registry = (prepared: PreparedPointPlane) =>
-  focusPointPlaneRules(prepared, rulesForPointPlaneStrategy(prepared.strategy, prepared.argumentPlan, POINT_PLANE_RULES));
+  focusPointPlaneRules(
+    prepared,
+    rulesForPointPlaneStrategy(prepared.strategy, prepared.argumentPlan, POINT_PLANE_RULES, prepared.snapshot.figure),
+  );
 function prove(prepared: PreparedPointPlane, limits?: Partial<SearchLimits>) {
   const { snapshot, roles, context } = prepared,
     rules = registry(prepared);
@@ -79,6 +86,15 @@ function prove(prepared: PreparedPointPlane, limits?: Partial<SearchLimits>) {
   );
   return found;
 }
+/** Compare independently checked mathematical work without using printed grouping as a tie-break. */
+function expectRankedRivals(outcome: Extract<ReturnType<typeof solvePointPlane>, { status: 'proved' }>) {
+  for (const rival of outcome.planDiagnostics)
+    if (rival.argumentPlan !== outcome.argumentPlan && rival.outcome === 'proved') {
+      expect(outcome.checkedProof.quality).toBeDefined();
+      expect(rival.checkedProof?.quality).toBeDefined();
+      expect(outcome.checkedProof.quality!.cost).toBeLessThanOrEqual(rival.checkedProof!.quality!.cost);
+    }
+}
 function facts(claims: readonly Claim[]): readonly FactEntry[] {
   return [...new Map(claims.map((claim) => [factKey(claim), { key: factKey(claim), claim }])).values()].sort((a, b) =>
     compare(a.key, b.key),
@@ -86,6 +102,40 @@ function facts(claims: readonly Claim[]): readonly FactEntry[] {
 }
 
 describe('finite point-plane rule demands', () => {
+  it('retains partial-role accelerator descriptors beside independent discovery with the original checker', () => {
+    const prepared = ready(input('school-pyramid4-centre-face-distance', 'synthetic'));
+    const focused = inferPointPlaneRules(prepared, POINT_PLANE_RULES);
+    const metric = focused.find((rule) => rule.id === 'metric.pythagoras')!;
+    expect(metric.discovery?.kind).toBe('fact-shapes');
+    expect(metric.deferredDiscovery).toBeTypeOf('function');
+    expect(metric.check).toBe(POINT_PLANE_RULES.find((rule) => rule.id === metric.id)!.check);
+    expect(focused.find((rule) => rule.id === 'source.admit')!.discovery?.kind).toBe('finite-demands');
+    const found = search({
+      snapshot: prepared.snapshot,
+      rules: focused,
+      context: prepared.context,
+      authority: FIGURE_AUTHORITY,
+      goalPolicy: pointPlaneMethodPolicy(
+        prepared.snapshot,
+        { point: prepared.roles.target, plane: prepared.roles.targetPlane },
+        prepared.argumentPlan,
+      ),
+      goal: (claim) => claim.kind === 'distance-sq' && claim.point === prepared.roles.target && claim.plane === prepared.roles.targetPlane,
+    });
+    expect(found.status).toBe('proved');
+    if (found.status !== 'proved') return;
+    expect(
+      replay(prepared.snapshot, found.candidate, found.store, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
+        context: prepared.context,
+        goalPolicy: pointPlaneMethodPolicy(
+          prepared.snapshot,
+          { point: prepared.roles.target, plane: prepared.roles.targetPlane },
+          prepared.argumentPlan,
+        ),
+      }).ok,
+    ).toBe(true);
+  });
+
   it('selects argument-plan demands while both entries retain the public synthetic context', () => {
     const task = preparePointPlane(input('prism6-distance-plane', 'synthetic'));
     if (task.status !== 'ready') throw new Error(task.reason);
@@ -113,9 +163,8 @@ describe('finite point-plane rule demands', () => {
       const task = preparePointPlane(input(id, 'synthetic'));
       if (task.status !== 'ready') throw new Error(task.reason);
       for (const prepared of task.plans) {
-        const focused = id === 'school-prism3-oblique-plane-distance' || prepared.argumentPlan === 'volume';
         const rules = focusPointPlaneRules(prepared, POINT_PLANE_RULES);
-        expect(rules === POINT_PLANE_RULES).toBe(!focused);
+        expect(rules).not.toBe(POINT_PLANE_RULES);
         expect(prepared.context).toBe(task.context);
         expect(prepared.context.method).toBe('synthetic');
       }
@@ -150,8 +199,8 @@ describe('finite point-plane rule demands', () => {
     expect(outcome.status, JSON.stringify('stats' in outcome ? outcome.stats : outcome)).toBe('proved');
     if (outcome.status !== 'proved') throw new Error(outcome.status);
     expect(outcome.argumentPlan).toBe('geometry');
-    expect(outcome.checkedProof.cost).toBe(16);
     expect(outcome.proofBlocks).toBe(5);
+    expectRankedRivals(outcome);
     const height = outcome.checkedProof.applications.find((app) => app.binding.kind === 'pyramid.stated-height')!;
     const direction = outcome.checkedProof.applications.find((app) => app.binding.kind === 'pyramid.height-direction')!;
     expect(height.binding).toMatchObject({ base: planeId(['A', 'B', 'C']) });
@@ -159,22 +208,29 @@ describe('finite point-plane rule demands', () => {
   });
 
   it.each([undefined, { a: '8', h: '1/2' }, { a: '1/2', h: '9' }, { a: '5', h: '6' }])(
-    'retains the cheaper triangular-pyramid geometry argument for dimensions %j',
+    'compares the checked perpendicular and independent-volume arguments without a grouping preference for dimensions %j',
     (dimensions) => {
       const task = input('school-pyramid3-vertex-face-distance', 'synthetic', dimensions);
       const outcome = solvePointPlane(task, { rules: POINT_PLANE_RULES });
       expect(outcome.status, JSON.stringify('stats' in outcome ? outcome.stats : outcome)).toBe('proved');
       if (outcome.status !== 'proved') throw new Error(outcome.status);
-      expect(outcome.argumentPlan).toBe('geometry');
-      expect(outcome.checkedProof.cost).toBe(16);
-      expect(outcome.proofBlocks).toBe(6);
+      expectRankedRivals(outcome);
       expect(outcome.checkedProof.context).toEqual({ method: 'synthetic', chapter: 'volumes', allowBeyondSyllabus: false });
       const geometry = outcome.planDiagnostics.find((plan) => plan.argumentPlan === 'geometry')!;
+      const volume = outcome.planDiagnostics.find((plan) => plan.argumentPlan === 'volume')!;
       expect(geometry.outcome).toBe('proved');
-      expect(geometry.stats.proposals).toBeLessThanOrEqual(geometry.allocatedLimits.proposals);
-      const centre = outcome.checkedProof.applications.find((app) => app.binding.kind === 'regular.centre')!;
-      expect(centre.binding).toMatchObject({ medianMidpoint: expect.any(String) });
-      expect(outcome.checkedProof.applications.flatMap((app) => app.introduces)).toHaveLength(3);
+      expect(volume.outcome).toBe('proved');
+      expect(geometry.checkedProof!.quality!.cost).toBe(volume.checkedProof!.quality!.cost);
+      for (const rival of [geometry, volume]) {
+        expect(rival.stats.proposals).toBeLessThanOrEqual(rival.allocatedLimits.proposals);
+        expect(rival.blocks).toBeLessThanOrEqual(6);
+        const centre = rival.checkedProof!.applications.find((app) => app.binding.kind === 'regular.centre')!;
+        expect(centre.binding).toMatchObject({ medianMidpoint: expect.any(String) });
+      }
+      expect(geometry.checkedProof!.applications.some((app) => app.rule === 'metric.right-triangle-altitude')).toBe(true);
+      expect(geometry.checkedProof!.applications.flatMap((app) => app.introduces)).toHaveLength(3);
+      expect(volume.checkedProof!.applications.some((app) => app.rule === 'distance.from-volume')).toBe(true);
+      expect(volume.checkedProof!.applications.flatMap((app) => app.introduces)).toHaveLength(2);
     },
   );
 
@@ -183,7 +239,10 @@ describe('finite point-plane rule demands', () => {
     const found = prove(prepared, HALF_LIMITS);
     expect(found.proof.context).toEqual(prepared.context);
     expect(found.proof.context.method).toBe('synthetic');
-    expect(found.proof.cost).toBe(20);
+    // Half of the budget finds the proof the whole competition prices for this argument.
+    const competition = solvePointPlane(input('school-prism3-oblique-plane-distance', 'synthetic'), { rules: POINT_PLANE_RULES });
+    if (competition.status !== 'proved') throw new Error(competition.status);
+    expect(found.proof.cost).toBe(competition.planDiagnostics.find((plan) => plan.argumentPlan === 'volume')!.cost);
     const volume = found.proof.applications.find((app) => app.rule === 'volume.base-height')!;
     expect(volume.binding).toMatchObject({
       apex: prepared.strategy.top![2],
@@ -199,28 +258,29 @@ describe('finite point-plane rule demands', () => {
     prove(ready(input(id, method)));
   });
 
-  it('retains the independent lateral volume and inverse affine spine, rejecting the reverse cycle', () => {
+  it('uses the original height directly and retains only the forward target-volume scaling', () => {
     const prepared = ready(input('school-pyramid4-edge-height-ratio', 'volume'));
     const found = prove(prepared),
-      rules = registry(prepared);
-    const applications = found.proof.applications;
+      rules = registry(prepared),
+      applications = found.proof.applications;
     const rootVolume = applications.find((app) => app.rule === 'volume.base-height')!;
-    expect(rootVolume.binding).toMatchObject({ apex: expect.stringContaining('aux:'), basePlane: planeId(['S', 'A', 'B']) });
-    expect(applications.filter((app) => app.rule === 'volume.affine-scale')).toHaveLength(2);
+    expect(rootVolume.binding).toMatchObject({ apex: 'S', basePlane: planeId(['A', 'B', 'C']) });
+    expect(applications.filter((app) => app.rule === 'volume.affine-scale')).toHaveLength(1);
+    expect(applications.some((app) => app.rule === 'metric.right-triangle-altitude')).toBe(false);
     const known = facts(Object.values(found.store).flatMap((app) => app.outputs));
     const view = { snapshot: prepared.snapshot, facts: known, spend: () => true };
     const volumes = [...rules.find((rule) => rule.id === 'volume.base-height')!.propose(view)];
     expect(volumes).toHaveLength(1);
     expect(volumes[0].binding).toEqual(rootVolume.binding);
     const affine = [...rules.find((rule) => rule.id === 'volume.affine-scale')!.propose(view)];
-    expect(affine).toHaveLength(2);
-    for (const proposal of affine) {
-      if (proposal.binding.kind !== 'volume.affine-scale') throw new Error('Wrong rule');
-      const premise = known.find((entry) => entry.key === proposal.premises.at(-1))!.claim;
-      expect(premise.kind).toBe('tetra-volume-sq');
-      if (premise.kind !== 'tetra-volume-sq') throw new Error('Missing volume');
-      expect(premise.tetra.includes(proposal.binding.point)).toBe(proposal.binding.point !== prepared.roles.target);
-    }
+    expect(affine).toHaveLength(1);
+    const proposal = affine[0];
+    if (proposal.binding.kind !== 'volume.affine-scale') throw new Error('Wrong rule');
+    const premise = known.find((entry) => entry.key === proposal.premises.at(-1))!.claim;
+    expect(premise.kind).toBe('tetra-volume-sq');
+    if (premise.kind !== 'tetra-volume-sq') throw new Error('Missing volume');
+    expect(premise.tetra.includes(proposal.binding.point)).toBe(false);
+    expect(proposal.binding.point).toBe(prepared.roles.target);
   });
 
   it.each(['synthetic', 'volume'] as const)('proves each other native lateral carrier for hexagon / %s', (method) => {
@@ -254,7 +314,7 @@ describe('finite point-plane rule demands', () => {
     expect(focused).toHaveLength(POINT_PLANE_RULES.length);
     for (let i = 0; i < focused.length; i++) {
       expect(focused[i].check).toBe(POINT_PLANE_RULES[i].check);
-      const { propose: _a, ...actual } = focused[i],
+      const { propose: _a, discovery: _descriptor, ...actual } = focused[i],
         { propose: _b, ...original } = POINT_PLANE_RULES[i];
       expect(actual).toEqual(original);
     }

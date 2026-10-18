@@ -50,7 +50,7 @@ import { type V3, insideConvex, vApprox, vCross, vDot, vEq, vIsZero, vLenSq, vPa
 import { parallelSegmentsReason, type FigureReading } from './figureParallels';
 import { freshPointName, MEETING_POINT_NAMES } from './helpers';
 import { STEP_WEIGHT, type StepKind } from './routes';
-import { texPoint } from './schoolText';
+import { texPoint } from './tracePrimitives';
 import { faceView, lookAcross } from './stepViews';
 import { type Cue, type Pt, type SolutionStep, type StepView, fitNote } from './types';
 
@@ -1063,7 +1063,7 @@ function orderedPairs(ids: readonly string[]): Seg[] {
   ]);
 }
 
-export function carrierNormal(carrier: CarrierRef): V3 | null {
+function carrierNormal(carrier: CarrierRef): V3 | null {
   const [p, ...rest] = carrier.points.map((point) => point.position);
   for (let i = 0; i < rest.length; i += 1) {
     for (let j = i + 1; j < rest.length; j += 1) {
@@ -1079,7 +1079,7 @@ export function carrierName(carrier: CarrierRef): string {
 }
 
 /** The face-on look at a carrier: the textbook's «выносной чертёж». */
-export function carrierView(carrier: CarrierRef): StepView {
+function carrierView(carrier: CarrierRef): StepView {
   const normal = carrierNormal(carrier)!,
     name = carrierName(carrier),
     corner = carrier.points[0].position;

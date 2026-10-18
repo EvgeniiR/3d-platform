@@ -99,7 +99,8 @@ verbatim; the audience remains secondary-school mathematics teachers.
 Browser-run mechanics, budgets and manual-check recipes: [automation.md](docs/testing/automation.md).
 
 - After changing logic, run `npm run typecheck` and the unit suite: iterate with
-  `npm run test:related -- <changed files>` or `npm run test:fast`; run the full `npm test` once,
+  `npm run test:related -- <changed files>` or `npm run test:fast`, plus affected
+  `npm run test:regression -- <file filter>` or `npm run test:integration -- <file filter>`; run the full `npm test` once,
   when the work is complete.
 - For Three.js, raycasting, touch, layout and user scenarios run the relevant specs with
   `npm exec -- playwright test e2e/x.spec.ts` (options go after the `--`; the cloud suite adds
@@ -110,7 +111,7 @@ Browser-run mechanics, budgets and manual-check recipes: [automation.md](docs/te
 - Never add `waitForTimeout` to `e2e/` (CI fails): wait for `nextFrames`, a retrying assertion or
   `expect.poll`.
 - Sweep a defect that lives in a continuum or a range (camera angle, drag position, any point on a
-  surface, any input number) as `src/geometry/invariants.test.ts` does, not with one example. The
+  surface, any input number) as `src/geometry/invariants.regression.test.ts` does, not with one example. The
   first-open and after-reload state is checked as a whole in `e2e/board.spec.ts`.
 - After a noticeable interface or geometry change run the
   [teacher walkthrough](docs/testing/teacher-walkthrough.md).

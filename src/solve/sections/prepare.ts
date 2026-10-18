@@ -1,30 +1,29 @@
+import { generateSectionAreaProposals, sectionConstructionKey } from './goalGeneration';
+import { generateSectionKindProposals } from './kindGoalGeneration';
+import { sourceTraceSectionBoundaries } from './sourceTraceSectionStrategies';
+import { sectionBoundaryInventory, boundaryInventoryCycle } from '../rules/sectionBoundaryInventory';
 /** Bounded section admission from the original task; planners supply requests, not facts. */
 import { radIsZero } from '../../math/rad';
 import { vCross, vDot, vEq, vIsZero, vSub } from '../../math/vec3';
 import { resolveScene } from '../../model/resolveScene';
-import { canonicalLine, factKey, freezeSnapshot, immutable, semanticPlaneId, stableKey } from '../claim/identity';
+import { factKey, freezeSnapshot, immutable, semanticPlaneId, stableKey } from '../claim/identity';
 import { proofContext } from '../claim/policy';
+import { figureVertices } from '../claim/sectionTruth';
 import { resolvePlane } from '../claim/truth';
-import type { ProofContext, ProofSnapshot } from '../claim/types';
+import type { ProofContext, ProofSnapshot, Triple } from '../claim/types';
 import { planeOfSlot, planeRecordOf } from '../givenPlane';
+import { namedPlane } from '../planeNames';
 import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
-import {
-  SECTION_AUTHORITY,
-  homotheticSectionCycle,
-  parallelFaceSectionCycle,
-  midpointSectionCycle,
-  sectionCapability,
-  sectionPlaneRecord,
-  type SectionCapability,
-} from '../rules/sectionSources';
+import { SECTION_AUTHORITY, sectionCapability, sectionPlaneRecord, type SectionCapability } from '../rules/sectionSources';
 import { routeKey } from '../routes';
 import type { SolveInput } from '../types';
-import type { SectionPlanner, SectionPlanRecipe } from './types';
+import { DEFAULT_SECTION_AUXILIARIES, type SectionPlanner, type SectionPlanRecipe } from './types';
+import type { GenerationStage } from '../planning/generationAccounting';
 
-export interface PreparedSectionPlan {
+interface PreparedSectionPlan {
   readonly recipe: SectionPlanRecipe;
   readonly snapshot: ProofSnapshot;
-  readonly limits: { readonly goalCorners: number; readonly auxiliaries: 3 };
+  readonly limits: { readonly goalCorners: number; readonly auxiliaries: number };
 }
 export interface PreparedSectionTask {
   readonly status: 'ready';
@@ -32,18 +31,33 @@ export interface PreparedSectionTask {
   readonly context: ProofContext;
   readonly capability: SectionCapability;
   readonly plans: readonly PreparedSectionPlan[];
+  readonly generation?: readonly GenerationStage[];
 }
 export type SectionPreparation =
   | PreparedSectionTask
-  | { readonly status: 'outside-framework'; readonly reason: 'method' | 'route' | 'source-mode' | 'closure' | 'configuration' | 'target' }
+  | {
+      readonly status: 'outside-framework';
+      readonly reason: 'method' | 'route' | 'source-mode' | 'closure' | 'configuration' | 'target' | 'generation-budget';
+      readonly generation?: readonly GenerationStage[];
+    }
   | { readonly status: 'invalid-input'; readonly reason: 'fields' | 'geometry' | 'point-mismatch' | 'definitions' };
 
-/** Inject only implemented finite planners. Empty requests do not advertise a complete solver. */
-export function prepareSection(
+/** Original scene and plane admission is shared by section and retained-trace measurement planners. */
+export function prepareSectionSource(
   input: SolveInput,
   kind: SectionPlanRecipe['question']['kind'],
-  planners: SectionPlanner | readonly SectionPlanner[],
-): SectionPreparation {
+):
+  | Exclude<SectionPreparation, PreparedSectionTask>
+  | {
+      readonly status: 'ready';
+      readonly base: ProofSnapshot;
+      readonly context: ProofContext;
+      readonly question: SectionPlanRecipe['question'];
+      readonly capability: SectionCapability;
+      readonly inventory: NonNullable<ReturnType<typeof sectionBoundaryInventory>>;
+      readonly scene: NonNullable<SolveInput['scene']>;
+      readonly selected: string[];
+    } {
   const method = input.method ?? 'synthetic';
   if (method !== 'synthetic' && method !== 'traces') return { status: 'outside-framework', reason: 'method' };
   if (input.targets?.target && input.targets.target !== 'figure') return { status: 'outside-framework', reason: 'target' };
@@ -52,8 +66,7 @@ export function prepareSection(
   if (!input.scene) return { status: 'outside-framework', reason: 'source-mode' };
   const scene = structuredClone(input.scene);
   const source = checkedFigureSource(scene);
-  if (!source || source.kind === 'general-prism' || source.kind === 'general-pyramid')
-    return { status: 'outside-framework', reason: 'source-mode' };
+  if (!source) return { status: 'outside-framework', reason: 'source-mode' };
   const given = planeOfSlot(input, 'plane');
   if (typeof given === 'string') return { status: 'invalid-input', reason: 'fields' };
   const linePairs = given.lines.every((line) => line.length === 2);
@@ -71,8 +84,22 @@ export function prepareSection(
             given.parallelTo === null;
   if (!validRoles) return { status: 'invalid-input', reason: 'fields' };
   const ref = planeRecordOf(given),
-    record = sectionPlaneRecord(ref);
-  if (!record) return { status: 'outside-framework', reason: 'configuration' };
+    sourceRecord = sectionPlaneRecord(ref);
+  if (!sourceRecord) return { status: 'outside-framework', reason: 'configuration' };
+  const written =
+    given.form === 'points'
+      ? namedPlane(
+          given.through.map((point) => point.position),
+          input.planeNames,
+        )
+      : null;
+  const record =
+    written &&
+    'triple' in sourceRecord &&
+    written.every((point) => sourceRecord.triple.includes(point.id)) &&
+    written.some((point, i) => point.id !== sourceRecord.triple[i])
+      ? { ...sourceRecord, displayOrder: written.map((point) => point.id) as unknown as Triple }
+      : sourceRecord;
   const selected = [...new Set(ref.refs)].sort();
   const closure = selectedDefinitionClosure(scene, selected),
     resolved = resolveScene(scene);
@@ -82,15 +109,7 @@ export function prepareSection(
     return { status: 'invalid-input', reason: 'fields' };
   if (points.some((p) => !resolved.byId.get(p.id)?.position || !vEq(resolved.byId.get(p.id)!.position!, p.position)))
     return { status: 'invalid-input', reason: 'point-mismatch' };
-  const native = new Set(
-    source.kind === 'box' || source.kind === 'regular-prism'
-      ? [...source.bottom, ...source.top]
-      : source.kind === 'regular-pyramid'
-        ? [...source.base, source.apex]
-        : source.kind === 'regular-octahedron'
-          ? [...source.equator, ...source.poles]
-          : source.vertices,
-  );
+  const native = new Set(figureVertices(source));
   if (
     [...closure].some(
       (id) => !native.has(id) && !['midpoint', 'on-line', 'ratio'].includes(scene.points.find((p) => p.id === id)!.def.kind),
@@ -116,79 +135,123 @@ export function prepareSection(
   )
     return { status: 'invalid-input', reason: 'geometry' };
   const capability = sectionCapability(base);
-  if (!capability || !SECTION_AUTHORITY.validate(base)) return { status: 'outside-framework', reason: 'configuration' };
+  const inventory = sectionBoundaryInventory(base);
+  if (!capability || !inventory || !SECTION_AUTHORITY.validate(base)) return { status: 'outside-framework', reason: 'configuration' };
   // Preserve the caller's actual curriculum; taskChapter's broader mapping belongs to task assembly.
   const context = proofContext({ chapter: input.chapter ?? 'perpendicularity', method, allowBeyondSyllabus: false });
-  let recipes = (typeof planners === 'function' ? [planners] : planners).flatMap((planner) =>
-    planner(immutable({ base, context, question, route: input.route })),
-  );
-  if (input.route) recipes = recipes.filter((recipe) => recipe.route && routeKey(recipe.route) === routeKey(input.route!));
-  if (!recipes.length) return { status: 'outside-framework', reason: input.route ? 'route' : 'configuration' };
-  if (recipes.length > 2 || new Set(recipes.map((recipe) => recipe.id)).size !== recipes.length)
-    throw new Error('Section planners must supply one or two uniquely named recipes');
-  const plans: PreparedSectionPlan[] = recipes.map((recipe) => {
+  return { status: 'ready' as const, base, context, question, capability, inventory, scene, selected };
+}
+
+export function prepareSection(
+  input: SolveInput,
+  kind: SectionPlanRecipe['question']['kind'],
+  planners: SectionPlanner | readonly SectionPlanner[],
+): SectionPreparation {
+  const admitted = prepareSectionSource(input, kind);
+  if (admitted.status !== 'ready') return admitted;
+  const { base, context, question, capability, inventory, scene, selected } = admitted;
+  const validateRecipe = (recipe: SectionPlanRecipe) => {
     const corners = new Set(recipe.goalCorners.map((p) => p.point));
-    const edges =
-      capability.family === 'parallel-face-section' || capability.family === 'midpoint-section'
-        ? capability.boundary.flatMap((slot) => ('edge' in slot ? [slot.edge] : []))
-        : capability.family === 'homothetic-section'
-          ? capability.rays.filter((ray) => ray.given === null).map((ray) => ray.edge)
-          : capability.family === 'native-section'
-            ? []
-            : capability.family === 'cube-parallel-triangle'
-              ? ([
-                  [capability.roles.A, capability.roles.B],
-                  [capability.roles.B, capability.roles.C],
-                  [capability.roles.C, capability.roles.C1],
-                  [capability.roles.C1, capability.roles.D1],
-                  [capability.roles.A1, capability.roles.D1],
-                ] as const)
-              : ([
-                  [capability.roles.S, capability.roles.D],
-                  [capability.roles.S, capability.roles.A],
-                ] as const);
-    const edgeKeys = (values: readonly (readonly [string, string])[]) => values.map((edge) => stableKey(canonicalLine(edge))).sort();
-    const givenCorners =
-      capability.family === 'parallel-face-section' || capability.family === 'midpoint-section'
-        ? capability.boundary.flatMap((slot) => ('point' in slot ? [slot.point] : []))
-        : capability.family === 'homothetic-section'
-          ? capability.rays.flatMap((ray) => (ray.given ? [ray.given] : []))
-          : capability.family === 'native-section'
-            ? capability.cycle
-            : capability.family === 'cube-parallel-triangle'
-              ? [capability.roles.K]
-              : [capability.roles.M, capability.roles.C];
-    const expectedCycle =
-      capability.family === 'midpoint-section'
-        ? midpointSectionCycle(capability, recipe.goalCorners)
-        : capability.family === 'parallel-face-section'
-          ? parallelFaceSectionCycle(capability, recipe.goalCorners)
-          : capability.family === 'homothetic-section'
-            ? homotheticSectionCycle(capability, recipe.goalCorners)
-            : capability.family === 'native-section'
-              ? capability.cycle
-              : recipe.cycle;
-    if (!expectedCycle) throw new Error('Invalid bounded section recipe');
+    const expectedCycle = boundaryInventoryCycle(inventory, recipe.goalCorners, recipe.cycle);
     if (
+      !expectedCycle ||
       stableKey(recipe.question) !== stableKey(question) ||
       factKey({ kind: 'convex-polygon', cycle: recipe.cycle }) !== factKey({ kind: 'convex-polygon', cycle: expectedCycle }) ||
-      recipe.goalCorners.length !== capability.goalCorners ||
-      corners.size !== capability.goalCorners ||
-      stableKey(edgeKeys(recipe.goalCorners.map((p) => p.edge))) !== stableKey(edgeKeys(edges)) ||
-      Object.keys(recipe.auxiliaries).filter((id) => !corners.has(id)).length > 3 ||
+      recipe.goalCorners.length !== inventory.goalCorners ||
+      corners.size !== inventory.goalCorners ||
       recipe.demands.some((demand) => !recipe.ruleIds.includes(demand.binding.kind)) ||
-      new Set(recipe.cycle).size !== recipe.cycle.length ||
-      stableKey([...recipe.cycle].sort()) !== stableKey([...givenCorners, ...corners].sort())
+      new Set(recipe.cycle).size !== recipe.cycle.length
     )
       throw new Error('Invalid bounded section recipe');
     for (const [id, p] of Object.entries(base.planes))
       if (recipe.planes[id] && stableKey(recipe.planes[id]) !== stableKey(p)) throw new Error('Section recipe rewrites a retained plane');
+  };
+  const planningInput = immutable({ base, context, question, route: input.route });
+  const accelerated = (typeof planners === 'function' ? [planners] : planners).flatMap((planner) => planner(planningInput));
+  if (new Set(accelerated.map((recipe) => recipe.id)).size !== accelerated.length)
+    throw new Error('Section accelerators must supply uniquely named proposals');
+  accelerated.forEach(validateRecipe);
+  const boundaryGeneration = sourceTraceSectionBoundaries(planningInput);
+  const boundaries = boundaryGeneration.plans;
+  const constructionKeys = new Set<string>();
+  const constructionSeeds = [...boundaries, ...accelerated].filter((recipe) => {
+    const key = sectionConstructionKey(base, recipe);
+    if (constructionKeys.has(key)) return false;
+    constructionKeys.add(key);
+    return true;
+  });
+  const generated = constructionSeeds.map((recipe) => ({
+    boundary: recipe.id,
+    ...(kind === 'section' ? generateSectionAreaProposals(base, recipe) : generateSectionKindProposals(base, recipe)),
+  }));
+  const generation: GenerationStage[] = [
+    {
+      id: 'boundary',
+      examined: boundaryGeneration.stats.visited,
+      generated: boundaryGeneration.stats.generated,
+      capHit: boundaryGeneration.stats.capHit,
+      limits: boundaryGeneration.stats.limits,
+    },
+    ...generated.map(({ boundary, generation }) => ({
+      id: `goal:${boundary}`,
+      examined: generation.examined,
+      generated: generation.generated,
+      capHit: generation.capHit,
+      limits: {
+        plans: generation.planBudget,
+        constructionsPerFamily: generation.constructionBudgetPerFamily,
+        auxiliaries: generation.auxiliaryBudget ?? DEFAULT_SECTION_AUXILIARIES,
+      },
+    })),
+  ];
+  const proposed = [...accelerated, ...generated.flatMap((generation) => generation.plans)];
+  // Repeated accelerators may discover the same semantic request. Deduplicate the complete
+  // proposal, without merging competing snapshots or borrowing another plan's constructions.
+  const signatures = new Set<string>();
+  let recipes = proposed.filter((recipe) => {
+    const { id: _id, ...semantic } = recipe;
+    const key = stableKey(semantic);
+    if (signatures.has(key)) return false;
+    signatures.add(key);
+    return true;
+  });
+  recipes = recipes.map((recipe) => ({
+    ...recipe,
+    demands: recipe.demands.map((demand) =>
+      demand.binding.kind === 'section.boundary'
+        ? {
+            ...demand,
+            facts: [
+              ...demand.facts,
+              ...recipe.goalCorners.map((goal) => ({ kind: 'on-line' as const, point: goal.point, line: goal.edge })),
+            ],
+          }
+        : demand,
+    ),
+  }));
+  if (input.route) recipes = recipes.filter((recipe) => recipe.route && routeKey(recipe.route) === routeKey(input.route!));
+  if (!recipes.length)
+    return {
+      status: 'outside-framework',
+      reason: input.route ? 'route' : generation.some((stage) => stage.capHit) ? 'generation-budget' : 'configuration',
+      generation,
+    };
+  if (new Set(recipes.map((recipe) => recipe.id)).size !== recipes.length)
+    throw new Error('Section proposals must have unique semantic identities');
+  const snapshots = new Map<string, ProofSnapshot>();
+  const plans: PreparedSectionPlan[] = recipes.map((recipe) => {
+    validateRecipe(recipe);
+    const snapshotKey = stableKey([recipe.auxiliaries, recipe.planes, recipe.goalCorners]);
+    const retained = snapshots.get(snapshotKey);
+    if (retained)
+      return { recipe, snapshot: retained, limits: { goalCorners: inventory.goalCorners, auxiliaries: DEFAULT_SECTION_AUXILIARIES } };
     const assembled = createFigureSnapshot(scene, selected, { ...recipe.planes, ...base.planes }, recipe.auxiliaries);
     if (!assembled) throw new Error('Invalid section recipe definitions');
     const { id: _planId, ...planData } = assembled;
     const snapshot = freezeSnapshot({ ...planData, admission: base.admission, section: { ...question, goalCorners: recipe.goalCorners } });
     if (!SECTION_AUTHORITY.validate(snapshot)) throw new Error('Invalid section recipe authority');
-    return { recipe, snapshot, limits: { goalCorners: capability.goalCorners, auxiliaries: 3 } };
+    snapshots.set(snapshotKey, snapshot);
+    return { recipe, snapshot, limits: { goalCorners: inventory.goalCorners, auxiliaries: DEFAULT_SECTION_AUXILIARIES } };
   });
-  return immutable({ status: 'ready', question, context, capability, plans });
+  return immutable({ status: 'ready', question, context, capability, plans, generation });
 }

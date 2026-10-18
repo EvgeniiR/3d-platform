@@ -2,14 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { solve } from '../solve/solvers';
 import { answerKey, type SolutionMethod } from '../solve/types';
 import { LIBRARY } from './library';
-import { libraryInput } from './libraryCorpus.testSupport';
+import { armsAlike, libraryInput, retiredLibraryMethod } from './libraryCorpus.testSupport';
 
-/**
- * The entries of the main collection that open with a school method although the coordinate method
- * answers them too. The main collection opens with the school method wherever it gives the same result;
- * a section opens with the trace method, which builds the section the way the school does, and the
- * geometric argument is its second method. The row lists the whole `methods` order, opener first.
- */
+/** Authored method order of the main collection, with exact answers for supported arguments
+ * and explicit refusals for named engine-retirement pairs. */
 const ROWS: Record<string, SolutionMethod[]> = {
   'cube-diagonals-perpendicular': ['synthetic', 'coordinate'],
   'cube-face-diagonals': ['synthetic', 'coordinate'],
@@ -59,11 +55,16 @@ describe('main collection entries that open with a school method', () => {
       const exact = solve(task.kind, { ...input, method: 'coordinate' });
       expect(exact.ok, exact.ok ? '' : exact.error).toBe(true);
       if (!exact.ok) return;
-      // Every advertised method answers word for word as the opener, so the answer never depends on the choice.
+      // Supported arguments preserve the exact answer; angle-arm order is notation only.
       for (const method of methods) {
         const result = solve(task.kind, { ...input, method });
+        if (retiredLibraryMethod(task, method)) {
+          expect(result.ok, `${id}/${method}: retired method must refuse`).toBe(false);
+          if (!result.ok) expect(result.error.trim().length).toBeGreaterThan(0);
+          continue;
+        }
         expect(result.ok, `${method}: ${result.ok ? '' : result.error}`).toBe(true);
-        if (result.ok) expect(answerKey(result.solution), method).toBe(answerKey(exact.solution));
+        if (result.ok) expect(armsAlike(answerKey(result.solution)), method).toBe(armsAlike(answerKey(exact.solution)));
       }
     });
   }

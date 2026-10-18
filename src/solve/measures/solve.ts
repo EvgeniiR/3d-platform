@@ -1,3 +1,4 @@
+import { constructionSchedule } from '../planning/constructionSchedule';
 /** One bounded competition, independent replay, and an actual measure root. */
 import { RAD_ZERO, radEq } from '../../math/rad';
 import { factKey, immutable, stableKey } from '../claim/identity';
@@ -15,9 +16,10 @@ import type { MeasureKind, MeasurePreparation, MeasureQuestion, MeasureValue, Pr
 export interface MeasureSolveOptions {
   readonly rules?: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
+  readonly candidateBudget?: number;
 }
 type Certificate = CompetitionCertificate<MeasureValue>;
-export type MeasureOutcome =
+export type MeasureOutcome = { readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[] } & (
   | Exclude<MeasurePreparation, PreparedMeasureTask>
   | Exclude<CompetitionResult<MeasureValue>, { status: 'proved' }>
   | (Certificate & {
@@ -28,7 +30,8 @@ export type MeasureOutcome =
       readonly proofBlocks: number;
       readonly visibleSteps: number;
     })
-  | (Certificate & { readonly status: 'render-error'; readonly reason: 'presentation'; readonly error: string });
+  | (Certificate & { readonly status: 'render-error'; readonly reason: 'presentation'; readonly error: string })
+);
 
 export function measureGoal(question: MeasureQuestion) {
   const identity = factKey(
@@ -66,16 +69,27 @@ export function solveMeasure(kind: MeasureKind, input: SolveInput, options: Meas
 }
 export function solvePreparedMeasure(task: PreparedMeasureTask, options: MeasureSolveOptions = {}): MeasureOutcome {
   if (task.context.method !== 'synthetic') return { status: 'outside-framework', reason: 'method' };
+  if (task.plans.some(({ recipe }) => recipe.auxiliaryAllowance === 4 && recipe.argument !== 'parallel-projection-ratio'))
+    return { status: 'outside-framework', reason: 'configuration' };
   const registry = options.rules ?? MEASURE_RULES,
     goal = measureGoal(task.question);
-  const found = compete<MeasureValue>({
+  const searched = compete<MeasureValue>({
     plans: task.plans.map(({ recipe, snapshot }) => ({
       id: recipe.id,
+      ...(recipe.auxiliaryAllowance === 4 ? { auxiliaryAllowance: 4 as const } : {}),
+      ...constructionSchedule(recipe),
       snapshot,
-      rules: focusRules(snapshot, recipe.demands, registry, recipe.ruleIds),
+      rules: focusRules(
+        snapshot,
+        recipe.demands,
+        registry,
+        recipe.ruleIds,
+        recipe.argument === 'parallel-projection-ratio' ? { finiteOnly: true } : {},
+      ),
       goal,
       goalPolicy: measureGoalPolicy(snapshot, task.question),
     })),
+    candidateBudget: options.candidateBudget,
     context: task.context,
     authority: FIGURE_AUTHORITY,
     registry,
@@ -84,6 +98,11 @@ export function solvePreparedMeasure(task: PreparedMeasureTask, options: Measure
     readValue: (_plan, claim) => (goal(claim) ? { squared: claim.value } : null),
     equalValues: (a, b) => radEq(a.squared, b.squared),
   });
+  const found = {
+    ...searched,
+    generation: task.generation,
+    ...(searched.status === 'proved' && task.generation?.some((stage) => stage.capHit) ? { search: 'bounded' as const } : {}),
+  };
   if (found.status !== 'proved') return found;
   try {
     const rendered = renderMeasureSolution(found.snapshot, found.proof, registry, task.question, found.renderPlan);

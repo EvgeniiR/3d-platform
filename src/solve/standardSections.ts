@@ -1,7 +1,7 @@
 import { tr } from '../i18n/messages';
 /**
  * The diagonal sections of a template figure: the auxiliary planes a school argument may
- * draw (owner's decision, stage 7: no arbitrary auxiliary planes).
+ * draw directly from its definition; general incidence carriers are generated separately.
  *
  * A plane qualifies only when the figure's own definition makes it a polygon worth naming —
  * the plane through two parallel edges that share no face (the parallelogram BDD₁B₁ through

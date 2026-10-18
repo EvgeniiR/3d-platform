@@ -16,6 +16,7 @@ import { Button, Callout, Formula, Switch } from './atoms';
 import type { FullscreenControl } from './fullscreen';
 import { AnswerDefinitions } from './AnswerDefinitions';
 import { MethodChooser } from './MethodChooser';
+import { SolutionStatus, type SolutionStatusProps } from './SolutionStatus';
 import { StatementView } from './StatementEditor';
 import { stepProgress } from './stepProgress';
 import './walkthrough.css';
@@ -145,7 +146,8 @@ export function StepCaption({
   );
 }
 
-export interface WalkthroughCardProps {
+export interface WalkthroughCardProps extends SolutionStatusProps {
+  methodsPending?: boolean;
   state: AppState;
   outcome: SolveOutcome | null;
   solution: Solution | null;
@@ -194,6 +196,12 @@ export function WalkthroughCard({
   solution,
   methodOptions,
   ready,
+  methodsPending = false,
+  computationPending = false,
+  computationError = null,
+  onRetryComputation,
+  solutionNameConflict,
+  onInspectNameConflict,
   faces,
   sceneHoverPointId,
   changes,
@@ -212,7 +220,7 @@ export function WalkthroughCard({
   const stepIds = steps.map((step) => step.id);
   const { total, revealed, waiting, allOpen, nextLabel, focus: index } = stepProgress(state, stepIds);
   const refusal = followedRefusal(state, outcome);
-  const methodBlocked = methodBlockReason(methodOptions, state.solutionMethod, ready, refusal);
+  const methodBlocked = methodsPending || computationError ? null : methodBlockReason(methodOptions, state.solutionMethod, ready, refusal);
   const scale = labelScaleFactor(state.presentation.labelScale) / labelScaleFactor('normal');
   const spec = getTaskSpec(state.taskKind);
   const listRef = useRef<HTMLOListElement>(null);
@@ -364,6 +372,7 @@ export function WalkthroughCard({
             <MethodChooser
               method={state.solutionMethod}
               options={methodOptions}
+              status={computationError ? 'error' : methodsPending ? 'pending' : undefined}
               ready={ready}
               formulaOnly={spec.slots.some(
                 (field) => field.target !== undefined && usesBodyFormulas(state.taskKind, targetFieldValue(state, field)),
@@ -376,6 +385,13 @@ export function WalkthroughCard({
               onRoute={onRoute}
             />
 
+            <SolutionStatus
+              computationPending={computationPending}
+              computationError={computationError}
+              onRetryComputation={onRetryComputation}
+              solutionNameConflict={solutionNameConflict}
+              onInspectNameConflict={onInspectNameConflict}
+            />
             {outcome && !outcome.ok && !methodBlocked && !refusal ? (
               <Callout kind="error" live="assertive">
                 {outcome.error}
@@ -471,7 +487,7 @@ export function WalkthroughCard({
         )}
       </div>
 
-      {ready && (solution || refusal !== null) ? (
+      {ready && (solution || refusal !== null || state.exploring) ? (
         <div className="walkthrough__answer">
           <div className="answer" aria-live="polite" data-practice-target="answer" data-testid="walkthrough-answer">
             <span className="answer__label">{tr('Ответ')}</span>

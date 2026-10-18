@@ -12,9 +12,12 @@
     "prepare": "node scripts/gen-katex-css.mjs",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:fast": "TEST_TIER=fast vitest run",
-    "test:related": "TEST_TIER=fast vitest related --run",
-    "test:watch": "vitest",
+    "test:unit": "vitest run --project unit --project unit-isolated",
+    "test:fast": "vitest run --project unit --project unit-isolated",
+    "test:regression": "vitest run --project regression --project regression-isolated",
+    "test:integration": "vitest run --project integration",
+    "test:related": "vitest related --run --project unit --project unit-isolated",
+    "test:watch": "vitest --project unit --project unit-isolated",
     "test:e2e": "playwright test",
     "test:e2e:cloud": "playwright test --config playwright.cloud.config.ts",
     "build:server": "tsup",
@@ -26,7 +29,9 @@
     "lint:unused": "knip",
     "solve:dump": "node tools/solve/dump.mjs",
     "solve:stats": "node tools/solve/stats.mjs",
-    "solve:bench": "node tools/solve/bench.mjs"
+    "solve:coverage": "node tools/solve/coverage.mjs",
+    "solve:bench": "node tools/solve/bench.mjs",
+    "solve:runtime": "node tools/solve/runtime.mjs"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.2",

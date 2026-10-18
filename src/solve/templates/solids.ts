@@ -20,7 +20,10 @@ export function createSolidTemplate(snapshot: ProofSnapshot, proof: ReplayedProo
     const premises = math.premises(app);
     const area = premises[0],
       height = premises.at(-1);
-    const output = app.outputs.find((claim): claim is Extract<Claim, { kind: 'solid-volume-sq' }> => claim.kind === 'solid-volume-sq');
+    const output = app.outputs.find(
+      (claim): claim is Extract<Claim, { kind: 'solid-volume-sq' | 'polyhedron-volume-sq' }> =>
+        claim.kind === 'solid-volume-sq' || claim.kind === 'polyhedron-volume-sq',
+    );
     if (area?.kind !== 'polygon-area-sq' || height?.kind !== 'length-sq' || !output)
       throw new Error('Solid fragment needs its checked area, height and volume');
     const names = createMathNames(context.naming, context.onUse),
@@ -28,7 +31,13 @@ export function createSolidTemplate(snapshot: ProofSnapshot, proof: ReplayedProo
     const base = abbreviatedName(binding.base.map(tex));
     const figure = snapshot.figure;
     const displayVertices =
-      figure?.kind === 'box' || figure?.kind === 'regular-prism' ? [...figure.bottom, ...figure.top] : [binding.apex, ...binding.base];
+      binding.kind === 'solid.pyramid-volume'
+        ? [binding.apex, ...binding.base]
+        : figure?.kind === 'general-prism'
+          ? [...figure.base.cycle, ...figure.top]
+          : figure?.kind === 'box' || figure?.kind === 'regular-prism'
+            ? [...figure.bottom, ...figure.top]
+            : [binding.apex, ...binding.base];
     const solid = abbreviatedLabel(displayVertices.map(plain));
     const heightName = line([binding.apex, binding.foot]);
     const pyramid = binding.kind === 'solid.pyramid-volume';

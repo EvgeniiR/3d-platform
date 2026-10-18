@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { RAD_ONE } from '../math/rad';
 import { vEq } from '../math/vec3';
 import { computeFigure, toSolvePoints } from '../model/figure';
 import { addPoint } from '../model/sceneObjects';
@@ -16,7 +17,7 @@ import { templateScene } from '../test/scenes';
  * define the plane, the point is one of the points that define the line, two lines are given
  * through a common point — has a defined answer (0° or 0), and every method states it in one
  * step instead of arguing the general case through a collapsed construction (`incidence.ts`).
- * The sweep takes every such pair of the six figures the school methods know, not one example.
+ * The sweep takes every such pair across six figures, not one example.
  */
 
 const FIGURES: [string, string, Record<string, string>][] = [
@@ -64,7 +65,7 @@ function inputOf(figure: Figure, slots: Record<string, SlotValue>, method: Solut
 const names = (...points: Pt[]): string[] => points.map((p) => p.id);
 const methodsOf = (kind: TaskKind): readonly SolutionMethod[] => KIND_METHODS[kind];
 
-/** Every method answers, with the answer the methods printed before, in one step of its own, with no doubled letter. */
+/** Shared evident incidence answers in one step, without running a method-specific proof. */
 function expectIncidence(figure: Figure, kind: TaskKind, slots: Record<string, SlotValue>, answerTex: string, where: string): number {
   let checked = 0;
   for (const method of methodsOf(kind)) {
@@ -80,6 +81,7 @@ function expectIncidence(figure: Figure, kind: TaskKind, slots: Record<string, S
       for (const line of step.lines) expect(line, `${where} / ${method}: ${line}`).not.toMatch(DOUBLED);
       expect(step.cues.length, `${where} / ${method}: nothing to draw`).toBeGreaterThan(0);
     }
+    expect(result).not.toHaveProperty('diagnostics');
     checked += 1;
   }
   return checked;
@@ -190,20 +192,17 @@ describe('a task that is degenerate by its statement is answered in one step by 
   });
 });
 
-describe('a degenerate task that needs a proof is stated plainly by each method', () => {
+describe('an incidence that needs a proof respects each method support boundary', () => {
   // The prism of the grid scenarios: M is the midpoint of AB, so the plane ACM is the plane of the base, and A₁D₁ ∥ AD lies above it.
   const prism = figureOf('prism', { n: '6', baseMeasure: 'side', a: '2', h: '3', origin: 'vertex' }, [{ name: 'M', a: 'A', b: 'B' }]);
   const byName = (name: string) => prism.points.find((p) => displayName(p.name) === name)!;
 
-  it('a line parallel to the plane: the angle is 0° in a few steps', () => {
+  it('answers a parallel line by coordinates and refuses the unsupported geometric proof', () => {
     const slots = { line: names(byName('A₁'), byName('D₁')), plane: names(byName('A'), byName('C'), byName('M')) };
     const synthetic = solve('angle-line-plane', inputOf(prism, slots, 'synthetic'));
-    expect(synthetic.ok, synthetic.ok ? '' : synthetic.error).toBe(true);
-    if (synthetic.ok) {
-      expect(synthetic.solution.answerTex).toBe('\\varphi = 0^\\circ');
-      expect(synthetic.solution.steps.length).toBeLessThanOrEqual(6);
-      expect(synthetic.solution.steps.at(-1)!.title).toBe('Угол прямой, параллельной плоскости');
-    }
+    expect(synthetic.ok).toBe(false);
+    if (synthetic.ok) throw Error('This geometric incidence proof is not supported');
+    expect(synthetic.error).toContain('углу в обоснованном треугольнике');
     const coordinate = solve('angle-line-plane', inputOf(prism, slots, 'coordinate'));
     expect(coordinate.ok).toBe(true);
     if (coordinate.ok) {
@@ -215,25 +214,44 @@ describe('a degenerate task that needs a proof is stated plainly by each method'
 
   it('a line in the plane through other points than the ones that define it', () => {
     const slots = { line: names(byName('C'), byName('E')), plane: names(byName('A'), byName('B'), byName('F')) };
-    for (const method of ['coordinate', 'synthetic'] as const) {
-      const result = solve('angle-line-plane', inputOf(prism, slots, method));
-      expect(result.ok, `${method}: ${result.ok ? '' : result.error}`).toBe(true);
-      if (!result.ok) continue;
-      expect(result.solution.answerTex).toBe('\\varphi = 0^\\circ');
-      expect(result.solution.steps.length, method).toBeLessThanOrEqual(method === 'synthetic' ? 6 : 9);
-      for (const step of result.solution.steps) for (const line of step.lines) expect(line).not.toMatch(DOUBLED);
-    }
+    const synthetic = solve('angle-line-plane', inputOf(prism, slots, 'synthetic'));
+    expect(synthetic.ok, synthetic.ok ? '' : synthetic.error).toBe(true);
+    if (!synthetic.ok) throw Error(synthetic.error);
+    expect(synthetic.solution.answerTex).toBe('\\varphi = 0^\\circ');
+    expect(synthetic.diagnostics?.kind).toBe('semantic-proof');
+    if (synthetic.diagnostics?.kind !== 'semantic-proof') throw Error('The incidence needs a checked school proof');
+    const proof = synthetic.diagnostics.proof;
+    const root = proof.applications.find((application) => application.id === proof.root.app)!;
+    expect(root.outputs[proof.root.output]).toMatchObject({
+      kind: 'angle',
+      target: { kind: 'line-plane', line: slots.line },
+      value: { cosSquared: RAD_ONE, cosSign: 1 },
+    });
+    expect(new Set(Object.values(synthetic.diagnostics.blocks).flat())).toEqual(
+      new Set(proof.applications.map((application) => application.id)),
+    );
+    expect(synthetic.solution.steps.map((step) => step.id)).not.toEqual([expect.stringMatching(/^incidence-/)]);
     const coordinate = solve('angle-line-plane', inputOf(prism, slots, 'coordinate'));
-    if (coordinate.ok) expect(coordinate.solution.steps.some((step) => step.title === 'Прямая лежит в плоскости')).toBe(true);
+    expect(coordinate.ok).toBe(true);
+    if (!coordinate.ok) throw Error(coordinate.error);
+    expect(coordinate.solution.answerTex).toBe('\\varphi = 0^\\circ');
+    expect(coordinate.solution.steps.length).toBeLessThanOrEqual(9);
+    expect(coordinate.solution.steps.some((step) => step.title === 'Прямая лежит в плоскости')).toBe(true);
+    for (const step of coordinate.solution.steps) for (const line of step.lines) expect(line).not.toMatch(DOUBLED);
   });
 
   it('a vertex in the plane of a face it does not define: d = 0 without a perpendicular of length zero', () => {
     const slots = { point: names(byName('C')), plane: names(byName('A'), byName('D'), byName('F')) };
-    for (const method of methodsOf('distance-point-plane')) {
+    const volume = solve('distance-point-plane', inputOf(prism, slots, 'volume'));
+    expect(volume.ok).toBe(false);
+    if (volume.ok) throw Error('This volume incidence proof is not supported');
+    expect(volume.error).toContain('независимо от искомой высоты');
+    for (const method of ['coordinate', 'synthetic'] as const) {
       const result = solve('distance-point-plane', inputOf(prism, slots, method));
       expect(result.ok, `${method}: ${result.ok ? '' : result.error}`).toBe(true);
       if (!result.ok) continue;
       expect(result.solution.answerTex).toBe('d = 0');
+      if (method === 'synthetic') expect(result.diagnostics?.kind).toBe('semantic-proof');
       expect(result.solution.steps.length, method).toBeLessThanOrEqual(6);
       for (const step of result.solution.steps) for (const line of step.lines) expect(line, method).not.toMatch(DOUBLED);
     }

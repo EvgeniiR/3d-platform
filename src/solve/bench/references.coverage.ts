@@ -10,9 +10,14 @@ export function referenceCoverage(references: readonly TeacherReference[], libra
     method: group.method,
     cachedTasksMissingFromSource: group.cachedSolvedTasks.filter((id) => !tasks.has(id)),
     sourceKindMismatches: group.cachedSolvedTasks.filter((id) => tasks.has(id) && tasks.get(id)!.kind !== group.kind),
-    eligibleTasks: group.cachedSolvedTasks.filter(
-      (id) => tasks.get(id)?.kind === group.kind && tasks.get(id)!.methods?.includes(group.method),
-    ),
+    eligibleTasks: [
+      ...new Set([
+        ...group.cachedSolvedTasks,
+        ...references
+          .filter((reference) => reference.method === group.method && tasks.get(reference.task)?.kind === group.kind)
+          .map((reference) => reference.task),
+      ]),
+    ].filter((id) => tasks.get(id)?.kind === group.kind && tasks.get(id)!.methods?.includes(group.method)),
     references: references
       .filter((reference) => reference.method === group.method && tasks.get(reference.task)?.kind === group.kind)
       .map(({ task }) => task),

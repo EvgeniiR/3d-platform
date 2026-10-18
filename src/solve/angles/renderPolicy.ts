@@ -1,15 +1,23 @@
+import { structuralDiagonalGroups } from './structuralDiagonalTeaching';
+import { pyramidDihedralGroups } from './pyramidDihedralTeaching';
+import { parallelPropertiesProfile } from '../templates/parallelProperties';
 /** Semantic presentation partition shared by angle search ranking and final rendering. */
 import { equalIsoscelesCalculations, equalIsoscelesProfile } from '../templates/equalIsosceles';
+import { conciseCosineProfile } from '../templates/cosineCalculation';
 import { checkedEqualSideCosine } from '../templates/equalSideCosine';
-import { RAD_ONE, radDiv, radEq, radFromInt, radIsZero, radSub } from '../../math/rad';
+import { RAD_ONE, radDiv, radEq, radFromInt, radIsZero, radSign, radSub } from '../../math/rad';
 import { rootValue } from '../../math/format';
 import { equalityChainTex, ratioSubstitutionTex, tangentLines } from '../helpers';
 import type { Application, Claim, RenderBlock, RenderPolicy, ReplayedProof } from '../claim/types';
 import { consumedSlots, formulaProfile } from '../templates/math';
+import { compactCalculations } from '../templates/givenLengths';
 import { elementaryMetricFormulaProfile } from '../templates/elementaryMetric';
 import { regularExtensionProfile } from '../templates/regularExtension';
 import { linearAngleProfile } from '../templates/linearAngle';
 import { angleMetricProfile } from '../templates/angleMetric';
+import { areaProjectionArgument, areaProjectionGroups } from './areaProjectionPresentation';
+import { parallelHeightsProfile } from '../templates/parallelHeights';
+import { areaProjectionAngleProfile } from '../templates/areaProjectionAngle';
 import { angleProjectionProfile } from '../templates/angleProjection';
 import { boxCornersVolumeFormulaProfile } from '../templates/boxCornersVolume';
 import { distanceReadingsFormulaProfile } from '../templates/distanceReadings';
@@ -22,6 +30,7 @@ import { sectionShapesProfile } from '../templates/sectionShapes';
 import { nativeSolidPropertiesProfile } from '../templates/nativeSolidProperties';
 
 const SHARED = new Set([
+  'inverse.box-edge',
   'source.admit',
   'definition.box',
   'definition.prism',
@@ -34,6 +43,7 @@ const SHARED = new Set([
   'pyramid.height-direction',
   'pyramid.stated-height',
   'square.centre',
+  'square.diagonal-directions',
   'square.midpoint-radius',
   'parallel.midpoint-transfer',
   'parallel.perpendicular-transfer',
@@ -66,7 +76,21 @@ const SHARED = new Set([
   'distance.share-scale',
   'distance.zero',
 ]);
+/** The intersection is established before any angle is read from its transverse triangle. */
+export function nativeBoxIntersectionArgument(proof: ReplayedProof): boolean {
+  return (
+    proof.applications.some((app) => app.rule === 'definition.box') &&
+    proof.applications.some((app) => app.rule === 'section.parallel-membership') &&
+    proof.applications.find((app) => app.id === proof.root.app)?.rule === 'angle.planes'
+  );
+}
 function rows(app: Application, consumed: ReadonlyMap<string, ReadonlySet<number>>, proof: ReplayedProof): number {
+  if (diameterCalculation(app, proof)) return app.binding.kind === 'regular.central-angle' ? 1 : 2;
+  if (nativeBoxIntersectionArgument(proof)) {
+    if (app.binding.kind === 'section.parallel-membership') return 4;
+    if (app.binding.kind === 'section.direction-contained') return 1;
+    if (app.binding.kind === 'perpendicular.plane-direction') return 5;
+  }
   if (app.binding.kind === 'metric.isosceles-altitude' && orthogonalMedianReuse(proof)) return 2;
   // Match the fixed-symbol substitution and optional tangent branch of the
   // final projection fragment after an affine volume change.
@@ -86,9 +110,16 @@ function rows(app: Application, consumed: ReadonlyMap<string, ReadonlySet<number
       ratioSubstitutionTex([rootValue(height.value)], rootValue(metric.value)),
       value.tex,
     ]);
-    return 3 + substitution.split('\\\\').length + tangentLines('arcsin', value).length + Number(distanceAngleTransfer(app, proof));
+    return (
+      3 +
+      substitution.split('\\\\').length +
+      tangentLines('arcsin', value).length +
+      Number(distanceAngleTransfer(app, proof)) +
+      Number(!!app.binding.foot)
+    );
   }
   const owned =
+    parallelPropertiesProfile(app, consumed) ??
     dihedralRealizationProfile(app, consumed) ??
     sectionIncidenceProfile(app, consumed) ??
     sectionRatiosProfile(app, consumed) ??
@@ -100,6 +131,8 @@ function rows(app: Application, consumed: ReadonlyMap<string, ReadonlySet<number
     angleMetricProfile(app, consumed) ??
     linearAngleProfile(app, consumed) ??
     angleProjectionProfile(app, consumed) ??
+    areaProjectionAngleProfile(app, consumed) ??
+    parallelHeightsProfile(app, consumed) ??
     boxCornersVolumeFormulaProfile(app, consumed) ??
     distanceReadingsFormulaProfile(app, consumed) ??
     divisionPairFormulaProfile(app, consumed);
@@ -112,6 +145,7 @@ function rows(app: Application, consumed: ReadonlyMap<string, ReadonlySet<number
   return formulaProfile(app, consumed);
 }
 function stage(app: Application): number {
+  if (app.rule === 'inverse.box-edge') return 1;
   if (app.rule.startsWith('angle.')) return 6;
   if (app.rule.startsWith('distance.') || app.rule === 'projection.foot-plane') return 5;
   if (app.rule.startsWith('volume.')) return 4;
@@ -154,6 +188,77 @@ export function nativeAngleSchema(proof: ReplayedProof): 'face' | 'diameter' | '
 function premises(app: Application, proof: ReplayedProof): readonly Claim[] {
   const byId = new Map(proof.applications.map((member) => [member.id, member]));
   return app.premises.map((ref) => byId.get(ref.app)!.outputs[ref.output]);
+}
+export function diameterCalculation(app: Application, proof: ReplayedProof): boolean {
+  const angle =
+    app.binding.kind === 'regular.central-angle'
+      ? app.outputs.find((claim) => claim.kind === 'angle')
+      : app.binding.kind === 'regular.chord'
+        ? premises(app, proof).find((claim) => claim.kind === 'angle')
+        : undefined;
+  return !!angle && angle.value.cosSign === -1 && radEq(angle.value.cosSquared, RAD_ONE);
+}
+/** Repeated radii share a calculation only with the same proved polygon, centre and side value. */
+export function equalRadiusCalculations(applications: readonly Application[], proof: ReplayedProof): readonly (readonly Application[])[] {
+  const used = consumedSlots(proof),
+    groups: Application[][] = [];
+  for (const app of applications) {
+    const b = app.binding;
+    if (b.kind !== 'regular.radius' || ![3, 4].includes(b.cycle.length)) continue;
+    const outputs = app.outputs.filter((_, index) => used.get(app.id)?.has(index));
+    if (!outputs.length || outputs.some((claim) => claim.kind !== 'length-sq' || !claim.segment.includes(b.vertex))) continue;
+    const side = premises(app, proof).find((claim) => claim.kind === 'length-sq');
+    if (!side || radSign(side.value) <= 0) continue;
+    const group = groups.find(([first]) => {
+      const other = first.binding;
+      const known = premises(first, proof).find((claim) => claim.kind === 'length-sq');
+      return (
+        other.kind === 'regular.radius' &&
+        other.centre === b.centre &&
+        JSON.stringify([...other.cycle].sort()) === JSON.stringify([...b.cycle].sort()) &&
+        known?.kind === 'length-sq' &&
+        radEq(known.value, side.value) &&
+        radEq(first.outputs.find((claim) => claim.kind === 'length-sq')!.value, (outputs[0] as Extract<Claim, { kind: 'length-sq' }>).value)
+      );
+    });
+    if (group) group.push(app);
+    else groups.push([app]);
+  }
+  return groups.filter((group) => group.length > 1);
+}
+export function pairedLinearAngle(app: Application, applications: readonly Application[]): boolean {
+  if (
+    app.binding.kind !== 'angle.linear-dihedral' ||
+    app.binding.firstFoot !== app.binding.secondFoot ||
+    app.binding.translated !== app.binding.second
+  )
+    return false;
+  return app.premises.some((ref) =>
+    applications.some(
+      (member) =>
+        member.id === ref.app &&
+        ['angle.cosine', 'angle.right-ratio', 'angle.right-tangent'].includes(member.rule) &&
+        member.outputs[ref.output]?.kind === 'angle',
+    ),
+  );
+}
+export function compactMedian(app: Application, applications: readonly Application[]): boolean {
+  if (app.binding.kind !== 'metric.isosceles-altitude') return false;
+  return (
+    app.premises.filter((ref) => applications.some((member) => member.id === ref.app && member.binding.kind === 'metric.pythagoras'))
+      .length === 2
+  );
+}
+export function regularPyramidAngleArgument(proof: ReplayedProof): boolean {
+  const root = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
+  return (
+    root?.kind === 'angle' &&
+    ['lines', 'dihedral'].includes(root.target.kind) &&
+    proof.applications.some((app) => app.binding.kind === 'pyramid.height-direction') &&
+    proof.applications.some((app) => app.binding.kind === 'regular.centre' && [3, 4].includes(app.binding.cycle.length)) &&
+    proof.applications.some((app) => app.binding.kind === 'angle.cosine') &&
+    proof.applications.every((app) => !app.rule.startsWith('volume.') && !app.rule.startsWith('area.'))
+  );
 }
 /** Shared median geometry is displayed without unused metric outputs. */
 export function orthogonalMedianReuse(proof: ReplayedProof): boolean {
@@ -230,8 +335,37 @@ export function equalPythagoreanCalculations(
 export function equalSideCosine(app: Application, proof: ReplayedProof): boolean {
   return nativeAngleSchema(proof) === 'face' && checkedEqualSideCosine(app, proof);
 }
-function blockRows(applications: readonly Application[], proof: ReplayedProof): number {
+/** Pack full Pythagorean substitutions and their roots into the existing nine-row envelope. */
+export function compactAngleCalculations(applications: readonly Application[], proof: ReplayedProof): boolean {
+  if (
+    !applications.every((app) => app.rule === 'source.admit' || app.rule === 'metric.pythagoras') ||
+    equalPythagoreanCalculations(applications, proof).length
+  )
+    return false;
   const consumed = consumedSlots(proof);
+  return compactCalculations(
+    applications,
+    applications.reduce((sum, app) => sum + rows(app, consumed, proof), 0),
+    consumed,
+  );
+}
+function blockRows(applications: readonly Application[], proof: ReplayedProof): number {
+  if (compactAngleCalculations(applications, proof)) {
+    const consumed = consumedSlots(proof);
+    return applications.reduce((sum, app) => sum + rows(app, consumed, proof) - Number(app.rule === 'metric.pythagoras'), 0);
+  }
+  const consumed = consumedSlots(proof);
+  const pythagoras = equalPythagoreanCalculations(applications, proof),
+    radii = equalRadiusCalculations(applications, proof);
+  const adjusted = (app: Application) => {
+    const folded = pythagoras.find((group) => group.includes(app)) ?? radii.find((group) => group.includes(app));
+    if (folded) return folded[0] === app ? 3 : 0;
+    if (compactMedian(app, applications)) return 4;
+    const cosine = conciseCosineProfile(app, proof);
+    if (cosine !== null) return cosine;
+    if (pairedLinearAngle(app, applications)) return 0;
+    return rows(app, consumed, proof);
+  };
   if (
     nativeAngleSchema(proof) !== 'face' &&
     !orthogonalMedianReuse(proof) &&
@@ -243,11 +377,7 @@ function blockRows(applications: readonly Application[], proof: ReplayedProof): 
   )
     return applications.reduce((sum, app) => {
       const root = app.id === proof.root.app ? app.outputs[proof.root.output] : null;
-      return (
-        sum +
-        rows(app, consumed, proof) +
-        Number(root?.kind === 'angle' && (root.target.kind === 'dihedral' || root.target.kind === 'planes'))
-      );
+      return sum + adjusted(app) + Number(root?.kind === 'angle' && (root.target.kind === 'dihedral' || root.target.kind === 'planes'));
     }, 0);
   const givens = applications
     .filter((app) => app.rule === 'source.admit')
@@ -273,7 +403,7 @@ function blockRows(applications: readonly Application[], proof: ReplayedProof): 
         return sum + 2;
       return (
         sum +
-        rows(app, consumed, proof) +
+        adjusted(app) +
         Number(
           app.id === proof.root.app &&
             app.outputs[proof.root.output]?.kind === 'angle' &&
@@ -422,6 +552,10 @@ function schoolGroups(blocks: readonly RenderBlock[], proof: ReplayedProof): rea
     if (proposed.every((_, index) => visit(index))) groups = proposed;
   };
   const root = archive.get(proof.root.app)!;
+  if (root.binding.kind === 'angle.lines' || root.binding.kind === 'angle.planes' || root.binding.kind === 'angle.linear-dihedral') {
+    const angle = root.premises.find((ref) => archive.get(ref.app)!.outputs[ref.output].kind === 'angle');
+    if (angle) join([angle.app, root.id]);
+  }
   if (root.binding.kind === 'angle.line-plane-projection') {
     const foot = root.premises.find((ref) => archive.get(ref.app)!.outputs[ref.output].kind === 'foot-plane'),
       angle = root.premises.find((ref) => archive.get(ref.app)!.outputs[ref.output].kind === 'angle');
@@ -509,9 +643,63 @@ function mergePresentationParts(groups: string[][], proof: ReplayedProof): strin
 
 export const ANGLE_RENDER_POLICY: RenderPolicy = {
   id: 'angle-school-blocks-v2',
+  partition(proof) {
+    const structural = structuralDiagonalGroups(proof);
+    if (structural) return structural;
+    const midpointSection = pyramidDihedralGroups(proof);
+    if (midpointSection) return midpointSection;
+    if (areaProjectionArgument(proof)) return areaProjectionGroups(proof.applications, (apps) => blockRows(apps, proof));
+    if (!regularPyramidAngleArgument(proof)) return null;
+    const levels = new Map<string, number>(),
+      stages = new Map<number, Application[]>();
+    const triangle = proof.applications.some((app) => app.binding.kind === 'regular.centre' && app.binding.cycle.length === 3);
+    for (const app of proof.applications) {
+      const baseMedian =
+        app.binding.kind === 'metric.isosceles-altitude' &&
+        app.premises.filter((ref) => proof.applications.find((member) => member.id === ref.app)?.binding.kind === 'source.admit').length >=
+          2;
+      const own = !triangle
+        ? app.rule.startsWith('angle.')
+          ? 3
+          : app.rule.startsWith('metric.')
+            ? 2
+            : app.rule.startsWith('parallel.') ||
+                app.rule.startsWith('perpendicular.') ||
+                ['regular.central-angle', 'regular.chord'].includes(app.rule)
+              ? 1
+              : 0
+        : app.rule.startsWith('angle.')
+          ? 3
+          : app.rule.startsWith('metric.') && !baseMedian
+            ? 2
+            : app.rule === 'source.admit' ||
+                app.rule.startsWith('incidence.') ||
+                baseMedian ||
+                (triangle && app.rule === 'construction.midpoint')
+              ? 0
+              : 1;
+      const level = Math.max(own, ...app.premises.map((ref) => levels.get(ref.app) ?? 0));
+      levels.set(app.id, level);
+      stages.set(level, [...(stages.get(level) ?? []), app]);
+    }
+    const groups: Application[][] = [];
+    for (const [, apps] of [...stages].sort(([a], [b]) => a - b)) {
+      let current: Application[] = [];
+      for (const app of apps) {
+        if (current.length && blockRows([...current, app], proof) > 9) {
+          groups.push(current);
+          current = [];
+        }
+        current.push(app);
+      }
+      if (current.length) groups.push(current);
+    }
+    return groups.map((group) => group.map((app) => app.id));
+  },
   group(blocks, proof) {
     const schema = nativeAngleSchema(proof);
-    return schema === 'face' ||
+    return nativeBoxIntersectionArgument(proof) ||
+      schema === 'face' ||
       schema === 'diagonals' ||
       schema === 'diameter' ||
       orthogonalMedianReuse(proof) ||
@@ -523,6 +711,37 @@ export const ANGLE_RENDER_POLICY: RenderPolicy = {
       : schoolGroups(blocks, proof);
   },
   split(block, proof) {
+    if (areaProjectionArgument(proof)) return areaProjectionGroups(block.applications, (apps) => blockRows(apps, proof));
+    if (nativeBoxIntersectionArgument(proof)) {
+      const levels = new Map<string, number>(),
+        stages = new Map<number, Application[]>();
+      for (const app of block.applications) {
+        const own =
+          app.rule === 'angle.planes'
+            ? 3
+            : app.rule === 'angle.linear-dihedral' || app.rule === 'perpendicular.plane-direction'
+              ? 2
+              : app.rule.startsWith('angle.')
+                ? 1
+                : 0;
+        const level = Math.max(own, ...app.premises.map((ref) => levels.get(ref.app) ?? 0));
+        levels.set(app.id, level);
+        stages.set(level, [...(stages.get(level) ?? []), app]);
+      }
+      const groups: Application[][] = [];
+      for (const [, apps] of [...stages].sort(([a], [b]) => a - b)) {
+        let current: Application[] = [];
+        for (const app of apps) {
+          if (current.length && blockRows([...current, app], proof) > 9) {
+            groups.push(current);
+            current = [];
+          }
+          current.push(app);
+        }
+        if (current.length) groups.push(current);
+      }
+      return groups.map((group) => group.map((app) => app.id));
+    }
     const height = centroidHeightBlock(block.applications);
     if (height) {
       const radii = block.applications.filter((app) => app.binding.kind === 'regular.radius');
@@ -605,7 +824,7 @@ export const ANGLE_RENDER_POLICY: RenderPolicy = {
                   : app.binding.kind === 'angle.cosine'
                     ? 3
                     : app.rule.startsWith('angle.')
-                      ? 4
+                      ? 3
                       : 0
               : medianReuse
                 ? app.rule.startsWith('angle.')
@@ -700,6 +919,13 @@ export const ANGLE_RENDER_POLICY: RenderPolicy = {
           current = [];
         }
         current.push(app.id);
+        // The carrier transfer closes its own argument: the native parallelogram,
+        // original plane direction and anchor establish the new contained line.
+        // A following normal criterion needs a separate explanatory paragraph.
+        if (app.binding.kind === 'section.parallel-membership') {
+          groups.push(current);
+          current = [];
+        }
       }
       if (current.length) groups.push(current);
     }

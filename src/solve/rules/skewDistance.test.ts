@@ -312,7 +312,8 @@ describe('typed line-pair distance readings', () => {
       const noAngle = f.premises.map((claim): Claim =>
         claim.kind === 'angle' ? { kind: 'not-parallel-directions', first: f.binding.first, second: f.binding.second } : claim,
       );
-      expect(f.rule.check(f.snapshot, f.binding, noAngle)).toBeNull();
+      if (mode === 'plane') expect(f.rule.check(f.snapshot, f.binding, noAngle)).not.toBeNull();
+      else expect(f.rule.check(f.snapshot, f.binding, noAngle)).toBeNull();
       const parallel = f.premises.map((claim) =>
         claim.kind === 'angle' ? { ...claim, value: { cosSquared: q('1'), cosSign: 1 as const } } : claim,
       );

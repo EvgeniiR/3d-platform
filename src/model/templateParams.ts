@@ -46,6 +46,8 @@ export type ParamDef =
       labelKind?: 'notation';
       labelFor?: (name: NativeName) => string;
       kind: 'expr';
+      /** Power of length for a numeric given; omitted means a length. */
+      dimensionPower?: 1 | 2 | 3;
       default: string;
       hint?: string;
       when?: Record<string, readonly string[]>;
@@ -150,6 +152,8 @@ export interface TemplateDef {
   /** A description assembled from semantic native vertex references at display time. */
   noteFor?: (name: NativeName) => string;
   params: ParamDef[];
+  /** Canonical length keys that may be recovered from one positive volume. */
+  volumeUnknowns?: readonly string[];
   /** Canonical lengths derived from the selected givens, for exact reasoning. */
   resolveDimensions?(ctx: BuildContext): Record<string, Rad>;
   /** Exact value for a newly opened input, derived from the current committed figure. */
@@ -161,14 +165,29 @@ export interface TemplateDef {
 
 /** Selects the fields that define the current figure; hidden fields are not givens. */
 export function activeParams(template: TemplateDef, values: Record<string, string> = {}): ParamDef[] {
-  return template.params.filter(
-    (param) =>
+  const unknown = values.volumeUnknown ?? 'none';
+  const inverse = !!template.volumeUnknowns && unknown !== 'none';
+  const effective = inverse
+    ? {
+        ...values,
+        ...Object.fromEntries(
+          template.params
+            .filter((param) => param.kind === 'choice' && param.role === 'givens' && param.key !== 'volumeUnknown')
+            .map((param) => [param.key, param.default]),
+        ),
+      }
+    : values;
+  return template.params.filter((param) => {
+    if (inverse && (param.key === unknown || (param.kind === 'choice' && param.role === 'givens' && param.key !== 'volumeUnknown')))
+      return false;
+    return (
       !param.when ||
       Object.entries(param.when).every(([key, options]) => {
-        const selected = values[key] ?? template.params.find((candidate) => candidate.key === key)?.default ?? '';
+        const selected = effective[key] ?? template.params.find((candidate) => candidate.key === key)?.default ?? '';
         return options.includes(selected);
-      }),
-  );
+      })
+    );
+  });
 }
 
 /** Defaults include only the currently selected branch, so inactive fields are never required. */

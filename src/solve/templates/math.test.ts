@@ -9,18 +9,27 @@ import { PILOT_PROOF_CONTEXT } from '../claim/policy';
 import { buildRenderPlan } from '../claim/render';
 import { replay } from '../claim/replay';
 import type { Application, Claim, EvidenceRef, NamingContext, RuleBinding, RuleSpec } from '../claim/types';
+import { parallelOnLine } from '../rules/angleMetric';
+import { parallelTransitive } from '../rules/parallelProperties';
+import { parallelPerpendicularTransfer } from '../rules/parallelTransport';
 import { definitionBox } from '../rules/definitionBoxPrism';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { metricPythagoras, distancePerpendicular } from '../rules/pilotMetric';
-import { incidenceDefinition } from '../rules/pilotIncidence';
+import { incidenceAffine, incidenceDefinition } from '../rules/pilotIncidence';
 import { sourceAdmit } from '../rules/pilotSources';
-import { areaRightTriangle } from '../rules/triangleArea';
+import { areaBaseAltitude, areaRightTriangle } from '../rules/triangleArea';
 import { consumedSlots, createMathTemplate, formulaProfile, type MathApplicationContext, type MathFragment } from './math';
 
 /** Assemble a small real checked DAG directly; presentation tests never run proof search. */
-function fixture(quantity: 'length' | 'area' | 'distance') {
+function fixture(quantity: 'length' | 'area' | 'altitude-area' | 'distance' | 'direction-transfer') {
   const scene = templateScene('box', { a: '3', b: '4', c: '5' });
-  const snapshot = createFigureSnapshot(scene, ['A'], { base: { triple: ['A', 'B', 'C'], displayOrder: ['C', 'B', 'A'] } }, {})!;
+  if (quantity === 'direction-transfer') scene.points.push({ id: 'R', name: 'R', role: 'aux', def: { kind: 'midpoint', a: 'D', b: 'C' } });
+  const snapshot = createFigureSnapshot(
+    scene,
+    quantity === 'direction-transfer' ? ['A', 'R'] : ['A'],
+    { base: { triple: ['A', 'B', 'C'], displayOrder: ['C', 'B', 'A'] } },
+    {},
+  )!;
   const apps: Application[] = [];
   function append(rule: RuleSpec, binding: RuleBinding, premises: EvidenceRef[] = []) {
     const inputs = premises.map((entry) => apps.find((app) => app.id === entry.app)!.outputs[entry.output]);
@@ -44,7 +53,37 @@ function fixture(quantity: 'length' | 'area' | 'distance') {
   const edge = (a: string, b: string) =>
     admitted((claim) => claim.kind === 'length-sq' && claim.segment.includes(a) && claim.segment.includes(b));
   let root: Application;
-  if (quantity === 'distance') {
+  if (quantity === 'direction-transfer') {
+    const division = admitted((claim) => claim.kind === 'division' && claim.point === 'R'),
+      d = append(incidenceDefinition, { kind: 'incidence.definition', point: 'D', carrier: { kind: 'line', line: ['D', 'C'] } }),
+      c = append(incidenceDefinition, { kind: 'incidence.definition', point: 'C', carrier: { kind: 'line', line: ['D', 'C'] } }),
+      r = append(incidenceAffine, { kind: 'incidence.affine', point: 'R', carrier: { kind: 'line', line: ['D', 'C'] } }, [
+        division,
+        ref(d),
+        ref(c),
+      ]),
+      subline = append(parallelOnLine, { kind: 'parallel.on-line', first: ['D', 'R'], second: ['D', 'C'] }, [ref(d), ref(r)]),
+      parallel = append(parallelTransitive, { kind: 'parallel.transitive', first: ['A', 'B'], via: ['D', 'C'], second: ['D', 'R'] }, [
+        evidence(
+          (claim) =>
+            claim.kind === 'parallel-directions' &&
+            factKey(claim) === factKey({ kind: 'parallel-directions', first: ['A', 'B'], second: ['D', 'C'] }),
+        ),
+        ref(subline),
+      ]);
+    root = append(
+      parallelPerpendicularTransfer,
+      { kind: 'parallel.perpendicular-transfer', first: ['A', 'B'], second: ['D', 'R'], normal: ['A', 'D'] },
+      [
+        ref(parallel),
+        evidence(
+          (claim) =>
+            claim.kind === 'orthogonal-directions' &&
+            factKey(claim) === factKey({ kind: 'orthogonal-directions', first: ['A', 'B'], second: ['A', 'D'] }),
+        ),
+      ],
+    );
+  } else if (quantity === 'distance') {
     const length = edge('A', 'A1');
     const membership = ref(
       append(incidenceDefinition, { kind: 'incidence.definition', point: 'A', carrier: { kind: 'plane', plane: 'base' } }),
@@ -65,16 +104,41 @@ function fixture(quantity: 'length' | 'area' | 'distance') {
         claim.kind === 'orthogonal-directions' &&
         factKey(claim) === factKey({ kind: 'orthogonal-directions', first: ['A', 'B'], second: ['A', 'D'] }),
     );
-    root =
-      quantity === 'length'
-        ? append(metricPythagoras, { kind: 'metric.pythagoras', at: 'A', a: 'B', b: 'D' }, [orthogonal, first, second])
-        : append(areaRightTriangle, { kind: 'area.right-triangle', triangle: ['A', 'B', 'D'], rightVertex: 'A' }, [
-            orthogonal,
-            first,
-            second,
-          ]);
+    if (quantity === 'altitude-area') {
+      const placement = append(incidenceDefinition, {
+        kind: 'incidence.definition',
+        point: 'A',
+        carrier: { kind: 'line', line: ['A', 'D'] },
+      });
+      root = append(areaBaseAltitude, { kind: 'area.base-altitude', triangle: ['B', 'A', 'D'], vertex: 'B', foot: 'A' }, [
+        ref(placement),
+        orthogonal,
+        second,
+        first,
+      ]);
+    } else
+      root =
+        quantity === 'length'
+          ? append(metricPythagoras, { kind: 'metric.pythagoras', at: 'A', a: 'B', b: 'D' }, [orthogonal, first, second])
+          : append(areaRightTriangle, { kind: 'area.right-triangle', triangle: ['A', 'B', 'D'], rightVertex: 'A' }, [
+              orthogonal,
+              first,
+              second,
+            ]);
   }
-  const rules = [sourceAdmit, definitionBox, incidenceDefinition, metricPythagoras, areaRightTriangle, distancePerpendicular];
+  const rules = [
+    incidenceAffine,
+    parallelOnLine,
+    parallelTransitive,
+    parallelPerpendicularTransfer,
+    sourceAdmit,
+    definitionBox,
+    incidenceDefinition,
+    metricPythagoras,
+    areaRightTriangle,
+    areaBaseAltitude,
+    distancePerpendicular,
+  ];
   const input = candidate(apps, root);
   const checked = replay(snapshot, input.candidate, input.store, rules, {}, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT });
   if (!checked.ok) throw new Error(checked.error);
@@ -102,6 +166,30 @@ function fixture(quantity: 'length' | 'area' | 'distance') {
 afterEach(() => setAppLocale('ru'));
 
 describe('goal-independent checked mathematical fragments', () => {
+  it('states the checked parallel direction relation without claiming distinct supporting lines', () => {
+    const f = fixture('direction-transfer');
+    for (const locale of ['ru', 'en'] as const) {
+      setAppLocale(locale);
+      const rendered = createMathTemplate(f.snapshot, f.proof).renderApplication(f.app, { block: f.block, naming: f.naming })!;
+      expect(rendered.lines).toEqual(['\\overrightarrow{AB}\\parallel \\overrightarrow{DR}', 'AD\\perp DR']);
+      expect(rendered.notes.join(' ')).toContain(locale === 'en' ? 'segment directions are parallel' : 'Направления отрезков параллельны');
+    }
+  });
+  it('reuses an established altitude while retaining the exact base-height calculation and its cues', () => {
+    const f = fixture('altitude-area'),
+      math = createMathTemplate(f.snapshot, f.proof);
+    for (const locale of ['ru', 'en'] as const) {
+      setAppLocale(locale);
+      const context = { block: f.block, naming: f.naming },
+        standalone = math.renderApplication(f.app, context)!,
+        reused = math.renderApplication(f.app, { ...context, presentation: { establishedAltitude: true } })!;
+      expect(standalone.lines).toEqual(['BA\\perp AD', 'S_{BAD}=\\dfrac{AD\\cdot BA}2', 'S_{BAD}=\\dfrac{4\\cdot 3}{2}=6']);
+      expect(reused.lines).toEqual(['S_{BAD}=\\dfrac{AD\\cdot BA}2', 'S_{BAD}=\\dfrac{4\\cdot 3}{2}=6']);
+      expect(reused.notes).toEqual(standalone.notes);
+      expect(reused.segments).toEqual(standalone.segments);
+      expect(new Set(reused.uses)).toEqual(new Set(standalone.uses));
+    }
+  });
   it('renders a length argument with exact substitution, owned triangle cues and unchanged proof data', () => {
     const f = fixture('length');
     const before = JSON.stringify([f.snapshot, f.proof], (_, value) => (typeof value === 'bigint' ? String(value) : value));

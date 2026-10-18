@@ -1,3 +1,4 @@
+import { boundaryInventoryCycle, sectionBoundaryInventory } from '../rules/sectionBoundaryInventory';
 /** Finite trace proposals and a read-only view of already replayed boundary evidence. */
 import { auxiliaryId, compare, factKey, immutable, planeId, stableKey } from '../claim/identity';
 import type {
@@ -13,7 +14,7 @@ import type {
   ReplayedProof,
   Triple,
 } from '../claim/types';
-import { homotheticSectionCycle, sectionCapability } from '../rules/sectionSources';
+import { homotheticSectionCycle, parallelFaceSectionCycle, traceSectionCycle, sectionCapability } from '../rules/sectionSources';
 import { sectionNativeFaces } from '../rules/sectionIncidence';
 import type { SectionPlanRecipe, SectionTraceEvent } from './types';
 
@@ -201,6 +202,159 @@ export interface SectionTraceCertificate {
   readonly boundaryApplication: string;
   readonly events: readonly { readonly event: SectionTraceEvent; readonly application: string }[];
 }
+/** Face-trace certificates also retain exterior intersections used to reach the boundary. */
+function extendedFaceEvents(
+  snapshot: ProofSnapshot,
+  recipe: SectionPlanRecipe,
+  used: ReadonlyMap<string, Application>,
+  boundary: Application,
+): readonly { readonly event: SectionTraceEvent; readonly application: string }[] | null {
+  if (boundary.binding.kind !== 'section.boundary' || !snapshot.figure) return null;
+  const binding = boundary.binding;
+  const native = sectionNativeFaces(snapshot.figure);
+  const edges = new Set(native.flatMap((face) => face.map((p, i) => edgeKey([p, face[(i + 1) % face.length]]))));
+  const vertices = new Set(native.flat());
+  const facts = new Set([...used.values()].flatMap((app) => app.outputs.map(factKey)));
+  const inAlpha = (point: string) => facts.has(factKey({ kind: 'in-plane', point, plane: recipe.question.plane }));
+  const on = (point: string, line: LineRef) => line.includes(point) || facts.has(factKey({ kind: 'on-line', point, line }));
+  const boundaryAncestors = new Set([boundary.id, ...ancestors(boundary)]);
+  const constructors = new Map(
+    [...used.values()]
+      .filter((app) => boundaryAncestors.has(app.id))
+      .flatMap((app) =>
+        app.binding.kind === 'construction.parallel-intersection' || app.binding.kind === 'construction.line-intersection'
+          ? app.introduces.filter(inAlpha).map((point) => [point, app] as const)
+          : [],
+      ),
+  );
+  const introductions = new Set<string>();
+  const covered = new Set<number>();
+  const seen = new Set<string>();
+  const events: { event: SectionTraceEvent; application: string }[] = [];
+  const given = new Set(
+    Object.entries(snapshot.points)
+      .filter(([, point]) => point.origin === 'given')
+      .map(([id]) => id),
+  );
+  function ancestors(app: Application): Set<string> {
+    const reached = new Set<string>(),
+      pending = app.premises.map((ref) => ref.app);
+    while (pending.length) {
+      const id = pending.pop()!;
+      if (reached.has(id)) continue;
+      const parent = used.get(id);
+      if (!parent) return new Set();
+      reached.add(id);
+      pending.push(...parent.premises.map((ref) => ref.app));
+    }
+    return reached;
+  }
+  for (const event of recipe.traceEvents) {
+    const key = stableKey(event);
+    if (seen.has(key) || !inAlpha(event.target) || !edges.has(edgeKey(event.edge))) return null;
+    if (
+      event.kind === 'parallel'
+        ? !inAlpha(event.through) || !facts.has(factKey({ kind: 'direction-in-plane', line: event.along, plane: recipe.question.plane }))
+        : !event.through.every(inAlpha)
+    )
+      return null;
+    seen.add(key);
+    const carrier = snapshot.planes[event.carrier];
+    if (!carrier || !('triple' in carrier) || new Set(carrier.triple).size !== 3) return null;
+    const face = native.find((face) => carrier.triple.every((point) => face.includes(point)));
+    if (!face || (!(vertices.has(event.target) && event.edge.includes(event.target)) && !event.edge.every((point) => face.includes(point))))
+      return null;
+    const placement = binding.placements.find((placement) => placement.point === event.target);
+    if (placement && !(vertices.has(event.target) && event.edge.includes(event.target)) && edgeKey(placement.edge) !== edgeKey(event.edge))
+      return null;
+    const owner = constructors.get(event.target);
+    let application = boundary.id;
+    if (owner && !introductions.has(event.target)) {
+      const available = new Set(given);
+      for (const id of ancestors(owner))
+        for (const point of used.get(id)!.introduces) {
+          if (constructors.has(point) && !introductions.has(point)) return null;
+          available.add(point);
+        }
+      const b = owner.binding;
+      if (event.kind === 'parallel') {
+        if (
+          b.kind !== 'construction.parallel-intersection' ||
+          b.point !== event.target ||
+          b.through !== event.through ||
+          b.plane !== event.carrier ||
+          edgeKey(b.direction) !== edgeKey(event.along) ||
+          edgeKey(b.carrier) !== edgeKey(event.edge) ||
+          !available.has(event.through)
+        )
+          return null;
+      } else if (
+        b.kind !== 'construction.line-intersection' ||
+        b.point !== event.target ||
+        b.plane !== event.carrier ||
+        !event.through.every((point) => available.has(point)) ||
+        !(
+          (edgeKey(b.first) === edgeKey(event.through) && edgeKey(b.second) === edgeKey(event.edge)) ||
+          (edgeKey(b.second) === edgeKey(event.through) && edgeKey(b.first) === edgeKey(event.edge))
+        )
+      )
+        return null;
+      introductions.add(event.target);
+      application = owner.id;
+    } else {
+      // A reached native vertex or a closing chord has its own checked incidence.
+      if (
+        event.kind !== 'join' ||
+        !recipe.cycle.includes(event.target) ||
+        !event.through.every((point) => given.has(point) || introductions.has(point)) ||
+        !on(event.target, event.through) ||
+        !event.through.every(inAlpha)
+      )
+        return null;
+      if (!event.through.includes(event.target)) {
+        const incidence = [...used.values()].find(
+          (app) =>
+            app.binding.kind === 'incidence.point-on-contained-line' &&
+            app.binding.point === event.target &&
+            app.binding.plane === recipe.question.plane &&
+            edgeKey(app.binding.line) === edgeKey(event.through),
+        );
+        if (!incidence) return null;
+        application = incidence.id;
+      }
+      const supportedInFace = (point: string) => {
+        if (face.includes(point) || facts.has(factKey({ kind: 'in-plane', point, plane: event.carrier }))) return true;
+        const placement = binding.placements.find((placement) => placement.point === point);
+        if (placement && placement.edge.every((vertex) => face.includes(vertex))) return true;
+        const b = constructors.get(point)?.binding;
+        return b?.kind === 'construction.parallel-intersection'
+          ? b.carrier.every((vertex) => face.includes(vertex))
+          : b?.kind === 'construction.line-intersection' &&
+              [b.first, b.second].some((line) => line.every((vertex) => face.includes(vertex)));
+      };
+      if (![event.target, ...event.through].every(supportedInFace)) return null;
+      if (
+        !facts.has(factKey({ kind: 'line-in-plane', line: event.through, plane: recipe.question.plane })) &&
+        !event.through.every((point) => binding.cycle.includes(point))
+      )
+        return null;
+    }
+    const trace: LineRef = event.kind === 'parallel' ? [event.through, event.target] : event.through;
+    for (let i = 0; i < binding.cycle.length; i++) {
+      if (!carrier.triple.every((point) => binding.faces[i].includes(point))) continue;
+      if ([binding.cycle[i], binding.cycle[(i + 1) % binding.cycle.length]].every((point) => on(point, trace))) covered.add(i);
+    }
+    events.push({ event, application });
+  }
+  if (
+    introductions.size !== constructors.size ||
+    recipe.goalCorners.some((goal) => !introductions.has(goal.point)) ||
+    covered.size !== recipe.cycle.length
+  )
+    return null;
+  return events;
+}
+
 /**
  * This consumes a publicly replayed proof; it is neither source authority nor a theorem premise.
  * Proposed trace events alone never certify incidence, shares, or a complete section boundary.
@@ -235,6 +389,81 @@ export function sectionTraceCertificate(
   const facts = new Set([...used.values()].flatMap((app) => app.outputs.map(factKey)));
   const cap = sectionCapability(snapshot);
   if (!cap) return null;
+  if (cap.family === 'trace-section' || cap.family === 'parallel-face-section' || cap.family === 'source-boundary') {
+    const expected =
+      cap.family === 'trace-section'
+        ? traceSectionCycle(cap, recipe.goalCorners)
+        : cap.family === 'parallel-face-section'
+          ? parallelFaceSectionCycle(cap, recipe.goalCorners)
+          : boundaryInventoryCycle(sectionBoundaryInventory(snapshot)!, recipe.goalCorners, recipe.cycle);
+    if (!expected || faceKey(expected) !== faceKey(recipe.cycle)) return null;
+    const events = extendedFaceEvents(snapshot, recipe, used, boundary);
+    return (
+      events &&
+      immutable({
+        snapshot: snapshot.id,
+        method: proof.context.method,
+        context: proof.context,
+        plane: recipe.question.plane,
+        cycle: recipe.cycle,
+        boundaryApplication: boundary.id,
+        events,
+      })
+    );
+  }
+  if (cap.family === 'midpoint-section') {
+    // A midpoint construction has already defined each corner before its native-face
+    // join. Its incidence is certified by the complete replayed boundary, rather
+    // than relabelling that midpoint as a line-intersection construction.
+    const native = sectionNativeFaces(snapshot.figure!);
+    const events: { event: SectionTraceEvent; application: string }[] = [];
+    const chords = new Set<string>();
+    for (const event of recipe.traceEvents) {
+      if (event.kind !== 'join' || !event.through.includes(event.target)) return null;
+      const at = binding.cycle.findIndex((p, i) => edgeKey([p, binding.cycle[(i + 1) % binding.cycle.length]]) === edgeKey(event.through));
+      const carrier = snapshot.planes[event.carrier],
+        face = binding.faces[at];
+      if (
+        at < 0 ||
+        !carrier ||
+        !('triple' in carrier) ||
+        !face ||
+        !native.some((f) => faceKey(f) === faceKey(face)) ||
+        !carrier.triple.every((p) => face.includes(p)) ||
+        chords.has(edgeKey(event.through))
+      )
+        return null;
+      for (const point of event.through) {
+        const placement = binding.placements.find((p) => p.point === point);
+        if (
+          !placement ||
+          !placement.edge.every((p) => face.includes(p)) ||
+          !facts.has(factKey({ kind: 'in-plane', point, plane: recipe.question.plane }))
+        )
+          return null;
+        if (recipe.goalCorners.some((g) => g.point === point)) {
+          const own = [...used.values()].find((a) => a.introduces.includes(point));
+          if (own?.binding.kind !== 'construction.midpoint' || edgeKey([own.binding.a, own.binding.b]) !== edgeKey(placement.edge))
+            return null;
+        }
+      }
+      const target = binding.placements.find((p) => p.point === event.target);
+      if (!target || edgeKey(target.edge) !== edgeKey(event.edge)) return null;
+      chords.add(edgeKey(event.through));
+      events.push({ event, application: boundary.id });
+    }
+    return events.length === binding.cycle.length
+      ? immutable({
+          snapshot: snapshot.id,
+          method: proof.context.method,
+          context: proof.context,
+          plane: recipe.question.plane,
+          cycle: recipe.cycle,
+          boundaryApplication: boundary.id,
+          events,
+        })
+      : null;
+  }
   if (cap.family === 'native-section' && (recipe.goalCorners.length !== 0 || faceKey(recipe.cycle) !== faceKey(cap.cycle))) return null;
   if (cap.family === 'homothetic-section') {
     const expected = homotheticSectionCycle(cap, recipe.goalCorners);

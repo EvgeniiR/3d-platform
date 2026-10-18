@@ -9,11 +9,12 @@ import * as lettering from './cueLabels';
 import * as views from './stepViews';
 import * as questions from './question';
 import * as dimensions from './dimensions';
-import * as school from './school';
+import * as preparation from './pointPlane/solve';
+import * as coordinate from './coordinate';
 import { solvePointPlane } from './pointPlane/solve';
 import { POINT_PLANE_RULES } from './rules/pointPlaneRegistry';
 import { solve } from './solvers';
-import type { MethodSolveOutcome, Solution, SolveInput } from './types';
+import type { Solution, SolveInput } from './types';
 
 const activation = vi.hoisted(() => ({ enabled: false, production: false }));
 vi.mock('./rules/pointPlaneRegistry', async (original) => {
@@ -34,7 +35,7 @@ function fixture(): SolveInput {
 }
 
 beforeEach(() => {
-  activation.enabled = false;
+  activation.enabled = true;
 });
 afterEach(() => {
   activation.enabled = activation.production;
@@ -49,8 +50,7 @@ describe('semantic proof finishing', () => {
     if (result.status !== 'proved') throw new Error('The independently replayed fixture failed');
     const diagnostics = { kind: 'semantic-proof' as const, proof: result.checkedProof, blocks: result.rendered.diagnostics };
     const solution = result.solution;
-    const methodResult: MethodSolveOutcome = { ok: true, finish: 'semantic-proof', solution, diagnostics };
-    vi.spyOn(school, 'solveSchool').mockReturnValue(methodResult);
+    vi.spyOn(preparation, 'solvePreparedPointPlane').mockReturnValue(result);
     const letter = vi.spyOn(lettering, 'letterBuiltPoints');
     const view = vi.spyOn(views, 'withStepViews');
     const question = vi.spyOn(questions, 'solutionQuestion');
@@ -72,7 +72,7 @@ describe('semantic proof finishing', () => {
     const outcome = solve('distance-point-plane', { ...input, scene, allPoints, scale: SYMBOL_SCALE });
     expect(outcome.ok).toBe(true);
     if (!outcome.ok) throw new Error(outcome.error);
-    expect(outcome.diagnostics).toBe(diagnostics);
+    expect(outcome.diagnostics).toEqual(diagnostics);
     expect(outcome).not.toHaveProperty('finish');
     expect(letter).not.toHaveBeenCalled();
     expect(view).toHaveBeenCalledTimes(1);
@@ -96,8 +96,8 @@ describe('semantic proof finishing', () => {
     expect(diagnostics.proof.cost).toBeGreaterThan(0);
 
     // Diagnostic data alone never grants the legacy path semantic certification.
-    vi.mocked(school.solveSchool).mockReturnValue({ ok: true, solution, diagnostics });
-    const unmarked = solve('distance-point-plane', { ...input, slots: { ...input.slots } });
+    vi.spyOn(coordinate, 'solveCoordinate').mockReturnValue({ ok: true, solution, diagnostics });
+    const unmarked = solve('distance-point-plane', { ...input, method: 'coordinate', slots: { ...input.slots } });
     expect(unmarked.ok).toBe(true);
     expect(unmarked).not.toHaveProperty('diagnostics');
     expect(letter).toHaveBeenCalledTimes(1);
@@ -129,9 +129,9 @@ describe('semantic proof finishing', () => {
         },
       ],
     };
-    vi.spyOn(school, 'solveSchool').mockReturnValue({ ok: true, solution });
+    vi.spyOn(coordinate, 'solveCoordinate').mockReturnValue({ ok: true, solution });
     const letter = vi.spyOn(lettering, 'letterBuiltPoints');
-    const outcome = solve('distance-point-plane', input);
+    const outcome = solve('distance-point-plane', { ...input, method: 'coordinate' });
     expect(outcome.ok).toBe(true);
     expect(letter).toHaveBeenCalledTimes(1);
     expect(outcome).not.toHaveProperty('diagnostics');

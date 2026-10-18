@@ -1,4 +1,4 @@
-import { factKey, stableKey } from '../claim/identity';
+import { auxiliaryId, factKey, stableKey } from '../claim/identity';
 import type { AngleValue, Claim, LineRef, RuleView } from '../claim/types';
 import { RAD_ONE, RAD_ZERO, radDiv, radIsZero, radSign, radSub } from '../../math/rad';
 import { boundPremises, direction, findClaim, line, makeRule, orthogonal, planeNormal, result, sameLine } from './pilotIncidence';
@@ -332,6 +332,65 @@ export const angleLinePlaneProjection = makeRule({
   },
 });
 
+/** In perpendicular planes the projection of a nonnormal line follows their common line.
+ * `along` lies on that line; it is not claimed to be the projection of `far`. */
+export const angleLinePlaneSection = makeRule({
+  id: 'angle.line-plane-section',
+  family: 'stereometry',
+  chapter: 'perpendicularity',
+  cost: 1,
+  print: 'step',
+  *bindings(view) {
+    for (const binding of view.requestedBindings ?? []) {
+      if (!view.spend()) return;
+      if (binding.kind === 'angle.line-plane-section') yield binding;
+    }
+  },
+  hypotheses(snapshot, { line: carrier, plane, section, at, far, along }, facts) {
+    if (
+      plane === section ||
+      !planeNormal(snapshot, plane) ||
+      !planeNormal(snapshot, section) ||
+      !direction(snapshot, carrier) ||
+      !direction(snapshot, [at, far]) ||
+      !direction(snapshot, [at, along])
+    )
+      return null;
+    const realized = realization(facts, carrier, at, far);
+    const measured = findClaim(
+      facts,
+      'angle',
+      (claim) =>
+        claim.target.kind === 'rays' &&
+        claim.target.at === at &&
+        ((claim.target.first === far && claim.target.second === along) || (claim.target.first === along && claim.target.second === far)),
+    );
+    // This reading prints the actual ray angle and its nondegenerate projection line.
+    // Normal directions use the separate perpendicular-line reading.
+    return realized && measured && measured.value.cosSign === 1 && radSign(measured.value.cosSquared) > 0
+      ? [
+          { kind: 'planes-perpendicular', first: section, second: plane },
+          contained([at, far], section),
+          contained([at, along], section),
+          contained([at, along], plane),
+          ...realized,
+          measured,
+        ]
+      : null;
+  },
+  conclude(_snapshot, { line: carrier, plane }, premises) {
+    const measured = premises.at(-1)!;
+    return measured.kind === 'angle'
+      ? result(
+          angle(carrier, plane, {
+            cosSquared: measured.value.cosSquared,
+            cosSign: radIsZero(measured.value.cosSquared) ? 0 : 1,
+          }),
+        )
+      : null;
+  },
+});
+
 export const angleLinePlaneNormal = makeRule({
   id: 'angle.line-plane-normal',
   family: 'stereometry',
@@ -400,8 +459,19 @@ export const angleLinePlaneDistance = makeRule({
           if (!lengths.has(lineKey([at, claim.point]))) continue;
           const realized = data.realized(at, claim.point);
           if (!realized) return;
+          const plane = view.snapshot.planes[claim.plane];
+          const foot =
+            plane && 'triple' in plane ? auxiliaryId({ kind: 'foot-plane', point: claim.point, plane: plane.triple }) : undefined;
+          const constructed = foot && view.snapshot.points[foot]?.definition.kind === 'foot-plane' ? foot : undefined;
           for (const carrier of realized)
-            yield { kind: 'angle.line-plane-distance', line: carrier, plane: claim.plane, at, far: claim.point };
+            yield {
+              kind: 'angle.line-plane-distance',
+              line: carrier,
+              plane: claim.plane,
+              at,
+              far: claim.point,
+              ...(constructed ? { foot: constructed } : {}),
+            };
         }
   },
   hypotheses(snapshot, { line: carrier, plane, at, far }, facts) {
@@ -412,14 +482,42 @@ export const angleLinePlaneDistance = makeRule({
       ? [member(at, plane), ...realized, height, metric]
       : null;
   },
-  conclude(_snapshot, { line: carrier, plane }, premises) {
+  conclude(snapshot, { line: carrier, plane, far, at, foot }, premises) {
     const height = premises[premises.length - 2],
       metric = premises[premises.length - 1];
     if (height.kind !== 'distance-sq' || metric.kind !== 'length-sq') return null;
     const ratio = radDiv(height.value, metric.value);
     if (!ratio || radSign(radSub(RAD_ONE, ratio)) < 0) return null;
     const cosSquared = radSub(RAD_ONE, ratio);
-    return result(angle(carrier, plane, { cosSquared, cosSign: radIsZero(cosSquared) ? 0 : 1 }));
+    const value: AngleValue = { cosSquared, cosSign: radIsZero(cosSquared) ? 0 : 1 };
+    const answer = angle(carrier, plane, value);
+    if (foot === undefined) return result(answer);
+    const record = snapshot.points[foot],
+      definition = record?.definition,
+      carrierPlane = snapshot.planes[plane];
+    // The perpendicular is a construction from the point and plane, never a metric or coordinate premise.
+    // The strict ratio ensures a real right triangle with two nonzero legs.
+    if (
+      record?.origin !== 'auxiliary' ||
+      definition?.kind !== 'foot-plane' ||
+      definition.point !== far ||
+      !carrierPlane ||
+      !('triple' in carrierPlane) ||
+      auxiliaryId(definition) !== foot ||
+      auxiliaryId(definition) !== auxiliaryId({ kind: 'foot-plane', point: far, plane: carrierPlane.triple }) ||
+      radSign(ratio) <= 0 ||
+      radSign(cosSquared) <= 0 ||
+      foot === at
+    )
+      return null;
+    return {
+      outputs: [
+        answer,
+        { kind: 'foot-plane', point: far, plane, foot },
+        { kind: 'angle', target: { kind: 'rays', at, first: far, second: foot }, value },
+      ],
+      introduces: [foot],
+    };
   },
 });
 
@@ -428,6 +526,7 @@ export const ANGLE_PROJECTION_RULES = [
   perpendicularPlaneSection,
   perpendicularThree,
   angleLinePlaneProjection,
+  angleLinePlaneSection,
   angleLinePlaneNormal,
   angleLinePlaneDistance,
 ] as const;

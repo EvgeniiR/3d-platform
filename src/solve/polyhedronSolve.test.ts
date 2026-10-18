@@ -27,7 +27,7 @@ import type { Scene } from '../model/types';
 import { getMethodOptions } from './methods';
 import { polyhedronKindSteps } from './polyhedronKind';
 import { solve } from './solvers';
-import { NOTE_BUDGET, getTaskSpec, type TaskKind, type SolveInput } from './types';
+import { NOTE_BUDGET, answerKey, getTaskSpec, type TaskKind, type SolveInput } from './types';
 import { nameLabel } from './helpers';
 
 /** The input the workspace builds for a task about the polyhedron `id`, or about the figure when it is null. */
@@ -182,35 +182,39 @@ describe('the answers the platform is asked for', () => {
     expect(named.ok && named.solution.answerText).toMatch(/ — правильная четырёхугольная пирамида$/);
   });
 
-  it('answers by coordinates and by the geometric method, and says why the other arguments do not', () => {
+  it('offers coordinates and explains the unsupported geometric and volume arguments', () => {
     const scene = withPolyhedron(cubeWithCentres(), ['K', 'L', 'M', 'N', 'P', 'Q']);
     const id = scene.polyhedra[0].id;
     const options = (kind: TaskKind) => getMethodOptions(kind, inputFor(scene, kind, id));
     expect(options('polyhedron-kind').map((option) => [option.method, option.available])).toEqual([
-      ['synthetic', true],
+      ['synthetic', false],
       ['traces', false],
       ['volume', false],
       ['coordinate', true],
     ]);
+    expect(options('polyhedron-kind')[0].reason).toContain('полное доказательство');
     expect(options('polyhedron-kind')[2].reason).toBe(
-      'Вид многогранника метод объёмов не определяет. Выберите геометрический или координатно-векторный метод.',
+      'Вид многогранника метод объёмов не определяет. Выберите координатно-векторный метод.',
     );
     for (const kind of ['solid-volume', 'solid-surface-area'] as const) {
       const available = options(kind)
         .filter((option) => option.available)
         .map((option) => option.method);
-      expect(available, kind).toEqual(['synthetic', 'coordinate']);
+      expect(available, kind).toEqual(['coordinate']);
       expect(options(kind).find((option) => option.method === 'volume')?.reason, kind).toBe(
-        'Объём и площадь поверхности многогранника на выбранных точках метод объёмов не находит. Выберите геометрический или координатно-векторный метод.',
+        'Объём и площадь поверхности многогранника на выбранных точках метод объёмов не находит. Выберите координатно-векторный метод.',
       );
     }
-    // The figure keeps the ordinary list of arguments.
+    // The figure keeps the ordinary list of arguments: the whole cube is answered by the geometric family as well.
     const figure = inputFor(scene, 'solid-volume', null);
     expect(
       getMethodOptions('solid-volume', figure)
         .filter((option) => option.available)
         .map((option) => option.method),
     ).toEqual(['synthetic', 'coordinate']);
+    const school = solve('solid-volume', { ...figure, method: 'synthetic' });
+    const exact = solve('solid-volume', { ...figure, method: 'coordinate' });
+    expect(school.ok && exact.ok && answerKey(school.solution)).toBe(exact.ok && answerKey(exact.solution));
   });
 
   it('refuses an object that has gone, and a round body in a field of polyhedra', () => {

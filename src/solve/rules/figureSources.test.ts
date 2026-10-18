@@ -310,7 +310,7 @@ describe('shared semantic figure admission', () => {
     }
     const inverse = templateScene('cube', { definition: 'face-diagonal', faceDiagonal: '4*sqrt(2)' });
     addCentre(inverse, ['A', 'B', 'C', 'D'], 'parallelogram-diagonals');
-    expect(createFigureSnapshot(inverse, ['G'], {}, {})).toBeNull();
+    expect(createFigureSnapshot(inverse, ['G'], {}, {})).not.toBeNull();
   });
 
   it('admits direct modes over exact dimension grids and only their literal native edge lengths', () => {
@@ -355,16 +355,30 @@ describe('shared semantic figure admission', () => {
       expect(FIGURE_AUTHORITY.validate(createFigureSnapshot(legacy, selected, {}, {})!)).toBe(true);
     }
   });
-  it('rejects alternate modes even with stale direct fields present', () => {
+  it('admits original inverse pyramid modes without promoting stale direct heights', () => {
+    const admitted: Record<string, string>[] = [
+      { n: '4', heightMode: 'apothem', apothem: '5' },
+      { n: '3', heightMode: 'lateral-edge', lateralEdge: '5' },
+    ];
+    for (const params of admitted) {
+      const scene = templateScene('pyramid', params);
+      scene.template!.params.h = '999';
+      const source = checkedFigureSource(scene);
+      expect(source?.kind).toBe('regular-pyramid');
+      if (source?.kind !== 'regular-pyramid') throw Error('Missing inverse pyramid authority');
+      expect(source.mode).toBe(params.heightMode === 'apothem' ? 'side-apothem' : 'side-lateral-edge');
+      expect('height' in source).toBe(false);
+      if (source.mode === 'side-apothem') expect(source.apothem).toEqual(parseExact('5'));
+      if (source.mode === 'side-lateral-edge') expect(source.lateralEdge).toEqual(parseExact('5'));
+      const snapshot = createFigureSnapshot(scene, ['S'], {}, {})!;
+      expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
+      for (const id of Object.keys(snapshot.sources)) expect(replaySource(snapshot, id).ok).toBe(true);
+    }
+  });
+  it('rejects unsupported alternate modes even with stale direct fields present', () => {
     const alternatives: [string, Record<string, string>][] = [
-      ['cube', { definition: 'face-diagonal', faceDiagonal: '4*sqrt(2)', a: '4' }],
-      ['cube', { definition: 'space-diagonal', spaceDiagonal: '4*sqrt(3)', a: '4' }],
-      ['box', { definition: 'space-diagonal', a: '3', b: '4', spaceDiagonal: '13', c: '12' }],
-      ['box', { definition: 'face-diagonals', baseDiagonal: '5', faceDiagonalAB: 'sqrt(34)', faceDiagonalAD: 'sqrt(41)' }],
       ['prism', { n: '3', baseMeasure: 'circumradius', baseCircumradius: '3' }],
       ['pyramid', { n: '6', baseMeasure: 'inradius', baseInradius: '3' }],
-      ['pyramid', { n: '4', heightMode: 'apothem', apothem: '5' }],
-      ['pyramid', { n: '3', heightMode: 'lateral-edge', lateralEdge: '5' }],
       ['pyramid', { n: '4', heightMode: 'face-inclination', faceInclination: '45' }],
       ['prism', { n: '8', baseMeasure: 'inradius', baseInradius: '3' }],
       ['prism', { n: '12', baseMeasure: 'circumradius', baseCircumradius: '3' }],

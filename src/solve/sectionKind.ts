@@ -35,6 +35,79 @@ function proportionTex(target: string, source: string, ratio: Rad): string {
   return `\\overrightarrow{${target}}=${factor}\\overrightarrow{${source}}`;
 }
 
+/** Public classification answers use deciding facts, independently of the displayed proof rows. */
+export function sectionKindAnswer(
+  kind: PolygonKind,
+  labels: readonly PolygonLabel[],
+): Pick<SectionKindSolution, 'answerText' | 'answerTex'> {
+  const n = labels.length;
+  const corner = (i: number): string => labels[((i % n) + n) % n].tex;
+  const side = (i: number): string => `${corner(i)}${corner(i + 1)}`;
+  const angle = (i: number): string => `\\angle ${corner(i - 1)}${corner(i)}${corner(i + 1)}`;
+  const parallel = ([i, j]: readonly [number, number]): string => `${side(i)}\\parallel ${side(j)}`;
+  const region = abbreviatedName(labels.map((label) => label.tex));
+  let answerTex: string;
+  switch (kind.code) {
+    case 'equilateral-triangle':
+      answerTex = `${side(0)}=${side(1)}=${side(2)}`;
+      break;
+    case 'isosceles-right-triangle': {
+      const c = kind.rightAngles[0];
+      answerTex = `${side(c - 1)}=${side(c)},\\ ${angle(c)}=90^\\circ`;
+      break;
+    }
+    case 'isosceles-triangle': {
+      const [i, j] = kind.equalSides[0];
+      answerTex = `${side(i)}=${side(j)}`;
+      break;
+    }
+    case 'right-triangle':
+      answerTex = `${angle(kind.rightAngles[0])}=90^\\circ`;
+      break;
+    case 'square':
+    case 'rectangle':
+    case 'rhombus':
+    case 'parallelogram':
+      answerTex = `${parallel([0, 2])},\\ ${parallel([1, 3])}`;
+      if (kind.code === 'square' || kind.code === 'rhombus') answerTex += `,\\ ${side(0)}=${side(1)}`;
+      if (kind.code === 'square' || kind.code === 'rectangle') answerTex += `,\\ ${angle(kind.rightAngles[0])}=90^\\circ`;
+      break;
+    case 'isosceles-trapezoid':
+    case 'right-trapezoid':
+    case 'trapezoid': {
+      const bases = kind.parallelSides[0];
+      const legs = bases[0] === 0 ? [1, 3] : [0, 2];
+      answerTex = parallel(bases);
+      if (kind.code === 'isosceles-trapezoid') answerTex += `,\\ ${side(legs[0])}=${side(legs[1])}`;
+      else if (kind.code === 'right-trapezoid') answerTex += `,\\ ${angle(kind.rightAngles[0])}=90^\\circ`;
+      else answerTex += `,\\ ${side(legs[0])}\\nparallel ${side(legs[1])}`;
+      break;
+    }
+    case 'regular-polygon':
+      answerTex = `${relationChain(
+        labels.map((_, i) => side(i)),
+        '=',
+      )},\\ ${relationChain(
+        labels.map((_, i) => angle(i)),
+        '=',
+      )}${((n - 2) * 180) % n === 0 ? `=${((n - 2) * 180) / n}^\\circ` : ''}`;
+      break;
+    case 'polygon': {
+      const opposite = kind.parallelSides.filter(([i, j]) => j >= i + 2 && !(i === 0 && j === n - 1));
+      answerTex = opposite.length ? opposite.map(parallel).join(',\\ ') : region;
+      break;
+    }
+    case 'scalene-triangle':
+    case 'quadrilateral':
+      answerTex = region;
+      break;
+  }
+  return {
+    answerText: tr('Сечение {{0}} — {{1}}', [abbreviatedLabel(labels.map((label) => label.display)), polygonKindLabel(kind)]),
+    answerTex,
+  };
+}
+
 export function sectionKindSteps(polygon: readonly V3[], labels: readonly PolygonLabel[]): SectionKindSolution {
   const n = polygon.length;
   const kind: PolygonKind = classifyPolygon(polygon);
@@ -43,12 +116,10 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
   const sideName = (i: number): string => `${corner(i)}${corner(i + 1)}`;
   const side = (i: number): V3 => vSub(polygon[(((i + 1) % n) + n) % n], polygon[((i % n) + n) % n]);
   const square = (i: number): Rad => vLenSq(side(i));
-  const angleName = (c: number): string => `\\angle ${corner(c - 1)}${corner(c)}${corner(c + 1)}`;
   const polygonCue: Cue = { kind: 'polygon', points: [...polygon], color: 'result', filled: true };
   const corners: Cue[] = polygon.map((at, index) => ({ kind: 'point', at, label: labels[index].display, color: 'result' }));
   const cues = [polygonCue, ...corners];
   const region = abbreviatedLabel(labels.map((label) => label.display));
-  const regionTex = abbreviatedName(labels.map((label) => label.tex));
 
   // A triangle is one comparison. Larger polygons are read by opposing pairs;
   // without opposite sides, compare equal lengths and keep unmatched sides separate.
@@ -135,10 +206,8 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
     const product = `\\overrightarrow{${sideName(i)}}\\times\\overrightarrow{${sideName(j)}}`;
     return [`${product}=${vecToTex(vCross(side(i), side(j)))}`, `${product}\\ne\\vec{0}`];
   };
-  const parallelText = ([i, j]: [number, number]): string => `${sideName(i)}\\parallel ${sideName(j)}`;
 
   const lines: string[] = [];
-  let answerTex = '';
   let note = '';
   const pair = (indices: readonly number[]): [number, number] => [indices[0], indices[1]];
   const apexOf = ([i, j]: [number, number]): number => (j === i + 1 ? j : 0);
@@ -146,13 +215,11 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
   switch (kind.code) {
     case 'equilateral-triangle':
       lines.push(equalSquares([0, 1, 2]));
-      answerTex = `${sideName(0)}=${sideName(1)}=${sideName(2)}`;
       note = tr('Все три стороны равны, значит, треугольник равносторонний.');
       break;
     case 'isosceles-right-triangle': {
       const c = kind.rightAngles[0];
       lines.push(equalSquares([prev(c), c]), ...perpendicular(c));
-      answerTex = `${sideName(prev(c))}=${sideName(c)},\\ ${angleName(c)}=90^\\circ`;
       note = tr('Две стороны равны, а угол между ними прямой: треугольник равнобедренный и прямоугольный.');
       break;
     }
@@ -160,7 +227,6 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
       const [i, j] = pair(kind.equalSides[0]);
       const third = [0, 1, 2].find((k) => k !== i && k !== j)!;
       lines.push(equalSquares([i, j]), unequal(i, third));
-      answerTex = `${sideName(i)}=${sideName(j)}`;
       note = tr('Две стороны равны, а третья от них отличается: треугольник равнобедренный, {{0}} — его вершина.', [
         corner(apexOf([i, j])),
       ]);
@@ -174,7 +240,6 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
         ...perpendicular(c),
         `${sideName(a)}^2+${sideName(c)}^2=${radToTex(square(a))}+${radToTex(square(c))}=${radToTex(radAdd(square(a), square(c)))}=${sideName(hypotenuse)}^2`,
       );
-      answerTex = `${angleName(c)}=90^\\circ`;
       note = tr(
         'Скалярное произведение сторон при одной вершине равно нулю, сумма их квадратов равна квадрату третьей стороны: треугольник прямоугольный.',
       );
@@ -185,7 +250,6 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
         `${sideName(0)}^2\\ne ${sideName(1)}^2,\\ ${sideName(1)}^2\\ne ${sideName(2)}^2,\\ ${sideName(0)}^2\\ne ${sideName(2)}^2`,
         ...[0, 1, 2].map((c) => `${dotName(c)}=${radToTex(vDot(side(prev(c)), side(c)))}\\ne 0`),
       );
-      answerTex = regionTex;
       note = tr('Никакие две стороны не равны и ни один угол не прямой: треугольник разносторонний.');
       break;
     case 'square':
@@ -195,14 +259,11 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
       const first: [number, number] = [0, 2];
       const second: [number, number] = [1, 3];
       lines.push(parallelLine(first), parallelLine(second));
-      answerTex = `${parallelText(first)},\\ ${parallelText(second)}`;
       if (kind.code === 'square' || kind.code === 'rhombus') {
         lines.push(equalSquares([0, 1]));
-        answerTex += `,\\ ${sideName(0)}=${sideName(1)}`;
       }
       if (kind.code === 'square' || kind.code === 'rectangle') {
         lines.push(...perpendicular(kind.rightAngles[0]));
-        answerTex += `,\\ ${angleName(kind.rightAngles[0])}=90^\\circ`;
       }
       // A parallelogram that is none of the rest: its neighbouring sides differ and its angle is not right.
       if (kind.code === 'parallelogram') lines.push(unequal(0, 1), ...notPerpendicular(1));
@@ -222,16 +283,13 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
       const bases = kind.parallelSides[0];
       const legs: [number, number] = bases[0] === 0 ? [1, 3] : [0, 2];
       lines.push(parallelLine(bases));
-      answerTex = parallelText(bases);
       if (kind.code === 'isosceles-trapezoid') {
         lines.push(equalSquares(legs), ...notParallel(legs[0], legs[1]));
-        answerTex += `,\\ ${sideName(legs[0])}=${sideName(legs[1])}`;
         note = tr('Одна пара сторон параллельна (основания), боковые стороны не параллельны и равны: трапеция равнобедренная.');
       } else if (kind.code === 'right-trapezoid') {
         // Consecutive sides of a trapezoid are always one base and one leg.
         const c = kind.rightAngles[0];
         lines.push(...notParallel(legs[0], legs[1]), ...perpendicular(c));
-        answerTex += `,\\ ${angleName(c)}=90^\\circ`;
         note = tr('Одна пара сторон параллельна (основания), а боковая сторона перпендикулярна основанию: трапеция прямоугольная.');
       } else {
         // Each leg meets a base at a corner of its own: the angle there is not right for either leg.
@@ -241,14 +299,12 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
           ...notPerpendicular(bases[0]),
           ...notPerpendicular(bases[0] + 1),
         );
-        answerTex += `,\\ ${sideName(legs[0])}\\nparallel ${sideName(legs[1])}`;
         note = tr('Ровно одна пара сторон параллельна, боковые стороны не равны и не перпендикулярны основанию: это трапеция.');
       }
       break;
     }
     case 'quadrilateral':
       lines.push(...notParallel(0, 2), ...notParallel(1, 3));
-      answerTex = regionTex;
       note = tr('Ни одна пара противоположных сторон не параллельна: это произвольный выпуклый четырёхугольник.');
       break;
     case 'regular-polygon': {
@@ -258,18 +314,10 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
           '=',
         )}=${radToTex(square(0))}`,
       );
-      answerTex = `${relationChain(
-        polygon.map((_, i) => sideName(i)),
-        '=',
-      )},\\ ${relationChain(
-        polygon.map((_, i) => angleName(i)),
-        '=',
-      )}${((n - 2) * 180) % n === 0 ? `=${((n - 2) * 180) / n}^\\circ` : ''}`;
       note = tr('Все стороны равны и все углы равны: многоугольник правильный.');
       break;
     }
     case 'polygon':
-      answerTex = regionTex;
       // Unequal sides if there are any; otherwise the diagonals that a regular polygon would have equal.
       {
         const other = polygon.findIndex((_, i) => !radEq(square(i), square(0)));
@@ -298,7 +346,6 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
           }
         if (parallels.length > 0) {
           lines.push(...parallels.map(parallelLine));
-          answerTex = parallels.map(parallelText).join(',\\ ');
           note +=
             ' ' + tr('Параллельны пары сторон: {{0}}.', [parallels.map(([i, j]) => `${sideDisplay(i)} ∥ ${sideDisplay(j)}`).join(', ')]);
         }
@@ -329,7 +376,7 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
     note: tr('{{0}} Сечение {{1}} — {{2}}.', [note, region, label]),
     cues,
   };
-  return { steps: [...sides, ...angles, decided], answerText: tr('Сечение {{0}} — {{1}}', [region, label]), answerTex, cues };
+  return { steps: [...sides, ...angles, decided], ...sectionKindAnswer(kind, labels), cues };
 }
 
 /** The answer of a constructed section, the same for every method: «Сечение ABKL — четырёхугольник». */

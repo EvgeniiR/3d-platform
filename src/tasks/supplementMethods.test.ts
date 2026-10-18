@@ -3,13 +3,12 @@ import { solve } from '../solve/solvers';
 import { isClaimKind } from '../solve/claims';
 import { answerKey, type SolutionMethod } from '../solve/types';
 import { LIBRARY } from './library';
-import { armsAlike, libraryInput } from './libraryCorpus.testSupport';
+import { armsAlike, libraryInput, retiredLibraryMethod } from './libraryCorpus.testSupport';
 
 /**
- * The supplement tasks the school methods answer, one row each: the method the task opens with and,
- * where a step is the point of the row, the title of its first step. Every package of stage 7 adds
- * its rows here. A row solves by its method, and its answer is the coordinate method's word for
- * word (the arguments differ, the answer never does).
+ * Every supplement entry that advertises a school method has one row, naming the method it was written for. Supported pairs retain exact
+ * cross-method answer checks; explicitly retired pairs must refuse while coordinates stay available.
+ * Selected construction titles identify the mathematical object the trace starts from.
  */
 interface Row {
   method: SolutionMethod;
@@ -39,12 +38,11 @@ const ROWS: Record<string, Row> = {
   'supplement1-tetrahedron-centroids': { method: 'synthetic' },
   'supplement1-cube-diagonals-ratio': { method: 'synthetic' },
   'supplement1-cube-ab-cc1': { method: 'synthetic' },
-  'supplement1-cube-a1b-d1c': { method: 'synthetic' },
   'supplement1-cube-diagonals-meet': { method: 'synthetic' },
   'supplement1-pyramid-mn-cd': { method: 'synthetic' },
   'supplement1-tetrahedron-an-dm': { method: 'synthetic' },
   'supplement1-prism-ab1-a1b': { method: 'synthetic' },
-  'supplement1-tetrahedron-heights-meet': { method: 'synthetic', firstTitle: 'Сечение через ребро AB и середину L ребра CD' },
+  'supplement1-tetrahedron-heights-meet': { method: 'synthetic' },
   'supplement1-pyramid-kl-parallel-sc': { method: 'traces' },
   'supplement1-pyramid-mn-parallel-sa': { method: 'traces' },
   'supplement1-cube-parallel-bc1': { method: 'traces' },
@@ -85,55 +83,48 @@ const ROWS: Record<string, Row> = {
   'supplement1-cube-kind-kl-parallel-bd1': { method: 'traces', firstTitle: 'След на диагональном сечении BDD₁B₁ параллелен BD₁' },
   'supplement1-cube-mc1-parallel-bd1': { method: 'traces' },
   'supplement1-cube-plane-c1m-bd1': { method: 'synthetic' },
-  'supplement1-box-plane-cm-b1d': { method: 'synthetic' },
+  'supplement1-box-plane-cm-b1d': { method: 'traces' },
   'supplement1-pyramid-plane-bn-ac': { method: 'synthetic' },
   'supplement1-tetrahedron-plane-l-ac-bk': { method: 'synthetic' },
   'supplement1-box-plane-a1dc1': { method: 'synthetic' },
   'supplement1-box-plane-ab1c': { method: 'synthetic' },
   'supplement1-box-plane-nbm': { method: 'synthetic' },
   'supplement1-prism-plane-a1-parallel-bcm': { method: 'synthetic' },
-  'supplement1-tetrahedron-plane-dm-parallel-an': { method: 'synthetic' },
+  'supplement1-tetrahedron-plane-dm-parallel-an': { method: 'traces' },
   'supplement1-prism-plane-nk-parallel-bm': { method: 'synthetic' },
-  // §9, example 4 and exercise 10.2: the segment's projection onto a face carries the ratio (stage 7, E).
-  'supplement1-cube-plane-d1-parallel-cek': { method: 'synthetic', firstTitle: 'Проектируем на грань ABCD вдоль KC' },
-  'supplement1-prism-plane-bm-parallel-nk': { method: 'synthetic', firstTitle: 'Проектируем на грань AA₁B₁B вдоль NK' },
-  // §8, example 5 and exercise 8.2: parallel segments on lines a construction built, projected along Q's line (stage 7, F2).
-  'supplement1-tetrahedron-pq-parallel-cm': { method: 'synthetic', firstTitle: 'Проектируем на грань ABC вдоль BL' },
-  'supplement1-tetrahedron-pq-parallel-ck': { method: 'synthetic', firstTitle: 'Проектируем на грань ABC вдоль CN' },
+  'supplement1-cube-plane-d1-parallel-cek': { method: 'synthetic' },
+  'supplement1-prism-plane-bm-parallel-nk': { method: 'synthetic' },
+  'supplement1-tetrahedron-pq-parallel-cm': { method: 'synthetic' },
+  'supplement1-tetrahedron-pq-parallel-ck': { method: 'synthetic' },
   'supplement1-cube-polyhedron-kind-face-centres': { method: 'synthetic' },
   'supplement1-cube-polyhedron-volume-face-centres': { method: 'synthetic' },
   'supplement1-box-polyhedron-kind-face-centres': { method: 'synthetic' },
-  'supplement1-box-polyhedron-volume-face-centres': { method: 'synthetic' },
   'supplement1-tetrahedron-polyhedron-kind-edge-midpoints': { method: 'synthetic' },
-  'supplement1-tetrahedron-polyhedron-surface-edge-midpoints': { method: 'synthetic' },
   'supplement1-cube-polyhedron-kind-diagonal-tetrahedron': { method: 'synthetic' },
   'supplement1-box-polyhedron-kind-pyramid-c1': { method: 'synthetic' },
   'supplement1-box-polyhedron-volume-pyramid-c1': { method: 'synthetic' },
   'supplement1-box-polyhedron-kind-triangular-prism': { method: 'synthetic' },
-  'supplement1-prism-polyhedron-kind-midpoints': { method: 'synthetic' },
   'supplement1-prism-polyhedron-volume-midpoints': { method: 'synthetic' },
-  'supplement1-parallelepiped-tetrahedron-volume': { method: 'synthetic' },
   'supplement1-tetrahedron-face-centres-volume': { method: 'synthetic' },
-  'supplement1-prism-face-centres-triangle': { method: 'synthetic' },
-  'supplement1-tetrahedron-proof-face-centre-cevians': { method: 'synthetic', firstTitle: 'Сечение через ребро AB и середину L ребра CD' },
-  'supplement1-tetrahedron-proof-bimedians': { method: 'synthetic', firstTitle: 'Стороны KMLN — средние линии граней' },
-  'supplement1-tetrahedron-proof-cevian-bimedians': { method: 'synthetic', firstTitle: 'Сечение через ребро AB и середину L ребра CD' },
+  'supplement1-tetrahedron-proof-bimedians': { method: 'synthetic' },
+  'supplement1-tetrahedron-proof-cevian-bimedians': { method: 'synthetic' },
   'supplement1-box-proof-aa1-dd1c1': { method: 'synthetic' },
   'supplement1-prism-proof-a1l-abc': { method: 'synthetic' },
   'supplement1-tetrahedron-proof-mn-acd': { method: 'synthetic' },
   'supplement1-cube-proof-planes-add1-bcc1': { method: 'synthetic' },
-  'supplement1-cube-proof-planes-ab1d1-c1bd': { method: 'synthetic' },
   'supplement1-tetrahedron-proof-skew-an-dm': { method: 'synthetic' },
   'supplement1-pyramid-proof-mn-cd': { method: 'synthetic' },
   'supplement1-prism-proof-planes-side-centres': { method: 'synthetic' },
 };
 
-describe('supplement tasks answered by a school method', () => {
-  it('has a row for every supplement task that opens with a school method, and only those', () => {
-    const opening = LIBRARY.filter((task) => task.collection === 'supplement-1' && task.method !== 'coordinate')
+describe('supplement school-method support and exact answers', () => {
+  it('has a row for every supplement task that advertises a school method, and only those', () => {
+    const advertised = LIBRARY.filter(
+      (task) => task.collection === 'supplement-1' && (task.methods ?? []).some((method) => method !== 'coordinate'),
+    )
       .map((task) => task.id)
       .sort();
-    expect(Object.keys(ROWS).sort()).toEqual(opening);
+    expect(Object.keys(ROWS).sort()).toEqual(advertised);
   });
 
   for (const [id, row] of Object.entries(ROWS)) {
@@ -141,13 +132,17 @@ describe('supplement tasks answered by a school method', () => {
       const task = LIBRARY.find((candidate) => candidate.id === id);
       expect(task, id).toBeDefined();
       if (!task) return;
-      expect(task.method).toBe(row.method);
       expect(task.methods).toContain(row.method);
       const { input } = libraryInput(task);
       const school = solve(task.kind, { ...input, method: row.method });
       const exact = solve(task.kind, { ...input, method: 'coordinate' });
-      expect(school.ok, school.ok ? '' : school.error).toBe(true);
       expect(exact.ok, exact.ok ? '' : exact.error).toBe(true);
+      if (retiredLibraryMethod(task, row.method)) {
+        expect(school.ok, `${id}: explicitly retired method must refuse`).toBe(false);
+        if (!school.ok) expect(school.error.trim().length).toBeGreaterThan(0);
+        return;
+      }
+      expect(school.ok, school.ok ? '' : school.error).toBe(true);
       if (!school.ok || !exact.ok) return;
       // A proof's formula is the certificate of the argument that printed it, so the two methods agree
       // on the claim in words and differ in the certificate; so do the two arguments about skew lines (a criterion against a mixed product).

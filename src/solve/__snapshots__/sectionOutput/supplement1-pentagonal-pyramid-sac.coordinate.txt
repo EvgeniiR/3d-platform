@@ -11,9 +11,9 @@ warnings: none
    E\left(-2;\ 3;\ 0\right)
    note: Выписываем координаты всех точек, которые участвуют в решении.
 2. Нормаль плоскости  [cutting-plane-normal]
-   \vec{w} = \overrightarrow{SA} \times \overrightarrow{SC}
-   \vec{w} = \begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-2 & -3 & -6\\4 & 0 & -6\end{vmatrix}
-   \vec{w} = \left(18;\ -36;\ 12\right)
+   \vec{w}_{SAC}=\overrightarrow{SA}\times\overrightarrow{SC}
+   \vec{w}_{SAC}=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-2 & -3 & -6\\4 & 0 & -6\end{vmatrix}=\left(18;\ -36;\ 12\right)
+   \vec{w}=\vec{w}_{SAC}
    \vec{n} = \dfrac{1}{6}\cdot \vec{w}
    \vec{n} = \left(3;\ -6;\ 2\right)
    note: Два непараллельных вектора из одной точки задают плоскость. Векторное произведение перпендикулярно обоим, а всякий вектор плоскости раскладывается по ним — значит, оно перпендикулярно и всей плоскости. Пропорциональный вектор перпендикулярен той же плоскости, поэтому нормаль сокращаем.
@@ -36,9 +36,8 @@ warnings: none
    S\to A\to C
    note: Найденные точки соединяем по общим граням; вершины перечислены в порядке обхода. Сечение — треугольник SAC.
 7. Векторное произведение для треугольника SAC  [section-area-triangle-1]
-   \vec{u}=\overrightarrow{SA}\times\overrightarrow{SC}
-   \begin{aligned}\vec{u}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-2 & -3 & -6\\4 & 0 & -6\end{vmatrix}\\&=\left(18;\ -36;\ 12\right)\end{aligned}
-   note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
+   \vec{u}=\vec{w}_{SAC}=\left(18;\ -36;\ 12\right)
+   note: Используем уже найденное векторное произведение с учётом порядка сомножителей; его длина равна удвоенной площади треугольника.
 8. Площадь сечения  [section-area]
    \vec{u} = \left(18;\ -36;\ 12\right)
    \begin{aligned}\left|\vec{u}\right|^{2}&=18^2+\left(-36\right)^2\\&{}+12^2\end{aligned}

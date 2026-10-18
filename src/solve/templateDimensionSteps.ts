@@ -1,6 +1,8 @@
 /** School derivations from selected template givens to the lengths used by solvers. */
+import type { MeasureScale } from '../math/dimension';
+import { inverseVolumeDimensionStep } from './inverseVolumeDimensions';
 import { tr } from '../i18n/messages';
-import { displayName, radToTex, rootValue } from '../math/format';
+import { displayName, escapeName, radToTex, rootValue } from '../math/format';
 import { parseExact } from '../math/parse';
 import { type Rad, radMul } from '../math/rad';
 import { type V3, vCentroid, vLenSq, vMid, vSub } from '../math/vec3';
@@ -23,6 +25,7 @@ export function regularTemplateDimensionSteps(
   state: NonNullable<Scene['template']>,
   vertices: readonly Pt[],
   dimensions: Record<string, Rad>,
+  scale?: MeasureScale | null,
 ): TemplateDimensionSteps {
   const template = getTemplate(state.id)!;
   const raw = (key: string) => state.params[key] ?? template.params.find((parameter) => parameter.key === key)?.default ?? '';
@@ -58,6 +61,39 @@ export function regularTemplateDimensionSteps(
   });
   const sides: SolutionStep[] = [],
     height: SolutionStep[] = [];
+  const pairs: Record<string, readonly [number, number]> = {};
+  if (state.params.volumeUnknown && state.params.volumeUnknown !== 'none') {
+    pairs.a = [0, 1];
+    if (state.id === 'box') {
+      pairs.b = [0, 3];
+      pairs.c = [0, 4];
+    } else if (state.id === 'prism') pairs.h = [0, Number(raw('n'))];
+    else if (state.id === 'trapezoid-prism') {
+      pairs.b = [2, 3];
+      pairs.h = [0, 4];
+    } else if (
+      ['parallelepiped', 'parallelogram-pyramid', 'general-prism', 'general-triangular-pyramid', 'general-tetrahedron'].includes(state.id)
+    ) {
+      const parallelogram = state.id === 'parallelepiped' || state.id === 'parallelogram-pyramid';
+      pairs.b = [0, parallelogram ? 3 : 2];
+      if (raw('foot') === 'A') pairs.h = [0, parallelogram ? 4 : 3];
+    }
+  }
+  const lengthNames = Object.fromEntries(
+    Object.entries(pairs).map(([key, [a, b]]) => [key, escapeName(vertices[a].name) + escapeName(vertices[b].name)]),
+  );
+  const inverseCues: Cue[] = [
+    ...cues,
+    ...Object.values(pairs).map(([a, b]) => ({
+      kind: 'segment' as const,
+      from: vertices[a].position,
+      to: vertices[b].position,
+      label: displayName(vertices[a].name) + displayName(vertices[b].name),
+      color: 'a' as const,
+    })),
+  ];
+  const inverse = inverseVolumeDimensionStep(state, dimensions, inverseCues, scale, { lengthNames });
+  if (inverse) return { sides: [inverse], height: [], circumradiusOnly: false };
   if (state.id === 'cube' && ['face-diagonal', 'space-diagonal'].includes(raw('definition'))) {
     const face = raw('definition') === 'face-diagonal',
       divisor = face ? '2' : '3';

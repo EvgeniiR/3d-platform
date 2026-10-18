@@ -70,6 +70,76 @@ function expectLedgers(f: ReturnType<typeof fixture>) {
 }
 
 describe('charged incremental proof agenda', () => {
+  it('finishes available descriptor chains before an unrelated independent discovery can spend the budget', () => {
+    const next = { ...binding, a: 'C', b: 'B' };
+    const calls: string[] = [];
+    const spec: RuleSpec = {
+      ...graphRule(binding, [], [Y]),
+      discovery: {
+        kind: 'finite-demands',
+        demands: [
+          { binding, shapes: [factShape(R)] },
+          { binding: next, shapes: [factShape(X)] },
+        ],
+        *propose(view, actual) {
+          const first = stableKey(actual) === stableKey(binding);
+          const key = factKey(first ? R : X);
+          if (view.facts.some((fact) => fact.key === key)) {
+            calls.push(first ? 'first' : 'second');
+            yield { binding: actual, premises: [key] };
+          }
+        },
+      },
+      *deferredDiscovery(view) {
+        calls.push('independent');
+        while (view.spend()) {
+          /* Charge rejected independent candidates. */
+        }
+      },
+    };
+    const f = fixture([spec], 100, (_selected, proposal) => {
+      if (stableKey(proposal.binding) === stableKey(binding)) f.set(X, ['x']);
+    });
+    f.set(R, ['r']);
+    f.agenda.run();
+    expect(calls.slice(0, 2)).toEqual(['first', 'second']);
+    expect(calls.indexOf('independent')).toBeGreaterThan(calls.indexOf('second'));
+    expect(f.visited.map((entry) => entry.selected)).toEqual([['r'], ['x']]);
+    expect(f.stopped()).toBe(true);
+    expectLedgers(f);
+  });
+
+  it('rotates independent continuations at every yielded proposal while preserving their captured sessions', () => {
+    const calls: string[] = [];
+    const firstBinding = { kind: 'area.heron', triangle: ['A', 'B', 'C'] } as const;
+    const first: RuleSpec = {
+      ...graphRule(firstBinding, [], [Y]),
+      discovery: { kind: 'finite-demands', demands: [], *propose() {} },
+      *deferredDiscovery(view) {
+        for (let at = 0; at < 3; at++) {
+          if (!view.spend()) return;
+          calls.push(`first-${at}`);
+          yield { binding: { ...firstBinding, triangle: [String(at), 'B', 'C'] }, premises: [] };
+        }
+      },
+    };
+    const second: RuleSpec = {
+      ...graphRule(binding, [], [X]),
+      discovery: { kind: 'finite-demands', demands: [], *propose() {} },
+      *deferredDiscovery(view) {
+        if (!view.spend()) return;
+        calls.push('second');
+        yield { binding, premises: [] };
+      },
+    };
+    const f = fixture([first, second]);
+    f.agenda.run();
+    expect(calls).toEqual(['first-0', 'second', 'first-1', 'first-2']);
+    expect(f.visited).toHaveLength(4);
+    expect(f.agenda.diagnostics().rules.map((rule) => rule.discoveryStarts)).toEqual([1, 1]);
+    expectLedgers(f);
+  });
+
   it('isolates finite generations and withdrawal while retaining every producer alternative', () => {
     const second = { ...binding, a: 'C', b: 'B' };
     const calls: string[] = [],

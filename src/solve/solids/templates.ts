@@ -1,14 +1,19 @@
-/** Whole-solid presentation composes existing checked fragments, without another math switch. */
+import { createFaceCentreTemplate } from '../templates/faceCentreBodies';
+import { regularSurfaceWitnesses } from '../templates/focusedWitnesses';
+import { witnessCues } from '../templates/witnesses';
+import { renderGeneralDefinitions } from '../templates/generalDefinitions';
+import { renderGeneralSourceCosine } from '../templates/generalSourceMetric';
+/** Whole-solid presentation composes checked fragments and bounded native theorem paragraphs. */
 import { tr } from '../../i18n/messages';
-import { displayName, rootSumValue, rootValue } from '../../math/format';
+import { angleAnswer, displayName, rootSumValue, rootValue } from '../../math/format';
 import { vEq } from '../../math/vec3';
-import { RAD_ZERO } from '../../math/rad';
+import { RAD_ZERO, radFromInt, radMul, radSqrt } from '../../math/rad';
 import { canonicalLine, factKey, stableKey } from '../claim/identity';
 import { semanticPlaneCue } from '../claim/planeCue';
 import { buildRenderPlan, renderProof } from '../claim/render';
 import type { BlockTemplate, LineRef, ProofSnapshot, RenderPlan, RenderPolicy, ReplayedProof, RuleRegistry } from '../claim/types';
 import type { Cue, Solution } from '../types';
-import { consumedSlots, createMathNames, createMathTemplate } from '../templates/math';
+import { consumedSlots, createMathNames, createMathTemplate, type MathApplicationContext } from '../templates/math';
 import { createSectionShapesTemplate } from '../templates/sectionShapes';
 import { createSectionAreaTemplate } from '../templates/sectionAreas';
 import { createSectionIncidenceTemplate } from '../templates/sectionIncidence';
@@ -20,18 +25,24 @@ import { createAngleMetricTemplate } from '../templates/angleMetric';
 import { createAngleProjectionTemplate } from '../templates/angleProjection';
 import { createDistanceReadingsTemplate } from '../templates/distanceReadings';
 import { createNativeSolidPropertiesTemplate } from '../templates/nativeSolidProperties';
+import { createPyramidAltitudeTemplate } from '../templates/pyramidAltitude';
 import { createDivisionPairTemplate } from '../templates/divisionPair';
 import type { AngleMathFragment } from '../templates/angleTypes';
 import { HEXAGON_RADIUS_NOTE, solidCentreUsesPrintedMidpoint, solidHexagonRadiusPairs } from './renderPolicy';
 import type { SolidQuestion } from './types';
+import { compactNativeFragment, nativeMathPresentation } from './nativePresentation';
+import { compactTriangularPyramid, triangularPyramidPresentation } from './triangularPyramidTeaching';
 
 export function createSolidMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof): BlockTemplate {
   const math = createMathTemplate(snapshot, proof),
     consumed = consumedSlots(proof),
     extensions = [
+      renderGeneralDefinitions,
+      renderGeneralSourceCosine,
       createSectionIncidenceTemplate,
       createSectionShapesTemplate,
       createSectionAreaTemplate,
+      createFaceCentreTemplate,
       createSolidTemplate,
       createSolidMeasuresTemplate,
       createNativeSolidPropertiesTemplate,
@@ -41,6 +52,7 @@ export function createSolidMathTemplate(snapshot: ProofSnapshot, proof: Replayed
       createAngleProjectionTemplate,
       createDistanceReadingsTemplate,
       createDivisionPairTemplate,
+      createPyramidAltitudeTemplate,
     ].map((factory) => factory(snapshot, proof, math));
   return (block, naming) => {
     const used = new Set<string>(),
@@ -52,7 +64,16 @@ export function createSolidMathTemplate(snapshot: ProofSnapshot, proof: Replayed
     let title = '';
     for (const app of block.applications) {
       const local = block.grouped ? naming.forApplication(app.id) : naming,
-        context = { block, naming: local, title: app.rule.startsWith('solid.') ? undefined : title, onUse: (id: string) => used.add(id) };
+        baseContext: MathApplicationContext = {
+          block,
+          naming: local,
+          title: app.rule.startsWith('solid.') ? undefined : title,
+          onUse: (id: string) => used.add(id),
+        },
+        context: MathApplicationContext = {
+          ...baseContext,
+          presentation: triangularPyramidPresentation(app, snapshot, proof) ?? nativeMathPresentation(snapshot, proof, app, baseContext),
+        };
       let fragment: AngleMathFragment | null = null;
       for (const extension of extensions) {
         fragment = extension(app, context);
@@ -84,7 +105,8 @@ export function createSolidMathTemplate(snapshot: ProofSnapshot, proof: Replayed
         const names = createMathNames(local, context.onUse),
           sourceLines: string[] = [],
           segments: LineRef[] = [],
-          sourcePlanes: string[] = [];
+          sourcePlanes: string[] = [],
+          sourceAngles: NonNullable<AngleMathFragment['angles']>[number][] = [];
         for (const [at, claim] of app.outputs.entries())
           if (consumed.get(app.id)?.has(at)) {
             // Native base incidences are named by the base and height fragments. Keep their
@@ -96,8 +118,40 @@ export function createSolidMathTemplate(snapshot: ProofSnapshot, proof: Replayed
               continue;
             }
             if (claim.kind === 'square') {
-              sourceLines.push(`${claim.cycle.map(names.tex).join('')}\\text{ — ${tr('квадрат')}}`);
+              sourceLines.push(
+                `${claim.cycle.map((p, i) => names.line([p, claim.cycle[(i + 1) % 4]])).join('=')},\\quad ${names.line([claim.cycle[0], claim.cycle[1]])}\\perp ${names.line([claim.cycle[1], claim.cycle[2]])}`,
+              );
               claim.cycle.forEach((p, at) => segments.push([p, claim.cycle[(at + 1) % 4]]));
+              continue;
+            }
+            if (claim.kind === 'orthogonal-directions') {
+              sourceLines.push(`${names.line(claim.first)}\\perp ${names.line(claim.second)}`);
+              segments.push(claim.first, claim.second);
+              continue;
+            }
+            if (claim.kind === 'angle' && claim.target.kind === 'rays') {
+              const target = claim.target,
+                magnitude = radSqrt(claim.value.cosSquared);
+              if (!magnitude) throw Error('A stated source angle needs an exact cosine');
+              const angle = angleAnswer('arccos', radMul(radFromInt(claim.value.cosSign), magnitude));
+              if (!angle.exactDegrees) throw Error('A stated source angle needs exact degrees');
+              sourceLines.push(`\\angle ${names.tex(target.first)}${names.tex(target.at)}${names.tex(target.second)}=${angle.tex}`);
+              segments.push([target.at, target.first], [target.at, target.second]);
+              sourceAngles.push(target);
+              continue;
+            }
+            if (claim.kind === 'division') {
+              sourceLines.push(
+                `${names.line([claim.a, claim.point])}=${rootValue(radMul(claim.t, claim.t)).tex}\\cdot ${names.line([claim.a, claim.b])}`,
+              );
+              segments.push([claim.a, claim.b]);
+              continue;
+            }
+            if (claim.kind === 'parallelogram-centre') {
+              sourceLines.push(
+                `${names.tex(claim.point)}=${names.line([claim.cycle[0], claim.cycle[2]])}\\cap ${names.line([claim.cycle[1], claim.cycle[3]])}`,
+              );
+              segments.push([claim.cycle[0], claim.cycle[2]], [claim.cycle[1], claim.cycle[3]]);
               continue;
             }
             if (claim.kind !== 'length-sq') throw Error(`Unsupported solid source literal: ${claim.kind}`);
@@ -110,9 +164,14 @@ export function createSolidMathTemplate(snapshot: ProofSnapshot, proof: Replayed
           notes: sourceLines.length && !sourceReason ? [...fragment.notes, tr('Указанные свойства заданы условием.')] : fragment.notes,
           segments: [...fragment.segments, ...segments],
           planes: [...fragment.planes, ...sourcePlanes],
+          angles: [...(fragment.angles ?? []), ...sourceAngles],
           uses: [...fragment.uses, ...names.uses()],
         };
       }
+      fragment = compactNativeFragment(snapshot, proof, app, context, fragment);
+      fragment = compactTriangularPyramid(snapshot, proof, app, context, fragment);
+      if (app.binding.kind === 'area.base-altitude')
+        fragment = { ...fragment, segments: [...fragment.segments, [app.binding.vertex, app.binding.foot]] };
       if (app.rule === 'source.admit' && fragment.lines.length) sourceReason = true;
       title = fragment.title || title;
       lines.push(...fragment.lines);
@@ -124,6 +183,13 @@ export function createSolidMathTemplate(snapshot: ProofSnapshot, proof: Replayed
       segments = new Map<string, LineRef>(),
       planes = new Set<string>(),
       names = createMathNames(naming, (id) => used.add(id));
+    if (!title && block.applications.length && block.applications.every((app) => app.binding.kind === 'metric.equal-segment')) {
+      const lengths = block.applications.map((app) => {
+        if (app.binding.kind !== 'metric.equal-segment') throw Error('Missing equal-length transfer');
+        return names.plainLine(...app.binding.second);
+      });
+      title = tr('Длины отрезков {{0}}', [[...new Set(lengths)].join(', ')]);
+    }
     for (const fragment of fragments) {
       fragment.segments.forEach((line) => segments.set(stableKey(canonicalLine(line)), line));
       fragment.planes.forEach((plane) => planes.add(plane));
@@ -159,8 +225,31 @@ export function createSolidMathTemplate(snapshot: ProofSnapshot, proof: Replayed
           color: 'aux',
         });
       }
-    if (lines.reduce((n, line) => n + 1 + (line.match(/\\\\/g)?.length ?? 0), 0) > 9) throw Error('Solid block exceeds nine physical rows');
-    return { title: title || tr('Свойства заданной фигуры'), lines, note: [...new Set(notes)].join(' '), cues, uses: [...used] };
+    const focused = regularSurfaceWitnesses(block.applications, proof);
+    const drawing = focused
+      ? witnessCues(
+          snapshot,
+          {
+            ...naming,
+            point(id) {
+              used.add(id);
+              return naming.point(id);
+            },
+          },
+          focused,
+        )
+      : cues;
+    // Two applications of one block may state the same formula (the midpoint of a diagonal, a height perpendicular to the base): it is printed once.
+    const printed = [...new Set(lines)];
+    if (printed.reduce((n, line) => n + 1 + (line.match(/\\\\/g)?.length ?? 0), 0) > 9)
+      throw Error('Solid block exceeds nine physical rows');
+    return {
+      title: title || tr('Свойства заданной фигуры'),
+      lines: printed,
+      note: [...new Set(notes)].join(' '),
+      cues: drawing,
+      uses: [...used],
+    };
   };
 }
 /** The future public seam applies scale and views exactly once. */

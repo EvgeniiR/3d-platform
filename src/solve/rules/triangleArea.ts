@@ -1,3 +1,4 @@
+import { polygonFans } from '../claim/polygonFans';
 import { compare, factKey, stableKey } from '../claim/identity';
 import type { BoundRuleView, Claim, RuleView, Triple } from '../claim/types';
 import { RAD_ONE, radAdd, radEq, radMul, radMulRat, radSign, radSquare, radSub } from '../../math/rad';
@@ -14,11 +15,11 @@ const area = (triangle: Triple, value: Extract<Claim, { kind: 'triangle-area-sq'
 });
 const validTriangle = (triangle: Triple) => triangle.length === 3 && new Set(triangle).size === 3;
 
-/** Retained planes first, then explicit finite area requests; never arbitrary point triples. */
+/** Retained planes, explicit requests and proved polygon fans; never coordinate-selected triples. */
 function* triangles(view: RuleView): Iterable<Triple> {
   const seen = new Set<string>();
   const emitted = new Set<string>();
-  for (const [, record] of Object.entries(view.snapshot.planes).sort(([a], [b]) => compare(a, b))) {
+  for (const [, record] of (view.requestedTriangleScope ? [] : Object.entries(view.snapshot.planes)).sort(([a], [b]) => compare(a, b))) {
     if (!view.spend()) return;
     if (!('triple' in record)) continue;
     const key = [...record.triple].sort(compare).join('\0');
@@ -45,6 +46,19 @@ function* triangles(view: RuleView): Iterable<Triple> {
     emitted.add(ordered);
     yield triangle;
   }
+  if (view.requestedTriangleScope) return;
+  for (const { claim } of view.facts) {
+    if (!view.spend()) return;
+    if (claim.kind !== 'convex-polygon') continue;
+    for (const fan of polygonFans(claim.cycle, view.spend))
+      for (const triangle of fan) {
+        const key = [...triangle].sort(compare).join('\0');
+        if (!view.spend()) return;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        yield triangle;
+      }
+  }
 }
 /** A finite request retains the exact triangle order; it supplies no metric evidence. */
 function boundTriangle(view: BoundRuleView, triangle: Triple): boolean {
@@ -61,7 +75,12 @@ function boundTriangle(view: BoundRuleView, triangle: Triple): boolean {
     if ('triple' in record && same(record.triple)) retained = true;
   }
   // Pay every plane record before accepting, independently of insertion order.
-  return retained;
+  if (retained) return true;
+  for (const polygon of view.matching('convex-polygon', () => true)) {
+    if (polygon.kind !== 'convex-polygon') continue;
+    for (const fan of polygonFans(polygon.cycle, view.spend)) for (const candidate of fan) if (same(candidate)) return true;
+  }
+  return false;
 }
 function boundLength(view: BoundRuleView, a: string, b: string) {
   return view.matching('length-sq', (claim) => sameLine(claim.segment, line(a, b)) && radSign(claim.value) > 0);

@@ -60,6 +60,7 @@ const EXERCISES: BookEntry[] = [
     template: { id: 'trapezoid-prism', params: { baseGiven: 'leg', a: '8', b: '2', l: '5', h: '6' } },
     kind: 'solid-volume',
     slots: {},
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     expected: expected('V', '120'),
     topic: 'volumes',

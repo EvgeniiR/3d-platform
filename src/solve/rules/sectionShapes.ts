@@ -64,9 +64,8 @@ export const sectionParallelogram = makeRule({
       const [a, b, c, d] = cycle;
       const equality = view.lookup(directed([a, b], [d, c]));
       if (equality) yield [equality];
-      for (const unit of view.matching(
-        'directed-scale',
-        (claim) => radEq(claim.scale, RAD_ONE) && radEq(directedScaleValue(claim, [a, b], [d, c]) ?? RAD_ZERO, RAD_ONE),
+      for (const unit of view.matching('directed-scale', (claim) =>
+        radEq(directedScaleValue(claim, [a, b], [d, c]) ?? RAD_ZERO, RAD_ONE),
       )) {
         if (!view.spend()) return;
         yield [unit];
@@ -83,11 +82,7 @@ export const sectionParallelogram = makeRule({
     if (!ab || !ad || vIsZero(vCross(ab, ad))) return null;
     const equality = lookup(facts, directed([a, b], [d, c]));
     if (equality) return [equality];
-    const unitScale = findClaim(
-      facts,
-      'directed-scale',
-      (claim) => radEq(claim.scale, RAD_ONE) && radEq(directedScaleValue(claim, [a, b], [d, c]) ?? RAD_ZERO, RAD_ONE),
-    );
+    const unitScale = findClaim(facts, 'directed-scale', (claim) => radEq(directedScaleValue(claim, [a, b], [d, c]) ?? RAD_ZERO, RAD_ONE));
     if (unitScale) return [unitScale];
     return [convex(cycle), parallel([a, b], [c, d]), parallel([b, c], [d, a])];
   },
@@ -286,6 +281,44 @@ export const sectionDiagonalMidpoints = makeRule({
   },
 });
 
+/** The segment joining opposite side midpoints passes through the diagonal centre. */
+export const sectionParallelogramBimedian = makeRule({
+  id: 'section.parallelogram-bimedian',
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 1,
+  print: 'step',
+  *bindings(view) {
+    const halves = view.facts.flatMap(({ claim }) => (claim.kind === 'division' && radEq(claim.t, HALF) ? [claim] : []));
+    for (const original of provedCycles(view)) {
+      if (original.length !== 4) continue;
+      for (let shift = 0; shift < 2; shift++) {
+        const cycle = [...original.slice(shift), ...original.slice(0, shift)] as unknown as Square;
+        const [a, b, c, d] = cycle;
+        for (const centre of halves.filter((h) => sameLine([h.a, h.b], [a, c]) || sameLine([h.a, h.b], [b, d])))
+          for (const first of halves.filter((h) => sameLine([h.a, h.b], [a, b])))
+            for (const second of halves.filter((h) => sameLine([h.a, h.b], [c, d]))) {
+              if (!view.spend()) return;
+              yield { kind: 'section.parallelogram-bimedian', cycle, centre: centre.point, first: first.point, second: second.point };
+            }
+      }
+    }
+  },
+  hypotheses(_snapshot, { cycle, centre, first, second }, facts) {
+    if (!distinctCycle(cycle, 4) || new Set([...cycle, centre, first, second]).size !== 7) return null;
+    const shape = parallelogramEvidence(facts, cycle);
+    if (!shape) return null;
+    const [a, b, c, d] = cycle;
+    const half = (point: string, line: LineRef) =>
+      findClaim(facts, 'division', (h) => h.point === point && radEq(h.t, HALF) && sameLine([h.a, h.b], line));
+    const o = half(centre, [a, c]) ?? half(centre, [b, d]),
+      p = half(first, [a, b]),
+      q = half(second, [c, d]);
+    return o && p && q ? [...shape, o, p, q] : null;
+  },
+  conclude: (_snapshot, { centre, first, second }) => result({ kind: 'division', point: centre, a: first, b: second, t: HALF }),
+});
+
 const PROPERTIES: readonly SectionShapeProperty[] = [
   'parallelogram',
   'rectangle',
@@ -409,10 +442,19 @@ function regularEvidence(cycle: Cycle, facts: readonly Claim[]): Claim[] | null 
     ? unique([...equalities.flatMap((equal) => equal!), ...angles.map((angle) => angle!)])
     : null;
 }
-const KINDS: readonly SectionKindValue[] = [...PROPERTIES, 'square', 'isosceles-right-triangle', 'regular-polygon'];
+const KINDS: readonly SectionKindValue[] = [...PROPERTIES, 'square', 'isosceles-right-triangle', 'regular-polygon', 'polygon'];
 function classificationEvidence(cycle: Cycle, value: SectionKindValue, facts: readonly Claim[]): Claim[] | null {
   const shape = (property: SectionShapeProperty) => lookup(facts, { kind: 'shape', cycle, property });
   if (value === 'regular-polygon') return regularEvidence(cycle, facts);
+  if (value === 'polygon' && cycle.length >= 5) {
+    const edge = sides(cycle);
+    for (let first = 0; first < edge.length; first++)
+      for (let second = first + 1; second < edge.length; second++) {
+        const unequal = unequalSides(facts, edge[first], edge[second]);
+        if (unequal) return unequal;
+      }
+    return null;
+  }
   if (value === 'square' && cycle.length === 4) {
     const [a, b, c, d] = cycle,
       square = lookup(facts, { kind: 'square', cycle: [a, b, c, d] });
@@ -500,13 +542,18 @@ export const sectionKindGoal = makeRule({
     const proof = classificationEvidence(cycle, value, facts);
     return proof ? unique([{ kind: 'section-boundary', plane, cycle }, convex(cycle), ...proof]) : null;
   },
-  conclude: (_snapshot, { plane, cycle, value }) => result({ kind: 'section-kind', plane, cycle, value }),
+  conclude: (_snapshot, { plane, cycle, value }) =>
+    result(
+      { kind: 'section-kind', plane, cycle, value },
+      ...(value === 'regular-polygon' ? [{ kind: 'regular-polygon' as const, cycle }] : []),
+    ),
 });
 
 export const SECTION_SHAPE_RULES: RuleRegistry = [
   sectionEqualLength,
   sectionParallelogram,
   sectionDiagonalMidpoints,
+  sectionParallelogramBimedian,
   sectionShape,
   sectionKindGoal,
 ];

@@ -253,7 +253,8 @@ describe('a figure parameter carries the quantity label', () => {
           const value = values[param.key];
           // The rule is read off the parameter's own `kind`, never a list of keys: an
           // `expr` length matches the answer's own labelling, a `choice` never gains one.
-          const expectedText = param.kind === 'expr' ? dimensionalPlain(value, 1, scale) : choiceLabel(param, value);
+          const expectedText =
+            param.kind === 'expr' ? dimensionalPlain(value, param.dimensionPower ?? 1, scale) : choiceLabel(param, value);
           expect(result.text, where).toBe(expectedText);
           expect(result.label, where).toBe(`${param.label}: ${result.text}`);
           // Two properties `dimensionalPlain` composition alone would not catch if it

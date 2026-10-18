@@ -16,8 +16,8 @@ built into its own folder of the run (`.runs/<name>/dist-cloud`). The two browse
 `board` (same size, touch and coarse pointer emulated through CDP by the automatic `e2e/fixtures.ts` fixture,
 because `hasTouch` does not match `(pointer: coarse)` and `isMobile` distorts layout). Shared geometric rules
 need both a unit test and a browser scenario; a deterministic run does not replace a live smoke test of the
-deployed API before a release. Properties are swept, not exemplified: `src/geometry/invariants.test.ts`
-(viewing directions, surface points), `src/solve/printedAnswers.test.ts` (methods agree on one configuration and
+deployed API before a release. Properties are swept, not exemplified: `src/geometry/invariants.regression.test.ts`
+(viewing directions, surface points), `src/solve/printedAnswers.regression.test.ts` (methods agree on one configuration and
 match plain float vector algebra, with the answer read back out of `answerTex`; the cap is spread by a fixed
 seed over the whole space), and `e2e/board.spec.ts` for the state a user sees on first open and after reload.
 
@@ -176,31 +176,52 @@ Their screen-space collision offsets may legitimately remain different after a v
 a label rectangle therefore cannot prove whether the camera returned. Label clipping and
 collision checks continue to inspect the actual displayed rectangles.
 
-## The unit suite has two tiers
+## Unit, regression and integration projects
 
-`npm run --silent solve:dump` collects deterministic printed solver records (or historical tuples with `-- --format tuples`), `npm run --silent solve:stats -- <dump.json>` summarizes either format, and `npm run solve:bench` checks the reference benchmark; dump diagnostics remain heuristic until proof provenance is available.
+Tests stay beside the code they check. Ordinary `*.test.ts(x)` files check local contracts;
+`*.regression.test.ts(x)` files sweep parameter grids, the task book and printed solutions;
+`server/**/*.integration.test.ts` files exercise the database and API, including password hashing.
+A mixed file keeps its local checks in the unit project and its sweeps in a regression file.
 
-`npm test` runs every grid, every task of the book and every cell. `npm run test:fast`
-(`TEST_TIER=fast`) runs the same files with the heavy sweeps thinned, which is the tier
-to iterate with; the full tier runs once, when the work is complete. A sweep is thinned,
-never dropped: it keeps its tests and its aggregate checks and walks a sample of its cells,
-so a defect class keeps coverage in the fast tier. The sample is taken by the helpers in
-`src/test/tier.ts` (a stride over cells, a budget for strided grids, and `sampledPerGroup`
-for the task book, which keeps tasks of every kind) and the lower bounds of an aggregate
-check shrink with the sample (`boundFor`). A check that names particular tasks or pins an
-exact count keeps them in both tiers.
+| Command | Scope |
+|---|---|
+| `npm run test:unit` or `npm run test:fast` | Local unit checks, including the file that requires module isolation |
+| `npm run test:related -- <changed source files>` | Unit files that import the changed sources |
+| `npm run test:watch` | Unit checks in watch mode |
+| `npm run test:regression -- [file filter]` | Complete grids and corpus checks, with their full bounds |
+| `npm run test:integration -- [file filter]` | Database, API and password checks |
+| `npm test` | All three projects; also the CI and deployment gate |
 
-`npm run test:related -- <changed source files>` runs only the test files that import them
-(fast tier), the loop to use between edits. Every unit test and hook has a 60 s budget
-(`vitest.config.ts`) so that a busy machine does not fail a test for no fault of its own; a
-test whose full-tier sweep needs longer states its own timeout, and none restates the default.
+Iterate on related unit files and the affected regression or integration files, then run
+`npm test` once when the work is complete. Selecting the unit project excludes the expensive
+files before collection; it does not thin a sweep or weaken an assertion. Every test and hook
+has a 60 s budget (`vitest.config.ts`); a longer sweep states its own timeout. The default pool
+uses at most eight workers to bound duplicate solver caches and database memory; Vitest's
+`--maxWorkers` overrides it for a dedicated run.
 
-The unit suite does not isolate test files: a worker keeps its modules from one file to the
-next, because importing the solver graph for every file cost more than many of the files'
-tests. A file that changes the interface language must not leave it changed (the first setup
+Expensive grids run in setup hooks only when their suite is selected, and yield with
+`yieldSweep` (`src/test/sweep.ts`) between cells so the worker can deliver RPC messages;
+large domains use separate test parts that retain every cell.
+
+`e2e/solver-runtime.spec.ts` fixes representative and independently assigned held-out public tasks, checks live camera rendering during native worker execution, and attaches raw cold/warm latency observations with context, per-method effective budgets, cap hits and explicit pre-search refusals; it establishes no machine-independent solve-time SLA.
+
+`npm run --silent solve:dump` collects deterministic printed solver records (or historical tuples with `-- --format tuples`), `npm run --silent solve:stats -- <dump.json>` summarizes either format, and `npm run solve:bench` checks the reference benchmark; `npm run --silent solve:coverage -- --help` describes source-labelled task and task–method coverage maps with explicit unmeasured cases, mathematical refusal boundaries and school-proof evidence, while `--source configurations --manifest` enumerates its declared finite domain without solving.
+
+Within each project, a worker reuses modules between files because importing the solver
+graph for every file costs more than many of the tests. A file that changes the interface language must not leave it changed (the first setup
 file resets it), and a file that needs a fresh module graph is listed in `vitest.config.ts`
 with the reason. The task book solved for the corpus tests is kept per worker and language
-(`librarySolutions`), so a test reads it and does not change it.
+(`librarySolutions`), so a test reads it and does not change it. One library entry solved by
+one method is `librarySolve` (`src/tasks/libraryCorpus.testSupport.ts`): it solves the entry's
+shared input, which the solver keeps per method, chapter, scale kind and language, so a sweep
+over library entries asks for it instead of assembling an input of its own, and a test that needs
+another input (a transformed scene, an edited statement) builds and solves its own.
+
+The library preference table (`src/solve/bench/preferences.ts`) records the expected argument or
+refusal and a separate ceiling on printed teaching steps. Price changes are checked against those
+preferences; relative proof-quality assertions compare replayed mathematical work and auxiliary
+construction burden, including work inside compound rules, instead of pinning a cost. Printed block
+counts check readability independently: regrouping formulas must not change the winning proof (D-100).
 
 The printed output of the section tasks is pinned as one readable text file per task and method
 (`src/solve/__snapshots__/sectionOutput/`; `vitest -u` rewrites them), so a changed wording

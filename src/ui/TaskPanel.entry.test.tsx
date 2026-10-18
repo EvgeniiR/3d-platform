@@ -14,6 +14,8 @@ import { computeFigure, toSolvePoints } from '../model/figure';
 import { resolveScene } from '../model/resolveScene';
 import { getMethodOptions } from '../solve/methods';
 import { solve } from '../solve/solvers';
+import { kindsAwaitingActivation } from '../solve/kindActivation';
+import { TASK_SPECS } from '../solve/types';
 import { LIBRARY } from '../tasks/library';
 import { classVariantsRefusalText, type ClassVariantsRefusal } from '../tasks/classVariants';
 import { TaskPanel } from './TaskPanel';
@@ -32,7 +34,10 @@ afterEach(() => {
 
 const PRISM = LIBRARY.find((task) => task.id === 'school-prism3-quarter-edge')!;
 
-async function renderPanel(state: AppState, options: { solveBlocked?: string | null; opened?: string[] } = {}): Promise<HTMLElement> {
+async function renderPanel(
+  state: AppState,
+  options: { solveBlocked?: string | null; opened?: string[]; solutionNameConflict?: { id: string; name: string } } = {},
+): Promise<HTMLElement> {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   if (root) act(() => root!.unmount());
   container?.remove();
@@ -49,6 +54,8 @@ async function renderPanel(state: AppState, options: { solveBlocked?: string | n
         state={state}
         points={toSolvePoints(figure)}
         outcome={outcome}
+        solutionNameConflict={options.solutionNameConflict}
+        onInspectNameConflict={(id) => options.opened?.push(`point:${id}`)}
         methodOptions={getMethodOptions(state.taskKind, input)}
         solveBlocked={options.solveBlocked ?? null}
         faces={figure.faces}
@@ -125,6 +132,19 @@ describe('the entry into problem variants', () => {
 });
 
 describe('the entry into the walkthrough', () => {
+  it('offers the existing point inspector when a solution name conflicts with an added point', async () => {
+    const opened: string[] = [];
+    const state = run(createInitialState(), { type: 'load-library-task', task: PRISM });
+    const node = await renderPanel(state, { opened, solutionNameConflict: { id: 'lesson-point', name: 'P1' } });
+    expect(node.textContent).toContain('В решении используется имя P₁');
+    const button = [...node.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent === 'Открыть свойства точки P₁',
+    )!;
+    expect(button).toBeTruthy();
+    await act(async () => button.click());
+    expect(opened).toEqual(['point:lesson-point']);
+  });
+
   it("is the column's primary press and opens the walkthrough", async () => {
     const opened: string[] = [];
     const host = await renderPanel(run(createInitialState(), { type: 'load-library-task', task: PRISM }), { opened });
@@ -173,5 +193,15 @@ describe('the entry into the walkthrough', () => {
     expect(host.textContent).not.toContain('Изменить');
     // The task stays an authoring form, solved or not.
     expect(host.querySelector('.task-setup')).not.toBeNull();
+  });
+});
+
+describe('the kind chooser', () => {
+  it('offers every task kind but those whose family is not activated yet', async () => {
+    const host = await renderPanel(createInitialState());
+    const values = [...host.querySelectorAll<HTMLOptionElement>('select[aria-label="Что найти"] option')].map((option) => option.value);
+    const awaiting = kindsAwaitingActivation();
+    expect(values.filter((value) => awaiting.some((kind) => kind === value))).toEqual([]);
+    expect(new Set(values)).toEqual(new Set(TASK_SPECS.map((spec) => spec.kind).filter((kind) => !awaiting.includes(kind))));
   });
 });

@@ -42,13 +42,13 @@ if (args.length === 1 && args[0] === '--help') {
     });
     const { collectCorpus, CORPUS_METHODS } = await server.ssrLoadModule('/src/solve/bench/corpus.ts');
     const { LIBRARY } = await server.ssrLoadModule('/src/tasks/library.ts');
-    const { TEACHER_REFERENCES } = await server.ssrLoadModule('/src/solve/bench/references.ts');
+    const { BENCHMARK_REFERENCES } = await server.ssrLoadModule('/src/solve/bench/references.ts');
     const { validateReference } = await server.ssrLoadModule('/src/solve/bench/references.validation.ts');
     const { createBaseline, parseBaseline, scoreCorpus, formatScore } = await server.ssrLoadModule('/src/solve/bench/scorer.ts');
-    const { parseRefusals } = await server.ssrLoadModule('/src/solve/bench/refusals.ts');
+    const { parseRefusals, retainRetiredLosses } = await server.ssrLoadModule('/src/solve/bench/refusals.ts');
     const inventory = LIBRARY.flatMap((task) => CORPUS_METHODS.map((method) => ({ task: task.id, method })));
     let checkedClaims = 0;
-    for (const reference of TEACHER_REFERENCES) {
+    for (const reference of BENCHMARK_REFERENCES) {
       const checks = validateReference(reference);
       if (!checks.length || !checks.some((check) => check.role === 'answer') || checks.some((check) => !check.holds)) {
         throw new Error(
@@ -71,15 +71,16 @@ if (args.length === 1 && args[0] === '--help') {
       throw new Error('Expected a complete schemaVersion 1 Russian printed corpus');
     }
     const baselinePath = new URL('../../src/solve/bench/bench-baseline.json', import.meta.url);
-    const baseline = options.write
-      ? createBaseline(snapshot.records, inventory)
-      : parseBaseline(JSON.parse(await readFile(baselinePath, 'utf8')), inventory);
     const declared = parseRefusals(
       JSON.parse(await readFile(new URL('../../src/solve/bench/bench-refusals.json', import.meta.url), 'utf8')),
     );
-    const score = scoreCorpus(snapshot.records, baseline, TEACHER_REFERENCES, 'full', declared);
+    const committed = JSON.parse(await readFile(baselinePath, 'utf8'));
+    const baseline = options.write
+      ? retainRetiredLosses(createBaseline(snapshot.records, inventory), parseBaseline(committed), declared)
+      : parseBaseline(committed, inventory);
+    const score = scoreCorpus(snapshot.records, baseline, BENCHMARK_REFERENCES, 'full', declared);
     const referenceValidation = {
-      references: TEACHER_REFERENCES.length,
+      references: BENCHMARK_REFERENCES.length,
       checkedClaims,
       truth: 'exact-independent-checks',
       scope: 'answer-and-selected-intermediates',

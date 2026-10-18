@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   STEP_WEIGHT,
-  argumentShape,
   auxiliaryObjects,
   chooseRoute,
   compareShapes,
+  compareRoutes,
   pickRoute,
   routeCost,
   routeKey,
@@ -17,7 +17,7 @@ import { solve } from './solvers';
 import { LIBRARY } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 
-function option(code: RouteCode, shape: StepKind[], steps = shape.length, cost = routeCost(shape)): RouteOption {
+function option(code: RouteCode, shape: StepKind[], steps = shape.length): RouteOption {
   const solution: Solution = {
     question: 'q',
     answerTex: '1',
@@ -25,7 +25,7 @@ function option(code: RouteCode, shape: StepKind[], steps = shape.length, cost =
     warnings: [],
     steps: Array.from({ length: steps }, (_, i) => ({ id: `s${i}`, title: 't', lines: [], cues: [] })),
   };
-  return { code, label: routeKey(code), cost, shape, solution };
+  return { code, label: routeKey(code), cost: routeCost(shape), shape, solution };
 }
 
 const face: RouteCode = { kind: 'plane', points: ['A', 'B', 'C', 'D'] };
@@ -67,44 +67,45 @@ describe('route cost (§4.2 table)', () => {
 
 describe('route choice', () => {
   it('prefers the lower cost even with more steps', () => {
-    const cheap = option(face, ['trace', 'trace', 'trace', 'lemma']);
+    const cheap = option(face, ['trace', 'trace', 'lemma']);
     const dear = option(section, ['diagonal-section', 'lemma', 'lemma']);
     expect(pickRoute([dear, cheap])).toBe(cheap);
   });
 
   it('ties on cost: fewer auxiliary objects win over fewer steps', () => {
-    const fewSteps = option(section, ['diagonal-section', 'lemma'], 2, 3);
-    const fewAux = option(face, ['trace', 'trace', 'lemma'], 5, 3);
+    const fewSteps = option(section, ['diagonal-section', 'lemma'], 2);
+    const fewAux = option(face, ['trace', 'trace', 'lemma'], 5);
     expect(pickRoute([fewSteps, fewAux])).toBe(fewAux);
   });
 
-  it('ties on cost and auxiliaries: fewer steps win', () => {
-    const short = option(face, ['trace', 'lemma'], 3, 2);
-    const long = option(section, ['trace', 'lemma'], 6, 2);
-    expect(pickRoute([long, short])).toBe(short);
+  it('keeps the same winner when mathematical events are regrouped into printed steps', () => {
+    const first = option(face, ['trace', 'lemma'], 20);
+    const second = option(section, ['trace', 'lemma'], 1);
+    expect(pickRoute([second, first])).toBe(first);
+    first.solution.steps.length = 1;
+    second.solution.steps.length = 30;
+    expect(pickRoute([first, second])).toBe(first);
+    // A stale display cost cannot change the actual mathematical event ledger.
+    first.cost = 999;
+    second.cost = 0;
+    expect(pickRoute([second, first])).toBe(first);
   });
 
-  it('ties on everything: face < diagonal section < parallel plane < projection', () => {
-    const shape: StepKind[] = ['lemma'];
-    const at = (code: RouteCode, withSection = false) => option(code, withSection ? ['diagonal-section', 'lemma'] : shape, 3, 2);
-    // Equal cost, auxiliaries and steps: the carrier order alone decides.
-    expect(pickRoute([at(projection), at(parallel)]).code).toEqual(parallel);
-    expect(pickRoute([at(projection), at(face)]).code).toEqual(face);
-    // Same shape, one route carried by a diagonal section: it ranks after the face and before the plane.
-    expect(pickRoute([at(section, true), at(parallel, true), at(projection, true)]).code).toEqual(section);
-    expect(pickRoute([at(parallel, true), at(projection, true)]).code).toEqual(parallel);
-    const faces = option({ kind: 'traces', sections: [] }, shape, 3, 2);
-    const viaSection = option({ kind: 'traces', sections: [['B', 'D', 'E', 'F']] }, shape, 3, 2);
-    expect(pickRoute([viaSection, faces])).toBe(faces);
+  it('uses semantic route identity after equal work and auxiliary burden', () => {
+    const options = [projection, parallel, face, section].map((code) => option(code, ['lemma']));
+    const canonical = [...options].sort((a, b) => (routeKey(a.code) < routeKey(b.code) ? -1 : 1))[0];
+    expect(pickRoute(options)).toBe(canonical);
+    expect(pickRoute([...options].reverse())).toBe(canonical);
+    expect(compareRoutes(options[0], options[1])).toBe(-compareRoutes(options[1], options[0]));
   });
 
   it('is independent of the order of the options', () => {
-    const a = option({ kind: 'traces', sections: [] }, ['trace'], 2, 1);
-    const b = option({ kind: 'traces', sections: [['B', 'D', 'E', 'F']] }, ['trace'], 2, 1);
+    const a = option({ kind: 'traces', sections: [] }, ['trace'], 2);
+    const b = option({ kind: 'traces', sections: [['B', 'D', 'E', 'F']] }, ['trace'], 2);
     expect(pickRoute([a, b])).toBe(a);
     expect(pickRoute([b, a])).toBe(a);
-    const c = option({ kind: 'plane', points: ['A', 'B'] }, ['trace'], 2, 1);
-    const d = option({ kind: 'plane', points: ['A', 'C'] }, ['trace'], 2, 1);
+    const c = option({ kind: 'plane', points: ['A', 'B'] }, ['trace'], 2);
+    const d = option({ kind: 'plane', points: ['A', 'C'] }, ['trace'], 2);
     expect(pickRoute([d, c])).toBe(c);
   });
 
@@ -151,8 +152,8 @@ describe('chooseRoute', () => {
 });
 
 /**
- * The §4.2 table, pinned on the task book: each textbook example's default route and cost, and
- * whether the default is the textbook's own route. Every package adds the rows it decides.
+ * The trace construction retains its reviewed route costs; unsupported geometric families refuse.
+ * Catalogue entries keep their mathematical input independently of method support.
  */
 describe('default routes of the textbook examples', () => {
   interface Pinned {
@@ -183,63 +184,22 @@ describe('default routes of the textbook examples', () => {
       textbook: false,
       why: 'BCD₁A₁ reaches BC without a point outside the figure',
     },
-    // §7 пр. 5 by the geometric method: the ratio is found in the section that holds BC. The textbook draws the trace
-    // in ABC₁D₁ and argues in the base (a point beyond B); BCD₁A₁ is cheaper and holds the segment itself.
-    {
-      id: 'supplement1-cube-plane-c1m-bd1',
-      method: 'synthetic',
-      route: { kind: 'plane', points: ['B', 'C', 'D1', 'A1'] },
-      cost: 6,
-      textbook: false,
-      why: 'the trace meets BC inside the figure in BCD₁A₁, and one hourglass there beats the textbook detour through ABC₁D₁ and the base',
-    },
-    // §8 пр. 4 by the geometric method: BD₁ lies in three diagonal sections and each gives the same five steps and cost,
-    // so the tie falls to the canonical order of the route codes. The textbook's projection onto AA₁D₁D along A₁C₁
-    // (B → E, «пристроим такой же параллелепипед») costs 8 and is offered as a route (`segmentPlaneSchool.test.ts`).
-    {
-      id: 'supplement1-box-plane-a1dc1',
-      method: 'synthetic',
-      route: { kind: 'plane', points: ['A', 'B', 'C1', 'D1'] },
-      cost: 6,
-      textbook: false,
-      why: 'a section plus one hourglass beats the §8 projection set-up; the three sections tie by symmetry, and the textbook introduces projection on this very example',
-    },
-    // §10 пр. 1: the trace through D parallel to AN in ABD and two midlines cost 5; the textbook's plane through AN
-    // parallel to DM (8) and a projection onto BCD along AN (7) are routes too.
-    {
-      id: 'supplement1-tetrahedron-plane-dm-parallel-an',
-      method: 'synthetic',
-      route: { kind: 'plane', points: ['A', 'B', 'C'] },
-      cost: 5,
-      textbook: false,
-      why: 'the trace of α in ABD is already the parallel to AN through D, so the auxiliary plane of the textbook adds a plane and a trace for the same ratio',
-    },
-    // Exercise 7.1: the diagonal section SAC plus similarity.
-    {
-      id: 'supplement1-pyramid-plane-bn-ac',
-      method: 'synthetic',
-      route: { kind: 'plane', points: ['S', 'A', 'C'] },
-      cost: 4,
-      textbook: true,
-    },
   ];
-  // One answering route: the solution carries no route field, and the step it opens with is pinned instead.
-  // §9 пр. 4 projects along KC (the textbook's D₁P is parallel to it) onto the base, where B₁ lands two edges beyond B
-  // («замощение»), and costs 13; no plane of the figure that holds DB₁ gives the ratio. Exercise 10.2 projects along NK.
-  // §8 пр. 5 projects along Q's line BL onto ABC, the face of CM, as the textbook does, and costs 15 (`projectionRatioSchool.test.ts`);
-  // exercise 8.2 projects along CN.
   it.each([
-    ['supplement1-cube-plane-d1-parallel-cek', 'Проектируем на грань ABCD вдоль KC'],
-    ['supplement1-prism-plane-bm-parallel-nk', 'Проектируем на грань AA₁B₁B вдоль NK'],
-    ['supplement1-tetrahedron-pq-parallel-cm', 'Проектируем на грань ABC вдоль BL'],
-    ['supplement1-tetrahedron-pq-parallel-ck', 'Проектируем на грань ABC вдоль CN'],
-  ])('%s: the projection is the only route', (id, first) => {
+    'supplement1-cube-plane-c1m-bd1',
+    'supplement1-box-plane-a1dc1',
+    'supplement1-tetrahedron-plane-dm-parallel-an',
+    'supplement1-pyramid-plane-bn-ac',
+    'supplement1-cube-plane-d1-parallel-cek',
+    'supplement1-prism-plane-bm-parallel-nk',
+    'supplement1-tetrahedron-pq-parallel-cm',
+    'supplement1-tetrahedron-pq-parallel-ck',
+  ])('%s: refuses the unsupported geometric route family without substituting a default', (id) => {
     const task = LIBRARY.find((candidate) => candidate.id === id)!;
     const solved = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
-    expect(solved.ok, solved.ok ? '' : solved.error).toBe(true);
-    if (!solved.ok) return;
-    expect(solved.solution.routes).toBeUndefined();
-    expect(solved.solution.steps[0].title).toBe(first);
+    expect(solved.ok).toBe(false);
+    if (solved.ok) throw Error('This geometric projection proof is not supported');
+    expect(solved.error).toMatch(/полное (?:геометрическое )?доказательство/);
   });
   it.each(ROWS.map((row) => [row.id, row] as const))('%s', (_id, row) => {
     const task = LIBRARY.find((candidate) => candidate.id === row.id)!;
@@ -252,23 +212,10 @@ describe('default routes of the textbook examples', () => {
   });
 });
 
-describe('the order of two arguments that are not selectable routes', () => {
-  /*
-   * A shorter school proof of an angle or a distance is chosen by the order of routes without
-   * its carrier: cost, then fewer constructed objects, then fewer steps. Each printed step is one
-   * theorem and each point the argument builds is an auxiliary object.
-   */
-  it('shapes an argument by its printed steps and the points it builds', () => {
-    expect(argumentShape(3, 0)).toEqual(['lemma', 'lemma', 'lemma']);
-    expect(routeCost(argumentShape(3, 1))).toBe(5);
-    expect(auxiliaryObjects(argumentShape(3, 2))).toBe(2);
-  });
-  it('prefers fewer steps, and between equal costs the argument that builds fewer points', () => {
-    expect(compareShapes(argumentShape(5, 0), argumentShape(7, 0))).toBeLessThan(0);
-    // A construction costs two theorems: five steps and a built point cost what seven steps do, and the tie goes to the one that builds nothing.
-    expect(routeCost(argumentShape(5, 1))).toBe(routeCost(argumentShape(7, 0)));
-    expect(compareShapes(argumentShape(5, 1), argumentShape(7, 0))).toBeGreaterThan(0);
-    expect(compareShapes(argumentShape(4, 1), argumentShape(6, 0), 4, 6)).toBeGreaterThan(0);
-    expect(compareShapes(argumentShape(6, 0), argumentShape(4, 1), 6, 4)).toBeLessThan(0);
+describe('mathematical route shape comparison', () => {
+  it('prices semantic theorem events and auxiliary objects without a printed-step input', () => {
+    expect(compareShapes(['lemma'], ['lemma', 'lemma'])).toBeLessThan(0);
+    expect(compareShapes(['aux-line'], ['lemma', 'lemma'])).toBeGreaterThan(0);
+    expect(compareShapes(['trace', 'lemma'], ['lemma', 'trace', 'listing'])).toBe(0);
   });
 });

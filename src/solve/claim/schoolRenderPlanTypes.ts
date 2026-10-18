@@ -10,7 +10,7 @@ export interface SchoolContinuationPlan extends GraphRenderPlan<SchoolPresentati
 }
 /** The only blocks/count on either branch are the final printed blocks. */
 export type SchoolRenderPlan = RenderPlan | SchoolContinuationPlan;
-export interface SchoolPresentationSelection {
+interface SchoolPresentationSelection {
   readonly mode: SchoolPresentationMode;
   readonly expandOwners?: readonly string[];
 }
@@ -35,7 +35,7 @@ export interface SchoolRenderTemplates {
   readonly continuation: (presentation: CheckedSchoolPresentation) => GraphBlockTemplate<SchoolPresentationNode>;
 }
 /** Deliberately distinct from legacy application-ID diagnostics; public serialization is a separate seam. */
-export interface SchoolContinuationRenderedProof extends Pick<GraphRenderedProof, 'steps' | 'names'> {
+interface SchoolContinuationRenderedProof extends Pick<GraphRenderedProof, 'steps' | 'names'> {
   readonly kind: 'school-continuation';
   readonly presentation: CheckedSchoolPresentation;
   readonly nodeDiagnostics: GraphRenderedProof['diagnostics'];

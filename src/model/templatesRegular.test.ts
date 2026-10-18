@@ -216,7 +216,7 @@ describe('regular figures from alternate givens', () => {
     sameFigure('pyramid', { n: '4', a: '2', h: '4' }, { n: '4', a: '2', h: '4', lateralEdge: 'broken', apothem: '-3' });
     const cube = getTemplate('cube')!;
     const params = { definition: 'face-diagonal', faceDiagonal: '4*√2', a: 'broken' };
-    expect(activeParams(cube, params).map((parameter) => parameter.key)).toEqual(['definition', 'faceDiagonal']);
+    expect(activeParams(cube, params).map((parameter) => parameter.key)).toEqual(['volumeUnknown', 'definition', 'faceDiagonal']);
     expect(statedParams(cube, params).map((parameter) => parameter.key)).toEqual(['faceDiagonal']);
     expect(radEq(resolveTemplateDimensions('cube', params).a, parseExact('4'))).toBe(true);
   });

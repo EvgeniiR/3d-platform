@@ -1,12 +1,11 @@
+import { traceConstructionWitnesses } from '../templates/focusedWitnesses';
+import { completeTeachingWitnesses, witnessCues } from '../templates/witnesses';
 /** Emits one checked semantic stage, visiting every retained application in dependency order. */
 import { tr } from '../../i18n/messages';
 import { displayName } from '../../math/format';
-import { vEq } from '../../math/vec3';
 import { canonicalLine, stableKey } from '../claim/identity';
-import { semanticPlaneCue } from '../claim/planeCue';
 import { claimPoints } from '../claim/truth';
 import type { BlockTemplate, LineRef, ProofSnapshot, ReplayedProof } from '../claim/types';
-import type { Cue } from '../types';
 import { consumedSlots, createMathNames } from '../templates/math';
 import type { SectionTeachingModel } from './teachingModel';
 
@@ -17,7 +16,7 @@ export function createTeachingTemplate(snapshot: ProofSnapshot, proof: ReplayedP
     const ids = new Set(block.applications.map((a) => a.id));
     const stage = model.stages.find((s) => s.applications.length === ids.size && s.applications.every((id) => ids.has(id)));
     if (!stage) throw Error('Section teaching block does not match a complete checked stage');
-    const rows = new Map<number, string>(),
+    const rows = new Map<number, { text: string; uses: ReadonlySet<string> }>(),
       uses = new Set<string>(),
       segments = new Map<string, LineRef>(),
       planes = new Set<string>();
@@ -25,7 +24,11 @@ export function createTeachingTemplate(snapshot: ProofSnapshot, proof: ReplayedP
     for (const app of block.applications) {
       if (archive.get(app.id) !== app) throw Error('Foreign teaching application');
       const context = block.grouped ? naming.forApplication(app.id) : naming;
-      const names = createMathNames(context, (id) => uses.add(id));
+      let displayedUses: Set<string> | null = null;
+      const names = createMathNames(context, (id) => {
+        uses.add(id);
+        displayedUses?.add(id);
+      });
       const line = (ids: LineRef) => {
         segments.set(stableKey(canonicalLine(ids)), ids);
         return names.line(ids);
@@ -38,7 +41,8 @@ export function createTeachingTemplate(snapshot: ProofSnapshot, proof: ReplayedP
       for (const [i, claim] of app.outputs.entries()) {
         if (!consumed.get(app.id)?.has(i)) continue;
         claimPoints(snapshot, claim).forEach(names.plain);
-        if (claim.kind === 'section-boundary' || claim.kind === 'section-area-sq') polygons.push([...claim.cycle]);
+        if (claim.kind === 'section-boundary' || claim.kind === 'section-area-sq' || claim.kind === 'section-kind')
+          polygons.push([...claim.cycle]);
         if (
           claim.kind === 'in-plane' ||
           claim.kind === 'not-in-plane' ||
@@ -49,29 +53,69 @@ export function createTeachingTemplate(snapshot: ProofSnapshot, proof: ReplayedP
       }
       app.introduces.forEach(names.plain);
       stage.rows.forEach((row, i) => {
-        if (row.app === app.id) rows.set(i, row.emit({ ...names, line, plane }));
+        if (row.app !== app.id) return;
+        displayedUses = new Set<string>();
+        const text = row.emit({ ...names, line, plane });
+        rows.set(i, { text, uses: displayedUses });
+        displayedUses = null;
       });
     }
     if (rows.size !== stage.rows.length) throw Error('Teaching stage omits a displayed result');
-    const lines = stage.rows.map((_, i) => rows.get(i)!);
+    // Application visitation certifies proof ancestry; the teacher reads the declared
+    // row order. Check that order independently using semantic uses from each emitter.
+    const introductions = new Map(block.applications.flatMap((app) => app.introduces.map((point) => [point, app.id] as const)));
+    const introducedAt = new Map<string, number>();
+    for (const [point, owner] of introductions) {
+      const row = stage.rows.findIndex((row, i) => row.app === owner && rows.get(i)!.uses.has(point));
+      if (row < 0) throw Error('Teaching stage omits a displayed construction');
+      introducedAt.set(point, row);
+    }
+    // A row with no formula is a result the stage's note states in words (the name of a figure): it is accounted for, never printed.
+    const lines = stage.rows
+      .map((_, i) => {
+        const row = rows.get(i)!;
+        for (const point of row.uses)
+          if (introductions.has(point) && introducedAt.get(point)! > i)
+            throw Error('Teaching row uses a point before its displayed construction');
+        return row.text;
+      })
+      .filter((text) => text !== '');
     const physical = lines.reduce((n, line) => n + 1 + (line.match(/\\\\/g)?.length ?? 0), 0);
     if (physical > 9) throw Error('Section teaching stage exceeds nine physical rows');
     const note = tr(stage.note);
     if (note.length > stage.noteBound || note.length > 340) throw Error('Section teaching note exceeds its bilingual envelope');
-    const cues: Cue[] = [];
-    for (const id of planes) cues.push(semanticPlaneCue(snapshot, naming, id));
-    for (const pair of segments.values()) {
-      const a = naming.point(pair[0]),
-        b = naming.point(pair[1]);
-      if (!vEq(a.position, b.position))
-        cues.push({ kind: 'segment', from: a.position, to: b.position, label: displayName(a.name) + displayName(b.name), color: 'a' });
-    }
-    for (const cycle of polygons)
-      cues.push({ kind: 'polygon', points: cycle.map((id) => naming.point(id).position), color: 'a', filled: true });
-    for (const id of uses) {
-      const point = naming.point(id);
-      cues.push({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' });
-    }
-    return { title: tr(stage.title), lines, note, cues, uses: [...uses] };
+    const focused = completeTeachingWitnesses(
+      block.applications,
+      stage.witnesses ??
+        traceConstructionWitnesses(block.applications) ?? {
+          points: [...uses],
+          segments: [...segments.values()].map((line) => ({ line, color: 'a' as const })),
+          polygons: polygons.map((cycle) => ({ cycle, color: 'a' as const, filled: true })),
+          planes: [...planes].map((plane) => ({ plane, color: 'aux' as const })),
+        },
+    );
+    return {
+      title: tr(
+        stage.title,
+        stage.titlePoints?.map((id) => {
+          uses.add(id);
+          return displayName(naming.point(id).name);
+        }) ?? [],
+      ),
+      lines,
+      note,
+      cues: witnessCues(
+        snapshot,
+        {
+          ...naming,
+          point(id) {
+            uses.add(id);
+            return naming.point(id);
+          },
+        },
+        focused,
+      ),
+      uses: [...uses],
+    };
   };
 }

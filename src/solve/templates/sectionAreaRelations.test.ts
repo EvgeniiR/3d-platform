@@ -80,7 +80,7 @@ describe('area relation fragments from closed actual typed hypotheses', () => {
       fragment = verify(f);
     expect(f.root.premises.map((ref) => ref.fact)).toEqual(inputs.map(factKey));
     expect(fragment.lines[0]).toMatch(/^u=/);
-    expect(fragment.lines[1]).toMatch(/^t=1-u=/);
+    expect(fragment.lines[1]).toMatch(/^1-u=t=/);
     expect(fragment.lines.join(' ')).toContain('t^{4}');
     for (const point of [...first, ...second, 'S']) expect(fragment.uses).toContain(point);
     expect(fragment.lines.filter((row) => row.includes('\\overline')).length).toBe(Math.ceil(n / 2));

@@ -41,6 +41,7 @@ function index(view: RuleView) {
     relations = new Map<string, LineRef[]>(),
     parallels: Parallel[] = [],
     angles: LineAngle[] = [],
+    nonparallels: Extract<Claim, { kind: 'not-parallel-directions' }>[] = [],
     lengths: Extract<Claim, { kind: 'length-sq' }>[] = [],
     lineDistances = new Map<string, Extract<Claim, { kind: 'distance-to-line-sq' }>[]>(),
     planeDistances = new Map<string, Extract<Claim, { kind: 'distance-sq' }>[]>(),
@@ -63,6 +64,7 @@ function index(view: RuleView) {
     if (claim.kind === 'tetra-volume-sq' && radSign(claim.value) > 0) volumes.add(tetraKey(claim.tetra));
     if (claim.kind === 'angle' && claim.target.kind === 'lines' && radSign(radSub(RAD_ONE, claim.value.cosSquared)) > 0)
       angles.push(claim as LineAngle);
+    if (claim.kind === 'not-parallel-directions') nonparallels.push(claim);
     if (claim.kind === 'parallel-directions' || claim.kind === 'equal-directed-segments') parallels.push(claim);
     if (claim.kind === 'orthogonal-directions' || claim.kind === 'parallel-directions' || claim.kind === 'equal-directed-segments')
       for (const [a, b] of [
@@ -80,6 +82,7 @@ function index(view: RuleView) {
     relations,
     parallels,
     angles,
+    nonparallels,
     lengths,
     lineDistances,
     planeDistances,
@@ -88,7 +91,7 @@ function index(view: RuleView) {
   };
 }
 
-export const distanceLinesCommonPerpendicular = makeRule({
+const distanceLinesCommonPerpendicular = makeRule({
   id: 'distance.lines-common-perpendicular',
   family: 'definition',
   chapter: 'perpendicularity',
@@ -117,7 +120,7 @@ export const distanceLinesCommonPerpendicular = makeRule({
   },
 });
 
-export const distanceLinesParallel = makeRule({
+const distanceLinesParallel = makeRule({
   id: 'distance.lines-parallel',
   family: 'stereometry',
   chapter: 'parallelism',
@@ -158,7 +161,7 @@ export const distanceLinesParallel = makeRule({
   },
 });
 
-export const distanceLinesCoplanar = makeRule({
+const distanceLinesCoplanar = makeRule({
   id: 'distance.lines-coplanar',
   family: 'definition',
   chapter: 'perpendicularity',
@@ -184,7 +187,7 @@ export const distanceLinesCoplanar = makeRule({
   conclude: (_snapshot, { first, second }) => distance(first, second, RAD_ZERO),
 });
 
-export const distanceLinesPlane = makeRule({
+const distanceLinesPlane = makeRule({
   id: 'distance.lines-plane',
   family: 'stereometry',
   chapter: 'parallelism',
@@ -192,10 +195,23 @@ export const distanceLinesPlane = makeRule({
   *bindings(view) {
     const facts = index(view);
     if (!facts) return;
-    for (const angle of facts.angles)
+    const pairs: { first: LineRef; second: LineRef }[] = facts.angles.map((angle) => angle.target);
+    // A nonparallel pair may name the actual in-plane carrier before its parallel transport.
+    for (const relation of facts.nonparallels) {
+      pairs.push(relation);
+      for (const [first, carrier] of [
+        [relation.first, relation.second],
+        [relation.second, relation.first],
+      ])
+        for (const second of facts.relations.get(key(carrier)) ?? []) {
+          if (!view.spend()) return;
+          pairs.push({ first, second });
+        }
+    }
+    for (const pair of pairs)
       for (const [a, b] of [
-        [angle.target.first, angle.target.second],
-        [angle.target.second, angle.target.first],
+        [pair.first, pair.second],
+        [pair.second, pair.first],
       ] as const) {
         if (!view.spend()) return;
         const first = line(...a),
@@ -215,7 +231,13 @@ export const distanceLinesPlane = makeRule({
   },
   hypotheses(snapshot, { first, second, plane, carrier, point }, facts) {
     const relation = parallelRelation(facts, second, carrier),
-      angle = nonparallelAngle(facts, first, second),
+      angle =
+        nonparallelAngle(facts, first, second) ??
+        findClaim(
+          facts,
+          'not-parallel-directions',
+          (claim) => pairMatches(first, second, claim.first, claim.second) || pairMatches(first, carrier, claim.first, claim.second),
+        ),
       metric = findClaim(facts, 'distance-sq', (claim) => claim.point === point && claim.plane === plane && radSign(claim.value) >= 0);
     return relation && angle && metric && planeNormal(snapshot, plane) && [first, second, carrier].every((c) => direction(snapshot, c))
       ? [contained(first, plane), contained(carrier, plane), relation, member(point, second), angle, metric]
@@ -227,7 +249,7 @@ export const distanceLinesPlane = makeRule({
   },
 });
 
-export const distanceLinesVolume = makeRule({
+const distanceLinesVolume = makeRule({
   id: 'distance.lines-volume',
   family: 'formula',
   chapter: 'volumes',

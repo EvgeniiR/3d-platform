@@ -1,4 +1,6 @@
 import { tr } from '../i18n/messages';
+import { compare, stableKey } from './claim/identity';
+import { compareShapes } from './routes';
 import { polygonName } from '../geometry/polygonKind';
 import { vEq } from '../math/vec3';
 import { type Cue } from './types';
@@ -12,7 +14,9 @@ import {
   TRACE_NO_START,
   TRACE_STUCK,
   TraceContext,
+  Walk,
 } from './traceTypes';
+import { pointKey } from './traceFaces';
 import { carrierWords, missingStart } from './traceSentences';
 import { cutLine } from './traceContext';
 import { faceOf, knownIn, parallelReady } from './traceReach';
@@ -20,7 +24,7 @@ import { walk } from './traceWalk';
 
 /**
  * One route of the trace method — the faces, plus the diagonal sections the walk may draw in — run
- * forward and backward round the section; the shorter walk is kept and its polygon is checked against
+ * forward and backward round the section; mathematical event work chooses the walk, and its polygon is checked against
  * the exact section (D-069).
  */
 
@@ -34,6 +38,9 @@ export function runRoute(
   target: Face | null,
 ): { ok: true; run: RouteRun } | { ok: false; error: string } {
   const rc = { ctx, route, target } as RouteState;
+  const incomplete = ctx.carrierGeneration?.capHit
+    ? tr('Платформа проверила не все вспомогательные плоскости: поиск построения этого сечения не завершён. {{0}}', [ctx.chooseOther])
+    : null;
 
   const carriers = new Map([...rc.ctx.read.faces, ...route].map((carrier) => [carrier.index, carrier]));
   rc.carriers = carriers;
@@ -76,10 +83,12 @@ export function runRoute(
       };
     return {
       ok: false,
-      error: tr(
-        '{{0}} {{1}} не лежит в одной грани многогранника, поэтому методу следов не с чего начать. Первый след пришлось бы получать вспомогательной плоскостью, а этот метод строит следы только на гранях и диагональных сечениях фигуры. {{2}}',
-        [TRACE_NO_START, rc.ctx.alphaDisplay, rc.ctx.chooseOther],
-      ),
+      error:
+        incomplete ??
+        tr(
+          '{{0}} {{1}} не лежит в одной грани многогранника. По одним граням первый след не определяется, а доступные вспомогательные плоскости не завершают построение. Для этих данных нужно дополнительное вспомогательное построение, которое платформа пока не поддерживает. {{2}}',
+          [TRACE_NO_START, rc.ctx.alphaDisplay, rc.ctx.chooseOther],
+        ),
     };
   }
   // A section the closure never reaches cannot be drawn in, and one that brings no face plane
@@ -110,13 +119,14 @@ export function runRoute(
     if (rc.ctx.inexpressible) return { ok: false, error: INEXPRESSIBLE };
     const lacking = tr('{{0}} {{1}} не строится: в плоскости этой грани', [TRACE_STUCK, face.name.display]);
     const beyond =
-      rc.ctx.sections.length === 0
+      incomplete ??
+      (rc.ctx.sections.length === 0
         ? tr(
-            'Продолжить можно параллельной прямой, которую нужно доказать отдельно (например, подобием), или вспомогательной плоскостью, а этих построений метод следов не делает.',
+            'Для продолжения нужно отдельно доказать новое направление или добавить вспомогательное построение, которое платформа для этих данных пока не поддерживает.',
           )
         : tr(
-            'Продолжить можно параллельной прямой, которую нужно доказать отдельно (например, подобием), или вспомогательной плоскостью; диагональные сечения фигуры здесь не помогают, а других построений метод следов не делает.',
-          );
+            'Доступные вспомогательные плоскости не завершают построение. Для продолжения нужно отдельно доказать новое направление или добавить вспомогательное построение, которое платформа для этих данных пока не поддерживает.',
+          ));
     if (have.length === 0)
       return {
         ok: false,
@@ -160,8 +170,6 @@ export function runRoute(
       cycle.findIndex((side) => side.faces.some((f) => traceRound.get(f) === 0)),
     );
   rc.startIndex = startIndex;
-  // The shorter walk is the one shown, and between two equally long ones the walk that
-  // draws fewer faces out of turn, so the section is read around its perimeter.
   if (target) {
     const only = walk(rc, true);
     if (only.failure) return { ok: false, error: only.failure };
@@ -171,16 +179,24 @@ export function runRoute(
     };
   }
   const walks = [walk(rc, true), walk(rc, false)];
-  // Between walks equally short once their continuations are marked, the one that was shorter
-  // before stays: marking saves steps, it does not trade a parallel for an edge continued
-  // outside the figure.
+  // Semantic events and construction provenance choose the walk before presentation grouping.
+  const wiring = (candidate: Walk) =>
+    stableKey(
+      candidate.known
+        .map(({ point, how }) => [
+          pointKey(point.position),
+          how.kind,
+          'on' in how ? how.on.map((point) => pointKey(point.position)) : [],
+          how.kind === 'join' ? how.through.map((point) => pointKey(point.position)) : [],
+          how.kind === 'parallel' ? [pointKey(how.through.position), how.along.map((point) => pointKey(point.position))] : [],
+          'carrier' in how ? how.carrier.points.map((point) => point.id) : [],
+        ])
+        .sort((a, b) => compare(stableKey(a), stableKey(b))),
+    );
   const chosenWalk = walks
     .filter((candidate) => !candidate.failure)
     .sort(
-      (left, right) =>
-        left.steps.length - right.steps.length ||
-        left.steps.length + left.merges - (right.steps.length + right.merges) ||
-        left.outOfTurn - right.outOfTurn,
+      (left, right) => compareShapes(left.shape, right.shape) || compare(wiring(left), wiring(right)) || left.outOfTurn - right.outOfTurn,
     )[0];
   if (!chosenWalk) return { ok: false, error: walks[0].failure! };
   const { steps, built, shape, used, known: boardKnown } = chosenWalk;

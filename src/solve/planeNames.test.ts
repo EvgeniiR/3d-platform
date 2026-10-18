@@ -83,15 +83,25 @@ function named(id: string, names: string[]): SolveInput {
 }
 
 describe("a face the task names is written in the task's order, in every method", () => {
-  it('the geometric argument of a parallelism claim', () => {
+  it('preserves the named face while the coordinate claim uses its defining triple', () => {
     const input = named('supplement1-cube-proof-planes-add1-bcc1', ['A', 'D', 'D1', 'A1']);
-    const outcome = solve('prove-planes-parallel', { ...input, method: 'synthetic' });
+    const outcome = solve('prove-planes-parallel', { ...input, method: 'coordinate' });
     if (!outcome.ok) throw new Error(outcome.error);
     const shown = text(outcome.solution.steps);
-    expect(shown).toContain('ADD₁A₁');
+    const face = input.planeNames![0];
+    expect(
+      planeLabel(
+        face.map((point) => point.position),
+        input,
+      )?.display,
+    ).toBe('ADD₁A₁');
+    expect(shown).toContain('Плоскость ADD₁');
     expect(shown).not.toContain('AA₁D₁D');
-    // Only the named face changes: the other keeps the platform's own name.
-    expect(shown).toContain('BB₁C₁C');
+    expect(shown).toContain('Плоскость BCC₁');
+    const synthetic = solve('prove-planes-parallel', { ...input, method: 'synthetic' });
+    expect(synthetic.ok).toBe(false);
+    if (synthetic.ok) throw Error('The geometric parallelism family is not activated');
+    expect(synthetic.error).toContain('полное доказательство');
   });
 
   it('the trace method', () => {
@@ -102,7 +112,7 @@ describe("a face the task names is written in the task's order, in every method"
     expect(outcome.solution.steps[0].title).toBe('Плоскость совпадает с гранью ABB₁A₁');
   });
 
-  it('the coordinate and the geometric argument of a surface', () => {
+  it('the coordinate argument of a surface', () => {
     for (const method of ['coordinate', 'synthetic'] as const) {
       const input = named('prism6-volume', ['D1', 'C1', 'B1', 'A1', 'F1', 'E1']);
       const kind: TaskKind = 'solid-surface-area';

@@ -3,7 +3,7 @@ import { RAD_ONE, radSub } from '../../math/rad';
 import { auxiliaryId, compare, factKey, immutable, stableKey } from '../claim/identity';
 import type { Cycle, LineRef, Placement, Triple } from '../claim/types';
 import type { ClaimDemand } from '../planning/demandTypes';
-import { MetricSpine, metricLine as line, orthogonalDemand as orthogonal } from '../planning/metricDemands';
+import { MetricSpine, metricLine as line } from '../planning/metricDemands';
 import { sectionNativeFaces } from '../rules/sectionIncidence';
 import { parallelFaceSectionCycle, SECTION_AUTHORITY, sectionCapability } from '../rules/sectionSources';
 import type { SectionPlanner, SectionTraceEvent } from './types';
@@ -28,8 +28,8 @@ export const parallelFaceSectionCorners: SectionPlanner = ({ base, context, ques
     !SECTION_AUTHORITY.validate(base) ||
     route ||
     !['synthetic', 'traces'].includes(context.method) ||
-    question.kind !== 'section' ||
-    base.section?.kind !== 'section' ||
+    (question.kind !== 'section' && question.kind !== 'section-kind') ||
+    base.section?.kind !== question.kind ||
     base.section.plane !== question.plane
   )
     return [];
@@ -40,6 +40,28 @@ export const parallelFaceSectionCorners: SectionPlanner = ({ base, context, ques
   const shares = new Map<string, Division>(),
     goals: Placement[] = [],
     constructionEvents: Extract<SectionTraceEvent, { kind: 'parallel' }>[] = [];
+  if (figure.kind === 'general-prism') {
+    s.add({ kind: 'definition.general-base', source: 'figure' });
+    s.add({ kind: 'definition.general-extrusion', source: 'figure' });
+    if (figure.base.kind === 'parallelogram') {
+      const b = figure.base.cycle,
+        t = figure.top;
+      for (const [i, j, k, l] of [
+        [0, 1, 3, 2],
+        [0, 3, 1, 2],
+        [3, 2, 0, 1],
+        [1, 2, 0, 3],
+      ]) {
+        const first = line(t[i], t[j]),
+          via = line(b[i], b[j]),
+          second = line(b[k], b[l]),
+          target = line(t[k], t[l]);
+        s.add({ kind: 'parallel.transitive', first, via, second }, [parallel(first, via), parallel(via, second)]);
+        s.add({ kind: 'parallel.transitive', first, via: second, second: target }, [parallel(first, second), parallel(second, target)]);
+        s.add({ kind: 'parallel.transitive', first: via, via: second, second: target }, [parallel(via, second), parallel(second, target)]);
+      }
+    }
+  }
   for (const p of cap.anchors) if (!s.construct(p)) return [];
   for (const p of Object.keys(base.points)) {
     const d = s.division(p);
@@ -50,10 +72,6 @@ export const parallelFaceSectionCorners: SectionPlanner = ({ base, context, ques
     const plane = s.carrier([face[0], face[1], face[2]]);
     s.add({ kind: 'section.native-face', cycle: face, plane });
     return plane;
-  }
-  function nativePlane(points: readonly string[]) {
-    const face = native.find((f) => points.every((p) => f.includes(p)));
-    return face ? facePlane(face) : null;
   }
   function existence(points: readonly string[]): ClaimDemand[] {
     return points.flatMap((p) => {
@@ -129,6 +147,33 @@ export const parallelFaceSectionCorners: SectionPlanner = ({ base, context, ques
       ]);
       return ordered;
     }
+    if (cap?.family === 'parallel-face-section' && cap.orbit === 'prism-base-level' && figure?.kind === 'general-prism') {
+      const { A, B, C, D, A1, B1, C1, D1, K, L, M } = cap.roles;
+      const mapping = new Map([[K, [A, A1]], [L, [B, B1]], [M, [C, C1]], ...goals.map((g) => [g.point, [D, D1]] as [string, string[]])]);
+      const refs = triangle.map((p) => mapping.get(p));
+      if (refs.some((r) => !r)) return null;
+      const reference = refs.map((r) => r![0]) as unknown as Triple;
+      facePlane(figure.base.cycle);
+      s.add({ kind: 'section.noncollinear', cycle: figure.base.cycle, triangle: reference }, [
+        { kind: 'convex-polygon', cycle: figure.base.cycle },
+      ]);
+      const facts: ClaimDemand[] = [nc(reference)];
+      for (const at of [1, 2]) {
+        const first = refs[0]!,
+          second = refs[at]!,
+          h = triangle[0],
+          m = triangle[at];
+        for (const kind of ['parallel.midpoint-transfer', 'section.parallel-division-transfer'] as const)
+          s.add({ kind, a: first[0], b: first[1], p: second[0], q: second[1], h, m }, [
+            { kind: 'equal-directed-segments', first: first as unknown as LineRef, second: second as unknown as LineRef },
+            shares.get(h)!,
+            shares.get(m)!,
+          ]);
+        facts.push({ kind: 'equal-directed-segments', first: [h, m], second: [reference[0], reference[at]] });
+      }
+      s.add({ kind: 'section.noncollinear-transfer', triangle, reference }, facts);
+      return triangle;
+    }
     return null;
   }
   function nonparallel(triangle: Triple, a: LineRef, b: LineRef) {
@@ -191,9 +236,11 @@ export const parallelFaceSectionCorners: SectionPlanner = ({ base, context, ques
   if (cap.orbit === 'pyramid-edge-level') {
     const { A, B, C, D, S, K } = cap.roles;
     inDirection([A, B], alpha);
-    s.add({ kind: 'regular.parallel-chords', cycle: [A, B, C, D], first: line(C, D), second: line(A, B) }, [
-      { kind: 'regular-polygon', cycle: [A, B, C, D] },
-    ]);
+    if (figure.kind === 'general-pyramid') s.add({ kind: 'definition.general-base', source: 'figure' });
+    else
+      s.add({ kind: 'regular.parallel-chords', cycle: [A, B, C, D], first: line(C, D), second: line(A, B) }, [
+        { kind: 'regular-polygon', cycle: [A, B, C, D] },
+      ]);
     transfer(line(C, D), line(A, B), alpha);
     const p = meet(K, [C, D], [S, D], [S, C, D]);
     if (!p || !thales(S, [C, D], [K, p])) return [];
@@ -221,58 +268,48 @@ export const parallelFaceSectionCorners: SectionPlanner = ({ base, context, ques
         direction(carrier, alpha),
       ]);
     }
+  } else if (cap.orbit === 'prism-base-level') {
+    const { A, B, C, D, A1, B1, C1, D1, K, L, M } = cap.roles;
+    const dK = shares.get(K)!,
+      dL = shares.get(L)!;
+    for (const kind of ['parallel.midpoint-transfer', 'section.parallel-division-transfer'] as const)
+      s.add({ kind, a: A, b: A1, p: B, q: B1, h: K, m: L }, [{ kind: 'equal-directed-segments', first: [A, A1], second: [B, B1] }, dK, dL]);
+    inDirection([K, L], alpha);
+    transfer([A, B], [K, L], alpha);
+    transfer([C, D], [A, B], alpha);
+    const p = meet(M, [C, D], [D, D1], [D, C, D1]);
+    if (!p || !nonparallel([C, D, C1], [C, D], [C, C1])) return [];
+    const d = shares.get(M)!;
+    s.add({ kind: 'section.parallel-intercept', a: C, b: D, p: C1, q: D1, h: M, m: p }, [
+      { kind: 'equal-directed-segments', first: [C, D], second: [C1, D1] },
+      { kind: 'not-parallel-directions', first: [C, D], second: [C, C1] },
+      d,
+      on(p, [D, D1]),
+      parallel([M, p], [C, D]),
+    ]);
+    shares.set(p, { kind: 'division', point: p, a: D, b: D1, t: d.a === C ? d.t : radSub(RAD_ONE, d.t) });
   } else {
-    const { A, B, C, A1, B1, C1, D1, K } = cap.roles;
+    const { B, C, A1, B1, C1, D1, K } = cap.roles;
     inDirection([A1, D1], alpha);
     transfer(line(B1, C1), line(A1, D1), alpha);
     const p = meet(K, [B1, C1], [B, B1], [B, B1, C1]);
     if (!p) return [];
-    // Orthogonal projection transfers the original CC1 division onto BB1.
-    // P remains the one genuine boundary meet, not an additional projection point.
-    const plane = nativePlane([A, B, B1, A1]);
-    if (!plane) return [];
-    const carrier = line(B, B1);
-    contain(carrier, plane);
-    s.add({ kind: 'incidence.point-on-contained-line', point: p, line: carrier, plane }, [on(p, carrier), contained(carrier, plane)]);
-    const normal = line(K, p),
-      reference = line(B1, C1),
-      witnesses = [line(A1, B1), line(B, B1)] as const;
-    for (const witness of witnesses) {
-      contain(witness, plane);
-      online(B1, witness);
-      s.add({ kind: 'parallel.perpendicular-transfer', first: reference, second: normal, normal: witness }, [
-        parallel(reference, normal),
-        orthogonal(reference, witness),
+    {
+      const original = shares.get(K)!;
+      s.add({ kind: 'parallel.transitive', first: line(K, p), via: line(B1, C1), second: line(C, B) }, [
+        parallel([K, p], [B1, C1]),
+        parallel([B1, C1], [C, B]),
       ]);
+      if (!nonparallel([C, B, C1], [C, B], [C, C1])) return [];
+      s.add({ kind: 'section.parallel-intercept', a: C, b: B, p: C1, q: B1, h: K, m: p }, [
+        { kind: 'equal-directed-segments', first: [C, B], second: [C1, B1] },
+        { kind: 'not-parallel-directions', first: [C, B], second: [C, C1] },
+        original,
+        on(p, [B, B1]),
+        parallel([K, p], [C, B]),
+      ]);
+      shares.set(p, { kind: 'division', point: p, a: B, b: B1, t: original.a === C ? original.t : radSub(RAD_ONE, original.t) });
     }
-    for (const [first, second] of [witnesses, [witnesses[1], witnesses[0]]] as const)
-      s.add({ kind: 'perpendicular.two-directions', line: normal, first, second, plane, intersection: B1 }, [
-        orthogonal(normal, first),
-        orthogonal(normal, second),
-        contained(first, plane),
-        contained(second, plane),
-        on(B1, first),
-        on(B1, second),
-      ]);
-    for (const [point, foot] of [
-      [C, B],
-      [C1, B1],
-      [K, p],
-    ])
-      s.add({ kind: 'projection.foot-plane', point, foot, plane }, [
-        member(foot, plane),
-        { kind: 'line-perp-plane', line: line(point, foot), plane },
-      ]);
-    const original = shares.get(K)!;
-    s.add({ kind: 'projection.division', point: K, a: C, b: C1, foot: p, firstFoot: B, secondFoot: B1, plane }, [
-      original,
-      ...[
-        [C, B],
-        [C1, B1],
-        [K, p],
-      ].map(([point, foot]): ClaimDemand => ({ kind: 'foot-plane', point, foot, plane })),
-    ]);
-    shares.set(p, { kind: 'division', point: p, a: B, b: B1, t: original.a === C ? original.t : radSub(RAD_ONE, original.t) });
   }
   const proposed = parallelFaceSectionCycle(cap, goals);
   if (!proposed) return [];

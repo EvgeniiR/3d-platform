@@ -1,0 +1,311 @@
+/** Original native-corner references through actual searches, replay, adapters and complete presentation. */
+import { afterEach, describe, expect, it } from 'vitest';
+import { renderToString } from 'katex';
+import { Window } from 'happy-dom';
+import { setAppLocale } from '../../i18n/locale';
+import { SYMBOL_SCALE } from '../../math/dimension';
+import { displayName, escapeName, plainName } from '../../math/format';
+import { radAdd, radEq, radFromInt, radMul, radSquare, radDiv } from '../../math/rad';
+import { parseExact } from '../../math/parse';
+import { templateScene } from '../../test/scenes';
+import { LIBRARY, loadLibraryTask } from '../../tasks/library';
+import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
+import { assembleSolveInput } from '../../tasks/taskSolveInput';
+import { TEACHER_REFERENCES } from '../bench/references';
+import { inspectProofDiagnostics, serializeProofDiagnostics } from '../bench/proofDiagnostics';
+import { solve } from '../solvers';
+import { schoolTraceMeasurement } from '../traceSchoolMeasurement';
+import { traceConstruction } from '../traces';
+import { sectionKindAnswer } from '../sectionKind';
+import { classifyPolygon } from '../../geometry/polygonKind';
+import { replay } from '../claim/replay';
+import { SECTION_AUTHORITY } from '../rules/sectionSources';
+import { sectionGoalPolicy } from './goalPolicy';
+import { prepareSection } from './prepare';
+import { sectionOutcome, SECTION_ACTIVATION_ENABLED } from './publicAdapter';
+import { SECTION_AREA_PLANNERS, SECTION_KIND_PLANNERS, SECTION_RULES } from './registry';
+import { checkedTraceTeaching } from './retainedTraceTeachingCore';
+import { sectionTraceCertificate } from './traceCertificate';
+
+const cases = [
+  { id: 'cube-section-triangle', kind: 'section', trace: 3, preview: 4 },
+  { id: 'school-box-triangular-section', kind: 'section', trace: 4, preview: 4 },
+  { id: 'supplement1-cube-kind-a1bc1', kind: 'section-kind', trace: 3, preview: 3 },
+] as const;
+afterEach(() => setAppLocale('ru'));
+
+describe('complete native box-corner arguments', () => {
+  it.each(cases)(
+    '$id preserves its original complete school argument in traces and the enabled geometric preview',
+    (c) => {
+      const reference = TEACHER_REFERENCES.find((r) => r.task === c.id && r.method === 'traces')!;
+      expect(reference).toBeDefined();
+      for (const locale of ['ru', 'en'] as const) {
+        setAppLocale(locale);
+        const base = libraryInput(LIBRARY.find((t) => t.id === c.id)!).input;
+        for (const method of ['traces', 'synthetic'] as const) {
+          const input = { ...base, method },
+            prepared = prepareSection(input, c.kind, c.kind === 'section' ? SECTION_AREA_PLANNERS : SECTION_KIND_PLANNERS);
+          if (prepared.status !== 'ready') throw Error(prepared.reason);
+          const outcome = method === 'traces' ? solve(c.kind, input) : sectionOutcome(c.kind, input, true);
+          if (!outcome?.ok || outcome.diagnostics?.kind !== 'semantic-proof')
+            throw Error(outcome?.ok ? 'Expected complete semantic proof' : outcome?.error);
+          const { proof, blocks } = outcome.diagnostics;
+          expect(proof.context.method).toBe(method);
+          expect(sectionTraceCertificate(prepared.plans[0].snapshot, prepared.plans[0].recipe, proof)).not.toBeNull();
+          expect(proof.applications.flatMap((a) => a.introduces)).toEqual([]);
+          expect(proof.applications.filter((a) => a.rule === 'metric.pythagoras')).toHaveLength(3);
+          expect(Object.values(blocks).flat()).toHaveLength(proof.applications.length);
+          expect(new Set(Object.values(blocks).flat())).toEqual(new Set(proof.applications.map((a) => a.id)));
+          const root = proof.applications.find((a) => a.id === proof.root.app)!.outputs[proof.root.output];
+          if (reference.expected.quantity === 'area') {
+            expect(root.kind).toBe('section-area-sq');
+            if (root.kind === 'section-area-sq') expect(radEq(root.value, reference.expected.squared)).toBe(true);
+          } else {
+            expect(reference.expected.quantity).toBe('polygon-kind');
+            expect(root.kind).toBe('section-kind');
+            if (root.kind === 'section-kind') expect(root.value).toBe('equilateral-triangle');
+          }
+          expect(outcome.solution.steps.length).toBeLessThanOrEqual(method === 'traces' ? c.trace : c.preview);
+          expect(outcome.solution.steps.flatMap((s) => s.lines).join(' ')).not.toMatch(/\\vec|\\times|\\begin\{vmatrix\}/);
+          const serialized = JSON.parse(JSON.stringify(serializeProofDiagnostics(outcome.diagnostics, outcome.solution.steps, method)));
+          expect(inspectProofDiagnostics(serialized, outcome.solution.steps, method).structuralIssues).toEqual([]);
+          for (const step of outcome.solution.steps) {
+            expect(step.cues.length).toBeGreaterThan(0);
+            expect(step.note!.length).toBeLessThanOrEqual(340);
+            expect(step.lines.length).toBeLessThanOrEqual(9);
+            for (const line of step.lines) {
+              expect(line).not.toMatch(/[А-Яа-яЁё]/);
+              const holder = new Window().document.createElement('div');
+              holder.innerHTML = renderToString(line, { output: 'mathml', throwOnError: true });
+              expect(holder.querySelector('mfrac mfrac')).toBeNull();
+              for (const side of line.split('=')) expect((side.match(/[+]/g) ?? []).length).toBeLessThanOrEqual(1);
+            }
+            if (locale === 'en') expect(step.title + step.note).not.toMatch(/[А-Яа-яЁё]/);
+            if (locale === 'en' && c.id === 'school-box-triangular-section') {
+              expect(step.title + step.note).not.toMatch(/equilateral/);
+            }
+            expect(step.lines.join(' ')).not.toMatch(/:\\left\(\d+\\right\)/);
+          }
+        }
+        expect(SECTION_ACTIVATION_ENABLED).toBe(true);
+        expect(sectionOutcome(c.kind, { ...base, method: 'synthetic' }, false)).toBeNull();
+      }
+    },
+    120_000,
+  );
+
+  it.each([
+    ['1/2', '3', '4', 'vertex'],
+    ['1/2', '3', '4', 'center'],
+    ['7/3', '5/2', '2', 'vertex'],
+    ['7/3', '5/2', '2', 'center'],
+    ['2', '2', '2', 'vertex'],
+    ['5/2', '5/2', '5/2', 'center'],
+    ['sqrt(2)', '3/2', 'sqrt(3)', 'vertex'],
+    ['sqrt(2)', 'sqrt(2)', 'sqrt(2)', 'center'],
+  ] as const)('keeps exact native-corner area at dimensions %s/%s/%s from %s', (a, b, c, origin) => {
+    const scene = templateScene('box', { a, b, c, origin }),
+      input = { ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: ['B', 'D', 'A1'] } }), method: 'traces' as const };
+    const outcome = solve('section', input);
+    if (!outcome.ok || outcome.diagnostics?.kind !== 'semantic-proof') throw Error('Expected finite corner continuation');
+    const proof = outcome.diagnostics.proof;
+    const root = proof.applications.find((app) => app.id === proof.root.app)!.outputs[proof.root.output];
+    const x = parseExact(a),
+      y = parseExact(b),
+      z = parseExact(c),
+      expected = radDiv(radAdd(radAdd(radSquare(radMul(x, y)), radSquare(radMul(x, z))), radSquare(radMul(y, z))), radFromInt(4))!;
+    expect(root.kind).toBe('section-area-sq');
+    if (root.kind === 'section-area-sq') expect(radEq(root.value, expected)).toBe(true);
+    expect(outcome.solution.steps).toHaveLength(3);
+  });
+
+  it('retains both exact radical terms when equal checked squared edges combine into a product', () => {
+    for (const locale of ['ru', 'en'] as const)
+      for (const kind of ['section', 'section-kind'] as const) {
+        setAppLocale(locale);
+        const scene = templateScene('box', { a: '1+sqrt(2)', b: '1+sqrt(2)', c: '1+sqrt(2)', origin: 'center' });
+        const base = assembleSolveInput({ scene, taskKind: kind, slots: { plane: ['B', 'D', 'A1'] } });
+        for (const method of ['traces', 'synthetic'] as const) {
+          const input = { ...base, method },
+            outcome = method === 'traces' ? solve(kind, input) : sectionOutcome(kind, input, true);
+          if (!outcome?.ok || outcome.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked additive-edge winner');
+          expect(outcome.solution.steps).toHaveLength(3);
+          const prepared = prepareSection(input, kind, kind === 'section' ? SECTION_AREA_PLANNERS : SECTION_KIND_PLANNERS);
+          if (prepared.status !== 'ready') throw Error(prepared.reason);
+          const snapshot = prepared.plans[0].snapshot,
+            proof = outcome.diagnostics.proof;
+          const ordinary = checkedTraceTeaching(snapshot, proof, ['area.equilateral', 'section.kind-goal']);
+          expect(() => ordinary.literal(parseExact('3+2*sqrt(2)'))).toThrow('compact trace scalar');
+          const reviewed = checkedTraceTeaching(snapshot, proof, ['area.equilateral', 'section.kind-goal'], 2);
+          expect(reviewed.literal(parseExact('3+2*sqrt(2)'))).toBe('3+2\\sqrt{2}');
+          expect(() => reviewed.literal(parseExact('1+sqrt(2)+sqrt(3)'))).toThrow('compact trace scalar');
+          const rows = outcome.solution.steps.flatMap((s) => s.lines);
+          expect(rows.filter((line) => line.includes('2\\cdot \\left(3+2\\sqrt{2}\\right)=6+4\\sqrt{2}'))).toHaveLength(3);
+          expect(outcome.diagnostics.proof.applications.filter((a) => a.rule === 'metric.pythagoras')).toHaveLength(3);
+          if (kind === 'section') {
+            const proof = outcome.diagnostics.proof,
+              root = proof.applications.find((a) => a.id === proof.root.app)!.outputs[proof.root.output];
+            expect(root.kind).toBe('section-area-sq');
+            if (root.kind === 'section-area-sq') expect(radEq(root.value, parseExact('(51+36*sqrt(2))/4'))).toBe(true);
+            expect(rows.some((line) => line.startsWith('S=\\dfrac{1}{4}\\cdot \\left(6+4\\sqrt{2}\\right)'))).toBe(true);
+          }
+          for (const step of outcome.solution.steps) {
+            expect(step.lines.length).toBeLessThanOrEqual(9);
+            for (const line of step.lines) {
+              expect(line).not.toMatch(/[А-Яа-яЁё]/);
+              const holder = new Window().document.createElement('div');
+              holder.innerHTML = renderToString(line, { output: 'mathml', throwOnError: true });
+              expect(holder.querySelector('mfrac mfrac')).toBeNull();
+            }
+          }
+        }
+      }
+  });
+
+  it.each([
+    ['1+sqrt(2)', '3', '4'],
+    ['sqrt(2)+sqrt(3)', '2', '5'],
+  ])('honestly retains a bounded no-goal search at additive edges %s/%s/%s', (a, b, c) => {
+    const scene = templateScene('box', { a, b, c, origin: 'vertex' }),
+      input = { ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: ['B', 'D', 'A1'] } }), method: 'traces' as const },
+      outcome = solve('section', input);
+    expect(outcome.ok).toBe(false);
+    expect(outcome.search?.status).toBe('searched');
+    if (outcome.search?.status !== 'searched') throw Error('Expected actual bounded search evidence');
+    expect(outcome.search.outcome).toBe('not-found');
+    expect(outcome.search.reason).toBe('budget');
+    expect(outcome.search.stats.goals).toBe(0);
+    expect(outcome.search.stats.caps).toContain('alternatives');
+    if (!outcome.ok) expect(outcome.error).toContain('Не удалось завершить точное школьное доказательство');
+  });
+
+  it('retains authored native names and two separate scale wrappers around the full triangle proof', () => {
+    const loaded = loadLibraryTask(LIBRARY.find((t) => t.id === 'cube-section-triangle')!);
+    if (!loaded.ok) throw Error(loaded.error);
+    const scene = structuredClone(loaded.loaded.scene);
+    scene.points.find((p) => p.name === 'B')!.name = 'B9';
+    const input = {
+      ...assembleSolveInput({ scene, taskKind: 'section', slots: loaded.loaded.slots }),
+      method: 'traces' as const,
+      scale: SYMBOL_SCALE,
+    };
+    const outcome = solve('section', input);
+    if (!outcome.ok || outcome.diagnostics?.kind !== 'semantic-proof') throw Error('Expected native triangle trace proof');
+    expect(outcome.solution.steps.filter((s) => outcome.diagnostics!.blocks[s.id])).toHaveLength(3);
+    expect(outcome.solution.steps.filter((s) => s.id === 'scale-normalization')).toHaveLength(1);
+    expect(outcome.solution.steps.filter((s) => s.id === 'scale-restore')).toHaveLength(1);
+    expect(outcome.solution.answerTex).toContain('a^{2}');
+    expect(outcome.solution.steps.flatMap((s) => s.cues).some((c) => c.kind === 'point' && c.label && plainName(c.label) === 'B9')).toBe(
+      true,
+    );
+  });
+
+  it('leaves other native orbits and non-equilateral classification outside the trace admission domain', () => {
+    const box = libraryInput(LIBRARY.find((t) => t.id === 'school-box-triangular-section')!).input;
+    expect(schoolTraceMeasurement('section-kind', { ...box, method: 'traces' })).toBeNull();
+    const rectangle = libraryInput(LIBRARY.find((t) => t.id === 'supplement1-cube-abc1d1')!).input;
+    expect(schoolTraceMeasurement('section', { ...rectangle, method: 'traces' })).toBeNull();
+  });
+});
+
+describe('native trace classification answer compatibility', () => {
+  it('retains the original public answer alongside the complete three-step native proof', () => {
+    const input = { ...libraryInput(LIBRARY.find((task) => task.id === 'supplement1-cube-kind-a1bc1')!).input, method: 'traces' as const };
+    const outcome = solve('section-kind', input);
+    if (!outcome.ok || outcome.diagnostics?.kind !== 'semantic-proof') throw Error('Expected the native school proof');
+    expect(outcome.solution.answerTex).toBe('A_{1}B=BC_{1}=C_{1}A_{1}');
+    expect(outcome.solution.answerText).toBe('Сечение A₁BC₁ — равносторонний треугольник');
+    expect(outcome.solution.steps).toHaveLength(3);
+    const finalStep = outcome.solution.steps.at(-1)!;
+    expect(outcome.diagnostics.blocks[finalStep.id]).toContain(outcome.diagnostics.proof.root.app);
+    expect(outcome.search).toMatchObject({ status: 'searched', family: 'trace-section', strategy: 'native-section', outcome: 'proved' });
+    if (outcome.search?.status !== 'searched') throw Error('Expected retained actual search evidence');
+    expect(outcome.search.attempts.length).toBeGreaterThan(0);
+    expect(outcome.search.stats.goals).toBeGreaterThan(0);
+    const proof = outcome.diagnostics.proof;
+    const root = proof.applications.find((app) => app.id === proof.root.app)!.outputs[proof.root.output];
+    expect(root).toMatchObject({ kind: 'section-kind', value: 'equilateral-triangle' });
+    expect(proof.applications.filter((app) => app.rule === 'metric.pythagoras')).toHaveLength(3);
+    const prepared = prepareSection(input, 'section-kind', SECTION_KIND_PLANNERS);
+    if (prepared.status !== 'ready') throw Error(prepared.reason);
+    expect(sectionTraceCertificate(prepared.plans[0].snapshot, prepared.plans[0].recipe, proof)).not.toBeNull();
+    const snapshot = prepared.plans[0].snapshot;
+    expect(
+      replay(
+        snapshot,
+        { root: proof.root, applications: proof.applications.map((app) => app.id) },
+        Object.fromEntries(proof.applications.map((app) => [app.id, app])),
+        SECTION_RULES,
+        prepared.plans[0].limits,
+        SECTION_AUTHORITY,
+        { context: prepared.context, goalPolicy: sectionGoalPolicy(snapshot, prepared.context) },
+      ),
+    ).toMatchObject({ ok: true });
+  });
+
+  it.each([false, true])('follows every authored triangular cycle with renamed source points = %s', (renamed) => {
+    const names = renamed ? { A1: 'Q7', B: 'R2', C1: 'T9' } : { A1: 'A1', B: 'B', C1: 'C1' };
+    const scene = templateScene('cube', { a: '5/2', origin: 'center' });
+    for (const point of scene.points) if (point.name in names) point.name = names[point.name as keyof typeof names];
+    for (const refs of [
+      ['A1', 'B', 'C1'],
+      ['B', 'C1', 'A1'],
+      ['C1', 'A1', 'B'],
+      ['A1', 'C1', 'B'],
+      ['C1', 'B', 'A1'],
+      ['B', 'A1', 'C1'],
+    ]) {
+      const cycle = refs.map((ref) => names[ref as keyof typeof names]);
+      for (const locale of ['ru', 'en'] as const) {
+        setAppLocale(locale);
+        const base = assembleSolveInput({ scene, taskKind: 'section-kind', slots: { plane: [...refs].reverse() } });
+        // The statement's complete polygon name takes precedence over the plane slot's order.
+        const input = {
+          ...base,
+          method: 'traces' as const,
+          planeNames: [refs.map((ref) => base.allPoints!.find((point) => point.id === ref)!)],
+        };
+        const outcome = solve('section-kind', { ...input, faces: [...input.faces!].reverse() });
+        if (!outcome.ok || outcome.diagnostics?.kind !== 'semantic-proof') throw Error('Expected the renamed native school proof');
+        const tex = cycle.map(escapeName);
+        expect(outcome.solution.answerTex).toBe(`${tex[0]}${tex[1]}=${tex[1]}${tex[2]}=${tex[2]}${tex[0]}`);
+        const region = cycle.map(displayName).join('');
+        expect(outcome.solution.answerText).toBe(
+          locale === 'ru' ? `Сечение ${region} — равносторонний треугольник` : `Section ${region} is equilateral triangle`,
+        );
+        expect(outcome.solution.steps).toHaveLength(3);
+        const prepared = prepareSection(input, 'section-kind', SECTION_KIND_PLANNERS);
+        if (prepared.status !== 'ready') throw Error(prepared.reason);
+        const snapshot = prepared.plans[0].snapshot;
+        expect(snapshot.admission!.question!.plane.refs).toEqual([...refs].reverse());
+        expect(snapshot.planes[prepared.question.plane]).toEqual({ triple: [...refs].reverse(), displayOrder: refs });
+        const proof = outcome.diagnostics.proof;
+        expect(
+          replay(
+            snapshot,
+            { root: proof.root, applications: proof.applications.map((app) => app.id) },
+            Object.fromEntries(proof.applications.map((app) => [app.id, app])),
+            SECTION_RULES,
+            prepared.plans[0].limits,
+            SECTION_AUTHORITY,
+            { context: prepared.context, goalPolicy: sectionGoalPolicy(snapshot, prepared.context) },
+          ),
+        ).toMatchObject({ ok: true });
+        const rows = outcome.solution.steps.flatMap((step) => step.lines);
+        expect(rows).toContain(`\\Sigma=${tex.join('')}`);
+        expect(rows).toContain(`\\triangle ${tex.join('')}`);
+        expect(rows).toContain(outcome.solution.answerTex);
+        expect(rows.join(' ')).not.toMatch(/[А-Яа-яЁё]/);
+        expect(outcome.solution.steps.at(-1)!.title).toBe(locale === 'ru' ? 'Равносторонний треугольник' : 'Equilateral triangle');
+        const construction = traceConstruction(input);
+        if (!construction.ok) throw Error(construction.error);
+        expect({ answerTex: outcome.solution.answerTex, answerText: outcome.solution.answerText }).toEqual(
+          sectionKindAnswer(classifyPolygon(construction.polygon), construction.labels),
+        );
+        expect(outcome.solution.answerTex).not.toMatch(/\\text\{|[А-Яа-яЁё]/);
+        expect(outcome.solution.steps.flatMap((step) => step.lines).join(' ')).not.toMatch(/\\vec|\\times|\\begin\{vmatrix\}/);
+      }
+    }
+  });
+});

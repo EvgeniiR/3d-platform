@@ -1,6 +1,6 @@
 /** Direction evidence remains a consumed theorem hypothesis, including signed scale relations. */
 import { radIsZero } from '../../math/rad';
-import { factKey } from '../claim/identity';
+import { canonicalLine, compare, factKey, stableKey } from '../claim/identity';
 import type { Claim, LineRef } from '../claim/types';
 import { direction, makeRule, result, sameLine } from './pilotIncidence';
 
@@ -57,9 +57,43 @@ export const parallelTransitive = makeRule({
   chapter: 'parallelism',
   cost: 1,
   *bindings(view) {
+    const seen = new Set<string>();
     for (const binding of view.requestedParallelBindings ?? []) {
       if (!view.spend()) return;
-      if (binding.kind === 'parallel.transitive') yield binding;
+      if (binding.kind !== 'parallel.transitive') continue;
+      seen.add(stableKey(binding));
+      yield binding;
+    }
+    // Join actual direction relations through their common carrier; arbitrary line tuples
+    // and coordinate-selected directions never become theorem hypotheses.
+    const adjacency = new Map<string, { via: LineRef; ends: Map<string, LineRef> }>();
+    for (const { claim } of view.facts) {
+      if (!view.spend()) return;
+      if (!isParallelEvidence(claim)) continue;
+      for (const [via, end] of [
+        [claim.first, claim.second],
+        [claim.second, claim.first],
+      ] as const) {
+        if (!view.spend()) return;
+        const canonical = canonicalLine(via),
+          key = stableKey(canonical);
+        const group = adjacency.get(key) ?? { via: canonical, ends: new Map<string, LineRef>() };
+        const other = canonicalLine(end);
+        group.ends.set(stableKey(other), other);
+        adjacency.set(key, group);
+      }
+    }
+    for (const [, group] of [...adjacency].sort(([a], [b]) => compare(a, b))) {
+      const ends = [...group.ends].sort(([a], [b]) => compare(a, b)).map(([, end]) => end);
+      for (let a = 0; a < ends.length; a++)
+        for (let b = a + 1; b < ends.length; b++) {
+          if (!view.spend()) return;
+          const binding = { kind: 'parallel.transitive' as const, first: ends[a], via: group.via, second: ends[b] };
+          const key = stableKey(binding);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          yield binding;
+        }
     }
   },
   hypotheses(snapshot, { first, via, second }, facts) {

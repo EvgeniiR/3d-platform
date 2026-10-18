@@ -1,11 +1,11 @@
 /**
- * The refusals a wave declares. A method that answers a task by restating what the figure gives is made honest by
- * refusing it; the ratchet accepts that loss of support only for the cases named here, each with the reason it is right.
+ * Explicit unsupported task/method pairs, including coverage lost when an engine is retired.
+ * The ratchet accepts support loss only for named cases with a reason; answer checks remain independent.
  */
-import { caseKey } from './scorer';
+import { caseKey, type BenchmarkBaseline } from './scorer';
 
-export const REFUSAL_TAGS = ['honest-method', 'off-scope'] as const;
-export type RefusalTag = (typeof REFUSAL_TAGS)[number];
+const REFUSAL_TAGS = ['honest-method', 'off-scope', 'engine-retired'] as const;
+type RefusalTag = (typeof REFUSAL_TAGS)[number];
 
 export interface DeclaredRefusal {
   readonly task: string;
@@ -42,4 +42,25 @@ export function parseRefusals(value: unknown): readonly DeclaredRefusal[] {
     seen.add(key);
   }
   return value.refusals as readonly DeclaredRefusal[];
+}
+
+/**
+ * Writing a baseline keeps the solved record of a pair whose engine was retired and that still
+ * refuses: the loss stays measurable and declared instead of being baked into the new baseline.
+ */
+export function retainRetiredLosses(
+  next: BenchmarkBaseline,
+  previous: BenchmarkBaseline,
+  declared: readonly DeclaredRefusal[],
+): BenchmarkBaseline {
+  const retired = new Set(declared.filter((entry) => entry.tag === 'engine-retired').map(caseKey));
+  const earlier = new Map(previous.records.map((record) => [caseKey(record), record]));
+  return {
+    ...next,
+    records: next.records.map((record) => {
+      const key = caseKey(record);
+      const solved = earlier.get(key);
+      return record.status === 'refused' && retired.has(key) && solved?.status === 'ok' ? solved : record;
+    }),
+  };
 }

@@ -5,6 +5,8 @@ import type { Claim, ClaimPattern } from './types';
 
 export function factShape(claim: Claim | ClaimPattern): string {
   switch (claim.kind) {
+    case 'polygon-partition':
+      return factKey(claim);
     case 'solid-surface-area':
       return factKey({ ...claim, terms: [] });
     case 'angle':

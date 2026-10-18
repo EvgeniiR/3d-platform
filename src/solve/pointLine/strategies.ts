@@ -1,3 +1,4 @@
+import { recipeAlternatives } from '../planning/recipeAlternatives';
 /** Finite point-line recipes; geometric predicates select witnesses, while demands prove them. */
 import { radEq, radFromRat } from '../../math/rad';
 import { rat } from '../../math/rational';
@@ -299,8 +300,9 @@ function planeFoot(spine: MetricSpine, point: string, foot: string, plane: strin
   if (centred && (figure.kind === 'regular-pyramid' || figure.kind === 'regular-tetrahedron')) {
     const centre: ClaimDemand = { kind: 'polygon-centre', point: foot, cycle };
     spine.add({ kind: 'pyramid.height-direction', apex: point, centre: foot, base: plane }, [centre]);
-    if (figure.kind === 'regular-pyramid') spine.add({ kind: 'pyramid.stated-height', apex: point, centre: foot, base: plane }, [centre]);
-    else if (!spine.ensureLength(point, foot)) return false;
+    if (figure.kind === 'regular-pyramid') {
+      if (!spine.pyramidHeight(foot)) return false;
+    } else if (!spine.ensureLength(point, foot)) return false;
   } else if (nativeNormal(figure, cycle, [point, foot])) {
     if (!spine.ensureLength(point, foot)) return false;
   } else {
@@ -436,8 +438,7 @@ export const planPointLine: DistancePlanner = ({ question, base, context, route 
   if (Object.keys(base.points).length > 64 || ![point, ...line].every((p) => !!resolvePoint(base, p))) return [];
   const [a, b] = line.map((p) => resolvePoint(base, p)!);
   if (vIsZero(vSub(a, b))) return [];
-  const metric = hexagonalAltitude(base, point, line) ?? metricPlan(base, point, line);
-  if (holds(base, { kind: 'on-line', point, line })) return metric ? [metric] : [];
-  const three = squareApothem(base, point, line) ?? threePlan(base, point, line);
-  return [metric, three].filter((plan): plan is DistanceRecipe => !!plan);
+  const metric = [hexagonalAltitude(base, point, line), metricPlan(base, point, line)];
+  if (holds(base, { kind: 'on-line', point, line })) return recipeAlternatives(metric);
+  return recipeAlternatives([...metric, squareApothem(base, point, line), threePlan(base, point, line)]);
 };

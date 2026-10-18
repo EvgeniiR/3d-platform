@@ -17,8 +17,9 @@ import type { PreparedSolidTask, SolidKind, SolidPreparation, SolidQuestion, Sol
 export interface SolidSolveOptions {
   readonly rules?: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
+  readonly candidateBudget?: number;
 }
-export type SolidOutcome =
+export type SolidOutcome = (
   | Exclude<SolidPreparation, PreparedSolidTask>
   | Exclude<CompetitionResult<SolidValue>, { status: 'proved' }>
   | (CompetitionCertificate<SolidValue> & {
@@ -40,7 +41,8 @@ export type SolidOutcome =
         readonly requiredRows: number;
         readonly summands: number;
       };
-    });
+    })
+) & { readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[] };
 
 export function solidGoal(question: SolidQuestion) {
   const target = immutable(question),
@@ -83,9 +85,6 @@ export function solidGoalPolicy(snapshot: ProofSnapshot, question: SolidQuestion
         exactNativeTarget(candidate, target) &&
         !!claim &&
         goal(claim) &&
-        (target.kind === 'solid-volume'
-          ? ['solid.prism-volume', 'solid.pyramid-volume', 'solid.tetrahedron-volume', 'solid.octahedron-volume'].includes(root.rule)
-          : root.rule === 'solid.surface-sum') &&
         (proof.context.method === 'synthetic' || (target.kind === 'solid-volume' && proof.context.method === 'volume'))
       );
     },
@@ -100,20 +99,14 @@ export function solvePreparedSolid(task: PreparedSolidTask, options: SolidSolveO
     return { status: 'outside-framework', reason: 'method' };
   if (
     !task.plans.length ||
-    task.plans.length > 2 ||
     new Set(task.plans.map((p) => p.recipe.id)).size !== task.plans.length ||
-    task.plans.some(
-      ({ snapshot, recipe }) =>
-        !exactNativeTarget(snapshot, task.question) ||
-        Object.keys(recipe.auxiliaries).length > 3 ||
-        Object.values(snapshot.points).filter((p) => p.origin === 'auxiliary').length > 3,
-    )
+    task.plans.some(({ snapshot }) => !exactNativeTarget(snapshot, task.question))
   )
     return { status: 'invalid-input', reason: 'definitions' };
   const registry = options.rules ?? SOLID_RULES,
     goal = solidGoal(task.question),
     policy = createSolidRenderPolicy(task.plans.map((p) => p.snapshot));
-  const found = compete<SolidValue>({
+  const searched = compete<SolidValue>({
     plans: task.plans.map(({ recipe, snapshot }) => ({
       id: recipe.id,
       snapshot,
@@ -121,6 +114,7 @@ export function solvePreparedSolid(task: PreparedSolidTask, options: SolidSolveO
       goal,
       goalPolicy: solidGoalPolicy(snapshot, task.question),
     })),
+    candidateBudget: options.candidateBudget,
     context: task.context,
     authority: FIGURE_AUTHORITY,
     registry,
@@ -133,6 +127,11 @@ export function solvePreparedSolid(task: PreparedSolidTask, options: SolidSolveO
         ? radEq(a.squared, b.squared)
         : 'terms' in a && 'terms' in b && stableKey(canonicalSurfaceTerms(a.terms)) === stableKey(canonicalSurfaceTerms(b.terms)),
   });
+  const found = {
+    ...searched,
+    generation: task.generation,
+    ...(searched.status === 'proved' && task.generation?.some((stage) => stage.capHit) ? { search: 'bounded' as const } : {}),
+  };
   if (found.status !== 'proved') return found;
   try {
     const result = renderSolidSolution(found.snapshot, found.proof, registry, task.question, policy, found.renderPlan);

@@ -91,7 +91,7 @@ export function markEdited(state: AppState, role: 'vertex' | 'aux'): boolean {
  * Which of the candidate points nothing else needs once these segments are gone.
  *
  * The one answer to “does anyone else still hold this point?”: another line, another point's
- * definition, a circle, a body, a task field, the statement, an unfinished construction.
+ * definition, a circle, a body, a polyhedron, a task field, the statement, an unfinished construction.
  * Written once, because the bulk cleanup of drawn lines and the removal of a section's own
  * vertices must not disagree about what “is no longer needed by anyone” means. A construction
  * named by the statement or held by a task field therefore survives both of them.
@@ -110,6 +110,7 @@ export function orphanedPoints(state: AppState, remaining: readonly Segment[], c
   for (const circle of state.scene.circles) for (const ref of circle.refs) used.add(ref);
   for (const section of state.scene.sections) for (const ref of section.plane) used.add(ref);
   for (const body of state.scene.bodies) for (const ref of bodyRefs(body)) used.add(ref);
+  for (const polyhedron of state.scene.polyhedra) for (const ref of polyhedron.refs) used.add(ref);
   for (const slot of Object.values(state.slots)) for (const id of slotIds(slot)) used.add(id);
   for (const reference of statementReferences(state.statement)) {
     if (reference.kind === 'point') used.add(reference.pointId);

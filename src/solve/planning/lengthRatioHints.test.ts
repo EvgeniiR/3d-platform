@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { graphRule, R, world } from '../claim/core.testSupport';
 import type { RuleBinding, RuleSpec, RuleView } from '../claim/types';
-import { focusRules } from './focus';
+import { focusRules as inferRules } from './focus';
+const focusRules: typeof inferRules = (snapshot, demands, registry, ruleIds, options) =>
+  inferRules(snapshot, demands, registry, ruleIds, { finiteOnly: true, ...options });
 
 type RatioBinding = Extract<RuleBinding, { kind: 'measure.ratio-lengths' | 'measure.ratio-scale' }>;
 const length: RatioBinding = { kind: 'measure.ratio-lengths', numerator: ['B', 'A'], denominator: ['D', 'C'] };
@@ -83,8 +85,7 @@ describe('per-rule ordered length-ratio proposal hints', () => {
     expect(lengths.seen).toEqual([]);
     expect(collect(focusedLengths, 2)).toEqual({ proposals: [], charges: 2 });
     expect(collect(focusedLengths).proposals.map((p) => p.binding)).toEqual([length]);
-    const [disabled] = focusRules(snapshot, [{ binding: length, facts: [] }], [lengths.rule], []);
-    expect(collect(disabled).proposals).toEqual([]);
+    expect(() => focusRules(snapshot, [{ binding: length, facts: [] }], [lengths.rule], [])).toThrow('disables a requested rule');
     expect([...lengths.rule.propose({ snapshot, facts: [], spend: () => true })]).toEqual([]);
   });
 });

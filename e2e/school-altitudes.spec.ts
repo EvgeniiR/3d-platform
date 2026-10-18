@@ -22,7 +22,7 @@ for (const profile of ['desktop', 'touch-board'] as const) {
       deviceScaleFactor: profile === 'touch-board' ? 2 : 1,
       hasTouch: profile === 'touch-board',
     });
-    test('the isosceles area argument displays its midpoint and auxiliary altitude only with the relevant step', async ({ page }) => {
+    test('the plane-angle argument displays its midpoint and auxiliary segment only with the relevant steps', async ({ page }) => {
       if (profile === 'touch-board') await useCoarsePointer(page);
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
@@ -32,19 +32,20 @@ for (const profile of ['desktop', 'touch-board'] as const) {
       const library = libraryDialog(page);
       await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
       await library.getByRole('button', { name: 'Все задачи' }).click();
-      await library.getByLabel('Фигура в задачнике', { exact: true }).selectOption('triangular-prism');
-      await library.locator('.library-item').filter({ hasText: 'расстояние до диагонали боковой грани' }).click();
+      await library.getByLabel('Фигура в задачнике', { exact: true }).selectOption('cube');
+      await library.locator('.library-item').filter({ hasText: 'угол между плоскостями ABC и BDC₁' }).click();
       await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
       // The method the task carries lands with the task, and overwrites one chosen earlier
       // (see e2e/school-angles.spec.ts): wait for the name before answering the panel.
-      await expectOpenedTask(page, /расстояние до диагонали боковой грани/);
+      await expectOpenedTask(page, /угол между плоскостями ABC и BDC₁/);
       await chooseMethod(page, 'synthetic');
       await openWalkthrough(page);
       await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-      const altitude = stepRows(page, 'Высота через площадь равнобедренного треугольника');
+      const altitude = stepRows(page, 'Середина отрезка BD');
+      const lengths = stepRows(page, 'Длины отрезков BD, BC₁, C₁D');
       await altitude.locator('button.step').click();
-      await expect(page.locator('.scene-label--cue').filter({ hasText: /^M$/ })).toBeVisible();
-      await expect(page.locator('.scene-label--cue').filter({ hasText: 'C₁M' })).toBeVisible();
+      await expect(page.locator('.scene-label--cue').filter({ hasText: /^H$/ })).toBeVisible();
+      await expect(page.locator('.scene-label--cue').filter({ hasText: 'CH' })).toBeVisible();
       await expect(altitude.locator('.katex-error')).toHaveCount(0);
       await expect(page.locator('.answer__value')).toHaveCount(0);
       await page.waitForSelector('.viewport canvas');
@@ -55,10 +56,10 @@ for (const profile of ['desktop', 'touch-board'] as const) {
       await expect(page.locator('.answer__value')).toBeVisible();
       await nextFrames(page);
       await page.screenshot({ path: `${evidence}/${profile}-isosceles-altitude-answer.png` });
-      await page.locator('.step').first().click();
-      await expect(page.locator('.scene-label--cue').filter({ hasText: /^M$/ })).toHaveCount(0);
+      await lengths.locator('button.step').click();
+      await expect(page.locator('.scene-label--cue').filter({ hasText: /^H$/ })).toHaveCount(0);
       await altitude.locator('button.step').click();
-      await expect(page.locator('.scene-label--cue').filter({ hasText: /^M$/ })).toBeVisible();
+      await expect(page.locator('.scene-label--cue').filter({ hasText: /^H$/ })).toBeVisible();
       await page.getByRole('button', { name: 'Свернуть шаги', exact: true }).click();
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);
       await chooseMethod(page, 'coordinate');

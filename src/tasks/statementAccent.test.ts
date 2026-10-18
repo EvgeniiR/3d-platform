@@ -91,6 +91,30 @@ const CORPUS: { kind: TaskKind; input: Parameters<typeof solve>[1] }[] = [
   { kind: 'triangle-area', input: { slots: { tri: [B, D, C1] } } },
   { kind: 'tetrahedron-volume', input: { slots: { tetra: [A, B, D, A1] } } },
   {
+    kind: 'volume-ratio',
+    input: {
+      slots: {},
+      targetSlots: { numerator: 'polyhedron-A+A1+B+D', denominator: 'figure' },
+      polyhedra: [
+        {
+          id: 'polyhedron-A+A1+B+D',
+          label: 'тетраэдр ABDA₁',
+          name: 'ABDA₁',
+          refs: ['A', 'B', 'D', 'A1'],
+          faces: [
+            [A, B, D],
+            [A, B, A1],
+            [A, D, A1],
+            [B, D, A1],
+          ].map((face) => face.map((point) => point.position)),
+          error: null,
+        },
+      ],
+      faces: cubeFaces,
+      allPoints: cubePoints,
+    },
+  },
+  {
     kind: 'solid-volume',
     input: { slots: { body: [] }, targets: { 'solid-volume': cylinder.id }, bodies: [cylinder] },
   },
@@ -176,7 +200,8 @@ function accentsShown(kind: TaskKind, field: SlotSpec, input: Parameters<typeof 
   const outcome = solve(kind, input);
   if (!outcome.ok) throw new Error(`${kind}: ${outcome.error}`);
   const chosen = (input.slots[field.key] ?? []).map((point) => point.position);
-  const bodyId = field.target ? (input.targets?.[kind] ?? null) : null;
+  // A question with two bodies names each by its role; the single legacy map is for one body field.
+  const bodyId = field.target ? (input.targetSlots?.[field.key] ?? input.targets?.[kind] ?? null) : null;
   const colors = new Set<FieldAccent>();
   for (const cue of [...outcome.solution.steps.flatMap((step) => step.cues), ...outcome.solution.cues]) {
     // `aux` and `focus` are not accents and never distinguish one object of the question

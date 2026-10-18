@@ -61,7 +61,11 @@ export function renderTopologicalOrder<T>(
 }
 
 type Group = readonly string[];
-function quotient<A extends RenderApplication>(graph: RenderGraph<A>, groups: readonly Group[]) {
+function quotient<A extends RenderApplication>(
+  graph: RenderGraph<A>,
+  groups: readonly Group[],
+  priority?: (applications: readonly A[]) => number,
+) {
   const owner = new Map(groups.flatMap((group, index) => group.map((id) => [id, index] as const)));
   const dependencies = new Map(groups.map((_, index) => [index, new Set<number>()]));
   for (const [id, parents] of graph.dependencies) {
@@ -69,11 +73,17 @@ function quotient<A extends RenderApplication>(graph: RenderGraph<A>, groups: re
       if (owner.get(parent) !== owner.get(id)) dependencies.get(owner.get(id)!)!.add(owner.get(parent)!);
     }
   }
-  const key = (index: number) =>
-    groups[index]
+  const ranks = groups.map((group) => {
+    const rank = priority?.(group.map((id) => graph.applications.get(id)!)) ?? 0;
+    requireRender(Number.isSafeInteger(rank) && rank >= 0, 'invalid ready-block priority');
+    return rank;
+  });
+  const key = (index: number) => {
+    return `${String(ranks[index]).padStart(16, '0')}:${groups[index]
       .map((id) => graph.signatures.get(id)!)
       .sort(compare)
-      .join(':');
+      .join(':')}`;
+  };
   const order = renderTopologicalOrder(
     groups.map((_, i) => i),
     dependencies,
@@ -114,28 +124,52 @@ export function buildGraphRenderPlan<A extends RenderApplication>(
     }
     ancestors.set(id, reached);
   }
-  // A method may reserve an inline application for its consumer instead of the latest anchor.
-  for (const id of graph.order) {
-    if (anchors.has(id) || options.inlineToAncestor?.(graph.applications.get(id)!) === false) continue;
-    const prior = graph.order.filter((parent) => anchors.has(parent) && ancestors.get(id)!.has(parent)).reverse();
-    if (prior.length) merge([id, prior[0]]);
-  }
-  // Unanchored givens/chains go to their first legal consumer, preserving shared provenance once.
-  for (const id of [...graph.order].reverse()) {
-    const group = groups.find((candidate) => candidate.includes(id))!;
-    if (group.some((member) => anchors.has(member))) continue;
-    const tried = new Set<Group>();
-    for (const child of graph.order) {
-      if (group.includes(child) || ![...graph.dependencies.get(child)!].some((parent) => group.includes(parent))) continue;
-      const consumer = groups.find((candidate) => candidate.includes(child))!;
-      if (tried.has(consumer)) continue;
-      tried.add(consumer);
-      if (merge([...group, child])) break;
+  // A complete semantic partition owns its boundaries before incidental inline
+  // attachment. Coverage, acyclic quotient and construction limits still apply.
+  const semantic = options.policy?.partition?.();
+  if (semantic) {
+    const seen = new Set<string>();
+    requireRender(typeof options.policy!.id === 'string' && options.policy!.id.trim().length > 0, 'empty render policy identity');
+    requireRender(Array.isArray(semantic) && semantic.length > 0, 'empty semantic partition');
+    for (const group of semantic) {
+      requireRender(Array.isArray(group) && group.length > 0, 'empty semantic group');
+      for (const id of group) {
+        requireRender(graph.applications.has(id) && !seen.has(id), 'semantic partition imports or repeats an application');
+        seen.add(id);
+      }
+    }
+    requireRender(seen.size === graph.order.length, 'semantic partition omits applications');
+    const owner = new Map(semantic.flatMap((group, i) => group.map((id: string) => [id, i] as const)));
+    for (const requested of options.requestedGroups ?? [])
+      requireRender(
+        requested.every((id) => owner.get(id) === owner.get(requested[0])),
+        'semantic partition splits a requested group',
+      );
+    groups = semantic.map((group) => [...group]);
+  } else {
+    // A method may reserve an inline application for its consumer instead of the latest anchor.
+    for (const id of graph.order) {
+      if (anchors.has(id) || options.inlineToAncestor?.(graph.applications.get(id)!) === false) continue;
+      const prior = graph.order.filter((parent) => anchors.has(parent) && ancestors.get(id)!.has(parent)).reverse();
+      if (prior.length) merge([id, prior[0]]);
+    }
+    // Unanchored givens/chains go to their first legal consumer, preserving shared provenance once.
+    for (const id of [...graph.order].reverse()) {
+      const group = groups.find((candidate) => candidate.includes(id))!;
+      if (group.some((member) => anchors.has(member))) continue;
+      const tried = new Set<Group>();
+      for (const child of graph.order) {
+        if (group.includes(child) || ![...graph.dependencies.get(child)!].some((parent) => group.includes(parent))) continue;
+        const consumer = groups.find((candidate) => candidate.includes(child))!;
+        if (tried.has(consumer)) continue;
+        tried.add(consumer);
+        if (merge([...group, child])) break;
+      }
     }
   }
-  const groupedMembers = new Set<string>();
+  const groupedMembers = new Set<string>(semantic ? groups.flat() : []);
   const assemble = (partition: readonly Group[]): GraphRenderPlan<A> => {
-    const result = quotient(graph, partition);
+    const result = quotient(graph, partition, options.policy?.priority);
     requireRender(result.order, 'cyclic block dependencies');
     const ids = partition.map(
       (group) => `proof-${renderFingerprint(stableKey(group.map((id) => graph.signatures.get(id)!).sort(compare)))}`,
@@ -165,6 +199,7 @@ export function buildGraphRenderPlan<A extends RenderApplication>(
     return Object.freeze({ blocks: Object.freeze(blocks), cost });
   };
   let initial = assemble(groups);
+  if (semantic) return initial;
   const policy = options.policy;
   if (!policy) return initial;
   requireRender(typeof policy.id === 'string' && policy.id.trim().length > 0, 'empty render policy identity');
@@ -273,6 +308,7 @@ export function renderGraphProof<A extends RenderApplication>(
   scene: RenderScene,
   plan: GraphRenderPlan<A>,
   template: GraphBlockTemplate<A>,
+  fixedNames: Readonly<Record<string, string>> = {},
 ): GraphRenderedProof {
   validatePlan(graph, plan);
   const names: Record<string, string> = Object.create(null);
@@ -284,10 +320,47 @@ export function renderGraphProof<A extends RenderApplication>(
       names[id] = point.name;
     }
   }
+  const pointAliases = new Set<string>(),
+    aliasTargets = new Set<string>();
+  for (const alias of scene.pointAliases ?? []) {
+    const point = scene.points[alias.point],
+      target = scene.points[alias.target];
+    requireRender(point?.origin === 'auxiliary' && target?.origin === 'given', 'point alias requires an auxiliary and authored target');
+    requireRender(
+      graph.introductions.get(alias.point) === alias.owner && graph.applications.get(alias.owner)?.introduces.includes(alias.point),
+      'point alias lacks its introduction owner',
+    );
+    requireRender(vEq(scene.positions[alias.point], scene.positions[alias.target]), 'point alias contradicts authored position');
+    requireRender(!pointAliases.has(alias.point) && !aliasTargets.has(alias.target), 'duplicate point alias');
+    requireRender(
+      Object.entries(scene.points)
+        .filter(([id, p]) => id !== alias.point && p.name !== undefined && plainName(p.name) === plainName(target.name!))
+        .every(([id]) => id === alias.target),
+      'point alias has a conflicting authored name',
+    );
+    pointAliases.add(alias.point);
+    aliasTargets.add(alias.target);
+    names[alias.point] = target.name!;
+  }
+  // A method may bind a constructed corner to the common section lettering. This
+  // changes presentation only: source names and the checked proof remain untouched.
+  const fixedLabels = new Set<string>();
+  for (const [id, name] of Object.entries(fixedNames)) {
+    const record = scene.points[id];
+    requireRender(record && typeof name === 'string' && !!name.trim(), 'invalid fixed point name');
+    requireRender(record.origin !== 'given' || name === record.name, 'fixed name rewrites authored point');
+    const label = plainName(name);
+    requireRender(!fixedLabels.has(label), 'duplicate fixed point name');
+    fixedLabels.add(label);
+    requireRender(!pointAliases.has(id) || name === names[id], 'fixed name rewrites an authored alias');
+    requireRender(record.origin === 'given' || pointAliases.has(id) || !reserved.has(label), 'fixed point name is already reserved');
+    reserved.add(label);
+    names[id] = name;
+  }
   // Labels follow application identities, not presentation boundaries or block ordering.
   for (const appId of graph.order) {
     const defined = graph.applications.get(appId)!.introduces[0];
-    if (defined === undefined) continue;
+    if (defined === undefined || names[defined] !== undefined) continue;
     const record = scene.points[defined];
     const base = plainName(record.preferredName?.trim() || 'P');
     let chosen = base;
@@ -419,8 +492,10 @@ export function renderGraphProof<A extends RenderApplication>(
       note: text.note,
       cues,
       dependsOn: [...block.dependsOn],
-      ...(block.defines === undefined ? {} : { defines: displayName(names[block.defines]) }),
-      ...(block.definedPoints === undefined ? {} : { definedPoints: block.definedPoints.map((id) => displayName(names[id])) }),
+      ...(block.defines === undefined || pointAliases.has(block.defines) ? {} : { defines: displayName(names[block.defines]) }),
+      ...(block.definedPoints?.some((id) => !pointAliases.has(id))
+        ? { definedPoints: block.definedPoints.filter((id) => !pointAliases.has(id)).map((id) => displayName(names[id])) }
+        : {}),
     });
     diagnostics[block.id] = Object.freeze(block.applications.map((app) => app.id));
   }

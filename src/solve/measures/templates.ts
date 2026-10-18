@@ -1,9 +1,20 @@
+import { renderAffineVolumeStage } from './affineVolumePresentation';
+import { renderCongruentTriangleStage } from './congruentTriangleTeaching';
+import { renderTraceMeasureStage } from '../traceMeasurementTeaching';
+import { renderIntersectionRatioStage } from './intersectionRatioPresentation';
+import { renderParallelProjection } from '../templates/parallelProjection';
+import { createParallelPropertiesTemplate } from '../templates/parallelProperties';
+import { compactResidualMeasureFragment, residualMeasureAssembly } from './residualPresentation';
+import { compactCentroidFragment, centroidStages } from './centroidPresentation';
+import { renderGeneralDefinitions } from '../templates/generalDefinitions';
+import { renderGeneralSourceCosine } from '../templates/generalSourceMetric';
 /** Raw measure assembly; all theorem prose and formulas come from shared checked fragments. */
 import { tr } from '../../i18n/messages';
 import { displayName, escapeName, lengthAnswer, rootValue, radToTex } from '../../math/format';
 import { RAD_ZERO, radEq } from '../../math/rad';
 import { vEq } from '../../math/vec3';
 import { canonicalLine, factKey, stableKey } from '../claim/identity';
+import { planeDependencies } from '../claim/planes';
 import { semanticPlaneCue } from '../claim/planeCue';
 import { buildRenderPlan, renderProof } from '../claim/render';
 import type { Application, BlockTemplate, Claim, LineRef, ProofSnapshot, RenderPlan, ReplayedProof, RuleRegistry } from '../claim/types';
@@ -30,9 +41,13 @@ import { createCompactMeasureStage } from './qualityFragments';
 import { createEqualIsoscelesCalculation, equalIsoscelesCalculations, equalIsoscelesProfile } from '../templates/equalIsosceles';
 import type { MeasureQuestion } from './types';
 
-export function createMeasureTemplate(snapshot: ProofSnapshot, proof: ReplayedProof): BlockTemplate {
+function createMeasureTemplate(snapshot: ProofSnapshot, proof: ReplayedProof): BlockTemplate {
   const math = createMathTemplate(snapshot, proof);
   const extensions: readonly AngleFragmentRenderer[] = [
+    renderParallelProjection(snapshot, proof, math),
+    renderGeneralDefinitions(snapshot, proof, math),
+    renderGeneralSourceCosine(snapshot, proof, math),
+    createParallelPropertiesTemplate(snapshot, proof, math),
     createRegularExtensionTemplate(snapshot, proof, math),
     createElementaryMetricTemplate(snapshot, proof, math),
     createAngleMetricTemplate(snapshot, proof, math),
@@ -49,6 +64,25 @@ export function createMeasureTemplate(snapshot: ProofSnapshot, proof: ReplayedPr
     .flatMap((app) => app.outputs)
     .filter((claim): claim is Extract<Claim, { kind: 'angle' }> => claim.kind === 'angle' && claim.target.kind === 'rays');
   return (block, naming) => {
+    const projection =
+      renderAffineVolumeStage(proof, block, { block, naming }, math) ??
+      renderCongruentTriangleStage(snapshot, proof, block, { block, naming }) ??
+      renderTraceMeasureStage(snapshot, proof, { block, naming }) ??
+      renderIntersectionRatioStage(proof, block, { block, naming });
+    if (projection) {
+      const cues: Cue[] = projection.planes.map((plane) => semanticPlaneCue(snapshot, naming, plane));
+      for (const segment of projection.segments)
+        cues.push({
+          kind: 'segment',
+          from: naming.point(segment[0]).position,
+          to: naming.point(segment[1]).position,
+          label: segment.map((id) => displayName(naming.point(id).name)).join(''),
+          color: 'a',
+        });
+      for (const id of projection.uses)
+        cues.push({ kind: 'point', at: naming.point(id).position, label: displayName(naming.point(id).name), color: 'aux' });
+      return { title: projection.title, lines: projection.lines, note: projection.notes.join(' '), cues, uses: projection.uses };
+    }
     const compact = createCompactMeasureStage(compactMeasureStage(block.applications, proof), proof);
     const used = new Set<string>(),
       lines: string[] = [],
@@ -60,7 +94,9 @@ export function createMeasureTemplate(snapshot: ProofSnapshot, proof: ReplayedPr
     type Length = Extract<Claim, { kind: 'length-sq' }>;
     const folds = equalPythagoreanCalculations(block.applications, proof),
       hexagons = equalHexagonAltitudes(block.applications, proof),
-      isosceles = equalIsoscelesCalculations(block.applications, proof)
+      isosceles = (
+        residualMeasureAssembly(proof)?.kind === 'tetrahedron-medians' ? [] : equalIsoscelesCalculations(block.applications, proof)
+      )
         .filter((group) => (equalIsoscelesProfile(group, proof) ?? 10) <= 9)
         .map((group) => ({ group, collector: createEqualIsoscelesCalculation(snapshot, proof, group) })),
       midpointFacts = new Set(isosceles.flatMap(({ collector }) => collector.midpointFacts)),
@@ -77,7 +113,12 @@ export function createMeasureTemplate(snapshot: ProofSnapshot, proof: ReplayedPr
       }
       fragment ??= math.renderApplication(app, context);
       if (!fragment) throw Error(`No measure mathematical fragment for ${app.rule}`);
-      fragment = compact.render(app, context, fragment);
+      fragment = compactResidualMeasureFragment(
+        app,
+        context,
+        compactCentroidFragment(app, context, compact.render(app, context, fragment), proof),
+        proof,
+      );
       title =
         app.binding.kind === 'measure.ratio-lengths' || app.binding.kind === 'measure.ratio-scale'
           ? tr('Отношение длин')
@@ -129,7 +170,7 @@ export function createMeasureTemplate(snapshot: ProofSnapshot, proof: ReplayedPr
               : fragment.notes),
         );
       }
-      if (app.binding.kind === 'perpendicular.plane-direction') {
+      if (app.binding.kind === 'perpendicular.plane-direction' && !centroidStages(proof)) {
         const names = createMathNames(applicationNaming, (point) => used.add(point)),
           b = app.binding;
         lines.push(
@@ -175,9 +216,19 @@ export function createMeasureTemplate(snapshot: ProofSnapshot, proof: ReplayedPr
       lines[calculation.index] =
         `${calculation.lengths.map((claim) => names.line(claim.segment)).join('=')}=${rootValue(calculation.lengths[0].value).tex}`;
       notes[calculation.noteIndex] = tr(
-        'В прямоугольных треугольниках {{0}} доказаны одинаковые длины катетов. По Пифагору подстановка одинакова, поэтому указанные гипотенузы имеют найденную длину.',
+        'В прямоугольных треугольниках {{0}} катеты попарно равны, поэтому по Пифагору гипотенузы равны и вычисление общее.',
         [calculation.triangles.join(', ')],
       );
+    }
+    if (title === tr('Теорема Пифагора')) {
+      const calculated = block.applications
+        .filter((app) => app.rule === 'metric.pythagoras')
+        .flatMap((app) => math.neededOutputs(app))
+        .filter((claim): claim is Length => claim.kind === 'length-sq');
+      if (calculated.length)
+        title = tr(calculated.length === 1 ? 'Длина отрезка {{0}}' : 'Длины отрезков {{0}}', [
+          calculated.map((claim) => names.plainLine(...claim.segment)).join(', '),
+        ]);
     }
     const givenGroups: Length[][] = [];
     for (const metric of measured) {
@@ -190,7 +241,7 @@ export function createMeasureTemplate(snapshot: ProofSnapshot, proof: ReplayedPr
     );
     for (const plane of planes) {
       cues.push(semanticPlaneCue(snapshot, naming, plane));
-      naming.plane(plane).forEach((point) => used.add(point.id));
+      planeDependencies(snapshot, plane).forEach((point) => used.add(point));
     }
     for (const segment of segments.values()) {
       const from = naming.point(segment[0]),
@@ -240,6 +291,7 @@ export function renderMeasureSolution(
   rules: RuleRegistry,
   question: MeasureQuestion,
   suppliedPlan?: RenderPlan,
+  fixedNames: Readonly<Record<string, string>> = {},
 ) {
   const root = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
   const target =
@@ -257,7 +309,7 @@ export function renderMeasureSolution(
   )
     throw Error('Measure template root does not match its semantic question');
   const plan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy: MEASURE_RENDER_POLICY });
-  const rendered = renderProof(snapshot, proof, plan, createMeasureTemplate(snapshot, proof));
+  const rendered = renderProof(snapshot, proof, plan, createMeasureTemplate(snapshot, proof), fixedNames);
   const points =
       question.kind === 'segment-ratio'
         ? [...question.numerator, ...question.denominator]

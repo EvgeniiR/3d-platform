@@ -3,6 +3,7 @@ import { SYMBOL_SCALE } from '../math/dimension';
 import { withPolyhedron } from '../model/polyhedra';
 import { referencePartInput } from '../solve/parts/testSupport';
 import { memoized } from '../solve/solveMemo';
+import { KIND_METHODS } from '../solve/methodSupport';
 import { getTaskSpec, taskTarget, taskTargetAt, taskTargets } from '../solve/types';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { resolveStatementReference, statementReferences, statementText } from '../tasks/statement';
@@ -26,11 +27,13 @@ function filled() {
 }
 
 describe('ordered public volume targets', () => {
-  it('requires an explicit numerator, displays the main-figure denominator and chooses the geometric method', () => {
+  it('requires an explicit numerator, displays the main-figure denominator and keeps the method both arguments offer', () => {
     const { initial } = fixture();
     const state = reducer(initial, { type: 'set-task-kind', kind: 'volume-ratio' });
     const [first, second] = getTaskSpec(state.taskKind).slots;
-    expect(state.solutionMethod).toBe('synthetic');
+    // The ratio has the coordinate and the geometric argument: the method already chosen stays.
+    expect(state.solutionMethod).toBe(initial.solutionMethod);
+    expect(KIND_METHODS['volume-ratio']).toContain(state.solutionMethod);
     expect(state.activeSlot).toBeNull();
     expect(targetFieldValue(state, first)).toBe('');
     expect(targetFieldValue(state, second)).toBe('figure');
@@ -147,7 +150,7 @@ describe('volume target persistence boundary', () => {
     expect(restored.activeSlot).toBeNull();
     expect(restored.hideAnswer).toBe(true);
     expect(canonicalDocument(toDocumentState(restored))).toEqual(canonicalDocument(parsed.document));
-    expect(DOCUMENT_VERSION).toBe(24);
+    expect(DOCUMENT_VERSION).toBe(25);
   });
 
   it('migrates v23 without rewriting old lesson fields and rejects a newer format', () => {
@@ -160,8 +163,8 @@ describe('volume target persistence boundary', () => {
     };
     const parsed = parseDocument({ ...current, version: 23 });
     if (!parsed.ok) throw Error(JSON.stringify(parsed.errors));
-    expect(parsed.document).toEqual({ ...current, version: 24 });
-    expect(parseDocument({ ...current, version: 25 }).ok).toBe(false);
+    expect(parsed.document).toEqual({ ...current, version: DOCUMENT_VERSION });
+    expect(parseDocument({ ...current, version: DOCUMENT_VERSION + 1 }).ok).toBe(false);
   });
 
   it('rejects stale or foreign targets in either role and keeps incomplete authoring valid', () => {

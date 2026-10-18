@@ -37,7 +37,12 @@ export function textbookPerpendiculars(proof: ReplayedProof): TextbookPerpendicu
         app.premises.some((ref) => ref.app === normal.id),
     );
     const division = archive.get(similarity.premises[1]?.app);
-    if (normal && foot && division?.binding.kind === 'construction.division' && division.binding.point === b.image)
+    if (
+      normal &&
+      foot &&
+      (division?.binding.kind === 'construction.division' || division?.binding.kind === 'construction.midpoint') &&
+      division.binding.point === b.image
+    )
       found.push({ division, similarity, normal, foot });
   }
   return found;

@@ -134,7 +134,7 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'section',
     slots: { plane: ['K', 'L', 'M'] },
-    method: 'traces',
+    method: 'synthetic',
     methods: ['synthetic', 'traces', 'coordinate'],
     topic: 'sections',
     focus: tr(
@@ -201,12 +201,8 @@ const ENTRIES: BookEntry[] = [
     ),
     expected: 'S = 3\\sqrt{21} \\approx 13,7477',
   },
-  // The exercises below are on the general bodies (parallelepiped, oblique prism, parallelogram
-  // pyramid, arbitrary tetrahedron, polyhedron by coordinates). Those figures have no general
-  // `SchoolProof` argument (D-091), so a measuring task advertises the coordinate method alone and a
-  // section adds the trace method, which reads the parallels their definitions state. The three
-  // similarity tasks (face centres of a prism and of a tetrahedron, ACB₁D₁) are the exception: the
-  // geometric method answers them (`similarityBodySchool.ts`) and they open with it.
+  // General-body exercises retain their admitted methods; edited source data still
+  // receive an independent runtime support check (D-091).
   {
     id: 'supplement1-parallelepiped-tetrahedron-volume',
     title: tr('Параллелепипед: объём тетраэдра ACB₁D₁', [], 'ru'),
@@ -218,7 +214,8 @@ const ENTRIES: BookEntry[] = [
     template: { id: 'parallelepiped', params: { a: '4', b: '3', angle: '60', h: '5', foot: 'mid-AB' } },
     kind: 'tetrahedron-volume',
     slots: { tetra: ['A', 'C', 'B1', 'D1'] },
-    methods: ['synthetic', 'coordinate'],
+    method: 'coordinate',
+    methods: ['coordinate'],
     topic: 'volumes',
     focus: tr(
       'Объём пирамиды находят через площадь основания и высоту; тетраэдр внутри параллелепипеда удобно сравнить с самим параллелепипедом.',
@@ -270,7 +267,8 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'triangle-area',
     slots: { tri: ['K', 'L', 'M'] },
-    methods: ['synthetic', 'coordinate'],
+    method: 'coordinate',
+    methods: ['coordinate'],
     topic: 'areas',
     focus: tr(
       'Центр параллелограмма — середина каждой его диагонали; сравните построенный треугольник с треугольником основания призмы.',
@@ -524,6 +522,7 @@ const ENTRIES: BookEntry[] = [
     template: { id: 'cube', params: { a: '4' } },
     kind: 'lines-position',
     slots: { l1: ['A', 'B'], l2: ['C', 'C1'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     level: 'foundation',
     topic: 'parallelism',
@@ -532,7 +531,7 @@ const ENTRIES: BookEntry[] = [
       [],
       'ru',
     ),
-    expected: 'AB\\subset(ABCD),\\ CC_{1}\\cap(ABCD)=C,\\ C\\notin AB',
+    expected: '\\left(\\overrightarrow{AC},\\overrightarrow{AB},\\overrightarrow{CC_{1}}\\right)\\ne 0',
     expectedText: tr('Прямые AB и CC₁ скрещиваются', [], 'ru'),
   },
   {
@@ -546,7 +545,8 @@ const ENTRIES: BookEntry[] = [
     template: { id: 'cube', params: { a: '4' } },
     kind: 'lines-position',
     slots: { l1: ['A1', 'B'], l2: ['D1', 'C'] },
-    methods: ['synthetic', 'coordinate'],
+    method: 'coordinate',
+    methods: ['coordinate'],
     level: 'foundation',
     topic: 'parallelism',
     focus: tr('Сравните направления двух прямых: посмотрите, какими сторонами общей плоскости они являются.', [], 'ru'),
@@ -564,6 +564,7 @@ const ENTRIES: BookEntry[] = [
     template: { id: 'cube', params: { a: '4' } },
     kind: 'lines-position',
     slots: { l1: ['A', 'C1'], l2: ['B', 'D1'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'parallelism',
     focus: tr('Диагонали куба лежат в общей диагональной плоскости; выясните, пересекаются ли они, и где лежит общая точка.', [], 'ru'),
@@ -585,6 +586,7 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'lines-position',
     slots: { l1: ['M', 'N'], l2: ['C', 'D'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'parallelism',
     focus: tr('Сравните отрезок MN с ребром AB, а затем ребро AB с ребром CD.', [], 'ru'),
@@ -606,10 +608,11 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'lines-position',
     slots: { l1: ['A', 'N'], l2: ['D', 'M'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'parallelism',
     focus: tr('Каждая из прямых лежит в своей грани; общая точка могла бы находиться только на общем ребре этих граней.', [], 'ru'),
-    expected: 'DM\\subset(BCD),\\ AN\\cap(BCD)=N,\\ N\\notin DM',
+    expected: '\\left(\\overrightarrow{AD},\\overrightarrow{AN},\\overrightarrow{DM}\\right)\\ne 0',
     expectedText: tr('Прямые AN и DM скрещиваются', [], 'ru'),
   },
   {
@@ -623,6 +626,7 @@ const ENTRIES: BookEntry[] = [
     template: { id: 'prism', params: { n: '3', a: '6', h: '6', origin: 'vertex' } },
     kind: 'lines-position',
     slots: { l1: ['A', 'B1'], l2: ['A1', 'B'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'parallelism',
     focus: tr('Обе прямые лежат в одной боковой грани; выясните, чем они являются для этой грани.', [], 'ru'),
@@ -645,6 +649,7 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'segment-plane-ratio',
     slots: { plane: { refs: ['C1', 'M', 'B', 'D1'], form: 'parallel-line' }, from: ['B'], to: ['C'] },
+    method: 'traces',
     methods: ['synthetic', 'traces', 'coordinate'],
     topic: 'similarity',
     focus: tr(
@@ -670,6 +675,7 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'segment-plane-ratio',
     slots: { plane: { refs: ['B', 'N', 'A', 'C'], form: 'parallel-line' }, from: ['S'], to: ['A'] },
+    method: 'traces',
     methods: ['synthetic', 'traces', 'coordinate'],
     topic: 'similarity',
     focus: tr(
@@ -695,6 +701,7 @@ const ENTRIES: BookEntry[] = [
     drawn: [['B', 'K']],
     kind: 'segment-plane-ratio',
     slots: { plane: { refs: ['L', 'A', 'C', 'B', 'K'], form: 'parallel-lines' }, from: ['B'], to: ['C'] },
+    method: 'traces',
     methods: ['synthetic', 'traces', 'coordinate'],
     topic: 'similarity',
     focus: tr(
@@ -720,7 +727,8 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'segment-plane-length',
     slots: { plane: { refs: ['C', 'M', 'B1', 'D'], form: 'parallel-line' }, from: ['B'], to: ['B1'] },
-    methods: ['synthetic', 'traces', 'coordinate'],
+    method: 'traces',
+    methods: ['traces', 'coordinate'],
     topic: 'similarity',
     focus: tr(
       'След плоскости в основании проходит через C и M, а в диагональном сечении BDD₁B₁ параллелен B₁D; длину BK на ребре BB₁ находят из подобия треугольников.',
@@ -741,6 +749,7 @@ const ENTRIES: BookEntry[] = [
     drawn: [['B', 'D1']],
     kind: 'segment-plane-ratio',
     slots: { plane: ['A1', 'D', 'C1'], from: ['B'], to: ['D1'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'similarity',
     focus: tr(
@@ -763,6 +772,7 @@ const ENTRIES: BookEntry[] = [
     drawn: [['B', 'M']],
     kind: 'segment-plane-ratio',
     slots: { plane: ['A', 'B1', 'C'], from: ['B'], to: ['M'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'similarity',
     focus: tr(
@@ -788,6 +798,7 @@ const ENTRIES: BookEntry[] = [
     drawn: [['D', 'B1']],
     kind: 'segment-plane-ratio',
     slots: { plane: { refs: ['D1', 'C', 'E', 'K'], form: 'parallel-plane' }, from: ['D'], to: ['B1'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     level: 'exam',
     topic: 'similarity',
@@ -814,6 +825,7 @@ const ENTRIES: BookEntry[] = [
     drawn: [['A1', 'C']],
     kind: 'segment-plane-ratio',
     slots: { plane: ['N', 'B', 'M'], from: ['A1'], to: ['C'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'similarity',
     focus: tr(
@@ -836,6 +848,7 @@ const ENTRIES: BookEntry[] = [
     drawn: [['A', 'C1']],
     kind: 'segment-plane-ratio',
     slots: { plane: { refs: ['A1', 'B', 'C', 'M'], form: 'parallel-plane' }, from: ['A'], to: ['C1'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'similarity',
     focus: tr(
@@ -891,7 +904,8 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'segment-plane-ratio',
     slots: { plane: { refs: ['D', 'M', 'A', 'N'], form: 'parallel-line' }, from: ['A'], to: ['C'] },
-    methods: ['synthetic', 'traces', 'coordinate'],
+    method: 'traces',
+    methods: ['traces', 'coordinate'],
     topic: 'similarity',
     focus: tr(
       'Плоскость, содержащая DM и параллельная AN, пересекает плоскость грани BCD по DM, а плоскость грани ABD — по прямой, параллельной AN.',
@@ -920,6 +934,7 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'segment-plane-ratio',
     slots: { plane: { refs: ['B', 'M', 'N', 'K'], form: 'parallel-line' }, from: ['A'], to: ['C'] },
+    method: 'traces',
     methods: ['synthetic', 'traces', 'coordinate'],
     topic: 'similarity',
     focus: tr(
@@ -949,6 +964,7 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'segment-plane-ratio',
     slots: { plane: { refs: ['N', 'K', 'B', 'M'], form: 'parallel-line' }, from: ['A'], to: ['C'] },
+    method: 'traces',
     methods: ['synthetic', 'traces', 'coordinate'],
     topic: 'similarity',
     focus: tr(
@@ -982,6 +998,7 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'segment-ratio',
     slots: { s1: ['P', 'Q'], s2: ['C', 'M'] },
+    method: 'synthetic',
     methods: ['synthetic', 'coordinate'],
     level: 'exam',
     topic: 'similarity',
@@ -1016,6 +1033,7 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'segment-ratio',
     slots: { s1: ['P', 'Q'], s2: ['C', 'K'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     level: 'exam',
     topic: 'similarity',
@@ -1046,6 +1064,7 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'segment-ratio',
     slots: { s1: ['A', 'G'], s2: ['G', 'E'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'similarity',
     focus: tr(
@@ -1675,11 +1694,12 @@ const ENTRIES: BookEntry[] = [
     template: { id: 'box', params: { a: '4', b: '3', c: '5' } },
     kind: 'prove-line-plane-parallel',
     slots: { line: ['A', 'A1'], plane: ['D', 'D1', 'C1'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     level: 'foundation',
     topic: 'parallelism',
     focus: tr('Прямая параллельна плоскости, если она параллельна какой-нибудь прямой этой плоскости и сама в ней не лежит.', [], 'ru'),
-    expected: 'AA_{1}\\parallel DD_{1},\\ DD_{1}\\subset(DD_{1}C_{1}),\\ A\\notin(DD_{1}C_{1})',
+    expected: '\\vec{n}\\cdot\\overrightarrow{AA_{1}}=0,\\ A\\notin DD_{1}C_{1}',
     expectedText: tr('Прямая AA₁ параллельна плоскости DD₁C₁', [], 'ru'),
   },
   {
@@ -1694,10 +1714,11 @@ const ENTRIES: BookEntry[] = [
     extras: [{ name: 'L', def: { kind: 'ratio', a: 'B1', b: 'C1', m: '1', n: '2' } }],
     kind: 'prove-line-plane-parallel',
     slots: { line: ['A1', 'L'], plane: ['A', 'B', 'C'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'parallelism',
     focus: tr('Основания призмы параллельны: прямая, лежащая в плоскости одного основания, параллельна плоскости другого.', [], 'ru'),
-    expected: 'A_{1}L\\subset(A_{1}B_{1}C_{1}),\\ (A_{1}B_{1}C_{1})\\parallel(ABC),\\ A_{1}L\\cap(ABC)=\\varnothing',
+    expected: '\\vec{n}\\cdot\\overrightarrow{A_{1}L}=0,\\ A_{1}\\notin ABC',
     expectedText: tr('Прямая A₁L параллельна плоскости ABC', [], 'ru'),
   },
   {
@@ -1717,10 +1738,11 @@ const ENTRIES: BookEntry[] = [
     drawn: [['B', 'K']],
     kind: 'prove-line-plane-parallel',
     slots: { line: ['M', 'N'], plane: ['A', 'C', 'D'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'parallelism',
     focus: tr('Отрезок MN — средняя линия некоторого треугольника: найдите этот треугольник и сторону, которой она параллельна.', [], 'ru'),
-    expected: 'MN\\parallel AK,\\ AK\\subset(ACD),\\ M\\notin(ACD)',
+    expected: '\\vec{n}\\cdot\\overrightarrow{MN}=0,\\ M\\notin ACD',
     expectedText: tr('Прямая MN параллельна плоскости ACD', [], 'ru'),
   },
   {
@@ -1730,11 +1752,12 @@ const ENTRIES: BookEntry[] = [
     template: { id: 'cube', params: { a: '4' } },
     kind: 'prove-planes-parallel',
     slots: { plane1: ['A', 'D', 'D1'], plane2: ['B', 'C', 'C1'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     level: 'foundation',
     topic: 'parallelism',
     focus: tr('Две плоскости параллельны, если две пересекающиеся прямые одной параллельны двум прямым другой.', [], 'ru'),
-    expected: 'DA\\parallel BC,\\ DD_{1}\\parallel CC_{1},\\ A\\notin(BCC_{1})',
+    expected: '\\vec{n}_2=\\vec{n}_1,\\ B\\notin ADD_{1}',
     expectedText: tr('Плоскости ADD₁ и BCC₁ параллельны', [], 'ru'),
   },
   {
@@ -1744,14 +1767,15 @@ const ENTRIES: BookEntry[] = [
     template: { id: 'cube', params: { a: '4' } },
     kind: 'prove-planes-parallel',
     slots: { plane1: ['A', 'B1', 'D1'], plane2: ['C1', 'B', 'D'] },
-    methods: ['synthetic', 'coordinate'],
+    method: 'coordinate',
+    methods: ['coordinate'],
     topic: 'parallelism',
     focus: tr(
       'Найдите в первой плоскости две пересекающиеся прямые, каждая из которых параллельна прямой второй плоскости — например, среди диагоналей граней.',
       [],
       'ru',
     ),
-    expected: 'AB_{1}\\parallel C_{1}D,\\ AD_{1}\\parallel C_{1}B,\\ A\\notin(C_{1}BD)',
+    expected: '\\vec{n}_2=\\vec{n}_1,\\ C_{1}\\notin AB_{1}D_{1}',
     expectedText: tr('Плоскости AB₁D₁ и C₁BD параллельны', [], 'ru'),
   },
   {
@@ -1769,6 +1793,7 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'prove-lines-skew',
     slots: { l1: ['A', 'N'], l2: ['D', 'M'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'parallelism',
     focus: tr(
@@ -1776,7 +1801,7 @@ const ENTRIES: BookEntry[] = [
       [],
       'ru',
     ),
-    expected: 'DM\\subset(BCD),\\ AN\\cap(BCD)=N,\\ N\\notin DM',
+    expected: '\\left(\\overrightarrow{AD},\\overrightarrow{AN},\\overrightarrow{DM}\\right)\\ne 0',
     expectedText: tr('Прямые AN и DM скрещиваются', [], 'ru'),
   },
   {
@@ -1794,11 +1819,12 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'prove-lines-parallel',
     slots: { l1: ['M', 'N'], l2: ['C', 'D'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     level: 'foundation',
     topic: 'parallelism',
     focus: tr('Две прямые, параллельные третьей, параллельны между собой; MN — средняя линия треугольника.', [], 'ru'),
-    expected: 'MN\\parallel AB,\\ AB\\parallel CD',
+    expected: '\\overrightarrow{CD}=\\left(-2\\right)\\,\\overrightarrow{MN},\\ C\\notin MN',
     expectedText: tr('Прямые MN и CD параллельны', [], 'ru'),
   },
   {
@@ -1817,7 +1843,8 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'prove-segments-concurrent',
     slots: { s1: ['A', 'M1'], s2: ['B', 'M2'], s3: ['C', 'M3'] },
-    methods: ['synthetic', 'coordinate'],
+    method: 'coordinate',
+    methods: ['coordinate'],
     level: 'exam',
     topic: 'similarity',
     focus: tr(
@@ -1847,6 +1874,7 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'prove-segments-concurrent',
     slots: { s1: ['K', 'L'], s2: ['M', 'N'], s3: ['P', 'Q'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'parallelism',
     focus: tr(
@@ -1875,6 +1903,7 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'prove-segments-concurrent',
     slots: { s1: ['A', 'M1'], s2: ['K', 'L'], s3: ['M', 'N'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     level: 'exam',
     topic: 'similarity',
@@ -1906,6 +1935,7 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'prove-planes-parallel',
     slots: { plane1: ['O1', 'O2', 'O3'], plane2: ['A', 'B', 'C'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'parallelism',
     focus: tr(
@@ -1913,7 +1943,7 @@ const ENTRIES: BookEntry[] = [
       [],
       'ru',
     ),
-    expected: 'O_{1}O_{2}\\parallel AC,\\ O_{1}O_{3}\\parallel BC,\\ O_{1}\\notin(ABC)',
+    expected: 'O_{1}O_{2}O_{3}\\parallel ABC',
     expectedText: tr('Плоскости O₁O₂O₃ и ABC параллельны', [], 'ru'),
   },
   {
@@ -2217,6 +2247,7 @@ const ENTRIES: BookEntry[] = [
     polyhedra: [['O1', 'O2', 'O3', 'O4', 'O5', 'O6']],
     kind: 'polyhedron-kind',
     slots: { body: ['polyhedron-1'] },
+    method: 'synthetic',
     methods: ['synthetic', 'coordinate'],
     topic: 'volumes',
     focus: tr(
@@ -2247,6 +2278,7 @@ const ENTRIES: BookEntry[] = [
     polyhedra: [['O1', 'O2', 'O3', 'O4', 'O5', 'O6']],
     kind: 'solid-volume',
     slots: { body: ['polyhedron-1'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'volumes',
     focus: tr(
@@ -2276,6 +2308,7 @@ const ENTRIES: BookEntry[] = [
     polyhedra: [['O1', 'O2', 'O3', 'O4', 'O5', 'O6']],
     kind: 'polyhedron-kind',
     slots: { body: ['polyhedron-1'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'volumes',
     focus: tr(
@@ -2306,6 +2339,7 @@ const ENTRIES: BookEntry[] = [
     polyhedra: [['O1', 'O2', 'O3', 'O4', 'O5', 'O6']],
     kind: 'solid-volume',
     slots: { body: ['polyhedron-1'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'volumes',
     focus: tr(
@@ -2335,6 +2369,7 @@ const ENTRIES: BookEntry[] = [
     polyhedra: [['K', 'L', 'M', 'N', 'P', 'Q']],
     kind: 'polyhedron-kind',
     slots: { body: ['polyhedron-1'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'volumes',
     focus: tr('Каждое ребро многогранника — средняя линия грани тетраэдра: выразите его длину через ребро тетраэдра.', [], 'ru'),
@@ -2361,7 +2396,8 @@ const ENTRIES: BookEntry[] = [
     polyhedra: [['K', 'L', 'M', 'N', 'P', 'Q']],
     kind: 'solid-surface-area',
     slots: { body: ['polyhedron-1'] },
-    methods: ['synthetic', 'coordinate'],
+    method: 'coordinate',
+    methods: ['coordinate'],
     topic: 'areas',
     focus: tr('Все грани многогранника — треугольники со сторонами, равными средним линиям граней тетраэдра.', [], 'ru'),
     expected: 'S = 18\\sqrt{3} \\approx 31,1769',
@@ -2374,6 +2410,7 @@ const ENTRIES: BookEntry[] = [
     polyhedra: [['A', 'C', 'B1', 'D1']],
     kind: 'polyhedron-kind',
     slots: { body: ['polyhedron-1'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     level: 'foundation',
     topic: 'volumes',
@@ -2393,6 +2430,7 @@ const ENTRIES: BookEntry[] = [
     polyhedra: [['A', 'B', 'C', 'D', 'C1']],
     kind: 'polyhedron-kind',
     slots: { body: ['polyhedron-1'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'volumes',
     focus: tr(
@@ -2415,6 +2453,7 @@ const ENTRIES: BookEntry[] = [
     polyhedra: [['A', 'B', 'C', 'D', 'C1']],
     kind: 'solid-volume',
     slots: { body: ['polyhedron-1'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'volumes',
     focus: tr('Основание пирамиды — грань параллелепипеда, а высота — ребро, перпендикулярное этой грани: V = ⅓·S·h.', [], 'ru'),
@@ -2432,6 +2471,7 @@ const ENTRIES: BookEntry[] = [
     polyhedra: [['A', 'B', 'D', 'A1', 'B1', 'D1']],
     kind: 'polyhedron-kind',
     slots: { body: ['polyhedron-1'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'volumes',
     focus: tr('Найдите две параллельные равные грани и выясните, как расположены боковые рёбра относительно них.', [], 'ru'),
@@ -2458,7 +2498,8 @@ const ENTRIES: BookEntry[] = [
     polyhedra: [['K', 'L', 'M', 'N', 'P', 'Q']],
     kind: 'polyhedron-kind',
     slots: { body: ['polyhedron-1'] },
-    methods: ['synthetic', 'coordinate'],
+    method: 'coordinate',
+    methods: ['coordinate'],
     topic: 'volumes',
     focus: tr(
       'Каждое основание многогранника — треугольник из средних линий основания призмы; выясните, как расположены боковые рёбра.',
@@ -2488,6 +2529,7 @@ const ENTRIES: BookEntry[] = [
     polyhedra: [['K', 'L', 'M', 'N', 'P', 'Q']],
     kind: 'solid-volume',
     slots: { body: ['polyhedron-1'] },
+    method: 'coordinate',
     methods: ['synthetic', 'coordinate'],
     topic: 'volumes',
     focus: tr(

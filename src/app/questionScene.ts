@@ -1,4 +1,5 @@
 import { bodyDefSurface } from '../model/bodySurface';
+import { jsonIdentity } from './jsonIdentity';
 import type { PointDef, Scene, SceneBody } from '../model/types';
 
 // Scene records are immutable; a weak cache does not retain old lesson history.
@@ -31,7 +32,7 @@ function questionBody(body: SceneBody): object {
 export function questionScene(scene: Scene): string {
   const cached = sceneKeys.get(scene);
   if (cached !== undefined) return cached;
-  const key = JSON.stringify({
+  const key = jsonIdentity({
     template: scene.template,
     points: scene.points.map(({ id, name, role, def }) => ({ id, name, role, def })),
     segments: scene.segments.map(({ id, a, b, kind }) => ({ id, a, b, kind })),
@@ -122,7 +123,7 @@ function bodyShape(body: SceneBody): object {
 export function questionShape(scene: Scene): string {
   const cached = shapeKeys.get(scene);
   if (cached !== undefined) return cached;
-  const key = JSON.stringify({
+  const key = jsonIdentity({
     // The template's own parameters are its dimensions and its choices — the side, the
     // height, where the origin stands. Which vertices a choice produces is keyed by the
     // points below, so the template adds only its kind.

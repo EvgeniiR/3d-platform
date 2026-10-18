@@ -329,6 +329,7 @@ describe('homothetic trace coverage', () => {
       ...recipe.cycle.map((p) => member(p, plane)),
       div(M, 'C', 'S'),
       div(P, 'C', 'A'),
+      on(P, ['C', 'A']),
       div(N, 'C', 'B'),
       nc([M, P, N]),
     ]);

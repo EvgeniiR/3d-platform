@@ -17,13 +17,17 @@ const FAMILIES: readonly RuleFamily[] = [
   'strategy',
   'beyond-syllabus',
 ];
+const PROOF_METHODS: Readonly<Record<ProofContext['method'], true>> = Object.freeze({
+  synthetic: true,
+  volume: true,
+  traces: true,
+});
+/** The semantic theorem-method vocabulary shared by replay and serialized proof diagnostics. */
+export function isProofMethod(value: unknown): value is ProofContext['method'] {
+  return typeof value === 'string' && Object.hasOwn(PROOF_METHODS, value);
+}
 export function proofContext(input: ProofContext): ProofContext {
-  if (
-    !input ||
-    !CHAPTERS.includes(input.chapter) ||
-    !['synthetic', 'volume', 'traces'].includes(input.method) ||
-    input.allowBeyondSyllabus !== false
-  )
+  if (!input || !CHAPTERS.includes(input.chapter) || !isProofMethod(input.method) || input.allowBeyondSyllabus !== false)
     throw new Error('Invalid proof context');
   return immutable(input);
 }
@@ -33,6 +37,7 @@ export function ruleMetadata(rule: RuleSpec): { family: RuleFamily; chapter: Cha
     throw new Error('Missing or invalid rule curriculum metadata');
   return { family, chapter };
 }
+/** Legacy additive theorem/introduction accounting; full proof choice uses checked DAG quality. */
 export function applicationCost(rule: RuleSpec, app: Pick<Application, 'introduces'>, context: ProofContext): number {
   const policy = proofContext(context),
     metadata = ruleMetadata(rule);

@@ -1,0 +1,220 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setAppLocale } from '../i18n/locale';
+import { radDiv, radFromInt } from '../math/rad';
+import { LIBRARY, loadLibraryTask, type LibraryTask } from '../tasks/library';
+import { assembleSolveInput } from '../tasks/taskSolveInput';
+import { replay } from './claim/replay';
+import { freezeSnapshot } from './claim/identity';
+import * as traceContinuation from './traceSchoolContinuation';
+import { noSearchDiagnostics } from './searchDiagnostics';
+import { planeOfSlot } from './givenPlane';
+import { SECTION_AUTHORITY } from './rules/sectionSources';
+import { segmentMeetsPlane } from './segmentPlane';
+import { solve } from './solvers';
+import { traceOnPlane } from './traces';
+import { prepareTraceContinuation, schoolSegmentPlaneContinuation, TRACE_MEASURE_RULES } from './traceSchoolContinuation';
+import type { SolveInput } from './types';
+const tetra = 'supplement1-tetrahedron-plane-dm-parallel-an',
+  box = 'supplement1-box-plane-cm-b1d';
+afterEach(() => setAppLocale('ru'));
+function input(id: string, transform: (task: LibraryTask) => LibraryTask = (x) => x) {
+  const task = transform(structuredClone(LIBRARY.find((t) => t.id === id)!)),
+    loaded = loadLibraryTask(task);
+  if (!loaded.ok) throw Error(loaded.error);
+  return {
+    task,
+    input: {
+      ...assembleSolveInput({ scene: loaded.loaded.scene, taskKind: task.kind, slots: loaded.loaded.slots }),
+      method: 'traces' as const,
+    },
+  };
+}
+function retained(id: string, value: SolveInput) {
+  const field = planeOfSlot(value, 'plane');
+  if (typeof field === 'string') throw Error(field);
+  const meeting = segmentMeetsPlane(value.slots.from[0].position, value.slots.to[0].position, field.plane);
+  if (!meeting.ok) throw Error(meeting.cause);
+  const face = (id === tetra ? ['A', 'B', 'C'] : ['B', 'B1', 'C1', 'C']).map((p) => value.allPoints!.find((q) => q.id === p)!);
+  const trace = traceOnPlane(value, { kind: 'face', points: face }, undefined, [{ at: meeting.point, name: 'K' }]);
+  if (!trace.ok) throw Error(trace.error);
+  return { trace, meeting: { id: 'trace-K', name: 'K', position: meeting.point } };
+}
+describe('checked measurement after a retained trace', () => {
+  it.each([tetra, box])('proves %s with its original X/K and independently replays', (id) => {
+    const { task, input: value } = input(id),
+      kind = task.kind as 'segment-plane-ratio' | 'segment-plane-length';
+    const r = retained(id, value),
+      prepared = prepareTraceContinuation(kind, value, r.trace, r.meeting);
+    expect(prepared.status).toBe('ready');
+    if (prepared.status !== 'ready') throw Error(prepared.reason);
+    const result = schoolSegmentPlaneContinuation(kind, value, r.trace, r.meeting);
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected checked proof');
+    const proof = result.diagnostics.proof,
+      store = Object.fromEntries(proof.applications.map((a) => [a.id, a]));
+    const graph = { root: proof.root, applications: proof.applications.map((a) => a.id) };
+    expect(
+      replay(prepared.snapshot, graph, store, TRACE_MEASURE_RULES, {}, SECTION_AUTHORITY, {
+        context: proof.context,
+        goalPolicy: traceContinuation.traceMeasureGoalPolicy(prepared.snapshot, prepared.question, prepared.target),
+      }).ok,
+    ).toBe(true);
+    const root = store[proof.root.app],
+      rule = TRACE_MEASURE_RULES.find((r) => r.id === 'measure.trace-meeting')!;
+    const rootFacts = root.premises.map((ref) => store[ref.app].outputs[ref.output]);
+    expect(rule.check(prepared.snapshot, root.binding, rootFacts)).not.toBeNull();
+    expect(
+      rule.check(
+        prepared.snapshot,
+        root.binding,
+        rootFacts.filter((c) => c.kind !== 'in-plane'),
+      ),
+    ).toBeNull();
+    expect(
+      rule.check(
+        prepared.snapshot,
+        root.binding,
+        rootFacts.map((c) => (c.kind === 'division' ? { ...c, t: radFromInt(1) } : c)),
+      ),
+    ).toBeNull();
+    expect(result.solution.steps).toHaveLength(5);
+    expect(Object.values(prepared.names).sort()).toEqual(['K', 'X']);
+    for (const point of Object.keys(prepared.names))
+      expect(['line-intersection', 'parallel-intersection']).toContain(prepared.snapshot.points[point].definition.kind);
+    expect(proof.applications.at(-1)?.binding.kind).toBe('measure.trace-meeting');
+    expect(proof.applications.some((a) => a.binding.kind === 'section.menelaus')).toBe(id === tetra);
+    expect(proof.applications.some((a) => a.binding.kind === 'section.triangle-scale')).toBe(id === box);
+    const division = proof.applications.find((a) =>
+      a.outputs.some((c) => c.kind === 'division' && c.point === Object.entries(prepared.names).find(([, name]) => name === 'X')![0]),
+    )!;
+    const altered = {
+      ...store,
+      [division.id]: { ...division, outputs: division.outputs.map((c) => (c.kind === 'division' ? { ...c, t: radFromInt(7) } : c)) },
+    };
+    expect(replay(prepared.snapshot, graph, altered, TRACE_MEASURE_RULES, {}, SECTION_AUTHORITY, { context: proof.context }).ok).toBe(
+      false,
+    );
+    const changed = structuredClone(prepared.snapshot.admission!.scene),
+      n = changed.points.find((p) => p.id === (id === tetra ? 'N' : 'M'))!;
+    n.def = { kind: 'on-line', a: id === tetra ? 'B' : 'A', b: 'D', t: '1/3' };
+    const { id: _old, ...data } = prepared.snapshot;
+    expect(SECTION_AUTHORITY.validate(freezeSnapshot({ ...data, admission: { ...prepared.snapshot.admission!, scene: changed } }))).toBe(
+      false,
+    );
+  });
+  it('uses authored fractions throughout a rational tetrahedron grid and reversed target orientation', () => {
+    for (const [m, n] of [
+      [1, 3],
+      [1, 2],
+      [2, 3],
+    ] as const) {
+      const { input: value } = input(tetra, (t) => ({
+        ...t,
+        template: { ...t.template, params: { a: String(m + 5) } },
+        extras: [
+          { name: 'N', def: { kind: 'on-line', a: 'B', b: 'D', t: `${m}/${n}` } },
+          { name: 'M', def: { kind: 'on-line', a: 'B', b: 'C', t: `${n - m}/${n}` } },
+        ],
+      }));
+      for (const reverse of [false, true]) {
+        const current = reverse ? { ...value, slots: { ...value.slots, from: value.slots.to, to: value.slots.from } } : value;
+        const out = solve('segment-plane-ratio', current),
+          coordinate = solve('segment-plane-ratio', { ...current, method: 'coordinate' });
+        expect(out.ok && out.solution.argument).toBe('school');
+        expect(out.ok && out.solution.answerTex).toBe(coordinate.ok && coordinate.solution.answerTex);
+      }
+    }
+  });
+  it('scales the box length from changed dimensions and authored shares without fixed task numbers', () => {
+    for (const [share, height] of [
+      ['1/5', '7'],
+      ['1/2', '9'],
+      ['4/5', '6'],
+    ] as const) {
+      const { input: value } = input(box, (t) => ({
+        ...t,
+        template: { ...t.template, params: { a: '5', b: '7', c: height } },
+        extras: [{ name: 'M', def: { kind: 'on-line', a: 'A', b: 'D', t: share } }],
+      }));
+      value.scene!.points.forEach((p, i) => {
+        p.name = `W${i}`;
+      });
+      const renamed = {
+        ...assembleSolveInput({
+          scene: value.scene!,
+          taskKind: 'segment-plane-length',
+          slots: { from: ['B'], to: ['B1'], plane: { refs: ['C', 'M', 'B1', 'D'], form: 'parallel-line' } },
+        }),
+        method: 'traces' as const,
+      };
+      const out = solve('segment-plane-length', renamed),
+        coordinate = solve('segment-plane-length', { ...renamed, method: 'coordinate' });
+      expect(out.ok && out.solution.argument).toBe('school');
+      expect(out.ok && out.solution.answerTex).toBe(coordinate.ok && coordinate.solution.answerTex);
+    }
+  });
+  it('rejects altered given-share annotations and an unselected diagonal carrier', () => {
+    const { input: value } = input(tetra),
+      r = retained(tetra, value),
+      known = structuredClone(r.trace.known!);
+    const given = known.find((p) => p.how.kind === 'given')!;
+    if (given.how.kind !== 'given') throw Error('Expected given');
+    given.how.share = radDiv(radFromInt(1), radFromInt(7))!;
+    const bad = prepareTraceContinuation('segment-plane-ratio', value, { ...r.trace, known }, r.meeting);
+    expect(bad.status).toBe('outside-framework');
+    const { input: other } = input(box),
+      b = retained(box, other);
+    expect(
+      prepareTraceContinuation('segment-plane-length', other, { ...b.trace, route: { kind: 'traces', sections: [] } }, b.meeting),
+    ).toMatchObject({ status: 'outside-framework', reason: 'retained-route' });
+  });
+  it('refuses parallel transversals, degenerate triangles and missing scale premises', () => {
+    const { input: value } = input(box),
+      r = retained(box, value),
+      prepared = prepareTraceContinuation('segment-plane-length', value, r.trace, r.meeting);
+    if (prepared.status !== 'ready') throw Error(prepared.reason);
+    const rule = TRACE_MEASURE_RULES.find((r) => r.id === 'section.transversal-nonparallel')!;
+    const binding = { kind: 'section.transversal-nonparallel' as const, first: ['A', 'B'] as const, second: ['D', 'C'] as const };
+    const facts = [
+      { kind: 'noncollinear' as const, triangle: ['A', 'B', 'C'] as const },
+      { kind: 'equal-directed-segments' as const, first: ['A', 'D'] as const, second: ['B', 'C'] as const },
+    ];
+    expect(rule.check(prepared.snapshot, binding, facts)).toBeNull();
+    expect(rule.check(prepared.snapshot, { ...binding, first: ['A', 'A'] }, facts)).toBeNull();
+    expect(rule.check(prepared.snapshot, binding, [facts[0]])).toBeNull();
+  });
+  it('retains a refused school admission on a supported coordinate continuation', () => {
+    const { input: value } = input(box);
+    const failed = noSearchDiagnostics('trace-measure', 'outside-framework', 'configuration');
+    const spy = vi
+      .spyOn(traceContinuation, 'schoolSegmentPlaneContinuation')
+      .mockReturnValue({ ok: false, error: 'unsupported', search: failed });
+    try {
+      const result = solve('segment-plane-length', value);
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw Error(result.error);
+      expect(result.solution.argument).toBe('traces-coordinate');
+      expect(result.search?.schoolAttempts).toContainEqual(failed);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+  it('keeps explicit coordinate selection independent in both languages', () => {
+    for (const locale of ['ru', 'en'] as const) {
+      setAppLocale(locale);
+      for (const id of [tetra, box]) {
+        const { task, input: value } = input(id);
+        const out = solve(task.kind, { ...value, method: 'coordinate' });
+        expect(out.ok).toBe(true);
+        const school = solve(task.kind, value);
+        expect(school.ok && school.solution.argument).toBe('school');
+        if (locale === 'en' && school.ok) expect(school.solution.steps.every((s) => !/[А-Яа-яЁё]/.test(s.note ?? ''))).toBe(true);
+        if (out.ok) {
+          expect(out.solution.method).toBe('coordinate');
+          expect(out.solution.argument).not.toBe('school');
+          expect(out.solution.coordinateFrame === 'affine' || out.solution.steps.some((s) => s.id.includes('coordinate-frame'))).toBe(true);
+        }
+      }
+    }
+  });
+});

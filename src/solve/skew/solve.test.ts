@@ -191,6 +191,17 @@ describe('standalone skew assembly with one actual paired adapter run', () => {
         const plan = buildRenderPlan(snapshot, proof, SKEW_RULES, { policy: SKEW_RENDER_POLICY });
         expect(plan).toEqual(attempt.found.renderPlan);
         const rendered = templates.renderSkewSolution(snapshot, proof, SKEW_RULES, task.originalSkewQuestion, plan);
+        if (proof.applications.some((app) => app.rule === 'distance.lines-volume')) {
+          const idea = rendered.solution.steps[0];
+          expect(idea.id).toBe(VOLUME_IDEA_ID);
+          expect(idea.lines).toContain('6V=a\\cdot b\\cdot d\\cdot\\sin\\varphi');
+          expect(idea.note).toContain(locale === 'en' ? 'opposite-edge volume theorem' : 'теорему об объёме через противоположные рёбра');
+          expect(idea.note).toContain(locale === 'en' ? 'independently' : 'независимо');
+          expect(idea.note).not.toMatch(/equal-volume|new tetrahedron|перенесём|нового тетраэдра/);
+          expect(rendered.solution.steps.at(-1)!.note).toContain(
+            locale === 'en' ? 'opposite-edge volume theorem' : 'теореме об объёме тетраэдра через противоположные рёбра',
+          );
+        }
         const ids = plan.blocks.flatMap((b) => b.applications.map((a) => a.id));
         expect(new Set(ids).size).toBe(proof.applications.length);
         expect([...ids].sort()).toEqual(proof.applications.map((a) => a.id).sort());

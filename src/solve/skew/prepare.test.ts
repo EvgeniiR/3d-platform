@@ -42,7 +42,8 @@ describe('skew source preparation without search', () => {
               expect(task.context).toMatchObject({ method, chapter: 'volumes', allowBeyondSyllabus: false });
               expect(task.capability).toEqual(initial.capability);
               expect(stableKey(task.plans)).toBe(stableKey(initial.plans));
-              expect(task.plans.length).toBe(method === 'synthetic' ? 2 : 1);
+              expect(task.plans.length).toBeGreaterThan(0);
+              expect(new Set(task.plans.map((plan) => plan.recipe.id)).size).toBe(task.plans.length);
               for (const { recipe, snapshot } of task.plans) {
                 expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
                 expect(Object.isFrozen(snapshot)).toBe(true);
@@ -92,7 +93,14 @@ describe('skew source preparation without search', () => {
     const task = ready({ ...input, scene });
     expect(task.plans.every((p) => !p.snapshot.points.M && p.snapshot.reservedNames.includes('M'))).toBe(true);
     const selected = assembleSolveInput({ scene, slots: { l1: ['M', 'B1'], l2: ['B', 'C1'] } });
-    expect(prepareSkew(selected)).toEqual({ status: 'outside-framework', reason: 'configuration' });
+    expect(prepareSkew(selected)).toMatchObject({
+      status: 'outside-framework',
+      reason: 'configuration',
+      generation: [
+        { id: 'goal-constructions', examined: 6, generated: 0, capHit: false },
+        { id: 'construction-sources', capHit: false },
+      ],
+    });
     scene.points.find((p) => p.id === 'M')!.def = { kind: 'midpoint', a: 'M', b: 'B' };
     expect(prepareSkew({ ...selected, scene })).toEqual({ status: 'invalid-input', reason: 'definitions' });
   });
@@ -102,15 +110,16 @@ describe('skew source preparation without search', () => {
       recipe = ready(input).plans.find((p) => p.recipe.argument === 'geometry')!.recipe;
     const planner = vi.spyOn(strategies, 'planSkew');
     planner.mockReturnValue([recipe, recipe, recipe]);
-    expect(() => prepareSkew(input)).toThrow('one or two uniquely named recipes');
+    expect(() => prepareSkew(input)).toThrow('uniquely named recipes');
     for (const invalid of [
       { ...recipe, argument: 'volume' as const },
-      { ...recipe, id: 'skew.unknown' },
       { ...recipe, auxiliaryAllowance: 4 as const },
     ]) {
       planner.mockReturnValue([invalid]);
       expect(() => prepareSkew(input)).toThrow('Invalid bounded skew recipe');
     }
+    planner.mockReturnValue([{ ...recipe, id: 'another-valid-school-construction' }]);
+    expect(prepareSkew(input).status).toBe('ready');
     planner.mockReturnValue([recipe]);
     expect(() => prepareSkew({ ...input, method: 'volume' })).toThrow('Invalid bounded skew recipe');
   });

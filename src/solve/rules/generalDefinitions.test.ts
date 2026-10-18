@@ -193,7 +193,7 @@ describe('frozen source-authorized general definitions', () => {
           t = source.top;
         const pair = (first: readonly [string, string], second: readonly [string, string]) =>
           expected.push({ kind: 'equal-directed-segments', first, second }, { kind: 'parallel-directions', first, second });
-        for (let i = 1; i < b.length; i++) pair([b[i], t[i]], [b[0], t[0]]);
+        for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) pair([b[i], t[i]], [b[j], t[j]]);
         for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) pair([b[i], b[j]], [t[i], t[j]]);
         expect(checked).toEqual({ outputs: expected, introduces: [] });
         expect(new Set(checked.outputs.map(factKey)).size).toBe(checked.outputs.length);

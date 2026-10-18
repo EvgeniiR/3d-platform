@@ -1,3 +1,12 @@
+import { constructionGenerationStages } from '../planning/goalConstructions';
+import { recipeAlternatives } from '../planning/recipeAlternatives';
+import {
+  budgetConstructionSources,
+  constructPointLineGoals,
+  supportedGoalConstructions,
+  type GoalConstructionDiagnostics,
+} from '../planning/goalConstructions';
+import { POINT_LINE_RULES } from './registry';
 import { figureVertices } from '../claim/sectionTruth';
 /** Original-source verification and finite capability selection precede proof search. */
 import { vEq } from '../../math/vec3';
@@ -15,9 +24,11 @@ import { planPointLine } from './strategies';
 export type PointLineQuestion = Extract<DistanceQuestion, { kind: 'distance-point-line' }>;
 export interface PreparedPointLineTask {
   readonly status: 'ready';
+  readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
   readonly question: PointLineQuestion;
   readonly context: ProofContext;
   readonly capability: {
+    readonly generation?: GoalConstructionDiagnostics;
     readonly partition: string;
     readonly sourceKind: FigureSource['kind'];
     readonly sourceMode: Extract<FigureSource, { readonly mode: string }>['mode'];
@@ -29,7 +40,11 @@ export interface PreparedPointLineTask {
 }
 export type PointLinePreparation =
   | PreparedPointLineTask
-  | { readonly status: 'outside-framework'; readonly reason: 'method' | 'route' | 'source-mode' | 'closure' | 'configuration' }
+  | {
+      readonly status: 'outside-framework';
+      readonly reason: 'method' | 'route' | 'source-mode' | 'closure' | 'configuration' | 'generation-budget';
+      readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
+    }
   | { readonly status: 'invalid-input'; readonly reason: 'fields' | 'geometry' | 'point-mismatch' | 'definitions' };
 
 function nativePoints(source: FigureSource): readonly string[] {
@@ -76,18 +91,27 @@ export function preparePointLine(input: SolveInput): PointLinePreparation {
   }
   const question: PointLineQuestion = { kind: 'distance-point-line', point: point[0].id, line: canonicalLine([line[0].id, line[1].id]) };
   const context = proofContext({ chapter: input.chapter ?? 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
-  let recipes: readonly DistanceRecipe[] = planPointLine(immutable({ question, base, context, route: input.route }));
+  const generation = supportedGoalConstructions(constructPointLineGoals(base, question.point, question.line), POINT_LINE_RULES);
+  const specialized = planPointLine(immutable({ question, base, context, route: input.route }));
+  if (new Set(specialized.map((recipe) => recipe.id)).size !== specialized.length)
+    throw new Error('Point-line planner must declare uniquely named recipes');
+  let recipes: readonly DistanceRecipe[] = recipeAlternatives([...specialized, ...(!input.route ? generation.plans : [])]);
   if (input.route) recipes = recipes.filter((recipe) => recipe.route && routeKey(recipe.route) === routeKey(input.route!));
-  if (!recipes.length) return { status: 'outside-framework', reason: input.route ? 'route' : 'configuration' };
-  if (recipes.length > 2 || new Set(recipes.map((recipe) => recipe.id)).size !== recipes.length)
-    throw new Error('Point-line planner must declare one or two uniquely named recipes');
+  const sourceBudget = budgetConstructionSources(recipes, generation?.diagnostics);
+  recipes = sourceBudget.plans;
+  if (!recipes.length)
+    return {
+      status: 'outside-framework',
+      reason: input.route ? 'route' : sourceBudget.diagnostics.unsearched ? 'generation-budget' : 'configuration',
+      ...(input.route ? {} : { generation: constructionGenerationStages(sourceBudget.diagnostics) }),
+    };
+  if (new Set(recipes.map((recipe) => recipe.id)).size !== recipes.length)
+    throw new Error('Point-line planner must declare uniquely named recipes');
   const plans: PreparedDistancePlan[] = [];
   for (const recipe of recipes) {
     if (
-      !['point-line.metric-foot', 'point-line.three-perpendiculars'].includes(recipe.id) ||
       recipe.argument !== 'geometry' ||
       recipe.auxiliaryAllowance !== undefined ||
-      Object.keys(recipe.auxiliaries).length > 3 ||
       recipe.demands.some((demand) => !recipe.ruleIds.includes(demand.binding.kind))
     )
       throw new Error('Invalid bounded point-line recipe');
@@ -115,10 +139,12 @@ export function preparePointLine(input: SolveInput): PointLinePreparation {
   const recipeIds = recipes.map((recipe) => recipe.id).sort(compare);
   return immutable({
     status: 'ready',
+    generation: constructionGenerationStages(sourceBudget.diagnostics),
     question,
     context,
     plans,
     capability: {
+      generation: sourceBudget.diagnostics,
       partition: stableKey([
         'distance-point-line',
         source.kind,

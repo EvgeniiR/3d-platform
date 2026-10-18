@@ -1,33 +1,23 @@
+import { sectionBoundaryInventory, type SectionBoundaryInventory } from './sectionBoundaryInventory';
+import { vEq } from '../../math/vec3';
+import { resolvePoint } from '../claim/truth';
 /** Original section requests authorize source roles, never section incidences or metric results. */
 import { radEq, radFromInt, radDiv, radSign, radSub, RAD_ONE, type Rad } from '../../math/rad';
-import { readPlaneRef, type PlaneRef } from '../../model/planeRef';
 import { canonicalLine, compare, immutable, isImmutableData, semanticPlaneId, stableKey } from '../claim/identity';
 import { planeDependencies } from '../claim/planes';
-import { goalCornerRoles } from '../claim/sectionRoles';
 import { figureFaces } from '../claim/sectionTruth';
 import type { Cycle, LineRef, Placement, PlaneRecord, ProofSnapshot, SourceAuthority, Triple } from '../claim/types';
+import { traceSectionCapability, type TraceSectionCapability } from './sectionTraceSources';
 import { FIGURE_AUTHORITY, selectedDefinitionClosure } from './figureSources';
 
-export function sectionPlaneRecord(ref: Readonly<PlaneRef>): PlaneRecord | null {
-  const def = readPlaneRef(ref, { exactlyThree: true });
-  if (typeof def === 'string') return null;
-  switch (def.form) {
-    case 'points':
-      return { triple: def.points as Triple };
-    case 'parallel-line':
-      return { definition: def };
-    case 'parallel-lines':
-      return { definition: def };
-    case 'parallel-plane':
-      return def.plane.length === 3 ? { definition: { form: def.form, point: def.point, reference: def.plane as Triple } } : null;
-  }
-}
+export { authoredPlaneRecord as sectionPlaneRecord } from '../claim/planes';
+import { authoredPlaneRecord as sectionPlaneRecord } from '../claim/planes';
 
-export type NativeSectionOrbit =
+type NativeSectionOrbit =
   | 'box-corner-triangle'
   | 'box-diagonal-rectangle'
   | 'box-opposite-edge-rectangle'
-  | 'box-midpoint-triangle'
+  | 'box-edge-point-triangle'
   | 'prism6-long-rectangle'
   | 'prism6-short-rectangle'
   | 'octahedron-central-square'
@@ -42,8 +32,8 @@ export interface HomotheticSectionCapability {
   readonly goalCorners: 1 | 2 | 3;
   readonly auxiliaries: 3;
 }
-export type SectionBoundarySlot = { readonly point: string } | { readonly edge: LineRef };
-export type ParallelFaceBoundarySlot = SectionBoundarySlot;
+type SectionBoundarySlot = { readonly point: string } | { readonly edge: LineRef };
+type ParallelFaceBoundarySlot = SectionBoundarySlot;
 export type ParallelFaceSectionCapability = {
   readonly family: 'parallel-face-section';
   /** Original semantic plane anchors, including any anchor interior to a complete boundary edge. */
@@ -59,6 +49,11 @@ export type ParallelFaceSectionCapability = {
   | {
       readonly orbit: 'box-opposite-face';
       readonly roles: Readonly<Record<'A' | 'B' | 'C' | 'D' | 'A1' | 'B1' | 'C1' | 'D1' | 'K', string>>;
+      readonly goalCorners: 1;
+    }
+  | {
+      readonly orbit: 'prism-base-level';
+      readonly roles: Readonly<Record<'A' | 'B' | 'C' | 'D' | 'A1' | 'B1' | 'C1' | 'D1' | 'K' | 'L' | 'M', string>>;
       readonly goalCorners: 1;
     }
   | {
@@ -96,6 +91,8 @@ export type MidpointSectionCapability = {
     }
 );
 export type SectionCapability =
+  | SectionBoundaryInventory
+  | TraceSectionCapability
   | MidpointSectionCapability
   | ParallelFaceSectionCapability
   | HomotheticSectionCapability
@@ -146,15 +143,10 @@ function nativeCapability(snapshot: ProofSnapshot, anchors: Triple): SectionCapa
           const [A, B, C, D] = [0, 1, 2, 3].map((i) => face[(start + step * i + 4) % 4]);
           const A1 = [...neighbors(A)].find((p) => !face.includes(p))!;
           add('box-corner-triangle', [B, D, A1]);
-          if (figure.edges.every((e) => radEq(e, figure.edges[0]))) {
-            const C1 = [...neighbors(C)].find((p) => !face.includes(p))!;
-            for (const p of anchors) {
-              const record = snapshot.points[p];
-              if (record?.origin !== 'given' || record.definition.kind !== 'division') continue;
-              const d = record.definition;
-              if (sameLine([d.a, d.b], [C, C1]) && radEq(d.t, radDiv(RAD_ONE, radFromInt(2))!)) add('box-midpoint-triangle', [B, D, p]);
-            }
-          }
+          const C1 = [...neighbors(C)].find((p) => !face.includes(p))!;
+          // An interior point of the opposite edge gives a complete triangular cut;
+          // its authored share authorizes a role, not any incidence or metric fact.
+          for (const p of anchors) if (authoredShare(snapshot, p, C, C1)) add('box-edge-point-triangle', [B, D, p]);
         }
     const b = figure.bottom,
       t = figure.top;
@@ -243,7 +235,7 @@ function midpointCapability(snapshot: ProofSnapshot, anchors: Triple): MidpointS
               goalCorners: 1,
             });
         }
-  } else if (snapshot.section?.kind === 'section' && figure.kind === 'regular-prism' && figure.bottom.length === 6) {
+  } else if (figure.kind === 'regular-prism' && figure.bottom.length === 6) {
     for (const [bottom, top] of [
       [figure.bottom, figure.top],
       [figure.top, figure.bottom],
@@ -288,13 +280,17 @@ export function midpointSectionCycle(capability: MidpointSectionCapability, goal
 
 function parallelFaceCapability(snapshot: ProofSnapshot, anchors: Triple): ParallelFaceSectionCapability | null {
   const figure = snapshot.figure;
-  if (snapshot.section?.kind !== 'section' || !figure || new Set(anchors).size !== 3) return null;
+  if (!figure || new Set(anchors).size !== 3) return null;
   const candidates: ParallelFaceSectionCapability[] = [];
   const common = { family: 'parallel-face-section' as const, anchors, auxiliaries: 3 as const };
-  if (figure.kind === 'regular-pyramid' && figure.base.length === 4) {
+  if (
+    (figure.kind === 'regular-pyramid' && figure.base.length === 4) ||
+    (figure.kind === 'general-pyramid' && figure.base.kind === 'parallelogram')
+  ) {
+    const base = figure.kind === 'regular-pyramid' ? figure.base : figure.base.cycle;
     for (let start = 0; start < 4; start++)
       for (const step of [1, -1]) {
-        const [A, B, C, D] = [0, 1, 2, 3].map((i) => figure.base[(start + step * i + 4) % 4]),
+        const [A, B, C, D] = [0, 1, 2, 3].map((i) => base[(start + step * i + 4) % 4]),
           S = figure.apex;
         const K = anchors.find((p) => authoredShare(snapshot, p, S, C));
         if (K && sameSet(anchors, [A, B, K]))
@@ -306,7 +302,7 @@ function parallelFaceCapability(snapshot: ProofSnapshot, anchors: Triple): Paral
             goalCorners: 1,
           });
       }
-  } else if (figure.kind === 'box') {
+  } else if (figure.kind === 'box' || (figure.kind === 'general-prism' && figure.base.kind === 'parallelogram')) {
     const faces = figureFaces(figure);
     const neighbors = (point: string) =>
       new Set(faces.flatMap((face) => face.flatMap((p, i) => (p === point ? [face[(i + 1) % 4], face[(i + 3) % 4]] : []))));
@@ -325,10 +321,14 @@ function parallelFaceCapability(snapshot: ProofSnapshot, anchors: Triple): Paral
               goalCorners: 1,
             });
         }
-  } else if (figure.kind === 'regular-prism' && figure.bottom.length === 3) {
+  } else if (
+    (figure.kind === 'regular-prism' && figure.bottom.length === 3) ||
+    (figure.kind === 'general-prism' && figure.base.kind === 'triangle')
+  ) {
+    const nativeBottom = figure.kind === 'regular-prism' ? figure.bottom : figure.base.cycle;
     for (const [bottom, top] of [
-      [figure.bottom, figure.top],
-      [figure.top, figure.bottom],
+      [nativeBottom, figure.top],
+      [figure.top, nativeBottom],
     ])
       for (let start = 0; start < 3; start++)
         for (const step of [1, -1]) {
@@ -356,6 +356,34 @@ function parallelFaceCapability(snapshot: ProofSnapshot, anchors: Triple): Paral
             });
         }
   }
+  if (figure.kind === 'general-prism' && figure.base.kind === 'parallelogram') {
+    const bottom = figure.base.cycle,
+      top = figure.top;
+    for (let start = 0; start < 4; start++)
+      for (const step of [1, -1]) {
+        const ids = [0, 1, 2, 3].map((i) => (start + step * i + 4) % 4);
+        const [A, B, C, D] = ids.map((i) => bottom[i]),
+          [A1, B1, C1, D1] = ids.map((i) => top[i]);
+        const K = anchors.find((p) => authoredShare(snapshot, p, A, A1)),
+          L = anchors.find((p) => authoredShare(snapshot, p, B, B1)),
+          M = anchors.find((p) => authoredShare(snapshot, p, C, C1));
+        if (
+          K &&
+          L &&
+          M &&
+          sameSet(anchors, [K, L, M]) &&
+          radEq(authoredShare(snapshot, K, A, A1)!, authoredShare(snapshot, L, B, B1)!) &&
+          radEq(authoredShare(snapshot, K, A, A1)!, authoredShare(snapshot, M, C, C1)!)
+        )
+          candidates.push({
+            ...common,
+            orbit: 'prism-base-level',
+            roles: { A, B, C, D, A1, B1, C1, D1, K, L, M },
+            boundary: [{ point: K }, { point: L }, { point: M }, { edge: [D, D1] }],
+            goalCorners: 1,
+          });
+      }
+  }
   // Equivalent native relabellings must propose the same complete inventory.
   const inventory = (cap: ParallelFaceSectionCapability) =>
     cap.boundary
@@ -378,6 +406,17 @@ export function parallelFaceSectionCycle(capability: ParallelFaceSectionCapabili
     }
   }
   return new Set(cycle).size === cycle.length ? cycle : null;
+}
+
+/** Resolve the declared finite trace inventory; no computed section polygon supplies a slot. */
+export function traceSectionCycle(capability: TraceSectionCapability, goals: readonly Placement[]): Cycle | null {
+  if (goals.length !== capability.goalCorners || new Set(goals.map((goal) => goal.point)).size !== goals.length) return null;
+  const cycle = capability.boundary.map((slot) => {
+    if ('point' in slot) return slot.point;
+    const matching = goals.filter((goal) => sameLine(goal.edge, slot.edge));
+    return matching.length === 1 ? matching[0].point : null;
+  });
+  return cycle.every((point): point is string => point !== null) && new Set(cycle).size === cycle.length ? cycle : null;
 }
 
 function homotheticCapability(snapshot: ProofSnapshot, record: PlaneRecord): HomotheticSectionCapability | null {
@@ -482,12 +521,14 @@ export function homotheticSectionCycle(capability: HomotheticSectionCapability, 
 }
 
 /** Finite native role orbits; neither positions nor successful proof searches select a family. */
-export function sectionCapability(snapshot: ProofSnapshot): SectionCapability | null {
+export function sectionStrategyCapability(snapshot: ProofSnapshot): SectionCapability | null {
   const figure = snapshot.figure,
     request = snapshot.section;
   if (!figure || !request) return null;
   const record = snapshot.planes[request.plane];
   if (!record) return null;
+  const traced = traceSectionCapability(snapshot, record);
+  if (traced) return traced;
   const homothetic = homotheticCapability(snapshot, record);
   if (homothetic) return homothetic;
   if ('triple' in record)
@@ -539,6 +580,11 @@ export function sectionCapability(snapshot: ProofSnapshot): SectionCapability | 
   return null;
 }
 
+/** Retained strategy hints are optional; the original exact cut owns source eligibility. */
+export function sectionCapability(snapshot: ProofSnapshot): SectionCapability | null {
+  return sectionStrategyCapability(snapshot) ?? sectionBoundaryInventory(snapshot);
+}
+
 /** Only entries in the independently retained request are candidates for the corner allowance. */
 const declaredRoles: SourceAuthority = {
   validate: () => false,
@@ -580,23 +626,17 @@ function check(snapshot: ProofSnapshot): boolean {
     const authored = original.scene.points.find((entry) => entry.id === point);
     if (!native.has(point) && (!authored || !['midpoint', 'on-line', 'ratio'].includes(authored.def.kind))) return false;
   }
-  const capability = sectionCapability(snapshot);
-  if (!capability || request.goalCorners.length > capability.goalCorners) return false;
-  if (
-    capability.family === 'homothetic-section' &&
-    request.goalCorners.some((p) => !capability.rays.some((ray) => ray.given === null && sameLine(ray.edge, p.edge)))
-  )
-    return false;
-  if (
-    (capability.family === 'parallel-face-section' || capability.family === 'midpoint-section') &&
-    request.goalCorners.some((p) => !capability.boundary.some((slot) => 'edge' in slot && sameLine(slot.edge, p.edge)))
-  )
-    return false;
-  const roles = goalCornerRoles(snapshot, declaredRoles);
-  return (
-    Object.entries(snapshot.points).filter(([point, record]) => record.origin === 'auxiliary' && !roles.has(point)).length <=
-    capability.auxiliaries
-  );
+  const inventory = sectionBoundaryInventory(snapshot);
+  if (!inventory || request.goalCorners.length > inventory.goalCorners) return false;
+  for (const placement of request.goalCorners) {
+    const slot = inventory.slots.find((entry) => entry.edge && !entry.given.length && sameLine(entry.edge, placement.edge));
+    const point = resolvePoint(snapshot, placement.point);
+    if (!slot || !point || !vEq(point, slot.position)) return false;
+  }
+  // Resource limits are checked against the actual proof introductions during replay.
+  // A valid construction definition does not lose source authority because another
+  // argument for the same question uses fewer auxiliary points.
+  return true;
 }
 
 export const SECTION_AUTHORITY: SourceAuthority = Object.freeze({

@@ -628,21 +628,24 @@ the teacher reveals its steps on the card. This requires no persisted proof or s
 authoring, and unsupported methods still require an explicit alternative. Formula-only
 body tasks show the applicable method as text instead of offering an empty comparison.
 
-## D-100. Competing arguments are tried on copies of the proof
+## D-100. Competing arguments retain independent proof provenance
 
-One question often has several valid school arguments. Each is built on its own copy of the
-proof's state; the one that prints fewest steps (then builds fewest points) is kept and only its
-copy becomes the proof. What the others wrote, their points, letters, proved lengths and step
-numbers, is discarded with them. The order of the list decides a tie and nothing else. Where
-the textbook order is the point, a plan declares a preference as data (a plan of the first route
-that builds), never by an early return; a tie is the only place the order of a competing list shows.
+One question often has several valid school arguments. Each plan holds its own immutable source
+snapshot and proof provenance; applications, constructed points and names from competing plans never
+mix. Among retained printable proofs, the winner minimizes checked mathematical work and auxiliary
+construction burden under the explicit curriculum context, then a stable semantic signature; plan
+identity breaks a remaining tie.
+Compound operations retain their underlying work, and shared quantities and constructions count once.
+This replaces selection by printed block count or recipe and discovery order: presentation bounds
+constrain readability independently and never improve a proof's mathematical score. The selected proof
+passes a fresh independent replay before presentation.
 
-The rejected alternative is one shared proof that every attempt writes into, with a rollback of
-part of it. A rival's leftovers, a foot already "on the page" that no printed step places or a
-length whose steps are not in this argument, changed the text of the winner, so the text
-depended on the order the routes were tried in, and the printed letters had to be renumbered
-afterwards. The accepted cost is a copy of the state for each attempt, and that a route writes
-only through the proof it is given: a route that holds on to the outer proof leaks.
+The rejected alternatives are a shared mutable proof with partial rollback and treating more compact
+formula packaging as a simpler argument. A rival's leftover points or established lengths can enter a
+shared proof without their derivation, while packing more work into one block can conceal a harder
+argument. The accepted cost is independent proof storage, audited mathematical work and bounded
+generation and search, with source authority and theorem premises checked again at the public
+certificate boundary.
 
 ## D-014. A linked statement is a sequence of typed tokens
 

@@ -59,7 +59,8 @@ describe('positive dihedral realization fragments', () => {
       setAppLocale(locale);
       const fragment = render(f.root, f.context)!;
       expect(fragment.lines).toHaveLength(dihedralRealizationProfile(f.root, new Map())!);
-      expect(fragment.lines[1]).toBe('HO\\parallel HA,\\quad HO=\\dfrac{1}{2}\\,HA');
+      // The transported ray starts at the same foot as the original: both lie on one line, so no parallelism is claimed.
+      expect(fragment.lines[1]).toBe('O\\in (HA),\\quad HO=\\dfrac{1}{2}\\,HA');
       expect(fragment.lines.at(-1)).toBe('\\theta=\\angle OHS');
       expect(fragment.angles).toEqual([{ at: 'H', first: 'O', second: 'S' }]);
       expect(fragment.lines.join('')).not.toMatch(/180|\\varphi|\\left\|/);

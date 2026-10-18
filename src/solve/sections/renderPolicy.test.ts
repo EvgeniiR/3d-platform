@@ -55,6 +55,13 @@ function chain() {
   return { snapshot, apps, blocks, proof };
 }
 describe('finite section render grouping', () => {
+  it('accepts every admitted independent plan from preparation and competition', () => {
+    const snapshots = [sectionSnapshot(), sectionSnapshot('pyramid'), sectionBase()];
+    expect(() => createSectionRenderPolicy(snapshots)).not.toThrow();
+    expect(() => createSectionRenderPolicy([...snapshots, snapshots[0]])).not.toThrow();
+    expect(() => createSectionRenderPolicy([])).toThrow('admitted section snapshots');
+  });
+
   it('balances H partition rows at equal block count without changing the non-H policy', () => {
     let scene = templateScene('pyramid', { n: '4', a: '4', h: '3' });
     for (const [i, b] of ['A', 'B', 'C'].entries())
@@ -204,7 +211,7 @@ describe('finite section render grouping', () => {
     expect(groups).toContainEqual([metric.id, perpendicular.id, angle.id]);
     expect(groups).toContainEqual([unrelated.id]);
   });
-  it('separates complete explanations at a semantic boundary while preserving a trailing zero-row goal', () => {
+  it('keeps the plane-perpendicular criterion separate and attaches the area reading to its computation', () => {
     const f = chain();
     const projection = application(
       f.snapshot,
@@ -216,13 +223,13 @@ describe('finite section render grouping', () => {
         second: f.snapshot.section!.plane,
       },
       [],
-      [],
+      [{ kind: 'polygon-area-sq', cycle: ['A', 'B', 'C'], value: q('9') }],
     );
     const goal = application(
       f.snapshot,
       { kind: 'section.area-goal', plane: f.snapshot.section!.plane, cycle: ['A', 'B', 'C'] },
-      [dependency(projection)],
-      [],
+      [ref(projection)],
+      [{ kind: 'section-area-sq', plane: f.snapshot.section!.plane, cycle: ['A', 'B', 'C'], value: q('9') }],
     );
     const criterion = application(
       f.snapshot,
@@ -231,8 +238,9 @@ describe('finite section render grouping', () => {
       [],
     );
     const apps = [criterion, projection, goal],
-      proof = { ...f.proof, applications: apps, root: dependency(goal) };
+      proof = { ...f.proof, applications: apps, root: ref(goal) };
     const groups = createSectionRenderPolicy([f.snapshot]).split({ id: 'projection', applications: apps, dependsOn: [] }, proof);
+    // Reading the same computed area as the section area is an identity, so it needs no extra step.
     expect(groups).toEqual([[criterion.id], [projection.id, goal.id]]);
   });
   it('uses one locale-independent note budget even when the formulas alone fit together', () => {

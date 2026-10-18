@@ -37,6 +37,8 @@ interface Discovery<T> {
   readonly counters: RuleCounters;
   /** No fact-shape or demand metadata: the proposer reads every fact. */
   readonly wildcard: boolean;
+  /** An independent continuation yields its lane after each proposal. */
+  readonly deferred: boolean;
   dirty: boolean;
   generation: number;
   /** Proposals currently active; equal to the session's seen set exactly when reconciliation has nothing to withdraw. */
@@ -135,23 +137,29 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
     countersByRule.set(rule, counters);
     const descriptor = rule.discovery;
     const demands = descriptor?.kind === 'finite-demands' ? descriptor.demands : [undefined];
-    for (const demand of demands) {
+    const discoveries = [
+      ...demands.map((demand) => ({ demand, deferred: undefined })),
+      ...(rule.deferredDiscovery ? [{ demand: undefined, deferred: rule.deferredDiscovery }] : []),
+    ];
+    for (const { demand, deferred } of discoveries) {
       if (!notification('registration')) break;
-      const shapes = demand?.shapes ?? (descriptor?.kind === 'fact-shapes' ? descriptor.shapes : undefined);
+      const shapes = deferred ? undefined : (demand?.shapes ?? (descriptor?.kind === 'fact-shapes' ? descriptor.shapes : undefined));
       const job: Discovery<T> = {
         kind: 'discovery',
         rule,
         counters,
-        id: demand ? stableKey([rule.id, rule.revision, demand.binding]) : rule.id,
+        id: deferred ? stableKey([rule.id, 'deferred']) : demand ? stableKey([rule.id, rule.revision, demand.binding]) : rule.id,
         binding: demand?.binding,
-        localShapes: demand ? shapes : descriptor?.kind === 'fact-shapes' && descriptor.propose ? shapes : undefined,
+        localShapes: deferred ? undefined : demand ? shapes : descriptor?.kind === 'fact-shapes' && descriptor.propose ? shapes : undefined,
         propose:
-          demand && descriptor?.kind === 'finite-demands'
+          deferred ??
+          (demand && descriptor?.kind === 'finite-demands'
             ? (view) => descriptor.propose(view, demand.binding)
             : descriptor?.kind === 'fact-shapes' && descriptor.propose
               ? descriptor.propose
-              : (view) => rule.propose(view),
+              : (view) => rule.propose(view)),
         wildcard: !shapes,
+        deferred: !!deferred,
         dirty: true,
         generation: 0,
         activeCount: 0,
@@ -167,7 +175,10 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
           shapeSubscribers.set(shape, subscribers);
         }
       else wildcard.push(job);
-      if (!job.gate) enqueue(job);
+      if (!job.gate) {
+        if (deferred) lane.add(job);
+        else enqueue(job);
+      }
     }
     if (options.stopped()) break;
   }
@@ -343,7 +354,10 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
       // Stream one tuple before asking the generator for its potentially expensive tail.
       combine(found);
     }
-    if (!options.stopped()) enqueue(job);
+    if (!options.stopped()) {
+      if (job.deferred) lane.add(job);
+      else enqueue(job);
+    }
   }
   return {
     /** Facts only grow; frontiers additionally replace and evict exact producer alternatives. */

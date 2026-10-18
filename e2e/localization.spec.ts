@@ -68,21 +68,43 @@ test('opens directly in English, including help and built-in problems, and resum
   expect(api).toEqual([]);
 });
 
-test('the English geometric method proves the intersection of a prism face diagonals', async ({ page }) => {
-  await openEnglish(page);
+async function openEnglishTask(page: Page, ru: string): Promise<void> {
   await page.getByRole('button', { name: t('Библиотека'), exact: true }).click();
   const library = page.locator('.tasks-workspace');
   await library.getByRole('button', { name: new RegExp(t('Все задачи')) }).click();
-  const title = t('Призма: диагонали боковой грани');
+  const title = t(ru);
   await library.getByLabel(t('Поиск по задачнику')).fill(title);
   await library.locator('.library-item').filter({ hasText: title }).click();
   await library.getByRole('button', { name: t('Открыть задачу'), exact: true }).click();
+}
+
+test('the English coordinate method proves the intersection of a prism face diagonals', async ({ page }) => {
+  await openEnglish(page);
+  await openEnglishTask(page, 'Призма: диагонали боковой грани');
+  // The geometric argument does not answer this kind, so the coordinate one is chosen in the list.
+  await page.getByRole('button', { name: /^(Сменить|Change)/ }).click();
+  await page
+    .locator('.method-option')
+    .filter({ has: page.locator('input[value="coordinate"]') })
+    .locator('input')
+    .click();
   await page.getByRole('button', { name: t('Разбор решения'), exact: true }).click();
   await expect(page.locator('.solution__question')).toBeVisible();
   await page.getByRole('button', { name: t('Показать все шаги'), exact: true }).click();
   await expect(page.locator('.steps')).not.toContainText(/[А-Яа-яЁё]/);
   await page.getByRole('button', { name: t('Показать ответ'), exact: true }).click();
   await expect(page.locator('.answer__value')).toContainText('intersect');
+});
+
+test('the English geometric method proves the angle between a cube edge and a plane', async ({ page }) => {
+  await openEnglish(page);
+  await openEnglishTask(page, 'Куб: угол между AA₁ и плоскостью BDC₁');
+  await page.getByRole('button', { name: t('Разбор решения'), exact: true }).click();
+  await expect(page.locator('.solution__question')).toBeVisible();
+  await page.getByRole('button', { name: t('Показать все шаги'), exact: true }).click();
+  await expect(page.locator('.steps')).not.toContainText(/[А-Яа-яЁё]/);
+  await page.getByRole('button', { name: t('Показать ответ'), exact: true }).click();
+  await expect(page.locator('.answer__value')).toContainText('arcsin');
 });
 
 test('the English problem library recognizes rectangular prism as a synonym for cuboid', async ({ page }) => {

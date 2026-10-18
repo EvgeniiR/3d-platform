@@ -1,5 +1,6 @@
 /** Rebuilds a fixed theorem worksheet from original source authority, without search. */
 import { application, ref } from '../claim/core.testSupport';
+import { factKey } from '../claim/identity';
 import { replay } from '../claim/replay';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import type { Application, RuleBinding } from '../claim/types';
@@ -33,7 +34,26 @@ export function teachingFixture(family: 'cube' | 'pyramid' = 'pyramid', fan = fa
     const binding = JSON.parse(JSON.stringify(original), (_key, value) =>
       typeof value === 'string' && aliases[value] ? aliases[value] : value,
     ) as RuleBinding;
-    const refs = parents.map(([index, output]) => ref(apps[index], output));
+    let refs = parents.map(([index, output]) => ref(apps[index], output));
+    if (binding.kind === 'section.boundary')
+      refs = refs.flatMap((parent) => {
+        const claim = apps.find((a) => a.id === parent.app)!.outputs[parent.output];
+        if (claim.kind !== 'division') return [parent];
+        const placement = snapshot.section!.goalCorners.find((goal) => goal.point === claim.point);
+        if (!placement) return [parent];
+        const key = factKey({ kind: 'on-line', point: claim.point, line: placement.edge });
+        const constructor = apps.find(
+          (app) => app.introduces.includes(claim.point) && app.outputs.some((output) => factKey(output) === key),
+        );
+        if (!constructor) throw Error('Teaching boundary lacks checked constructor incidence');
+        return [
+          parent,
+          ref(
+            constructor,
+            constructor.outputs.findIndex((output) => factKey(output) === key),
+          ),
+        ];
+      });
     const inputs = refs.map((r) => apps.find((a) => a.id === r.app)!.outputs[r.output]);
     const rule = SECTION_RULES.find((r) => r.id === binding.kind)!;
     const checked = rule.check(snapshot, binding, inputs);

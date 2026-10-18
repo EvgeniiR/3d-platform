@@ -1,0 +1,360 @@
+/** Source-bound affine coordinates: coefficients in an arbitrary independent vector basis. */
+import { tr } from '../i18n/messages';
+import { displayName, escapeName, radToTex, vecToTex } from '../math/format';
+import { parseExact } from '../math/parse';
+import { type Rad, radDiv, radFromInt, radFromRat, radIsZero, radMul, radSub } from '../math/rad';
+import { rat, ratAdd, ratDiv } from '../math/rational';
+import { type V3, v3int, vAdd, vCross, vEq, vIsZero, vScale, vSub, vTriple } from '../math/vec3';
+import { definitionPlaneRef, parseRatioParts, planeShare } from '../model/definitions';
+import { resolveScene } from '../model/resolveScene';
+import { figureFollowsTemplate } from '../model/sceneTemplate';
+import { templateNativeSlots } from '../model/templateNativeSlots';
+import { getTemplate } from '../model/templates';
+import { givenPlane } from './givenPlane';
+import { vectorTex } from './helpers';
+import type { Cue, GivenPlane, Pt, SolutionStep, SolveInput } from './types';
+
+const AXES = ['x', 'y', 'z'] as const;
+const pointTex = (point: Pt): string => escapeName(point.name);
+
+/** A small exact coefficient system, independently checked against every original row. */
+export function affineCoefficients(columns: readonly V3[], target: V3): Rad[] | null {
+  if (columns.length < 1 || columns.length > 3) return null;
+  const matrix = AXES.map((axis) => [...columns.map((column) => column[axis]), target[axis]]);
+  const pivots: number[] = [];
+  let row = 0;
+  for (let col = 0; col < columns.length; col += 1) {
+    const pivot = matrix.findIndex((line, at) => at >= row && !radIsZero(line[col]));
+    if (pivot < 0) return null;
+    [matrix[row], matrix[pivot]] = [matrix[pivot], matrix[row]];
+    const divisor = matrix[row][col];
+    for (let j = col; j <= columns.length; j += 1) {
+      const value = radDiv(matrix[row][j], divisor);
+      if (value === null) return null;
+      matrix[row][j] = value;
+    }
+    for (let i = 0; i < 3; i += 1) {
+      if (i === row) continue;
+      const factor = matrix[i][col];
+      for (let j = col; j <= columns.length; j += 1) matrix[i][j] = radSub(matrix[i][j], radMul(factor, matrix[row][j]));
+    }
+    pivots.push(row++);
+  }
+  const result = pivots.map((at) => matrix[at][columns.length]);
+  const replay = columns.reduce((sum, column, index) => vAdd(sum, vScale(column, result[index])), v3int(0, 0, 0));
+  return vEq(replay, target) ? result : null;
+}
+
+/** Scalar equations express vector equality in an independent basis, without dot products. */
+export function affineSystem(columns: readonly V3[], target: V3, symbols: readonly string[]): string[] {
+  const term = (value: Rad, symbol: string): string => `${radToTex(value)}\\cdot ${symbol}`;
+  return AXES.flatMap((axis) => {
+    const terms = columns.flatMap((column, index) => (radIsZero(column[axis]) ? [] : [term(column[axis], symbols[index])]));
+    if (terms.length === 0 && radIsZero(target[axis])) return [];
+    const left = terms.slice(0, 2).join('+').replaceAll('+-', '-') || '0';
+    const right = terms.length > 2 ? `${radToTex(target[axis])}-(${terms[2]})` : radToTex(target[axis]);
+    return [`${left}=${right}`];
+  });
+}
+
+export interface AffinePlane {
+  origin: Pt;
+  directions: [V3, V3];
+  names: [string, string];
+  points: Pt[];
+  given: GivenPlane;
+}
+
+export interface AffineCoordinates {
+  /** Original scene points, retained separately from their affine coefficients for all cues. */
+  at(id: string): Pt;
+  position(point: Pt): V3;
+  vector(from: Pt, to: Pt): V3;
+  plane(given: GivenPlane): AffinePlane;
+  steps(): SolutionStep[];
+}
+
+class OutsideAffineDemand extends Error {}
+
+/**
+ * Four original tetrahedron vertices need no metric premise. Prism/parallelepiped relations
+ * additionally require the active original template, checked against all native vertices.
+ * No coordinates of an arbitrary extra vertex are reverse engineered into a source premise.
+ */
+export function prepareAffineCoordinates(input: SolveInput, demanded: readonly Pt[]): AffineCoordinates | null {
+  const scene = input.scene;
+  if (!scene || scene.points.length > 256) return null;
+  try {
+    const resolved = resolveScene(scene);
+    const supplied = new Map<string, Pt>();
+    for (const point of [...(input.allPoints ?? []), ...Object.values(input.slots).flat(), ...demanded]) {
+      const previous = supplied.get(point.id);
+      if (previous && (previous.name !== point.name || !vEq(previous.position, point.position))) return null;
+      supplied.set(point.id, point);
+    }
+    const records = new Map(scene.points.map((p) => [p.id, p]));
+    if (records.size !== scene.points.length) return null;
+    const at = (id: string): Pt => {
+      const record = records.get(id),
+        actual = resolved.byId.get(id),
+        point = supplied.get(id);
+      if (!record || !actual?.position || !point || point.name !== record.name || !vEq(point.position, actual.position))
+        throw new OutsideAffineDemand();
+      return point;
+    };
+    const vertices = scene.points.filter((point) => point.role === 'vertex');
+    if (vertices.some((point) => point.def.kind !== 'coords')) return null;
+    const values = new Map<string, V3>();
+    let basis: Pt[];
+    let native: Pt[];
+    let source: 'tetrahedron' | 'prism' | 'box';
+    if (vertices.length === 4) {
+      native = vertices.map((point) => at(point.id));
+      basis = native;
+      source = 'tetrahedron';
+      native.forEach((point, index) => values.set(point.id, [v3int(0, 0, 0), v3int(1, 0, 0), v3int(0, 1, 0), v3int(0, 0, 1)][index]));
+    } else {
+      const template = scene.template && getTemplate(scene.template.id);
+      if (!template || !figureFollowsTemplate(scene)) return null;
+      const slots = templateNativeSlots(template, scene);
+      if (!slots?.complete || slots.points.some((point) => point?.role !== 'vertex')) return null;
+      native = slots.points.map((point) => at(point!.id));
+      if (native.some((point, index) => !vEq(point.position, slots.built.points[index].position))) return null;
+      if (template.id === 'prism' && native.length === 6 && vertices.length === 6) {
+        source = 'prism';
+        basis = [native[0], native[1], native[2], native[3]];
+        [v3int(0, 0, 0), v3int(1, 0, 0), v3int(0, 1, 0), v3int(0, 0, 1), v3int(1, 0, 1), v3int(0, 1, 1)].forEach((value, index) =>
+          values.set(native[index].id, value),
+        );
+      } else if ((template.id === 'cube' || template.id === 'box') && native.length === 8 && vertices.length === 8) {
+        source = 'box';
+        basis = [native[0], native[1], native[3], native[4]];
+        [
+          v3int(0, 0, 0),
+          v3int(1, 0, 0),
+          v3int(1, 1, 0),
+          v3int(0, 1, 0),
+          v3int(0, 0, 1),
+          v3int(1, 0, 1),
+          v3int(1, 1, 1),
+          v3int(0, 1, 1),
+        ].forEach((value, index) => values.set(native[index].id, value));
+      } else return null;
+    }
+    const faceSlots =
+      source === 'tetrahedron'
+        ? [
+            [0, 1, 2],
+            [0, 1, 3],
+            [0, 2, 3],
+            [1, 2, 3],
+          ]
+        : source === 'prism'
+          ? [
+              [0, 1, 2],
+              [3, 4, 5],
+              [0, 1, 4, 3],
+              [1, 2, 5, 4],
+              [2, 0, 3, 5],
+            ]
+          : [
+              [0, 1, 2, 3],
+              [4, 5, 6, 7],
+              [0, 1, 5, 4],
+              [1, 2, 6, 5],
+              [2, 3, 7, 6],
+              [3, 0, 4, 7],
+            ];
+    const nativeFaces = faceSlots.map((indices) => new Set(indices.map((index) => native[index].id)));
+    const [origin, ...ends] = basis;
+    const worldBasis = ends.map((point) => vSub(point.position, origin.position));
+    if (radIsZero(vTriple(worldBasis[0], worldBasis[1], worldBasis[2]))) return null;
+    const world = (value: V3): V3 => AXES.reduce((sum, axis, index) => vAdd(sum, vScale(worldBasis[index], value[axis])), origin.position);
+    if (native.some((point) => !vEq(world(values.get(point.id)!), point.position))) return null;
+    const derivations: SolutionStep[] = [];
+    const demandedNative = new Set<string>();
+    const visiting = new Set<string>();
+    const position = (point: Pt): V3 => {
+      at(point.id);
+      const known = values.get(point.id);
+      if (known) {
+        demandedNative.add(point.id);
+        return known;
+      }
+      if (visiting.has(point.id) || visiting.size > 64) throw new OutsideAffineDemand();
+      visiting.add(point.id);
+      const def = records.get(point.id)!.def;
+      let value: V3;
+      let lines: string[];
+      let note: string;
+      const cues: Cue[] = [{ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' }];
+      const name = pointTex(point);
+      if (def.kind === 'midpoint' || def.kind === 'ratio' || def.kind === 'on-line') {
+        const a = at(def.a),
+          b = at(def.b),
+          start = position(a),
+          end = position(b);
+        if (vEq(start, end)) throw new OutsideAffineDemand();
+        let share: Rad;
+        if (def.kind === 'midpoint') share = radFromRat(rat(1n, 2n));
+        else if (def.kind === 'on-line') share = parseExact(def.t);
+        else {
+          const parts = parseRatioParts(def.m, def.n);
+          if (!parts.m.ok || !parts.n.ok || parts.bothZero) throw new OutsideAffineDemand();
+          share = radFromRat(ratDiv(parts.m.value, ratAdd(parts.m.value, parts.n.value)));
+        }
+        value = vAdd(start, vScale(vSub(end, start), share));
+        lines = [`${name}=${pointTex(a)}+${radToTex(share)}\\,${vectorTex(a, b)}`, `${name}=${vecToTex(value)}`];
+        note = tr('Пользуемся заданным делением отрезка: те же линейные соотношения выполняются для коэффициентов в любом базисе.');
+      } else if (
+        def.kind === 'face-center' &&
+        (def.definition === 'triangle-medians' ||
+          def.definition === 'parallelogram-diagonals' ||
+          (def.refs.length === 3 && def.definition === 'regular-polygon-symmetry'))
+      ) {
+        const refs = def.refs.map((id) => at(id));
+        if (
+          new Set(def.refs).size !== def.refs.length ||
+          !nativeFaces.some((face) => face.size === def.refs.length && def.refs.every((id) => face.has(id)))
+        )
+          throw new OutsideAffineDemand();
+        if (refs.length !== (def.definition === 'parallelogram-diagonals' ? 4 : 3)) throw new OutsideAffineDemand();
+        refs.forEach(position);
+        const averaged = refs.length === 4 ? [refs[0], refs[2]] : refs;
+        value = vScale(
+          averaged.reduce((sum, ref) => vAdd(sum, position(ref)), v3int(0, 0, 0)),
+          radFromRat(rat(1n, BigInt(averaged.length))),
+        );
+        lines = [`${name}=\\dfrac{${averaged.map(pointTex).join('+')}}{${averaged.length}}`, `${name}=${vecToTex(value)}`];
+        note =
+          refs.length === 3
+            ? tr('Точка пересечения медиан треугольника имеет средние арифметические коэффициенты его вершин в любом базисе.')
+            : tr('Центр параллелограмма — середина его диагонали; используем именно это определение точки.');
+      } else if (def.kind === 'cross-lines' || def.kind === 'cross-plane') {
+        const a = at(def.a),
+          start = position(a);
+        const pair = def.b === undefined ? def.along.map(at) : [a, at(def.b)];
+        const u = vector(pair[0], pair[1]);
+        if (vIsZero(u)) throw new OutsideAffineDemand();
+        let target: V3, columns: V3[], symbols: string[], reference: Pt;
+        if (def.kind === 'cross-lines') {
+          reference = at(def.c);
+          const end = at(def.d),
+            direction = vector(reference, end);
+          columns = [u, vScale(direction, radFromInt(-1))];
+          symbols = ['t', 's'];
+          target = vSub(position(reference), start);
+          lines = [
+            `${name}=${pointTex(a)}+t\\,${vectorTex(pair[0], pair[1])}`,
+            `${name}=${pointTex(reference)}+s\\,${vectorTex(reference, end)}`,
+          ];
+        } else {
+          const shift = planeShare(def.shift);
+          if (shift === null || shift.n !== 0n) throw new OutsideAffineDemand();
+          const parsed = givenPlane(definitionPlaneRef(def), new Map([...supplied].map(([id]) => [id, at(id)])));
+          if (typeof parsed === 'string') throw new OutsideAffineDemand();
+          const carrier = plane(parsed);
+          reference = carrier.origin;
+          columns = [u, ...carrier.directions.map((direction) => vScale(direction, radFromInt(-1)))];
+          symbols = ['t', 's', 'r'];
+          target = vSub(position(reference), start);
+          lines = [
+            `${name}=${pointTex(a)}+t\\,${vectorTex(pair[0], pair[1])}`,
+            `${name}-${pointTex(reference)}=s\\,${carrier.names[0]}+r\\,${carrier.names[1]}`,
+          ];
+        }
+        const solution = affineCoefficients(columns, target);
+        if (!solution) throw new OutsideAffineDemand();
+        value = vAdd(start, vScale(u, solution[0]));
+        lines.push(
+          ...affineSystem(columns, target, symbols),
+          symbols.map((symbol, index) => `${symbol}=${radToTex(solution[index])}`).join(',\\quad '),
+          `${name}=${vecToTex(value)}`,
+        );
+        note = tr(
+          'Приравниваем коэффициенты независимых базисных векторов. Система имеет единственное решение, которое проверяем во всех исходных уравнениях пересечения.',
+        );
+      } else throw new OutsideAffineDemand();
+      if (!vEq(world(value), point.position)) throw new OutsideAffineDemand();
+      values.set(point.id, value);
+      visiting.delete(point.id);
+      derivations.push({ id: `affine-derive-${point.id}`, title: tr('Точка {{0}}', [displayName(point.name)]), lines, note, cues });
+      return value;
+    };
+    const vector = (from: Pt, to: Pt): V3 => vSub(position(to), position(from));
+    const plane = (given: GivenPlane): AffinePlane => {
+      const [p, q, r] = given.through;
+      let pairs: [Pt, Pt][];
+      if (given.form === 'points')
+        pairs = [
+          [p, q],
+          [p, r],
+        ];
+      else if (given.form === 'parallel-line') pairs = [[p, q], given.lines[0]];
+      else if (given.form === 'parallel-lines') pairs = given.lines;
+      else {
+        const [a, b, c] = given.parallelTo!;
+        pairs = [
+          [a, b],
+          [a, c],
+        ];
+      }
+      position(p);
+      const directions = pairs.map(([a, b]) => vector(a, b)) as [V3, V3];
+      if (vIsZero(vCross(...directions))) throw new OutsideAffineDemand();
+      return {
+        origin: p,
+        directions,
+        names: pairs.map(([a, b]) => vectorTex(a, b)) as [string, string],
+        points: [p, ...pairs.flat()],
+        given,
+      };
+    };
+    demanded.forEach(position);
+    const frame: SolutionStep = {
+      id: 'affine-basis',
+      title: tr('Аффинный базис'),
+      lines: [
+        ...ends.map((point, index) => `\\vec{e}_{${index + 1}}=${vectorTex(origin, point)}`),
+        ...basis.map((point) => `${pointTex(point)}=${vecToTex(values.get(point.id)!)}`),
+      ],
+      note:
+        tr(
+          'Берём {{0}} за начало и три некомпланарных вектора за базис. Тройки чисел — коэффициенты этих векторов; длины и прямые углы не нужны.',
+          [displayName(origin.name)],
+        ) +
+        (source === 'tetrahedron'
+          ? ''
+          : source === 'prism'
+            ? tr(' В призме боковые рёбра задают один и тот же вектор переноса оснований.')
+            : tr(' В параллелепипеде координаты вершин получаются сложением векторов трёх рёбер.')),
+      cues: basis.map((point) => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' })),
+    };
+    return {
+      at,
+      position,
+      vector,
+      plane,
+      steps: () => {
+        const extra = native.filter((point) => demandedNative.has(point.id) && !basis.some((basisPoint) => basisPoint.id === point.id));
+        const sourceCoordinates: SolutionStep[] = extra.length
+          ? [
+              {
+                id: 'affine-native-coordinates',
+                title: tr('Координаты точек'),
+                lines: extra.map((point) => `${pointTex(point)}=${vecToTex(values.get(point.id)!)}`),
+                note:
+                  source === 'prism'
+                    ? tr(' В призме боковые рёбра задают один и тот же вектор переноса оснований.')
+                    : tr(' В параллелепипеде координаты вершин получаются сложением векторов трёх рёбер.'),
+                cues: extra.map((point) => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' })),
+              },
+            ]
+          : [];
+        return [frame, ...sourceCoordinates, ...derivations];
+      },
+    };
+  } catch {
+    return null;
+  }
+}

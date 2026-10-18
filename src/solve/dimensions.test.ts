@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PLAIN_SCALE, SYMBOL_SCALE, dimensionalEquationTex, unitScale } from '../math/dimension';
+import { v3int } from '../math/vec3';
 import { packAnswerDefinitions } from './answerDefinitions';
 import { applyMeasureScale } from './dimensions';
 import { memoized } from './solveMemo';
-import type { Solution, SolveInput } from './types';
+import type { Cue, Solution, SolveInput } from './types';
 
 function fixture(): Solution {
   const answerTex = 'S=\\sqrt{Q}';
@@ -73,5 +74,54 @@ describe('answer definitions at the common dimension finisher', () => {
       expect(result.answerTex).toBe(dimensionalEquationTex(solution.answerTex, 2, scale));
       expect(result).not.toHaveProperty('answerDefinitions');
     }
+  });
+});
+
+describe('normalization before proof constructions', () => {
+  it('retains source context without previewing grouped constructions or their composite cues', () => {
+    const a: Cue = { kind: 'point', at: v3int(0, 0, 0), label: 'A', color: 'a' };
+    const b: Cue = { kind: 'point', at: v3int(4, 0, 0), label: 'B', color: 'a' };
+    const o: Cue = { kind: 'point', at: v3int(2, 2, 0), label: 'O', color: 'aux' };
+    const m: Cue = { kind: 'point', at: v3int(2, 0, 0), label: 'M', color: 'aux' };
+    const body: Cue = { kind: 'body', id: 'given-body', color: 'aux' };
+    const composite: Cue = { kind: 'segment', from: v3int(2, 2, 0), to: v3int(2, 0, 0), label: 'OM', color: 'aux' };
+    const solution: Solution = {
+      method: 'synthetic',
+      question: 'Distance',
+      answerTex: 'd=2',
+      warnings: [],
+      cues: [o, m, composite],
+      steps: [
+        { id: 'radius', title: 'Centre and side midpoint', definedPoints: ['O', 'M'], lines: ['OM=2'], cues: [a, o, m, composite, body] },
+        { id: 'distance', title: 'Distance', lines: ['d=2'], cues: [a, b, o, m, composite, body] },
+      ],
+    };
+    const result = applyMeasureScale(solution, 'distance-point-plane', SYMBOL_SCALE);
+    expect(result.steps[0].cues).toEqual([a, body, b]);
+    expect(result.steps[1]).toBe(solution.steps[0]);
+    expect(result.steps[2]).toBe(solution.steps[1]);
+    expect(result.steps.at(-1)!.cues).toBe(solution.cues);
+    expect(solution.steps[0].cues).toEqual([a, o, m, composite, body]);
+  });
+
+  it('recognizes legacy singleton declarations and equivalent Unicode labels for direct callers', () => {
+    const given: Cue = { kind: 'point', at: v3int(0, 0, 0), label: 'A', color: 'a' };
+    const built: Cue = { kind: 'point', at: v3int(1, 0, 0), label: 'P₁', color: 'aux' };
+    const solution = fixture();
+    solution.steps[0] = { ...solution.steps[0], defines: 'P1', cues: [given, built] };
+    expect(applyMeasureScale(solution, 'section', SYMBOL_SCALE).steps[0].cues).toEqual([given]);
+    expect(applyMeasureScale(solution, 'section', unitScale('cm')).steps[0].cues).toBe(solution.steps[0].cues);
+  });
+
+  it('preserves a first drawing when the solution introduces no points', () => {
+    const solution = fixture();
+    solution.steps[0].cues = [{ kind: 'segment', from: v3int(0, 0, 0), to: v3int(1, 0, 0), label: 'AB', color: 'a' }];
+    expect(applyMeasureScale(solution, 'section', SYMBOL_SCALE).steps[0].cues).toBe(solution.steps[0].cues);
+  });
+
+  it('refuses missing source context instead of restoring an unsafe construction preview', () => {
+    const solution = fixture();
+    solution.steps[0] = { ...solution.steps[0], defines: 'H', cues: [{ kind: 'point', at: v3int(0, 0, 0), label: 'H', color: 'aux' }] };
+    expect(() => applyMeasureScale(solution, 'section', SYMBOL_SCALE)).toThrow('requires source point or body cues');
   });
 });

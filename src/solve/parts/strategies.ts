@@ -1,15 +1,31 @@
-/** Finite declarations for the selected native tetrahedron and its single authored cut. */
+/** Finite declarations for native selected parents and their single authored cuts. */
+import { planFaceCentreVolume } from './faceCentreStrategies';
+import { createFigureSnapshot } from '../rules/figureSources';
+import { proofContext } from '../claim/policy';
+import { planSolid } from '../solids/strategies';
 import { immutable } from '../claim/identity';
 import type { PartRole, ProofSnapshot, Triple } from '../claim/types';
 import type { ClaimDemand, RuleDemand } from '../planning/demandTypes';
 import { lengthDemand, orthogonalDemand } from '../planning/metricDemands';
+import { pyramidPartVertices } from '../rules/pyramidParts';
 import { volumePartVertices } from '../rules/volumeParts';
 import { partConfiguration } from './authority';
-import type { PartQuestion, PartRecipe } from './types';
+import { samePartBody, type PartQuestion, type PartRecipe } from './types';
 
 export function planPartVolume(snapshot: ProofSnapshot, question: PartQuestion): readonly PartRecipe[] {
+  if (question.kind === 'solid-volume' && snapshot.figure?.kind !== 'box' && snapshot.figure?.kind !== 'regular-pyramid') return [];
+  if (
+    snapshot.figure?.kind === 'regular-pyramid' &&
+    snapshot.admission &&
+    Object.values(snapshot.points).some((p) => p.origin === 'auxiliary')
+  ) {
+    const base = createFigureSnapshot(snapshot.admission.scene, snapshot.admission.selected, snapshot.planes, {});
+    return base ? planPartVolume(base, question) : [];
+  }
   const configuration = partConfiguration(snapshot, question);
   if (!configuration) return [];
+  if (configuration.family === 'face-centres') return planFaceCentreVolume(snapshot, configuration);
+  if (configuration.family === 'pyramid') return planPyramidParts(snapshot, question, configuration);
   const { tetra, cut, roles } = configuration,
     demands: RuleDemand[] = [];
   const add = (binding: RuleDemand['binding'], facts: readonly ClaimDemand[] = []) => demands.push({ binding, facts });
@@ -19,7 +35,7 @@ export function planPartVolume(snapshot: ProofSnapshot, question: PartQuestion):
     denominator,
   });
   let argument: PartRecipe['argument'] = 'selected-tetrahedron';
-  if (question.kind === 'solid-volume-ratio' && question.numerator.id === question.denominator.id) {
+  if (question.kind === 'solid-volume-ratio' && samePartBody(question.numerator, question.denominator)) {
     argument = 'identity';
     add({ kind: 'volume.ratio-identity', vertices: question.numerator.vertices });
   } else {
@@ -78,6 +94,68 @@ export function planPartVolume(snapshot: ProofSnapshot, question: PartQuestion):
       argument,
       auxiliaries: {},
       planes: {},
+      witnesses: [],
+      ruleIds: [...new Set(demands.map((d) => d.binding.kind))],
+      demands,
+    },
+  ]);
+}
+
+function planPyramidParts(
+  snapshot: ProofSnapshot,
+  question: PartQuestion,
+  config: Extract<import('./types').PartConfiguration, { family: 'pyramid' }>,
+): readonly PartRecipe[] {
+  const { apex, base, cut, roles } = config,
+    demands: RuleDemand[] = [];
+  const parent =
+    question.kind === 'solid-volume'
+      ? planSolid({
+          base: snapshot,
+          question: { kind: 'solid-volume', target: 'figure', vertices: config.whole.vertices },
+          context: proofContext({ chapter: 'volumes', method: 'synthetic', allowBeyondSyllabus: false }),
+        })[0]
+      : undefined;
+  const add = (binding: RuleDemand['binding'], facts: readonly ClaimDemand[] = []) => demands.push({ binding, facts });
+  if (question.kind === 'solid-volume-ratio' && samePartBody(question.numerator, question.denominator))
+    add({ kind: 'volume.ratio-identity', vertices: question.numerator.vertices });
+  else {
+    if (question.kind === 'solid-volume') {
+      if (!parent) return [];
+      demands.push(...parent.demands);
+      add({ kind: 'volume.pyramid-whole', apex, base }, [{ kind: 'solid-volume-sq', vertices: config.whole.vertices }]);
+    }
+    if (!(question.kind === 'solid-volume' && roles[question.body.id] === 'whole')) {
+      if (!cut) return [];
+      const divisions: ClaimDemand[] = [];
+      for (const point of cut) {
+        const source = Object.entries(snapshot.sources).find(([, s]) => s.claim.kind === 'division' && s.claim.point === point);
+        if (!source) return [];
+        add({ kind: 'source.admit', source: source[0] });
+        divisions.push(source[1].claim);
+      }
+      add({ kind: 'volume.pyramid-cut', apex, base, cut }, divisions);
+      const vertices = pyramidPartVertices(apex, base, cut),
+        numerator = roles[question.kind === 'solid-volume' ? question.body.id : question.numerator.id],
+        denominator = question.kind === 'solid-volume' ? 'whole' : roles[question.denominator.id];
+      if (!(numerator === 'small' && denominator === 'whole'))
+        add({ kind: 'volume.pyramid-partition-ratio', apex, base, cut, numerator, denominator }, [
+          { kind: 'pyramid-partition', apex, base, cut },
+          { kind: 'volume-ratio', numerator: vertices.small, denominator: vertices.whole },
+        ]);
+      if (question.kind === 'solid-volume')
+        add({ kind: 'volume.part-scale', target: question.body.vertices, whole: vertices.whole }, [
+          { kind: 'volume-ratio', numerator: question.body.vertices, denominator: vertices.whole },
+          { kind: 'polyhedron-volume-sq', vertices: vertices.whole },
+        ]);
+    }
+  }
+  return immutable([
+    {
+      id: 'parts:pyramid-homothety',
+      argument: 'pyramid-homothety',
+      auxiliaries: parent?.auxiliaries ?? {},
+      planes: parent?.planes ?? {},
       witnesses: [],
       ruleIds: [...new Set(demands.map((d) => d.binding.kind))],
       demands,

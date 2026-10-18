@@ -2,20 +2,32 @@
 import { tr } from '../../i18n/messages';
 import { radToTex, rootValue } from '../../math/format';
 import type { Application, ProofSnapshot, ReplayedProof } from '../claim/types';
-import { createMathNames, type createMathTemplate, type MathApplicationContext, type MathFragment } from './math';
+import { consumedSlots, createMathNames, type createMathTemplate, type MathApplicationContext, type MathFragment } from './math';
 
 export function generalDefinitionsProfile(app: Application, _consumed: ReadonlyMap<string, ReadonlySet<number>>): number | null {
+  if (app.binding.kind === 'angle.parallelogram-supplement') return 2;
   if (app.binding.kind === 'definition.general-base') return 2;
-  if (app.binding.kind === 'definition.general-extrusion') return app.outputs.length / 2;
+  if (app.binding.kind === 'definition.general-extrusion') {
+    const used = _consumed.get(app.id);
+    return app.outputs.filter((_, i) => i % 2 === 0 && (used?.has(i) || used?.has(i + 1))).length;
+  }
   if (app.binding.kind === 'definition.general-height') return 3;
   return null;
 }
 export function generalDefinitionsNoteProfile(app: Application, _snapshot: ProofSnapshot): number | null {
-  return generalDefinitionsProfile(app, new Map()) === null ? null : 340;
+  if (app.binding.kind === 'angle.parallelogram-supplement') return 150;
+  if (app.binding.kind === 'definition.general-height') {
+    const f = _snapshot.figure;
+    return (f?.kind === 'general-prism' || f?.kind === 'general-pyramid') && f.vertical.foot.kind === 'base-vertex' ? 180 : 340;
+  }
+  if (app.binding.kind === 'definition.general-base') return 140;
+  if (app.binding.kind === 'definition.general-extrusion') return 230;
+  return null;
 }
 export function renderGeneralDefinitions(snapshot: ProofSnapshot, proof: ReplayedProof, math: ReturnType<typeof createMathTemplate>) {
   if (proof.snapshot !== snapshot.id) throw new Error('General definitions need their checked snapshot');
-  const archive = new Map(proof.applications.map((app) => [app.id, app]));
+  const archive = new Map(proof.applications.map((app) => [app.id, app])),
+    consumed = consumedSlots(proof);
   return (app: Application, context: MathApplicationContext): MathFragment | null => {
     const binding = app.binding;
     if (generalDefinitionsProfile(app, new Map()) === null) return null;
@@ -27,7 +39,15 @@ export function renderGeneralDefinitions(snapshot: ProofSnapshot, proof: Replaye
       notes: string[] = [];
     let title: string;
     const planes: string[] = [];
-    if (binding.kind === 'definition.general-height') {
+    if (binding.kind === 'angle.parallelogram-supplement') {
+      const [a, b, c, d] = binding.cycle;
+      title = tr('Соседние углы параллелограмма');
+      const first = `\\angle ${names.tex(b)}${names.tex(a)}${names.tex(d)}`,
+        second = `\\angle ${names.tex(a)}${names.tex(b)}${names.tex(c)}`;
+      lines.push(`${second}=180^\\circ-${first}`, `\\cos ${second}=-\\cos ${first}`);
+      notes.push(tr('Соседние углы параллелограмма в сумме равны 180°. Поэтому косинусы этих углов противоположны.'));
+      segments.push([a, b], [a, d], [b, c]);
+    } else if (binding.kind === 'definition.general-height') {
       const [normal, length] = app.outputs;
       if (normal?.kind !== 'line-perp-plane' || length?.kind !== 'length-sq') throw new Error('Height needs both checked outputs');
       const sf = line([binding.apex, binding.foot]),
@@ -61,6 +81,7 @@ export function renderGeneralDefinitions(snapshot: ProofSnapshot, proof: Replaye
           ? tr('Параллелограмм {{0}}', [shape.cycle.map(plain).join('')])
           : tr('Параллельный перенос основания');
       for (let i = base ? 1 : 0; i < app.outputs.length; i += 2) {
+        if (!base && !consumed.get(app.id)?.has(i) && !consumed.get(app.id)?.has(i + 1)) continue;
         const equality = app.outputs[i],
           parallel = app.outputs[i + 1];
         if (equality.kind !== 'equal-directed-segments' || parallel?.kind !== 'parallel-directions')

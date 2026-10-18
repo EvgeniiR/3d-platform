@@ -1,0 +1,21 @@
+import { expect, it } from 'vitest';
+import { reviewedTraceInput } from '../traceOptimization.testSupport';
+import { solve } from '../solvers';
+import { radEq } from '../../math/rad';
+import { parseExact } from '../../math/parse';
+it.each([
+  ['6', '6', '6', '1296'],
+  ['2', '3', '4', '16'],
+])('proves the full face-centre volume for dimensions %s %s %s', (a, b, c, squared) => {
+  const { task, input } = reviewedTraceInput('supplement1-cube-polyhedron-volume-face-centres', (task) => {
+    task.template = { id: 'box', params: { a, b, c } };
+  });
+  const result = solve(task.kind, { ...input, method: 'synthetic' });
+  if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error(JSON.stringify(result));
+  const p = result.diagnostics.proof,
+    root = p.applications.find((a) => a.id === p.root.app)!.outputs[p.root.output];
+  expect(root.kind === 'polyhedron-volume-sq' && radEq(root.value, parseExact(squared))).toBe(true);
+  expect(p.applications.some((a) => a.rule === 'volume.bipyramid-partition')).toBe(true);
+  expect(p.applications.filter((a) => a.rule === 'solid.pyramid-volume')).toHaveLength(2);
+  expect(p.applications.some((a) => a.rule === 'definition.octahedron')).toBe(false);
+});

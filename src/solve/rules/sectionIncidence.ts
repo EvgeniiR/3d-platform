@@ -550,6 +550,16 @@ export const sectionParallelMembership = makeRule({
 
 /** Two nonzero segments with every endpoint proved on one carrier have parallel directions. */
 export const sectionCollinearDirections = makeRule({
+  bound: {
+    domain: (v, b) => [b.first, b.second, b.carrier].every((l) => !!direction(v.snapshot, l)),
+    select: function* (v, b) {
+      const p = boundPremises(
+        v,
+        [...new Set([...b.first, ...b.second])].map((point) => ({ kind: 'on-line', point, line: b.carrier })),
+      );
+      if (p) yield p;
+    },
+  },
   id: 'section.collinear-directions',
   family: 'definition',
   chapter: 'foundations',
@@ -622,10 +632,24 @@ function boundaryPremises(s: ProofSnapshot, b: Boundary, facts: readonly Claim[]
       // Native endpoints use their native identity, not coordinate-coincident aliases.
       if (!division || radSign(division.t) <= 0 || radCmp(division.t, RAD_ONE) >= 0) return null;
       claims.push(division);
+      if (s.section?.goalCorners.some((goal) => goal.point === p && sameLine(goal.edge, edge)))
+        claims.push({ kind: 'on-line', point: p, line: edge });
     }
   }
   const onFace = (p: string, f: Cycle) => (vertices.has(p) ? f.includes(p) : edgeOf(placements.get(p)!.edge, f));
   const onEdge = (p: string, e: LineRef) => (vertices.has(p) ? e.includes(p) : sameLine(placements.get(p)!.edge, e));
+  // A plane through a complete native face meets the convex body in that face.
+  // Its coplanar face contributes a polygon, while adjacent faces contribute the
+  // complete edges; it is not a transverse collection of two-point chords.
+  if (native.some((face) => cycleKey(face) === cycleKey(b.cycle))) {
+    if (!b.cycle.every((point) => vertices.has(point)) || !b.faces.every((face, i) => edgeOf([b.cycle[i], b.cycle[(i + 1) % n]], face)))
+      return null;
+    return [
+      ...claims,
+      { kind: 'convex-polygon', cycle: b.cycle },
+      { kind: 'noncollinear', triangle: [b.cycle[0], b.cycle[1], b.cycle[2]] },
+    ];
+  }
   for (let i = 0; i < n; i++) {
     const a = b.cycle[i],
       c = b.cycle[(i + 1) % n],
@@ -691,6 +715,14 @@ export const sectionBoundary = makeRule({
     const members = new Set([...sectionFacts(view, 'in-plane')].filter((c) => c.plane === request.plane).map((c) => c.point));
     const active = placements.filter((p) => members.has(p.point));
     if (active.length < 3 || active.length > 40) return;
+    const supporting = native.find((face) => face.length === active.length && active.every((p) => face.includes(p.point)));
+    if (supporting) {
+      const faces = supporting.map((point, i) =>
+        native.find((face) => face !== supporting && edgeOf([point, supporting[(i + 1) % supporting.length]], face))!,
+      );
+      if (faces.every(Boolean)) yield { kind: 'section.boundary', plane: request.plane, cycle: supporting, placements: active, faces };
+      return;
+    }
     const chords: { a: string; b: string; face: Cycle }[] = [];
     for (const face of native) {
       if (!view.spend()) return;
@@ -723,7 +755,11 @@ export const sectionBoundary = makeRule({
     if (current === cycle[0]) yield { kind: 'section.boundary', plane: request.plane, cycle, placements: active, faces };
   },
   hypotheses: boundaryPremises,
-  conclude: (_s, b) => result({ kind: 'section-boundary', plane: b.plane, cycle: b.cycle }, { kind: 'convex-polygon', cycle: b.cycle }),
+  conclude: (_s, b, premises) => {
+    const convex: Claim = { kind: 'convex-polygon', cycle: b.cycle };
+    const boundary: Claim = { kind: 'section-boundary', plane: b.plane, cycle: b.cycle };
+    return premises.some((claim) => factKey(claim) === factKey(convex)) ? result(boundary) : result(boundary, convex);
+  },
 });
 
 export const SECTION_INCIDENCE_RULES = [

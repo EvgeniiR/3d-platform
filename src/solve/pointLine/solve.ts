@@ -1,3 +1,4 @@
+import { constructionSchedule } from '../planning/constructionSchedule';
 /** Registry-injected distance assembly; the production boundary owns final views and scale. */
 import { radEq, type Rad } from '../../math/rad';
 import { compete, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
@@ -13,8 +14,9 @@ import { renderPointLineSolution } from './templates';
 export interface PointLineSolveOptions {
   readonly rules: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
+  readonly candidateBudget?: number;
 }
-export type PointLineOutcome =
+export type PointLineOutcome = { readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[] } & (
   | Exclude<PointLinePreparation, PreparedPointLineTask>
   | Exclude<CompetitionResult<Rad>, { readonly status: 'proved' }>
   | (CompetitionCertificate<Rad> & {
@@ -31,7 +33,8 @@ export type PointLineOutcome =
       readonly reason: 'presentation';
       readonly error: string;
       readonly squared: Rad;
-    });
+    })
+);
 
 function requestedValue(question: PointLineQuestion, claim: Claim): Rad | null {
   return claim.kind === 'distance-to-line-sq' &&
@@ -55,7 +58,6 @@ export function pointLineGoalPolicy(snapshot: ProofSnapshot, question: PointLine
         !!claim &&
         factKey(claim) === proof.root.fact &&
         requestedValue(target, claim) !== null &&
-        root?.rule === 'distance.to-line' &&
         !proof.applications.some((app) => app.rule.startsWith('volume.') || app.rule === 'distance.from-volume')
       );
     },
@@ -74,14 +76,16 @@ export function solvePreparedPointLine(task: PreparedPointLineTask, options: Poi
     )
   )
     return { status: 'invalid-input', reason: 'definitions' };
-  const result = compete<Rad>({
+  const searched = compete<Rad>({
     plans: task.plans.map((prepared) => ({
       id: prepared.recipe.id,
+      ...constructionSchedule(prepared.recipe),
       snapshot: prepared.snapshot,
       rules: focusRules(prepared.snapshot, prepared.recipe.demands, options.rules, prepared.recipe.ruleIds),
       goal: (claim) => requestedValue(task.question, claim) !== null,
       goalPolicy: pointLineGoalPolicy(prepared.snapshot, task.question),
     })),
+    candidateBudget: options.candidateBudget,
     context: task.context,
     authority: FIGURE_AUTHORITY,
     registry: options.rules,
@@ -90,6 +94,11 @@ export function solvePreparedPointLine(task: PreparedPointLineTask, options: Poi
     readValue: (_plan, claim) => requestedValue(task.question, claim),
     equalValues: radEq,
   });
+  const result = {
+    ...searched,
+    generation: task.generation,
+    ...(searched.status === 'proved' && task.generation?.some((stage) => stage.capHit) ? { search: 'bounded' as const } : {}),
+  };
   if (result.status !== 'proved') return result;
   try {
     const { solution, plan, rendered } = renderPointLineSolution(

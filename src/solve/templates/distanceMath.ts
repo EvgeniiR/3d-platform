@@ -1,3 +1,8 @@
+import { createSimilarityDivisionTemplate } from './similarityDivision';
+import { rightTriangleAltitudeWitnesses } from './focusedWitnesses';
+import { witnessCues } from './witnesses';
+import { createSectionMetricDirectionTemplate, sectionMetricDirectionProfile } from './sectionMetricDirections';
+import { createParallelPropertiesTemplate, parallelPropertiesProfile } from './parallelProperties';
 import { planeReference } from '../claim/planes';
 /** Distance presentation composes checked mathematical fragments for both distance families. */
 import { tr } from '../../i18n/messages';
@@ -74,6 +79,8 @@ const standaloneBoxGivens = (applications: readonly Application[]) =>
 /** Shared row envelopes; the given lengths a block states are counted by the block (`givenLengthRows`). */
 export function distanceFormulaProfile(app: Application, consumed: ReadonlyMap<string, ReadonlySet<number>>): number {
   const extension =
+    sectionMetricDirectionProfile(app) ??
+    parallelPropertiesProfile(app, consumed) ??
     distanceReadingsFormulaProfile(app, consumed) ??
     divisionPairFormulaProfile(app, consumed) ??
     boxCornersVolumeFormulaProfile(app, consumed) ??
@@ -252,7 +259,7 @@ export const DISTANCE_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>(
 });
 
 /** Compose checked fragments and shared-claim reasons, retaining every application and cue. */
-export function createDistanceMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof, question: DistanceQuestion): BlockTemplate {
+function createDistanceMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof, question: DistanceQuestion): BlockTemplate {
   const math = createMathTemplate(snapshot, proof, {
     distanceLabel: (point, plane, names) =>
       question.kind === 'distance-point-plane' && point === question.point && plane === question.plane
@@ -260,10 +267,13 @@ export function createDistanceMathTemplate(snapshot: ProofSnapshot, proof: Repla
         : `d(${names.tex(point)},(${names.plane(plane)}))`,
   });
   const extensions: readonly AngleFragmentRenderer[] = [
+    createParallelPropertiesTemplate(snapshot, proof, math),
     createDistanceReadingsTemplate(snapshot, proof, math),
     createDivisionPairTemplate(snapshot, proof, math),
     createBoxCornersVolumeTemplate(snapshot, proof, math),
     createTextbookPerpendicularTemplate(snapshot, proof, math),
+    createSimilarityDivisionTemplate(snapshot, proof, math),
+    createSectionMetricDirectionTemplate(snapshot, proof, math),
     createElementaryMetricTemplate(snapshot, proof, math),
     createRegularExtensionTemplate(snapshot, proof, math),
     createAngleProjectionTemplate(snapshot, proof, math),
@@ -399,6 +409,8 @@ export function createDistanceMathTemplate(snapshot: ProofSnapshot, proof: Repla
         title = tr('{{0}} ⊥ плоскости {{1}}', [names.plainLine(...criterion.binding.line), names.plainPlane(criterion.binding.plane)]);
     }
     const cues: Cue[] = [];
+    const altitude = rightTriangleAltitudeWitnesses(block.applications);
+    const altitudeCues = altitude ? witnessCues(snapshot, naming, altitude) : [];
     for (const id of planes) {
       const points = naming.plane(id);
       points.forEach((point) => used.add(point.id));
@@ -411,9 +423,17 @@ export function createDistanceMathTemplate(snapshot: ProofSnapshot, proof: Repla
         to = naming.point(segment[1]);
       used.add(from.id);
       used.add(to.id);
-      if (!vEq(from.position, to.position))
+      if (
+        !vEq(from.position, to.position) &&
+        !altitudeCues.some(
+          (cue) =>
+            cue.kind === 'segment' &&
+            ((vEq(cue.from, from.position) && vEq(cue.to, to.position)) || (vEq(cue.from, to.position) && vEq(cue.to, from.position))),
+        )
+      )
         cues.push({ kind: 'segment', from: from.position, to: to.position, label: names.plainLine(...segment), color: 'a' });
     }
+    cues.push(...altitudeCues.filter((cue) => cue.kind !== 'point'));
     for (const point of used) {
       const value = naming.point(point);
       cues.push({ kind: 'point', at: value.position, label: displayName(value.name), color: point === question.point ? 'a' : 'aux' });

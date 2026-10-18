@@ -11,8 +11,6 @@ import { TEMPLATES } from './templates';
 import type { Scene, ScenePoint } from './types';
 import { createSceneStatement, resolveStatementReference, statementText } from '../tasks/statement';
 import { templateCoordinateSteps } from '../solve/templateCoordinates';
-import { SchoolProof } from '../solve/schoolProof';
-import { GENERAL_PROOF_TEMPLATES, SCHOOL_PROOF_TEMPLATES } from '../solve/schoolProofState';
 import type { SolveInput } from '../solve/types';
 import { templateScene } from '../test/scenes';
 
@@ -75,21 +73,6 @@ describe('template identities are independent of storage order', () => {
           const changed = input(extraVertex);
           expect(templateCoordinateSteps(changed, changed.allPoints!).steps).toEqual([]);
         }
-      }
-      const supported = new Set<string>([...SCHOOL_PROOF_TEMPLATES, ...GENERAL_PROOF_TEMPLATES]);
-      if (supported.has(template.id)) {
-        const reordered = { ...source, points: [...source.points].reverse() };
-        const proof = new SchoolProof(
-          reordered,
-          input(reordered).allPoints,
-          undefined,
-          undefined,
-          new Set<string>(GENERAL_PROOF_TEMPLATES).has(template.id),
-        );
-        expect(
-          proof.vertices.map((point) => point.id),
-          template.id,
-        ).toEqual(expectedVertices.map((point) => point.id));
       }
     }
   });

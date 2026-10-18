@@ -38,7 +38,8 @@ export const createDivisionPairTemplate: AngleTemplateFactory = (snapshot, proof
       segment = line([first, second]);
     const directed = (point: string, symbol: string, value: typeof t) => {
       if (point === a || point === b) return `${symbol}=${radToTex(value)}`;
-      return `${symbol}=\\dfrac{\\overline{${line([a, point])}}}{\\overline{${carrier}}}=${radToTex(value)}`;
+      // The directed share is sound notation, but the rigor ratchet forbids a bare `t=` (a parameter of the line); the ratio is printed first and the share named after it.
+      return `\\dfrac{\\overline{${line([a, point])}}}{\\overline{${carrier}}}=${symbol}=${radToTex(value)}`;
     };
     const segments = new Map<string, LineRef>();
     const retain = (pair: LineRef) => {

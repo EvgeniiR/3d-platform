@@ -158,7 +158,7 @@ export function resolvePolyhedra(scene: Scene, resolved: ResolvedScene): Resolve
     }
 
     const faces: FigureFace[] = hull.faces.map((ids) => ({ ids, positions: ids.map((id) => positions.get(id) as V3) }));
-    const corners = properCorners(faces);
+    const corners = polyhedronCornerIds(faces);
     const inner = polyhedron.refs.find((ref) => !corners.has(ref));
     if (inner !== undefined) {
       return failure(tr('Точка {{0}} лежит внутри многогранника (на его грани): вершиной она не будет', [name(inner)]));
@@ -172,7 +172,7 @@ export function resolvePolyhedra(scene: Scene, resolved: ResolvedScene): Resolve
  * side as a vertex of the contour (it splits the edge), but a point on an edge, like one on
  * a face or inside, is not a vertex of the body: it turns in no face.
  */
-function properCorners(faces: readonly FigureFace[]): Set<string> {
+export function polyhedronCornerIds(faces: readonly FigureFace[]): Set<string> {
   const corners = new Set<string>();
   for (const face of faces) {
     const n = face.ids.length;

@@ -1,15 +1,20 @@
+import { generatePartGoals } from './goalGeneration';
+import { boundConstructedPlans, constructionStages } from '../planning/sourceGoalGeneration';
 /** Explicit original body fields, native source and semantic cut roles precede competition. */
 import { vEq } from '../../math/vec3';
-import { polyhedronId } from '../../model/polyhedra';
 import { immutable, stableKey } from '../claim/identity';
 import { proofContext } from '../claim/policy';
 import { resolvePoint } from '../claim/truth';
 import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
-import { originalPartBody, partConfiguration } from './authority';
+import { requestedPartBody, partConfiguration, partParentVertices } from './authority';
 import { planPartVolume } from './strategies';
-import { requestedBodies, type PartKind, type PartPreparation, type PartQuestion, type PartSolveInput } from './types';
+import { requestedBodies, type PartKind, type PartPreparation, type PartQuestion, type PartSolveInput, type PartPlanner } from './types';
 
-export function preparePartVolume(kind: PartKind, input: PartSolveInput): PartPreparation {
+export function preparePartVolume(
+  kind: PartKind,
+  input: PartSolveInput,
+  planners: readonly PartPlanner[] = [planPartVolume],
+): PartPreparation {
   if (kind !== 'solid-volume' && kind !== 'solid-volume-ratio') return { status: 'outside-framework', reason: 'kind' };
   if (input.method && input.method !== 'synthetic') return { status: 'outside-framework', reason: 'method' };
   if (input.route) return { status: 'outside-framework', reason: 'route' };
@@ -19,29 +24,29 @@ export function preparePartVolume(kind: PartKind, input: PartSolveInput): PartPr
   if (!input.scene) return { status: 'outside-framework', reason: 'source-mode' };
   const scene = structuredClone(input.scene),
     figure = checkedFigureSource(scene);
-  if (figure?.kind !== 'box' || figure.mode !== 'edges') return { status: 'outside-framework', reason: 'source-mode' };
+  if (!figure || !partParentVertices(figure)) return { status: 'outside-framework', reason: 'source-mode' };
   const ids =
     kind === 'solid-volume'
       ? [input.targetSlots?.body ?? input.targets?.[kind]]
       : [input.targetSlots?.numerator, input.targetSlots?.denominator];
-  if (ids.some((id) => !id || id === 'figure')) return { status: 'outside-framework', reason: 'target' };
-  const bodies = ids.map((id) => originalPartBody(scene, id!));
+  if (ids.some((id) => !id)) return { status: 'outside-framework', reason: 'target' };
+  const bodies = ids.map((id) => requestedPartBody(scene, id!, figure));
   if (bodies.some((body) => !body)) return { status: 'invalid-input', reason: 'definitions' };
   const question: PartQuestion = immutable(
     kind === 'solid-volume' ? { kind, body: bodies[0]! } : { kind, numerator: bodies[0]!, denominator: bodies[1]! },
   );
-  const tetra = [figure.bottom[0], figure.bottom[1], figure.bottom[3], figure.top[0]],
-    whole = originalPartBody(scene, polyhedronId(tetra));
-  if (!whole) return { status: 'outside-framework', reason: 'configuration' };
+  const wholeVertices = partParentVertices(figure)!;
   if (
     input.polyhedra &&
-    [...requestedBodies(question), whole].some((body) => {
-      const supplied = input.polyhedra!.filter((item) => item.id === body.id);
-      return supplied.length !== 1 || !!supplied[0].error || stableKey([...supplied[0].refs].sort()) !== stableKey(body.vertices);
-    })
+    requestedBodies(question)
+      .filter((body) => body.id !== 'figure')
+      .some((body) => {
+        const supplied = input.polyhedra!.filter((item) => item.id === body.id);
+        return supplied.length !== 1 || !!supplied[0].error || stableKey([...supplied[0].refs].sort()) !== stableKey(body.vertices);
+      })
   )
     return { status: 'invalid-input', reason: 'definitions' };
-  const selected = [...new Set([...tetra, ...requestedBodies(question).flatMap((body) => body.vertices)])];
+  const selected = [...new Set([...wholeVertices, ...requestedBodies(question).flatMap((body) => body.vertices)])];
   if (!selectedDefinitionClosure(scene, selected)) return { status: 'invalid-input', reason: 'definitions' };
   const snapshot = createFigureSnapshot(scene, selected, {}, {});
   if (!snapshot) return { status: 'invalid-input', reason: 'definitions' };
@@ -58,15 +63,32 @@ export function preparePartVolume(kind: PartKind, input: PartSolveInput): PartPr
   const configuration = partConfiguration(snapshot, question);
   if (!configuration) return { status: 'outside-framework', reason: 'configuration' };
   const context = proofContext({ chapter: input.chapter ?? 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false }),
-    recipes = planPartVolume(snapshot, question);
+    generic = generatePartGoals(snapshot, question, context),
+    bounded = boundConstructedPlans([...planners.flatMap((planner) => planner(snapshot, question)), ...generic.plans]),
+    recipes = bounded.plans,
+    generation = {
+      ...generic.generation,
+      emitted: recipes.length,
+      unsearched: generic.generation.unsearched + bounded.generation.unsearched,
+    };
   if (!recipes.length) return { status: 'outside-framework', reason: 'configuration' };
   return immutable({
     status: 'ready',
+    generation: constructionStages('part-goals', generation),
     question,
     context,
-    plans: recipes.map((recipe) => ({ recipe, snapshot })),
+    plans: recipes.map((recipe) => ({
+      recipe,
+      snapshot: createFigureSnapshot(scene, selected, { ...snapshot.planes, ...recipe.planes }, recipe.auxiliaries)!,
+    })),
     capability: {
-      partition: stableKey({ kind, source: figure.kind, mode: figure.mode, tetra: configuration.tetra, cut: configuration.cut, question }),
+      partition: stableKey({
+        kind,
+        source: figure.kind,
+        mode: 'mode' in figure ? figure.mode : figure.base.given.mode,
+        configuration,
+        question,
+      }),
       recipeIds: recipes.map((recipe) => recipe.id),
     },
   });

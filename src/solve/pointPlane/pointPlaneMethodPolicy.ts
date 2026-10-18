@@ -332,7 +332,28 @@ export function auditPointPlaneMethod(
       return { ok: true };
     }
     if (binding.kind === 'volume.base-height') {
-      if (roles.samePlane(binding.basePlane, goal.plane) && roles.equivalent.has(binding.apex)) return fail('dependent-supporting-height');
+      if (roles.samePlane(binding.basePlane, goal.plane) && roles.equivalent.has(binding.apex)) {
+        // A stated native height precedes the target share. Deriving that height from the
+        // target normal would be circular; consuming the original datum is independent.
+        const stated = app.premises.some((premise) => {
+          const parent = byId.get(premise.app),
+            claim = evidence(premise);
+          return (
+            source?.kind === 'regular-pyramid' &&
+            source.mode === 'side-height' &&
+            binding.apex === source.apex &&
+            binding.apex !== goal.point &&
+            parent?.rule === 'pyramid.stated-height' &&
+            parent.binding.kind === 'pyramid.stated-height' &&
+            parent.binding.apex === binding.apex &&
+            parent.binding.centre === binding.foot &&
+            parent.binding.base === source.basePlane &&
+            claim?.kind === 'length-sq' &&
+            lineKey(claim.segment) === lineKey([binding.apex, binding.foot])
+          );
+        });
+        if (!stated) return fail('dependent-supporting-height');
+      }
       return { ok: true };
     }
     if (binding.kind === 'volume.trirectangular') {

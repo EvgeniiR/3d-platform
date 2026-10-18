@@ -8,6 +8,7 @@ import { SOLID_RULES as SOLID_LEAVES } from '../rules/solids';
 import { SOLID_MEASURE_RULES } from '../rules/solidMeasures';
 import { perpendicularThree } from '../rules/angleProjection';
 import { NATIVE_SOLID_PROPERTY_RULES } from '../rules/nativeSolidProperties';
+import { pyramidApothemHeight } from '../rules/pyramidAltitude';
 import { MEASURE_RULES } from '../measures/registry';
 
 export function composeSolidRules(...families: readonly RuleRegistry[]): RuleRegistry {
@@ -28,5 +29,8 @@ export const SOLID_RULES = composeSolidRules(
   MEASURE_RULES,
   SOLID_MEASURE_RULES,
   NATIVE_SOLID_PROPERTY_RULES,
-  [perpendicularThree],
+  [perpendicularThree, pyramidApothemHeight],
 );
+
+/** Public activation of the whole-solid families. */
+export const SOLID_ACTIVATION_ENABLED: boolean = true;

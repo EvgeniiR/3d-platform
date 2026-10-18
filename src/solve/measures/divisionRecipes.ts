@@ -1,6 +1,7 @@
 /** Finite authored-division measure declarations over the original admitted source closure. */
 import { RAD_ONE, radDiv, radEq, radFromInt, radIsZero, radSub } from '../../math/rad';
 import type { LineRef, ProofContext, ProofSnapshot, Tetra, Triple } from '../claim/types';
+import { definitionParents } from '../claim/truth';
 import { MetricSpine, lengthDemand as length, metricLine as line, orthogonalDemand as orthogonal } from '../planning/metricDemands';
 import type { ClaimDemand } from '../planning/demandTypes';
 import { sectionNativeFaces } from '../rules/sectionIncidence';
@@ -26,6 +27,16 @@ export function admittedMeasurePoints(base: ProofSnapshot, selected: readonly st
           source.claim.triangle.every((id) => d.refs.includes(id)),
       );
     }
+    if (d?.kind === 'authored-intersection') {
+      const next = new Set(active);
+      next.add(point);
+      return (
+        allowFaceCentres &&
+        base.figure?.kind === 'regular-tetrahedron' &&
+        definitionParents(d).every((id) => visit(id, next)) &&
+        Object.values(base.sources).some((source) => source.origin.kind === 'point-definition' && source.origin.point === point)
+      );
+    }
     if (!d || !['midpoint', 'division'].includes(d.kind)) return false;
     if (d.kind !== 'midpoint' && d.kind !== 'division') return false;
     const next = new Set(active);
@@ -49,7 +60,7 @@ function mergeRecipe(base: ProofSnapshot, recipe: MeasureRecipe): MetricSpine {
   for (const demand of recipe.demands) plan.add(demand.binding, demand.facts);
   return plan;
 }
-export function nativeNoncollinear(plan: MetricSpine, triangle: Triple): boolean {
+function nativeNoncollinear(plan: MetricSpine, triangle: Triple): boolean {
   const face = sectionNativeFaces(plan.base.figure!).find((cycle) => triangle.every((point) => cycle.includes(point)));
   if (!face) return false;
   const plane = plan.carrier(face.slice(0, 3) as unknown as Triple);
@@ -90,7 +101,7 @@ export function appendDivisionScale(
   return { kind: 'directed-scale', first: [first, second], second: [a, b], scale: t };
 }
 /** Area recipes also need the outer metric; a ratio reader consumes only the scale above. */
-export function appendDivisionMidline(plan: MetricSpine, first: string, second: string): boolean {
+function appendDivisionMidline(plan: MetricSpine, first: string, second: string): boolean {
   const scale = appendDivisionScale(plan, first, second);
   if (!scale || !plan.ensureLength(...scale.second)) return false;
   plan.add({ kind: 'section.scale-length', first: scale.first, second: scale.second }, [scale, length(...scale.second)]);

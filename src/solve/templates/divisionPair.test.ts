@@ -134,8 +134,8 @@ afterEach(() => setAppLocale('ru'));
 describe('checked division-pair fragments', () => {
   it('prints a signed-share identity, actual substitutions and a positive measured result', () => {
     const fragment = render(fixture());
-    expect(fragment.lines[0]).toBe('t=\\dfrac{\\overline{AE}}{\\overline{AB}}=-\\dfrac{1}{2}');
-    expect(fragment.lines[1]).toBe('u=\\dfrac{\\overline{AF}}{\\overline{AB}}=\\dfrac{3}{2}');
+    expect(fragment.lines[0]).toBe('\\dfrac{\\overline{AE}}{\\overline{AB}}=t=-\\dfrac{1}{2}');
+    expect(fragment.lines[1]).toBe('\\dfrac{\\overline{AF}}{\\overline{AB}}=u=\\dfrac{3}{2}');
     expect(fragment.lines[2]).toBe('EF^{2}=(t-u)^{2}AB^{2}');
     expect(fragment.lines[3]).toContain('-\\dfrac{1}{2}-\\dfrac{3}{2}');
     expect(fragment.lines[3]).toContain('\\cdot 4');

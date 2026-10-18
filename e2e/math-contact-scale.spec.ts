@@ -5,6 +5,7 @@ import { createInitialState, reducer, toDocumentState } from '../src/app/store';
 import { addPoint } from '../src/model/sceneObjects';
 import { SYMBOL_SCALE } from '../src/math/dimension';
 import {
+  chooseMethod,
   forEachStep,
   libraryButton,
   libraryDialog,
@@ -21,7 +22,16 @@ const cases = [
   { id: 'named-p-contact', kind: 'section', plane: ['P', 'Q', 'R'], step: 'Касание в вершине', scaled: false },
   { id: 'edge-contact', kind: 'section', plane: ['A', 'A1', 'X'], step: 'Касание по ребру', scaled: false },
   { id: 'scaled-equation', kind: 'plane-equation', plane: ['B', 'C1', 'D'], step: 'Свободный член', scaled: true },
-  { id: 'scaled-cutting-plane', kind: 'section', plane: ['B', 'C1', 'D'], step: 'Секущая плоскость', scaled: true },
+  // The coordinate argument writes the cutting plane as f(x, y, z) = d with the chosen normal; the geometric ones write none.
+  {
+    id: 'scaled-cutting-plane',
+    kind: 'section',
+    plane: ['B', 'C1', 'D'],
+    step: 'Уравнение секущей плоскости',
+    scaled: true,
+    method: 'coordinate',
+    equation: '\\alpha: f(x,y,z)=d=-\\dfrac{3}{2}',
+  },
   { id: 'scaled-distance-plane', kind: 'distance-point-plane', plane: ['B', 'C1', 'D'], step: 'Уравнение плоскости', scaled: true },
 ] as const;
 const directory = '.runs/walkthrough/2026-09-13-math-contact-scale';
@@ -76,6 +86,7 @@ for (const profile of ['desktop', 'touch'] as const)
           buffer: Buffer.from(JSON.stringify(toDocumentState(state))),
         });
         await expect(modal).toBeHidden();
+        if ('method' in example) await chooseMethod(page, example.method);
         await activate(walkthroughEntry(page));
         await expect(page.locator('.answer__value')).toHaveCount(0);
         await expect(page.locator('.scene-label--cue')).toHaveCount(0);
@@ -86,7 +97,11 @@ for (const profile of ['desktop', 'touch'] as const)
         await activate(step.locator('button.step'));
         await expect(step.locator('button.step')).toHaveAttribute('aria-pressed', 'true');
         if (example.scaled) {
-          await expect(step.locator('annotation[encoding="application/x-tex"]').filter({ hasText: '2X+2Y-2Z-3 = 0' })).toHaveCount(1);
+          await expect(
+            step
+              .locator('annotation[encoding="application/x-tex"]')
+              .filter({ hasText: 'equation' in example ? example.equation : '2X+2Y-2Z-3 = 0' }),
+          ).toHaveCount(1);
         } else {
           await expect(step).toContainText('полупространстве');
           await expect(await openStep(page, 'Площадь пересечения')).toContainText('нулевую площадь');

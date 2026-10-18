@@ -1,3 +1,4 @@
+import { createSectionCongruenceTemplate } from './sectionCongruence';
 /** Elementary school derivations from independently replayed metric applications. */
 import { tr } from '../../i18n/messages';
 import { radToPlain, radToTex, rootValue, valueInContextTex } from '../../math/format';
@@ -27,6 +28,8 @@ const plainCoefficient = (value: Rad) => {
 export function elementaryMetricFormulaProfile(app: Application, needed: ReadonlyMap<string, ReadonlySet<number>>): number | null {
   const outputs = app.outputs.filter((_, at) => needed.get(app.id)?.has(at));
   switch (app.binding.kind) {
+    case 'metric.congruent-right-triangles':
+      return 3;
     case 'metric.division-length':
       return 2 * outputs.length;
     case 'metric.affine-length':
@@ -47,6 +50,7 @@ export function createElementaryMetricTemplate(snapshot: ProofSnapshot, proof: R
   const archive = new Map(proof.applications.map((app) => [app.id, app]));
   return (app: Application, context: MathApplicationContext): MathFragment | null => {
     if (archive.get(app.id) !== app) throw new Error('Elementary template received an application outside its checked proof');
+    if (app.binding.kind === 'metric.congruent-right-triangles') return createSectionCongruenceTemplate()(app, context);
     const binding = app.binding;
     if (elementaryMetricFormulaProfile(app, new Map()) === null) return null;
     const names = createMathNames(context.naming, context.onUse),
@@ -245,11 +249,7 @@ export function createElementaryMetricTemplate(snapshot: ProofSnapshot, proof: R
           `${first}^{2}+${second}^{2}=${radToTex(measured(a, b))}=${base}^{2}`,
           `${first}\\perp ${second}`,
         );
-        notes.push(
-          tr(
-            'Три стороны найдены независимо. Сумма квадратов двух сторон равна квадрату третьей, поэтому по обратной теореме Пифагора угол между ними прямой.',
-          ),
-        );
+        notes.push(tr('Сумма квадратов двух сторон равна квадрату третьей, поэтому по обратной теореме Пифагора угол между ними прямой.'));
         triangleCues(at, a, b);
         break;
       }

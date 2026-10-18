@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { graphRule, R, world } from '../claim/core.testSupport';
 import type { RuleBinding, RuleSpec, RuleView } from '../claim/types';
-import { focusRules } from './focus';
+import { focusRules as inferRules } from './focus';
+const focusRules: typeof inferRules = (snapshot, demands, registry, ruleIds, options) =>
+  inferRules(snapshot, demands, registry, ruleIds, { finiteOnly: true, ...options });
 
 type ParallelBinding = Extract<RuleBinding, { kind: 'regular.parallel-chords' | 'parallel.transitive' }>;
 const chords: ParallelBinding = {
@@ -89,8 +91,7 @@ describe('per-rule finite parallel property binding hints', () => {
     expect(chordRule.seen).toEqual([]);
     expect(collect(focused, 2)).toEqual({ proposals: [], charges: 2 });
     expect(collect(focused).proposals.map((p) => p.binding)).toEqual([chords]);
-    const [disabled] = focusRules(snapshot, [{ binding: chords, facts: [] }], [chordRule.rule], []);
-    expect(collect(disabled).proposals).toEqual([]);
+    expect(() => focusRules(snapshot, [{ binding: chords, facts: [] }], [chordRule.rule], [])).toThrow('disables a requested rule');
     expect([...chordRule.rule.propose({ snapshot, facts: [], spend: () => true })]).toEqual([]);
   });
 });

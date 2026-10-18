@@ -1,27 +1,15 @@
 import { tr } from '../i18n/messages';
 /**
- * Where a corner of a section lies on its edge, derived from the construction (stage 7, D3).
- *
- * The trace method draws the section by its own construction: every corner inside an edge is the
- * meeting of that edge with a trace drawn through known points (or parallel to a known line). The
- * geometric method does not need to guess the share in which the corner divides the edge and then
- * check it — the construction is the premise, and similar triangles give the share:
- *
- * 1. the planar ratio engine on the construction's own provenance (`planarRatio.ts`);
- * 2. else the central symmetry of the figure, which maps a derived corner to the opposite one;
- * 3. else the segment–plane argument for that edge (`segmentPlaneSchool.ts`).
- *
- * Coordinates only name the edge and certify (D-069): a share the argument derives is compared with
- * the exact one, and a disagreement is `missing`, never a printed claim. A corner none of the three
- * reaches is `missing` too, and the caller falls back to its own search.
+ * Trace-local ratio derivations from construction provenance and planar similarity.
+ * Exact coordinates identify the edge and certify every derived share; an unsupported
+ * corner is listed as missing rather than supplied by another proof engine (D-069).
  */
 
 import { displayName, plainName, radToPlain } from '../math/format';
 import { parseExact } from '../math/parse';
 import { type Rad, radAdd, radDiv, radEq, radFromInt, radSub } from '../math/rad';
-import { type V3, vAdd, vCross, vDot, vEq, vIsZero, vMid, vParallel, vScale, vSub } from '../math/vec3';
-import { readFigure, type FigureReading } from './figureParallels';
-import { planeOfSlot } from './givenPlane';
+import { type V3, vDot, vEq, vParallel, vSub } from '../math/vec3';
+import { readFigure, parallelSegmentsPremise, type FigureReading } from './figureParallels';
 import {
   carrierName,
   inPlaneOf,
@@ -33,18 +21,23 @@ import {
   type PointHow,
 } from './planarRatio';
 import type { StepKind } from './routes';
-import { lettersBeforeIntroduction } from './schoolFinish';
-import { type SchoolProof } from './schoolProof';
-import { combineSteps, segmentCue, segmentTitle, texPoint, texSegment } from './schoolText';
-import { edgeMeetingArgument, SEARCHABLE_FACES } from './segmentPlaneSchool';
+import { lettersBeforeIntroduction } from './tracePrimitives';
+import { combineSteps, segmentCue, segmentTitle, texPoint } from './tracePrimitives';
+const SEARCHABLE_FACES = 6;
 
 import { placeByTrace, type Placement, type SimilarityClaim, type SimilarityContext } from './traceSimilarity';
-import type { RecordedSimilarity } from './schoolProofState';
-import { traceConstruction } from './traces';
+interface RecordedSimilarity {
+  first: [V3, V3];
+  second: [V3, V3];
+  k: Rad;
+  step: SolutionStep;
+  triangles: [string, string];
+  shared: boolean;
+}
 import { type BuiltPoint } from './traceTypes';
 import { type Cue, type Pt, type SolutionStep, type SolveInput, fitsNote } from './types';
 
-export interface CornerRatio {
+interface CornerRatio {
   /** The corner, under the letter the construction gave it. */
   corner: Pt;
   /** The edge it lies on, by its ends (vertices of the figure). */
@@ -110,42 +103,6 @@ export interface ConstructionRoute {
 const ONE = radFromInt(1);
 const TWO = radFromInt(2);
 
-const sameLine = (a: Pt, b: Pt, c: Pt, d: Pt): boolean => {
-  const direction = vSub(b.position, a.position);
-  return vParallel(direction, vSub(d.position, c.position)) && vIsZero(vCross(direction, vSub(c.position, a.position)));
-};
-
-/** An exterior triangle of a regular hexagon fixes the ratio on an extended side. */
-function hexagonContinuation(proof: SchoolProof, point: Pt): { how: PointHow; steps: SolutionStep[] } | null {
-  const base = proof.regularBase;
-  if (!base || base.vertices.length !== 6) return null;
-  // Both bases of a prism are regular hexagons: a trace drawn on the upper one meets the continuation of its side the same way.
-  const rings = proof.templateId === 'prism' ? [base.vertices, proof.vertices.slice(6, 12) as Pt[]] : [base.vertices];
-  for (const hexagon of rings) {
-    for (let start = 0; start < 6; start++) {
-      for (const direction of [1, -1]) {
-        const ring = Array.from({ length: 4 }, (_, index) => hexagon[(start + index * direction + 12) % 6]);
-        const [a, b, c, d] = ring;
-        if (!vEq(point.position, vAdd(a.position, vScale(vSub(b.position, a.position), TWO))) || !sameLine(c, d, c, point)) continue;
-        const triangle: Cue = { kind: 'polygon', points: [b, c, point].map((p) => p.position), color: 'aux' };
-        const step = proof.step(
-          tr('Равносторонний треугольник за стороной основания'),
-          [
-            `\\angle ${texPoint(c)}${texPoint(b)}${texPoint(point)}=\\angle ${texPoint(b)}${texPoint(c)}${texPoint(point)}=180^\\circ-120^\\circ=60^\\circ`,
-            `${texSegment(b, point)}=${texSegment(b, c)}=${texSegment(a, b)},\\qquad ${texSegment(a, point)}=2${texSegment(a, b)}`,
-          ],
-          tr(
-            'Внутренние углы правильного шестиугольника равны 120°. Продолжения двух сторон образуют с промежуточной стороной треугольник с двумя углами по 60°, поэтому он равносторонний. Точка на продолжении отсекает ещё одну сторону основания.',
-          ),
-          [triangle, segmentCue(a, point)],
-        );
-        return { how: { kind: 'given', on: [a, b], share: TWO }, steps: [step] };
-      }
-    }
-  }
-  return null;
-}
-
 /** The corners of a face or a section in the order of its boundary: consecutive pairs are its sides. */
 function sides(carrier: CarrierRef): [Pt, Pt][] {
   return carrier.points.map((point, index) => [point, carrier.points[(index + 1) % carrier.points.length]] as [Pt, Pt]);
@@ -155,9 +112,9 @@ function sides(carrier: CarrierRef): [Pt, Pt][] {
  * The ratios in which the corners of the construction divide the edges they lie on.
  *
  * `route` is the trace construction the section is drawn by. `options.names` are the points whose
- * letters the caller has already settled (the figure's vertices come from `options.proof`);
+ * letters the caller has already settled;
  * `options.figure` is the template reading the planar engine takes its equal and parallel edges from.
- * Without `options.proof` only the first derivation is tried. `options.quick` keeps to the similarities that need no search: no auxiliary line
+ * `options.quick` keeps to similarities that need no auxiliary line
  * in the planar engine and no segment–plane argument, whose search over the planes and projections of a figure costs seconds a corner on a hexagonal prism. With `options.stopAtMissing` the walk ends at
  * the first corner nothing derives: a caller that needs every corner (`deriveSectionCorners`) does not pay
  * for the search on the rest.
@@ -165,25 +122,16 @@ function sides(carrier: CarrierRef): [Pt, Pt][] {
 export function constructionRatios(
   input: SolveInput,
   route: ConstructionRoute,
-  options: { figure: FigureReading | null; names: Pt[]; proof?: SchoolProof; stopAtMissing?: boolean; quick?: boolean },
+  options: { figure: FigureReading | null; names: Pt[]; stopAtMissing?: boolean; quick?: boolean },
 ): ConstructionRatios {
-  const { proof, figure } = options;
-  const field = planeOfSlot(input, 'plane');
-  /** The figure's vertices: the proof's own, or — for a figure the school proof does not cover — the scene's vertex points. */
+  const { figure } = options;
+  /** Scene vertices that belong to a face of the current figure. */
   const sceneVertices = new Set((input.scene?.points ?? []).filter((point) => point.role === 'vertex').map((point) => point.id));
-  const vertices: readonly Pt[] =
-    proof?.vertices ??
-    (input.allPoints ?? []).filter(
-      (point) => sceneVertices.has(point.id) && (input.faces ?? []).some((face) => face.some((at) => vEq(at, point.position))),
-    );
+  const vertices: readonly Pt[] = (input.allPoints ?? []).filter(
+    (point) => sceneVertices.has(point.id) && (input.faces ?? []).some((face) => face.some((at) => vEq(at, point.position))),
+  );
   // One point per place: the figure's vertices first, then the scene's points, then what the construction named.
-  const pool: Pt[] = [
-    ...vertices,
-    ...(proof?.points ?? []),
-    ...options.names,
-    ...(input.allPoints ?? []),
-    ...route.known.map((entry) => entry.point),
-  ];
+  const pool: Pt[] = [...vertices, ...options.names, ...(input.allPoints ?? []), ...route.known.map((entry) => entry.point)];
   const canon = (point: Pt): Pt => pool.find((other) => vEq(other.position, point.position)) ?? point;
   const canonicalHow = (how: PointHow): PointHow => {
     const carrier = (value: CarrierRef): CarrierRef => ({ ...value, points: value.points.map(canon) });
@@ -214,25 +162,7 @@ export function constructionRatios(
       rank.set(point.id, index);
     }
   });
-  // The statement's own points (a midpoint, a point cut in a ratio) are premises of the construction, defined by their division.
-  for (const point of proof?.points ?? []) {
-    const at = canon(point);
-    const division = proof?.divisionOf(point);
-    if (known.has(at.id) || !division || proof?.isNative(point)) continue;
-    known.set(at.id, { point: at, how: { kind: 'given', on: [canon(division.a), canon(division.b)], share: division.t } });
-    rank.set(at.id, -1);
-  }
   const continuation: { point: Pt; steps: SolutionStep[] }[] = [];
-  if (proof) {
-    for (const entry of known.values()) {
-      if (entry.how.kind === 'vertex' || proof.isNative(entry.point)) continue;
-      const extension = hexagonContinuation(proof, entry.point);
-      if (extension) {
-        entry.how = extension.how;
-        continuation.push({ point: entry.point, steps: extension.steps });
-      }
-    }
-  }
   /**
    * What a corner's derivation may rest on: the points on the board when the walk reached it, and
    * only those whose provenance is on the board too. A derivation that used a point drawn later
@@ -295,10 +225,6 @@ export function constructionRatios(
 
   const ratios: CornerRatio[] = [];
   const missing: MissingCorner[] = [];
-  /** The letters the drawing already uses beyond the figure's own: the construction's points and what earlier corners drew. */
-  const taken = [...known.values()]
-    .filter((entry) => entry.how.kind !== 'vertex')
-    .map((entry) => ({ at: entry.point.position, name: entry.point.name }));
   /** The id of the step that placed each point a lemma placed: what the next lemma that reads it depends on. */
   const stepOf = new Map<string, string>();
   /** What the walk derived, in the order it derived it, each item with the step of the route it stands after. */
@@ -392,8 +318,7 @@ export function constructionRatios(
     }
     // The end that comes first among the figure's vertices is the start of the share, as in the figure's own edge list.
     const ordered =
-      (proof?.vertices ?? []).findIndex((vertex) => vertex.id === edgeEnds[0]!.id) <=
-      (proof?.vertices ?? []).findIndex((vertex) => vertex.id === edgeEnds[1]!.id);
+      vertices.findIndex((vertex) => vertex.id === edgeEnds[0]!.id) <= vertices.findIndex((vertex) => vertex.id === edgeEnds[1]!.id);
     const ends: [Pt, Pt] = ordered ? [edgeEnds[0], edgeEnds[1]] : [edgeEnds[1], edgeEnds[0]];
     const along = vSub(ends[1].position, ends[0].position);
     const t = radDiv(vDot(vSub(corner.position, ends[0].position), along), vDot(along, along));
@@ -485,32 +410,12 @@ export function constructionRatios(
       ? result.derivations.find((candidate) => radEq(candidate.value, expected) && consistent(candidate.steps, built.stepId))
       : undefined;
     if (derivation) {
-      const closing = closingStep(proof, corner, ends, derivation.closing, [
+      const closing = closingStep(corner, ends, derivation.closing, [
         ...route.steps.slice(0, Math.max(firstMention(route.steps, corner), 0) + 1),
         ...derivation.steps,
       ]);
       accept([...derivation.steps, closing], [...derivation.shape, 'closing']);
       continue;
-    }
-
-    // 2. Central symmetry of the figure, from a corner already derived: one step, shorter than any argument of its own.
-    const mirrored = proof && typeof field !== 'string' ? symmetricRatio(proof, field.through, corner, ends, t, ratios) : null;
-    if (mirrored && consistent(mirrored, built.stepId)) {
-      accept(mirrored, ['lemma']);
-      continue;
-    }
-    // 3. The segment–plane argument for this edge.
-    if (proof && !options.quick) {
-      const meeting = edgeMeetingArgument(proof, input, ends[0], ends[1], corner.name, taken);
-      if (typeof meeting !== 'string' && radEq(meeting.value, expected) && consistent(meeting.steps, built.stepId)) {
-        taken.push(...meeting.introduced);
-        // Each corner closes with its own step: the ids of the segment–plane steps name the segment, not the corner.
-        const own = meeting.steps.map((step) =>
-          step.id === 'segment-plane-ratio' ? { ...step, id: `segment-plane-ratio-${plainName(corner.name)}` } : step,
-        );
-        accept(own, [...meeting.shape]);
-        continue;
-      }
     }
 
     missing.push({ corner, edge: ends, reason: result.ok ? 'no derivation gives the exact share' : result.error });
@@ -530,7 +435,7 @@ export function constructionRatios(
  * The step that ends a corner's derivation: the ratio the engine's lemmas produced, said as the
  * place of the corner on its edge. The proof's step id keeps it unique per corner.
  */
-function closingStep(proof: SchoolProof | undefined, corner: Pt, ends: [Pt, Pt], lines: string[], dependsOn: SolutionStep[]): SolutionStep {
+function closingStep(corner: Pt, ends: [Pt, Pt], lines: string[], dependsOn: SolutionStep[]): SolutionStep {
   const note = tr('Из подобия и доказанных параллельностей находим, в каком отношении вершина {{0}} делит ребро {{1}}.', [
     displayName(corner.name),
     segmentTitle(ends[0], ends[1]),
@@ -541,89 +446,7 @@ function closingStep(proof: SchoolProof | undefined, corner: Pt, ends: [Pt, Pt],
   ];
   const title = tr('Отношение на ребре {{0}}', [segmentTitle(ends[0], ends[1])]);
   const dependencies = { dependsOn: dependsOn.map((step) => step.id) };
-  if (proof) return proof.step(title, lines, note, cues, dependencies);
   return { id: `section-ratio-${plainName(corner.name)}`, title, lines, note, cues, ...dependencies };
-}
-
-/**
- * The corner opposite to a derived one through the centre of the figure divides the opposite edge
- * in the mirrored share. Needs the centre in the cutting plane (it is the midpoint of two given
- * points), which the step states.
- */
-function symmetricRatio(
-  proof: SchoolProof,
-  selected: Pt[],
-  corner: Pt,
-  ends: [Pt, Pt],
-  t: Rad,
-  ratios: CornerRatio[],
-): SolutionStep[] | null {
-  const symmetry = proof.centerOfSymmetry();
-  if (!symmetry) return null;
-  const pair = selected.flatMap((a, index) =>
-    selected
-      .slice(index + 1)
-      .filter((b) => vEq(vMid(a.position, b.position), symmetry.point.position))
-      .map((b) => [a, b] as [Pt, Pt]),
-  )[0];
-  const opposite = ratios.find((previous) => vEq(vMid(previous.corner.position, corner.position), symmetry.point.position));
-  if (!pair || !opposite) return null;
-  const [firstA, firstB] = opposite.edge;
-  const reversed =
-    vEq(vMid(firstA.position, ends[1].position), symmetry.point.position) &&
-    vEq(vMid(firstB.position, ends[0].position), symmetry.point.position) &&
-    radEq(t, radSub(ONE, opposite.t));
-  const same =
-    vEq(vMid(firstA.position, ends[0].position), symmetry.point.position) &&
-    vEq(vMid(firstB.position, ends[1].position), symmetry.point.position) &&
-    radEq(t, opposite.t);
-  if (!reversed && !same) return null;
-  const step = proof.step(
-    tr('Противоположные вершины сечения'),
-    [
-      `${texPoint(symmetry.point)}\\in ${texSegment(pair[0], pair[1])}\\subset\\alpha`,
-      `${texSegment(ends[0], corner)}=${texSegment(reversed ? firstB : firstA, opposite.corner)},\\qquad ${texSegment(corner, ends[1])}=${texSegment(opposite.corner, reversed ? firstA : firstB)}`,
-    ],
-    tr(
-      'Центр фигуры — середина отрезка между заданными противоположными вершинами, поэтому лежит в секущей плоскости. Центральная симметрия сохраняет эту плоскость, переводит одно боковое ребро в противоположное и сохраняет отношения его частей.',
-    ),
-    [
-      segmentCue(pair[0], symmetry.point),
-      segmentCue(symmetry.point, pair[1]),
-      segmentCue(opposite.corner, symmetry.point, 'result'),
-      segmentCue(symmetry.point, corner, 'result'),
-      { kind: 'point', at: symmetry.point.position, label: displayName(symmetry.point.name), color: 'aux' },
-    ],
-    { dependsOn: opposite.steps.map((previous) => previous.id) },
-  );
-  return combineSteps(symmetry.steps, [step]);
-}
-
-/**
- * The corners of a section as points of the proof: the proof's own point where there is one
- * (`existing`), else the point that divides the corner's edge in the derived ratio, certified by the
- * derivation. 'incomplete' when a corner has neither; 'renamed' when the proof already had a point
- * there under another letter than the one the construction's steps use.
- */
-export function certifiedCorners(
-  proof: SchoolProof,
-  polygon: readonly V3[],
-  labels: readonly string[],
-  existing: readonly (Pt | null)[],
-  ratios: readonly CornerRatio[],
-): (Pt | null)[] | 'incomplete' | 'renamed' {
-  const at = polygon.map((corner, index) =>
-    existing[index] ? null : (ratios.find((ratio) => vEq(ratio.corner.position, corner)) ?? undefined),
-  );
-  if (at.some((ratio) => ratio === undefined)) return 'incomplete';
-  const points = polygon.map((_, index): Pt | null => {
-    const ratio = at[index];
-    if (!ratio) return existing[index];
-    const point = proof.divide(ratio.edge[0], ratio.edge[1], ratio.t, labels[index]);
-    proof.certifyDivision(point, ratio.edge[0], ratio.edge[1], ratio.t, ratio.steps, ratio.steps.at(-1));
-    return point;
-  });
-  return points.some((point, index) => point && at[index] && plainName(point.name) !== labels[index]) ? 'renamed' : points;
 }
 
 /**
@@ -690,66 +513,72 @@ export function withTraceVertexProofs(
   };
 }
 
-/**
- * A construction task draws its auxiliary section by traces and measures nothing, so it carries no ratios. A trace that
- * the steps say passes through a vertex still gets its proof where the givens alone give it (a midpoint, a vertex): the
- * proof stands right after the step that claims it. A claim that would need the place of a corner derived first stays a claim.
- */
-export function withVertexProofs(input: SolveInput, route: ConstructionRoute): SolutionStep[] {
+/** Incidence already follows from the defining point's established membership in a parallel native edge. */
+function directVertexIncidence(input: SolveInput, route: ConstructionRoute, built: BuiltPoint): boolean {
+  const via = built.via;
+  if (!via) return true;
+  if (via.kind === 'join') {
+    if (via.through.some((point) => vEq(point.position, built.at))) return true;
+    // Two established points of the same edge define that edge's line, including its endpoints.
+    return sides(via.carrier).some(
+      (ends) =>
+        ends.some((point) => vEq(point.position, built.at)) &&
+        via.through.every((point) => {
+          if (ends.some((end) => vEq(end.position, point.position))) return true;
+          const known = route.known.find((entry) => vEq(entry.point.position, point.position));
+          return (
+            known && known.how.kind !== 'vertex' && known.how.on.every((end) => ends.some((vertex) => vEq(vertex.position, end.position)))
+          );
+        }),
+    );
+  }
+  if (vEq(via.through.position, built.at)) return true;
+  const known = route.known.find((entry) => vEq(entry.point.position, via.through.position));
+  if (!known) return false;
+  const on =
+    known.how.kind === 'vertex'
+      ? sides(via.carrier).find(
+          (ends) => ends.some((point) => vEq(point.position, via.through.position)) && ends.some((point) => vEq(point.position, built.at)),
+        )
+      : known.how.on;
+  if (!on) return false;
+  if (!on.some((point) => vEq(point.position, built.at))) return false;
   const figure = readFigure(input.scene, input.faces ?? []);
-  const result = constructionRatios(input, route, { figure, names: [], quick: true });
-  const vertices = route.built.filter((built) => built.kind === 'vertex' && built.via);
-  const onlyProofs: ConstructionRatios = {
-    ...result,
-    continuation: [],
-    derived: result.derived.filter(
-      (item) => vertices.some((built) => vEq(built.at, item.point.position)) && item.steps.every((step) => !step.dependsOn?.length),
-    ),
-  };
-  return interleave(route, onlyProofs);
+  if (!figure) return false;
+  const indices = (ends: readonly Pt[]) => ends.map((point) => figure.vertices.findIndex((at) => vEq(at, point.position)));
+  const edge = indices(on),
+    along = indices(via.along);
+  if ([...edge, ...along].some((index) => index < 0)) return false;
+  const same = edge.every((index) => along.includes(index));
+  return (
+    same ||
+    parallelSegmentsPremise(
+      figure,
+      edge as [number, number],
+      along as [number, number],
+      (index) => input.allPoints?.find((point) => vEq(point.position, figure.vertices[index]))?.name ?? '',
+    ) !== null
+  );
 }
 
-/**
- * The corners of a section located by the construction: the construction's steps, with a ratio
- * derived for every corner no point of the proof stands on, and those corners as points of the proof.
- *
- * `polygon` is the section in the order the argument names it, `labels` the plain letters it gives
- * the corners, `existing` the proof's own point at each corner, or null. All or nothing: a section
- * with one corner the derivations do not reach is not drawn half by construction and half by search —
- * the caller finds every corner its own way then. Of the routes the trace method has, the first that
- * reaches every corner wins (the cheapest first).
- */
-export function deriveSectionCorners(
-  proof: SchoolProof,
-  input: SolveInput,
-  polygon: readonly V3[],
-  labels: readonly string[],
-  existing: readonly (Pt | null)[],
-): { points: (Pt | null)[]; steps: SolutionStep[] } | null {
-  const constructed = traceConstruction(
-    input,
-    polygon.map((at, index) => ({ at, name: labels[index] })),
-  );
-  if (!constructed.ok) return null;
+/** A trace may claim a vertex incidence only after its definition or a printable lemma establishes it. */
+export function withVertexProofs(input: SolveInput, route: ConstructionRoute): SolutionStep[] | null {
   const figure = readFigure(input.scene, input.faces ?? []);
-  const routes: ConstructionRoute[] = [
-    { steps: constructed.steps, known: constructed.known, built: constructed.built },
-    ...constructed.routes.filter((route) => route.steps !== constructed.steps),
-  ];
-  for (const route of routes) {
-    const result = constructionRatios(input, route, { figure, names: proof.points, proof, stopAtMissing: true });
-    if (result.missing.length > 0) continue;
-    const points = certifiedCorners(proof, polygon, labels, existing, result.ratios);
-    if (points === 'incomplete') continue;
-    // The steps speak of each corner by the letter the construction gave it: the proof's point has to wear the same one.
-    if (points === 'renamed') return null;
-    // Each derived step stands right after the step of the route that introduced its point, and before any later step that draws through it:
-    // a trace that reaches a vertex only because the corner is a midpoint must come after the proof that it is.
-    const steps = interleave(route, result);
-    // What the construction proved stays citable by the lengths and parallels that follow.
-    for (const similarity of result.similarities) proof.recordSimilarity(similarity);
-    for (const drawn of result.constructed) proof.recordConstructionParallel(...drawn.ends, drawn.step);
-    return { points, steps };
-  }
-  return null;
+  const result = constructionRatios(input, route, { figure, names: [], quick: true });
+  const proved = withTraceVertexProofs(route, result);
+  const vertices = route.built.filter((built) => built.kind === 'vertex' && built.via);
+  if (
+    vertices.some(
+      (built) =>
+        !directVertexIncidence(input, route, built) &&
+        !result.derived.some(
+          (item) =>
+            vEq(item.point.position, built.at) &&
+            item.steps[0]?.id.startsWith('trace-vertex-') &&
+            item.steps.every((step) => proved.steps.some((printed) => printed.id === step.id)),
+        ),
+    )
+  )
+    return null;
+  return proved.steps;
 }

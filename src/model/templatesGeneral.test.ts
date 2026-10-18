@@ -218,7 +218,7 @@ describe('general figure school givens', () => {
   it('keeps six-edge data independent of inactive angles, heights and projection choices', () => {
     const params = { baseMode: 'six-edges', a: '3', b: '4', c: '5', d: '2', e: '√13', f: '2√5' };
     const template = getTemplate('general-tetrahedron')!;
-    expect(activeParams(template, params).map((param) => param.key)).toEqual(['baseMode', 'a', 'b', 'c', 'd', 'e', 'f']);
+    expect(activeParams(template, params).map((param) => param.key)).toEqual(['volumeUnknown', 'baseMode', 'a', 'b', 'c', 'd', 'e', 'f']);
     const { at } = build('general-tetrahedron', {
       ...params,
       angle: 'invalid',
@@ -396,6 +396,7 @@ describe('general figure school givens', () => {
       };
       const { scene } = build(id, params);
       expect(activeParams(getTemplate(id)!, params).map((parameter) => parameter.key)).toEqual([
+        'volumeUnknown',
         'baseMode',
         'a',
         'b',

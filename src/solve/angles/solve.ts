@@ -1,3 +1,4 @@
+import { constructionSchedule } from '../planning/constructionSchedule';
 /** Standalone semantic angle adapter; a bounded failure never invokes a legacy solver. */
 import { RAD_ZERO, radEq } from '../../math/rad';
 import { factKey } from '../claim/identity';
@@ -16,9 +17,10 @@ import type { AngleKind, AnglePreparation, PreparedAngleTask } from './types';
 export interface AngleSolveOptions {
   readonly rules: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
+  readonly candidateBudget?: number;
 }
 type Certificate = CompetitionCertificate<AngleValue>;
-export type AngleOutcome =
+export type AngleOutcome = { readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[] } & (
   | Exclude<AnglePreparation, PreparedAngleTask>
   | { readonly status: 'unsupported-method'; readonly reason: 'face-height-volume' | 'pyramid-height-volume' }
   | Exclude<CompetitionResult<AngleValue>, { status: 'proved' }>
@@ -30,7 +32,8 @@ export type AngleOutcome =
       readonly proofBlocks: number;
       readonly visibleSteps: number;
     })
-  | (Certificate & { readonly status: 'render-error'; readonly reason: 'presentation'; readonly error: string });
+  | (Certificate & { readonly status: 'render-error'; readonly reason: 'presentation'; readonly error: string })
+);
 
 export function solveAngle(kind: AngleKind, input: SolveInput, options: AngleSolveOptions): AngleOutcome {
   const prepared = prepareAngle(kind, input);
@@ -71,14 +74,16 @@ export function solvePreparedAngle(task: PreparedAngleTask, options: AngleSolveO
   const identity = factKey({ kind: 'angle', target: task.question.target, value: { cosSquared: RAD_ZERO, cosSign: 0 } });
   const goal = (claim: Claim): claim is Extract<Claim, { kind: 'angle' }> =>
     claim.kind === 'angle' && factKey({ ...claim, value: { cosSquared: RAD_ZERO, cosSign: 0 } }) === identity;
-  const found = compete<AngleValue>({
+  const searched = compete<AngleValue>({
     plans: task.plans.map((prepared) => ({
       id: prepared.recipe.id,
+      ...constructionSchedule(prepared.recipe),
       snapshot: prepared.snapshot,
       rules: focusAngleRules(prepared, options.rules),
       goal,
       goalPolicy: angleMethodPolicy(prepared.snapshot, task.question, prepared.recipe.argument),
     })),
+    candidateBudget: options.candidateBudget,
     context: task.context,
     authority: FIGURE_AUTHORITY,
     registry: options.rules,
@@ -87,6 +92,11 @@ export function solvePreparedAngle(task: PreparedAngleTask, options: AngleSolveO
     readValue: (_plan, claim) => (goal(claim) ? claim.value : null),
     equalValues: (first, second) => first.cosSign === second.cosSign && radEq(first.cosSquared, second.cosSquared),
   });
+  const found = {
+    ...searched,
+    generation: task.generation,
+    ...(searched.status === 'proved' && task.generation?.some((stage) => stage.capHit) ? { search: 'bounded' as const } : {}),
+  };
   if (found.status !== 'proved') return found;
   try {
     const rendered = renderAngleSolution(found.snapshot, found.proof, options.rules, task.question, found.renderPlan);

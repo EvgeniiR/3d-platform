@@ -9,7 +9,8 @@ import type { FavoritesController } from '../app/useFavorites';
 import { downloadJson } from '../app/persist';
 import { documentDisplayTitle } from '../app/displayTitle';
 import { LIBRARY, libraryStatementText, type LibraryTask } from '../tasks/library';
-import { getTaskSpec, TASK_SPECS, type TaskKind } from '../solve/types';
+import { offeredTaskSpecs } from '../solve/kindActivation';
+import { getTaskSpec, type TaskKind } from '../solve/types';
 import {
   LIBRARY_COLLECTIONS,
   LIBRARY_FIGURES,
@@ -1145,7 +1146,7 @@ export function TasksModal(props: TasksModalProps): ReactNode {
                     onChange={(event) => change({ taskKind: event.target.value as TaskKind | '', selectedTask: null })}
                   >
                     <option value="">{tr('Все типы задач')}</option>
-                    {TASK_SPECS.map((spec) => (
+                    {offeredTaskSpecs(view.taskKind || undefined).map((spec) => (
                       <option key={spec.kind} value={spec.kind}>
                         {spec.title}
                       </option>

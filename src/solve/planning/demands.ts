@@ -1,6 +1,7 @@
+import { inverseBoxDemands } from './inverseDimensionDemands';
 import { planeDependencies, planeAnchors, requirePlaneTriple } from '../claim/planes';
 /** Pure typed requests for finite theorem applications; no search or source admission. */
-import { RAD_ZERO, radFromRat } from '../../math/rad';
+import { RAD_ZERO, radEq, radFromRat } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { factKey, stableKey } from '../claim/identity';
 import type { Carrier, Claim, Cycle, LineRef, ProofSnapshot, RuleBinding, RuleId, Tetra, Triple } from '../claim/types';
@@ -10,12 +11,16 @@ export const shape = (claim: Claim): string =>
   factKey(
     claim.kind === 'solid-surface-area'
       ? { ...claim, terms: [] }
-      : 'value' in claim && claim.kind !== 'angle' && claim.kind !== 'section-kind' && claim.kind !== 'line-position'
+      : 'value' in claim &&
+          claim.kind !== 'angle' &&
+          claim.kind !== 'section-kind' &&
+          claim.kind !== 'line-position' &&
+          claim.kind !== 'polyhedron-kind'
         ? { ...claim, value: RAD_ZERO }
         : claim,
   );
 export const length = (segment: LineRef): Claim => ({ kind: 'length-sq', segment, value: RAD_ZERO });
-export const area = (triangle: Triple): Claim => ({ kind: 'triangle-area-sq', triangle, value: RAD_ZERO });
+const area = (triangle: Triple): Claim => ({ kind: 'triangle-area-sq', triangle, value: RAD_ZERO });
 export const volume = (tetra: Tetra): Claim => ({ kind: 'tetra-volume-sq', tetra, value: RAD_ZERO });
 export const ortho = (first: LineRef, second: LineRef): Claim => ({ kind: 'orthogonal-directions', first, second });
 export const normal = (line: LineRef, plane: string): Claim => ({ kind: 'line-perp-plane', line, plane });
@@ -33,7 +38,9 @@ export class Plan {
   readonly demands = new Map<RuleId, Demand[]>();
   private readonly memberships = new Set<string>();
   readonly requests: { readonly binding: Pattern; readonly facts: readonly Claim[] }[] = [];
-  constructor(readonly snapshot: Pick<ProofSnapshot, 'points' | 'planes' | 'figure'>) {}
+  constructor(readonly snapshot: Pick<ProofSnapshot, 'points' | 'planes' | 'figure'>) {
+    for (const { binding, facts } of inverseBoxDemands(snapshot.figure)) this.add(binding, facts);
+  }
   add(binding: Pattern, facts: readonly Claim[] = []) {
     const entries = this.demands.get(binding.kind) ?? [];
     const demand = { binding, facts: new Set(facts.map(shape)) };
@@ -64,7 +71,8 @@ export class Plan {
     if (d.kind === 'fixed' || d.kind === 'translation' || d.kind === 'line-intersection' || d.kind === 'parallel-intersection') return;
     if (d.kind === 'foot-line')
       this.add({ kind: 'construction.foot-line', point: d.point, line: d.line, foot: point }, this.evidence([d.point, ...d.line]));
-    else this.add({ kind: d.kind === 'midpoint' ? 'construction.midpoint' : 'construction.division', point }, this.evidence([d.a, d.b]));
+    else if (d.kind === 'midpoint' || d.kind === 'division')
+      this.add({ kind: d.kind === 'midpoint' ? 'construction.midpoint' : 'construction.division', point }, this.evidence([d.a, d.b]));
   }
   membership(point: string, carrier: Carrier): Claim {
     const claim = member(point, carrier),
@@ -194,7 +202,36 @@ export class Plan {
     this.add({ kind: 'pyramid.height-direction', apex, centre, base }, [claim]);
     const figure = this.snapshot.figure;
     // Stated height belongs to the native figure carrier, even when the axial section rotates the base triple.
-    if (figure?.kind === 'regular-pyramid') this.add({ kind: 'pyramid.stated-height', apex, centre, base: figure.basePlane }, [claim]);
+    if (figure?.kind === 'regular-pyramid') {
+      if (figure.mode === 'side-height') this.add({ kind: 'pyramid.stated-height', apex, centre, base: figure.basePlane }, [claim]);
+      else {
+        const midpoint =
+          figure.mode === 'side-apothem'
+            ? Object.keys(this.snapshot.points).find((point) => {
+                const d = this.snapshot.points[point].definition;
+                return (
+                  (d.kind === 'midpoint' || (d.kind === 'division' && radEq(d.t, radFromRat(rat(1, 2))))) &&
+                  ((d.a === cycle[0] && d.b === cycle[1]) || (d.a === cycle[1] && d.b === cycle[0]))
+                );
+              })
+            : undefined;
+        if (figure.mode === 'side-apothem' && !midpoint) throw Error('An inverse apothem needs its native side midpoint');
+        if (midpoint) this.construct(midpoint);
+        const radial = midpoint ?? cycle[0];
+        this.radius(cycle, centre, cycle[0], midpoint);
+        if (midpoint)
+          this.add({ kind: 'pyramid.stated-apothem', apex, midpoint, side: [cycle[0], cycle[1]] }, [
+            regular(cycle),
+            this.division(midpoint),
+          ]);
+        this.direction([apex, centre], [centre, radial], base);
+        this.add({ kind: 'metric.pythagoras-leg', at: centre, a: radial, b: apex }, [
+          ortho([centre, radial], [centre, apex]),
+          length([centre, radial]),
+          length([radial, apex]),
+        ]);
+      }
+    }
   }
   radius(cycle: Cycle, centre: string, vertex: string, sideMidpoint?: string) {
     this.add({ kind: 'regular.radius', cycle, centre, vertex, ...(sideMidpoint ? { sideMidpoint } : {}) }, [

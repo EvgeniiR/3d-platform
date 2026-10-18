@@ -11,7 +11,7 @@ export interface SolidRootTerm {
   readonly coefficient: Rat;
   readonly radicand: Rad;
 }
-export interface SolidFaceOrbit {
+interface SolidFaceOrbit {
   readonly representative: readonly string[];
   readonly faces: readonly (readonly string[])[];
   readonly areaSquared: Rad;

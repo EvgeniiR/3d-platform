@@ -4,6 +4,7 @@ import { displayName } from '../math/format';
 import type { Rad } from '../math/rad';
 import type { BuildContext, NativeName, TemplateDef } from './templateParams';
 import { activeParams } from './templateParams';
+import { withInverseVolume } from './templateVolume';
 import { REGULAR_TEMPLATES } from './templatesRegular';
 import { GENERAL_BODIES } from './templatesGeneral';
 import { ROUND_TEMPLATES } from './templatesRound';
@@ -11,19 +12,19 @@ import { TRAPEZOID_PRISM } from './templatesTrapezoid';
 
 export * from './templateParams';
 export { SUPPORTED_NGONS } from './templateGeometry';
-const regular = (id: string): TemplateDef => REGULAR_TEMPLATES.find((template) => template.id === id)!;
+const regular = (id: string): TemplateDef => withInverseVolume(REGULAR_TEMPLATES.find((template) => template.id === id)!);
 export const TEMPLATES: TemplateDef[] = [
   regular('cube'),
   regular('box'),
-  GENERAL_BODIES.parallelepiped,
+  withInverseVolume(GENERAL_BODIES.parallelepiped),
   regular('prism'),
-  GENERAL_BODIES['general-prism'],
-  TRAPEZOID_PRISM,
+  withInverseVolume(GENERAL_BODIES['general-prism']),
+  withInverseVolume(TRAPEZOID_PRISM),
   regular('pyramid'),
-  GENERAL_BODIES['parallelogram-pyramid'],
-  GENERAL_BODIES['general-triangular-pyramid'],
+  withInverseVolume(GENERAL_BODIES['parallelogram-pyramid']),
+  withInverseVolume(GENERAL_BODIES['general-triangular-pyramid']),
   regular('tetrahedron'),
-  GENERAL_BODIES['general-tetrahedron'],
+  withInverseVolume(GENERAL_BODIES['general-tetrahedron']),
   regular('octahedron'),
   ...ROUND_TEMPLATES,
   {

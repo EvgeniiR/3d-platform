@@ -1,23 +1,14 @@
 /** Closed presentation vocabulary over retained, independently checked coordinate applications. */
 import type { Rad } from '../../math/rad';
-import type { CoordinateLimits, CoordinateUsage } from './types';
 
 export interface CoordinatePresentationOptions {
   readonly layout: 'c1' | 'c2a';
 }
-export interface CoordinateSectionExecution {
-  readonly slice: 'c2a';
-  readonly limits: CoordinateLimits;
-  readonly usage: CoordinateUsage;
-  readonly candidates: 1 | 2;
-  readonly planning: 'complete' | 'bounded';
-  readonly cap?: keyof CoordinateLimits;
-}
 
 export type CoordinateAxis = 'x' | 'y' | 'z';
-export type CoordinateIndex = 0 | 1 | 2;
+type CoordinateIndex = 0 | 1 | 2;
 export type CoordinateScalarSlot = { readonly owner: string } & (
-  | { readonly kind: 'length.value' | 'evaluation.value' | 'plane.offset' | 'area.squared' | 'root.exact' }
+  | { readonly kind: 'dimension.value' | 'length.value' | 'evaluation.value' | 'plane.offset' | 'area.squared' | 'root.exact' }
   | { readonly kind: 'frame.position' | 'position.value' | 'vector.value' | 'normal.cross' | 'plane.normal'; readonly axis: CoordinateAxis }
   | { readonly kind: 'frame.axis'; readonly index: CoordinateIndex; readonly axis: CoordinateAxis }
   | { readonly kind: 'frame.length'; readonly index: CoordinateIndex }

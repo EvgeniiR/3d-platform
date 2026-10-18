@@ -29,6 +29,7 @@ export interface PositionPlannerInput {
 }
 export interface PreparedPositionTask {
   readonly status: 'ready';
+  readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
   readonly question: PositionQuestion;
   readonly context: ProofContext;
   readonly plans: readonly PreparedDistancePlan[];

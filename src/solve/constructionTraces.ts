@@ -35,8 +35,9 @@ import { nameLabel, sectionLabels, type PolygonLabel } from './helpers';
 import { planeLabel } from './planeNames';
 import { standardSections, type StandardSection } from './standardSections';
 import { faceView } from './stepViews';
-import { pointNamesIn } from './schoolFinish';
+import { pointNamesIn } from './tracePrimitives';
 import { withVertexProofs } from './sectionVertexRatios';
+import { TRACE_VERTEX_UNSUPPORTED } from './traceTypes';
 import { traceConstruction } from './traces';
 import { wordRefusal } from './methodSupport';
 
@@ -62,6 +63,7 @@ const CHOOSE_COORDINATE = tr('Выберите координатно-векто
 
 /** The auxiliary plane's polygon: a face of the figure or the section of the figure by that plane. */
 interface AuxPlane {
+  search?: SolveOutcome['search'];
   steps: SolutionStep[];
   polygon: V3[];
   labels: PolygonLabel[];
@@ -265,7 +267,7 @@ function auxiliaryPlane(
   line: readonly [Pt, Pt],
   known: readonly Pt[],
   symbol: 'α' | 'β',
-): AuxPlane | { error: string } {
+): AuxPlane | { error: string; search?: SolveOutcome['search'] } {
   const [a, b] = line;
   const allPoints = [...(input.allPoints ?? []), ...known];
   const givenInput: SolveInput = { ...input, slots: { ...input.slots, plane: [point, a, b] }, planes: undefined };
@@ -317,7 +319,10 @@ function auxiliaryPlane(
 
   const built = traceConstruction({ ...givenInput, allPoints, planes: { plane: given } });
   if (!built.ok)
-    return { error: wordRefusal(built.error, null).replace(/(?:\s*Для объяснения[^.]*\.)?\s*Выберите [^.]*\.$/, ` ${CHOOSE_COORDINATE}`) };
+    return {
+      search: built.search,
+      error: wordRefusal(built.error, null).replace(/(?:\s*Для объяснения[^.]*\.)?\s*Выберите [^.]*\.$/, ` ${CHOOSE_COORDINATE}`),
+    };
   const rename = (text: string, from: string, to: string): string => (symbol === 'α' ? text : text.replaceAll(from, to));
   const name = joined(built.labels);
   const head: SolutionStep = {
@@ -332,13 +337,16 @@ function auxiliaryPlane(
     ),
     cues: [{ kind: 'plane', plane: given.plane, outline: [...built.polygon], color: 'aux' }, pointCue, lineCue],
   };
+  const proved = withVertexProofs(
+    { ...givenInput, allPoints, planes: { plane: given } },
+    { steps: built.steps, known: built.known, built: built.built },
+  );
+  if (!proved) return { error: `${TRACE_VERTEX_UNSUPPORTED} ${CHOOSE_COORDINATE}`, search: built.search };
   return {
+    search: built.search,
     steps: [
       head,
-      ...withVertexProofs(
-        { ...givenInput, allPoints, planes: { plane: given } },
-        { steps: built.steps, known: built.known, built: built.built },
-      ).map((step) =>
+      ...proved.map((step) =>
         symbol === 'α'
           ? step
           : {
@@ -376,10 +384,11 @@ function solveLineTraces(input: SolveInput): SolveOutcome {
   if (typeof built === 'string') return { ok: false, error: built };
   const context = built.context;
   const aux = auxiliaryPlane(input, context.faces, built.point, built.line, built.ends, 'α');
-  if ('error' in aux) return { ok: false, error: aux.error };
-  if (!built.ends.every((end) => onBoundary(aux.polygon, end.position))) return { ok: false, error: MISMATCH };
+  if ('error' in aux) return { ok: false, error: aux.error, search: aux.search };
+  if (!built.ends.every((end) => onBoundary(aux.polygon, end.position))) return { ok: false, error: MISMATCH, search: aux.search };
   return {
     ok: true,
+    search: aux.search,
     solution: {
       question: getTaskSpec('construct-parallel-line').title,
       steps: [...(endsAreSide(built, aux.polygon) ? stepsOfTheLine(aux.steps, built) : aux.steps), parallelInLine(built, aux)],
@@ -497,8 +506,9 @@ function solveProjectionTraces(input: SolveInput): SolveOutcome {
   const built = projectionConstruction(input);
   if (typeof built === 'string') return { ok: false, error: built };
   const question = getTaskSpec('construct-projection').title;
-  const done = (steps: SolutionStep[]): SolveOutcome => ({
+  const done = (steps: SolutionStep[], search?: SolveOutcome['search']): SolveOutcome => ({
     ok: true,
+    search,
     solution: { question, steps, answerText: built.answerText, answerTex: built.answerTex, cues: projectionCues(built), warnings: [] },
   });
   const { point, given, image } = built;
@@ -535,7 +545,7 @@ function solveProjectionTraces(input: SolveInput): SolveOutcome {
     };
   }
   const aux = auxiliaryPlane(input, built.context.faces, point, built.direction, [image], 'β');
-  if ('error' in aux) return { ok: false, error: aux.error };
+  if ('error' in aux) return { ok: false, error: aux.error, search: aux.search };
 
   // The trace of the auxiliary plane on the plane of projection: the side of its polygon lying in it.
   const inProjection = (at: V3): boolean => radIsZero(vDot(given.plane.normal, vSub(at, given.plane.point)));
@@ -545,6 +555,7 @@ function solveProjectionTraces(input: SolveInput): SolveOutcome {
   if (sideIndex < 0) {
     return {
       ok: false,
+      search: aux.search,
       error: tr(
         'Метод следов не строит эту проекцию: плоскость через {{0}} и прямую {{1}}{{2}} не режет грань {{3}}, и следа на плоскости проекции нет. {{4}}',
         [displayName(point.name), displayName(a.name), displayName(b.name), planeName, CHOOSE_COORDINATE],
@@ -553,7 +564,7 @@ function solveProjectionTraces(input: SolveInput): SolveOutcome {
   }
   const from = aux.polygon[sideIndex];
   const to = aux.polygon[(sideIndex + 1) % aux.polygon.length];
-  if (!vIsZero(vCross(vSub(image.position, from), vSub(to, from)))) return { ok: false, error: MISMATCH };
+  if (!vIsZero(vCross(vSub(image.position, from), vSub(to, from)))) return { ok: false, error: MISMATCH, search: aux.search };
   const trace = joined([aux.labels[sideIndex], aux.labels[(sideIndex + 1) % aux.polygon.length]]);
   const leg = vSub(to, from);
   const onSide = radSign(vDot(vSub(image.position, from), leg)) >= 0 && radSign(vDot(vSub(image.position, to), leg)) <= 0;
@@ -594,7 +605,7 @@ function solveProjectionTraces(input: SolveInput): SolveOutcome {
     ),
     cues: [auxCue, traceCue, ...projectionCues(built)],
   };
-  return done([...aux.steps, traceStep, parallelStep]);
+  return done([...aux.steps, traceStep, parallelStep], aux.search);
 }
 
 /** The trace method for the two construction tasks. */

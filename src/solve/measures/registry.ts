@@ -1,3 +1,19 @@
+import { parallelTransitive } from '../rules/parallelProperties';
+import { positionDivisionOutside } from '../rules/positions';
+import { PARALLEL_PROJECTION_RULES } from '../rules/parallelProjection';
+import {
+  sectionThales,
+  sectionThalesNonparallel,
+  sectionDivisionSolve,
+  sectionDivisionScale,
+  sectionScaleAsDivision,
+  sectionScaleCompose,
+} from '../rules/sectionRatios';
+import { constructionLineIntersection, sectionCollinearDirections } from '../rules/sectionIncidence';
+import { sectionDiagonalMidpoints } from '../rules/sectionShapes';
+import { parallelogramSupplement } from '../rules/parallelogramSupplement';
+import { GENERAL_DEFINITION_RULES } from '../rules/generalDefinitions';
+import { COSINE_LENGTH_RULES } from '../rules/cosineLength';
 /** Standalone composition; production measure dispatch has a separate activation gate. */
 import type { RuleRegistry } from '../claim/types';
 import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
@@ -11,11 +27,26 @@ import { positionNativeOutside } from '../rules/positions';
 import { sectionThalesConverse, sectionScaleLength } from '../rules/sectionRatios';
 import { sectionNativeFace, sectionNoncollinear } from '../rules/sectionIncidence';
 
-export const MEASURE_ACTIVATION_ENABLED: boolean = false;
+export const MEASURE_ACTIVATION_ENABLED: boolean = true;
 
 const unique = new Map<string, RuleRegistry[number]>();
 for (const rule of [
   ...POINT_PLANE_RULES,
+  ...PARALLEL_PROJECTION_RULES,
+  parallelTransitive,
+  positionDivisionOutside,
+  sectionThales,
+  sectionThalesNonparallel,
+  sectionDivisionSolve,
+  sectionDivisionScale,
+  sectionScaleAsDivision,
+  sectionScaleCompose,
+  constructionLineIntersection,
+  sectionCollinearDirections,
+  ...GENERAL_DEFINITION_RULES,
+  ...COSINE_LENGTH_RULES,
+  sectionDiagonalMidpoints,
+  parallelogramSupplement,
   ...ELEMENTARY_METRIC_RULES,
   ...ANGLE_METRIC_RULES,
   ...MEASURE_READING_RULES,

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { parseExact } from '../../math/parse';
 import { polyhedronId } from '../../model/polyhedra';
+import { sceneFromTemplate } from '../../model/sceneTemplate';
+import { radEq } from '../../math/rad';
+import { solvePartVolume } from './solve';
 import { resolveScene } from '../../model/resolveScene';
 import { partSourceAuthority } from './authority';
 import { preparePartVolume } from './prepare';
@@ -67,16 +70,43 @@ describe('bounded original selected-body preparation', () => {
     if (identity.status !== 'ready') throw Error('Missing identity recipe');
     expect(identity.plans[0].recipe.demands.map((d) => d.binding.kind)).toEqual(['volume.ratio-identity']);
   });
-  it('requires the actual selected parent and rejects unsupported methods and mismatched supplied points', () => {
+  it('derives the native parent without an extra scene object and rejects unsupported methods and mismatched supplied points', () => {
     const input = referencePartInput('parts-box', quotient),
       missingWhole = structuredClone(input);
     missingWhole.scene!.polyhedra = missingWhole.scene!.polyhedra.filter((body) => body.id !== polyhedronId(['A', 'B', 'D', 'A1']));
-    expect(preparePartVolume(quotient.kind, missingWhole).status).toBe('outside-framework');
+    expect(preparePartVolume(quotient.kind, missingWhole).status).toBe('ready');
     expect(preparePartVolume(quotient.kind, { ...input, method: 'coordinate' }).status).toBe('outside-framework');
     expect(preparePartVolume(quotient.kind, { ...input, allPoints: [] })).toEqual({ status: 'invalid-input', reason: 'point-mismatch' });
     const coordinate = structuredClone(input);
     coordinate.scene!.template = null;
     expect(preparePartVolume(quotient.kind, coordinate).status).toBe('outside-framework');
+  });
+  it('keeps cut ratios independent of direct edge givens across native inverse box and cube modes', () => {
+    const modes = [
+      ['box', { definition: 'space-diagonal', a: '6', b: '8', spaceDiagonal: 'sqrt(244)' }],
+      ['box', { definition: 'face-diagonals', baseDiagonal: '10', faceDiagonalAB: 'sqrt(180)', faceDiagonalAD: 'sqrt(208)' }],
+      ['cube', { definition: 'face-diagonal', faceDiagonal: '6*sqrt(2)' }],
+      ['cube', { definition: 'space-diagonal', spaceDiagonal: '6*sqrt(3)' }],
+    ] as const;
+    for (const [id, params] of modes) {
+      const input = referencePartInput('parts-box', quotient),
+        original = input.scene!,
+        native = sceneFromTemplate(id, { ...params });
+      if (!native.ok) throw Error(native.error);
+      input.scene = {
+        ...original,
+        template: native.scene.template,
+        points: [...native.scene.points, ...original.points.filter((point) => point.role !== 'vertex')],
+      };
+      const task = preparePartVolume(quotient.kind, input),
+        out = solvePartVolume(quotient.kind, input),
+        baseline = solvePartVolume(quotient.kind, referencePartInput('parts-box', quotient));
+      expect(task.status, `${id}/${params.definition}`).toBe('ready');
+      expect(out.status).toBe('proved');
+      if (task.status !== 'ready' || out.status !== 'proved' || baseline.status !== 'proved') throw Error('Missing ratio certificate');
+      expect('ratio' in out.value && 'ratio' in baseline.value && radEq(out.value.ratio, baseline.value.ratio)).toBe(true);
+      expect(task.plans[0].recipe.demands.every((demand) => !demand.facts.some((fact) => fact.kind === 'length-sq'))).toBe(true);
+    }
   });
   it('does not substitute a coordinate-equal endpoint for an original native edge or trust supplied hull faces', () => {
     const input = referencePartInput('parts-box', quotient),

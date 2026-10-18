@@ -617,6 +617,15 @@ function ScopedApp({
     framingSteps,
     cues,
     prepareExplanation,
+    methodsPending,
+    selectedMethodUnavailable,
+    computationPending,
+    computationError,
+    solutionNameConflict,
+    retryComputation,
+    opening,
+    walkthroughPrepared,
+    finishOpening,
   } = useSolution(state, dispatch, { resolved, geometry, points, bodies, polyhedra });
   const fullscreen = useFullscreen();
 
@@ -714,8 +723,6 @@ function ScopedApp({
     [wantedOperandsKey],
   );
   const allSlotsFilled = taskReady;
-  const selectedMethodUnavailable =
-    allSlotsFilled && methodOptions.some((option) => option.method === state.solutionMethod && !option.available);
   const nameOf = (id: string) => displayName(points.find((p) => p.id === id)?.name ?? '?');
 
   /**
@@ -751,8 +758,7 @@ function ScopedApp({
 
   const taskPanelHint = (action: string): string =>
     rightOpen ? `${action} ${isolatedPanels ? tr('в панели «Задача»') : tr('в правой колонке')}` : tr('«Задача» → {{0}}', [action]);
-  // The card needs a solution to read; the step remote needs one to drive. While a drag hides
-  // the explanation they keep the one the pointer took the point from (`readSolution`).
+  // The card and the step remote read only the exact current explanation.
   const cardShown = state.walkthrough === 'card';
   const stepRemoteShown = state.walkthrough === 'collapsed';
   // The step caption stands over the figure's bottom edge, so the automatic frame reserves
@@ -785,7 +791,12 @@ function ScopedApp({
     },
     waitingField,
     selectionStatus: () => selectionContextStatus(actionContext, selectedObjects, { open: leftOpen, entry: tr('Построение') }),
-    task: { ready: allSlotsFilled, methodUnavailable: selectedMethodUnavailable, solutionReadable: Boolean(readSolution) },
+    task: {
+      ready: allSlotsFilled,
+      pending: computationPending,
+      methodUnavailable: selectedMethodUnavailable,
+      solutionReadable: Boolean(readSolution),
+    },
     nameOf,
     taskPanelHint,
     bothColumnsOpen: !isolatedPanels && leftOpen && rightOpen,
@@ -892,10 +903,17 @@ function ScopedApp({
     saveBlocked: persistenceModal !== null,
   });
 
+  const inspectNameConflict = (id: string): void => {
+    setCollectingActionId(null);
+    setSelectedObjects([{ kind: 'point', id }]);
+    if (focusView === 'sketch') dispatch({ type: 'set-presentation', key: 'centerView', value: 'figure' });
+    showLeftColumn(true);
+  };
+
   /**
    * “Solution walkthrough”: prepare the explanation, then give the workspace its shape.
    *
-   * The solution is computed here, with the same key and function the render uses, so a task
+   * The opening intent waits for the exact task requested, so a task
    * the solver refuses is refused where the teacher pressed (the problem column shows the
    * reason, as for any refusal) and the walkthrough only ever opens over a solution. Entering
    * leaves nothing half done on the drawing — a started request, a waiting field, a chosen
@@ -903,12 +921,11 @@ function ScopedApp({
    * stays; nothing in the walkthrough is read-only) and remembers whether it was open.
    */
   const openWalkthrough = (): void => {
-    if (state.walkthrough !== null) return;
-    const prepared = prepareExplanation();
-    if (!prepared?.ok) {
-      dispatch({ type: 'solve' });
-      return;
-    }
+    if (state.walkthrough === null) prepareExplanation();
+  };
+  useEffect(() => {
+    if (!walkthroughPrepared || state.walkthrough !== null) return;
+    finishOpening();
     setSelectedObjects([]);
     setSketchSelections([]);
     abandonSketchRelationPick();
@@ -919,7 +936,9 @@ function ScopedApp({
     foldColumnsForWalkthrough();
     cancelStatementScenePick();
     dispatch({ type: 'enter-walkthrough', solve: !state.solved });
-  };
+    // Opening is an intent for the exact current computation, not any later task.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [walkthroughPrepared, state.walkthrough]);
   const applyDisplayPreset = (flags: ViewportFlags): void => {
     dispatch({ type: 'set-presentation', key: 'flags', value: flags });
   };
@@ -1356,6 +1375,7 @@ function ScopedApp({
                     figure={figure}
                     foldPlan={foldPlan}
                     cues={sceneCues}
+                    stepCues={cues}
                     framingCues={framingCues}
                     framingSteps={framingSteps}
                     revealedCues={revealedCues}
@@ -1591,6 +1611,13 @@ function ScopedApp({
                 points={points}
                 outcome={outcome}
                 methodOptions={methodOptions}
+                methodsPending={methodsPending}
+                computationPending={computationPending}
+                computationError={computationError}
+                solutionNameConflict={solutionNameConflict}
+                onInspectNameConflict={inspectNameConflict}
+                onRetryComputation={retryComputation}
+                opening={opening}
                 solveBlocked={isSectionTask(state.taskKind) && sectionTarget === FIGURE_TARGET ? sectionBlocked : null}
                 faces={geometry.faces}
                 resolved={resolved}
@@ -1643,6 +1670,12 @@ function ScopedApp({
             outcome={outcome}
             solution={readSolution}
             methodOptions={methodOptions}
+            methodsPending={methodsPending}
+            computationPending={computationPending}
+            computationError={computationError}
+            solutionNameConflict={solutionNameConflict}
+            onInspectNameConflict={inspectNameConflict}
+            onRetryComputation={retryComputation}
             ready={taskReady}
             faces={geometry.faces}
             sceneHoverPointId={sceneHoverPointId}

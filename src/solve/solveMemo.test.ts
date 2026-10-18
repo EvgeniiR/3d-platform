@@ -4,7 +4,7 @@ import { LIBRARY } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { resolveScene } from '../model/resolveScene';
 import { sceneFromTemplate } from '../model/sceneTemplate';
-import * as school from './school';
+import * as coordinate from './coordinates/publicAdapter';
 import { getMethodOptions } from './methods';
 import { solve } from './solvers';
 import { memoized } from './solveMemo';
@@ -40,13 +40,14 @@ describe('one solve of a method per input', () => {
   });
 
   it('solves a method once for the list of methods and for the page', () => {
-    const asked = vi.spyOn(school, 'solveSchool');
-    const input = libraryInput(task).input;
+    const asked = vi.spyOn(coordinate, 'coordinateSectionOutcome');
+    const original = libraryInput(task).input;
+    const input = { ...original, slots: { ...original.slots } };
     getMethodOptions(task.kind, input);
     const calls = asked.mock.calls.length;
     expect(calls).toBeGreaterThan(0);
-    solve(task.kind, { ...input, method: 'synthetic', scale: PLAIN_SCALE });
-    solve(task.kind, { ...input, method: 'synthetic' });
+    solve(task.kind, { ...input, method: 'coordinate', scale: PLAIN_SCALE });
+    solve(task.kind, { ...input, method: 'coordinate' });
     expect(asked.mock.calls.length).toBe(calls);
   });
 
@@ -90,7 +91,7 @@ describe('one solve of a method per input', () => {
   });
 
   it('words a refusal for the methods that answer without solving anything again', () => {
-    const asked = vi.spyOn(school, 'solveSchool');
+    const asked = vi.spyOn(coordinate, 'coordinateSectionOutcome');
     const input = libraryInput(task).input;
     const options = getMethodOptions(task.kind, input);
     const once = asked.mock.calls.length;

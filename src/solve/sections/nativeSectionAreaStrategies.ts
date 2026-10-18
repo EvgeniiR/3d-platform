@@ -6,88 +6,13 @@ import { MetricSpine, lengthDemand as length, metricLine as line, orthogonalDema
 import { appendNativeTriangleArea } from '../measures/recipes';
 import { SECTION_AUTHORITY, sectionCapability } from '../rules/sectionSources';
 import type { SectionPlanRecipe } from './types';
+import { appendNativeRectangleMetrics, appendNativeTriangleMetrics } from './nativeSectionMetrics';
 
 const sameCycle = (a: Cycle, b: Cycle) => factKey({ kind: 'convex-polygon', cycle: a }) === factKey({ kind: 'convex-polygon', cycle: b });
 const convex = (cycle: Cycle): ClaimDemand => ({ kind: 'convex-polygon', cycle });
 const on = (point: string, carrier: LineRef): ClaimDemand => ({ kind: 'on-line', point, line: carrier });
 const contained = (carrier: LineRef, plane: string): ClaimDemand => ({ kind: 'line-in-plane', line: carrier, plane });
 const normal = (carrier: LineRef, plane: string): ClaimDemand => ({ kind: 'line-perp-plane', line: carrier, plane });
-
-/** A hexagonal short diagonal is an altitude at an existing vertex. A diameter is
- * the hypotenuse with that altitude and one side; neither route builds a centre. */
-function hexagonChord(s: MetricSpine, cycle: Cycle, a: string, b: string): boolean {
-  const i = cycle.indexOf(a),
-    j = cycle.indexOf(b),
-    distance = Math.min((j - i + 6) % 6, (i - j + 6) % 6);
-  if (cycle.length !== 6 || i < 0 || j < 0 || !distance) return false;
-  if (distance === 1) return s.ensureLength(a, b);
-  const short = (foot: string, vertex: string) => {
-    const at = cycle.findIndex(
-      (p, k) =>
-        ((cycle.indexOf(vertex) - k + 6) % 6 === 4 && p === foot) ||
-        ((cycle.indexOf(vertex) - k + 6) % 6 === 3 && cycle[(k + 1) % 6] === foot),
-    );
-    if (at < 0) return false;
-    const side = line(cycle[at], cycle[(at + 1) % 6]);
-    if (!s.ensureLength(...side) || !s.membership(foot, { kind: 'line', line: side })) return false;
-    s.add({ kind: 'regular.side-altitude', cycle, vertex, side, foot }, [
-      { kind: 'regular-polygon', cycle },
-      length(...side),
-      on(foot, side),
-    ]);
-    return true;
-  };
-  if (distance === 2) return short(a, b);
-  const at = cycle[(i + 2) % 6];
-  if (!short(at, a) || !s.ensureLength(at, b)) return false;
-  for (const [first, second] of [
-    [a, b],
-    [b, a],
-  ])
-    s.add({ kind: 'metric.pythagoras', at, a: first, b: second }, [orthogonal(line(at, a), line(at, b)), length(at, a), length(at, b)]);
-  return true;
-}
-
-function rectangle(s: MetricSpine, cycle: Square): boolean {
-  const f = s.base.figure;
-  if (!f) return false;
-  if (f.kind === 'regular-octahedron') {
-    const [a, b, c, d] = f.equator,
-      [north, south] = f.poles;
-    const square = [f.equator, [north, a, south, c], [north, b, south, d]].find((candidate) => sameCycle(candidate, cycle)) as
-      Square | undefined;
-    if (!square || !s.ensureLength(square[0], square[1]) || !s.ensureLength(square[1], square[2])) return false;
-    s.add({ kind: 'section.area-rectangle', cycle: square }, [
-      { kind: 'square', cycle: square },
-      length(square[0], square[1]),
-      length(square[1], square[2]),
-    ]);
-    return true;
-  }
-  // At most the eight equivalent rectangle orientations, matching the original
-  // directed equality proposer. No coordinate classification or inferred value.
-  for (const direction of [cycle, [...cycle].reverse()])
-    for (let start = 0; start < 4; start++) {
-      const r = [...direction.slice(start), ...direction.slice(0, start)] as unknown as Square;
-      const [a, b, c, d] = r;
-      s.add({ kind: 'section.parallelogram', cycle: r }, [{ kind: 'equal-directed-segments', first: [a, b], second: [d, c] }]);
-      if (!s.orthogonal(line(a, b), line(a, d))) continue;
-      for (const [x, y] of [
-        [a, b],
-        [b, c],
-      ]) {
-        const ring = f.kind === 'regular-prism' ? [f.bottom, f.top].find((ring) => ring.includes(x) && ring.includes(y)) : undefined;
-        if (!(ring ? hexagonChord(s, ring, x, y) : s.ensureLength(x, y))) return false;
-      }
-      s.add({ kind: 'section.shape', cycle: r, property: 'rectangle' }, [
-        convex(r),
-        { kind: 'shape', cycle: r, property: 'parallelogram' },
-        orthogonal(line(a, b), line(a, d)),
-      ]);
-      s.add({ kind: 'section.area-rectangle', cycle: r }, [{ kind: 'shape', cycle: r, property: 'rectangle' }, length(a, b), length(b, c)]);
-    }
-  return true;
-}
 
 function axialArea(s: MetricSpine, triangle: Triple): boolean {
   const f = s.base.figure;
@@ -140,10 +65,28 @@ export function extendNativeSectionAreaRecipes(
   const cycle = corner.cycle;
   if (cycle.length === 3) {
     const triangle: Triple = [cycle[0], cycle[1], cycle[2]];
-    if (!(cap.orbit === 'pyramid12-axial-triangle' ? axialArea(s, triangle) : appendNativeTriangleArea(s, triangle, 'sides'))) return [];
+    if (cap.orbit === 'box-edge-point-triangle') {
+      if (!appendNativeTriangleMetrics(s, triangle)) return [];
+      for (const kind of ['area.equilateral', 'area.heron'] as const)
+        s.add(
+          { kind, triangle },
+          triangle.map((p, at) => length(p, triangle[(at + 1) % 3])),
+        );
+    } else if (!(cap.orbit === 'pyramid12-axial-triangle' ? axialArea(s, triangle) : appendNativeTriangleArea(s, triangle, 'sides')))
+      return [];
     s.add({ kind: 'section.area-fan', cycle, triangles: [triangle] }, [convex(cycle), { kind: 'triangle-area-sq', triangle }]);
   } else if (cycle.length === 4) {
-    if (!rectangle(s, [cycle[0], cycle[1], cycle[2], cycle[3]])) return [];
+    const square: Square = [cycle[0], cycle[1], cycle[2], cycle[3]];
+    if (
+      !appendNativeRectangleMetrics(s, square, (r) => {
+        s.add({ kind: 'section.area-rectangle', cycle: r }, [
+          base.figure?.kind === 'regular-octahedron' ? { kind: 'square', cycle: r } : { kind: 'shape', cycle: r, property: 'rectangle' },
+          length(r[0], r[1]),
+          length(r[1], r[2]),
+        ]);
+      })
+    )
+      return [];
   } else return [];
   s.add({ kind: 'section.area-goal', plane: corner.question.plane, cycle }, [
     { kind: 'section-boundary', plane: corner.question.plane, cycle },

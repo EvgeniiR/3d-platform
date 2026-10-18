@@ -92,13 +92,13 @@ export function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispat
     const error = positiveLengthError(value, param.label);
     const errorId = `${parameterErrorId}-${param.key}`;
     return (
-      <Field key={param.key} label={measuredLabel(param.label, state.scale)} error={error} errorId={errorId}>
+      <Field key={param.key} label={measuredLabel(param.label, state.scale, param.dimensionPower ?? 1)} error={error} errorId={errorId}>
         <TextInput
           mono
           value={value}
           invalid={error !== null}
           onChange={(value) => ask({ type: 'set-template-param', key: param.key, value }, state.templateId, paramsWith(param.key, value))}
-          ariaLabel={measuredLabel(param.label, state.scale)}
+          ariaLabel={measuredLabel(param.label, state.scale, param.dimensionPower ?? 1)}
           ariaDescribedBy={errorId}
         />
       </Field>

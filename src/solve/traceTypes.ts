@@ -32,8 +32,11 @@ export const TRACE_NO_PARALLEL_START = tr('Методу следов не с ч�
  */
 export const chooseOtherMethods = (): string => otherMethodsTail(null, 'traces');
 
-/** The geometric method argues from three points only, so a plane given by parallelism has one alternative. */
+/** The independent coordinate method remains available when a trace construction is unsupported. */
 export const CHOOSE_COORDINATE = tr('Выберите координатно-векторный метод.');
+
+/** The polygon agrees exactly, but a required vertex-incidence derivation is outside the supported trace lemmas. */
+export const TRACE_VERTEX_UNSUPPORTED = tr('Для этого построения платформа пока не доказывает, почему след проходит через вершину фигуры.');
 
 /** A defect of the construction, never shown as a step: the drawing would claim what the model denies (D-069). */
 export const MISMATCH_TEXT = tr('Построение методом следов не совпало с точным сечением.');
@@ -52,16 +55,16 @@ export interface FaceEdge {
   name: PolygonLabel;
   fromName: PolygonLabel;
   toName: PolygonLabel;
-  /** The face across this edge; -1 for a side of a diagonal section. */
+  /** The face across this edge; -1 for a side of an auxiliary carrier. */
   other: number;
-  /** A diagonal of a face that is a side of a diagonal section: its line lies in that one face. */
+  /** A native face diagonal used by an auxiliary carrier: its line lies in that face. */
   diagonal?: boolean;
 }
 
 /**
- * A plane the walk draws a trace in: a face of the figure, or one of its diagonal sections
- * (`standardSections.ts`) — then `edges` are the section's sides, figure edges or face
- * diagonals, and `section` says why the plane is one.
+ * A plane the walk draws a trace in: a native face or a justified auxiliary section.
+ * Auxiliary edges lie on native edges or face diagonals; the section retains the
+ * construction and incidence evidence that the presentation prints.
  */
 export interface Face {
   index: number;
@@ -71,7 +74,7 @@ export interface Face {
   name: PolygonLabel;
   /** The corners as points of the scene, in the order `name` writes them. */
   refs: Pt[];
-  section?: { reason: string; parallelogram?: string; fact: string };
+  section?: { reason: string; parallelogram?: string; fact: string; auxiliary?: true; incidence?: readonly string[] };
 }
 
 export type Membership = { kind: 'vertex' } | { kind: 'edge'; edge: FaceEdge } | { kind: 'edge-line'; edge: FaceEdge } | { kind: 'face' };
@@ -183,6 +186,7 @@ export interface TraceRoute {
 
 /** The solution of a section by traces: the construction's steps, those that measure the section, and the answer they end in. */
 export interface TraceMeasurement {
+  readonly argument: 'school' | 'traces-coordinate';
   steps: SolutionStep[];
   answerTex: string;
   answerText?: string;
@@ -191,7 +195,7 @@ export interface TraceMeasurement {
 
 /**
  * The measurement of a section the construction has drawn, injected by the caller (`traceMeasurement.ts`
- * imports the geometric method, which imports this module). Null when the polygon cannot be located on the
+ * supplies the exact coordinate continuation). Null when the polygon cannot be located on the
  * figure's edges, and the route is then not offered (D-069).
  */
 export type TraceMeasure = (
@@ -200,36 +204,40 @@ export type TraceMeasure = (
   section: { route: TraceRoute; polygon: V3[]; labels: PolygonLabel[] },
 ) => TraceMeasurement | null;
 
-/**
- * What the trace method says after the trace that draws the meeting of an edge with the cutting plane, for «the ratio in which
- * the plane divides the edge» and «the length up to the meeting»: the ratio the construction established, as school steps.
- * Null when the construction does not establish it (the coordinate way then finishes the solution).
- */
-export type TraceSegmentMeasure = (
-  kind: 'segment-plane-ratio' | 'segment-plane-length',
-  input: SolveInput,
-  trace: { route: Pick<TraceRoute, 'steps' | 'known' | 'built'>; meeting: V3 },
-) => SolutionStep[] | null;
-
 /** The proofs that the traces of a route pass through the vertices its steps say they pass through (`traceMeasurement.ts`), set after the steps that claim them. */
-export type TraceVertexProofs = (input: SolveInput, route: TraceRoute) => SolutionStep[];
+export type TraceVertexProofs = (input: SolveInput, route: TraceRoute) => SolutionStep[] | null;
 
-export type TraceOutcome =
-  | {
-      ok: true;
-      steps: SolutionStep[];
-      polygon: V3[];
-      labels: PolygonLabel[];
-      built: BuiltPoint[];
-      /** Every point the chosen route put on the board, one per place, each with its provenance (the input of the planar ratio engine). */
-      known: KnownPoint[];
-      /** The default route, whose steps and points the fields above are. */
-      code: RouteCode;
-      shape: StepKind[];
-      /** Every route that reaches the section, the default among them. */
-      routes: TraceRoute[];
-    }
-  | { ok: false; error: string };
+/** Work on goal-relevant auxiliary triangles; a cap leaves the remaining candidates unexamined. */
+export interface TraceCarrierGeneration {
+  readonly candidatesExamined: number;
+  readonly produced: number;
+  readonly limit: number;
+  readonly capHit: boolean;
+}
+
+interface TraceGenerationEvidence {
+  readonly search?: import('./searchDiagnostics').SolveSearchDiagnostics;
+  readonly carrierGeneration?: TraceCarrierGeneration;
+}
+
+export type TraceOutcome = TraceGenerationEvidence &
+  (
+    | {
+        ok: true;
+        steps: SolutionStep[];
+        polygon: V3[];
+        labels: PolygonLabel[];
+        built: BuiltPoint[];
+        /** Every point the chosen route put on the board, one per place, each with its provenance (the input of the planar ratio engine). */
+        known: KnownPoint[];
+        /** The default route, whose steps and points the fields above are. */
+        code: RouteCode;
+        shape: StepKind[];
+        /** Every route that reaches the section, the default among them. */
+        routes: TraceRoute[];
+      }
+    | { ok: false; error: string }
+  );
 
 /** What one route's walk drew: its steps and points, its shape, the sections it used, and with a target the trace there. */
 export interface RouteRun {
@@ -255,24 +263,26 @@ interface PartialTrace {
   carrier: CarrierRef;
 }
 
-export type PlaneTrace =
-  | {
-      ok: true;
-      steps: SolutionStep[];
-      line: [Pt, Pt];
-      points: KnownPoint[];
-      /** The whole route's points, when the trace is the construction's own (`tracesOnPlane`); the ratio engine reads them. */
-      known?: KnownPoint[];
-      built?: BuiltPoint[];
-      shape: StepKind[];
-      carrier: CarrierRef;
-      route: RouteCode;
-      label: string;
-    }
-  | { ok: false; error: string };
+export type PlaneTrace = TraceGenerationEvidence &
+  (
+    | {
+        ok: true;
+        steps: SolutionStep[];
+        line: [Pt, Pt];
+        points: KnownPoint[];
+        /** The whole route's points, when the trace is the construction's own (`tracesOnPlane`); the ratio engine reads them. */
+        known?: KnownPoint[];
+        built?: BuiltPoint[];
+        shape: StepKind[];
+        carrier: CarrierRef;
+        route: RouteCode;
+        label: string;
+      }
+    | { ok: false; error: string }
+  );
 
-export type Work =
-  { ok: false; error: string } | { ok: true; full: Extract<TraceOutcome, { ok: true }> } | { ok: true; partial: PartialTrace[] };
+export type Work = TraceGenerationEvidence &
+  ({ ok: false; error: string } | { ok: true; full: Extract<TraceOutcome, { ok: true }> } | { ok: true; partial: PartialTrace[] });
 
 /** The trace method's work: the whole section by every route, or, with `target`, the trace on that one plane. */
 
@@ -369,6 +379,7 @@ export interface TraceContext {
    */
   alphaChords: { chord: Segment; owners: Face[] }[];
   sections: Face[];
+  carrierGeneration?: TraceCarrierGeneration;
   /** The parallelogram sections the cutting plane is itself: no carrier of a trace, the reason a trace lands on a vertex. */
   alphaSections: Face[];
   chained: Side[] | null;

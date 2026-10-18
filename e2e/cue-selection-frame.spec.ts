@@ -180,7 +180,7 @@ for (const profile of ['desktop', 'touch-board'] as const)
       await chooseMethod(page, 'volume');
       await openWalkthrough(page);
       await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-      const step = stepRows(page, /^Площадь треугольника \S+ по формуле Герона$/).last();
+      const step = stepRows(page, /^Площадь треугольника \S+ по Герону$/).last();
       await step.locator('button.step').click();
       await expect.poll(async () => (await step.locator('annotation').allTextContents()).join(' ')).toContain('6\\sqrt{26}');
       await expect

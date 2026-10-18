@@ -37,7 +37,7 @@ test('angle and distance proofs preserve named rays, method reveal and scale thr
   let distanceAnswer = '';
   for (const example of [
     { title: 'Куб: M — середина CC₁, угол между AM и BB₁', method: 'synthetic', family: 'lines' },
-    { title: 'Параллелепипед: наклон диагонали к основанию', method: 'volume', family: 'line-plane' },
+    { title: 'Куб: угол между AA₁ и плоскостью BDC₁', method: 'volume', family: 'line-plane' },
     { title: 'Октаэдр: тупой внутренний двугранный угол', method: 'synthetic', family: 'dihedral' },
     { title: 'Параллелепипед: высота пространственного треугольника', method: 'synthetic', family: 'distance' },
   ]) {
@@ -78,9 +78,9 @@ test('angle and distance proofs preserve named rays, method reveal and scale thr
         await expect(cueLabels.filter({ hasText: new RegExp(`${escaped(label)}$`) })).toBeVisible();
         namedRays++;
       }
-      if (example.family === 'line-plane' && formulas.some((formula) => formula.includes('\\sin\\varphi=\\dfrac{d('))) {
-        await expect(cueLabels.filter({ hasText: /^ABC$/ })).toBeVisible();
-        await expect(cueLabels.filter({ hasText: /^AC₁$/ })).toBeVisible();
+      if (example.family === 'line-plane' && formulas.some((formula) => formula.includes('\\sin\\varphi=\\dfrac{B_{1}H}'))) {
+        await expect(cueLabels.filter({ hasText: /^BDC₁$/ })).toBeVisible();
+        await expect(cueLabels.filter({ hasText: /^AA₁$/ })).toBeVisible();
         linePlaneReading = true;
       }
       const note = await active.locator('.step__note').innerText();
@@ -145,6 +145,7 @@ test('angle and distance proofs preserve named rays, method reveal and scale thr
   await expect(note).not.toHaveText('');
   await expect(note).not.toContainText(/[А-Яа-яЁё]/);
   await card.getByRole('button', { name: catalog['Показать ответ'], exact: true }).click();
-  await expect(card.locator(`.answer__value ${texSelector}`)).toHaveText(distanceAnswer);
+  // The decimal mark follows the interface language: a comma in Russian, a point in English.
+  await expect(card.locator(`.answer__value ${texSelector}`)).toHaveText(distanceAnswer.replaceAll('{,}', '.'));
   await expect(card.getByTestId('answer-refusal')).toHaveCount(0);
 });

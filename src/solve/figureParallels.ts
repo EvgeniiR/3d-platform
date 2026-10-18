@@ -8,17 +8,14 @@ import { tr } from '../i18n/messages';
  * opposite faces of a box because the box is rectangular. Coordinates could confirm any
  * parallelism at all, which is exactly why they cannot be its reason (D-091). This module
  * names the parallels the template figures carry by definition, for the arguments that
- * build on them: the geometric method (`src/solve/school.ts`) and the trace method
- * (`src/solve/traces.ts`).
+ * build on them: typed source admission and the trace method (`traces.ts`).
  *
  * The general bodies (a parallelepiped, an arbitrary triangular prism, a pyramid over a
  * parallelogram, an arbitrary triangular pyramid and tetrahedron) state the parallels of
  * their definitions and nothing else: the faces and bases of a parallelepiped and of a
  * parallelogram-based pyramid are parallelograms, the lateral edges of a prism are parallel
  * and its bases lie in parallel planes, and a triangular pyramid states none. Perpendicular
- * or equal edges are never premises there, only data. These readings are used by the trace
- * method alone: `nativeParallel` in `schoolParallel.ts` serves `SchoolProof`, which does not admit
- * the general bodies (D-091).
+ * or equal edges are never premises there, only data (D-091).
  *
  * Only a figure that is still exactly its template qualifies: a polyhedron edited by hand
  * or built from free vertices has no definition to quote, and its reading is null.
@@ -174,7 +171,7 @@ function ngonName(n: number): string {
  * are pairs of vertex indices in the template's order: edges, or chords of one face such
  * as a diagonal of a base; `names` gives a vertex its display name.
  *
- * These are the parallels `nativeParallel` in `src/solve/schoolParallel.ts` takes from the figure:
+ * The template supplies these parallels:
  * the edges of a box, the lateral edges and the corresponding base segments of a prism,
  * the parallel chords of a regular base (opposite sides of a square; a long diagonal of a
  * regular hexagon and two of its sides), and the opposite sides of the three squares of

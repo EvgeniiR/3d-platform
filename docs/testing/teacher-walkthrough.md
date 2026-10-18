@@ -306,12 +306,12 @@ polyhedron on chosen points with its answer.
 Goal: judge the one-line method block, the choice of route and the presentation of a
 step-by-step school solution, by mouse and then on the classroom board.
 
-1. Open “Parallelepiped: diagonal BD₁ and plane A₁DC₁” (§8, example 4) from “Supplement 1”
-   and open its solution walkthrough. The method line names the method and the route; “Change ▾”
+1. Open “Cube: section through points on AB, AA₁, and C₁D₁” from “Supplement 1”, choose the trace
+   method and open its solution walkthrough. The method line names the method and the route; “Change ▾”
    opens the method list and the “Solution route” list beside it.
-2. Go through every route: three diagonal sections and three parallel projections. Reveal all
-   steps of each and read the drawing against the words: the “hourglass” triangles, the
-   dashed “let us attach the same parallelepiped” copy, which must lie wholly inside the frame.
+2. Go through every route: the trace over the faces and the trace over a diagonal section. Reveal
+   all steps of each and read the drawing against the words: every trace and the prolonged edges
+   must lie wholly inside the frame.
 3. Open a task with an equation (a segment between two medians parallel to CM) and read the
    step that sets the unknown.
 4. Press “Solution walkthrough”: the step is large on the card, the drawing keeps the left; step
@@ -324,10 +324,10 @@ step-by-step school solution, by mouse and then on the classroom board.
    theme and look at one step and one context menu.
 
 Look for: the first view of a prism or tetrahedron (no face seen edge-on); the frame keeping
-every dashed construction inside; the card and the drawers never standing over the drawing at 1366; the
+every far construction inside; the card and the drawers never standing over the drawing at 1366; the
 caption clear of vertices at 1366 and 1920 (the automatic frame reserves a band for it).
 
-Core screenshots: a projection route at its “attach the same” step; the walkthrough card on the board.
+Core screenshots: the diagonal-section route at its trace step; the walkthrough card on the board.
 
 ## Optional wide-desktop check
 

@@ -53,11 +53,12 @@ describe('task curriculum context', () => {
 
   it('does not infer a chapter from prose or an unavailable library identity', () => {
     const state = open('school-box-distance-diagonal-plane');
-    expect(assembleSolveInput({ ...state, statement: { mode: 'plain', text: 'volumes', edited: true } }).chapter)
-      .toBe('perpendicularity');
-    expect(assembleSolveInput({
-      ...state,
-      statement: { mode: 'scene', nodes: [], edited: false, generator: { kind: 'library', taskId: 'unknown' } },
-    }).chapter).toBe('perpendicularity');
+    expect(assembleSolveInput({ ...state, statement: { mode: 'plain', text: 'volumes', edited: true } }).chapter).toBe('perpendicularity');
+    expect(
+      assembleSolveInput({
+        ...state,
+        statement: { mode: 'scene', nodes: [], edited: false, generator: { kind: 'library', taskId: 'unknown' } },
+      }).chapter,
+    ).toBe('perpendicularity');
   });
 });

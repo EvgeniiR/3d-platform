@@ -16,6 +16,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Vec } from '../geometry/vec';
 import type { Eye } from '../geometry/visible';
 import { AutoFrame } from './autoFrame';
+import { readableCueDirection } from './cueView';
 import { cueFramePoints, cueFrameRadius, CueFramePreparation, openingFramePoints } from './cueFrame';
 import { worldPerPixelAt, worldPerPixelParallel } from './dragGuard';
 import { applyScreenShift, planFlight, type Flight } from './flight';
@@ -414,9 +415,14 @@ export class CameraRig {
    * shape afterwards is aimed again by the same reading. The ordinary fit, the standard views
    * and the fold keep aiming at the whole canvas, and put the centre back.
    */
-  flyAlong(direction: Vec, options: { up?: Vec | null; aim?: Vec | null; cover?: (() => SideCover) | null } = {}): void {
-    this.autoFrame.touched();
-    this.framePreparation.chooseView();
+  flyAlong(
+    direction: Vec,
+    options: { up?: Vec | null; aim?: Vec | null; cover?: (() => SideCover) | null; automatic?: boolean } = {},
+  ): void {
+    if (!options.automatic) {
+      this.autoFrame.touched();
+      this.framePreparation.chooseView();
+    }
     const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
     this.aimCover = options.cover ?? null;
     const { width, height } = this.host.size();
@@ -440,6 +446,13 @@ export class CameraRig {
     );
     this.flight = plan ? { plan, started: performance.now(), reach: 1 } : null;
     if (this.flight) this.advanceFlight(this.flight.started);
+  }
+
+  /** A newly revealed plane turns only an untouched automatic camera. Teacher choices win. */
+  revealCues(cues: readonly Cue[]): void {
+    if (!this.mayReframe) return;
+    const direction = readableCueDirection(cues, this.camera.position.clone().sub(this.controls.target).toArray());
+    if (direction) this.flyAlong(direction.map((value) => -value) as unknown as Vec, { automatic: true, cover: this.aimCover });
   }
 
   /** The viewpoint of a flight in progress is no longer wanted (the fold takes the camera). */

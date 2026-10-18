@@ -1,9 +1,13 @@
+import { classificationOutcome } from './classificationPublic';
+import { noSearchDiagnostics, searchDiagnostics, type SolveSearchDiagnostics } from './searchDiagnostics';
+import { solidOutcome } from './solids/publicAdapter';
 /**
  * The entry of the solvers: `solve` checks the fields of the task, refuses what no method can
  * answer, and hands the rest to the method of the input (the coordinate-vector solvers in
- * `coordinate.ts`, the geometric method in `school.ts`, the trace method in `traces.ts`).
+ * `coordinate.ts`, the checked geometric proof framework, the trace method in `traces.ts`).
  */
 import { tr } from '../i18n/messages';
+import { schoolRefusalExplanation } from './refusalReasons';
 import { solveCoordinate } from './coordinate';
 import { sectionKindGate } from './coordinateSections';
 import { planeFromPoints } from '../geometry/section';
@@ -14,14 +18,14 @@ import { parallelSectionsGate } from './parallelSections';
 import { segmentMeetsPlane, segmentPlaneRefusal } from './segmentPlane';
 import { claimRefusal, isClaimKind } from './claims';
 import { solveConstructionTraces } from './constructionTraces';
-import { solveSchool } from './school';
 import { incidenceOutcome } from './incidence';
-import { KIND_METHODS, type Offered, otherMethodsSentence, otherMethodsTail, retargetable, wordRefusal } from './methodSupport';
+import { KIND_METHODS, type Offered, hasMethodAlternatives, otherMethodsTail, wordRefusal } from './methodSupport';
 import { scopeRefusal } from './methodScope';
 import { memoized } from './solveMemo';
 import { canonicalFaces } from './solveInputFaces';
-import { measureTraceSection, measureTraceSegment, proveTraceVertices } from './traceMeasurement';
+import { measureTraceSection, proveTraceVertices } from './traceMeasurement';
 import { solveTraces } from './traces';
+import { schoolTraceMeasurement } from './traceSchoolMeasurement';
 import { withStepViews } from './stepViews';
 import { parallelPlaneSlot, planeOfSlot } from './givenPlane';
 import { solutionQuestion } from './question';
@@ -39,26 +43,28 @@ import type { AngleKind } from './angles/types';
 import { POINT_LINE_ACTIVATION_ENABLED, POINT_LINE_RULES } from './pointLine/registry';
 import { preparePointLine } from './pointLine/prepare';
 import { solvePreparedPointLine } from './pointLine/solve';
-import { MEASURE_ACTIVATION_ENABLED, MEASURE_RULES } from './measures/registry';
-import { prepareMeasure } from './measures/prepare';
-import { solvePreparedMeasure } from './measures/solve';
+import { measureOutcome } from './measures/publicAdapter';
 import { partsOutcome } from './partsPublic';
+import { inTaskPlaneOrder } from './planeNameOrder';
+import { inverseVolumeOutcome } from './inverseVolumePublic';
 import { perpendicularOutcome } from './perpendicularPublic';
 import { SKEW_ACTIVATION_ENABLED, SKEW_RULES } from './skew/registry';
 import { prepareSkew } from './skew/prepare';
 import { solvePreparedSkew } from './skew/solve';
+import { sectionOutcome } from './sections/publicAdapter';
+import { ordinaryPointPlaneInput } from './planning/pointPlaneInput';
 
 // The one reader of a plane field for every method; it lives beside `givenPlane`.
 export { planeOfSlot } from './givenPlane';
 
 /**
  * A solve before it is worded for a reader: a refusal keeps the tails that name the other methods
- * open (`wordRefusal`), and `byTraces` says it was the trace method that refused, which is worded
- * after asking the other methods which of them answer.
+ * open (`wordRefusal`), then names only methods that answer the same input.
  */
-type Solved =
+type Solved = { readonly search?: SolveSearchDiagnostics } & (
   | { ok: true; solution: Solution; diagnostics?: SolveProofDiagnostics }
-  | { ok: false; error: string; byTraces: boolean; reason?: 'internal-error'; detail?: string };
+  | { ok: false; error: string; reason?: 'internal-error'; detail?: string }
+);
 
 /**
  * The solution of the task by `input.method`, kept once per input (`solveMemo.ts`): the list of methods, the
@@ -84,24 +90,23 @@ function worded(kind: TaskKind, input: SolveInput, offered: Offered): SolveOutco
       ok: true,
       solution: input.scale ? applyMeasureScale(solved.solution, kind, input.scale) : solved.solution,
       ...(solved.diagnostics ? { diagnostics: solved.diagnostics } : {}),
+      ...(solved.search ? { search: solved.search } : {}),
     };
   return {
     ok: false,
-    error: wordRefusal(solved.error, offered ?? (solved.byTraces ? answeringBesidesTraces(kind, input, solved.error) : null)),
+    error: wordRefusal(solved.error, offered ?? (hasMethodAlternatives(solved.error) ? answeringMethods(kind, input) : null)),
     ...(solved.reason ? { reason: solved.reason, detail: solved.detail } : {}),
+    ...(solved.search ? { search: solved.search } : {}),
   };
 }
 
-/**
- * A refusal of the trace method ends by sending the teacher to another method. Asked directly it
- * would name every method the kind has, among them one that refuses these data as well (a section
- * through three interior points: the geometric argument cannot derive the corners either). The
- * list of methods words every refusal knowing which methods answer; this does the same for a
- * refusal that did not come through it, by asking the others once.
- */
-function answeringBesidesTraces(kind: TaskKind, input: SolveInput, error: string): Offered {
-  if (!wordRefusal(error, null).endsWith(otherMethodsSentence(kind, 'traces'))) return null;
-  return new Set(KIND_METHODS[kind].filter((method) => method !== 'traces' && solveOnce(kind, { ...input, method, scale: null }).ok));
+/** Advice uses the same public gates as the method list; memoization keeps each method's solve once. */
+function answeringMethods(kind: TaskKind, input: SolveInput): Offered {
+  return new Set(
+    KIND_METHODS[kind].filter(
+      (method) => method !== (input.method ?? 'coordinate') && solveOnce(kind, { ...input, method, route: undefined, scale: null }).ok,
+    ),
+  );
 }
 
 function solveOnce(kind: TaskKind, input: SolveInput): Solved {
@@ -113,8 +118,8 @@ function solveOnce(kind: TaskKind, input: SolveInput): Solved {
       return {
         ok: false,
         error: tr('Платформа не смогла завершить решение этих данных. Выберите другой метод или измените задачу.'),
-        byTraces: false,
         reason: 'internal-error',
+        search: { status: 'unavailable', family: 'public', outcome: 'internal-error' },
         detail: error instanceof Error ? error.message : String(error),
       };
     }
@@ -123,6 +128,15 @@ function solveOnce(kind: TaskKind, input: SolveInput): Solved {
 
 function solveFresh(kind: TaskKind, input: SolveInput): Solved {
   const spec = getTaskSpec(kind);
+  const ordinary = ordinaryPointPlaneInput(
+    input,
+    spec.slots.filter((slot) => slot.plane && !parallelPlaneSlot(input, slot.key)).map((slot) => slot.key),
+  );
+  if (typeof ordinary === 'string')
+    return refused(
+      tr('Положение используемых точек не согласуется с их построениями. Восстановите эти построения или выберите точки заново.'),
+    );
+  input = ordinary;
   for (const slot of spec.slots) {
     // A body-choice slot holds no points and cannot be checked by point rules:
     // its value is parsed by the task's own solver.
@@ -174,17 +188,29 @@ function solveFresh(kind: TaskKind, input: SolveInput): Solved {
 
   // A method the kind does not have, and a round body under a task of polyhedra, are refused here once.
   const outOfScope = scopeRefusal(kind, input);
-  if (outOfScope !== null) return { ok: false, error: outOfScope, byTraces: input.method === 'traces' };
+  if (outOfScope !== null) return { ok: false, error: outOfScope, search: noSearchDiagnostics('public', 'method-scope') };
 
   // A task that is degenerate by its own statement (the line lies in the plane, the point is on the line) is answered
   // here for every method, in one step, instead of through each method's general construction (`incidence.ts`).
-  const evident = incidenceOutcome(kind, input);
+  const evident = input.route && (input.method === 'synthetic' || input.method === 'volume') ? null : incidenceOutcome(kind, input);
   const outcome: MethodSolveOutcome = evident ?? dispatched(kind, input);
-  if (!outcome.ok) return { ok: false, error: outcome.error, byTraces: evident === null && input.method === 'traces' };
+  const execution: SolveSearchDiagnostics =
+    outcome.search ??
+    (evident
+      ? noSearchDiagnostics('incidence', 'direct-computation')
+      : input.method === 'coordinate' || input.method === undefined
+        ? kind === 'section'
+          ? { status: 'unavailable', family: 'coordinate', outcome: 'legacy-computation', reason: 'typed-preflight-not-retained' }
+          : noSearchDiagnostics('coordinate', 'direct-computation')
+        : input.method === 'traces'
+          ? noSearchDiagnostics('traces', 'deterministic-construction')
+          : { status: 'unavailable', family: input.method, outcome: 'execution-not-retained' });
+  if (!outcome.ok) return { ok: false, error: outcome.error, search: execution };
   // Every method's steps are looked at by the same rules, so the geometric and the
   // coordinate explanation of one angle stand the class at one place (`stepViews.ts`).
+  const viewed = withStepViews(kind, input.slots, planesOf(kind, input), outcome.solution);
   const solution: Solution = {
-    ...withStepViews(kind, input.slots, planesOf(kind, input), outcome.solution),
+    ...(outcome.finish === 'semantic-proof' ? inTaskPlaneOrder(viewed, input) : viewed),
     question: solutionQuestion(kind, input, outcome.solution.question),
     method: input.method ?? 'coordinate',
   };
@@ -198,33 +224,38 @@ function solveFresh(kind: TaskKind, input: SolveInput): Solved {
             (input.allPoints ?? []).map((point) => point.position),
           ),
     ...(outcome.finish === 'semantic-proof' && outcome.diagnostics ? { diagnostics: outcome.diagnostics } : {}),
+    search: execution,
   };
 }
 
 /** A refusal decided before any method ran. */
-const refused = (error: string): Solved => ({ ok: false, error, byTraces: false });
+const refused = (error: string): Solved => ({ ok: false, error, search: noSearchDiagnostics('public', 'validation') });
 
 /** What the method of the input makes of the task, before the steps are looked at and the scale applied; kept once per input. */
 function dispatched(kind: TaskKind, input: SolveInput): MethodSolveOutcome {
   return memoized('method', kind, input, () => {
     const semantic =
+      schoolTraceMeasurement(kind, input) ??
+      sectionOutcome(kind, input) ??
+      classificationOutcome(kind, input) ??
       partsOutcome(kind, input) ??
       perpendicularOutcome(kind, input) ??
       semanticPointPlane(kind, input) ??
       semanticAngle(kind, input) ??
       semanticPointLine(kind, input) ??
-      semanticMeasure(kind, input) ??
+      inverseVolumeOutcome(kind, input) ??
+      measureOutcome(kind, input) ??
+      solidOutcome(kind, input) ??
       semanticSkew(kind, input);
     if (semantic) return semantic;
+    if (input.method === 'synthetic' || input.method === 'volume') return frameworkRefusal(kind, input);
     const nativeCoordinate = coordinateSectionOutcome(kind, input);
     if (nativeCoordinate) return nativeCoordinate;
     return input.method === 'traces'
       ? isConstructionTask(kind)
         ? solveConstructionTraces(kind, input)
-        : solveTraces(kind, input, measureTraceSection, proveTraceVertices, measureTraceSegment)
-      : input.method && input.method !== 'coordinate'
-        ? limitGeometricSection(kind, input, solveSchool(kind, input, input.method))
-        : solveCoordinate(kind, input);
+        : solveTraces(kind, input, measureTraceSection, proveTraceVertices)
+      : solveCoordinate(kind, input);
   });
 }
 
@@ -233,21 +264,26 @@ function semanticPointPlane(kind: TaskKind, input: SolveInput): MethodSolveOutco
   if (!POINT_PLANE_ACTIVATION_ENABLED || kind !== 'distance-point-plane' || (input.method !== 'synthetic' && input.method !== 'volume'))
     return null;
   const prepared = preparePointPlane(input);
-  if (prepared.status === 'outside-framework') return null;
+  if (prepared.status === 'outside-framework')
+    return frameworkRefusal(kind, input, noSearchDiagnostics('point-plane', prepared.status, prepared.reason, prepared.generation));
   const outcome = prepared.status === 'ready' ? solvePreparedPointPlane(prepared, { rules: POINT_PLANE_RULES }) : prepared;
-  if (outcome.status === 'proved') return semanticProof(outcome.solution, outcome.checkedProof, outcome.rendered.diagnostics);
+  const execution = searchDiagnostics(
+    'point-plane',
+    outcome,
+    prepared.status === 'ready' ? prepared.context : undefined,
+    prepared.status === 'ready' ? prepared.strategy.id : undefined,
+  );
+  if (outcome.status === 'proved') return semanticProof(outcome.solution, outcome.checkedProof, outcome.rendered.diagnostics, execution);
   if (outcome.status === 'unsupported-method')
     return {
       ok: false,
-      error: retargetable(
+      search: execution,
+      error:
         tr(
-          'Высота, на которой держится объём, равна искомому расстоянию: ответ стоял бы в решении раньше, чем метод его выводит, и независимости, ради которой берут другое основание, здесь нет. Выберите геометрический метод.',
-        ),
-        kind,
-        input.method,
-      ),
+          'Высота, на которой держится объём, равна искомому расстоянию: ответ стоял бы в решении раньше, чем метод его выводит, и независимости, ради которой берут другое основание, здесь нет. ',
+        ) + otherMethodsTail(kind, input.method),
     };
-  return semanticRefusal(kind, input.method, outcome.status === 'not-found');
+  return semanticRefusal(kind, input.method, outcome.status === 'not-found', execution);
 }
 
 function isAngleKind(kind: TaskKind): kind is AngleKind {
@@ -262,47 +298,44 @@ function semanticAngle(kind: TaskKind, input: SolveInput): MethodSolveOutcome | 
   )
     return null;
   const prepared = prepareAngle(kind, input);
-  if (prepared.status === 'outside-framework') return null;
+  if (prepared.status === 'outside-framework')
+    return frameworkRefusal(kind, input, noSearchDiagnostics('angle', prepared.status, prepared.reason, prepared.generation));
   const outcome = prepared.status === 'ready' ? solvePreparedAngle(prepared, { rules: ANGLE_RULES }) : prepared;
-  if (outcome.status === 'proved') return semanticProof(outcome.solution, outcome.proof, outcome.rendered.diagnostics);
+  const execution = searchDiagnostics('angle', outcome, prepared.status === 'ready' ? prepared.context : undefined, undefined);
+  if (outcome.status === 'proved') return semanticProof(outcome.solution, outcome.proof, outcome.rendered.diagnostics, execution);
   if (outcome.status === 'unsupported-method')
     return {
       ok: false,
+      search: execution,
       error:
         tr(
           'Высота, на которой держится объём, равна расстоянию от точки до плоскости, которое метод должен найти: синус угла стоял бы в решении раньше, чем метод его выводит, и независимости, ради которой берут другое основание, здесь нет. ',
         ) + otherMethodsTail(kind, input.method),
     };
-  return semanticRefusal(kind, input.method, outcome.status === 'not-found');
+  return semanticRefusal(kind, input.method, outcome.status === 'not-found', execution);
 }
 
 function semanticPointLine(kind: TaskKind, input: SolveInput): MethodSolveOutcome | null {
   if (!POINT_LINE_ACTIVATION_ENABLED || kind !== 'distance-point-line' || input.method !== 'synthetic') return null;
   const prepared = preparePointLine(input);
-  if (prepared.status === 'outside-framework') return null;
+  if (prepared.status === 'outside-framework')
+    return frameworkRefusal(kind, input, noSearchDiagnostics('point-line', prepared.status, prepared.reason, prepared.generation));
   const outcome = prepared.status === 'ready' ? solvePreparedPointLine(prepared, { rules: POINT_LINE_RULES }) : prepared;
-  if (outcome.status === 'proved') return semanticProof(outcome.solution, outcome.proof, outcome.rendered.diagnostics);
-  return semanticRefusal(kind, input.method, outcome.status === 'not-found');
-}
-
-function semanticMeasure(kind: TaskKind, input: SolveInput): MethodSolveOutcome | null {
-  if (!MEASURE_ACTIVATION_ENABLED || (kind !== 'triangle-area' && kind !== 'tetrahedron-volume') || input.method !== 'synthetic')
-    return null;
-  const prepared = prepareMeasure(kind, input);
-  if (prepared.status === 'outside-framework') return null;
-  const outcome = prepared.status === 'ready' ? solvePreparedMeasure(prepared, { rules: MEASURE_RULES }) : prepared;
-  if (outcome.status === 'proved') return semanticProof(outcome.solution, outcome.proof, outcome.rendered.diagnostics);
-  return semanticRefusal(kind, input.method, false);
+  const execution = searchDiagnostics('point-line', outcome, prepared.status === 'ready' ? prepared.context : undefined, undefined);
+  if (outcome.status === 'proved') return semanticProof(outcome.solution, outcome.proof, outcome.rendered.diagnostics, execution);
+  return semanticRefusal(kind, input.method, outcome.status === 'not-found', execution);
 }
 
 function semanticSkew(kind: TaskKind, input: SolveInput): MethodSolveOutcome | null {
   if (!SKEW_ACTIVATION_ENABLED || kind !== 'distance-skew-lines' || (input.method !== 'synthetic' && input.method !== 'volume'))
     return null;
   const prepared = prepareSkew(input);
-  if (prepared.status === 'outside-framework') return null;
+  if (prepared.status === 'outside-framework')
+    return frameworkRefusal(kind, input, noSearchDiagnostics('skew', prepared.status, prepared.reason, prepared.generation));
   const outcome = prepared.status === 'ready' ? solvePreparedSkew(prepared, { rules: SKEW_RULES }) : prepared;
-  if (outcome.status === 'proved') return semanticProof(outcome.solution, outcome.proof, outcome.rendered.diagnostics);
-  return semanticRefusal(kind, input.method, outcome.status === 'not-found');
+  const execution = searchDiagnostics('skew', outcome, prepared.status === 'ready' ? prepared.context : undefined, undefined);
+  if (outcome.status === 'proved') return semanticProof(outcome.solution, outcome.proof, outcome.rendered.diagnostics, execution);
+  return semanticRefusal(kind, input.method, outcome.status === 'not-found', execution);
 }
 
 /** Only a rendered, independently checked proof bypasses legacy lettering and step finishing. */
@@ -310,16 +343,26 @@ function semanticProof(
   solution: Solution,
   proof: SemanticProofDiagnostics['proof'],
   blocks: SemanticProofDiagnostics['blocks'],
+  search?: SolveSearchDiagnostics,
 ): MethodSolveOutcome {
-  return { ok: true, finish: 'semantic-proof', solution, diagnostics: { kind: 'semantic-proof', proof, blocks } };
+  return {
+    ok: true,
+    finish: 'semantic-proof',
+    solution,
+    diagnostics: { kind: 'semantic-proof', proof, blocks },
+    ...(search ? { search } : {}),
+  };
 }
 
 /** Search details stay in adapter diagnostics; the classroom sees the missing mathematical proof. */
-function semanticRefusal(kind: TaskKind, method: SolutionMethod, incomplete: boolean): MethodSolveOutcome {
+function semanticRefusal(kind: TaskKind, method: SolutionMethod, incomplete: boolean, search?: SolveSearchDiagnostics): MethodSolveOutcome {
+  const explanation = schoolRefusalExplanation(kind, method, search?.reason);
+  if (explanation) return { ok: false, ...(search ? { search } : {}), error: `${explanation} ${otherMethodsTail(kind, method)}` };
   if (incomplete) {
     const alternatives = [otherMethodsTail(kind, method)];
     return {
       ok: false,
+      ...(search ? { search } : {}),
       error: isAngleKind(kind)
         ? tr('Для этой конфигурации пока не удалось построить полное школьное доказательство угла. {{0}}', alternatives)
         : tr('Для этой конфигурации пока не удалось построить полное школьное доказательство расстояния. {{0}}', alternatives),
@@ -327,30 +370,41 @@ function semanticRefusal(kind: TaskKind, method: SolutionMethod, incomplete: boo
   }
   return {
     ok: false,
-    error: tr('Не удалось завершить точное школьное доказательство для этих данных. Выберите другой метод или уточните построение.'),
+    ...(search ? { search } : {}),
+    error: tr('Не удалось завершить точное школьное доказательство для этих данных. {{0}}', [otherMethodsTail(kind, method)]),
   };
 }
 
-/**
- * Legacy coordinate sections retain the 1.5 printed-step comparison with school arguments.
- * A checked coordinate proof has its own cost and presentation partition: shortening it must not
- * remove an independently valid geometric method. The mixed legacy/checked case keeps that method,
- * without rerunning legacy coordinates or substituting a historical step count.
- */
-const GEOMETRIC_SECTION_LIMIT = { numerator: 3, denominator: 2 };
-
-function limitGeometricSection(kind: TaskKind, input: SolveInput, outcome: SolveOutcome): SolveOutcome {
-  if (!outcome.ok || input.method !== 'synthetic' || (kind !== 'section' && kind !== 'section-kind')) return outcome;
-  // The coordinate solution is the one the page shows for that method, solved once.
-  const coordinate = dispatched(kind, { ...input, method: 'coordinate' });
-  if (!coordinate.ok || coordinate.diagnostics?.kind === 'coordinate-proof') return outcome;
-  const { numerator, denominator } = GEOMETRIC_SECTION_LIMIT;
-  if (outcome.solution.steps.length * denominator <= coordinate.solution.steps.length * numerator) return outcome;
+/** Unsupported saved preparation is refused explicitly instead of selecting another argument. */
+function frameworkRefusal(
+  kind: TaskKind,
+  input: SolveInput,
+  search = noSearchDiagnostics('public', 'outside-framework'),
+): MethodSolveOutcome {
+  const tail = otherMethodsTail(kind, input.method ?? 'coordinate');
+  const volume = input.method === 'volume';
+  const explanation = schoolRefusalExplanation(kind, input.method ?? 'coordinate', search.reason);
+  if (explanation) return { ok: false, search, error: `${explanation} ${tail}` };
   return {
     ok: false,
-    error: tr('Геометрическое решение этого сечения намного длиннее координатно-векторного, поэтому здесь оно не показывается. {{0}}', [
-      otherMethodsTail(kind, 'synthetic'),
-    ]),
+    search,
+    error: input.route
+      ? volume
+        ? tr(
+            'Доказательство методом объёмов по сохранённому построению для этих данных пока не поддерживается. Выберите другое построение или метод. {{0}}',
+            [tail],
+          )
+        : tr(
+            'Геометрическое доказательство по сохранённому построению для этих данных пока не поддерживается. Выберите другое построение или метод. {{0}}',
+            [tail],
+          )
+      : Object.keys(input.planes ?? {}).length
+        ? volume
+          ? tr('Для этого способа задания плоскости платформа пока не поддерживает полное доказательство методом объёмов. {{0}}', [tail])
+          : tr('Для этого способа задания плоскости платформа пока не поддерживает полное геометрическое доказательство. {{0}}', [tail])
+        : volume
+          ? tr('Для этих данных платформа пока не поддерживает полное доказательство методом объёмов. {{0}}', [tail])
+          : tr('Для этих данных платформа пока не поддерживает полное доказательство выбранным геометрическим методом. {{0}}', [tail]),
   };
 }
 

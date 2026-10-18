@@ -45,7 +45,7 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Perpe
       const context = { block, naming: block.grouped ? naming.forApplication(app.id) : naming, onUse: (id: string) => used.add(id) };
       const text = fragment(app, context);
       if (!text) throw new Error(`Missing perpendicular fragment: ${app.rule}`);
-      title = text.title;
+      if (!title || text.title !== tr('Свойства заданной фигуры')) title = text.title;
       lines.push(...text.lines);
       notes.push(...text.notes);
       text.segments.forEach((line) => segments.set(stableKey(canonicalLine(line)), line));
@@ -83,7 +83,9 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Perpe
     const rows = [...new Set(lines)],
       note = [...new Set(notes)].join(' ');
     if (!rows.length || rows.reduce((n, row) => n + row.split('\\\\').length, 0) > 9 || !note || note.length > 340 || !cues.length)
-      throw new Error('Perpendicular block exceeds its physical envelope');
+      throw new Error(
+        `Perpendicular block exceeds its physical envelope: rows=${rows.length}; note=${note.length}; apps=${block.applications.map((app) => app.rule).join(',')}`,
+      );
     return { title, lines: rows, note, cues, uses: [...used] };
   };
 }

@@ -48,10 +48,9 @@ for (const profile of ['desktop', 'touch-board'] as const) {
         await chooseMethod(page, 'synthetic');
         await openWalkthrough(page);
         await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-        // The step that answers the angle, by either route: where the figure itself gives a
-        // right angle at another vertex of the triangle, the cosine rule over three sides is
-        // written as the ratio of two of them instead.
-        const angleStep = stepRows(page, /Теорема косинусов|Косинус угла в прямоугольном треугольнике/).last();
+        // The step that answers the angle: the angle between the planes of the cube, or the linear angle
+        // of the dihedral angle of the octahedron, where the cosine is read from the triangle.
+        const angleStep = stepRows(page, /^(Угол между плоскостями|Линейный угол двугранного угла)$/).last();
         await angleStep.locator('button.step').click();
         await expect(angleStep.locator('button.step')).toHaveAttribute('aria-pressed', 'true');
         await expect

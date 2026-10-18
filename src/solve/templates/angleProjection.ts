@@ -18,6 +18,8 @@ export const angleProjectionProfile: AngleFragmentProfile = (app) => {
       return 3;
     case 'angle.line-plane-projection':
       return app.binding.at === app.binding.foot ? 2 : 6;
+    case 'angle.line-plane-section':
+      return 6;
     case 'angle.line-plane-normal':
       return 7;
     case 'angle.line-plane-distance':
@@ -25,7 +27,9 @@ export const angleProjectionProfile: AngleFragmentProfile = (app) => {
         (claim) => claim.kind === 'angle' && (radIsZero(claim.value.cosSquared) || radEq(claim.value.cosSquared, RAD_ONE)),
       )
         ? 3
-        : 6;
+        : app.binding.foot
+          ? 7
+          : 6;
     default:
       return null;
   }
@@ -146,6 +150,25 @@ export function createAngleProjectionTemplate(snapshot: ProofSnapshot, proof: Re
         planes.push(binding.plane);
         break;
       }
+      case 'angle.line-plane-section': {
+        title ||= tr('Угол через перпендикулярное сечение');
+        lines.push(
+          `(${plane(binding.section)})\\perp(${plane(binding.plane)})`,
+          `${line([binding.at, binding.along])}=(${plane(binding.section)})\\cap(${plane(binding.plane)})`,
+          `${line(binding.line)}${binding.line.every((p) => [binding.at, binding.far].includes(p)) ? '=' : '\\parallel '}${line([binding.at, binding.far])}`,
+          `\\varphi=\\angle ${tex(binding.far)}${tex(binding.at)}${tex(binding.along)}`,
+        );
+        closeBySine(rootValue(measured().value.cosSquared));
+        notes.push(
+          tr(
+            'При ортогональном проектировании на вторую из перпендикулярных плоскостей прямая первой плоскости проектируется на их общую прямую. Поэтому искомый угол равен указанному углу в прямоугольном сечении.',
+          ),
+        );
+        segments.push(binding.line, [binding.at, binding.far], [binding.at, binding.along], [binding.far, binding.along]);
+        planes.push(binding.section, binding.plane);
+        angles.push({ at: binding.at, first: binding.far, second: binding.along });
+        break;
+      }
       case 'angle.line-plane-normal': {
         title ||= tr('Угол прямой с доказанной нормалью');
         const value = rootValue(measured().value.cosSquared);
@@ -203,24 +226,41 @@ export function createAngleProjectionTemplate(snapshot: ProofSnapshot, proof: Re
         // The angle is named before its sine is read: through the foot of the perpendicular where the argument has one,
         // otherwise as the angle between the line and the plane.
         const foot =
-          (producer.binding.kind === 'distance.perpendicular' || producer.binding.kind === 'distance.from-foot') &&
+          binding.foot ??
+          ((producer.binding.kind === 'distance.perpendicular' || producer.binding.kind === 'distance.from-foot') &&
           producer.binding.point === binding.far &&
           producer.binding.plane === binding.plane
             ? producer.binding.foot
-            : null;
+            : null);
+        if (binding.foot)
+          lines.push(
+            `${tex(binding.foot)}\\in(${plane(binding.plane)}),\\quad ${line([binding.far, binding.foot])}\\perp(${plane(binding.plane)})`,
+          );
         lines.push(
           `${tex(binding.at)}\\in(${plane(binding.plane)})`,
           foot !== null && foot !== binding.at
             ? `\\varphi=\\angle ${tex(binding.far)}${tex(binding.at)}${tex(foot)}`
             : `\\varphi=\\angle(${line(binding.line)},(${plane(binding.plane)}))`,
-          `\\sin\\varphi=\\dfrac{${d}}{${hypotenuse}}`,
+          `\\sin\\varphi=\\dfrac{${foot ? line([binding.far, foot]) : d}}{${hypotenuse}}`,
           equalityChainTex(['\\sin\\varphi', ratioSubstitutionTex([rootValue(height.value)], rootValue(metric.value)), value.tex]),
         );
         close('arcsin', value);
         notes.push(
-          tr(
-            'При точке прямой в плоскости расстояние от другой точки — противолежащий катет, а отрезок между ними — гипотенуза. Используем уже доказанные расстояние и длину.',
-          ),
+          foot
+            ? tr(
+                'Опустим {{0}} ⟂ ({{1}}). Так как {{2}} лежит в плоскости, {{3}} — проекция {{4}}. В прямоугольном треугольнике {{5}} катет {{0}} равен доказанному расстоянию до плоскости. Применяем определение синуса.',
+                [
+                  names.plainLine(binding.far, foot),
+                  names.plainPlane(binding.plane),
+                  names.plain(binding.at),
+                  names.plainLine(binding.at, foot),
+                  names.plainLine(binding.at, binding.far),
+                  `${names.plain(binding.far)}${names.plain(foot)}${names.plain(binding.at)}`,
+                ],
+              )
+            : tr(
+                'При точке прямой в плоскости расстояние от другой точки — противолежащий катет, а отрезок между ними — гипотенуза. Используем уже доказанные расстояние и длину.',
+              ),
         );
         if (foot !== null) {
           segments.push([binding.far, foot]);

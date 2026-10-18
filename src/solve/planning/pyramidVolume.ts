@@ -46,7 +46,10 @@ export function appendPyramidLateralVolumeSpine(plan: Plan, witnesses: PyramidLa
     plan.division(n),
     length([b[0], b[1]]),
   ]);
-  for (const kind of ['pyramid.height-direction', 'pyramid.stated-height'] as const) plan.add({ kind, apex: s, centre: o, base }, [centre]);
+  if (snapshot.figure?.kind === 'regular-pyramid' && snapshot.figure.mode !== 'side-height') plan.pyramidAxis(b, s, o, base);
+  else
+    for (const kind of ['pyramid.height-direction', 'pyramid.stated-height'] as const)
+      plan.add({ kind, apex: s, centre: o, base }, [centre]);
   plan.direction([s, o], [b[0], b[1]], base);
   plan.direction([s, o], [o, n], base);
   plan.perpendicular([b[0], b[1]], [s, o], [o, n], axial, o);
@@ -315,7 +318,8 @@ export function pyramidBaseVolumeRecipe(base: ProofSnapshot, targetPlane: string
     complete(plan, binding, facts).map((binding) => ({
       binding: canonicalBinding(binding),
       facts: facts.map((claim) => {
-        if (!('value' in claim) || claim.kind === 'section-kind' || claim.kind === 'line-position') return claim;
+        if (!('value' in claim) || claim.kind === 'section-kind' || claim.kind === 'line-position' || claim.kind === 'polyhedron-kind')
+          return claim;
         const { value: _value, ...demand } = claim;
         return demand;
       }),

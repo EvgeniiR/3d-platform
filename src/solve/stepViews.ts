@@ -25,7 +25,7 @@ import { tr } from '../i18n/messages';
  * it for the screen.
  */
 
-import { footOnPlane } from '../geometry/section';
+import { footOnPlane, type Plane } from '../geometry/section';
 import { displayName } from '../math/format';
 import { radCmp, radDiv, radIsZero, radMul, radSign, radSub } from '../math/rad';
 import { type V3, v3int, vAdd, vCross, vDot, vEq, vIsZero, vLenSq, vNeg, vScale, vSub } from '../math/vec3';
@@ -177,6 +177,8 @@ function figureInPlane(cues: readonly Cue[], a: V3, n: V3): V3 | null {
 interface Situation {
   /** The view of a step that shows the situation, or null for a step that does not. */
   viewOf(cues: readonly Cue[]): StepView | null;
+  /** The view of the concluding step when no step draws the situation: the answer is still read from there. */
+  readonly conclusion?: StepView;
 }
 
 /**
@@ -217,13 +219,14 @@ function commonPoint(first: readonly Pt[], second: readonly Pt[]): V3 | null {
 }
 
 /** Where a line meets a plane, or a point of the plane where that point is not exact. */
-function meetingPoint(line: readonly Pt[], plane: readonly Pt[]): V3 {
-  const n = normalOf(plane);
+function meetingPoint(line: readonly Pt[], plane: readonly Pt[], given?: Plane): V3 {
+  const n = given?.normal ?? normalOf(plane);
+  const anchor = given?.point ?? plane[0].position;
   const [a1, a2] = line.map((point) => point.position);
   const slope = vDot(n, vSub(a2, a1));
   // A line parallel to the plane never meets it; the foot of one of its points will do.
-  const t = radIsZero(slope) ? null : radDiv(vDot(n, vSub(plane[0].position, a1)), slope);
-  return t ? vAdd(a1, vScale(vSub(a2, a1), t)) : (footOnPlane(a1, { point: plane[0].position, normal: n }) ?? plane[0].position);
+  const t = radIsZero(slope) ? null : radDiv(vDot(n, vSub(anchor, a1)), slope);
+  return t ? vAdd(a1, vScale(vSub(a2, a1), t)) : (footOnPlane(a1, { point: anchor, normal: n }) ?? anchor);
 }
 
 /** A plane figure seen face on: a triangle, a section. */
@@ -287,15 +290,19 @@ function situationOf(kind: TaskKind, slots: Record<string, Pt[]>, planes: Readon
       );
     }
     case 'angle-line-plane': {
+      const given = planes.plane;
       const [a1, a2] = slots.line;
       const line = lineName(slots.line);
       // Across the line and the normal: the plane is seen edge-on, and the line with its
       // projection — both in the plane of the line and the normal — in true size.
       return angleSituation(
-        vCross(vSub(a2.position, a1.position), normalOf(slots.plane)),
+        vCross(vSub(a2.position, a1.position), given?.plane.normal ?? normalOf(slots.plane)),
         tr('перпендикулярно прямой {{0}} и её проекции', [line]),
-        { full: tr('угол между прямой {{0}} и её проекцией', [line]), short: `∠(${line}, ${lineName(slots.plane)})` },
-        meetingPoint(slots.line, slots.plane),
+        {
+          full: tr('угол между прямой {{0}} и её проекцией', [line]),
+          short: `∠(${line}, ${given?.name.display ?? lineName(slots.plane)})`,
+        },
+        meetingPoint(slots.line, slots.plane, given?.plane),
       );
     }
     case 'segment-plane-ratio':
@@ -437,15 +444,44 @@ function skewSituation(first: readonly Pt[], second: readonly Pt[]): Situation |
       });
       return shows ? view : null;
     },
+    // The distance of a route that measures it by a volume draws no perpendicular; it is read along a line all the same.
+    conclusion: view,
   };
 }
 
-/**
- * Give every step of a solution the view of the situation it shows.
- *
- * Applied to every method's solution alike. A step that already carries a view keeps it —
- * the trace method declares the face each of its steps stands on.
- */
+/** A complete right-triangle witness is read in its own plane, including its altitude. */
+function rightTriangleWitnessView(cues: readonly Cue[]): StepView | null {
+  const edges = [
+    ...strokes(cues),
+    ...cues.flatMap((cue): [V3, V3][] =>
+      cue.kind === 'polygon' ? cue.points.map((point, i) => [point, cue.points[(i + 1) % cue.points.length]]) : [],
+    ),
+  ];
+  const hasSide = (a: V3, b: V3) => edges.some(([p, q]) => (vEq(p, a) && vEq(q, b)) || (vEq(p, b) && vEq(q, a)));
+  for (const cue of cues) {
+    if (cue.kind !== 'angle') continue;
+    const points = [cue.at, cue.toward1, cue.toward2];
+    const normal = vCross(vSub(points[1], points[0]), vSub(points[2], points[0]));
+    if (vIsZero(normal) || !radIsZero(vDot(vSub(points[1], points[0]), vSub(points[2], points[0])))) continue;
+    if (!hasSide(points[0], points[1]) || !hasSide(points[0], points[2]) || !hasSide(points[1], points[2])) continue;
+    // The selected picture has one plane; a spatial criterion keeps the task's view.
+    if (edges.some(([a, b]) => !inPlane(a, points[0], normal) || !inPlane(b, points[0], normal)) || !figuresAcross(cues, normal)) continue;
+    const labels = points.map(
+      (at) =>
+        cues.find(
+          (point): point is Extract<Cue, { kind: 'point' }> => point.kind === 'point' && point.label !== undefined && vEq(point.at, at),
+        )?.label,
+    );
+    const name = labels.every((label) => label) ? labels.join('') : tr('треугольник');
+    return lookAcross(normal, tr('на плоскость {{0}}', [name]), points[0], {
+      full: labels.every((label) => label) ? tr('треугольник {{0}}', [name]) : name,
+      short: name,
+    });
+  }
+  return null;
+}
+
+/** Give each method's steps the view of their own geometry; explicit trace-face views stay. */
 export function withStepViews(
   kind: TaskKind,
   slots: Record<string, Pt[]>,
@@ -456,9 +492,10 @@ export function withStepViews(
   if (!situation) return solution;
   return {
     ...solution,
-    steps: solution.steps.map((step) => {
+    steps: solution.steps.map((step, index) => {
       if (step.view) return step;
-      const view = situation.viewOf(step.cues);
+      const witnessView = kind === 'section' || kind === 'distance-point-line' ? rightTriangleWitnessView(step.cues) : null;
+      const view = witnessView ?? situation.viewOf(step.cues) ?? (index === solution.steps.length - 1 ? situation.conclusion : undefined);
       return view ? { ...step, view } : step;
     }),
   };

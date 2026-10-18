@@ -325,7 +325,7 @@ function emitFace(w: WalkState, face: Face, visiting = new Set<number>(), wanted
       : parallel.kind === 'line'
         ? vSub(parallel.edge.to, parallel.edge.from)
         : carrier!.direction;
-  // The segment the step prints after «∥»: the same one `premiseStep` and the branches below name.
+  // The segment the step prints after «∥»: the same one the premise event and the branches below name.
   const named = (): [V3, V3] => {
     if (!parallel) throw new Error('a join has no reference');
     const segment =

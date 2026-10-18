@@ -1,4 +1,8 @@
+import { planPerpendicularSections } from './perpendicularSectionStrategies';
+import { recipeAlternatives } from '../planning/recipeAlternatives';
 /** Finite source-role recipes; this module requests proofs and never executes them. */
+import { resolvePoint } from '../claim/truth';
+import { vEq } from '../../math/vec3';
 import { planeTriple } from '../claim/planes';
 import { RAD_ONE, RAD_ZERO, radEq } from '../../math/rad';
 import { compare, immutable, stableKey } from '../claim/identity';
@@ -91,7 +95,16 @@ function boxVolume(input: AngleStrategyInput, at: string, far: string, plane: st
   if (!carrier || !plan.ensureLength(at, far) || !appendBoxLateralVolume(plan, far, plane)) return null;
   const realized = boxRealization(plan, carrier, at, far);
   if (!realized || !plan.membership(at, { kind: 'plane', plane })) return null;
-  plan.add({ kind: 'angle.line-plane-distance', line: carrier, plane, at, far }, [
+  const triple = planeTriple(plan.snapshot, plane);
+  if (!triple) return null;
+  const projected = plan.addAux({ kind: 'foot-plane', point: far, plane: triple });
+  const position = resolvePoint(plan.snapshot, projected),
+    origin = resolvePoint(plan.snapshot, at),
+    end = resolvePoint(plan.snapshot, far);
+  if (!position || !origin || !end) return null;
+  const foot = !vEq(position, origin) && !vEq(position, end) ? projected : undefined;
+  if (!foot) delete plan.auxiliaries[projected];
+  plan.add({ kind: 'angle.line-plane-distance', line: carrier, plane, at, far, ...(foot ? { foot } : {}) }, [
     member(at, plane),
     ...realized,
     { kind: 'distance-sq', point: far, plane },
@@ -126,7 +139,6 @@ function pyramidVolume(input: AngleStrategyInput, geometry: AnglePlanRecipe): An
     });
   }
   const auxiliaries = { ...geometry.auxiliaries, ...volume.auxiliaries };
-  if (Object.keys(auxiliaries).length > 3) return null;
   return immutable({
     id: 'line-plane.pyramid-lateral-volume',
     argument: 'volume',
@@ -321,7 +333,6 @@ function carriedBoxRecipes(input: AngleStrategyInput): readonly AnglePlanRecipe[
 /** Capability is decided before the sole bounded competition; unsupported carriers stay outside. */
 export function planLinePlane(input: AngleStrategyInput): readonly AnglePlanRecipe[] {
   if (input.question.kind !== 'angle-line-plane' || input.route || !input.base.figure || !input.base.admission) return [];
-  if (!planeTriple(input.base, input.question.target.plane)) return [];
-  const native = nativeProjectionRecipes(input);
-  return native.length ? native : carriedBoxRecipes(input);
+  if (!planeTriple(input.base, input.question.target.plane)) return recipeAlternatives(planPerpendicularSections(input));
+  return recipeAlternatives([...planPerpendicularSections(input), ...nativeProjectionRecipes(input), ...carriedBoxRecipes(input)]);
 }

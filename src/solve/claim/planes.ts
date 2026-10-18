@@ -1,4 +1,4 @@
-import type { PlaneRef } from '../../model/planeRef';
+import { readPlaneRef, type PlaneRef } from '../../model/planeRef';
 import type { PlaneId, PlaneRecord, PointId, ProofSnapshot, Triple } from './types';
 
 type PlaneRegistry = Pick<ProofSnapshot, 'planes'>;
@@ -64,5 +64,43 @@ export function validPlaneRecord(record: PlaneRecord): boolean {
       return keys(d, ['form', 'point', 'reference']) && typeof d.point === 'string' && tuple(d.reference, 3);
     default:
       return false;
+  }
+}
+
+/**
+ * The points of `base` in the order the plane through them is named in the solution (the order the
+ * statement writes it), so that a base is spelled as its plane is, whichever way a rule listed it.
+ * `base` itself when the plane has no written order or is not made of exactly these points.
+ */
+export function planeWritingOrder(snapshot: PlaneRegistry, id: PlaneId, base: Triple): Triple {
+  const record = snapshot.planes[id];
+  if (!record || !('triple' in record)) return base;
+  const written = record.displayOrder ?? record.triple;
+  return written.length === base.length && base.every((point) => written.includes(point)) ? written : base;
+}
+
+/** The order in which the solution names the plane through exactly these points, or `ids` when no plane of the proof is written through them. */
+export function writtenOrderOf<T extends readonly PointId[]>(snapshot: PlaneRegistry, ids: T): T | Triple {
+  for (const record of Object.values(snapshot.planes)) {
+    if (!('triple' in record)) continue;
+    const written = record.displayOrder ?? record.triple;
+    if (written.length === ids.length && ids.every((point) => written.includes(point))) return written;
+  }
+  return ids;
+}
+
+/** Preserve original anchors and direction roles; no coordinate-derived basis is admitted. */
+export function authoredPlaneRecord(ref: Readonly<PlaneRef>): PlaneRecord | null {
+  const def = readPlaneRef(ref, { exactlyThree: true });
+  if (typeof def === 'string') return null;
+  switch (def.form) {
+    case 'points':
+      return { triple: def.points as Triple };
+    case 'parallel-line':
+      return { definition: def };
+    case 'parallel-lines':
+      return { definition: def };
+    case 'parallel-plane':
+      return def.plane.length === 3 ? { definition: { form: def.form, point: def.point, reference: def.plane as Triple } } : null;
   }
 }

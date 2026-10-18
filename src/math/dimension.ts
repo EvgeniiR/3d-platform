@@ -77,10 +77,10 @@ export function scaleLabelTex(scale: MeasureScale, power: DimensionPower): strin
  * results after dividing by a, hence «/a». With a unit the field holds the value itself,
  * and the unit stands beside it as with any named quantity.
  */
-export function measuredLabel(base: string, scale: MeasureScale): string {
-  if (scale.kind === 'plain') return base;
-  if (scale.kind === 'symbol') return `${base}/${scale.symbol}`;
-  return `${base}, ${unitLabel(scale.unit)}`;
+export function measuredLabel(base: string, scale: MeasureScale, power: DimensionPower = 1): string {
+  const label = scaleLabelPlain(scale, power);
+  if (!label) return base;
+  return scale.kind === 'symbol' ? `${base}/${label}` : `${base}, ${label}`;
 }
 
 /** A space goes between a number and a unit («4 см»), none between a number and the scale («4a»). */

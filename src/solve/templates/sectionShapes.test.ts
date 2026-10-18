@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NamingContext } from '../claim/types';
+import { parseExact as n } from '../../math/parse';
 import { templateScene } from '../../test/scenes';
 import { application, candidate, ref } from '../claim/core.testSupport';
 import { factKey } from '../claim/identity';
@@ -10,7 +11,8 @@ import { definitionBox } from '../rules/definitionBoxPrism';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { sectionParallelogram } from '../rules/sectionShapes';
 import { createMathTemplate } from './math';
-import { createSectionShapesTemplate, sectionShapesProfile } from './sectionShapes';
+import { fragmentFixture } from './dihedralRealization.testSupport';
+import { createSectionShapesTemplate, sectionKindLabel, sectionShapesProfile } from './sectionShapes';
 import { afterEach } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { approximateWidth } from '../helpers';
@@ -320,5 +322,74 @@ describe('section formula sum budget', () => {
     expect(rows.length).toBeLessThanOrEqual(9);
     rows.forEach((row) => expect((row.replace(/^[&+]+/, '').match(/[+-]/g) ?? []).length).toBeLessThanOrEqual(1));
     expect(formulas).not.toMatch(/\\dfrac\{[^}]*\\dfrac/);
+  });
+});
+
+describe('strict nonregular polygon presentation', () => {
+  it('names the proved corner count and states unequal sides in both languages', () => {
+    const scene = templateScene('box', { a: '6', b: '8', c: '10' });
+    const cycle = ['K', 'L', 'M', 'P', 'Q', 'R'];
+    const edges = [
+      ['A', 'B'],
+      ['B', 'C'],
+      ['C', 'C1'],
+      ['C1', 'D1'],
+      ['D1', 'A1'],
+      ['A1', 'A'],
+    ];
+    edges.forEach(([a, b], i) => scene.points.push({ id: cycle[i], name: cycle[i], role: 'aux', def: { kind: 'midpoint', a, b } }));
+    const snapshot = createFigureSnapshot(scene, cycle, { cut: { triple: ['K', 'L', 'M'] } }, {})!;
+    const f = fragmentFixture(
+      snapshot,
+      [
+        { kind: 'section-boundary', plane: 'cut', cycle },
+        { kind: 'convex-polygon', cycle },
+        { kind: 'length-sq', segment: ['K', 'L'], value: n('25') },
+        { kind: 'length-sq', segment: ['L', 'M'], value: n('41') },
+      ],
+      { kind: 'section.kind-goal', plane: 'cut', cycle, value: 'polygon' },
+      sectionKindGoal,
+    );
+    for (const locale of ['ru', 'en'] as const) {
+      setAppLocale(locale);
+      const render = createSectionShapesTemplate(f.snapshot, f.proof, f.math),
+        text = render(f.root, f.context)!;
+      expect(text.notes.join(' ')).toContain(sectionKindLabel('polygon', 6));
+      expect(text.lines.join(' ')).toContain('\\ne');
+      expect(text.notes.join(' ').length).toBeLessThanOrEqual(340);
+      if (locale === 'en') expect(`${text.title} ${text.notes.join(' ')}`).not.toMatch(/[А-Яа-яЁё]/);
+    }
+  });
+});
+
+describe('native regular section presentation', () => {
+  it.each([6, 8, 12])('states the regular %i-gon definition when regularity is a retained premise', (count) => {
+    const snapshot = createFigureSnapshot(
+      templateScene('prism', { n: String(count), a: '2', h: '3' }),
+      [],
+      { cut: { triple: ['A', 'B', 'C'] } },
+      {},
+    )!;
+    if (snapshot.figure?.kind !== 'regular-prism') throw Error('Expected regular prism fixture');
+    const cycle = snapshot.figure.bottom;
+    const f = fragmentFixture(
+      snapshot,
+      [
+        { kind: 'section-boundary', plane: 'cut', cycle },
+        { kind: 'convex-polygon', cycle },
+        { kind: 'regular-polygon', cycle },
+      ],
+      { kind: 'section.kind-goal', plane: 'cut', cycle, value: 'regular-polygon' },
+      sectionKindGoal,
+    );
+    for (const locale of ['ru', 'en'] as const) {
+      setAppLocale(locale);
+      const fragment = createSectionShapesTemplate(f.snapshot, f.proof, f.math)(f.root, f.context)!;
+      expect(fragment.lines).toEqual([`s_i=s_1,\\quad 2\\le i\\le ${count}`, `\\alpha_i=\\alpha_1,\\quad 2\\le i\\le ${count}`]);
+      expect(sectionShapesProfile(f.root, new Map(), f.proof)).toBe(fragment.lines.length);
+      expect(fragment.notes.join(' ').length).toBeLessThanOrEqual(340);
+      expect(new Set(fragment.uses)).toEqual(new Set(cycle));
+      if (locale === 'en') expect(fragment.notes.join(' ')).not.toMatch(/[А-Яа-яЁё]/);
+    }
   });
 });

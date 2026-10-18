@@ -1,9 +1,10 @@
 import { createProofAgenda } from './agenda';
+import { compareProofRank } from './ranking';
 import { createFactIndex } from './factIndex';
-import { applicationId, applicationShape, compare, factKey, immutable, stableKey } from './identity';
+import { applicationId, compare, factKey, immutable, stableKey } from './identity';
 import { proofContext, ruleMetadata } from './policy';
 import { buildSchoolRenderPlan } from './render';
-import { schoolPlanRootBlock } from './schoolRenderPlan';
+import { checkedProofQuality, proofSemanticSignature } from './proofQuality';
 import type { SchoolContinuationPolicy, SchoolRenderPlan } from './schoolRenderPlanTypes';
 import { createReplaySession, replay, searchLimits } from './replay';
 import type {
@@ -24,15 +25,28 @@ interface Alternative {
   readonly identity: string;
   readonly candidate: Candidate;
   readonly proof: ReplayedProof;
-  /** `Infinity` for a proof the presenter cannot print, so it ranks after every printable one. */
-  readonly blocks: number;
   readonly signature: string;
   /** False when building the render plan of this root throws. */
   readonly presentable: boolean;
   readonly renderError?: string;
 }
 const rank = (a: Alternative, b: Alternative): number =>
-  a.proof.cost - b.proof.cost || a.blocks - b.blocks || compare(a.signature, b.signature);
+  compareProofRank(
+    {
+      cost: a.proof.quality?.cost ?? a.proof.cost,
+      blocks: 0,
+      get signature() {
+        return a.signature;
+      },
+    },
+    {
+      cost: b.proof.quality?.cost ?? b.proof.cost,
+      blocks: 0,
+      get signature() {
+        return b.signature;
+      },
+    },
+  );
 /** Bounded alternative-DAG search. A frontier eviction never rewrites archived provenance. */
 export function search(request: SearchRequest): SearchResult;
 export function search(request: SearchRequest<SchoolContinuationPolicy | undefined>): SearchResult<SchoolRenderPlan>;
@@ -111,10 +125,6 @@ export function search(request: SearchRequest<SchoolContinuationPolicy | undefin
       identity: stableKey([candidate.root, candidate.applications]),
       candidate,
       proof,
-      get blocks() {
-        const found = plan();
-        return 'failed' in found ? Number.POSITIVE_INFINITY : found.blocks.length;
-      },
       get presentable() {
         return !('failed' in plan());
       },
@@ -123,16 +133,7 @@ export function search(request: SearchRequest<SchoolContinuationPolicy | undefin
         return 'failed' in found ? found.failed : undefined;
       },
       get signature() {
-        const found = plan();
-        if ('failed' in found) return stableKey(['unpresentable', candidate.root, candidate.applications]);
-        // Renderer IDs include ordered premise edges and their output slots, not only app shapes.
-        const blocks = found.blocks;
-        return (signature ??= stableKey([
-          applicationShape(store[candidate.root.app]),
-          candidate.root.output,
-          schoolPlanRootBlock(found, candidate.root).id,
-          [...blocks].sort((a, b) => compare(a.id, b.id)).map((block) => [block.id, block.dependsOn]),
-        ]));
+        return (signature ??= proofSemanticSignature(proof));
       },
     };
   };
@@ -302,7 +303,14 @@ export function search(request: SearchRequest<SchoolContinuationPolicy | undefin
         counters.facts++;
       }
       const nextCandidate = immutable({ ...candidate, root: { app: app.id, output, fact: key } });
-      const proof = immutable({ ...result.proof, root: nextCandidate.root });
+      const proof =
+        output === 0
+          ? result.proof
+          : immutable({
+              ...result.proof,
+              root: nextCandidate.root,
+              quality: checkedProofQuality(snapshot, { ...result.proof, root: nextCandidate.root }, rules),
+            });
       const next = alternative(nextCandidate, proof);
       if (request.goal(claim)) {
         if (!charge('goals')) return;

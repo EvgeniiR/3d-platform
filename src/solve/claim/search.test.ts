@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { applicationShape, factKey, freezeSnapshot, stableKey } from './identity';
+import { applicationShape, auxiliaryId, factKey, freezeSnapshot, stableKey } from './identity';
+import { proofSemanticSignature } from './proofQuality';
 import { replay } from './replay';
 import { buildSchoolRenderPlan } from './render';
 import { isSchoolContinuationPlan, schoolPlanRootBlock } from './schoolRenderPlan';
@@ -29,7 +30,7 @@ function competition(): RuleSpec[] {
   ];
 }
 describe('bounded alternative proof search', () => {
-  it('prices the actual opt-in school continuation and preserves the legacy overload', () => {
+  it('preserves mathematical ranking through opt-in continuation expansion and the legacy overload', () => {
     const snapshot = world();
     const direct = graphRule(xBinding, [R], [GOAL], 1);
     const rules = [source(), direct, graphRule(yBinding, [R], [Y], 1, 'step'), graphRule(goalBinding, [Y], [GOAL], 0, 'step')];
@@ -57,13 +58,13 @@ describe('bounded alternative proof search', () => {
     const ranked = searchWithContext({ ...request, schoolPresentation });
     expect(ranked.status).toBe('proved');
     if (ranked.status !== 'proved') return;
-    expect(ranked.store[ranked.candidate.root.app].rule).toBe(goalBinding.kind);
+    expect(ranked.candidate).toEqual(legacy.candidate);
     expect(ranked.proof.cost).toBe(legacy.proof.cost);
     expect(stableKey(ranked.renderPlan)).toBe(stableKey(buildSchoolRenderPlan(snapshot, ranked.proof, rules, { schoolPresentation })));
     expect(replay(snapshot, ranked.candidate, ranked.store, rules, {}, fixtureAuthority, { context: PILOT_PROOF_CONTEXT }).ok).toBe(true);
   });
 
-  it('ranks section alternatives by final grouped blocks after pedagogical cost', () => {
+  it('keeps the section winner when a longer argument is grouped into fewer blocks', () => {
     const snapshot = freezeSnapshot({ ...world(), section: { kind: 'section', plane: 'base', goalCorners: [] } });
     const rules = [
       source(),
@@ -89,13 +90,13 @@ describe('bounded alternative proof search', () => {
     const grouped = search({ ...request, renderPolicy: policy });
     expect(grouped.status).toBe('proved');
     if (grouped.status !== 'proved') return;
-    expect(grouped.store[grouped.candidate.root.app].rule).toBe(fromSharedX.kind);
+    expect(grouped.candidate).toEqual(ordinary.candidate);
+    expect(grouped.proof.quality).toEqual(ordinary.proof.quality);
     expect(grouped.proof.cost).toBe(ordinary.proof.cost);
-    expect(grouped.renderPlan.blocks).toHaveLength(1);
-    expect(grouped.renderPlan.blocks[0].grouped).toBe(true);
+    expect(grouped.renderPlan.blocks.length).toBeGreaterThan(1);
   });
 
-  it('ranks equal-cost proofs by the actual semantic partition and returns that plan', () => {
+  it('keeps equal-quality proof selection independent of the semantic screen partition', () => {
     const rules = [source(), graphRule(xBinding, [R], [X], 1), graphRule(goalBinding, [X], [GOAL]), graphRule(yBinding, [R], [GOAL], 1)];
     const normal = search({ snapshot: world(), authority: fixtureAuthority, rules, goal });
     expect(normal.status).toBe('proved');
@@ -111,9 +112,11 @@ describe('bounded alternative proof search', () => {
     const next = search({ snapshot: world(), authority: fixtureAuthority, rules, goal, renderPolicy: policy });
     expect(next.status).toBe('proved');
     if (next.status !== 'proved') return;
-    expect(next.store[next.candidate.root.app].rule).not.toBe(previous);
+    expect(next.store[next.candidate.root.app].rule).toBe(previous);
+    expect(next.candidate).toEqual(normal.candidate);
+    expect(next.proof.quality).toEqual(normal.proof.quality);
     expect(next.proof.cost).toBe(normal.proof.cost);
-    expect(next.renderPlan.blocks).toHaveLength(1);
+    expect(next.renderPlan.blocks.length).toBeGreaterThan(normal.renderPlan.blocks.length);
     expect(next.renderPlan.blocks.flatMap((block) => block.applications)).toEqual(next.proof.applications);
   });
 
@@ -135,9 +138,9 @@ describe('bounded alternative proof search', () => {
     });
     expect(result.status).toBe('proved');
     if (result.status !== 'proved') return;
-    expect(result.candidate.root.output).toBe(1);
-    expect(result.candidate.root.fact).toBe(factKey(Y));
-    expect(result.renderPlan.blocks).toHaveLength(1);
+    expect(result.candidate.root.output).toBe(0);
+    expect(result.candidate.root.fact).toBe(factKey(X));
+    expect(result.renderPlan.blocks).toHaveLength(2);
     expect(roots).toEqual(new Set([0, 1]));
   });
 
@@ -434,12 +437,12 @@ describe('bounded alternative proof search', () => {
     expect(result.agenda!.renderRejected!.length).toBeLessThanOrEqual(16);
   });
 
-  it('chooses pedagogy before printed length, then shorter length at equal pedagogy', () => {
+  it('includes actual helper geometry after theorem cost and ignores printed length', () => {
     const rules = competition();
     const first = search({ authority: fixtureAuthority, snapshot: world(), rules, goal });
     expect(first.status).toBe('proved');
     if (first.status === 'proved') expect(first.proof.cost).toBe(4);
-    // At equal total cost the two direct inline facts produce a shorter final plan.
+    // At equal theorem cost the direct facts avoid the additional shared helper BC.
     const equal = rules.map((rule) => (rule.id === 'square.centre' ? { ...rule, cost: 6 } : rule));
     const second = search({ authority: fixtureAuthority, snapshot: world(), rules: equal, goal });
     expect(second.status).toBe('proved');
@@ -447,6 +450,35 @@ describe('bounded alternative proof search', () => {
       expect(second.proof.cost).toBe(6);
       expect(second.proof.applications.some((app) => app.rule === 'square.centre')).toBe(false);
     }
+  });
+  it('minimizes the independently calculated objective over direct and shared-proof cost grids', () => {
+    // The finite graph has exactly two useful proof families: two independent facts or one
+    // common lemma. Their costs are known without reading the solver's selected proof.
+    for (let direct = 0; direct <= 3; direct++)
+      for (let shared = 0; shared <= 6; shared++) {
+        const rules = competition().map((rule) => ({
+          ...rule,
+          cost: rule.id === xBinding.kind || rule.id === yBinding.kind ? direct : rule.id === sharedBinding.kind ? shared : 0,
+        }));
+        for (const ordered of [rules, [...rules].reverse()]) {
+          const found = search({
+            authority: fixtureAuthority,
+            snapshot: world(),
+            rules: ordered,
+            goal,
+            producers: 'first-then-all',
+            limits: { alternatives: 8 },
+          });
+          expect(found.status, `${direct}, ${shared}`).toBe('proved');
+          if (found.status !== 'proved') continue;
+          // Both proofs use AC and AD; the common lemma also requires BC.
+          expect(found.proof.quality?.cost).toBe(Math.min(2 * direct + 2, shared + 3));
+          expect(found.search).toBe('exhausted');
+          expect(replay(world(), found.candidate, found.store, rules, {}, fixtureAuthority, { context: PILOT_PROOF_CONTEXT }).ok).toBe(
+            true,
+          );
+        }
+      }
   });
   it('is deterministic under registry and snapshot record ordering', () => {
     const snapshot = world();
@@ -460,6 +492,36 @@ describe('bounded alternative proof search', () => {
     const reversed = search({ authority: fixtureAuthority, snapshot: reordered, rules: competition().reverse(), goal });
     expect(stableKey(normal)).toBe(stableKey(reversed));
   });
+  it('selects the same semantic equal-quality proof when unused definitions change opaque snapshot and application IDs', () => {
+    const base = world(),
+      { id: _id, ...data } = base;
+    const rules = [source(), graphRule(xBinding, [R], [GOAL], 1), graphRule(yBinding, [R], [GOAL], 1)];
+    const normal = search({ authority: fixtureAuthority, snapshot: base, rules, goal });
+    if (normal.status !== 'proved') throw Error(normal.status);
+    for (const [index, ends] of [
+      ['A', 'B'],
+      ['A', 'C'],
+      ['B', 'D'],
+      ['C', 'D'],
+    ].entries()) {
+      const definition = { kind: 'midpoint' as const, a: ends[0], b: ends[1] };
+      const snapshot = freezeSnapshot({
+        ...data,
+        points: {
+          ...Object.fromEntries(Object.entries(base.points).reverse()),
+          [auxiliaryId(definition)]: { origin: 'auxiliary', definition },
+        },
+        reservedNames: [`unused-name-${index}`],
+      });
+      const changed = search({ authority: fixtureAuthority, snapshot, rules: [...rules].reverse(), goal });
+      if (changed.status !== 'proved') throw Error(changed.status);
+      expect(changed.proof.snapshot).not.toBe(normal.proof.snapshot);
+      expect(changed.proof.root.app).not.toBe(normal.proof.root.app);
+      expect(changed.proof.quality).toEqual(normal.proof.quality);
+      expect(proofSemanticSignature(changed.proof)).toBe(proofSemanticSignature(normal.proof));
+    }
+  });
+
   it('marks loss of alternatives explicitly rather than claiming a global optimum', () => {
     const result = search({ authority: fixtureAuthority, snapshot: world(), rules: competition(), goal, limits: { alternatives: 1 } });
     expect(result.stats.discarded).toBeGreaterThan(0);

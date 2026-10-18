@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createInitialState, reducer, type Action, type AppState } from '../../app/store';
 import { setAppLocale } from '../../i18n/locale';
+import { PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../../math/dimension';
 import { resolveBodies } from '../../model/bodies';
 import { resolveCircles } from '../../model/circles';
 import { computeFigure, topologyEdgeKeys } from '../../model/figure';
@@ -95,7 +96,9 @@ describe('figure parameters as the teacher states them', () => {
     const editor = await renderPanel(state);
     expect(input(editor, 'Диагональ грани').value).toMatch(/^4\*?(?:√2|sqrt\(2\))$/);
     expect(editor.querySelector('input[aria-label="Длина ребра"]')).toBeNull();
-    const selector = editor.querySelector<HTMLSelectElement>('.figure-parameters__given select');
+    const selector = [...editor.querySelectorAll<HTMLSelectElement>('.figure-parameters__given select')].find((select) =>
+      [...select.options].some((option) => option.value === 'face-diagonal'),
+    );
     expect(selector?.value).toBe('face-diagonal');
     const overview = await renderPanel(state, 'overview');
     expect(overview.querySelector('.overview-card__summary')?.textContent).toContain('диагональ грани');
@@ -430,6 +433,25 @@ describe('progressive disclosure in the construction panel', () => {
       expect(submit?.textContent).toBe(label);
       expect(submit?.disabled).toBe(true);
       expect(panel.querySelectorAll('.btn--primary')).toHaveLength(1);
+    }
+  });
+});
+
+describe('volume givens in the figure editor', () => {
+  it('labels volume cubically and keeps the sought edge out of givens in every scale', async () => {
+    for (const [scale, label, shown] of [
+      [PLAIN_SCALE, 'Объём', '64'],
+      [SYMBOL_SCALE, 'Объём/a³', '64a³'],
+      [unitScale('cm'), 'Объём, см³', '64 см³'],
+    ] as const) {
+      let state = reducer(createInitialState(), { type: 'set-template-param', key: 'volumeUnknown', value: 'a' });
+      state = reducer(state, { type: 'set-scale', scale });
+      const editor = await renderPanel(state);
+      expect(input(editor, label).value).toBe('64');
+      expect(editor.querySelector('input[aria-label="Длина ребра"]')).toBeNull();
+      const overview = await renderPanel(state, 'overview');
+      expect(overview.querySelector('.overview-card__summary')?.textContent).toContain(shown);
+      expect(overview.querySelector('.overview-card__summary')?.textContent).not.toContain('длина ребра');
     }
   });
 });

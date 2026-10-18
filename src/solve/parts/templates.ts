@@ -1,3 +1,5 @@
+import { volumeComparisonWitnesses } from '../templates/focusedWitnesses';
+import { witnessCues } from '../templates/witnesses';
 /** Shared checked fragments pass through the common proof renderer exactly once. */
 import { tr } from '../../i18n/messages';
 import { displayName, escapeName, radToTex, rootValue } from '../../math/format';
@@ -6,13 +8,55 @@ import { buildRenderPlan, renderProof } from '../claim/render';
 import type { BlockTemplate, LineRef, ProofSnapshot, RenderPlan, RenderPolicy, ReplayedProof, RuleRegistry } from '../claim/types';
 import { abbreviatedName } from '../helpers';
 import type { Cue, Solution } from '../types';
-import { createPartFragments } from './fragments';
+import { createSolidMathTemplate } from '../solids/templates';
+import { createPartFragments, nativePartMetricBlock } from './fragments';
 import { requestedPartValue } from './value';
 import type { PartBody, PartQuestion } from './types';
 
-export function createPartBlockTemplate(snapshot: ProofSnapshot, proof: ReplayedProof): BlockTemplate {
-  const renderFragments = createPartFragments(snapshot, proof);
+function createPartBlockTemplate(snapshot: ProofSnapshot, proof: ReplayedProof): BlockTemplate {
+  const renderFragments = createPartFragments(snapshot, proof),
+    native = createSolidMathTemplate(snapshot, proof);
+  if (proof.applications.some((app) => app.rule === 'volume.bipyramid-sum')) return native;
   return (block, naming) => {
+    if (nativePartMetricBlock(block.applications)) {
+      const applications = block.applications.filter((app) => !['volume.pyramid-whole', 'volume.selected-tetrahedron'].includes(app.rule));
+      const packaging = block.applications.filter((app) => ['volume.pyramid-whole', 'volume.selected-tetrahedron'].includes(app.rule));
+      let visited = 0,
+        completed = false;
+      const finish = () => {
+        if (!completed && block.grouped && visited === applications.length) {
+          completed = true;
+          packaging.forEach((app) => naming.forApplication(app.id));
+        }
+      };
+      // Native fragments visit the real theorem applications; its zero-text selected-body
+      // bridge is visited only after those fragments finish, before aggregate cue reads.
+      const delegated = {
+        get names() {
+          finish();
+          return naming.names;
+        },
+        point(id: string) {
+          finish();
+          return naming.point(id);
+        },
+        plane(id: string) {
+          finish();
+          return naming.plane(id);
+        },
+        planeRef(id: string) {
+          finish();
+          return naming.planeRef(id);
+        },
+        forApplication(id: string) {
+          visited++;
+          return naming.forApplication(id);
+        },
+      };
+      const rendered = native({ ...block, applications }, delegated);
+      finish();
+      return rendered;
+    }
     const fragments = renderFragments(block, naming),
       lines = fragments.flatMap((fragment) => fragment.lines),
       notes = [...new Set(fragments.flatMap((fragment) => fragment.notes))];
@@ -34,6 +78,20 @@ export function createPartBlockTemplate(snapshot: ProofSnapshot, proof: Replayed
       const point = naming.point(id);
       cues.push({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' });
     }
+    const focused = volumeComparisonWitnesses(block.applications, proof);
+    const drawing = focused
+      ? witnessCues(
+          snapshot,
+          {
+            ...naming,
+            point(id) {
+              used.add(id);
+              return naming.point(id);
+            },
+          },
+          focused,
+        )
+      : cues;
     if (lines.reduce((n, line) => n + line.split('\\\\').length, 0) > 9 || notes.join(' ').length > 340)
       throw Error('Part block exceeds its physical envelope');
     return {
@@ -44,7 +102,7 @@ export function createPartBlockTemplate(snapshot: ProofSnapshot, proof: Replayed
           .at(-1) ?? tr('Свойства заданной фигуры'),
       lines,
       note: notes.join(' '),
-      cues,
+      cues: drawing,
       uses: [...used],
     };
   };

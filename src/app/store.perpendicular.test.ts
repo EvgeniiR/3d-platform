@@ -95,8 +95,8 @@ describe('perpendicularity public authoring and persisted preparation', () => {
       if (!parsed.ok) throw Error(`${kind}: ${JSON.stringify(parsed.errors)}`);
       expect(parsed.document).toEqual({ ...raw, version: DOCUMENT_VERSION });
     }
-    expect(DOCUMENT_VERSION).toBe(24);
-    expect(parseDocument({ ...base, version: 25 }).ok).toBe(false);
+    expect(DOCUMENT_VERSION).toBe(25);
+    expect(parseDocument({ ...base, version: DOCUMENT_VERSION + 1 }).ok).toBe(false);
   });
 
   it('rejects unknown kinds, foreign fields and stale point references instead of dropping them', () => {

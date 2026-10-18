@@ -1,3 +1,4 @@
+import { planSectionPolyhedra } from './sectionPolyhedra';
 import { tr } from '../i18n/messages';
 /**
  * What can be done to the object the teacher has in front of them.
@@ -1127,6 +1128,19 @@ function sectionActions(context: ObjectActionContext, id: string): ObjectAction[
             nextStep: centre.ok && !centre.done ? tr('построить центр сечения') : undefined,
           },
         ];
+
+  if (section.target === undefined && !contact) {
+    const solids = planSectionPolyhedra(scene, resolved, context.faces, id);
+    actions.push({
+      id: 'section-polyhedra',
+      group: 'bodies',
+      label: tr('Построить два многогранника по сторонам плоскости'),
+      effect: dispatch({ type: 'add-section-polyhedra', id }),
+      disabled: !solids.ok || solids.done,
+      hint: !solids.ok ? solids.reason : solids.done ? solids.message : undefined,
+      menu: true,
+    });
+  }
 
   if (stale && centre === null) {
     actions.push({

@@ -1,10 +1,12 @@
 import type { CorpusRecord } from './corpus';
+import { PROOF_QUALITY_MANIFEST } from '../claim/proofQuality';
 import { answerDefinitionsKey, inspectAnswerDefinitions } from '../answerDefinitions';
 import { inspectProofDiagnostics, type ProofAssessment } from './proofDiagnostics';
 import { COORDINATE_MANIFEST, inspectCoordinateProofDiagnostics, type CoordinateProofAssessment } from './coordinateProofDiagnostics';
 import type { TeacherReference } from './references';
+import { NOTE_BUDGET } from '../types';
 
-/** Per-case ratchet: measured proof cost precedes printed length; legacy cases retain their step guard. */
+/** Checked mathematical work is independent of grouping; legacy baselines retain their step guard. */
 interface ScoredCase {
   task: string;
   method: string;
@@ -16,17 +18,29 @@ interface ScoredCase {
   volumeFormulaMissing: boolean;
   /** Optional in schema 1; only a valid measured core proof supplies this value. */
   pedagogicalCost?: number;
+  semanticQuality?: { manifest: typeof PROOF_QUALITY_MANIFEST; value: number };
   coordinateCost?: { manifest: typeof COORDINATE_MANIFEST; value: number };
   coordinateProofBlocks?: number;
 }
 
-interface BenchmarkBaseline {
+export interface BenchmarkBaseline {
   schemaVersion: 1;
   records: ScoredCase[];
 }
 
 /** A length yardstick, not a proof oracle. References are validated independently before scoring. */
-export type ReferenceYardstick = Pick<TeacherReference, 'task' | 'method' | 'teacherSteps' | 'keyRules'>;
+export type ReferenceYardstick = Pick<TeacherReference, 'task' | 'method' | 'teacherSteps' | 'keyRules'> & {
+  /** Explicit enrollment keeps untouched legacy debt diagnostic. Engineering bounds confer no human review. */
+  readonly acceptance?: {
+    readonly basis: 'engineering-milestone' | 'human-reviewed';
+    readonly membership: 'calibration' | 'held-out';
+    readonly maxSteps?: number;
+  };
+};
+
+export function referenceCeiling(reference: ReferenceYardstick): number {
+  return reference.acceptance?.maxSteps ?? Math.max(reference.teacherSteps.length + 1, reference.teacherSteps.length * 1.25);
+}
 export type ScorerRecord = Pick<CorpusRecord, 'task' | 'method' | 'kind' | 'status' | 'stepCount' | 'steps' | 'answer' | 'diagnostics'>;
 
 interface FamilyScore {
@@ -47,6 +61,8 @@ interface FamilyScore {
     invalid: number;
     coreReplayCompleted: number;
     totalCost: number | null;
+    qualityMeasured: number;
+    totalQualityCost: number | null;
     applications: number;
     blocks: number;
     structuralIssues: number;
@@ -72,6 +88,13 @@ interface FamilyScore {
 }
 
 interface BenchmarkScore {
+  referenceAcceptance: {
+    task: string;
+    method: string;
+    basis: 'engineering-milestone' | 'human-reviewed';
+    membership: 'calibration' | 'held-out';
+    ceiling: number;
+  }[];
   families: FamilyScore[];
   total: FamilyScore;
   regressions: string[];
@@ -138,6 +161,9 @@ function summarize(record: ScorerRecord, proof: ProofAssessment, coordinate: Coo
     oneDimensionSteps: record.diagnostics?.oneDimensionSteps.stepIds.length ?? 0,
     volumeFormulaMissing: record.diagnostics?.volumeMethodHonesty.finding === 'formula-not-detected',
     ...(record.status === 'ok' && proof.status === 'measured' ? { pedagogicalCost: proof.cost! } : {}),
+    ...(record.status === 'ok' && proof.status === 'measured' && proof.quality
+      ? { semanticQuality: { manifest: PROOF_QUALITY_MANIFEST, value: proof.quality.cost } }
+      : {}),
     ...(record.status === 'ok' && coordinate.status === 'measured'
       ? { coordinateCost: { manifest: COORDINATE_MANIFEST, value: coordinate.cost! }, coordinateProofBlocks: coordinate.blockCount }
       : {}),
@@ -198,7 +224,15 @@ export function parseBaseline(value: unknown, inventory?: readonly { task: strin
           !Number.isFinite(record.pedagogicalCost) ||
           record.pedagogicalCost < 0 ||
           record.status !== 'ok' ||
-          !['synthetic', 'volume'].includes(record.method))) ||
+          !['synthetic', 'traces', 'volume'].includes(record.method))) ||
+      (record.semanticQuality !== undefined &&
+        (!record.semanticQuality ||
+          typeof record.semanticQuality !== 'object' ||
+          record.semanticQuality.manifest !== PROOF_QUALITY_MANIFEST ||
+          !Number.isSafeInteger(record.semanticQuality.value) ||
+          record.semanticQuality.value < 0 ||
+          record.status !== 'ok' ||
+          !['synthetic', 'traces', 'volume'].includes(record.method))) ||
       (record.coordinateCost !== undefined &&
         (!record.coordinateCost ||
           typeof record.coordinateCost !== 'object' ||
@@ -208,6 +242,7 @@ export function parseBaseline(value: unknown, inventory?: readonly { task: strin
           record.status !== 'ok' ||
           record.method !== 'coordinate' ||
           record.pedagogicalCost !== undefined ||
+          record.semanticQuality !== undefined ||
           !Number.isSafeInteger(record.coordinateProofBlocks) ||
           record.coordinateProofBlocks < 1 ||
           record.coordinateProofBlocks > record.stepCount)) ||
@@ -271,6 +306,8 @@ export function scoreCorpus(
   for (const [key, reference] of yardsticks) {
     if (!previous.has(key)) throw new Error(`Reference names unknown task/method: ${key}`);
     if (reference.teacherSteps.length === 0) throw new Error(`Reference has no teacher steps: ${key}`);
+    if (!Number.isFinite(referenceCeiling(reference)) || referenceCeiling(reference) <= 0)
+      throw new Error(`Invalid reference ceiling: ${key}`);
   }
   const required = coverage === 'full' ? previous : yardsticks;
   if (required.size === 0) throw new Error('Empty benchmark selection');
@@ -315,12 +352,38 @@ export function scoreCorpus(
     group.push(record);
     groups.set(family, group);
     if (record.status !== 'ok' && record.status !== 'refused') regressions.push(`${key}: ${record.status}`);
+    const accepted = yardsticks.get(key);
+    if (accepted?.acceptance) {
+      if (record.status !== 'ok') regressions.push(`${key}: accepted reference requires a solved proof`);
+      else {
+        if (proofs.get(key)!.status !== 'measured' && coordinates.get(key)!.status !== 'measured')
+          regressions.push(`${key}: accepted reference requires measured checked-proof provenance`);
+        if (record.stepCount > referenceCeiling(accepted))
+          regressions.push(`${key}: absolute reference ceiling exceeded ${record.stepCount} > ${referenceCeiling(accepted)}`);
+        const printed = current.get(key)!.steps;
+        if (new Set(printed.map((step) => step.title)).size !== printed.length) regressions.push(`${key}: repeated printed title`);
+        for (const step of printed) {
+          if (!step.title.trim() || !step.note?.trim() || !step.lines.length || step.lines.some((line) => !line.trim()))
+            regressions.push(`${key}: incomplete printed step ${step.id}`);
+          if ((step.note?.length ?? 0) > NOTE_BUDGET) regressions.push(`${key}: note budget exceeded at ${step.id}`);
+          if (step.lines.reduce((rows, line) => rows + 1 + (line.match(/\\\\/gu)?.length ?? 0), 0) > 9)
+            regressions.push(`${key}: formula row budget exceeded at ${step.id}`);
+        }
+      }
+    }
     if (!old) continue;
     if (record.kind !== old.kind) regressions.push(`${key}: kind changed from ${old.kind} to ${record.kind}`);
     if (record.status !== old.status && record.status !== 'ok' && !(record.status === 'refused' && declared.has(key)))
       regressions.push(`${key}: new ${record.status} (was ${old.status})`);
     if (old.pedagogicalCost !== undefined && record.pedagogicalCost === undefined && !(record.status === 'refused' && declared.has(key)))
       regressions.push(`${key}: measured semantic proof missing or invalid for pedagogical cost baseline`);
+    if (
+      old.semanticQuality !== undefined &&
+      record.semanticQuality === undefined &&
+      (old.pedagogicalCost === undefined || record.pedagogicalCost !== undefined) &&
+      !(record.status === 'refused' && declared.has(key))
+    )
+      regressions.push(`${key}: checked mathematical quality missing or invalid for quality baseline`);
     if (old.coordinateCost !== undefined && record.coordinateCost === undefined)
       regressions.push(`${key}: measured coordinate proof missing or invalid for coordinate cost baseline`);
     if (record.status === 'ok' && old.status === 'ok') {
@@ -335,9 +398,13 @@ export function scoreCorpus(
           regressions.push(`${key}: coordinate cost worsened ${old.coordinateCost.value} → ${record.coordinateCost.value}`);
         else if (record.coordinateCost.value === old.coordinateCost.value && record.coordinateProofBlocks! > old.coordinateProofBlocks!)
           regressions.push(`${key}: coordinate proof blocks worsened ${old.coordinateProofBlocks} → ${record.coordinateProofBlocks}`);
+      } else if (old.semanticQuality !== undefined) {
+        if (record.semanticQuality !== undefined && record.semanticQuality.value > old.semanticQuality.value)
+          regressions.push(`${key}: mathematical quality worsened ${old.semanticQuality.value} → ${record.semanticQuality.value}`);
       } else if (old.pedagogicalCost !== undefined && record.pedagogicalCost !== undefined && record.pedagogicalCost > old.pedagogicalCost)
         regressions.push(`${key}: pedagogical cost worsened ${old.pedagogicalCost} → ${record.pedagogicalCost}`);
       else if (
+        old.semanticQuality === undefined &&
         record.stepCount > old.stepCount &&
         (old.pedagogicalCost === undefined || record.pedagogicalCost === undefined || record.pedagogicalCost === old.pedagogicalCost)
       )
@@ -375,11 +442,7 @@ export function scoreCorpus(
       cases: cases.length,
       ...statistics(solved.map((record) => record.stepCount)),
       referenced: referenced.length,
-      overReference: referenced.filter(
-        (record) =>
-          record.stepCount >
-          Math.max(yardsticks.get(caseKey(record))!.teacherSteps.length + 1, yardsticks.get(caseKey(record))!.teacherSteps.length * 1.25),
-      ).length,
+      overReference: referenced.filter((record) => record.stepCount > referenceCeiling(yardsticks.get(caseKey(record))!)).length,
       oneDimensionSteps: solved.reduce((sum, record) => sum + record.oneDimensionSteps, 0),
       volumeFormulaMissing: solved.filter((record) => record.volumeFormulaMissing).length,
       unjustified: 'unmeasured',
@@ -390,6 +453,10 @@ export function scoreCorpus(
         invalid: provenance.filter((record) => record.status === 'invalid').length,
         coreReplayCompleted: measured.length,
         totalCost: measured.length ? measured.reduce((sum, record) => sum + record.cost!, 0) : null,
+        qualityMeasured: measured.filter((record) => record.quality !== undefined).length,
+        totalQualityCost: measured.some((record) => record.quality !== undefined)
+          ? measured.reduce((sum, record) => sum + (record.quality?.cost ?? 0), 0)
+          : null,
         applications: measured.reduce((sum, record) => sum + record.applicationCount, 0),
         blocks: measured.reduce((sum, record) => sum + record.blockCount, 0),
         structuralIssues: provenance.reduce((sum, record) => sum + record.structuralIssues.length, 0),
@@ -425,6 +492,15 @@ export function scoreCorpus(
     };
   }
   return {
+    referenceAcceptance: references
+      .filter((r) => r.acceptance)
+      .map((r) => ({
+        task: r.task,
+        method: r.method,
+        basis: r.acceptance!.basis,
+        membership: r.acceptance!.membership,
+        ceiling: referenceCeiling(r),
+      })),
     families: [...groups.entries()].sort(([a], [b]) => a.localeCompare(b, 'en')).map(([family, cases]) => aggregate(family, cases)),
     total: aggregate('TOTAL', all),
     regressions,
@@ -436,21 +512,24 @@ export function scoreCorpus(
 
 export function formatScore(score: BenchmarkScore): string {
   const header =
-    '| Family (kind × method) | n solved | cases | median steps | p90 | over reference / measured | one-dimension (heuristic) | P2 | P3 | refusals expected / new | volume formula missing (heuristic) | errors | proof measured / unmeasured / invalid | pedagogical cost (measured) | structural issues / forward references |';
+    '| Family (kind × method) | n solved | cases | median steps | p90 | over reference / measured | one-dimension (heuristic) | P2 | P3 | refusals expected / new | volume formula missing (heuristic) | errors | proof measured / unmeasured / invalid | mathematical quality / legacy cost (measured) | structural issues / forward references |';
   const rows = [...score.families, score.total].map(
     (row) =>
-      `| ${row.family} | ${row.n} | ${row.cases} | ${row.medianSteps ?? '—'} | ${row.p90Steps ?? '—'} | ${row.overReference} / ${row.referenced} | ${row.oneDimensionSteps} | ${row.unjustified} | ${row.forwardReferences} | ${row.expectedRefusals} / ${row.newRefusals} | ${row.volumeFormulaMissing} | ${row.errors} | ${row.proofProvenance.measured} / ${row.proofProvenance.unmeasured} / ${row.proofProvenance.invalid} | ${row.proofProvenance.totalCost ?? 'unmeasured'} | ${row.proofProvenance.structuralIssues} / ${row.proofProvenance.forwardReferences} |`,
+      `| ${row.family} | ${row.n} | ${row.cases} | ${row.medianSteps ?? '—'} | ${row.p90Steps ?? '—'} | ${row.overReference} / ${row.referenced} | ${row.oneDimensionSteps} | ${row.unjustified} | ${row.forwardReferences} | ${row.expectedRefusals} / ${row.newRefusals} | ${row.volumeFormulaMissing} | ${row.errors} | ${row.proofProvenance.measured} / ${row.proofProvenance.unmeasured} / ${row.proofProvenance.invalid} | ${row.proofProvenance.totalQualityCost ?? 'unmeasured'} / ${row.proofProvenance.totalCost ?? 'unmeasured'} | ${row.proofProvenance.structuralIssues} / ${row.proofProvenance.forwardReferences} |`,
   );
   return [
     header,
     `|${Array(15).fill('---').join('|')}|`,
     ...rows,
-    'Reference lengths are diagnostics, not absolute gates. Measured baseline costs are primary; printed length breaks equal-cost ties. Legacy baselines retain printed-length guards. Provenance reports completed independent core replay from solver outcomes; scoring rechecks retained DAG/block structure only. P2/P3 for all generated prose and pedagogy remain unreviewed. Legacy proof costs are unmeasured. Reference key-rule coverage is unreviewed; actual rule IDs are observed from applications, never titles.',
+    'Explicitly accepted reference lengths are absolute gates independent of cost; other reference lengths remain diagnostics. Engineering milestone and held-out bounds do not imply human review. Versioned checked mathematical quality is independent of printed grouping. Legacy baselines retain their original cost and printed-length guards. Provenance reports completed independent core replay from solver outcomes; scoring rechecks retained DAG/block structure only. P2/P3 for all generated prose and pedagogy remain unreviewed. Legacy additive costs remain separate from checked mathematical quality. Reference key-rule coverage is unreviewed; actual rule IDs are observed from applications, never titles.',
+    ...score.referenceAcceptance.map(
+      (r) => `Reference acceptance ${caseKey(r)}: ${r.basis}; ${r.membership}; absolute ceiling ${r.ceiling}.`,
+    ),
     ...score.proofDiagnostics
       .filter((record) => record.status !== 'unmeasured')
       .map(
         (record) =>
-          `Proof ${caseKey(record)}: ${record.status}; core replay ${record.coreReplay}; cost ${record.cost ?? 'unmeasured'}; context ${JSON.stringify(record.context)}; rules ${JSON.stringify(record.usedRuleIds)}; structural issues ${JSON.stringify(record.structuralIssues)}.`,
+          `Proof ${caseKey(record)}: ${record.status}; core replay ${record.coreReplay}; cost ${record.cost ?? 'unmeasured'}; context ${JSON.stringify(record.context)}; rules ${JSON.stringify(record.usedRuleIds)}; quality ${JSON.stringify(record.quality ?? null)}; structural issues ${JSON.stringify(record.structuralIssues)}.`,
       ),
     ...score.keyRuleDiagnostics.map(
       (record) =>

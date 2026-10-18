@@ -116,15 +116,15 @@ export function appendPyramidApothemFace(plan: MetricSpine, cycle: Triple): bool
   const figure = plan.base.figure;
   if (
     figure?.kind !== 'regular-pyramid' ||
-    figure.base.length !== 8 ||
+    ![3, 8].includes(figure.base.length) ||
     cycle[0] !== figure.apex ||
     cycle[1] !== figure.base[0] ||
     cycle[2] !== figure.base[1]
   )
     return false;
   const [vertex, a, b] = cycle,
-    centre = plan.centre(figure.base),
     midpoint = plan.addAux({ kind: 'midpoint', a, b }, 'M'),
+    centre = plan.centre(figure.base),
     plane = plan.carrier(figure.base.slice(0, 3) as unknown as Triple),
     side = line(a, b),
     normal = line(vertex, centre),
@@ -139,6 +139,15 @@ export function appendPyramidApothemFace(plan: MetricSpine, cycle: Triple): bool
   )
     return false;
   const centreFact: ClaimDemand = { kind: 'polygon-centre', point: centre, cycle: figure.base };
+  if (figure.base.length === 3) {
+    if (!plan.ensureLength(a, b)) return false;
+    plan.add({ kind: 'regular.radius', cycle: figure.base, centre, vertex: a, sideMidpoint: midpoint }, [
+      { kind: 'regular-polygon', cycle: figure.base },
+      centreFact,
+      plan.division(midpoint)!,
+      length(a, b),
+    ]);
+  }
   plan.add({ kind: 'pyramid.stated-height', apex: vertex, centre, base: plane }, [centreFact]);
   plan.add({ kind: 'pyramid.height-direction', apex: vertex, centre, base: plane }, [centreFact]);
   plan.add({ kind: 'perpendicular.plane-direction', normal, line: apothem, plane }, [

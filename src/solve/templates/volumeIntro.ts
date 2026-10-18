@@ -1,13 +1,14 @@
 /**
  * The first step of every native proof by the method of volumes: the plan, said once before any
- * measurement. A tetrahedron is measured through a base the figure lets us compute, and the same
- * volume read from the base in the target plane gives the distance. Only points of the statement are
+ * measurement. An independently measured tetrahedron gives the distance through a second base
+ * or the opposite-edge volume theorem. Only points of the statement are
  * named, so the step stands first whatever the later construction introduces.
  */
 import { tr } from '../../i18n/messages';
 import { displayName, escapeName } from '../../math/format';
 import { vEq } from '../../math/vec3';
 import { planeFromPoints } from '../../geometry/section';
+import { planeWritingOrder } from '../claim/planes';
 import type { LineRef, PointId, ProofSnapshot, ReplayedProof } from '../claim/types';
 import type { Cue, SolutionStep } from '../types';
 
@@ -27,18 +28,18 @@ function volumeReading(snapshot: ProofSnapshot, proof: ReplayedProof) {
   if (binding.kind !== 'distance.from-volume') return null;
   const plane = snapshot.planes[binding.plane];
   // A base through a constructed point is named by the plane's own defining points.
-  const base = given(binding.base) ? [...binding.base] : 'triple' in plane ? [...(plane.displayOrder ?? plane.triple)] : [];
+  const base = given(binding.base)
+    ? [...planeWritingOrder(snapshot, binding.plane, binding.base)]
+    : 'triple' in plane
+      ? [...(plane.displayOrder ?? plane.triple)]
+      : [];
   if (base.length !== 3 || !given([binding.point, ...base])) return null;
   const root = proof.applications.find((candidate) => candidate.id === proof.root.app)?.outputs[proof.root.output];
   return { kind: 'point' as const, tetra: [binding.point, ...base], point: binding.point, base, angle: root?.kind === 'angle' };
 }
 
 /** The "idea of the volume method" step of a proof, or null when the proof does not use that method. */
-export function volumeIdeaStep(
-  snapshot: ProofSnapshot,
-  proof: ReplayedProof,
-  names: Readonly<Record<PointId, string>>,
-): SolutionStep | null {
+function volumeIdeaStep(snapshot: ProofSnapshot, proof: ReplayedProof, names: Readonly<Record<PointId, string>>): SolutionStep | null {
   const reading = volumeReading(snapshot, proof);
   if (!reading) return null;
   const tex = (ids: readonly PointId[]) => ids.map((id) => escapeName(names[id])).join('');
@@ -53,9 +54,9 @@ export function volumeIdeaStep(
   if (reading.kind === 'lines') {
     const [a, b] = reading.first as LineRef;
     const [c, d] = reading.second as LineRef;
-    lines = [`V=V_{${tex(reading.tetra)}}`];
+    lines = [`V=V_{${tex(reading.tetra)}}`, '6V=a\\cdot b\\cdot d\\cdot\\sin\\varphi'];
     note = tr(
-      'Найдём объём тетраэдра {{0}} независимо от искомого расстояния. Затем через {{1}} проведём плоскость, параллельную {{2}}, и перенесём в неё равный объём. Высота нового тетраэдра будет равна искомому расстоянию.',
+      'Найдём объём тетраэдра {{0}} независимо от искомого расстояния. Применим теорему об объёме через противоположные рёбра: a и b — длины {{1}} и {{2}}, φ — угол между их прямыми, d — искомое расстояние между ними.',
       [plain(reading.tetra), plain([a, b]), plain([c, d])],
     );
     cues.push(

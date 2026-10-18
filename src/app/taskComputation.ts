@@ -1,23 +1,35 @@
-import type { SolutionMethodOption } from '../solve/methods';
-import type { SolveOutcome } from '../solve/types';
+import { useEffect, useRef, useState } from 'react';
+import { createSolverService, type SolverRequest, type SolverSnapshot } from './solverService';
 
-/** Only the current exact task and selected explanation are retained, never whole lessons. */
-export function createTaskComputationCache() {
-  let methods: { key: string; value: SolutionMethodOption[] } | null = null;
-  let explanation: { key: string; value: SolveOutcome } | null = null;
+const IDLE: SolverSnapshot = { status: 'idle', key: null, outcome: null, methods: null, error: null };
+
+/** The worker belongs to this mounted workspace, and only its exact current request is readable. */
+export function useTaskComputation(request: SolverRequest | null, deferred: boolean, continuous = false) {
+  const service = useRef<ReturnType<typeof createSolverService> | null>(null);
+  const [snapshot, setSnapshot] = useState(IDLE);
+  useEffect(() => {
+    const worker = createSolverService();
+    service.current = worker;
+    const unsubscribe = worker.subscribe(() => setSnapshot(worker.getSnapshot()));
+    return () => {
+      service.current = null;
+      unsubscribe();
+      worker.dispose();
+    };
+  }, []);
+  useEffect(() => {
+    if (!request || deferred) service.current?.cancel();
+    else if (continuous) {
+      const frame = requestAnimationFrame(() => service.current?.request(request, 'latest'));
+      return () => cancelAnimationFrame(frame);
+    } else service.current?.request(request);
+    // The immutable key covers every solver input; visual scene changes need no work.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request?.key, deferred, continuous]);
+  const current = request && !deferred && snapshot.key === request.key ? snapshot : IDLE;
   return {
-    methods(key: string, compute: () => SolutionMethodOption[], dragging: boolean): SolutionMethodOption[] {
-      // Geometry changes on every pointer frame. Only the completed gesture has a new
-      // explanation; retain capability labels until that transaction commits or cancels.
-      if (methods && (dragging || methods.key === key)) return methods.value;
-      methods = { key, value: compute() };
-      return methods.value;
-    },
-    explanation(key: string, compute: () => SolveOutcome, requested: boolean, dragging: boolean): SolveOutcome | null {
-      // A proof and its cues must never describe intermediate dragged geometry.
-      if (!requested || dragging) return null;
-      if (!explanation || explanation.key !== key) explanation = { key, value: compute() };
-      return explanation.value;
-    },
+    ...current,
+    pending: request !== null && (deferred || current.status === 'idle' || current.status === 'pending'),
+    retry: () => service.current?.retry(),
   };
 }

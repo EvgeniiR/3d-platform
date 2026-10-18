@@ -1,4 +1,13 @@
+import { nativeSectionTeachingModel } from './nativeSectionTeaching';
+import type { NamedWitnesses } from '../templates/witnesses';
+import { pyramidProjectedHeightTeachingModel } from './pyramidProjectedHeightTeaching';
+import { prismAreaTeachingModel } from './prismAreaTeaching';
+import { hexagonalPrismTeachingModel } from './hexagonalPrismTeaching';
+import { nativePyramidAreaTeachingModel } from './nativePyramidAreaTeaching';
+import { retainedSymmetricSectionTeachingModel } from './retainedSymmetricSectionTeaching';
 /** Finite teaching stages over an already checked section proof; no theorem or numerical oracle. */
+import { nativeBoxCornerTeachingModel } from './nativeBoxCornerTeaching';
+import { kindTeachingModel } from './kindTeachingModel';
 import { radToTex, rootValue } from '../../math/format';
 import { RAD_ONE, radAdd, radDiv, radEq, radSquare, radSqrt, radSub, type Rad } from '../../math/rad';
 import { quotientSubstitutionTex } from '../helpers';
@@ -8,6 +17,10 @@ import { SECTION_RULES } from './registry';
 import type { Application, Claim, LineRef, ProofSnapshot, RenderBlock, ReplayedProof, RuleBinding } from '../claim/types';
 import { sectionCapability } from '../rules/sectionSources';
 import { cubeCornerInventory, pyramidCornerInventory } from './traceCertificate';
+import { retainedTetrahedronAreaTeachingModel } from './retainedTetrahedronAreaTeaching';
+import { generalParallelFaceAreaTeachingModel } from './generalParallelFaceAreaTeaching';
+import { retainedTraceAreaTeachingModel } from './retainedTraceAreaTeaching';
+import { diagonalPrismAreaTeachingModel } from './diagonalPrismAreaTeaching';
 import type { createMathNames } from '../templates/math';
 
 type Names = ReturnType<typeof createMathNames>;
@@ -15,8 +28,12 @@ const quotient = (numerator: string, denominator: string) => quotientSubstitutio
 export interface TeachingRow {
   readonly app: string;
   readonly emit: (names: Names) => string;
+  /** A result the stage's note states in words (the name of a figure): it prints no line and takes no row of the stage. */
+  readonly silent?: boolean;
 }
 export interface TeachingStage {
+  readonly titlePoints?: readonly string[];
+  readonly witnesses?: NamedWitnesses;
   readonly id: string;
   readonly title: string;
   readonly note: string;
@@ -196,18 +213,12 @@ function pyramid(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeaching
   );
   const dN = claim(thales, 'division', (c) => c.point === N),
     dT = claim(midline, 'division', (c) => c.point === T);
-  // The core's initial blocks are indivisible at group time. Retain their complete
-  // early midpoint component, then refine only inside that checked union.
-  const earlyAnchors = new Set([o, n, t, midline, mn, height, otOrthogonal].map((app) => app.id));
-  const initialIncidence = buildRenderPlan(snapshot, proof, SECTION_RULES)
-    .blocks.filter((block) => block.applications.some((app) => earlyAnchors.has(app.id)))
-    .flatMap((block) => block.applications);
   b.stage(
     'midpoints',
     'Середины и параллельное сечение треугольника',
     'Диагонали квадрата делятся пополам. Параллель через середину стороны отсекает подобный треугольник; его медиана делится в той же доле. Высота перпендикулярна основанию, поэтому перпендикулярна и его прямым. Диагональ основания находим по теореме Пифагора.',
     320,
-    [o, n, t, midline, mn, height, otOrthogonal, ...initialIncidence],
+    [o, n, t, midline, mn, height, otOrthogonal],
     [
       intro(o),
       intro(n),
@@ -403,21 +414,6 @@ function pyramid(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeaching
   return b.finish();
 }
 
-/** Complete initial blocks and their dependencies, used only to respect the common grouping boundary. */
-function wholeBlockRoots(snapshot: ProofSnapshot, proof: ReplayedProof, roots: readonly Application[]): Application[] {
-  const plan = buildRenderPlan(snapshot, proof, SECTION_RULES);
-  const blockFor = new Map(plan.blocks.flatMap((block) => block.applications.map((app) => [app.id, block] as const)));
-  const found = new Map<string, Application>();
-  function visit(id: string) {
-    if (found.has(id)) return;
-    const block = blockFor.get(id)!;
-    for (const app of block.applications) found.set(app.id, app);
-    for (const app of block.applications) for (const ref of app.premises) visit(ref.app);
-  }
-  roots.forEach((app) => visit(app.id));
-  return [...found.values()];
-}
-
 function cube(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingModel | null {
   const cap = sectionCapability(snapshot);
   if (cap?.family !== 'cube-parallel-triangle' || snapshot.figure?.kind !== 'box') return null;
@@ -506,7 +502,7 @@ function cube(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingMod
     'Следующие вершины сечения',
     'На соседних гранях последовательно проводим параллели. Теорема Фалеса переносит доли на следующие рёбра. Ненулевая доля вертикального ребра лежит вне основания; две точки основания и эта точка неколлинеарны. Вертикальное ребро задаёт ортогональную проекцию.',
     330,
-    wholeBlockRoots(snapshot, proof, [meet(Q), meet(R), tq, tr, mq, separation, rFoot]),
+    [meet(Q), meet(R), tq, tr, mq, separation, rFoot],
     [
       intro(meet(Q)),
       row(tq, (n) =>
@@ -543,7 +539,7 @@ function cube(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingMod
     'Замыкание контура сечения',
     'Продолжаем построение параллелями и переносим доли по теореме Фалеса. Равные доли на последней грани дают замыкающую параллель. Все вершины лежат в секущей плоскости; шесть полных отрезков на гранях образуют весь замкнутый контур.',
     300,
-    wholeBlockRoots(snapshot, proof, [meet(U), meet(V), tu, tv, boundary]),
+    [meet(U), meet(V), tu, tv, boundary],
     [
       row(lateCarrier, (n) => {
         const c = claim(lateCarrier, 'parallel-directions');
@@ -605,7 +601,7 @@ function cube(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingMod
     'Проекции вершин и их доли',
     'Строим перпендикуляры к рёбрам основания. Боковые грани перпендикулярны основанию, поэтому эти прямые перпендикулярны и его плоскости. Ортогональная проекция сохраняет направленные доли; используем доказанные проекции концов рёбер и новые основания перпендикуляров.',
     330,
-    wholeBlockRoots(snapshot, proof, [uf, vf, up, vp, um, vm]),
+    [uf, vf, up, vp, um, vm],
     [
       footRow(uf),
       row(uPlane, (n) => `${n.line([U, U0])}\\perp (${n.plane(uPlane.binding.second)})`),
@@ -640,7 +636,7 @@ function cube(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingMod
     'Перпендикуляр к следу сечения',
     'Строим перпендикуляр к прямой следа. По теореме Пифагора находим две стороны, затем вычитаем равенства Пифагора для треугольников с общей высотой. Направленная доля учитывает основание на продолжении прямой; найденный квадрат высоты положителен.',
     310,
-    wholeBlockRoots(snapshot, proof, [hf, h]),
+    [hf, h],
     [
       footRow(hf),
       row(pq, (n) => `${n.line([P, Q])}^{2}=${n.line([B, P])}^{2}+${n.line([B, Q])}^{2}`),
@@ -658,8 +654,8 @@ function cube(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingMod
         (n) =>
           `x=\\dfrac{\\overline{${n.line([P, H])}}}{\\overline{${n.line([P, Q])}}},\\quad \\Delta=${n.line([A, P])}^{2}+${n.line([P, Q])}^{2}=${simple(delta)}`,
       ),
-      row(h, (n) => `2x${n.line([P, Q])}^{2}=\\Delta-${n.line([A, Q])}^{2}=${simple(numerator)}`),
-      row(h, (n) => `x=${simple(x)},\\quad ${n.line([A, H])}^{2}=${n.line([A, P])}^{2}-x^{2}${n.line([P, Q])}^{2}`),
+      row(h, (n) => `2\\cdot x\\cdot ${n.line([P, Q])}^{2}=\\Delta-${n.line([A, Q])}^{2}=${simple(numerator)}`),
+      row(h, (n) => `x=${simple(x)},\\quad ${n.line([A, H])}^{2}=${n.line([A, P])}^{2}-x^{2}\\cdot ${n.line([P, Q])}^{2}`),
       row(
         h,
         (n) =>
@@ -686,7 +682,7 @@ function cube(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingMod
     'Угол между секущей плоскостью и основанием',
     'Вертикальное ребро перпендикулярно основанию. По теореме о трёх перпендикулярах обе стороны линейного угла перпендикулярны следу сечения. В прямоугольном треугольнике квадрат косинуса равен отношению квадрата прилежащего катета к квадрату гипотенузы.',
     320,
-    wholeBlockRoots(snapshot, proof, [angle]),
+    [angle],
     [
       row(linear, (n) => `${n.line([A, K])}\\perp (${n.plane(angle.binding.second)}),\\quad ${n.line([K, H])}\\perp ${n.line([P, Q])}`),
       row(angle, (n) => `\\cos^{2}\\varphi=\\cos^{2}\\angle ${[K, H, A].map(n.tex).join('')}`),
@@ -720,7 +716,7 @@ function cube(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingMod
         row(app, (n) => {
           const at = app.binding.rightVertex,
             ends = app.binding.triangle.filter((p) => p !== at);
-          return `S_{${app.binding.triangle.map(n.tex).join('')}}=${quotient(`${root(inputLength(app, [at, ends[0]]))}\\cdot ${root(inputLength(app, [at, ends[1]]))}`, '2')}=${root(claim(app, 'triangle-area-sq').value)}`;
+          return `S_{${app.binding.triangle.map(n.tex).join('')}}=${quotient(`${n.line([at, ends[0]])}\\cdot ${n.line([at, ends[1]])}`, '2')}=${quotient(`${root(inputLength(app, [at, ends[0]]))}\\cdot ${root(inputLength(app, [at, ends[1]]))}`, '2')}=${root(claim(app, 'triangle-area-sq').value)}`;
         }),
       ),
       row(cuts, () => `S_{-}=${root(triangleValues[0])}+${root(triangleValues[1])}=${simple(removedSum)}`),
@@ -738,18 +734,38 @@ function cube(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingMod
 }
 
 export function sectionTeachingModel(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingModel | null {
+  if (snapshot.section?.kind === 'section-kind') {
+    const hexagon = hexagonalPrismTeachingModel(snapshot, proof);
+    if (hexagon) return hexagon;
+  }
+  const nativeCorner = nativeBoxCornerTeachingModel(snapshot, proof);
+  if (nativeCorner) return nativeCorner;
+  const classification = kindTeachingModel(snapshot, proof);
+  if (classification) return classification;
   const root = proof.applications.find((a) => a.id === proof.root.app);
   if (root?.rule !== 'section.area-goal' || snapshot.id !== proof.snapshot) return null;
   try {
     proof = { ...proof, applications: [...proof.applications].sort((a, b) => a.id.localeCompare(b.id)) };
-    const model = pyramid(snapshot, proof) ?? cube(snapshot, proof);
+    const model =
+      nativeSectionTeachingModel(snapshot, proof) ??
+      prismAreaTeachingModel(snapshot, proof) ??
+      hexagonalPrismTeachingModel(snapshot, proof) ??
+      diagonalPrismAreaTeachingModel(snapshot, proof) ??
+      pyramidProjectedHeightTeachingModel(snapshot, proof) ??
+      nativePyramidAreaTeachingModel(snapshot, proof) ??
+      retainedSymmetricSectionTeachingModel(snapshot, proof) ??
+      generalParallelFaceAreaTeachingModel(snapshot, proof) ??
+      retainedTetrahedronAreaTeachingModel(snapshot, proof) ??
+      retainedTraceAreaTeachingModel(snapshot, proof) ??
+      pyramid(snapshot, proof) ??
+      cube(snapshot, proof);
     if (!model) return null;
-    // Reuse the common coverage, quotient and introduction checks before selecting
-    // this finite display. A different valid DAG keeps the ordinary renderer.
+    // Validate the semantic partition before heuristic inlining can attach a shared
+    // incidence fact to an unrelated construction. Unsupported DAGs use ordinary rendering.
     buildRenderPlan(snapshot, proof, SECTION_RULES, {
       policy: {
         id: 'section-teaching-compatibility',
-        group: (blocks) => teachingGroups(blocks, model),
+        partition: () => model.stages.map((stage) => stage.applications),
         split: (block) => teachingPartitions(block, model),
       },
     });

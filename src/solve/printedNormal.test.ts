@@ -136,7 +136,11 @@ it('catalogue normal definitions remain consistent including cutting planes', ()
     if (!result.ok) continue;
     // A plane given by parallelism is not a list of points; its normal is checked where it is defined.
     if (typeof planes[task.kind === 'angle-planes' ? 'plane1' : 'plane'] === 'object') continue;
-    checked += checkNormalReadout(result.solution, task.kind === 'angle-planes' ? [slots.plane1, slots.plane2] : [slots.plane]);
+    try {
+      checked += checkNormalReadout(result.solution, task.kind === 'angle-planes' ? [slots.plane1, slots.plane2] : [slots.plane]);
+    } catch (error) {
+      throw new Error(`${task.id}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
   }
   expect(checked).toBeGreaterThan(25);
 });

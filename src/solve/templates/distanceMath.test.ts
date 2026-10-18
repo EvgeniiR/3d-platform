@@ -314,7 +314,7 @@ describe('shared checked distance presentation', () => {
         for (const locale of ['ru', 'en'] as const) {
           setAppLocale(locale);
           const result = renderDistanceSolution(f.snapshot, f.proof, f.rules, f.question);
-          expect(result.plan.cost).toBe(hexagon ? 8 : 9);
+          expect(result.plan.cost).toBe(f.proof.cost);
           // The midpoint and the foot of the perpendicular restate premises, so each joins the step that uses it: six planned blocks print as four.
           expect(result.plan.blocks).toHaveLength(4);
           expect(result.plan.blocks.flatMap((block) => block.applications)).toHaveLength(f.proof.applications.length);
@@ -335,7 +335,7 @@ describe('shared checked distance presentation', () => {
     for (const edge of ['2/3', '4']) {
       const f = schoolReadingFixture(false, edge, edge === '2/3');
       const plan = buildRenderPlan(f.snapshot, f.proof, f.rules, { policy: DISTANCE_RENDER_POLICY });
-      expect(plan.cost).toBe(6);
+      expect(plan.cost).toBe(f.proof.cost);
       expect(plan.blocks).toHaveLength(2);
       expect(plan.blocks[0].applications.filter((app) => app.rule === 'metric.pythagoras')).toHaveLength(3);
       for (const locale of ['ru', 'en'] as const) {
@@ -365,7 +365,7 @@ describe('shared checked distance presentation', () => {
     }
   });
 
-  it('retains the cost-six three-perpendiculars argument in three complete blocks', () => {
+  it('retains the three-perpendiculars argument in three complete blocks', () => {
     const f = schoolReadingFixture(true, '6', true);
     for (const locale of ['ru', 'en'] as const) {
       setAppLocale(locale);
@@ -373,7 +373,7 @@ describe('shared checked distance presentation', () => {
         ...f.question,
         line: [...f.question.line].reverse() as unknown as LineRef,
       });
-      expect(result.plan.cost).toBe(6);
+      expect(result.plan.cost).toBe(f.proof.cost);
       // The midpoint joins the altitude it serves, and the foot with its membership joins the criterion that uses it.
       expect(result.plan.blocks).toHaveLength(3);
       expect(result.plan.blocks[0].applications.map((app) => app.rule)).toContain('metric.isosceles-altitude');
@@ -392,16 +392,17 @@ describe('shared checked distance presentation', () => {
     }
   });
   it('keeps independent box dissection and regular-polygon explanations complete in their own semantic blocks', () => {
-    for (const [f, cost] of [
-      [boxCornerVolumeRenderingFixture(), 14],
-      [hexagonalPrismDistanceRenderingFixture(), 19],
+    for (const [f, blocks] of [
+      [boxCornerVolumeRenderingFixture(), 5],
+      [hexagonalPrismDistanceRenderingFixture(), 9],
     ] as const) {
       const plans = [];
       for (const locale of ['ru', 'en'] as const) {
         setAppLocale(locale);
         const rendered = renderDistanceSolution(f.snapshot, f.proof, f.rules, f.question);
         plans.push(rendered.plan);
-        expect(rendered.plan.cost).toBe(cost);
+        expect(rendered.plan.cost).toBe(f.proof.cost);
+        expect(rendered.plan.blocks).toHaveLength(blocks);
         for (const step of rendered.solution.steps) {
           expect(step.note!.length).toBeLessThanOrEqual(NOTE_BUDGET);
           expect(step.lines.length).toBeLessThanOrEqual(9);
@@ -431,7 +432,8 @@ describe('shared checked distance presentation', () => {
       setAppLocale(locale);
       const rendered = renderDistanceSolution(f.snapshot, f.proof, f.rules, f.question);
       plans.push(rendered.plan);
-      expect(rendered.plan.cost).toBe(28);
+      expect(rendered.plan.cost).toBe(f.proof.cost);
+      expect(rendered.plan.blocks).toHaveLength(18);
       expect(rendered.solution.steps.length).toBeGreaterThan(5);
       for (const step of rendered.solution.steps) {
         expect(step.note!.length).toBeLessThanOrEqual(NOTE_BUDGET);

@@ -63,7 +63,7 @@ describe('paid section corner role admission', () => {
       }),
     ).toMatchObject({ ok: false, error: 'Goal proof policy rejected candidate' });
   });
-  it('caps ordinary section introductions at three in public and partial replay while preserving lower limits', () => {
+  it('honors explicit section introduction budgets in public and partial replay', () => {
     const base = world();
     const definitions = [
       ['A', 'B'],
@@ -108,7 +108,7 @@ describe('paid section corner role admission', () => {
       );
       const graph = candidate([...apps, root]);
       for (const auxiliaries of [0, 1, 2, 3, 4, 99]) {
-        const expected = count <= Math.min(auxiliaries, 3) ? { ok: true } : { ok: false, error: 'Auxiliary point budget' };
+        const expected = count <= auxiliaries ? { ok: true } : { ok: false, error: 'Auxiliary point budget' };
         expect(
           replay(snapshot, graph.candidate, graph.store, rules, { auxiliaries }, fixtureAuthority, {
             context: PILOT_PROOF_CONTEXT,

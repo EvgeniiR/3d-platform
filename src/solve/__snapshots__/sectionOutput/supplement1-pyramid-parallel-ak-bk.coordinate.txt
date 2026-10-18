@@ -13,7 +13,7 @@ warnings: none
    A=-\vec c=\left(-3;\ -\sqrt{3};\ 0\right)
    \begin{aligned}B&=(\ell;0;0)-\vec c\\&=\left(3;\ -\sqrt{3};\ 0\right)\end{aligned}
    \begin{aligned}C&=B+\ell\left(\cos 120^\circ;\ \sin 120^\circ;\ 0\right)\\&=\left(0;\ 2\sqrt{3};\ 0\right)\end{aligned}
-   note: ℓ — сторона основания, первая сторона лежит на Ox; каждая следующая повёрнута на θ, поэтому следующая вершина — предыдущая плюс вектор стороны ℓ(cos φ; sin φ), где φ последовательно равен 0°, θ, 2θ и так далее. Вектор c из первой вершины в центр O: половина стороны и радиус вписанной окружности; начало в центре, поэтому вычитаем c.
+   note: ℓ — сторона основания, первая лежит на Ox, каждая следующая повёрнута на θ: вершина — предыдущая плюс ℓ(cos φ; sin φ), φ = 0°, θ, 2θ и т. д. c — вектор из первой вершины в центр O; начало в центре, поэтому вычитаем c.
 3. Координаты вершины S  [coordinate-height]
    S=(0;0;h)=\left(0;\ 0;\ 6\right)
    note: Вершина правильной пирамиды проектируется в центр основания, поэтому её x и y — координаты центра, а z равна высоте h.
@@ -25,9 +25,9 @@ warnings: none
    \begin{aligned}K&=\dfrac{S+C}2\\&=\dfrac{\left(0;\ 0;\ 6\right)+\left(0;\ 2\sqrt{3};\ 0\right)}{2}\\&=\left(0;\ \sqrt{3};\ 3\right)\end{aligned}
    note: Координаты середины — полусуммы соответствующих координат концов отрезка.
 6. Нормаль плоскости  [cutting-plane-normal]
-   \vec{w} = \overrightarrow{AK} \times \overrightarrow{BK}
-   \vec{w} = \begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\3 & 2\sqrt{3} & 3\\-3 & 2\sqrt{3} & 3\end{vmatrix}
-   \vec{w} = \left(0;\ -18;\ 12\sqrt{3}\right)
+   \vec{w}_{AK,BK}=\overrightarrow{AK}\times\overrightarrow{BK}
+   \vec{w}_{AK,BK}=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\3 & 2\sqrt{3} & 3\\-3 & 2\sqrt{3} & 3\end{vmatrix}=\left(0;\ -18;\ 12\sqrt{3}\right)
+   \vec{w}=\vec{w}_{AK,BK}
    \vec{n} = \left(-\dfrac{1}{6}\right)\cdot \vec{w}
    \vec{n} = \left(0;\ 3;\ -2\sqrt{3}\right)
    note: Два непараллельных вектора из одной точки задают плоскость. Векторное произведение перпендикулярно обоим, а всякий вектор плоскости раскладывается по ним — значит, оно перпендикулярно и всей плоскости. Пропорциональный вектор перпендикулярен той же плоскости, поэтому нормаль сокращаем.
@@ -45,20 +45,20 @@ warnings: none
    f(\vec r(t))=f(\vec a)+t(f(\vec b)-f(\vec a))=0
    note: Параметр t задаёт точку ребра между его концами. Подстановка в уравнение плоскости даёт линейное уравнение для t. Постоянные компоненты сохраняются, а меняющиеся вычисляем по найденному параметру.
 10. Пересечение с ребром BS  [section-edge-B-S]
-   P_{1}=B+t\,\overrightarrow{BS}
-   6\sqrt{3}+t\cdot\left(-9\sqrt{3}\right)=0
-   t=\dfrac{-6\sqrt{3}}{-9\sqrt{3}}=\dfrac{2}{3}
-   0<t<1
+   P_{1}=B+t_{BS}\,\overrightarrow{BS}
+   6\sqrt{3}+t_{BS}\cdot\left(-9\sqrt{3}\right)=0
+   t_{BS}=\dfrac{-6\sqrt{3}}{-9\sqrt{3}}=\dfrac{2}{3}
+   0<t_{BS}<1
    x_{P_{1}}=3+\dfrac{2}{3}\cdot\left(-3\right)=1
    y_{P_{1}}=-\sqrt{3}+\dfrac{2}{3}\cdot\sqrt{3}=-\dfrac{\sqrt{3}}{3}
    z_{P_{1}}=0+\dfrac{2}{3}\cdot6=4
    P_{1}=\left(1;\ -\dfrac{\sqrt{3}}{3};\ 4\right)
    note: Подстановка даёт параметр между 0 и 1: точка лежит на самом ребре. Вычисляем меняющиеся координаты; остальные совпадают с координатами обоих концов.
 11. Пересечение с ребром SC  [section-edge-C-S]
-   P_{2}=S+t\,\overrightarrow{SC}
-   -3\sqrt{3}+t\cdot18\sqrt{3}=0
-   t=\dfrac{3\sqrt{3}}{18\sqrt{3}}=\dfrac{1}{6}
-   0<t<1
+   P_{2}=S+t_{SC}\,\overrightarrow{SC}
+   -3\sqrt{3}+t_{SC}\cdot18\sqrt{3}=0
+   t_{SC}=\dfrac{3\sqrt{3}}{18\sqrt{3}}=\dfrac{1}{6}
+   0<t_{SC}<1
    y_{P_{2}}=0+\dfrac{1}{6}\cdot2\sqrt{3}=\dfrac{\sqrt{3}}{3}
    z_{P_{2}}=6+\dfrac{1}{6}\cdot\left(-6\right)=5
    P_{2}=\left(0;\ \dfrac{\sqrt{3}}{3};\ 5\right)
@@ -70,8 +70,9 @@ warnings: none
    P_{1}\to M\to P_{2}
    note: Найденные точки соединяем по общим граням; вершины перечислены в порядке обхода. Сечение — треугольник P₁MP₂.
 14. Векторное произведение для треугольника P₁MP₂  [section-area-triangle-1]
-   \vec{u}=\overrightarrow{P_{1}M}\times\overrightarrow{P_{1}P_{2}}
-   \begin{aligned}\vec{u}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-2 & 0 & 0\\-1 & \dfrac{2\sqrt{3}}{3} & 1\end{vmatrix}\\&=\left(0;\ 2;\ -\dfrac{4\sqrt{3}}{3}\right)\end{aligned}
+   \vec{w}_{P_{1}MP_{2}}=\overrightarrow{P_{1}M}\times\overrightarrow{P_{1}P_{2}}
+   \vec{w}_{P_{1}MP_{2}}=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-2 & 0 & 0\\-1 & \dfrac{2\sqrt{3}}{3} & 1\end{vmatrix}=\left(0;\ 2;\ -\dfrac{4\sqrt{3}}{3}\right)
+   \vec{u}=\vec{w}_{P_{1}MP_{2}}
    note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
 15. Площадь сечения  [section-area]
    \vec{u} = \left(0;\ 2;\ -\dfrac{4\sqrt{3}}{3}\right)

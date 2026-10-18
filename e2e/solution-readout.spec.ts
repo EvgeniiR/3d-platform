@@ -21,17 +21,21 @@ import { LIBRARY } from '../src/tasks/library';
 import { solve } from '../src/solve/solvers';
 import { libraryInput } from '../src/tasks/libraryCorpus.testSupport';
 import type { TaskKind } from '../src/solve/types';
+import { FORMULA_FIT_LEAST } from '../src/ui/atoms';
 
 const evidence = '.runs/walkthrough/2026-09-13-school-methods-ui/solution-readout-recovery';
 const normalIds = ['cube-planes-angle', 'cube-line-plane', 'cube-distance-point-plane', 'cube-plane-equation', 'cube-section-triangle'];
 const normalKinds = ['angle-planes', 'angle-line-plane', 'distance-point-plane', 'plane-equation', 'section'];
+// A normal is written \vec{w} (the product) and \vec{n} (the chosen one); the coordinate section proof writes \mathbf m and \mathbf n.
+const PRODUCT = /^\\(?:vec\{w|mathbf m)/;
+const CHOSEN = /^\\(?:vec\{n|mathbf n)/;
 const normalFormulas = LIBRARY.filter(
   (task) => normalKinds.includes(task.kind) && !['cylinder', 'cone', 'sphere'].includes(task.template.id),
 ).flatMap((task) => {
   const result = solve(task.kind, libraryInput(task).input);
   if (!result.ok) throw new Error(`${task.id}: ${result.error}`);
   return result.solution.steps
-    .filter((step) => step.lines.some((line) => /^\\vec\{[nw]/.test(line)))
+    .filter((step) => step.lines.some((line) => PRODUCT.test(line) || CHOSEN.test(line)))
     .flatMap((step) =>
       step.lines.map((tex) => ({
         id: task.id,
@@ -107,21 +111,32 @@ for (const profile of [
         // Only the focused step writes its formulas out, so every step is read in turn.
         let last = -1;
         const overflowing: (string | null)[] = [];
+        const scales: number[] = [];
+        const wrapped: (string | null)[] = [];
         await forEachStep(page, async (row, index) => {
-          if ((await row.locator('annotation').allTextContents()).some((line) => /^\\vec\{w/.test(line))) last = index;
+          if ((await row.locator('annotation').allTextContents()).some((line) => PRODUCT.test(line))) last = index;
           overflowing.push(
             ...(await row
               .locator('.formula--block')
               .evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth + 1).map((node) => node.textContent))),
           );
+          // The share a line is drawn at to fit its card (`Formula`'s `fit`), 1 when it needs none.
+          scales.push(
+            ...(await row
+              .locator('.formula--block')
+              .evaluateAll((nodes) => nodes.map((node) => Number((node as HTMLElement).style.getPropertyValue('--formula-fit') || 1)))),
+          );
+          wrapped.push(...(await row.locator('.formula--block[data-wrap]').evaluateAll((nodes) => nodes.map((node) => node.textContent))));
         });
         expect(last).toBeGreaterThanOrEqual(0);
         expect(overflowing).toEqual([]);
+        expect(Math.min(...scales), 'no line is drawn below the smallest fit share').toBeGreaterThanOrEqual(FORMULA_FIT_LEAST);
+        expect(wrapped).toEqual([]);
         const card = stepRows(page).nth(last);
         await card.locator('button.step').click();
         const lines = await card.locator('annotation').allTextContents();
-        expect(lines.some((line) => /^\\vec\{w/.test(line))).toBe(true);
-        expect(lines.some((line) => /^\\vec\{n/.test(line) && line.includes('\\cdot \\vec{w'))).toBe(true);
+        expect(lines.some((line) => PRODUCT.test(line))).toBe(true);
+        expect(lines.some((line) => CHOSEN.test(line) && /\\cdot \\(?:vec\{w|mathbf m)/.test(line))).toBe(true);
         const dimensions = await card
           .locator('.formula--block')
           .first()
@@ -139,7 +154,7 @@ for (const profile of [
         }
       }
       const failures = await page.evaluate(
-        async ({ formulas, width }) => {
+        async ({ formulas, width, least }) => {
           const host = document.createElement('div');
           host.className = 'formula formula--block';
           host.style.cssText = `position:fixed;left:-10000px;visibility:hidden;width:${width}px`;
@@ -150,13 +165,15 @@ for (const profile of [
           const failures: { id: string; kind: string; tex: string; actual: number }[] = [];
           for (const formula of formulas) {
             host.innerHTML = formula.html;
-            if (host.scrollWidth > width + 1)
+            // A line wider than the card is drawn smaller to fit; it fails only when that needs less than the smallest share.
+            const share = (width / host.scrollWidth) * 0.99;
+            if (host.scrollWidth > width + 1 && share < least)
               failures.push({ id: formula.id, kind: formula.kind, tex: formula.tex, actual: host.scrollWidth });
           }
           host.remove();
           return failures;
         },
-        { formulas: normalFormulas, width: Math.min(...measured.map((row) => row.width)) },
+        { formulas: normalFormulas, width: Math.min(...measured.map((row) => row.width)), least: FORMULA_FIT_LEAST },
       );
       writeFileSync(
         `${evidence}/${profile.id}-width.json`,
@@ -204,7 +221,8 @@ const disclosureCases: { id: string; state: AppState; conclusion: RegExp }[] = [
       ...reducer(createInitialState(), { type: 'load-library-task', task: LIBRARY.find((task) => task.id === 'cube-section-triangle')! }),
       solutionMethod: 'coordinate' as const,
     },
-    conclusion: /Сечение — треугольник/,
+    // The coordinate proof states the section as the intersection of the plane with the solid, a triangle on three vertices.
+    conclusion: /\\alpha\\cap\\mathcal B=BDA_\{1\}/,
   },
   ...(
     [
@@ -245,7 +263,9 @@ test.describe('solution conclusion disclosure', () => {
       await solution.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
       let concluded = false;
       await forEachStep(page, async (row) => {
-        if ((await row.locator('.step__note').filter({ hasText: example.conclusion }).count()) > 0) concluded = true;
+        const notes = await row.locator('.step__note').allTextContents();
+        const formulas = await row.locator('annotation').allTextContents();
+        if ([...notes, ...formulas].some((text) => example.conclusion.test(text))) concluded = true;
       });
       expect(concluded, 'one of the steps states the conclusion').toBe(true);
       if (example.id === 'cone-circle') {

@@ -1,19 +1,18 @@
-import { tr } from '../i18n/messages';
 import { crossLines } from '../geometry/cross';
 import { plainName } from '../math/format';
 import { radIsZero, radSign } from '../math/rad';
 import { type V3, vDot, vEq, vSub } from '../math/vec3';
 import { type PolygonLabel } from './helpers';
 import { type StepKind } from './routes';
-import { NOTE_BUDGET, type Cue, type SolutionStep, fitNote, fitsNote } from './types';
+import { type Cue } from './types';
 import { Face, FaceEdge, Introduced, PremiseDirection, Trace, TraceLine, WalkState } from './traceTypes';
 import { onLine, pointKey, withinSegment } from './traceFaces';
-import { carrierWords, edgeMembership, meetingLine, membershipLine, onFace, reasonText } from './traceSentences';
+import { carrierEvent, edgePlaceEvent, membershipEvent, premiseEvent, parallelogramLandingEvent, onFace } from './traceSentences';
+import { foldTraceText, renderTraceCrossing, renderTraceSection, renderTraceFace, type TraceFaceReason } from './templates/traceDrawings';
 import { inAlpha } from './traceDirections';
 import { faceOf } from './traceReach';
 import { extremes, introduce, outline, pointCue, previousSides, stamp } from './traceBoard';
 import { Direction } from './traceTypes';
-import { edgeIn, extensionSentence, meetingSentence, parallelogramLanding, premiseStep } from './traceSentences';
 
 /**
  * The steps a walk writes once it knows what to draw: continuing an edge to meet a trace, and the trace
@@ -41,15 +40,22 @@ function mergeInto(
 ): boolean {
   const { board } = recipe;
   // A diagonal crossed inside the face needs no continuation, only its meeting with the trace.
-  const clause = inside
-    ? tr(' След пересекает {{0}} в точке {{1}}.', [edge.name.display, point.label.display])
-    : tr(' Продолжим {{0}} до пересечения со следом — точка {{1}}.', [edge.name.display, point.label.display]);
-  const note = board.step.note ?? '';
-  if (board.merged >= MAX_MERGES || !fitsNote(note + clause)) return false;
+  if (board.merged >= MAX_MERGES) return false;
+  const folded = foldTraceText(
+    {
+      kind: 'fold-crossing',
+      trace: { tex: recipe.tex, display: recipe.display },
+      edge: edge.name,
+      point: point.label,
+      inside,
+    },
+    board.step.note ?? '',
+  );
+  if (!folded) return false;
   const [lo, hi] = extremes(board.shown, recipe.direction);
   const nearest = radSign(vDot(vSub(point.at, lo.at), recipe.direction)) < 0 ? lo : hi;
-  board.step.lines.push(`${recipe.tex}\\cap ${edge.name.tex}=${point.label.tex}`);
-  board.step.note = note + clause;
+  board.step.lines.push(folded.line);
+  board.step.note = folded.note;
   board.step.cues.push(
     { kind: 'segment', from: nearest.at, to: point.at, color: 'a', dashed: true },
     inside
@@ -100,22 +106,15 @@ export function continueEdge(w: WalkState, source: Face, edge: FaceEdge, at: V3,
   if (!point.vertex && mergeInto(w, recipe, edge, point, nearerEnd, inside)) return point;
   if (point.vertex) {
     w.shape.push('listing');
-    const through: SolutionStep = {
+    const through = renderTraceCrossing({
+      kind: 'through-vertex',
       id: `traces-through-${plainName(point.label.display)}`,
-      title: tr('След {{0}} проходит через вершину {{1}}', [traceDisplay, point.label.display]),
-      lines: [`${trace}\\cap ${edge.name.tex}=${point.label.tex}`, `${point.label.tex}\\in\\alpha`],
-      note: tr(
-        'Прямая {{0}} — след секущей плоскости на плоскости {{1}}, все её точки лежат в α. Она проходит через вершину {{2}} на {{3}} {{4}}, поэтому {{5}} принадлежит секущей плоскости.',
-        [
-          traceDisplay,
-          carrierWords(source),
-          point.label.display,
-          edge.diagonal ? tr('диагонали') : tr('ребре'),
-          edge.name.display,
-          point.label.display,
-        ],
-      ),
-      cues: [
+      trace: { tex: trace, display: traceDisplay },
+      source: carrierEvent(source),
+      edge: { point: point.label, edge: edge.name, diagonal: !!edge.diagonal, beyond: null },
+      point: point.label,
+      contextCues: [],
+      contentCues: [
         outline(source),
         ...previousSides(w),
         { kind: 'segment', from: lo.at, to: hi.at, color: 'a', dashed: true },
@@ -123,41 +122,24 @@ export function continueEdge(w: WalkState, source: Face, edge: FaceEdge, at: V3,
       ],
       defines: point.label.display,
       view: onFace(source),
-    };
+    });
     w.steps.push(through);
     stamp(w, through);
     return point;
   }
   w.shape.push(inside ? 'listing' : 'outside-point');
-  const line = edge.diagonal ? tr('диагональ') : tr('ребро');
-  const meeting = inside
-    ? tr('пересекаются в точке {{0}}', [point.label.display])
-    : tr('пересекаются: продолжаем {{0}} {{1}} за {{2}} до точки {{3}}', [
-        line,
-        edge.name.display,
-        nearerEnd.name.display,
-        point.label.display,
-      ]);
-  const continued: SolutionStep = {
+  const continued = renderTraceCrossing({
+    kind: 'continue-edge',
     id: `traces-continue-${plainName(edge.fromName.display)}-${plainName(edge.toName.display)}`,
-    title: inside
-      ? tr('След {{0}} пересекает {{1}}', [traceDisplay, edge.name.display])
-      : tr('Продолжаем {{0}} {{1}}', [line, edge.name.display]),
-    lines: [meetingLine(trace, edge, point.label), `${edgeMembership(edge, point.label, at)}\\subset(${other.name.tex})`],
-    note: tr(
-      'Прямые {{0}} и {{1}} лежат в плоскости {{2}} и не параллельны, поэтому {{3}}. Прямая {{4}} лежит и в плоскости {{5}}, значит {{6}} — точка секущей плоскости в плоскости {{7}}.',
-      [
-        traceDisplay,
-        edge.name.display,
-        carrierWords(source),
-        meeting,
-        edge.name.display,
-        carrierWords(other),
-        point.label.display,
-        other.section ? tr('этого сечения') : tr('этой грани'),
-      ],
-    ),
-    cues: [
+    trace: { tex: trace, display: traceDisplay },
+    source: carrierEvent(source),
+    other: carrierEvent(other),
+    inside,
+    nearer: nearerEnd.name,
+    point: point.label,
+    edge: { point: point.label, edge: edge.name, diagonal: !!edge.diagonal, beyond: withinSegment(edge, at) ? null : nearerEnd.name },
+    contextCues: [],
+    contentCues: [
       outline(source),
       ...previousSides(w),
       ...(side
@@ -178,7 +160,7 @@ export function continueEdge(w: WalkState, source: Face, edge: FaceEdge, at: V3,
     ],
     defines: point.label.display,
     view: onFace(source),
-  };
+  });
   w.steps.push(continued);
   stamp(w, continued);
   return point;
@@ -227,73 +209,16 @@ export function drawSection(
   const trace = `${ends[0].label.tex}${ends[1].label.tex}`;
   const traceDisplay = `${ends[0].label.display}${ends[1].label.display}`;
   const name = section.name;
-  const marks = hits.map((hit) => meetingLine(trace, hit.edge, hit.point.label));
-  const where = hits.map((hit) => `${hit.inside ? '' : tr('прямой ')}${hit.edge.name.display}`);
-  const letters = hits.map((hit) => hit.point.label.display);
-  const reach =
-    hits.length === 0
-      ? ''
-      : hits.length === 1
-        ? tr(' до {{0}} — точка {{1}}', [where[0], letters[0]])
-        : tr(' до {{0}} — точки {{1}}', [where.join(tr(' и до ')), letters.join(tr(' и '))]);
-  const lines = [...(w.first ? [`\\alpha=${w.ctx.alphaTex}`] : []), membershipLine(a, section)];
-  let reference: PolygonLabel | null = null;
-  let body: string;
-  const cues: Cue[] = [outline(section), ...previousSides(w)];
-  if (!parallel) {
-    lines.push(membershipLine(b, section));
-    body = tr('{{0}}, {{1}}: обе точки лежат в секущей плоскости и в плоскости сечения, поэтому прямая {{2}} — след α на ней{{3}}.', [
-      reasonText(a, section),
-      reasonText(b, section),
-      traceDisplay,
-      hits.length ? tr('; продолжаем её{{0}}', [reach]) : '',
-    ]);
-  } else {
-    const { premise, along, reason } = parallel;
-    const premiseName = premise.name;
-    const beta = premise.plane;
-    reference = along && !onLine(along, a.at) ? along.name : premiseName;
-    if (along) {
-      lines.push(
-        ...(beta ? [`\\alpha\\parallel(${beta.tex})`, `${premiseName.tex}\\subset(${beta.tex})`] : [`${premiseName.tex}\\parallel\\alpha`]),
-        `${premiseName.tex}\\parallel ${along.name.tex}\\subset(${name.tex})\\ \\Rightarrow\\ ${premiseName.tex}\\parallel(${name.tex})`,
-      );
-      const words = beta
-        ? tr('Плоскости α и ({{0}}) параллельны по условию, прямая {{1}} лежит в ({{2}})', [
-            beta.display,
-            premiseName.display,
-            beta.display,
-          ])
-        : tr('Плоскость α параллельна {{0}} по условию', [premiseName.display]);
-      // ℓ ∥ α and ℓ ∥ an edge of the section: ℓ is parallel to the section's plane too, and then to the line where α meets it.
-      const plain = tr(
-        '{{0}}, а {{1}} ∥ {{2}} ({{3}}), поэтому след α на плоскости сечения параллелен {{4}}; проводим его через {{5}}{{6}}.',
-        [words, premiseName.display, along.name.display, reason, reference.display, a.label.display, reach],
-      );
-      const theorem = tr(
-        '{{0}}, а {{1}} ∥ {{2}} ({{3}}), то есть {{1}} параллельна и плоскости сечения. Прямая, параллельная двум пересекающимся плоскостям, параллельна линии их пересечения: след α на этой плоскости параллелен {{4}}; проводим его через {{5}}{{6}}.',
-        [words, premiseName.display, along.name.display, reason, reference.display, a.label.display, reach],
-      );
-      body = fitNote(theorem, plain);
-      cues.push({ kind: 'segment', from: along.from, to: along.to, color: 'b' });
-    } else if (beta) {
-      lines.push(`\\alpha\\parallel(${beta.tex}),\\ (${name.tex})\\cap(${beta.tex})=${premiseName.tex}`);
-      body = tr(
-        'Плоскости α и ({{0}}) параллельны по условию, а плоскость сечения пересекает ({{1}}) по прямой {{2}}, значит, α — по прямой, параллельной {{3}}; проводим её через {{4}}{{5}}.',
-        [beta.display, beta.display, premiseName.display, premiseName.display, a.label.display, reach],
-      );
-    } else {
-      lines.push(`${premiseName.tex}\\subset(${name.tex}),\\ \\alpha\\parallel ${premiseName.tex}`);
-      body = tr(
-        'α ∥ {{0}} и {{1}} лежит в его плоскости, поэтому α пересекает её по прямой, параллельной {{2}}; проводим её через {{3}}{{4}}.',
-        [premiseName.display, premiseName.display, premiseName.display, a.label.display, reach],
-      );
+  const contextCues: Cue[] = [outline(section), ...previousSides(w)];
+  const cues: Cue[] = [];
+  let reference = parallel?.premise.name ?? null;
+  if (parallel) {
+    if (parallel.along) {
+      reference = !onLine(parallel.along, a.at) ? parallel.along.name : parallel.premise.name;
+      cues.push({ kind: 'segment', from: parallel.along.from, to: parallel.along.to, color: 'b' });
     }
-    cues.push({ kind: 'segment', from: premise.from, to: premise.to, color: 'b', label: premiseName.display });
+    cues.push({ kind: 'segment', from: parallel.premise.from, to: parallel.premise.to, color: 'b', label: parallel.premise.name.display });
   }
-  // The points on a line of their own: with them, the trace's line overflows a phone's column.
-  lines.push(`\\alpha\\cap(${name.tex})=${trace}${reference ? `\\parallel ${reference.tex}` : ''}`);
-  if (marks.length > 0) lines.push(marks.join(',\\ '));
   const extent = [...ready, ...hits.map((hit) => hit.point)];
   const [lo, hi] = extremes(extent, direction);
   cues.push(
@@ -301,32 +226,36 @@ export function drawSection(
     ...ready.map((point) => pointCue(point, 'a')),
     ...hits.map((hit) => pointCue(hit.point, 'result')),
   );
-  const { reason, fact } = section.section!;
-  const whole = `${reason} ${body}`;
-  if (!fitsNote(whole)) {
-    w.steps.push({
-      id: `traces-section-${plainName(name.display)}-plane`,
-      title: tr('Диагональное сечение {{0}}', [name.display]),
-      lines: [fact],
-      note: reason,
-      cues: [outline(section), ...previousSides(w)],
-      view: onFace(section),
-    });
-  }
-  const step: SolutionStep = {
+  const event = {
+    kind: 'diagonal-trace' as const,
     id: `traces-section-${plainName(name.display)}`,
-    title: tr('След на диагональном сечении {{0}}{{1}}', [name.display, reference ? tr(' параллелен {{0}}', [reference.display]) : '']),
-    lines,
-    note: fitNote(whole, body),
-    cues,
+    planeId: `traces-section-${plainName(name.display)}-plane`,
+    section: name,
+    alpha: w.first ? w.ctx.alphaTex : undefined,
+    first: membershipEvent(a, section),
+    trace: { tex: trace, display: traceDisplay },
+    hits: hits.map((hit) => ({ point: hit.point.label, edge: hit.edge.name, inside: hit.inside })),
+    reason: parallel
+      ? { kind: 'parallel' as const, premise: parallel.premise, along: parallel.along, reference: reference!, reason: parallel.reason }
+      : { kind: 'join' as const, second: membershipEvent(b, section) },
+    evidence: section.section!,
+    contextCues,
+    contentCues: cues,
     view: onFace(section),
     ...(hits.length > 0 && !w.ctx.known.some((point) => vEq(point.position, hits[0].point.at))
       ? { defines: hits[0].point.label.display }
       : {}),
   };
+  const rendered = renderTraceSection(event),
+    step = rendered.step;
+  if (rendered.plane) w.steps.push(rendered.plane);
   w.steps.push(step);
   stamp(w, step);
-  w.shape.push('diagonal-section', 'trace', ...hits.filter((hit) => !hit.inside).map((): StepKind => 'outside-point'));
+  w.shape.push(
+    section.section?.auxiliary ? 'aux-plane' : 'diagonal-section',
+    'trace',
+    ...hits.filter((hit) => !hit.inside).map((): StepKind => 'outside-point'),
+  );
   w.first = false;
   w.emitted.set(section.index, {
     at: a.at,
@@ -382,154 +311,51 @@ export function writeFaceTrace(w: WalkState, drawn: FaceTrace): void {
   const trace = `${traceFrom.label.tex}${traceTo.label.tex}`;
   const traceDisplay = `${traceFrom.label.display}${traceTo.label.display}`;
   const fresh = marked ? [marked] : endpoints.filter((p) => !ready.includes(p));
-  // The ends that are vertices share one clause naming the face they belong to; the others lie on its edges.
-  const vertexEnds = fresh.filter((p) => p.vertex).map((p) => p.label.display);
-  const ends = [
-    vertexEnds.length === 0
-      ? ''
-      : vertexEnds.length === 1
-        ? tr('{{0}} — вершина грани {{1}}', [vertexEnds[0], face.name.display])
-        : tr('{{0}} — вершины грани {{1}}', [vertexEnds.join(tr(' и ')), face.name.display]),
-    ...fresh
-      .filter((p) => !p.vertex)
-      .map((p) => tr('{{0}} — пересечение следа с ребром {{1}}', [p.label.display, edgeIn(p, face)!.name.display])),
-  ]
-    .filter(Boolean)
-    .join(', ');
-  const sideText = side
-    ? tr(' Внутри грани след — сторона сечения {{0}}.{{1}}', [sideName, ends ? tr(' Её концы — вершины сечения: {{0}}.', [ends]) : ''])
-    : '';
-  const shortSideText = side ? tr(' Сторона сечения — {{0}}{{1}}.', [sideName, ends ? `; ${ends}` : '']) : '';
-  const cues: Cue[] = [outline(face), ...previousSides(w)];
-  let title: string;
-  let lines: string[];
-  let note: string;
-  // The figure's parallelogram behind a parallel trace's landing, when it has one.
-  let landing: { lines: string[]; note: string } | null = null;
+  const contextCues: Cue[] = [outline(face), ...previousSides(w)];
+  const cues: Cue[] = [];
   const landedOn = marked ?? fresh.find((p) => p.vertex && !vEq(p.at, a.at)) ?? null;
-  // Two points of the plane on the line of one edge put the whole edge in the plane: the trace is the edge.
   const shared = parallel ? undefined : face.edges.find((edge) => onLine(edge, a.at) && onLine(edge, b.at));
-  if (!parallel && shared && side) {
-    title = tr('След на грани {{0}}', [face.name.display]);
-    lines = [
-      ...(w.first ? [`\\alpha=${w.ctx.alphaTex}`] : []),
-      `${a.label.tex},${b.label.tex}\\in ${shared.name.tex}`,
-      `${shared.name.tex}\\subset\\alpha`,
-      `\\alpha\\cap(${face.name.tex})=${shared.name.tex}`,
-    ];
-    note =
-      tr('{{0}} и {{1}} лежат на ребре {{2}} и в секущей плоскости, поэтому всё ребро {{2}} лежит в α и есть след α на грани {{3}}.', [
-        a.label.display,
-        b.label.display,
-        shared.name.display,
-        face.name.display,
-      ]) + shortSideText;
-  } else if (!parallel) {
-    title = side ? tr('След на грани {{0}}', [face.name.display]) : tr('След на плоскости грани {{0}}', [face.name.display]);
-    lines = [
-      ...(w.first ? [`\\alpha=${w.ctx.alphaTex}`] : []),
-      membershipLine(a, face),
-      membershipLine(b, face),
-      `\\alpha\\cap(${face.name.tex})=${trace}`,
-      ...fresh.map((p) => (p.vertex ? `${p.label.tex}\\in ${trace}` : meetingLine(trace, edgeIn(p, face)!, p.label))),
-    ];
-    note =
-      tr('{{0}}, {{1}}: обе точки лежат в секущей плоскости и в плоскости грани {{2}}, поэтому прямая {{3}} — след α на этой грани.', [
-        reasonText(a, face),
-        reasonText(b, face),
-        face.name.display,
-        traceDisplay,
-      ]) + (side ? sideText : tr(' Саму грань секущая плоскость не задевает: след на её плоскости нужен для соседних граней.'));
-  } else if (parallel.kind === 'premise') {
-    const premised = premiseStep(parallel, face, a, trace);
-    landing = parallelogramLanding(w.ctx, face, a, premised.segment, landedOn);
-    title = tr('{{0}} {{1}} параллелен {{2}}', [
-      side ? tr('След на грани') : tr('След на плоскости грани'),
-      face.name.display,
-      premised.reference.display,
-    ]);
-    lines = [
-      ...(w.first ? [`\\alpha=${w.ctx.alphaTex}`] : []),
-      membershipLine(a, face),
-      ...premised.lines,
-      ...(landing?.lines ?? []),
-      ...fresh.filter((p) => !p.vertex).map((p) => meetingLine(trace, edgeIn(p, face)!, p.label)),
-    ];
-    // The theorem sentence goes first; the side's own sentence yields to it when the two do not fit.
-    const tail = (room: number) => (side ? shortSideText : meetingSentence(marked!, face, room));
-    note = fitNote(
-      premised.note + tail(NOTE_BUDGET - premised.note.length),
-      premised.note,
-      premised.fallback + tail(NOTE_BUDGET - premised.fallback.length),
-      premised.fallback,
-    );
-    cues.push(...premised.cues);
+  let reason: TraceFaceReason;
+  let landing: ReturnType<typeof parallelogramLandingEvent> = null;
+  if (!parallel && shared && side) reason = { kind: 'shared-edge', edge: shared.name };
+  else if (!parallel) reason = { kind: 'join' };
+  else if (parallel.kind === 'premise') {
+    const event = premiseEvent(parallel, face, a, trace);
+    landing = parallelogramLandingEvent(w.ctx, face, a, event.segment, landedOn);
+    reason = { kind: 'premise', event };
   } else {
-    // The line through the known point parallel to an edge through that point is the edge
-    // itself; the trace is then drawn parallel to the plane's own edge instead.
     const reference = parallel.kind === 'faces' ? carrier!.shown : onLine(parallel.along, a.at) ? parallel.edge.name : parallel.along.name;
-    title = tr('След на грани {{0}} параллелен {{1}}', [face.name.display, reference.display]);
     const segment = parallel.kind === 'faces' ? carrier!.shown : onLine(parallel.along, a.at) ? parallel.edge : parallel.along;
-    landing = parallelogramLanding(w.ctx, face, a, segment, landedOn);
-    lines = [
-      ...(w.first ? [`\\alpha=${w.ctx.alphaTex}`] : []),
-      membershipLine(a, face),
-      // Each statement on its own line: joined by a comma they overflow the narrow column.
-      ...(parallel.kind === 'line'
-        ? [`${parallel.edge.name.tex}\\subset\\alpha`, `${parallel.edge.name.tex}\\parallel ${parallel.along.name.tex}`]
-        : [
-            `(${parallel.carrier.name.tex})\\parallel(${face.name.tex})`,
-            `\\alpha\\cap(${parallel.carrier.name.tex})=${carrier!.shown.tex}`,
-          ]),
-      `\\alpha\\cap(${face.name.tex})=${trace}\\parallel ${reference.tex}`,
-      ...(landing?.lines ?? []),
-      ...fresh.filter((p) => !p.vertex).map((p) => meetingLine(trace, edgeIn(p, face)!, p.label)),
-    ];
-    note =
-      (parallel.kind === 'line'
-        ? tr(
-            'Плоскость сечения проходит через прямую {{0}}, параллельную {{1}} ({{2}}), поэтому она пересекает плоскость грани {{3}} по прямой, параллельной {{4}}, — проводим её через {{5}}.',
-            [
-              parallel.edge.name.display,
-              parallel.along.name.display,
-              parallel.reason,
-              face.name.display,
-              reference.display,
-              a.label.display,
-            ],
-          )
-        : tr(
-            'Грани {{0}} и {{1}} параллельны ({{2}}), а две параллельные плоскости третья пересекает по параллельным прямым: проводим след через {{3}} параллельно {{4}}.',
-            [parallel.carrier.name.display, face.name.display, parallel.reason, a.label.display, reference.display],
-          )) + shortSideText;
-    if (parallel.kind === 'line') {
-      cues.push(
-        { kind: 'segment', from: parallel.edge.from, to: parallel.edge.to, color: 'b' },
-        { kind: 'segment', from: parallel.along.from, to: parallel.along.to, color: 'b' },
-      );
-    } else {
-      cues.push({ kind: 'segment', from: carrier!.shown.from, to: carrier!.shown.to, color: 'b', label: carrier!.shown.display });
-    }
+    landing = parallelogramLandingEvent(w.ctx, face, a, segment, landedOn);
+    reason =
+      parallel.kind === 'line'
+        ? { kind: 'parallel-line', edge: parallel.edge, along: parallel.along, reference, reason: parallel.reason }
+        : { kind: 'parallel-faces', carrier: parallel.carrier.name, shown: carrier!.shown, reference, reason: parallel.reason };
   }
-  // The meeting with an edge's line, when it is off the edge, is on its extension.
-  if (marked && !(parallel && parallel.kind === 'premise' && !side)) note += extensionSentence(marked, face, NOTE_BUDGET - note.length);
-  // The notes of these steps are the longest of the method: the parallelogram is named where the sentence fits, and always in the formulas.
-  if (landing) note = fitNote(`${note} ${landing.note}`, note);
   const spans = side && ((vEq(lo.at, side[0]) && vEq(hi.at, side[1])) || (vEq(lo.at, side[1]) && vEq(hi.at, side[0])));
   if (!spans) cues.push({ kind: 'segment', from: lo.at, to: hi.at, color: 'a', dashed: true });
   if (side) cues.push({ kind: 'segment', from: side[0], to: side[1], color: 'result', label: sideName });
   cues.push(...ready.map((p) => pointCue(p, 'a')), ...fresh.map((p) => pointCue(p, 'result')));
-  const step: SolutionStep = {
+  const step = renderTraceFace({
+    kind: 'face-trace',
     id: `traces-face-${plainName(face.name.display)}`,
-    title,
-    lines,
-    note,
-    cues,
+    face: face.name,
+    alpha: w.first ? w.ctx.alphaTex : undefined,
+    first: membershipEvent(a, face),
+    second: parallel ? null : membershipEvent(b, face),
+    trace: { tex: trace, display: traceDisplay },
+    side: side ? sideName : null,
+    fresh: fresh.map((p) => membershipEvent(p, face)),
+    reason,
+    landing,
+    marked: marked ? edgePlaceEvent(marked, face) : null,
+    contextCues,
+    contentCues: cues,
     view: onFace(face),
     ...(fresh.length > 0 && !fresh[0].given && !w.ctx.known.some((point) => vEq(point.position, fresh[0].at))
       ? { defines: fresh[0].label.display }
       : {}),
-  };
+  });
   w.steps.push(step);
   stamp(w, step);
   w.shape.push('trace');

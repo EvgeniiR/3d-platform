@@ -5,6 +5,9 @@ import { RAD_ONE, radAbs, radEq, radSign, type Rad } from '../../math/rad';
 import type { Application, Claim, LineRef, PointId, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { substitutionLines } from '../helpers';
 import { createMathNames, type MathApplicationContext } from './math';
+import { factKey } from '../claim/identity';
+import { sectionNativeFaces } from '../rules/sectionIncidence';
+import { directedEqualityTex, parallelRelationTex } from './parallelRelation';
 import type { AngleFragmentRenderer, MathRuntime } from './angleTypes';
 
 const NOTES = {
@@ -42,13 +45,6 @@ const NOTE_BASES: Readonly<Record<keyof typeof NOTES, number>> = {
   'section.collinear-directions': 65,
   'section.boundary': 108,
 };
-/**
- * A directed equality in school form: the segments are parallel (or, for a negative scale, parallel and oppositely
- * directed, `\\uparrow\\downarrow`) and the lengths are in a ratio; no vectors, and a factor of one is not written.
- */
-export function directedEqualityTex(first: string, second: string, factor: string | null, opposite = false): string {
-  return `${first}${opposite ? '\\uparrow\\downarrow ' : '\\parallel '}${second},\\quad ${first}=${factor ? `${factor}\\,` : ''}${second}`;
-}
 /** Bounds canonical auxiliary suffixes even when authored names reserve preferred labels. */
 export function sectionPointLabelBound(snapshot: ProofSnapshot, point: PointId): number {
   const record = snapshot.points[point];
@@ -62,6 +58,14 @@ export function sectionIncidenceNoteProfile(app: Application, snapshot: ProofSna
   const b = app.binding;
   if (!(b.kind in NOTE_BASES)) return null;
   let bound = NOTE_BASES[b.kind as keyof typeof NOTES];
+  if (
+    b.kind === 'section.boundary' &&
+    snapshot.figure &&
+    sectionNativeFaces(snapshot.figure).some(
+      (face) => factKey({ kind: 'convex-polygon', cycle: face }) === factKey({ kind: 'convex-polygon', cycle: b.cycle }),
+    )
+  )
+    bound = 180;
   if (b.kind === 'construction.line-intersection') bound += sectionPointLabelBound(snapshot, b.point);
   if (b.kind === 'construction.parallel-intersection')
     bound += [b.through, ...b.direction, b.point, ...b.carrier].reduce((sum, point) => sum + sectionPointLabelBound(snapshot, point), 0);
@@ -75,8 +79,9 @@ export function sectionIncidenceProfile(app: Application, _consumed: ReadonlyMap
     case 'section.noncollinear':
     case 'section.nonparallel':
     case 'construction.line-intersection':
-    case 'section.parallel-membership':
       return 1;
+    case 'section.parallel-membership':
+      return 4;
     case 'section.noncollinear-area':
     case 'section.direction-contained':
     case 'section.direction-transfer':
@@ -144,6 +149,10 @@ export function createSectionGeometry(context: MathApplicationContext) {
     value(symbol, number);
     return symbol;
   };
+  const relation = { line: segment, tex };
+  const row = (value: string | null) => {
+    if (value) add(value);
+  };
   const claim = (c: Claim) => {
     switch (c.kind) {
       case 'in-plane':
@@ -163,19 +172,20 @@ export function createSectionGeometry(context: MathApplicationContext) {
         add(`${tex(c.triangle[2])}\\notin (${line([c.triangle[0], c.triangle[1]])})`);
         break;
       case 'parallel-directions':
-        add(`${segment(c.first)}\\parallel ${segment(c.second)}`);
+        row(parallelRelationTex(c.first, c.second, relation));
         break;
       case 'not-parallel-directions':
         add(`${segment(c.first)}\\nparallel ${segment(c.second)}`);
         break;
       case 'equal-directed-segments':
-        add(directedEqualityTex(segment(c.first), segment(c.second), null));
+        row(directedEqualityTex(c.first, c.second, relation, null));
         break;
       case 'directed-scale':
-        add(
+        row(
           directedEqualityTex(
-            segment(c.first),
-            segment(c.second),
+            c.first,
+            c.second,
+            relation,
             radEq(radAbs(c.scale), RAD_ONE) ? null : coefficient(radAbs(c.scale)),
             radSign(c.scale) < 0,
           ),
@@ -297,12 +307,17 @@ export function createSectionIncidenceTemplate(snapshot: ProofSnapshot, proof: R
         );
         break;
       case 'section.parallel-membership':
+        inputs.forEach(g.claim);
         g.claim(app.outputs.find((claim) => claim.kind === 'line-in-plane')!);
         break;
       case 'section.collinear-directions':
         title = tr('Отрезки на одной прямой');
         g.add(`${[...new Set([...b.first, ...b.second])].map(g.names.tex).join(',')}\\in (${g.segment(b.carrier)})`);
-        app.outputs.forEach(g.claim);
+        // The segments are on one line: their directions are parallel vectors, not two parallel lines.
+        for (const claim of app.outputs)
+          if (claim.kind === 'parallel-directions')
+            g.add(`\\overrightarrow{${g.segment(claim.first)}}\\parallel\\overrightarrow{${g.segment(claim.second)}}`);
+          else g.claim(claim);
         break;
       case 'section.boundary':
         title = tr('Контур сечения');
@@ -310,6 +325,17 @@ export function createSectionIncidenceTemplate(snapshot: ProofSnapshot, proof: R
         b.faces.forEach((face, i) => g.add(`${g.segment([b.cycle[i], b.cycle[(i + 1) % b.cycle.length]])}\\subset (${g.polygon(face)})`));
         g.add(`\\Sigma=${g.polygon(b.cycle)}`);
         g.planes.push(b.plane);
+        if (
+          snapshot.figure &&
+          sectionNativeFaces(snapshot.figure).some(
+            (face) => factKey({ kind: 'convex-polygon', cycle: face }) === factKey({ kind: 'convex-polygon', cycle: b.cycle }),
+          )
+        )
+          g.notes.push(
+            tr(
+              'Секущая плоскость проходит через три неколлинеарные вершины указанной грани и совпадает с её плоскостью. Выпуклость многогранника гарантирует, что сечение является всей этой гранью.',
+            ),
+          );
         break;
     }
     if (!g.notes.length) g.notes.push(tr(note));

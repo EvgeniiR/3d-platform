@@ -9,6 +9,7 @@ import { vDot, vLenSq, vScale, vSub, type V3 } from '../math/vec3';
 import type { BodyGeometry } from '../model/bodies';
 import { factorTex } from './helpers';
 import type { Cue, Pt, SolutionStep } from './types';
+import { coneRadiusWitnessCues, sphereRadiusWitnessCues, type CircleRadiusWitness } from './roundSectionWitnesses';
 
 function normalEquation(plane: Plane, scale?: MeasureScale | null): { normal: V3; equation: string; constant: ReturnType<typeof vDot> } {
   let normal = simplifyDirection(plane.normal).vector;
@@ -70,12 +71,17 @@ export function sphereSectionRadiusStep(
   distanceSq: BodyGeometry['radiusSq'],
   planeCue: Cue,
   centerCue: Cue,
+  center: V3,
+  centerName: string,
+  witness: CircleRadiusWitness | null,
+  bodyCenterName?: string,
 ): SolutionStep {
   const radius = rootValue(radiusSq),
     bodyRadius = rootValue(body.radiusSq);
   return {
     id: 'body-section-circle',
     title: radIsZero(distanceSq) ? tr('Большой круг') : tr('Радиус сечения по теореме Пифагора'),
+    ...(witness?.introduced ? { defines: displayName(witness.point.name) } : {}),
     lines: radIsZero(distanceSq)
       ? [`R=r=${lengthAnswer(bodyRadius)}`]
       : [
@@ -86,9 +92,12 @@ export function sphereSectionRadiusStep(
     note: radIsZero(distanceSq)
       ? tr('Расстояние d = 0: плоскость проходит через центр шара. Её сечение — большой круг с тем же центром и радиусом r.')
       : tr(
-          'Соединим любую точку окружности с центром шара и с основанием перпендикуляра. Так как d > 0, получаем невырожденный прямоугольный треугольник: гипотенуза r, катеты d и R.',
+          'Берём точку {{0}} на окружности сечения и соединяем её с центром шара и основанием перпендикуляра. При d > 0 получаем прямоугольный треугольник: гипотенуза r, катеты d и R.',
+          [displayName(witness!.point.name)],
         ),
-    cues: [planeCue, centerCue],
+    cues: witness
+      ? [{ ...planeCue, color: 'aux' }, ...sphereRadiusWitnessCues(body, center, centerName, witness, bodyCenterName)]
+      : [planeCue, centerCue],
   };
 }
 
@@ -100,6 +109,8 @@ export function roundCircleRadiusSteps(
   centerName: string,
   radiusSq: BodyGeometry['radiusSq'],
   scale?: MeasureScale | null,
+  witness?: CircleRadiusWitness | null,
+  bodyCenterName?: string,
 ): SolutionStep[] | null {
   const { normal, constant } = normalEquation(plane);
   const coordinate = coordinateAxis(normal);
@@ -110,6 +121,7 @@ export function roundCircleRadiusSteps(
   const radius = rootValue(radiusSq),
     bodyRadius = rootValue(body.radiusSq);
   if (body.kind === 'sphere') {
+    if (!witness && !radIsZero(vLenSq(vSub(body.center, center)))) return null;
     const gap = radSub(vDot(normal, body.center), constant);
     const distanceSq = vLenSq(vSub(body.center, center));
     const distance = rootValue(distanceSq);
@@ -142,7 +154,7 @@ export function roundCircleRadiusSteps(
             ),
         cues: [planeCue, centerCue, { kind: 'segment', from: body.center, to: center, color: 'aux', label: 'd' }],
       },
-      sphereSectionRadiusStep(body, radiusSq, distanceSq, planeCue, centerCue),
+      sphereSectionRadiusStep(body, radiusSq, distanceSq, planeCue, centerCue, center, centerName, witness ?? null, bodyCenterName),
     ];
   }
   const far = body.kind === 'cylinder' ? body.top : body.apex;
@@ -209,11 +221,17 @@ export function roundCircleRadiusSteps(
     ];
   }
   const baseSection = radIsZero(t);
+  if (!baseSection && !witness) return null;
+  const similarityCues = baseSection ? null : coneRadiusWitnessCues(body, center, centerName, ratio, witness!);
+  if (!baseSection && !similarityCues) return null;
   return [
     location,
     {
       id: 'body-section-circle',
       title: baseSection ? tr('Сечение совпадает с основанием') : tr('Радиус сечения из подобия'),
+      ...(!baseSection
+        ? { definedPoints: [...(witness!.introduced ? [displayName(witness!.point.name)] : []), displayName(witness!.basePointName)] }
+        : {}),
       lines: baseSection
         ? [`R=r=${lengthAnswer(bodyRadius)}`]
         : [
@@ -226,9 +244,10 @@ export function roundCircleRadiusSteps(
       note: baseSection
         ? tr('При t = 0 плоскость сечения является плоскостью основания, поэтому высота конуса для площади этого сечения не нужна.')
         : tr(
-            'В осевой плоскости радиусы основания и сечения параллельны и перпендикулярны оси. Прямоугольные треугольники с общей вершиной подобны по двум углам, поэтому радиусы относятся как высоты малого и исходного конусов. Высота h₁ — расстояние от вершины до плоскости сечения.',
+            'Через точку {{0}} сечения проводим образующую до точки {{1}} основания. В общей осевой плоскости радиусы параллельны и перпендикулярны оси. Прямоугольные треугольники подобны по двум углам, поэтому R : r = h₁ : h.',
+            [displayName(witness!.point.name), displayName(witness!.basePointName)],
           ),
-      cues: [planeCue, centerCue, { kind: 'segment', from: center, to: far, color: 'aux', label: 'h₁' }],
+      cues: similarityCues ?? [planeCue, centerCue],
     },
   ];
 }

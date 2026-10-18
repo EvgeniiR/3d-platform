@@ -409,6 +409,12 @@ export class Viewport {
     this.dashing.refresh();
   }
 
+  /** Only a solution step, never a hover or projection guide, may turn the automatic camera. */
+  revealCues(cues: readonly Cue[]): void {
+    this.invalidate();
+    this.rig.revealCues(cues);
+  }
+
   setSelection(pointIds: readonly string[]): void {
     this.invalidate();
     this.selectedIds = [...pointIds];

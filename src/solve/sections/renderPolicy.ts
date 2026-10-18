@@ -1,3 +1,8 @@
+import { sectionSemanticNoteEnvelope } from '../templates/sectionSemantic';
+import { genericSectionPartitions, genericSectionPriority } from './genericPresentation';
+import { parallelogramTraceNoteProfile } from '../templates/parallelogramTrace';
+import { regularHexagonNoteProfile } from '../templates/regularHexagon';
+import { perpendicularOffsetLengthNoteProfile } from '../templates/perpendicularOffsetLength';
 /** Finite semantic contractions; ranking and display use this same immutable snapshot-bound policy. */
 import { RAD_ONE, radEq } from '../../math/rad';
 import { radToPlain, radToTex } from '../../math/format';
@@ -8,7 +13,7 @@ import { sectionRatiosNoteProfile } from '../templates/sectionRatios';
 import { incidenceSeparationNoteProfile } from '../templates/incidenceSeparation';
 import { projectionDivisionNoteProfile } from '../templates/projectionDivision';
 import { positionNoteProfile } from '../templates/positions';
-import { factKey } from '../claim/identity';
+import { factKey, isImmutableData } from '../claim/identity';
 import { figureFaces } from '../claim/sectionTruth';
 import type { Application, ProofSnapshot, RenderBlock, RenderPolicy, ReplayedProof } from '../claim/types';
 import { SECTION_INCIDENCE_RULES } from '../rules/sectionIncidence';
@@ -17,7 +22,12 @@ import { SECTION_RATIO_RULES } from '../rules/sectionRatios';
 import { consumedSlots } from '../templates/math';
 import { sectionFormulaProfile } from './templates';
 import { sectionAreaRelationsNoteProfile } from '../templates/sectionAreaRelations';
+import { parallelPropertiesNoteProfile } from '../templates/parallelProperties';
+import { sectionParallelogramAreaNoteProfile } from '../templates/sectionParallelogramArea';
+import { generalDefinitionsNoteProfile } from '../templates/generalDefinitions';
+import { cosineLengthNoteProfile } from '../templates/cosineLength';
 import { solidMeasuresNoteProfile } from '../templates/solidMeasures';
+import { midpointSectionTeachingModel } from './midpointSectionTeaching';
 import { sectionTeachingModel, teachingGroups, teachingPartitions } from './teachingModel';
 
 const CORNER_RULES = new Set<string>(
@@ -27,6 +37,8 @@ for (const id of [
   'source.admit',
   'definition.box',
   'definition.regular-base',
+  'regular.hexagon-directions',
+  'regular.hexagon-centre-directions',
   'incidence.definition',
   'incidence.affine',
   'incidence.line-in-plane',
@@ -34,6 +46,9 @@ for (const id of [
   'parallel.on-line',
   'parallel.midpoint-transfer',
   'section.parallelogram',
+  'section.parallel-intercept',
+  'definition.general-base',
+  'definition.general-extrusion',
 ])
   CORNER_RULES.add(id);
 const FOOT_RULES = new Set([
@@ -103,8 +118,9 @@ function homotheticGroups(
   snapshot: ProofSnapshot,
   proof: ReplayedProof,
   blocks: readonly RenderBlock[],
+  profile?: SectionProofProfile,
 ): readonly (readonly string[])[] | null {
-  if (sectionCapability(snapshot)?.family !== 'homothetic-section') return null;
+  if ((profile ? profile.capability() : sectionCapability(snapshot))?.family !== 'homothetic-section') return null;
   const archive = new Map(proof.applications.map((app) => [app.id, app]));
   const root = archive.get(proof.root.app);
   const homotheties = proof.applications.filter((app) => app.binding.kind === 'section.area-homothety');
@@ -153,6 +169,7 @@ function homotheticGroups(
  * Substitution slots are added separately. These are structural envelopes, never rendered text.
  */
 const SHARED_NOTES: Readonly<Record<string, readonly [prose: number, pointSlots?: number]>> = {
+  'inverse.box-edge': [129, 2],
   'definition.box': [114],
   'definition.prism': [105],
   'definition.regular-base': [0],
@@ -163,6 +180,7 @@ const SHARED_NOTES: Readonly<Record<string, readonly [prose: number, pointSlots?
   'parallel.on-line': [67],
   'parallel.midpoint-transfer': [147],
   'parallel.perpendicular-transfer': [119],
+  'perpendicular.parallel-normal': [160],
   'construction.midpoint': [43, 3],
   'construction.foot-line': [71, 4],
   'perpendicular.plane-direction': [75],
@@ -173,11 +191,15 @@ const SHARED_NOTES: Readonly<Record<string, readonly [prose: number, pointSlots?
   'metric.pythagoras': [54],
   'metric.pythagoras-leg': [111],
   'metric.right-triangle-altitude': [151],
-  'metric.equal-segment': [59],
+  'metric.equal-segment': [110],
+  'metric.right-triangle-offset-altitude': [245],
   'metric.pythagoras-converse': [207],
   'metric.isosceles-altitude': [165],
   'metric.foot-line-lengths': [226],
   'angle.cosine': [114],
+  'angle.equilateral': [140],
+  'angle.scaled-rays': [240],
+  'metric.congruent-right-triangles': [210],
   'angle.right-ratio': [146],
   'angle.rays-directions': [123],
   'angle.linear-dihedral': [105],
@@ -188,14 +210,23 @@ const SHARED_NOTES: Readonly<Record<string, readonly [prose: number, pointSlots?
   'area.edge-scale': [113],
   'section.parallelogram': [161],
   'section.diagonal-midpoints': [123],
+  'section.parallelogram-bimedian': [200],
   'section.equal-length': [108],
   'section.area-rectangle': [81],
   'section.area-perpendicular-diagonals': [152],
   'section.area-fan': [136],
   'section.area-corner-cuts': [167],
   'section.area-goal': [108],
+  'section.polygon-partition': [190],
+  'section.area-partition': [190],
+  'section.area-trapezoid-strip': [230],
+  'polygon.projection-convex': [220],
+  'regular.transversal-direction': [180],
+  'regular.transversal-division': [270],
   'regular.centre': [90],
   'regular.radius': [240],
+  'section.pyramid-lateral-congruence': [180],
+  'section.congruent-cevians': [240],
   'regular.side-altitude': [138],
   'pyramid.height-direction': [84],
   'pyramid.stated-height': [31],
@@ -204,6 +235,13 @@ const SHARED_NOTES: Readonly<Record<string, readonly [prose: number, pointSlots?
 };
 
 function sharedNoteEnvelope(app: Application, snapshot: ProofSnapshot, proof: ReplayedProof): number {
+  const general =
+    parallelPropertiesNoteProfile(app) ??
+    perpendicularOffsetLengthNoteProfile(app) ??
+    sectionParallelogramAreaNoteProfile(app) ??
+    generalDefinitionsNoteProfile(app, snapshot) ??
+    cosineLengthNoteProfile(app, snapshot);
+  if (general !== null) return general;
   const point = (id: string) => sectionPointLabelBound(snapshot, id);
   const largest = Math.max(1, ...Object.keys(snapshot.points).map(point));
   const plane = (id: string) => {
@@ -255,9 +293,15 @@ function sharedNoteEnvelope(app: Application, snapshot: ProofSnapshot, proof: Re
     return 66 + 2 * [...b.line, ...b.first, ...b.second].reduce((n, p) => n + point(p), 0) + point(b.intersection) + 2 * plane(b.plane);
   if (b.kind === 'angle.planes') return 96 + plane(b.first) + plane(b.second);
   if (b.kind === 'section.area-projection') return 205 + plane(b.second);
-  if (b.kind === 'section.shape') return 190 + b.cycle.reduce((n, p) => n + point(p), 0);
+  if (b.kind === 'section.kind-goal')
+    return (
+      (b.value === 'square' ? 24 : b.value === 'equilateral-triangle' ? 45 : b.value === 'isosceles-triangle' ? 170 : 220) +
+      b.cycle.reduce((n, p) => n + point(p), 0)
+    );
+  if (b.kind === 'section.shape') return (b.property === 'isosceles-triangle' ? 96 : 190) + b.cycle.reduce((n, p) => n + point(p), 0);
   if (b.kind === 'projection.foot-line') return 150 + 11 * largest; // Includes the possible extension sentence.
   if (b.kind === 'construction.division') return 72 + 4 * largest + radToPlain(b.t).length;
+  if (b.kind === 'metric.division-pair') return 160 + [b.a, b.b, b.first, b.second, b.a, b.b].reduce((sum, p) => sum + point(p), 0);
   if (b.kind === 'metric.affine-length' || b.kind === 'metric.division-length') {
     const parents = app.premises.map((ref) => proof.applications.find((a) => a.id === ref.app)?.outputs[ref.output]);
     const numbers = parents.filter((c) => c?.kind === 'division').map((c) => Math.max(radToPlain(c.t).length, radToTex(c.t).length));
@@ -268,9 +312,168 @@ function sharedNoteEnvelope(app: Application, snapshot: ProofSnapshot, proof: Re
   return envelope[0] + (envelope[1] ?? 0) * largest;
 }
 
+interface SectionProofProfile {
+  readonly capability: () => ReturnType<typeof sectionCapability>;
+  readonly rows: (app: Application) => number;
+  readonly note: (app: Application) => number;
+}
+
+function splitSectionBlock(
+  block: RenderBlock,
+  proof: ReplayedProof,
+  snapshot: ProofSnapshot,
+  profile?: SectionProofProfile,
+): readonly (readonly string[])[] {
+  const consumed = profile ? undefined : consumedSlots(proof);
+  const apps = block.applications;
+  const rows = apps.map((app) => (profile ? profile.rows(app) : sectionFormulaProfile(app, consumed!, proof)));
+  if (rows.some((n) => !Number.isSafeInteger(n) || n < 0 || n > 9)) throw new Error('Section fragment exceeds its row budget');
+  const notes = apps.map((app) => (profile ? profile.note(app) : sectionNoteEnvelope(app, snapshot, proof)));
+  // Minimise contiguous blocks without moving a dependency or stranding a zero-row explanation.
+  const partitions: (string[][] | undefined)[] = Array(apps.length + 1);
+  partitions[apps.length] = [];
+  // At equal block count, balance H stages by their fixed physical-row envelopes.
+  // This never changes mathematical cost or the original non-H policy.
+  const balanced = (profile ? profile.capability() : sectionCapability(snapshot))?.family === 'homothetic-section';
+  const load: number[] = Array(apps.length + 1).fill(Infinity);
+  load[apps.length] = 0;
+  for (let start = apps.length - 1; start >= 0; start--) {
+    let rowCount = 0,
+      noteCount = 0;
+    for (let end = start; end < apps.length; end++) {
+      rowCount += rows[end];
+      noteCount += notes[end] + (notes[end] && noteCount ? 1 : 0);
+      if (rowCount > 9 || noteCount > 340) break;
+      if (!rowCount && rows.some(Boolean)) continue;
+      const tail = partitions[end + 1];
+      if (!tail) continue;
+      const candidate = [apps.slice(start, end + 1).map((app) => app.id), ...tail];
+      const score = rowCount * rowCount + load[end + 1];
+      if (
+        !partitions[start] ||
+        candidate.length < partitions[start]!.length ||
+        (candidate.length === partitions[start]!.length && (!balanced || score <= load[start]))
+      ) {
+        partitions[start] = candidate;
+        load[start] = score;
+      }
+    }
+  }
+  if (!partitions[0])
+    throw new Error(
+      `Section fragments have no complete partition within nine rows and 340 note characters: ${apps.map((a, i) => `${a.rule}:${rows[i]}:${notes[i]}`).join(',')}`,
+    );
+  return partitions[0];
+}
+
+/** A triangular edge-point cut has an incidence argument, a side calculation and
+ * a conclusion. Partition the complete checked DAG before heuristic inlining so
+ * authored endpoint/face order cannot interleave unrelated parts of the lesson. */
+function nativeEdgeTrianglePartitions(
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+  profile?: SectionProofProfile,
+): readonly (readonly string[])[] | null {
+  const cap = profile ? profile.capability() : sectionCapability(snapshot);
+  if (cap?.family !== 'native-section' || cap.orbit !== 'box-edge-point-triangle') return null;
+  const boundary = proof.applications.find((app) => app.rule === 'section.boundary');
+  if (!boundary) return null;
+  const boundaryChain = new Set([boundary.id, ...ancestry(proof).get(boundary.id)!]);
+  const metricRules = new Set([
+    'source.admit',
+    'definition.box',
+    'incidence.definition',
+    'incidence.affine',
+    'parallel.on-line',
+    'parallel.perpendicular-transfer',
+    'metric.division-length',
+    'metric.pythagoras',
+  ]);
+  const conclusionRules = new Set([
+    'section.shape',
+    'section.kind-goal',
+    'area.heron',
+    'area.equilateral',
+    'section.area-fan',
+    'section.area-goal',
+  ]);
+  const groups: Application[][] = [[], [], []];
+  for (const app of proof.applications) {
+    if (boundaryChain.has(app.id)) groups[0].push(app);
+    else if (metricRules.has(app.rule)) groups[1].push(app);
+    else if (conclusionRules.has(app.rule)) groups[2].push(app);
+    else return null;
+  }
+  const nonempty = groups.filter((group) => group.length);
+  return acyclic(nonempty)
+    ? nonempty.flatMap((applications, at) =>
+        splitSectionBlock(
+          {
+            id: `native-edge-triangle-${at}`,
+            applications,
+            dependsOn: [],
+            grouped: true,
+          },
+          proof,
+          snapshot,
+          profile,
+        ),
+      )
+    : null;
+}
+
+/** A native label proof has four semantic phases; the kernel validates the full
+ * partition before inlining and splits each phase at the ordinary row/note bounds. */
+function nativeKindPartitions(
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+  profile?: SectionProofProfile,
+): readonly (readonly string[])[] | null {
+  const cap = profile ? profile.capability() : sectionCapability(snapshot);
+  if (snapshot.section?.kind !== 'section-kind' || cap?.family !== 'native-section' || snapshot.figure?.kind !== 'box') return null;
+  const boundary = proof.applications.find((app) => app.rule === 'section.boundary');
+  if (!boundary) return null;
+  const ancestors = ancestry(proof),
+    boundaryApps = ancestors.get(boundary.id)!;
+  const groups: Application[][] = [[], [], [], []];
+  for (const app of proof.applications) {
+    if (app.rule === 'definition.box' || app.rule === 'section.parallelogram') groups[0].push(app);
+    else if (app.id === boundary.id || boundaryApps.has(app.id)) groups[1].push(app);
+    else if (app.rule === 'source.admit' || app.rule === 'metric.pythagoras') groups[2].push(app);
+    else if (
+      ['section.shape', 'section.kind-goal', 'incidence.definition', 'incidence.line-in-plane', 'perpendicular.plane-direction'].includes(
+        app.rule,
+      )
+    )
+      groups[3].push(app);
+    else return null;
+  }
+  if (!groups[0].some((app) => app.rule === 'section.parallelogram')) groups[2].unshift(...groups[0].splice(0));
+  const nonempty = groups.filter((group) => group.length);
+  return acyclic(nonempty)
+    ? nonempty.flatMap((applications, i) =>
+        splitSectionBlock(
+          {
+            id: `native-kind-${i}`,
+            applications,
+            dependsOn: [],
+            grouped: true,
+          },
+          proof,
+          snapshot,
+          profile,
+        ),
+      )
+    : null;
+}
+
 /** All decisions use exact rule/binding structure and label-size bounds, independent of locale. */
 export function sectionNoteEnvelope(app: Application, snapshot: ProofSnapshot, proof: ReplayedProof): number {
+  if (app.binding.kind === 'section.area-goal' || (app.binding.kind === 'section.area-fan' && app.binding.triangles.length === 1)) return 0;
   return (
+    sectionSemanticNoteEnvelope(app, proof) ??
+    regularHexagonNoteProfile(app) ??
+    parallelogramTraceNoteProfile(app) ??
     sectionAreaRelationsNoteProfile(app) ??
     solidMeasuresNoteProfile(app, snapshot) ??
     incidenceSeparationNoteProfile(app) ??
@@ -283,20 +486,84 @@ export function sectionNoteEnvelope(app: Application, snapshot: ProofSnapshot, p
 }
 
 export function createSectionRenderPolicy(snapshots: readonly ProofSnapshot[]): RenderPolicy {
-  if (!snapshots.length || snapshots.length > 2 || snapshots.some((s) => !s.section))
-    throw new Error('Section render policy needs one or two admitted snapshots');
+  if (!snapshots.length || snapshots.some((s) => !s.section)) throw new Error('Section render policy needs admitted section snapshots');
   const byId = new Map(snapshots.map((s) => [s.id, s]));
   const selected = (proof: ReplayedProof) => {
     const snapshot = byId.get(proof.snapshot);
     if (!snapshot) throw new Error('Section render proof is outside its admitted plans');
     return snapshot;
   };
+  // Only semantic models and structural envelopes are retained. Names and localized
+  // strings are produced later by templates, independently of this policy's lifetime.
+  const lazy = <T>(read: () => T): (() => T) => {
+    let ready = false;
+    let value: T;
+    return () => {
+      if (!ready) {
+        value = read();
+        ready = true;
+      }
+      return value;
+    };
+  };
+  const describe = (proof: ReplayedProof, snapshot: ProofSnapshot) => {
+    const consumed = lazy(() => consumedSlots(proof));
+    const rowCounts = new Map<Application, number>(),
+      noteBounds = new Map<Application, number>();
+    const memoNumber = (values: Map<Application, number>, app: Application, read: () => number) => {
+      const known = values.get(app);
+      if (known !== undefined) return known;
+      const value = read();
+      values.set(app, value);
+      return value;
+    };
+    const profile: SectionProofProfile = {
+      capability: lazy(() => sectionCapability(snapshot)),
+      rows: (app) => memoNumber(rowCounts, app, () => sectionFormulaProfile(app, consumed(), proof)),
+      note: (app) => memoNumber(noteBounds, app, () => sectionNoteEnvelope(app, snapshot, proof)),
+    };
+    return {
+      profile,
+      midpoint: lazy(() => midpointSectionTeachingModel(snapshot, proof)),
+      teaching: lazy(() => sectionTeachingModel(snapshot, proof)),
+      nativeEdge: lazy(() => nativeEdgeTrianglePartitions(snapshot, proof, profile)),
+      nativeKind: lazy(() => nativeKindPartitions(snapshot, proof, profile)),
+    };
+  };
+  const descriptions = new WeakMap<ReplayedProof, ReturnType<typeof describe>>();
+  const description = (proof: ReplayedProof) => {
+    const snapshot = selected(proof);
+    if (!isImmutableData(proof) || !isImmutableData(snapshot)) return describe(proof, snapshot);
+    const known = descriptions.get(proof);
+    if (known) return known;
+    const value = describe(proof, snapshot);
+    descriptions.set(proof, value);
+    return value;
+  };
   return Object.freeze({
     id: `section-semantic-groups-v1:${[...byId.keys()].sort().join('|')}`,
+    priority(applications: readonly Application[], proof: ReplayedProof) {
+      const analysis = description(proof);
+      if (analysis.midpoint() || analysis.teaching() || analysis.nativeEdge() || analysis.nativeKind()) return 0;
+      return genericSectionPriority(applications, proof);
+    },
+    partition(proof: ReplayedProof) {
+      const snapshot = selected(proof),
+        analysis = description(proof);
+      return (
+        analysis.midpoint()?.stages.map((stage) => stage.applications) ??
+        (snapshot.section?.kind === 'section-kind' ? analysis.teaching()?.stages.map((stage) => stage.applications) : null) ??
+        analysis.nativeEdge() ??
+        analysis.nativeKind() ??
+        analysis.teaching()?.stages.map((stage) => stage.applications) ??
+        genericSectionPartitions(snapshot, proof, analysis.profile.rows, analysis.profile.note)
+      );
+    },
     group(blocks: readonly RenderBlock[], proof: ReplayedProof) {
-      const teaching = sectionTeachingModel(selected(proof), proof);
+      const analysis = description(proof),
+        teaching = analysis.midpoint() ?? analysis.teaching();
       if (teaching) return teachingGroups(blocks, teaching);
-      const homothetic = homotheticGroups(selected(proof), proof, blocks);
+      const homothetic = homotheticGroups(selected(proof), proof, blocks, analysis.profile);
       if (homothetic) return homothetic;
       const snapshot = selected(proof),
         corners = new Set(snapshot.section!.goalCorners.map((p) => p.point)),
@@ -378,46 +645,10 @@ export function createSectionRenderPolicy(snapshots: readonly ProofSnapshot[]): 
       return groups.map((group) => group.map((app) => app.id));
     },
     split(block: RenderBlock, proof: ReplayedProof) {
-      const teaching = sectionTeachingModel(selected(proof), proof);
+      const analysis = description(proof),
+        teaching = analysis.midpoint() ?? analysis.teaching();
       if (teaching) return teachingPartitions(block, teaching);
-      const snapshot = selected(proof),
-        consumed = consumedSlots(proof);
-      const apps = block.applications;
-      const rows = apps.map((app) => sectionFormulaProfile(app, consumed));
-      if (rows.some((n) => !Number.isSafeInteger(n) || n < 0 || n > 9)) throw new Error('Section fragment exceeds its row budget');
-      const notes = apps.map((app) => sectionNoteEnvelope(app, snapshot, proof));
-      // Minimise contiguous blocks without moving a dependency or stranding a zero-row explanation.
-      const partitions: (string[][] | undefined)[] = Array(apps.length + 1);
-      partitions[apps.length] = [];
-      // At equal block count, balance H stages by their fixed physical-row envelopes.
-      // This never changes mathematical cost or the original non-H policy.
-      const balanced = sectionCapability(snapshot)?.family === 'homothetic-section';
-      const load: number[] = Array(apps.length + 1).fill(Infinity);
-      load[apps.length] = 0;
-      for (let start = apps.length - 1; start >= 0; start--) {
-        let rowCount = 0,
-          noteCount = 0;
-        for (let end = start; end < apps.length; end++) {
-          rowCount += rows[end];
-          noteCount += notes[end] + (notes[end] && noteCount ? 1 : 0);
-          if (rowCount > 9 || noteCount > 340) break;
-          if (!rowCount && rows.some(Boolean)) continue;
-          const tail = partitions[end + 1];
-          if (!tail) continue;
-          const candidate = [apps.slice(start, end + 1).map((app) => app.id), ...tail];
-          const score = rowCount * rowCount + load[end + 1];
-          if (
-            !partitions[start] ||
-            candidate.length < partitions[start]!.length ||
-            (candidate.length === partitions[start]!.length && (!balanced || score <= load[start]))
-          ) {
-            partitions[start] = candidate;
-            load[start] = score;
-          }
-        }
-      }
-      if (!partitions[0]) throw new Error('Section fragments have no complete partition within nine rows and 340 note characters');
-      return partitions[0];
+      return splitSectionBlock(block, proof, selected(proof), analysis.profile);
     },
   });
 }

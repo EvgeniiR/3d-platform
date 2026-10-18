@@ -9,8 +9,9 @@ import {
   type DimensionPower,
   type MeasureScale,
 } from '../math/dimension';
-import type { CoordinateSymbols } from '../math/format';
-import { isPerpendicularTaskKind, type Solution, type SolutionStep, type TaskKind } from './types';
+import { plainName, type CoordinateSymbols } from '../math/format';
+import { stepDefinedLabels } from './solutionLabels';
+import { isPerpendicularTaskKind, type Cue, type Solution, type SolutionStep, type TaskKind } from './types';
 
 const RESULT_DIMENSION: Partial<Record<TaskKind, DimensionPower>> = {
   'distance-point-plane': 1,
@@ -52,6 +53,22 @@ export function coordinateSymbols(scale?: MeasureScale | null): CoordinateSymbol
   return scale?.kind === 'symbol' ? ['X', 'Y', 'Z'] : ['x', 'y', 'z'];
 }
 
+/** Normalization precedes every construction, including those inside the first proof paragraph. */
+function normalizationContext(solution: Solution): Cue[] {
+  const introduced = new Set(solution.steps.flatMap(stepDefinedLabels).map(plainName));
+  if (!introduced.size) return solution.steps[0]?.cues ?? [];
+  const context = new Map<string, Cue>();
+  for (const cue of [...solution.steps.flatMap((step) => step.cues), ...solution.cues]) {
+    if (cue.kind === 'body') context.set(`body:${cue.id}`, cue);
+    else if (cue.kind === 'point' && cue.label) {
+      const name = plainName(cue.label);
+      if (!introduced.has(name) && !context.has(`point:${name}`)) context.set(`point:${name}`, cue);
+    }
+  }
+  if (!context.size) throw new Error('Scale normalization requires source point or body cues before proof constructions');
+  return [...context.values()];
+}
+
 /**
  * The solvers work with dimensionless coefficients. Here that convention is made explicit
  * for the student, and the result gets the correct power of the quantity.
@@ -63,7 +80,13 @@ export function coordinateSymbols(scale?: MeasureScale | null): CoordinateSymbol
  */
 export function applyMeasureScale(solution: Solution, kind: TaskKind, scale: MeasureScale): Solution {
   // Perpendicularity proofs and volume ratios contain no scale-dependent quantity.
-  if (!hasLabel(scale) || isPerpendicularTaskKind(kind) || kind === 'volume-ratio') return solution;
+  if (
+    !hasLabel(scale) ||
+    isPerpendicularTaskKind(kind) ||
+    kind === 'volume-ratio' ||
+    (solution.coordinateFrame === 'affine' && !answerFollowsScale(kind))
+  )
+    return solution;
   const power = RESULT_DIMENSION[kind] ?? 0;
   const unscaledAnswer = solution.answerDefinitions?.unscaledAnswerTex ?? solution.answerTex;
   const answerDefinitions =
@@ -96,13 +119,8 @@ export function applyMeasureScale(solution: Solution, kind: TaskKind, scale: Mea
             'Все координаты и промежуточные длины ниже записаны в единицах {{0}}. Геометрия считается по их точным безразмерным коэффициентам.',
             [symbol],
           ),
-    /*
-     * The normalisation speaks about the coordinates the solution's first step lists, so its
-     * drawing is taken. The final set does not fit here: as step number one it would show the
-     * class the answer. This layer does not know the points of its own and must not:
-     * dimensionality is a superstructure over a finished solution.
-     */
-    cues: solution.steps[0]?.cues ?? [],
+    // A dimensional convention must not announce a point before its defining proof paragraph.
+    cues: normalizationContext(solution),
   };
 
   if (kind === 'plane-equation') {

@@ -1,4 +1,9 @@
+import { metricCongruentRightTriangles } from './elementaryMetric';
+import { sectionThalesConverse, sectionScaleLength } from './sectionRatios';
+import { sectionNativeFace, sectionNoncollinear } from './sectionIncidence';
+import { pyramidStatedApothem } from './pyramidDimensions';
 /** Shared closed rules for the bounded point-to-plane framework and its standalone wrapper. */
+import { inverseBoxEdge } from './inverseDimensions';
 import type { RuleRegistry } from '../claim/types';
 import { sourceAdmit } from './pilotSources';
 import { definitionBox, definitionPrism } from './definitionBoxPrism';
@@ -48,6 +53,13 @@ export const POINT_PLANE_ACTIVATION_ENABLED: boolean = true;
 
 export const POINT_PLANE_RULES: RuleRegistry = Object.freeze([
   sourceAdmit,
+  metricCongruentRightTriangles,
+  sectionThalesConverse,
+  sectionScaleLength,
+  sectionNativeFace,
+  sectionNoncollinear,
+  inverseBoxEdge,
+  pyramidStatedApothem,
   definitionBox,
   definitionPrism,
   definitionRegularBase,

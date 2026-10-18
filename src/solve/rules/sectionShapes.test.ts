@@ -69,6 +69,16 @@ function nativeParallelogramProof(unitScale = false) {
 }
 
 describe('checked section parallelogram theorem', () => {
+  it('decodes a negative unit scale when one directed carrier is reversed', () => {
+    const { snapshot } = nativeParallelogramProof();
+    const claim: Claim = { kind: 'directed-scale', first: ['A', 'B'], second: ['C1', 'D1'], scale: n('-1') };
+    expect(holds(snapshot, claim)).toBe(true);
+    const checked = sectionParallelogram.check(snapshot, binding, [claim]);
+    expect(checked).not.toBeNull();
+    checked!.outputs.forEach((output) => expect(holds(snapshot, output)).toBe(true));
+    expect(sectionParallelogram.check(snapshot, binding, [])).toBeNull();
+    expect(sectionParallelogram.check(snapshot, binding, [{ ...claim, scale: n('1') }])).toBeNull();
+  });
   it('retains a composed positive unit scale without inventing an equality premise', () => {
     const { snapshot, proof, root, submitted, rules } = nativeParallelogramProof(true);
     const parent = proof.applications.find((app) => app.id === root.premises[0].app)!;
@@ -492,6 +502,35 @@ describe('section shape theorem hypotheses', () => {
 });
 
 describe('native section kind theorem witnesses, pending boundary integration', () => {
+  it('names a nonregular polygon only with a certified boundary and unequal proved sides', () => {
+    const scene = templateScene('box', { a: '6', b: '8', c: '10' });
+    const cycle = ['K', 'L', 'M', 'P', 'Q', 'R'];
+    const edges = [
+      ['A', 'B'],
+      ['B', 'C'],
+      ['C', 'C1'],
+      ['C1', 'D1'],
+      ['D1', 'A1'],
+      ['A1', 'A'],
+    ];
+    edges.forEach(([a, b], at) => scene.points.push({ id: cycle[at], name: cycle[at], role: 'aux', def: { kind: 'midpoint', a, b } }));
+    const snapshot = createFigureSnapshot(scene, cycle, { cut: { triple: ['K', 'L', 'M'] } }, {})!;
+    const binding: RuleBinding = { kind: 'section.kind-goal', plane: 'cut', cycle, value: 'polygon' };
+    const facts: Claim[] = [
+      { kind: 'section-boundary', plane: 'cut', cycle },
+      { kind: 'convex-polygon', cycle },
+      length('K', 'L', '25'),
+      length('L', 'M', '41'),
+    ];
+    checkedTheorem(sectionKindGoal, snapshot, binding, facts);
+    expect(sectionKindGoal.check(snapshot, binding, facts.slice(0, 2))).toBeNull();
+    expect(sectionKindGoal.check(snapshot, { ...binding, value: 'regular-polygon' }, facts)).toBeNull();
+    const proposals = [
+      ...sectionKindGoal.propose({ snapshot, facts: facts.map((claim) => ({ claim, key: factKey(claim) })), spend: () => true }),
+    ];
+    expect(proposals.some((proposal) => proposal.binding.kind === 'section.kind-goal' && proposal.binding.value === 'polygon')).toBe(true);
+  });
+
   it('classifies the native midpoint hexagon only with every side and every short diagonal', () => {
     const scene = templateScene('cube', { a: '6' });
     const edges = [

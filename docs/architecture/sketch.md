@@ -33,9 +33,9 @@ point takes dependants along one layer, and a point created as the end of a line
 `origin: 'line'` and goes with the line unless another line holds it.
 
 **Persistence.** `Sketch` lives in `Scene`, so undo, autosave and sharing need no separate code;
-`PresentationState` is excluded from history and would not do. A corrupted sketch does not fail
-the document: it is replaced by an empty one with a warning (the rule of D-012, because nothing
-else depends on the sketch field). Optional ids are allocated in two passes (reserve all
+`PresentationState` is excluded from history and would not do. The decoder in `src/app/sketchParser.ts`
+replaces a corrupted sketch with an empty one and a warning (the rule of D-012, because nothing else
+depends on the sketch field). Optional ids are allocated in two passes (reserve all
 explicit ids first) so a generated id cannot take a later authored one. A new persisted field
 bumps the document version even when the migration is an identity, so an older client refuses
 the newer lesson instead of erasing fields on save (D-076). Label placement is stored in sketch

@@ -36,6 +36,9 @@ describe('units of measurement', () => {
     expect(measuredLabel('x', PLAIN_SCALE)).toBe('x');
     expect(measuredLabel('x', SYMBOL_SCALE)).toBe('x/a');
     expect(measuredLabel('x', unitScale('m'))).toBe('x, м');
+    expect(measuredLabel('V', SYMBOL_SCALE, 3)).toBe('V/a³');
+    expect(measuredLabel('V', unitScale('cm'), 3)).toBe('V, см³');
+    expect(measuredLabel('S', unitScale('cm'), 2)).toBe('S, см²');
   });
 
   it('is labelled by locale while the document keeps the code', () => {

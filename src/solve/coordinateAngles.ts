@@ -18,7 +18,8 @@ import {
 } from './helpers';
 import { type Cue, type Pt, type SolutionStep, type SolveInput, type SolveOutcome } from './types';
 import { coordinateSteps } from './constructedPoints';
-import { normalOfPlane, planeOutline, vectorLine } from './planeSteps';
+import { cuttingPlaneStep, normalOfPlane, planeOutline, vectorLine } from './planeSteps';
+import { planeOfSlot } from './givenPlane';
 
 // The one reader of a plane field for every method; it lives beside `givenPlane`.
 import { arrowTip, dividedTex, nonObtuseDirection } from './coordinateShared';
@@ -63,6 +64,36 @@ export function solveAngleLines(input: SolveInput): SolveOutcome {
       (radIsZero(dot) ? tr(' Здесь оно равно нулю — значит, прямые перпендикулярны.') : ''),
     cues: directionCues,
   });
+
+  if (radIsZero(dot)) {
+    const translated = vAdd(a1.position, b);
+    const closing: Cue[] = [
+      ...directionCues,
+      { kind: 'vector', from: a1.position, to: translated, color: 'b', label: `${displayName(b1.name)}${displayName(b2.name)}` },
+      { kind: 'angle', at: a1.position, toward1: a2.position, toward2: translated, color: 'result', label: 'φ' },
+    ];
+    // The zero scalar product settles the angle of two nonzero vectors without lengths.
+    steps[steps.length - 1] = {
+      ...steps[steps.length - 1],
+      lines: [...steps[steps.length - 1].lines, '\\varphi=90^\\circ'],
+      cues: closing,
+    };
+    return {
+      ok: true,
+      solution: {
+        question: tr('Угол между прямыми {{0}}{{1}} и {{2}}{{3}}', [
+          displayName(a1.name),
+          displayName(a2.name),
+          displayName(b1.name),
+          displayName(b2.name),
+        ]),
+        steps,
+        answerTex: '\\varphi = 90^\\circ',
+        cues: closing,
+        warnings: [],
+      },
+    };
+  }
 
   const lengthA = lengthDerivation(vectorTex(a1, a2), a);
   const lengthB = lengthDerivation(vectorTex(b1, b2), b);
@@ -148,14 +179,32 @@ export function solveAngleLines(input: SolveInput): SolveOutcome {
 
 export function solveAngleLinePlane(input: SolveInput): SolveOutcome {
   const [a1, a2] = input.slots.line;
-  const [p, q, r] = input.slots.plane;
+  const given = planeOfSlot(input, 'plane');
+  if (typeof given === 'string') return { ok: false, error: given };
+  const [p, q, r] = given.through;
+  const relative =
+    given.form !== 'points'
+      ? cuttingPlaneStep(given, input.scale, undefined, {
+          id: 'plane-normal',
+          title: tr('Нормаль плоскости'),
+          pointsNote: '',
+        })
+      : null;
+  const planeDirection =
+    given.form === 'parallel-lines'
+      ? given.lines[0]
+      : given.form === 'parallel-plane'
+        ? [given.parallelTo![0], given.parallelTo![1]]
+        : [p, q];
+  const outline = given.form === 'points' ? planeOutline(p, q, r) : undefined;
+  const question = tr('Угол между прямой {{0}} и плоскостью {{1}}', [displayName(a1.name) + displayName(a2.name), given.name.display]);
   const a = vSub(a2.position, a1.position);
   if (vIsZero(a)) return { ok: false, error: tr('Точки прямой совпадают') };
-  const normal = normalOfPlane(p, q, r, 'n');
+  const normal = given.form === 'points' ? normalOfPlane(p, q, r, 'n') : relative;
   if (!normal) return { ok: false, error: tr('Три точки плоскости лежат на одной прямой') };
 
   const plane: Plane = { point: p.position, normal: normal.normal };
-  const steps: SolutionStep[] = coordinateSteps(input, [a1, a2, p, q, r]);
+  const steps: SolutionStep[] = coordinateSteps(input, [a1, a2, ...(relative?.points ?? [p, q, r])]);
 
   const lineCue: Cue = {
     kind: 'vector',
@@ -168,9 +217,9 @@ export function solveAngleLinePlane(input: SolveInput): SolveOutcome {
     {
       kind: 'plane',
       plane,
-      outline: planeOutline(p, q, r),
+      outline,
       color: 'b',
-      label: `${displayName(p.name)}${displayName(q.name)}${displayName(r.name)}`,
+      label: given.name.display,
     },
     { kind: 'vector', from: p.position, to: arrowTip(p.position, normal.normal, input.allPoints), color: 'b', label: 'n' },
   ];
@@ -185,15 +234,68 @@ export function solveAngleLinePlane(input: SolveInput): SolveOutcome {
     cues: [lineCue],
   });
 
-  steps.push({
-    id: 'plane-normal',
-    title: tr('Нормаль плоскости'),
-    lines: [vectorLine(p, q, vSub(q.position, p.position)), vectorLine(p, r, vSub(r.position, p.position)), ...normal.lines],
-    note: normal.note,
-    cues: planeCues,
-  });
+  if (relative) steps.push(relative.step);
+  else {
+    const ordinary = normalOfPlane(p, q, r, 'n')!;
+    steps.push({
+      id: 'plane-normal',
+      title: tr('Нормаль плоскости'),
+      lines: [
+        ...(ordinary.coordinatePlane
+          ? []
+          : [vectorLine(p, q, vSub(q.position, p.position)), vectorLine(p, r, vSub(r.position, p.position))]),
+        ...ordinary.lines,
+      ],
+      note: ordinary.note,
+      cues: planeCues,
+    });
+  }
 
   const dot = vDot(a, normal.normal);
+  if (radIsZero(dot)) {
+    const offset = vSub(a1.position, p.position);
+    const offsetDot = vDot(offset, normal.normal);
+    const lies = radIsZero(offsetDot);
+    const closing: Cue[] = [lineCue, ...planeCues];
+    steps.push(
+      {
+        id: 'parallel-direction-dot',
+        title: tr('Скалярное произведение'),
+        lines: [
+          ...dotSubstitutionLines(`${vectorTex(a1, a2)} \\cdot \\vec{n}`, a, normal.normal, dot),
+          '\\sin\\varphi=0',
+          '\\varphi=0^\\circ',
+        ],
+        note: tr('Синус равен 0: направляющий вектор перпендикулярен нормали, поэтому угол равен 0°. '),
+        cues: closing,
+      },
+      {
+        id: 'line-position-to-plane',
+        title: lies ? tr('Прямая лежит в плоскости') : tr('Прямая параллельна плоскости'),
+        lines: dotSubstitutionLines(`${vectorTex(p, a1)} \\cdot \\vec{n}`, offset, normal.normal, offsetDot),
+        note: lies
+          ? tr(
+              'Точка {{0}} прямой удовлетворяет уравнению плоскости (скалярное произведение равно нулю), а направление прямой перпендикулярно нормали, поэтому вся прямая лежит в плоскости. Угол равен 0°.',
+              [displayName(a1.name)],
+            )
+          : tr(
+              'Точка {{0}} прямой не лежит в плоскости (скалярное произведение не равно нулю), а направление прямой перпендикулярно нормали, поэтому прямая параллельна плоскости и не лежит в ней. Угол равен 0°.',
+              [displayName(a1.name)],
+            ),
+        cues: closing,
+      },
+    );
+    return {
+      ok: true,
+      solution: {
+        question,
+        steps,
+        answerTex: '\\varphi = 0^\\circ',
+        cues: closing,
+        warnings: [],
+      },
+    };
+  }
   const lengthA = lengthDerivation(vectorTex(a1, a2), a);
   const lengthN = lengthDerivation('\\vec{n}', normal.normal);
   steps.push({
@@ -228,15 +330,15 @@ export function solveAngleLinePlane(input: SolveInput): SolveOutcome {
         {
           kind: 'vector',
           from: footA,
-          to: vAdd(footA, vSub(q.position, p.position)),
+          to: vAdd(footA, vSub(planeDirection[1].position, planeDirection[0].position)),
           color: 'aux',
-          label: `${displayName(p.name)}${displayName(q.name)}`,
+          label: `${displayName(planeDirection[0].name)}${displayName(planeDirection[1].name)}`,
         },
         {
           kind: 'angle',
           at: footA,
           toward1: vAdd(footA, a),
-          toward2: vAdd(footA, vSub(q.position, p.position)),
+          toward2: vAdd(footA, vSub(planeDirection[1].position, planeDirection[0].position)),
           color: 'result',
           label: 'φ',
         },
@@ -253,7 +355,7 @@ export function solveAngleLinePlane(input: SolveInput): SolveOutcome {
 
   // The direction is perpendicular to the normal: the line is parallel to the plane or lies in it, and one substitution of a point of the line decides which.
   if (parallelToPlane) {
-    const base = [p, q, r].find((point) => !vEq(point.position, a1.position))!;
+    const base = given.through.find((point) => !vEq(point.position, a1.position)) ?? p;
     const offset = vSub(a1.position, base.position);
     const offsetDot = vDot(offset, normal.normal);
     const lies = radIsZero(offsetDot);
@@ -292,13 +394,13 @@ export function solveAngleLinePlane(input: SolveInput): SolveOutcome {
       (parallelToPlane ? tr('Синус равен 0: направляющий вектор перпендикулярен нормали, поэтому угол равен 0°. ') : '') +
       (footA && footB && vEq(footA, footB)
         ? tr('Проекция прямой — точка: прямая перпендикулярна плоскости. Отмечаем прямой угол φ с направлением {{0}}{{1}} в плоскости.', [
-            displayName(p.name),
-            displayName(q.name),
+            displayName(planeDirection[0].name),
+            displayName(planeDirection[1].name),
           ])
         : tr('На чертеже φ — угол между направляющим вектором и его ненулевой проекцией на плоскость.')) +
       tangentNote('arcsin', sin),
     cues: [
-      { kind: 'plane', plane, outline: planeOutline(p, q, r), color: 'b' },
+      { kind: 'plane', plane, outline, color: 'b' },
       { kind: 'segment', from: a1.position, to: a2.position, color: 'a' },
       ...projectionCues,
     ],
@@ -308,17 +410,11 @@ export function solveAngleLinePlane(input: SolveInput): SolveOutcome {
   return {
     ok: true,
     solution: {
-      question: tr('Угол между прямой {{0}}{{1}} и плоскостью {{2}}{{3}}{{4}}', [
-        displayName(a1.name),
-        displayName(a2.name),
-        displayName(p.name),
-        displayName(q.name),
-        displayName(r.name),
-      ]),
+      question,
       steps,
       answerTex: `\\varphi = ${angle.tex}`,
       cues: [
-        { kind: 'plane', plane, outline: planeOutline(p, q, r), color: 'b' },
+        { kind: 'plane', plane, outline, color: 'b' },
         { kind: 'segment', from: a1.position, to: a2.position, color: 'a', label: `${displayName(a1.name)}${displayName(a2.name)}` },
         ...projectionCues,
       ],
@@ -351,7 +447,12 @@ export function solveAnglePlanes(input: SolveInput): SolveOutcome {
   steps.push({
     id: 'normal-1',
     title: tr('Нормаль первой плоскости'),
-    lines: [vectorLine(p1, q1, vSub(q1.position, p1.position)), vectorLine(p1, r1, vSub(r1.position, p1.position)), ...first.lines],
+    lines: [
+      ...(first.coordinatePlane
+        ? []
+        : [vectorLine(p1, q1, vSub(q1.position, p1.position)), vectorLine(p1, r1, vSub(r1.position, p1.position))]),
+      ...first.lines,
+    ],
     note: first.note,
     cues: firstCues,
   });
@@ -359,12 +460,53 @@ export function solveAnglePlanes(input: SolveInput): SolveOutcome {
   steps.push({
     id: 'normal-2',
     title: tr('Нормаль второй плоскости'),
-    lines: [vectorLine(p2, q2, vSub(q2.position, p2.position)), vectorLine(p2, r2, vSub(r2.position, p2.position)), ...second.lines],
+    lines: [
+      ...(second.coordinatePlane
+        ? []
+        : [vectorLine(p2, q2, vSub(q2.position, p2.position)), vectorLine(p2, r2, vSub(r2.position, p2.position))]),
+      ...second.lines,
+    ],
     note: second.note,
     cues: secondCues,
   });
 
   const dot = vDot(first.normal, second.normal);
+  if (radIsZero(dot)) {
+    const anchor = vCentroid([p1.position, q1.position, r1.position]);
+    const tip1 = arrowTip(anchor, first.normal, input.allPoints);
+    const tip2 = arrowTip(anchor, second.normal, input.allPoints);
+    const closing: Cue[] = [
+      firstCues[0],
+      secondCues[0],
+      { kind: 'vector', from: anchor, to: tip1, color: 'a', label: 'n₁' },
+      { kind: 'vector', from: anchor, to: tip2, color: 'b', label: 'n₂' },
+      { kind: 'angle', at: anchor, toward1: tip1, toward2: tip2, color: 'result', label: 'φ' },
+    ];
+    steps.push({
+      id: 'perpendicular-normals',
+      title: tr('Скалярное произведение'),
+      lines: [...dotSubstitutionLines('\\vec{n_1} \\cdot \\vec{n_2}', first.normal, second.normal, dot), '\\varphi=90^\\circ'],
+      note: tr('Ненулевые нормали перпендикулярны, поэтому угол между плоскостями равен 90°.'),
+      cues: closing,
+    });
+    return {
+      ok: true,
+      solution: {
+        question: tr('Угол между плоскостями {{0}}{{1}}{{2}} и {{3}}{{4}}{{5}}', [
+          displayName(p1.name),
+          displayName(q1.name),
+          displayName(r1.name),
+          displayName(p2.name),
+          displayName(q2.name),
+          displayName(r2.name),
+        ]),
+        steps,
+        answerTex: '\\varphi = 90^\\circ',
+        cues: closing,
+        warnings: [],
+      },
+    };
+  }
   const lengthA = lengthDerivation('\\vec{n_1}', first.normal);
   const lengthB = lengthDerivation('\\vec{n_2}', second.normal);
   steps.push({
@@ -527,6 +669,38 @@ export function solveDihedralEdge(input: SolveInput): SolveOutcome {
   });
 
   const dot = vDot(u.vector, v.vector);
+  if (radIsZero(dot)) {
+    const closing: Cue[] = [
+      { kind: 'segment', from: m.position, to: n.position, color: 'aux', label: `${displayName(m.name)}${displayName(n.name)}` },
+      { kind: 'polygon', points: [m.position, n.position, first.position], color: 'a', filled: true },
+      { kind: 'polygon', points: [m.position, n.position, second.position], color: 'b', filled: true },
+      { kind: 'vector', from: anchor, to: uTip, color: 'a', label: 'u' },
+      { kind: 'vector', from: anchor, to: vTip, color: 'b', label: 'v' },
+      { kind: 'angle', at: anchor, toward1: uTip, toward2: vTip, color: 'result', label: 'φ' },
+    ];
+    steps.push({
+      id: 'perpendicular-face-directions',
+      title: tr('Скалярное произведение'),
+      lines: [...dotSubstitutionLines('\\vec{u} \\cdot \\vec{v}', u.vector, v.vector, dot), '\\cos\\varphi=0', '\\varphi=90^\\circ'],
+      note: tr('Косинус равен нулю — двугранный угол прямой.'),
+      cues: closing,
+    });
+    return {
+      ok: true,
+      solution: {
+        question: tr('Двугранный угол при ребре {{0}}{{1}} между гранями с точками {{2}} и {{3}}', [
+          displayName(m.name),
+          displayName(n.name),
+          displayName(first.name),
+          displayName(second.name),
+        ]),
+        steps,
+        answerTex: '\\varphi = 90^\\circ',
+        cues: closing,
+        warnings: [],
+      },
+    };
+  }
   const lengthU = lengthDerivation('\\vec{u}', u.vector);
   const lengthV = lengthDerivation('\\vec{v}', v.vector);
   const denominator = productOfLengths(lengthU.lengthSquared, lengthV.lengthSquared);

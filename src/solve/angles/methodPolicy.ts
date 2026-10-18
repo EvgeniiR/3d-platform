@@ -18,6 +18,24 @@ export function angleMethodPolicy(snapshot: ProofSnapshot, question: AngleQuesti
       const root = byId.get(proof.root.app)!,
         claim = root.outputs[proof.root.output];
       if (claim.kind !== 'angle' || targetKey(claim.target) !== targetKey(target)) return false;
+      // Neither independent area may be derived from the angle being recovered, directly or through a forward projection.
+      for (const app of proof.applications.filter((app) => app.rule === 'angle.area-projection')) {
+        for (const ref of app.premises.slice(0, 2)) {
+          const evidence = evidenceSubgraph(candidateSnapshot, proof, ref, false);
+          if (
+            !evidence ||
+            evidence.applications.some(
+              (ancestor) =>
+                ancestor.rule === 'section.area-projection' ||
+                ancestor.rule === 'angle.area-projection' ||
+                ancestor.outputs.some(
+                  (output) => output.kind === 'angle' && (output.target.kind === 'planes' || output.target.kind === 'dihedral'),
+                ),
+            )
+          )
+            return false;
+        }
+      }
       const volumes = proof.applications.filter((app) => app.rule.startsWith('volume.') || app.rule === 'distance.from-volume');
       const requiresVolume = proof.context.method === 'volume' || argument === 'volume';
       if (!requiresVolume && volumes.length === 0) return true;

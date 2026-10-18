@@ -1,6 +1,7 @@
 /** Checked ratio conclusions preserve the actual metric or directed-relation reading. */
 import { tr } from '../../i18n/messages';
-import { rootValue, valueInContextTex } from '../../math/format';
+import { rootValue } from '../../math/format';
+import { radAbs, radEq, radSign, radSquare } from '../../math/rad';
 import type { Application, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { quotientSubstitutionTex } from '../helpers';
 import { directedScaleValue } from '../rules/sectionRatios';
@@ -10,7 +11,7 @@ import { createSectionGeometry } from './sectionIncidence';
 const NOTES = {
   'measure.ratio-lengths': 'Обе длины положительны. Квадрат их отношения равен отношению доказанных квадратов длин.',
   'measure.ratio-scale':
-    'Доказанное равенство направленных отрезков задаёт отношение их длин. Учитываем порядок отрезков; знак коэффициента исчезает при возведении в квадрат.',
+    'Доказанное равенство направленных отрезков задаёт отношение положительных длин: оно равно модулю коэффициента с учётом порядка отрезков.',
 } as const;
 
 /** Conservative envelope includes scalar definitions and the shared exact-sum wrapping. */
@@ -23,7 +24,7 @@ export function measureReadingNoteProfile(app: Application, _snapshot: ProofSnap
     case 'measure.ratio-lengths':
       return Math.max(NOTES['measure.ratio-lengths'].length, 98);
     case 'measure.ratio-scale':
-      return Math.max(NOTES['measure.ratio-scale'].length, 148);
+      return Math.max(NOTES['measure.ratio-scale'].length, 152);
     default:
       return null;
   }
@@ -56,16 +57,16 @@ export function createMeasureReadingTemplate(snapshot: ProofSnapshot, proof: Rep
       const scale = directedScaleValue(relation, binding.numerator, binding.denominator);
       if (!scale) throw Error('Directed relation does not match the requested ratio');
       g.claim(relation);
-      g.value('k', scale);
-      g.add(`\\overrightarrow{${numerator}}=k\\,\\overrightarrow{${denominator}}`);
-      g.add(`${squared}=k^{2}`);
-      const substitution = scale.terms.length <= 1 ? valueInContextTex(scale, 'power-base') : g.coefficient(scale);
-      g.add(`${squared}=${substitution}^{2}`);
+      if (radSign(scale) === 0 || !radEq(radSquare(scale), output.value))
+        throw Error('Directed ratio needs a nonzero checked scale with the retained squared value');
+      g.value(lhs, radAbs(scale));
     }
-    g.value(squared, output.value);
-    const answer = rootValue(output.value);
-    if (answer.exact) g.value(lhs, answer.exact);
-    else g.add(`${lhs}=\\sqrt{${g.coefficient(output.value)}}`);
+    if (binding.kind === 'measure.ratio-lengths') {
+      g.value(squared, output.value);
+      const answer = rootValue(output.value);
+      if (answer.exact) g.value(lhs, answer.exact);
+      else g.add(`${lhs}=\\sqrt{${g.coefficient(output.value)}}`);
+    }
     g.notes.push(tr(NOTES[binding.kind]));
     const fragment = g.finish(
       context.title ??

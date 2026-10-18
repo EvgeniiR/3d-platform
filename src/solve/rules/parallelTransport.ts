@@ -145,11 +145,11 @@ export const metricEqualSegment = makeRule({
   chapter: 'planimetry',
   cost: 1,
   *bindings(view) {
-    const translations: Translation[] = [],
+    const translations: (Translation | Extract<Claim, { kind: 'equal-length' }>)[] = [],
       measured = new Set<string>();
     for (const { claim } of view.facts) {
       if (!view.spend()) return;
-      if (claim.kind === 'equal-directed-segments') translations.push(claim);
+      if (claim.kind === 'equal-directed-segments' || claim.kind === 'equal-length') translations.push(claim);
       if (claim.kind === 'length-sq' && radSign(claim.value) > 0) measured.add(lineKey(claim.segment));
     }
     for (const claim of translations)
@@ -162,13 +162,9 @@ export const metricEqualSegment = makeRule({
       }
   },
   hypotheses(snapshot, { first, second }, facts) {
-    const translation = findClaim(
-      facts,
-      'equal-directed-segments',
-      (claim) =>
-        (sameLine(claim.first, first) && sameLine(claim.second, second)) ||
-        (sameLine(claim.first, second) && sameLine(claim.second, first)),
-    );
+    const matches = (claim: { first: LineRef; second: LineRef }) =>
+      (sameLine(claim.first, first) && sameLine(claim.second, second)) || (sameLine(claim.first, second) && sameLine(claim.second, first));
+    const translation = findClaim(facts, 'equal-directed-segments', matches) ?? findClaim(facts, 'equal-length', matches);
     const metric = findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, first) && radSign(claim.value) > 0);
     return translation && metric && direction(snapshot, first) && direction(snapshot, second) ? [translation, metric] : null;
   },

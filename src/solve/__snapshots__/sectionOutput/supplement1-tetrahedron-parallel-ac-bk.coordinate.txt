@@ -11,7 +11,7 @@ warnings: none
    \ell=AB=6,\quad n=3,\quad\theta=\dfrac{360^\circ}{n}=120^\circ
    B=(\ell;0;0)=\left(6;\ 0;\ 0\right)
    \begin{aligned}C&=B+\ell\left(\cos 120^\circ;\ \sin 120^\circ;\ 0\right)\\&=\left(3;\ 3\sqrt{3};\ 0\right)\end{aligned}
-   note: ℓ — сторона основания, первая сторона лежит на Ox; каждая следующая повёрнута на θ, поэтому следующая вершина — предыдущая плюс вектор стороны ℓ(cos φ; sin φ), где φ последовательно равен 0°, θ, 2θ и так далее.
+   note: ℓ — сторона основания, первая лежит на Ox, каждая следующая повёрнута на θ: вершина — предыдущая плюс ℓ(cos φ; sin φ), φ = 0°, θ, 2θ и т. д.
 3. Координаты вершины D  [coordinate-height]
    \begin{aligned}\vec c&=\left(\dfrac{\ell}{2};\dfrac{\ell}{2\operatorname{tg} 60^\circ};0\right)\\&=\left(3;\ \sqrt{3};\ 0\right)\end{aligned}
    R=\dfrac{\ell}{\sqrt3}
@@ -27,9 +27,9 @@ warnings: none
    \begin{aligned}K&=D+\dfrac{1}{4}\,\overrightarrow{DA}\\&=\left(3;\ \sqrt{3};\ 2\sqrt{6}\right)\\&{}+\dfrac{1}{4}\,\left(-3;\ -\sqrt{3};\ -2\sqrt{6}\right)\\&=\left(\dfrac{9}{4};\ \dfrac{3\sqrt{3}}{4};\ \dfrac{3\sqrt{6}}{2}\right)\end{aligned}
    note: Точка K отрезка DA имеет вид D + t(A − D). При делении отрезка в отношении m:n параметр t равен m/(m+n), считая от первого конца.
 6. Нормаль плоскости  [cutting-plane-normal]
-   \vec{w} = \overrightarrow{AC} \times \overrightarrow{BK}
-   \vec{w} = \begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\3 & 3\sqrt{3} & 0\\-\dfrac{15}{4} & \dfrac{3\sqrt{3}}{4} & \dfrac{3\sqrt{6}}{2}\end{vmatrix}
-   \vec{w} = \left(\dfrac{27\sqrt{2}}{2};\ -\dfrac{9\sqrt{6}}{2};\ \dfrac{27\sqrt{3}}{2}\right)
+   \vec{w}_{AC,BK}=\overrightarrow{AC}\times\overrightarrow{BK}
+   \vec{w}_{AC,BK}=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\3 & 3\sqrt{3} & 0\\-\dfrac{15}{4} & \dfrac{3\sqrt{3}}{4} & \dfrac{3\sqrt{6}}{2}\end{vmatrix}=\left(\dfrac{27\sqrt{2}}{2};\ -\dfrac{9\sqrt{6}}{2};\ \dfrac{27\sqrt{3}}{2}\right)
+   \vec{w}=\vec{w}_{AC,BK}
    \vec{n} = \dfrac{2}{9}\cdot \vec{w}
    \vec{n} = \left(3\sqrt{2};\ -\sqrt{6};\ 3\sqrt{3}\right)
    note: Два непараллельных вектора из одной точки задают плоскость. Векторное произведение перпендикулярно обоим, а всякий вектор плоскости раскладывается по ним — значит, оно перпендикулярно и всей плоскости. Пропорциональный вектор перпендикулярен той же плоскости, поэтому нормаль сокращаем.
@@ -47,27 +47,26 @@ warnings: none
    f(\vec r(t))=f(\vec a)+t(f(\vec b)-f(\vec a))=0
    note: Параметр t задаёт точку ребра между его концами. Подстановка в уравнение плоскости даёт линейное уравнение для t. Постоянные компоненты сохраняются, а меняющиеся вычисляем по найденному параметру.
 10. Пересечение с ребром CB  [section-edge-B-C]
-   P_{1}=C+t\,\overrightarrow{CB}
-   -12\sqrt{2}+t\cdot18\sqrt{2}=0
-   t=\dfrac{12\sqrt{2}}{18\sqrt{2}}=\dfrac{2}{3}
-   0<t<1
+   P_{1}=C+t_{CB}\,\overrightarrow{CB}
+   -12\sqrt{2}+t_{CB}\cdot18\sqrt{2}=0
+   t_{CB}=\dfrac{12\sqrt{2}}{18\sqrt{2}}=\dfrac{2}{3}
+   0<t_{CB}<1
    x_{P_{1}}=3+\dfrac{2}{3}\cdot3=5
    y_{P_{1}}=3\sqrt{3}+\dfrac{2}{3}\cdot\left(-3\sqrt{3}\right)=\sqrt{3}
    P_{1}=\left(5;\ \sqrt{3};\ 0\right)
    note: Подстановка даёт параметр между 0 и 1: точка лежит на самом ребре. Вычисляем меняющиеся координаты; остальные совпадают с координатами обоих концов.
 11. Пересечение с ребром BA  [section-edge-A-B]
-   P_{2}=B+t\,\overrightarrow{BA}
-   6\sqrt{2}+t\cdot\left(-18\sqrt{2}\right)=0
-   t=\dfrac{-6\sqrt{2}}{-18\sqrt{2}}=\dfrac{1}{3}
-   0<t<1
+   P_{2}=B+t_{BA}\,\overrightarrow{BA}
+   f(B)=f(B),\quad f(A)=f(C)
+   t_{BA}=1-t_{CB}=\dfrac{1}{3}
    x_{P_{2}}=6+\dfrac{1}{3}\cdot\left(-6\right)=4
    P_{2}=\left(4;\ 0;\ 0\right)
-   note: Подстановка даёт параметр между 0 и 1: точка лежит на самом ребре. Вычисляем меняющиеся координаты; остальные совпадают с координатами обоих концов.
+   note: Значения линейной функции на концах совпадают с уже рассмотренной парой, поэтому повторять решение уравнения не нужно. При обратном порядке концов параметр заменяем на 1 − t. Подставляем долю в координаты нового ребра.
 12. Пересечение с ребром DA  [section-edge-A-D]
-   P_{3}=D+t\,\overrightarrow{DA}
-   12\sqrt{2}+t\cdot\left(-24\sqrt{2}\right)=0
-   t=\dfrac{-12\sqrt{2}}{-24\sqrt{2}}=\dfrac{1}{2}
-   0<t<1
+   P_{3}=D+t_{DA}\,\overrightarrow{DA}
+   12\sqrt{2}+t_{DA}\cdot\left(-24\sqrt{2}\right)=0
+   t_{DA}=\dfrac{-12\sqrt{2}}{-24\sqrt{2}}=\dfrac{1}{2}
+   0<t_{DA}<1
    x_{P_{3}}=3+\dfrac{1}{2}\cdot\left(-3\right)=\dfrac{3}{2}
    y_{P_{3}}=\sqrt{3}+\dfrac{1}{2}\cdot\left(-\sqrt{3}\right)=\dfrac{\sqrt{3}}{2}
    z_{P_{3}}=2\sqrt{6}+\dfrac{1}{2}\cdot\left(-2\sqrt{6}\right)=\sqrt{6}
@@ -80,12 +79,14 @@ warnings: none
    P_{1}\to P_{2}\to P_{3}\to L
    note: Найденные точки соединяем по общим граням; вершины перечислены в порядке обхода. Сечение — четырёхугольник P₁P₂P₃L.
 15. Векторное произведение для треугольника P₁P₂P₃  [section-area-triangle-1]
-   \vec{u_{1}}=\overrightarrow{P_{1}P_{2}}\times\overrightarrow{P_{1}P_{3}}
-   \begin{aligned}\vec{u_{1}}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-1 & -\sqrt{3} & 0\\-\dfrac{7}{2} & -\dfrac{\sqrt{3}}{2} & \sqrt{6}\end{vmatrix}\\&=\left(-3\sqrt{2};\ \sqrt{6};\ -3\sqrt{3}\right)\end{aligned}
+   \vec{w}_{P_{1}P_{2}P_{3}}=\overrightarrow{P_{1}P_{2}}\times\overrightarrow{P_{1}P_{3}}
+   \vec{w}_{P_{1}P_{2}P_{3}}=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-1 & -\sqrt{3} & 0\\-\dfrac{7}{2} & -\dfrac{\sqrt{3}}{2} & \sqrt{6}\end{vmatrix}=\left(-3\sqrt{2};\ \sqrt{6};\ -3\sqrt{3}\right)
+   \vec{u_{1}}=\vec{w}_{P_{1}P_{2}P_{3}}
    note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
 16. Векторное произведение для треугольника P₁P₃L  [section-area-triangle-2]
-   \vec{u_{2}}=\overrightarrow{P_{1}P_{3}}\times\overrightarrow{P_{1}L}
-   \begin{aligned}\vec{u_{2}}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-\dfrac{7}{2} & -\dfrac{\sqrt{3}}{2} & \sqrt{6}\\-2 & \sqrt{3} & \sqrt{6}\end{vmatrix}\\&=\left(-\dfrac{9\sqrt{2}}{2};\ \dfrac{3\sqrt{6}}{2};\ -\dfrac{9\sqrt{3}}{2}\right)\end{aligned}
+   \vec{w}_{P_{1}P_{3}L}=\overrightarrow{P_{1}P_{3}}\times\overrightarrow{P_{1}L}
+   \vec{w}_{P_{1}P_{3}L}=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-\dfrac{7}{2} & -\dfrac{\sqrt{3}}{2} & \sqrt{6}\\-2 & \sqrt{3} & \sqrt{6}\end{vmatrix}=\left(-\dfrac{9\sqrt{2}}{2};\ \dfrac{3\sqrt{6}}{2};\ -\dfrac{9\sqrt{3}}{2}\right)
+   \vec{u_{2}}=\vec{w}_{P_{1}P_{3}L}
    note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
 17. Сумма векторных произведений  [section-area-sum]
    \vec{u} = \vec{u_{1}}+\vec{u_{2}}

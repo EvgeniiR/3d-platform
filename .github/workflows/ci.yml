@@ -37,7 +37,7 @@ jobs:
       - name: Unused code
         run: npm run lint:unused
 
-      - name: Unit tests
+      - name: Unit, regression and integration tests
         run: npm test
 
       # A separate step, so that a build breakage is visible at once and does not

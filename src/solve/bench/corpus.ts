@@ -6,6 +6,9 @@ import { LIBRARY, loadLibraryTask, type LibraryTask } from '../../tasks/library'
 import { taskSolveInput } from '../../tasks/taskSolveInput';
 import { getMethodOptions } from '../methods';
 import { solve } from '../solvers';
+import { KIND_METHODS } from '../methodSupport';
+import { usesBodyFormulas, FIGURE_TARGET } from '../types';
+import type { SolveSearchDiagnostics } from '../searchDiagnostics';
 import type { Solution, SolutionMethod, SolutionStep, TaskKind } from '../types';
 import { serializeProofDiagnostics, type SerializedProofDiagnostics } from './proofDiagnostics';
 import { serializeCoordinateProofDiagnostics, type SerializedCoordinateProofDiagnostics } from './coordinateProofDiagnostics';
@@ -18,6 +21,7 @@ export type PrintedStep = Pick<SolutionStep, 'id' | 'title' | 'lines' | 'note' |
 export interface CorpusDiagnostics {
   /** Absent from legacy outcomes and older schema-1 caches. */
   semanticProof?: SerializedProofDiagnostics;
+  search?: SolveSearchDiagnostics;
   coordinateProof?: SerializedCoordinateProofDiagnostics;
   oneDimensionSteps: { status: 'heuristic'; stepIds: string[] };
   volumeMethodHonesty: {
@@ -34,6 +38,9 @@ export interface CorpusRecord {
   title: string;
   collection: string;
   template: string;
+  /** Available only in newly collected records; never inferred from refusal prose. */
+  scope?: 'in-scope' | 'kind-outside-method' | 'body-formulas';
+  argument?: 'school' | 'traces-coordinate' | null;
   status: CorpusStatus;
   reason: string | null;
   stepCount: number;
@@ -173,12 +180,27 @@ export function collectCorpus(tasks: readonly LibraryTask[] = LIBRARY, overrides
         if (!input) throw new Error('Task scene does not resolve to a solver input');
         stage = 'error';
         const options = api.options(task.kind, input);
+        const scope = (method: SolutionMethod): NonNullable<CorpusRecord['scope']> =>
+          !KIND_METHODS[task.kind].includes(method)
+            ? 'kind-outside-method'
+            : method !== 'coordinate' && usesBodyFormulas(task.kind, input.targets?.[task.kind] ?? FIGURE_TARGET)
+              ? 'body-formulas'
+              : 'in-scope';
         for (const method of CORPUS_METHODS) {
           try {
             const option = options.find((candidate) => candidate.method === method);
             if (!option) throw new Error(`Method registry omitted ${method}`);
             if (!option.available) {
-              records.push(emptyRecord(task, method, 'refused', option.reason ?? 'Method is unavailable'));
+              records.push({
+                ...emptyRecord(
+                  task,
+                  method,
+                  option.failure ? 'error' : 'refused',
+                  option.failure?.detail ?? option.reason ?? 'Method is unavailable',
+                ),
+                scope: scope(method),
+                diagnostics: { ...corpusDiagnostics(method, [], false), ...(option.search ? { search: option.search } : {}) },
+              });
               continue;
             }
             const result = api.solve(task.kind, { ...input, method, scale: null });
@@ -197,6 +219,8 @@ export function collectCorpus(tasks: readonly LibraryTask[] = LIBRARY, overrides
             }));
             records.push({
               ...emptyRecord(task, method, 'ok', null),
+              scope: scope(method),
+              argument: solution.argument ?? null,
               steps,
               stepCount: steps.length,
               answer: copyPublicAnswer(solution),
@@ -207,6 +231,7 @@ export function collectCorpus(tasks: readonly LibraryTask[] = LIBRARY, overrides
               warnings: [...solution.warnings],
               diagnostics: {
                 ...corpusDiagnostics(method, steps, true),
+                ...((result.search ?? option.search) ? { search: result.search ?? option.search } : {}),
                 ...(result.diagnostics?.kind === 'semantic-proof'
                   ? { semanticProof: serializeProofDiagnostics(result.diagnostics, steps, method) }
                   : result.diagnostics?.kind === 'coordinate-proof'

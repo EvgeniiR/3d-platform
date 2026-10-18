@@ -55,7 +55,7 @@ that misses the figure (D-092, D-069). It is drawn and measured and is not a fig
 net, face picking or points on its surface (D-001), and the figure's own capabilities never read
 it. Its sides join the render model as derived segments so every drawing and the hit test take
 them with the other lines. Its kind, volume and surface area are answered from its own inspector
-(see «Solvers and visualization» in [solver.md](solver.md)).
+(see «Solvers and visualization» in [solver.md](solver.md)). A transverse section can construct both side polyhedra from the exact section corners and the original hull vertices as one undoable action; a contact or a supporting face does not create a body of zero volume.
 
 The model is `src/model/`, exact operations are in `src/geometry/`, and the scene representation
 is built by `src/app/workspaceView/renderFigure.ts`.
@@ -105,9 +105,9 @@ mathematical variable (italic), the unit upright. A full algebra with independen
 is deliberately absent. Code: `src/math/dimension.ts`, `src/solve/dimensions.ts`.
 
 A given is stated in the same magnitude as the answer it leads to ("edge length = 4 cm" beside
-"V = 48 cm³"). `ParamDef.kind` decides what gets a label: `'expr'` is a length, `'choice'` is not
+"V = 48 cm³"). `ParamDef.kind` decides what gets a label: `'expr'` carries its declared power of length (first by default), while `'choice'` is not
 a magnitude (side count, origin) and stays bare under every scale. Every place that labels a
-template parameter branches on that kind, never on a list of parameter keys, so a new length
+template parameter branches on that kind, never on a list of parameter keys, so a new numeric
 parameter needs no change elsewhere. A round body states its sizes inside its own description;
 only a number is labelled, a name or a frame-reading coordinate triple stays bare. The task-book
 previews entries in plain numbers; the magnitude belongs to the document they are opened into.
@@ -261,7 +261,7 @@ A section depends on every point of its plane's construction and on its target s
 the ordinary cascade and named confirmation (D-047), deleting the section takes only the object, and the
 status line says its vertices stayed. Confirmations come from one record, `Removal`
 (`src/app/removal.ts`, `src/model/removal.ts`): the difference between the scene before and after, so a
-new kind of dependant is covered the moment the reducer removes it. `removal.test.ts` sweeps the library
+new kind of dependant is covered the moment the reducer removes it. `removal.regression.test.ts` sweeps the library
 and every deletable object for agreement of dialog, reducer and notice.
 
 ### The letters a section is given

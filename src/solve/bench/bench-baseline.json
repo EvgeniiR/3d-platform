@@ -194,7 +194,7 @@
       "method": "synthetic",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 6,
+      "stepCount": 4,
       "answer": {
         "tex": "d = \\dfrac{4\\sqrt{3}}{3} \\approx 2,3094",
         "text": null
@@ -217,7 +217,7 @@
       "method": "volume",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 6,
+      "stepCount": 4,
       "answer": {
         "tex": "d = \\dfrac{4\\sqrt{3}}{3} \\approx 2,3094",
         "text": null
@@ -244,13 +244,14 @@
       "method": "synthetic",
       "kind": "distance-skew-lines",
       "status": "ok",
-      "stepCount": 7,
+      "stepCount": 4,
       "answer": {
         "tex": "d = \\dfrac{4\\sqrt{3}}{3} \\approx 2,3094",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 13
     },
     {
       "task": "cube-distance-skew",
@@ -266,13 +267,14 @@
       "method": "volume",
       "kind": "distance-skew-lines",
       "status": "ok",
-      "stepCount": 12,
+      "stepCount": 4,
       "answer": {
         "tex": "d = \\dfrac{4\\sqrt{3}}{3} \\approx 2,3094",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 13
     },
     {
       "task": "cube-face-diagonals",
@@ -337,14 +339,14 @@
       "method": "synthetic",
       "kind": "angle-line-plane",
       "status": "ok",
-      "stepCount": 7,
+      "stepCount": 6,
       "answer": {
         "tex": "\\varphi = \\operatorname{arcsin}\\left(\\dfrac{\\sqrt{3}}{3}\\right) \\approx 35^\\circ16^{\\prime}",
         "text": null
       },
       "oneDimensionSteps": 0,
       "volumeFormulaMissing": false,
-      "pedagogicalCost": 11
+      "pedagogicalCost": 13
     },
     {
       "task": "cube-line-plane",
@@ -360,14 +362,14 @@
       "method": "volume",
       "kind": "angle-line-plane",
       "status": "ok",
-      "stepCount": 7,
+      "stepCount": 6,
       "answer": {
         "tex": "\\varphi = \\operatorname{arcsin}\\left(\\dfrac{\\sqrt{3}}{3}\\right) \\approx 35^\\circ16^{\\prime}",
         "text": null
       },
       "oneDimensionSteps": 0,
       "volumeFormulaMissing": false,
-      "pedagogicalCost": 11
+      "pedagogicalCost": 13
     },
     {
       "task": "cube-midpoint-angle",
@@ -387,7 +389,7 @@
       "method": "synthetic",
       "kind": "angle-lines",
       "status": "ok",
-      "stepCount": 4,
+      "stepCount": 3,
       "answer": {
         "tex": "\\varphi = \\operatorname{arccos}\\left(\\dfrac{1}{3}\\right) \\approx 70^\\circ32^{\\prime}",
         "text": null
@@ -472,7 +474,7 @@
       "method": "synthetic",
       "kind": "angle-planes",
       "status": "ok",
-      "stepCount": 5,
+      "stepCount": 4,
       "answer": {
         "tex": "\\varphi = \\operatorname{arccos}\\left(\\dfrac{\\sqrt{3}}{3}\\right) \\approx 54^\\circ44^{\\prime}",
         "text": null
@@ -504,13 +506,18 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 21,
+      "stepCount": 7,
       "answer": {
         "tex": "S = 12\\sqrt{3} \\approx 20,7846",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 77
+      },
+      "coordinateProofBlocks": 7
     },
     {
       "task": "cube-section-hexagon",
@@ -530,12 +537,12 @@
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 18,
+      "stepCount": 19,
       "answer": {
         "tex": "S = 12\\sqrt{3} \\approx 20,7846",
         "text": null
       },
-      "oneDimensionSteps": 1,
+      "oneDimensionSteps": 0,
       "volumeFormulaMissing": false
     },
     {
@@ -552,7 +559,7 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 7,
+      "stepCount": 4,
       "answer": {
         "tex": "S = 8\\sqrt{3} \\approx 13,8564",
         "text": null
@@ -563,7 +570,7 @@
         "manifest": "coordinate-native-v1",
         "value": 53
       },
-      "coordinateProofBlocks": 7
+      "coordinateProofBlocks": 4
     },
     {
       "task": "cube-section-triangle",
@@ -575,21 +582,23 @@
         "tex": "S = 8\\sqrt{3} \\approx 13,8564",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 10
     },
     {
       "task": "cube-section-triangle",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 6,
+      "stepCount": 3,
       "answer": {
         "tex": "S = 8\\sqrt{3} \\approx 13,8564",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 10
     },
     {
       "task": "cube-section-triangle",
@@ -618,13 +627,14 @@
       "method": "synthetic",
       "kind": "tetrahedron-volume",
       "status": "ok",
-      "stepCount": 4,
+      "stepCount": 2,
       "answer": {
         "tex": "V = \\dfrac{32}{3} \\approx 10,6667",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 4
     },
     {
       "task": "cube-tetra-volume",
@@ -810,7 +820,7 @@
       "method": "volume",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 7,
+      "stepCount": 5,
       "answer": {
         "tex": "d = \\sqrt{3} \\approx 1,7321",
         "text": null
@@ -837,13 +847,14 @@
       "method": "synthetic",
       "kind": "solid-surface-area",
       "status": "ok",
-      "stepCount": 6,
+      "stepCount": 4,
       "answer": {
         "tex": "S = 60+12\\sqrt{3} \\approx 80,7846",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 15
     },
     {
       "task": "prism6-surface-area",
@@ -881,13 +892,14 @@
       "method": "synthetic",
       "kind": "solid-volume",
       "status": "ok",
-      "stepCount": 5,
+      "stepCount": 3,
       "answer": {
         "tex": "V = 54\\sqrt{3} \\approx 93,5307",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 11
     },
     {
       "task": "prism6-volume",
@@ -1019,13 +1031,14 @@
       "method": "synthetic",
       "kind": "solid-volume",
       "status": "ok",
-      "stepCount": 6,
+      "stepCount": 2,
       "answer": {
         "tex": "V = 48",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 8
     },
     {
       "task": "pyramid4-volume",
@@ -1108,13 +1121,14 @@
       "method": "synthetic",
       "kind": "tetrahedron-volume",
       "status": "ok",
-      "stepCount": 5,
+      "stepCount": 3,
       "answer": {
         "tex": "V = 24",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 4
     },
     {
       "task": "school-box-corner-tetrahedron",
@@ -1197,7 +1211,7 @@
       "method": "synthetic",
       "kind": "angle-lines",
       "status": "ok",
-      "stepCount": 3,
+      "stepCount": 2,
       "answer": {
         "tex": "\\varphi = \\operatorname{arccos}\\left(\\dfrac{3}{13}\\right) \\approx 76^\\circ39^{\\prime}",
         "text": null
@@ -1229,7 +1243,7 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 8,
+      "stepCount": 4,
       "answer": {
         "tex": "S = 60",
         "text": null
@@ -1238,34 +1252,35 @@
       "volumeFormulaMissing": false,
       "coordinateCost": {
         "manifest": "coordinate-native-v1",
-        "value": 57
+        "value": 55
       },
-      "coordinateProofBlocks": 8
+      "coordinateProofBlocks": 4
     },
     {
       "task": "school-box-diagonal-section",
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 7,
+      "stepCount": 3,
       "answer": {
         "tex": "S = 60",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 10
     },
     {
       "task": "school-box-diagonal-section",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 9,
+      "stepCount": 10,
       "answer": {
         "tex": "S = 60",
         "text": null
       },
-      "oneDimensionSteps": 1,
+      "oneDimensionSteps": 0,
       "volumeFormulaMissing": false
     },
     {
@@ -1295,7 +1310,7 @@
       "method": "synthetic",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 6,
+      "stepCount": 5,
       "answer": {
         "tex": "d = \\dfrac{12\\sqrt{17}}{17} \\approx 2,9104",
         "text": null
@@ -1318,7 +1333,7 @@
       "method": "volume",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 6,
+      "stepCount": 5,
       "answer": {
         "tex": "d = \\dfrac{12\\sqrt{17}}{17} \\approx 2,9104",
         "text": null
@@ -1345,7 +1360,7 @@
       "method": "synthetic",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 5,
+      "stepCount": 4,
       "answer": {
         "tex": "d = \\dfrac{6\\sqrt{26}}{13} \\approx 2,3534",
         "text": null
@@ -1368,7 +1383,7 @@
       "method": "volume",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 5,
+      "stepCount": 4,
       "answer": {
         "tex": "d = \\dfrac{6\\sqrt{26}}{13} \\approx 2,3534",
         "text": null
@@ -1444,7 +1459,7 @@
       "method": "synthetic",
       "kind": "angle-planes",
       "status": "ok",
-      "stepCount": 3,
+      "stepCount": 2,
       "answer": {
         "tex": "\\varphi = \\operatorname{arctg}\\left(3\\right) \\approx 71^\\circ34^{\\prime}",
         "text": null
@@ -1489,13 +1504,14 @@
       "method": "synthetic",
       "kind": "triangle-area",
       "status": "ok",
-      "stepCount": 3,
+      "stepCount": 2,
       "answer": {
         "tex": "S = 6\\sqrt{10} \\approx 18,9737",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 3
     },
     {
       "task": "school-box-oblique-triangle-area",
@@ -1520,7 +1536,7 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 7,
+      "stepCount": 4,
       "answer": {
         "tex": "S = 6\\sqrt{26} \\approx 30,5941",
         "text": null
@@ -1531,33 +1547,35 @@
         "manifest": "coordinate-native-v1",
         "value": 53
       },
-      "coordinateProofBlocks": 7
+      "coordinateProofBlocks": 4
     },
     {
       "task": "school-box-triangular-section",
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 5,
+      "stepCount": 3,
       "answer": {
         "tex": "S = 6\\sqrt{26} \\approx 30,5941",
         "text": null
       },
-      "oneDimensionSteps": 3,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 15
     },
     {
       "task": "school-box-triangular-section",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 8,
+      "stepCount": 3,
       "answer": {
         "tex": "S = 6\\sqrt{26} \\approx 30,5941",
         "text": null
       },
-      "oneDimensionSteps": 3,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 15
     },
     {
       "task": "school-box-triangular-section",
@@ -1734,6 +1752,51 @@
       "volumeFormulaMissing": false
     },
     {
+      "task": "school-cube-corner-volume-ratio",
+      "method": "coordinate",
+      "kind": "volume-ratio",
+      "status": "ok",
+      "stepCount": 15,
+      "answer": {
+        "tex": "\\dfrac{V_{APQR}}{V_{BDA_{1}PQR}}=\\dfrac{1}{7}",
+        "text": null
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-cube-corner-volume-ratio",
+      "method": "synthetic",
+      "kind": "volume-ratio",
+      "status": "ok",
+      "stepCount": 2,
+      "answer": {
+        "tex": "\\dfrac{V_{APQR}}{V_{BDA_{1}PQR}}=\\dfrac{1}{7}",
+        "text": null
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 6
+    },
+    {
+      "task": "school-cube-corner-volume-ratio",
+      "method": "traces",
+      "kind": "volume-ratio",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-cube-corner-volume-ratio",
+      "method": "volume",
+      "kind": "volume-ratio",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
       "task": "school-cylinder-axial-section",
       "method": "coordinate",
       "kind": "section",
@@ -1880,8 +1943,9 @@
         "tex": "S = 8",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 1
     },
     {
       "task": "school-octahedron-axial-triangle",
@@ -1919,20 +1983,21 @@
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 6,
+      "stepCount": 2,
       "answer": {
         "tex": "S = 16",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 6
     },
     {
       "task": "school-octahedron-equatorial-section",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 8,
+      "stepCount": 9,
       "answer": {
         "tex": "S = 16",
         "text": null
@@ -1967,7 +2032,7 @@
       "method": "synthetic",
       "kind": "dihedral-edge",
       "status": "ok",
-      "stepCount": 5,
+      "stepCount": 4,
       "answer": {
         "tex": "\\varphi = \\operatorname{arccos}\\left(-\\dfrac{1}{3}\\right) \\approx 109^\\circ28^{\\prime}",
         "text": null
@@ -2012,13 +2077,14 @@
       "method": "synthetic",
       "kind": "tetrahedron-volume",
       "status": "ok",
-      "stepCount": 8,
+      "stepCount": 4,
       "answer": {
         "tex": "V = \\dfrac{16\\sqrt{2}}{3} \\approx 7,5425",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 11
     },
     {
       "task": "school-octahedron-quarter-volume",
@@ -2056,13 +2122,14 @@
       "method": "synthetic",
       "kind": "solid-surface-area",
       "status": "ok",
-      "stepCount": 4,
+      "stepCount": 2,
       "answer": {
         "tex": "S = 32\\sqrt{3} \\approx 55,4256",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 5
     },
     {
       "task": "school-octahedron-surface-area",
@@ -2100,13 +2167,14 @@
       "method": "synthetic",
       "kind": "solid-volume",
       "status": "ok",
-      "stepCount": 8,
+      "stepCount": 4,
       "answer": {
         "tex": "V = 9\\sqrt{2} \\approx 12,7279",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 10
     },
     {
       "task": "school-octahedron-volume",
@@ -2144,13 +2212,14 @@
       "method": "synthetic",
       "kind": "solid-surface-area",
       "status": "ok",
-      "stepCount": 8,
+      "stepCount": 5,
       "answer": {
         "tex": "S = 120+24\\sqrt{3} \\approx 161,5692",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 17
     },
     {
       "task": "school-prism12-surface",
@@ -2188,13 +2257,14 @@
       "method": "synthetic",
       "kind": "solid-volume",
       "status": "ok",
-      "stepCount": 7,
+      "stepCount": 3,
       "answer": {
         "tex": "V = 72+36\\sqrt{3} \\approx 134,3538",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 12
     },
     {
       "task": "school-prism12-volume",
@@ -2232,7 +2302,7 @@
       "method": "synthetic",
       "kind": "angle-lines",
       "status": "ok",
-      "stepCount": 4,
+      "stepCount": 3,
       "answer": {
         "tex": "\\varphi = \\operatorname{arccos}\\left(\\dfrac{3}{10}\\right) \\approx 72^\\circ33^{\\prime}",
         "text": null
@@ -2300,7 +2370,7 @@
       "method": "volume",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 5,
+      "stepCount": 4,
       "answer": {
         "tex": "d = 3\\sqrt{3} \\approx 5,1962",
         "text": null
@@ -2376,7 +2446,7 @@
       "method": "synthetic",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 7,
+      "stepCount": 5,
       "answer": {
         "tex": "d = \\dfrac{24\\sqrt{273}}{91} \\approx 4,3576",
         "text": null
@@ -2399,7 +2469,7 @@
       "method": "volume",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 7,
+      "stepCount": 5,
       "answer": {
         "tex": "d = \\dfrac{24\\sqrt{273}}{91} \\approx 4,3576",
         "text": null
@@ -2520,7 +2590,7 @@
       "method": "synthetic",
       "kind": "angle-lines",
       "status": "ok",
-      "stepCount": 9,
+      "stepCount": 8,
       "answer": {
         "tex": "\\varphi = \\operatorname{arccos}\\left(\\dfrac{23}{50}\\right) \\approx 62^\\circ37^{\\prime}",
         "text": null
@@ -2565,13 +2635,14 @@
       "method": "synthetic",
       "kind": "tetrahedron-volume",
       "status": "ok",
-      "stepCount": 4,
+      "stepCount": 3,
       "answer": {
         "tex": "V = 24\\sqrt{3} \\approx 41,5692",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 4
     },
     {
       "task": "school-prism3-tetrahedron-third",
@@ -2609,13 +2680,14 @@
       "method": "synthetic",
       "kind": "triangle-area",
       "status": "ok",
-      "stepCount": 4,
+      "stepCount": 2,
       "answer": {
         "tex": "S = 3\\sqrt{91} \\approx 28,6182",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 10
     },
     {
       "task": "school-prism3-triangle-two-top-vertices",
@@ -2698,13 +2770,14 @@
       "method": "synthetic",
       "kind": "tetrahedron-volume",
       "status": "ok",
-      "stepCount": 4,
+      "stepCount": 3,
       "answer": {
         "tex": "V = 12\\sqrt{3} \\approx 20,7846",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 7
     },
     {
       "task": "school-prism6-alternate-base-volume",
@@ -2747,8 +2820,9 @@
         "tex": "S = 6\\sqrt{15} \\approx 23,2379",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 13
     },
     {
       "task": "school-prism6-alternate-vertices-area",
@@ -2786,25 +2860,26 @@
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 8,
+      "stepCount": 7,
       "answer": {
         "tex": "S = 24",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 11
     },
     {
       "task": "school-prism6-long-diagonal-section",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 10,
+      "stepCount": 11,
       "answer": {
         "tex": "S = 24",
         "text": null
       },
-      "oneDimensionSteps": 2,
+      "oneDimensionSteps": 0,
       "volumeFormulaMissing": false
     },
     {
@@ -2883,25 +2958,26 @@
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 7,
+      "stepCount": 4,
       "answer": {
         "tex": "S = 12\\sqrt{3} \\approx 20,7846",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 10
     },
     {
       "task": "school-prism6-short-diagonal-section",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 9,
+      "stepCount": 11,
       "answer": {
         "tex": "S = 12\\sqrt{3} \\approx 20,7846",
         "text": null
       },
-      "oneDimensionSteps": 1,
+      "oneDimensionSteps": 0,
       "volumeFormulaMissing": false
     },
     {
@@ -3021,13 +3097,14 @@
       "method": "synthetic",
       "kind": "solid-surface-area",
       "status": "ok",
-      "stepCount": 8,
+      "stepCount": 5,
       "answer": {
         "tex": "S = 64+16\\sqrt{2} \\approx 86,6274",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 17
     },
     {
       "task": "school-prism8-surface",
@@ -3065,13 +3142,14 @@
       "method": "synthetic",
       "kind": "solid-volume",
       "status": "ok",
-      "stepCount": 7,
+      "stepCount": 3,
       "answer": {
         "tex": "V = 24+24\\sqrt{2} \\approx 57,9411",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 12
     },
     {
       "task": "school-prism8-volume",
@@ -3109,13 +3187,14 @@
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 5,
+      "stepCount": 8,
       "answer": {
         "tex": "S = 3\\sqrt{2}+3\\sqrt{6} \\approx 11,5911",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 14
     },
     {
       "task": "school-pyramid12-axial-section",
@@ -3127,7 +3206,7 @@
         "tex": "S = 3\\sqrt{2}+3\\sqrt{6} \\approx 11,5911",
         "text": null
       },
-      "oneDimensionSteps": 2,
+      "oneDimensionSteps": 0,
       "volumeFormulaMissing": false
     },
     {
@@ -3157,13 +3236,14 @@
       "method": "synthetic",
       "kind": "solid-volume",
       "status": "ok",
-      "stepCount": 6,
+      "stepCount": 3,
       "answer": {
         "tex": "V = 24+12\\sqrt{3} \\approx 44,7846",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 12
     },
     {
       "task": "school-pyramid12-volume",
@@ -3201,7 +3281,7 @@
       "method": "synthetic",
       "kind": "dihedral-edge",
       "status": "ok",
-      "stepCount": 7,
+      "stepCount": 4,
       "answer": {
         "tex": "\\varphi = \\operatorname{arccos}\\left(\\dfrac{\\sqrt{13}}{13}\\right) \\approx 73^\\circ54^{\\prime}",
         "text": null
@@ -3246,13 +3326,14 @@
       "method": "synthetic",
       "kind": "distance-skew-lines",
       "status": "ok",
-      "stepCount": 8,
+      "stepCount": 6,
       "answer": {
         "tex": "d = \\dfrac{9}{2} \\approx 4,5",
         "text": null
       },
-      "oneDimensionSteps": 3,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 17
     },
     {
       "task": "school-pyramid3-skew-opposite-edges",
@@ -3268,13 +3349,14 @@
       "method": "volume",
       "kind": "distance-skew-lines",
       "status": "ok",
-      "stepCount": 17,
+      "stepCount": 7,
       "answer": {
         "tex": "d = \\dfrac{9}{2} \\approx 4,5",
         "text": null
       },
-      "oneDimensionSteps": 3,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 19
     },
     {
       "task": "school-pyramid3-vertex-face-distance",
@@ -3294,7 +3376,7 @@
       "method": "synthetic",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 6,
+      "stepCount": 4,
       "answer": {
         "tex": "d = \\dfrac{18\\sqrt{13}}{13} \\approx 4,9923",
         "text": null
@@ -3317,14 +3399,14 @@
       "method": "volume",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 9,
+      "stepCount": 4,
       "answer": {
         "tex": "d = \\dfrac{18\\sqrt{13}}{13} \\approx 4,9923",
         "text": null
       },
       "oneDimensionSteps": 0,
       "volumeFormulaMissing": false,
-      "pedagogicalCost": 21
+      "pedagogicalCost": 16
     },
     {
       "task": "school-pyramid4-apothem-distance",
@@ -3366,6 +3448,47 @@
       "task": "school-pyramid4-apothem-distance",
       "method": "volume",
       "kind": "distance-point-line",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-pyramid4-axial-plane-perpendicular",
+      "method": "coordinate",
+      "kind": "prove-planes-perpendicular",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-pyramid4-axial-plane-perpendicular",
+      "method": "synthetic",
+      "kind": "prove-planes-perpendicular",
+      "status": "ok",
+      "stepCount": 3,
+      "answer": {
+        "tex": "(SAC)\\perp (ABC)",
+        "text": "Плоскости SAC и ABC перпендикулярны"
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 4
+    },
+    {
+      "task": "school-pyramid4-axial-plane-perpendicular",
+      "method": "traces",
+      "kind": "prove-planes-perpendicular",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-pyramid4-axial-plane-perpendicular",
+      "method": "volume",
+      "kind": "prove-planes-perpendicular",
       "status": "refused",
       "stepCount": 0,
       "oneDimensionSteps": 0,
@@ -3457,7 +3580,7 @@
       "method": "volume",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 8,
+      "stepCount": 7,
       "answer": {
         "tex": "d = \\dfrac{12}{5} \\approx 2,4",
         "text": null
@@ -3465,6 +3588,47 @@
       "oneDimensionSteps": 0,
       "volumeFormulaMissing": false,
       "pedagogicalCost": 24
+    },
+    {
+      "task": "school-pyramid4-diagonal-plane-perpendicular",
+      "method": "coordinate",
+      "kind": "prove-line-plane-perpendicular",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-pyramid4-diagonal-plane-perpendicular",
+      "method": "synthetic",
+      "kind": "prove-line-plane-perpendicular",
+      "status": "ok",
+      "stepCount": 3,
+      "answer": {
+        "tex": "AC\\perp (SBD)",
+        "text": "Прямая AC перпендикулярна плоскости SBD"
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 6
+    },
+    {
+      "task": "school-pyramid4-diagonal-plane-perpendicular",
+      "method": "traces",
+      "kind": "prove-line-plane-perpendicular",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-pyramid4-diagonal-plane-perpendicular",
+      "method": "volume",
+      "kind": "prove-line-plane-perpendicular",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
     },
     {
       "task": "school-pyramid4-diagonal-triangle",
@@ -3489,8 +3653,9 @@
         "tex": "S = 12\\sqrt{2} \\approx 16,9706",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 6
     },
     {
       "task": "school-pyramid4-diagonal-triangle",
@@ -3505,6 +3670,47 @@
       "task": "school-pyramid4-diagonal-triangle",
       "method": "volume",
       "kind": "triangle-area",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-pyramid4-diagonals-perpendicular",
+      "method": "coordinate",
+      "kind": "prove-lines-perpendicular",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-pyramid4-diagonals-perpendicular",
+      "method": "synthetic",
+      "kind": "prove-lines-perpendicular",
+      "status": "ok",
+      "stepCount": 2,
+      "answer": {
+        "tex": "AC\\perp BD",
+        "text": "Прямые AC и BD перпендикулярны"
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 4
+    },
+    {
+      "task": "school-pyramid4-diagonals-perpendicular",
+      "method": "traces",
+      "kind": "prove-lines-perpendicular",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-pyramid4-diagonals-perpendicular",
+      "method": "volume",
+      "kind": "prove-lines-perpendicular",
       "status": "refused",
       "stepCount": 0,
       "oneDimensionSteps": 0,
@@ -3596,7 +3802,7 @@
       "method": "volume",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 13,
+      "stepCount": 12,
       "answer": {
         "tex": "d = \\dfrac{8}{3} \\approx 2,6667",
         "text": null
@@ -3623,7 +3829,7 @@
       "method": "synthetic",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 5,
+      "stepCount": 4,
       "answer": {
         "tex": "d = \\dfrac{24}{5} \\approx 4,8",
         "text": null
@@ -3646,14 +3852,14 @@
       "method": "volume",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 8,
+      "stepCount": 4,
       "answer": {
         "tex": "d = \\dfrac{24}{5} \\approx 4,8",
         "text": null
       },
       "oneDimensionSteps": 0,
       "volumeFormulaMissing": false,
-      "pedagogicalCost": 19
+      "pedagogicalCost": 16
     },
     {
       "task": "school-pyramid4-half-base-tetrahedron",
@@ -3670,197 +3876,211 @@
     },
     {
       "task": "school-pyramid4-half-base-tetrahedron",
+      "method": "synthetic",
+      "kind": "tetrahedron-volume",
+      "status": "ok",
+      "stepCount": 3,
+      "answer": {
+        "tex": "V = 24",
+        "text": null
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 7
+    },
+    {
+      "task": "school-pyramid4-half-base-tetrahedron",
+      "method": "traces",
+      "kind": "tetrahedron-volume",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-pyramid4-half-base-tetrahedron",
+      "method": "volume",
+      "kind": "tetrahedron-volume",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-pyramid4-opposite-lateral-lines",
+      "method": "coordinate",
+      "kind": "angle-lines",
+      "status": "ok",
+      "stepCount": 7,
+      "answer": {
+        "tex": "\\varphi = \\operatorname{arccos}\\left(\\dfrac{1}{17}\\right) \\approx 86^\\circ38^{\\prime}",
+        "text": null
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-pyramid4-opposite-lateral-lines",
+      "method": "synthetic",
+      "kind": "angle-lines",
+      "status": "ok",
+      "stepCount": 4,
+      "answer": {
+        "tex": "\\varphi = \\operatorname{arccos}\\left(\\dfrac{1}{17}\\right) \\approx 86^\\circ38^{\\prime}",
+        "text": null
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 13
+    },
+    {
+      "task": "school-pyramid4-opposite-lateral-lines",
+      "method": "traces",
+      "kind": "angle-lines",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-pyramid4-opposite-lateral-lines",
+      "method": "volume",
+      "kind": "angle-lines",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-pyramid4-parallel-midsection",
+      "method": "coordinate",
+      "kind": "section",
+      "status": "ok",
+      "stepCount": 7,
+      "answer": {
+        "tex": "S = 9",
+        "text": null
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 56
+      },
+      "coordinateProofBlocks": 7
+    },
+    {
+      "task": "school-pyramid4-parallel-midsection",
+      "method": "synthetic",
+      "kind": "section",
+      "status": "ok",
+      "stepCount": 2,
+      "answer": {
+        "tex": "S = 9",
+        "text": null
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 21
+    },
+    {
+      "task": "school-pyramid4-parallel-midsection",
+      "method": "traces",
+      "kind": "section",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-pyramid4-parallel-midsection",
+      "method": "volume",
+      "kind": "section",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-pyramid4-trapezoid-section",
+      "method": "coordinate",
+      "kind": "section",
+      "status": "ok",
+      "stepCount": 7,
+      "answer": {
+        "tex": "S = \\dfrac{9\\sqrt{97}}{4} \\approx 22,1599",
+        "text": null
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 54
+      },
+      "coordinateProofBlocks": 7
+    },
+    {
+      "task": "school-pyramid4-trapezoid-section",
+      "method": "synthetic",
+      "kind": "section",
+      "status": "ok",
+      "stepCount": 4,
+      "answer": {
+        "tex": "S = \\dfrac{9\\sqrt{97}}{4} \\approx 22,1599",
+        "text": null
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 38
+    },
+    {
+      "task": "school-pyramid4-trapezoid-section",
+      "method": "traces",
+      "kind": "section",
+      "status": "ok",
+      "stepCount": 13,
+      "answer": {
+        "tex": "S = \\dfrac{9\\sqrt{97}}{4} \\approx 22,1599",
+        "text": null
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-pyramid4-trapezoid-section",
+      "method": "volume",
+      "kind": "section",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-pyramid4-unequal-edge-ratios",
+      "method": "coordinate",
+      "kind": "tetrahedron-volume",
+      "status": "ok",
+      "stepCount": 9,
+      "answer": {
+        "tex": "V = \\dfrac{8}{3} \\approx 2,6667",
+        "text": null
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-pyramid4-unequal-edge-ratios",
       "method": "synthetic",
       "kind": "tetrahedron-volume",
       "status": "ok",
       "stepCount": 4,
       "answer": {
-        "tex": "V = 24",
-        "text": null
-      },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "school-pyramid4-half-base-tetrahedron",
-      "method": "traces",
-      "kind": "tetrahedron-volume",
-      "status": "refused",
-      "stepCount": 0,
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "school-pyramid4-half-base-tetrahedron",
-      "method": "volume",
-      "kind": "tetrahedron-volume",
-      "status": "refused",
-      "stepCount": 0,
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "school-pyramid4-opposite-lateral-lines",
-      "method": "coordinate",
-      "kind": "angle-lines",
-      "status": "ok",
-      "stepCount": 7,
-      "answer": {
-        "tex": "\\varphi = \\operatorname{arccos}\\left(\\dfrac{1}{17}\\right) \\approx 86^\\circ38^{\\prime}",
-        "text": null
-      },
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "school-pyramid4-opposite-lateral-lines",
-      "method": "synthetic",
-      "kind": "angle-lines",
-      "status": "ok",
-      "stepCount": 7,
-      "answer": {
-        "tex": "\\varphi = \\operatorname{arccos}\\left(\\dfrac{1}{17}\\right) \\approx 86^\\circ38^{\\prime}",
+        "tex": "V = \\dfrac{8}{3} \\approx 2,6667",
         "text": null
       },
       "oneDimensionSteps": 0,
       "volumeFormulaMissing": false,
-      "pedagogicalCost": 13
-    },
-    {
-      "task": "school-pyramid4-opposite-lateral-lines",
-      "method": "traces",
-      "kind": "angle-lines",
-      "status": "refused",
-      "stepCount": 0,
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "school-pyramid4-opposite-lateral-lines",
-      "method": "volume",
-      "kind": "angle-lines",
-      "status": "refused",
-      "stepCount": 0,
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "school-pyramid4-parallel-midsection",
-      "method": "coordinate",
-      "kind": "section",
-      "status": "ok",
-      "stepCount": 17,
-      "answer": {
-        "tex": "S = 9",
-        "text": null
-      },
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "school-pyramid4-parallel-midsection",
-      "method": "synthetic",
-      "kind": "section",
-      "status": "ok",
-      "stepCount": 3,
-      "answer": {
-        "tex": "S = 9",
-        "text": null
-      },
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "school-pyramid4-parallel-midsection",
-      "method": "traces",
-      "kind": "section",
-      "status": "refused",
-      "stepCount": 0,
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "school-pyramid4-parallel-midsection",
-      "method": "volume",
-      "kind": "section",
-      "status": "refused",
-      "stepCount": 0,
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "school-pyramid4-trapezoid-section",
-      "method": "coordinate",
-      "kind": "section",
-      "status": "ok",
-      "stepCount": 16,
-      "answer": {
-        "tex": "S = \\dfrac{9\\sqrt{97}}{4} \\approx 22,1599",
-        "text": null
-      },
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "school-pyramid4-trapezoid-section",
-      "method": "synthetic",
-      "kind": "section",
-      "status": "ok",
-      "stepCount": 13,
-      "answer": {
-        "tex": "S = \\dfrac{9\\sqrt{97}}{4} \\approx 22,1599",
-        "text": null
-      },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "school-pyramid4-trapezoid-section",
-      "method": "traces",
-      "kind": "section",
-      "status": "ok",
-      "stepCount": 13,
-      "answer": {
-        "tex": "S = \\dfrac{9\\sqrt{97}}{4} \\approx 22,1599",
-        "text": null
-      },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "school-pyramid4-trapezoid-section",
-      "method": "volume",
-      "kind": "section",
-      "status": "refused",
-      "stepCount": 0,
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "school-pyramid4-unequal-edge-ratios",
-      "method": "coordinate",
-      "kind": "tetrahedron-volume",
-      "status": "ok",
-      "stepCount": 9,
-      "answer": {
-        "tex": "V = \\dfrac{8}{3} \\approx 2,6667",
-        "text": null
-      },
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "school-pyramid4-unequal-edge-ratios",
-      "method": "synthetic",
-      "kind": "tetrahedron-volume",
-      "status": "ok",
-      "stepCount": 5,
-      "answer": {
-        "tex": "V = \\dfrac{8}{3} \\approx 2,6667",
-        "text": null
-      },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "pedagogicalCost": 10
     },
     {
       "task": "school-pyramid4-unequal-edge-ratios",
@@ -3898,13 +4118,14 @@
       "method": "synthetic",
       "kind": "triangle-area",
       "status": "ok",
-      "stepCount": 5,
+      "stepCount": 2,
       "answer": {
         "tex": "S = 12",
         "text": null
       },
-      "oneDimensionSteps": 3,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 7
     },
     {
       "task": "school-pyramid6-axial-triangle",
@@ -3942,7 +4163,7 @@
       "method": "synthetic",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 5,
+      "stepCount": 4,
       "answer": {
         "tex": "d = \\dfrac{6\\sqrt{7}}{7} \\approx 2,2678",
         "text": null
@@ -3965,7 +4186,7 @@
       "method": "volume",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 9,
+      "stepCount": 8,
       "answer": {
         "tex": "d = \\dfrac{6\\sqrt{7}}{7} \\approx 2,2678",
         "text": null
@@ -3992,13 +4213,14 @@
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 2,
+      "stepCount": 3,
       "answer": {
         "tex": "S = 6\\sqrt{3} \\approx 10,3923",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 39
     },
     {
       "task": "school-pyramid6-parallel-section",
@@ -4036,13 +4258,14 @@
       "method": "synthetic",
       "kind": "solid-volume",
       "status": "ok",
-      "stepCount": 6,
+      "stepCount": 3,
       "answer": {
         "tex": "V = 8+8\\sqrt{2} \\approx 19,3137",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 12
     },
     {
       "task": "school-pyramid8-volume",
@@ -4268,7 +4491,7 @@
       "method": "volume",
       "kind": "distance-point-plane",
       "status": "ok",
-      "stepCount": 9,
+      "stepCount": 8,
       "answer": {
         "tex": "d = \\sqrt{6} \\approx 2,4495",
         "text": null
@@ -4345,8 +4568,9 @@
         "tex": "S = 9\\sqrt{2} \\approx 12,7279",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 6
     },
     {
       "task": "school-tetrahedron-median-plane-area",
@@ -4384,13 +4608,14 @@
       "method": "synthetic",
       "kind": "triangle-area",
       "status": "ok",
-      "stepCount": 5,
+      "stepCount": 3,
       "answer": {
         "tex": "S = \\dfrac{9\\sqrt{3}}{4} \\approx 3,8971",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 10
     },
     {
       "task": "school-tetrahedron-midpoint-face-area",
@@ -4428,13 +4653,14 @@
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 15,
+      "stepCount": 3,
       "answer": {
         "tex": "S = 9",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 32
     },
     {
       "task": "school-tetrahedron-midpoint-square-section",
@@ -4517,13 +4743,14 @@
       "method": "synthetic",
       "kind": "tetrahedron-volume",
       "status": "ok",
-      "stepCount": 8,
+      "stepCount": 4,
       "answer": {
         "tex": "V = \\dfrac{9\\sqrt{2}}{4} \\approx 3,182",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 17
     },
     {
       "task": "school-tetrahedron-similar-volume",
@@ -4561,13 +4788,14 @@
       "method": "synthetic",
       "kind": "distance-skew-lines",
       "status": "ok",
-      "stepCount": 4,
+      "stepCount": 3,
       "answer": {
         "tex": "d = 3\\sqrt{2} \\approx 4,2426",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 9
     },
     {
       "task": "school-tetrahedron-skew-distance",
@@ -4583,13 +4811,14 @@
       "method": "volume",
       "kind": "distance-skew-lines",
       "status": "ok",
-      "stepCount": 17,
+      "stepCount": 4,
       "answer": {
         "tex": "d = 3\\sqrt{2} \\approx 4,2426",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 19
     },
     {
       "task": "school-trapezoid-prism-volume",
@@ -4680,33 +4909,39 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 16,
+      "stepCount": 6,
       "answer": {
         "tex": "S = 15",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 59
+      },
+      "coordinateProofBlocks": 6
     },
     {
       "task": "supplement1-box-a1d1k",
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 11,
+      "stepCount": 16,
       "answer": {
         "tex": "S = 15",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 25
     },
     {
       "task": "supplement1-box-a1d1k",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 11,
+      "stepCount": 12,
       "answer": {
         "tex": "S = 15",
         "text": null
@@ -4728,7 +4963,7 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 8,
+      "stepCount": 4,
       "answer": {
         "tex": "S = 6\\sqrt{13} \\approx 21,6333",
         "text": null
@@ -4737,22 +4972,23 @@
       "volumeFormulaMissing": false,
       "coordinateCost": {
         "manifest": "coordinate-native-v1",
-        "value": 57
+        "value": 55
       },
-      "coordinateProofBlocks": 8
+      "coordinateProofBlocks": 4
     },
     {
       "task": "supplement1-box-adc1b1",
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 7,
+      "stepCount": 8,
       "answer": {
         "tex": "S = 6\\sqrt{13} \\approx 21,6333",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 11
     },
     {
       "task": "supplement1-box-adc1b1",
@@ -4764,7 +5000,7 @@
         "tex": "S = 6\\sqrt{13} \\approx 21,6333",
         "text": null
       },
-      "oneDimensionSteps": 1,
+      "oneDimensionSteps": 0,
       "volumeFormulaMissing": false
     },
     {
@@ -4838,22 +5074,23 @@
       "method": "synthetic",
       "kind": "section-kind",
       "status": "ok",
-      "stepCount": 12,
+      "stepCount": 3,
       "answer": {
-        "tex": "P_{1}A_{1}\\parallel D_{1}K,\\ A_{1}D_{1}\\parallel KP_{1},\\ \\angle P_{1}A_{1}D_{1}=90^\\circ",
+        "tex": "P_{1}A_{1}\\parallel D_{1}K,\\ A_{1}D_{1}\\parallel KP_{1},\\ \\angle KP_{1}A_{1}=90^\\circ",
         "text": "Сечение P₁A₁D₁K — прямоугольник"
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 23
     },
     {
       "task": "supplement1-box-kind-a1d1k",
       "method": "traces",
       "kind": "section-kind",
       "status": "ok",
-      "stepCount": 12,
+      "stepCount": 13,
       "answer": {
-        "tex": "P_{1}A_{1}\\parallel D_{1}K,\\ A_{1}D_{1}\\parallel KP_{1},\\ \\angle P_{1}A_{1}D_{1}=90^\\circ",
+        "tex": "P_{1}A_{1}\\parallel D_{1}K,\\ A_{1}D_{1}\\parallel KP_{1},\\ \\angle KP_{1}A_{1}=90^\\circ",
         "text": "Сечение P₁A₁D₁K — прямоугольник"
       },
       "oneDimensionSteps": 0,
@@ -4987,7 +5224,7 @@
       "method": "traces",
       "kind": "segment-plane-length",
       "status": "ok",
-      "stepCount": 7,
+      "stepCount": 10,
       "answer": {
         "tex": "BK = 5",
         "text": null
@@ -5405,7 +5642,7 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 8,
+      "stepCount": 4,
       "answer": {
         "tex": "S = 16\\sqrt{2} \\approx 22,6274",
         "text": null
@@ -5414,22 +5651,23 @@
       "volumeFormulaMissing": false,
       "coordinateCost": {
         "manifest": "coordinate-native-v1",
-        "value": 57
+        "value": 55
       },
-      "coordinateProofBlocks": 8
+      "coordinateProofBlocks": 4
     },
     {
       "task": "supplement1-cube-abc1d1",
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 7,
+      "stepCount": 8,
       "answer": {
         "tex": "S = 16\\sqrt{2} \\approx 22,6274",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 11
     },
     {
       "task": "supplement1-cube-abc1d1",
@@ -5441,7 +5679,7 @@
         "tex": "S = 16\\sqrt{2} \\approx 22,6274",
         "text": null
       },
-      "oneDimensionSteps": 1,
+      "oneDimensionSteps": 0,
       "volumeFormulaMissing": false
     },
     {
@@ -5784,8 +6022,9 @@
         "tex": "\\dfrac{AC_{1}}{BD} = \\dfrac{\\sqrt{6}}{2} \\approx 1,2247",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 4
     },
     {
       "task": "supplement1-cube-diagonals-ratio",
@@ -5810,13 +6049,18 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 21,
+      "stepCount": 8,
       "answer": {
         "tex": "S = \\dfrac{649}{14} \\approx 46,3571",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 77
+      },
+      "coordinateProofBlocks": 8
     },
     {
       "task": "supplement1-cube-hexagon",
@@ -5836,7 +6080,7 @@
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 20,
+      "stepCount": 19,
       "answer": {
         "tex": "S = \\dfrac{649}{14} \\approx 46,3571",
         "text": null
@@ -5871,26 +6115,28 @@
       "method": "synthetic",
       "kind": "section-kind",
       "status": "ok",
-      "stepCount": 4,
+      "stepCount": 3,
       "answer": {
         "tex": "A_{1}B=BC_{1}=C_{1}A_{1}",
         "text": "Сечение A₁BC₁ — равносторонний треугольник"
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 9
     },
     {
       "task": "supplement1-cube-kind-a1bc1",
       "method": "traces",
       "kind": "section-kind",
       "status": "ok",
-      "stepCount": 7,
+      "stepCount": 3,
       "answer": {
         "tex": "A_{1}B=BC_{1}=C_{1}A_{1}",
         "text": "Сечение A₁BC₁ — равносторонний треугольник"
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 9
     },
     {
       "task": "supplement1-cube-kind-a1bc1",
@@ -5919,13 +6165,14 @@
       "method": "synthetic",
       "kind": "section-kind",
       "status": "ok",
-      "stepCount": 8,
+      "stepCount": 3,
       "answer": {
-        "tex": "BA\\parallel D_{1}C_{1},\\ AD_{1}\\parallel C_{1}B,\\ \\angle ABC_{1}=90^\\circ",
+        "tex": "BA\\parallel D_{1}C_{1},\\ AD_{1}\\parallel C_{1}B,\\ \\angle C_{1}BA=90^\\circ",
         "text": "Сечение BAD₁C₁ — прямоугольник"
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 10
     },
     {
       "task": "supplement1-cube-kind-abc1",
@@ -5934,10 +6181,10 @@
       "status": "ok",
       "stepCount": 11,
       "answer": {
-        "tex": "BA\\parallel D_{1}C_{1},\\ AD_{1}\\parallel C_{1}B,\\ \\angle ABC_{1}=90^\\circ",
+        "tex": "BA\\parallel D_{1}C_{1},\\ AD_{1}\\parallel C_{1}B,\\ \\angle C_{1}BA=90^\\circ",
         "text": "Сечение BAD₁C₁ — прямоугольник"
       },
-      "oneDimensionSteps": 1,
+      "oneDimensionSteps": 0,
       "volumeFormulaMissing": false
     },
     {
@@ -5966,10 +6213,15 @@
       "task": "supplement1-cube-kind-bdm",
       "method": "synthetic",
       "kind": "section-kind",
-      "status": "refused",
-      "stepCount": 0,
+      "status": "ok",
+      "stepCount": 2,
+      "answer": {
+        "tex": "DM=MB",
+        "text": "Сечение BDM — равнобедренный треугольник"
+      },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 13
     },
     {
       "task": "supplement1-cube-kind-bdm",
@@ -6099,25 +6351,26 @@
       "method": "synthetic",
       "kind": "section-kind",
       "status": "ok",
-      "stepCount": 17,
+      "stepCount": 3,
       "answer": {
-        "tex": "LK=KP_{1}=\\ldots=ML,\\ \\angle KLM=\\angle LKP_{1}=\\ldots=\\angle P_{3}ML=120^\\circ",
+        "tex": "LK=KP_{1}=\\ldots=ML,\\ \\angle MLK=\\angle LKP_{1}=\\ldots=\\angle P_{3}ML=120^\\circ",
         "text": "Сечение LKP₁P₂P₃M — правильный шестиугольник"
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 101
     },
     {
       "task": "supplement1-cube-kind-klm",
       "method": "traces",
       "kind": "section-kind",
       "status": "ok",
-      "stepCount": 17,
+      "stepCount": 22,
       "answer": {
-        "tex": "LK=KP_{1}=\\ldots=ML,\\ \\angle KLM=\\angle LKP_{1}=\\ldots=\\angle P_{3}ML=120^\\circ",
+        "tex": "LK=KP_{1}=\\ldots=ML,\\ \\angle MLK=\\angle LKP_{1}=\\ldots=\\angle P_{3}ML=120^\\circ",
         "text": "Сечение LKP₁P₂P₃M — правильный шестиугольник"
       },
-      "oneDimensionSteps": 1,
+      "oneDimensionSteps": 0,
       "volumeFormulaMissing": false
     },
     {
@@ -6178,13 +6431,18 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 17,
+      "stepCount": 8,
       "answer": {
         "tex": "S = \\dfrac{9\\sqrt{26}}{2} \\approx 22,9456",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 65
+      },
+      "coordinateProofBlocks": 8
     },
     {
       "task": "supplement1-cube-kl-parallel-bd1",
@@ -6204,12 +6462,12 @@
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 19,
+      "stepCount": 17,
       "answer": {
         "tex": "S = \\dfrac{9\\sqrt{26}}{2} \\approx 22,9456",
         "text": null
       },
-      "oneDimensionSteps": 1,
+      "oneDimensionSteps": 0,
       "volumeFormulaMissing": false
     },
     {
@@ -6226,39 +6484,46 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 17,
+      "stepCount": 7,
       "answer": {
         "tex": "S = \\dfrac{7\\sqrt{181}}{4} \\approx 23,5438",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 65
+      },
+      "coordinateProofBlocks": 7
     },
     {
       "task": "supplement1-cube-klm",
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 15,
+      "stepCount": 5,
       "answer": {
         "tex": "S = \\dfrac{7\\sqrt{181}}{4} \\approx 23,5438",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 50
     },
     {
       "task": "supplement1-cube-klm",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 15,
+      "stepCount": 5,
       "answer": {
         "tex": "S = \\dfrac{7\\sqrt{181}}{4} \\approx 23,5438",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 50
     },
     {
       "task": "supplement1-cube-klm",
@@ -6292,8 +6557,9 @@
         "tex": "KM = \\sqrt{73} \\approx 8,544",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 10
     },
     {
       "task": "supplement1-cube-km",
@@ -6318,13 +6584,18 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 14,
+      "stepCount": 7,
       "answer": {
         "tex": "S = \\dfrac{4\\sqrt{14}}{3} \\approx 4,9889",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 57
+      },
+      "coordinateProofBlocks": 7
     },
     {
       "task": "supplement1-cube-mc1-parallel-bd1",
@@ -6349,7 +6620,7 @@
         "tex": "S = \\dfrac{4\\sqrt{14}}{3} \\approx 4,9889",
         "text": null
       },
-      "oneDimensionSteps": 1,
+      "oneDimensionSteps": 0,
       "volumeFormulaMissing": false
     },
     {
@@ -6366,13 +6637,18 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 14,
+      "stepCount": 7,
       "answer": {
         "tex": "S = \\dfrac{3\\sqrt{17}}{2} \\approx 6,1847",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 59
+      },
+      "coordinateProofBlocks": 7
     },
     {
       "task": "supplement1-cube-nm-parallel-ab1",
@@ -6397,7 +6673,7 @@
         "tex": "S = \\dfrac{3\\sqrt{17}}{2} \\approx 6,1847",
         "text": null
       },
-      "oneDimensionSteps": 2,
+      "oneDimensionSteps": 0,
       "volumeFormulaMissing": false
     },
     {
@@ -6414,39 +6690,46 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 21,
+      "stepCount": 9,
       "answer": {
         "tex": "S = 26\\sqrt{3} \\approx 45,0333",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 77
+      },
+      "coordinateProofBlocks": 9
     },
     {
       "task": "supplement1-cube-parallel-a1bc1",
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 28,
+      "stepCount": 7,
       "answer": {
         "tex": "S = 26\\sqrt{3} \\approx 45,0333",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 80
     },
     {
       "task": "supplement1-cube-parallel-a1bc1",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 18,
+      "stepCount": 7,
       "answer": {
         "tex": "S = 26\\sqrt{3} \\approx 45,0333",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 80
     },
     {
       "task": "supplement1-cube-parallel-a1bc1",
@@ -6462,7 +6745,34 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 17,
+      "stepCount": 8,
+      "answer": {
+        "tex": "S = 8\\sqrt{2} \\approx 11,3137",
+        "text": null
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 65
+      },
+      "coordinateProofBlocks": 8
+    },
+    {
+      "task": "supplement1-cube-parallel-aa1c1c",
+      "method": "synthetic",
+      "kind": "section",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "supplement1-cube-parallel-aa1c1c",
+      "method": "traces",
+      "kind": "section",
+      "status": "ok",
+      "stepCount": 16,
       "answer": {
         "tex": "S = 8\\sqrt{2} \\approx 11,3137",
         "text": null
@@ -6472,28 +6782,6 @@
     },
     {
       "task": "supplement1-cube-parallel-aa1c1c",
-      "method": "synthetic",
-      "kind": "section",
-      "status": "refused",
-      "stepCount": 0,
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "supplement1-cube-parallel-aa1c1c",
-      "method": "traces",
-      "kind": "section",
-      "status": "ok",
-      "stepCount": 16,
-      "answer": {
-        "tex": "S = 8\\sqrt{2} \\approx 11,3137",
-        "text": null
-      },
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "supplement1-cube-parallel-aa1c1c",
       "method": "volume",
       "kind": "section",
       "status": "refused",
@@ -6506,39 +6794,46 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 16,
+      "stepCount": 7,
       "answer": {
         "tex": "S = 8\\sqrt{6} \\approx 19,5959",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 59
+      },
+      "coordinateProofBlocks": 7
     },
     {
       "task": "supplement1-cube-parallel-bc1",
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 15,
+      "stepCount": 4,
       "answer": {
         "tex": "S = 8\\sqrt{6} \\approx 19,5959",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 51
     },
     {
       "task": "supplement1-cube-parallel-bc1",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 15,
+      "stepCount": 4,
       "answer": {
         "tex": "S = 8\\sqrt{6} \\approx 19,5959",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 51
     },
     {
       "task": "supplement1-cube-parallel-bc1",
@@ -6554,39 +6849,46 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 18,
+      "stepCount": 8,
       "answer": {
         "tex": "S = 4\\sqrt{21} \\approx 18,3303",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 65
+      },
+      "coordinateProofBlocks": 8
     },
     {
       "task": "supplement1-cube-parallel-d1cek",
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 22,
+      "stepCount": 6,
       "answer": {
         "tex": "S = 4\\sqrt{21} \\approx 18,3303",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 83
     },
     {
       "task": "supplement1-cube-parallel-d1cek",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 16,
+      "stepCount": 6,
       "answer": {
         "tex": "S = 4\\sqrt{21} \\approx 18,3303",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 83
     },
     {
       "task": "supplement1-cube-parallel-d1cek",
@@ -6668,7 +6970,7 @@
       "method": "traces",
       "kind": "segment-plane-ratio",
       "status": "ok",
-      "stepCount": 6,
+      "stepCount": 10,
       "answer": {
         "tex": "BK:KC = 2:1",
         "text": null
@@ -6980,12 +7282,12 @@
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 18,
+      "stepCount": 15,
       "answer": {
         "tex": "S = 3\\sqrt{21} \\approx 13,7477",
         "text": null
       },
-      "oneDimensionSteps": 1,
+      "oneDimensionSteps": 0,
       "volumeFormulaMissing": false
     },
     {
@@ -7014,23 +7316,29 @@
       "task": "supplement1-parallelepiped-a1d1-midpoint",
       "method": "synthetic",
       "kind": "section",
-      "status": "refused",
-      "stepCount": 0,
+      "status": "ok",
+      "stepCount": 4,
+      "answer": {
+        "tex": "S = 12",
+        "text": null
+      },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 48
     },
     {
       "task": "supplement1-parallelepiped-a1d1-midpoint",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 13,
+      "stepCount": 4,
       "answer": {
         "tex": "S = 12",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 48
     },
     {
       "task": "supplement1-parallelepiped-a1d1-midpoint",
@@ -7102,23 +7410,29 @@
       "task": "supplement1-parallelogram-pyramid-abk",
       "method": "synthetic",
       "kind": "section",
-      "status": "refused",
-      "stepCount": 0,
+      "status": "ok",
+      "stepCount": 5,
+      "answer": {
+        "tex": "S = \\dfrac{32\\sqrt{3}}{3} \\approx 18,4752",
+        "text": null
+      },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 41
     },
     {
       "task": "supplement1-parallelogram-pyramid-abk",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 13,
+      "stepCount": 5,
       "answer": {
         "tex": "S = \\dfrac{32\\sqrt{3}}{3} \\approx 18,4752",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 41
     },
     {
       "task": "supplement1-parallelogram-pyramid-abk",
@@ -7322,23 +7636,29 @@
       "task": "supplement1-prism-kb1c1-oblique-base",
       "method": "synthetic",
       "kind": "section",
-      "status": "refused",
-      "stepCount": 0,
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "supplement1-prism-kb1c1-oblique-base",
-      "method": "traces",
-      "kind": "section",
       "status": "ok",
-      "stepCount": 13,
+      "stepCount": 4,
       "answer": {
         "tex": "S = \\dfrac{35\\sqrt{3}}{2} \\approx 30,3109",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 30
+    },
+    {
+      "task": "supplement1-prism-kb1c1-oblique-base",
+      "method": "traces",
+      "kind": "section",
+      "status": "ok",
+      "stepCount": 4,
+      "answer": {
+        "tex": "S = \\dfrac{35\\sqrt{3}}{2} \\approx 30,3109",
+        "text": null
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 30
     },
     {
       "task": "supplement1-prism-kb1c1-oblique-base",
@@ -7354,122 +7674,134 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 16,
+      "stepCount": 7,
       "answer": {
         "tex": "S = \\dfrac{21\\sqrt{19}}{4} \\approx 22,8842",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 53
+      },
+      "coordinateProofBlocks": 7
     },
     {
       "task": "supplement1-prism-kb1c1",
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 11,
+      "stepCount": 18,
       "answer": {
         "tex": "S = \\dfrac{21\\sqrt{19}}{4} \\approx 22,8842",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 27
     },
     {
       "task": "supplement1-prism-kb1c1",
       "method": "traces",
-      "kind": "section",
-      "status": "ok",
-      "stepCount": 11,
-      "answer": {
-        "tex": "S = \\dfrac{21\\sqrt{19}}{4} \\approx 22,8842",
-        "text": null
-      },
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "supplement1-prism-kb1c1",
-      "method": "volume",
-      "kind": "section",
-      "status": "refused",
-      "stepCount": 0,
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "supplement1-prism-kind-parallel-bcc1",
-      "method": "coordinate",
-      "kind": "section-kind",
-      "status": "ok",
-      "stepCount": 16,
-      "answer": {
-        "tex": "KP_{1}\\parallel P_{2}P_{3},\\ P_{1}P_{2}\\parallel P_{3}K,\\ \\angle P_{3}KP_{1}=90^\\circ",
-        "text": "Сечение KP₁P₂P₃ — прямоугольник"
-      },
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "supplement1-prism-kind-parallel-bcc1",
-      "method": "synthetic",
-      "kind": "section-kind",
-      "status": "ok",
-      "stepCount": 16,
-      "answer": {
-        "tex": "KP_{1}\\parallel P_{2}P_{3},\\ P_{1}P_{2}\\parallel P_{3}K,\\ \\angle P_{3}KP_{1}=90^\\circ",
-        "text": "Сечение KP₁P₂P₃ — прямоугольник"
-      },
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "supplement1-prism-kind-parallel-bcc1",
-      "method": "traces",
-      "kind": "section-kind",
-      "status": "ok",
-      "stepCount": 16,
-      "answer": {
-        "tex": "KP_{1}\\parallel P_{2}P_{3},\\ P_{1}P_{2}\\parallel P_{3}K,\\ \\angle P_{3}KP_{1}=90^\\circ",
-        "text": "Сечение KP₁P₂P₃ — прямоугольник"
-      },
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "supplement1-prism-kind-parallel-bcc1",
-      "method": "volume",
-      "kind": "section-kind",
-      "status": "refused",
-      "stepCount": 0,
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "supplement1-prism-klm",
-      "method": "coordinate",
-      "kind": "section",
-      "status": "ok",
-      "stepCount": 17,
-      "answer": {
-        "tex": "S = 5\\sqrt{67} \\approx 40,9268",
-        "text": null
-      },
-      "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
-    },
-    {
-      "task": "supplement1-prism-klm",
-      "method": "synthetic",
       "kind": "section",
       "status": "ok",
       "stepCount": 13,
       "answer": {
-        "tex": "S = 5\\sqrt{67} \\approx 40,9268",
+        "tex": "S = \\dfrac{21\\sqrt{19}}{4} \\approx 22,8842",
         "text": null
       },
       "oneDimensionSteps": 0,
       "volumeFormulaMissing": false
+    },
+    {
+      "task": "supplement1-prism-kb1c1",
+      "method": "volume",
+      "kind": "section",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "supplement1-prism-kind-parallel-bcc1",
+      "method": "coordinate",
+      "kind": "section-kind",
+      "status": "ok",
+      "stepCount": 16,
+      "answer": {
+        "tex": "KP_{1}\\parallel P_{2}P_{3},\\ P_{1}P_{2}\\parallel P_{3}K,\\ \\angle P_{3}KP_{1}=90^\\circ",
+        "text": "Сечение KP₁P₂P₃ — прямоугольник"
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "supplement1-prism-kind-parallel-bcc1",
+      "method": "synthetic",
+      "kind": "section-kind",
+      "status": "ok",
+      "stepCount": 16,
+      "answer": {
+        "tex": "KP_{1}\\parallel P_{2}P_{3},\\ P_{1}P_{2}\\parallel P_{3}K,\\ \\angle P_{3}KP_{1}=90^\\circ",
+        "text": "Сечение KP₁P₂P₃ — прямоугольник"
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "supplement1-prism-kind-parallel-bcc1",
+      "method": "traces",
+      "kind": "section-kind",
+      "status": "ok",
+      "stepCount": 16,
+      "answer": {
+        "tex": "KP_{1}\\parallel P_{2}P_{3},\\ P_{1}P_{2}\\parallel P_{3}K,\\ \\angle P_{3}KP_{1}=90^\\circ",
+        "text": "Сечение KP₁P₂P₃ — прямоугольник"
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "supplement1-prism-kind-parallel-bcc1",
+      "method": "volume",
+      "kind": "section-kind",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "supplement1-prism-klm",
+      "method": "coordinate",
+      "kind": "section",
+      "status": "ok",
+      "stepCount": 7,
+      "answer": {
+        "tex": "S = 5\\sqrt{67} \\approx 40,9268",
+        "text": null
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 55
+      },
+      "coordinateProofBlocks": 7
+    },
+    {
+      "task": "supplement1-prism-klm",
+      "method": "synthetic",
+      "kind": "section",
+      "status": "ok",
+      "stepCount": 18,
+      "answer": {
+        "tex": "S = 5\\sqrt{67} \\approx 40,9268",
+        "text": null
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 26
     },
     {
       "task": "supplement1-prism-klm",
@@ -7498,39 +7830,46 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 15,
+      "stepCount": 8,
       "answer": {
         "tex": "S = \\dfrac{9\\sqrt{6}}{2} \\approx 11,0227",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 51
+      },
+      "coordinateProofBlocks": 8
     },
     {
       "task": "supplement1-prism-parallel-a1n-mb",
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 11,
+      "stepCount": 3,
       "answer": {
         "tex": "S = \\dfrac{9\\sqrt{6}}{2} \\approx 11,0227",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 26
     },
     {
       "task": "supplement1-prism-parallel-a1n-mb",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 11,
+      "stepCount": 3,
       "answer": {
         "tex": "S = \\dfrac{9\\sqrt{6}}{2} \\approx 11,0227",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 26
     },
     {
       "task": "supplement1-prism-parallel-a1n-mb",
@@ -7546,13 +7885,18 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 17,
+      "stepCount": 7,
       "answer": {
         "tex": "S = 24",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 55
+      },
+      "coordinateProofBlocks": 7
     },
     {
       "task": "supplement1-prism-parallel-bcc1",
@@ -7572,7 +7916,7 @@
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 16,
+      "stepCount": 15,
       "answer": {
         "tex": "S = 24",
         "text": null
@@ -7664,7 +8008,7 @@
       "method": "traces",
       "kind": "segment-plane-ratio",
       "status": "ok",
-      "stepCount": 4,
+      "stepCount": 12,
       "answer": {
         "tex": "AL:LC = 1:1",
         "text": null
@@ -7910,38 +8254,44 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 16,
+      "stepCount": 7,
       "answer": {
         "tex": "S = 16\\sqrt{2} \\approx 22,6274",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 54
+      },
+      "coordinateProofBlocks": 7
     },
     {
       "task": "supplement1-pyramid-abk",
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 15,
+      "stepCount": 4,
       "answer": {
         "tex": "S = 16\\sqrt{2} \\approx 22,6274",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 38
     },
     {
       "task": "supplement1-pyramid-abk",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 15,
+      "stepCount": 13,
       "answer": {
         "tex": "S = 16\\sqrt{2} \\approx 22,6274",
         "text": null
       },
-      "oneDimensionSteps": 2,
+      "oneDimensionSteps": 0,
       "volumeFormulaMissing": false
     },
     {
@@ -8102,10 +8452,15 @@
       "task": "supplement1-pyramid-kind-abk",
       "method": "synthetic",
       "kind": "section-kind",
-      "status": "refused",
-      "stepCount": 0,
+      "status": "ok",
+      "stepCount": 3,
+      "answer": {
+        "tex": "BA\\parallel P_{1}K,\\ AP_{1}=KB",
+        "text": "Сечение BAP₁K — равнобедренная трапеция"
+      },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 26
     },
     {
       "task": "supplement1-pyramid-kind-abk",
@@ -8270,35 +8625,46 @@
       "method": "coordinate",
       "kind": "section",
       "status": "ok",
-      "stepCount": 17,
+      "stepCount": 8,
       "answer": {
         "tex": "S = 6\\sqrt{6} \\approx 14,6969",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "coordinateCost": {
+        "manifest": "coordinate-native-v1",
+        "value": 56
+      },
+      "coordinateProofBlocks": 8
     },
     {
       "task": "supplement1-pyramid-mc-parallel-bd",
       "method": "synthetic",
       "kind": "section",
-      "status": "refused",
-      "stepCount": 0,
+      "status": "ok",
+      "stepCount": 6,
+      "answer": {
+        "tex": "S = 6\\sqrt{6} \\approx 14,6969",
+        "text": null
+      },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 45
     },
     {
       "task": "supplement1-pyramid-mc-parallel-bd",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 22,
+      "stepCount": 6,
       "answer": {
         "tex": "S = 6\\sqrt{6} \\approx 14,6969",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 45
     },
     {
       "task": "supplement1-pyramid-mc-parallel-bd",
@@ -8371,25 +8737,26 @@
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 9,
+      "stepCount": 15,
       "answer": {
         "tex": "S = \\dfrac{3\\sqrt{39}}{4} \\approx 4,6837",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 28
     },
     {
       "task": "supplement1-pyramid-mn-parallel-sa",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 9,
+      "stepCount": 12,
       "answer": {
         "tex": "S = \\dfrac{3\\sqrt{39}}{4} \\approx 4,6837",
         "text": null
       },
-      "oneDimensionSteps": 2,
+      "oneDimensionSteps": 0,
       "volumeFormulaMissing": false
     },
     {
@@ -8419,13 +8786,14 @@
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 20,
+      "stepCount": 29,
       "answer": {
         "tex": "S = \\dfrac{\\sqrt{21}}{3} \\approx 1,5275",
         "text": null
       },
-      "oneDimensionSteps": 4,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 48
     },
     {
       "task": "supplement1-pyramid-parallel-ak-bk",
@@ -8467,25 +8835,26 @@
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 10,
+      "stepCount": 17,
       "answer": {
         "tex": "S = \\dfrac{4\\sqrt{39}}{3} \\approx 8,3267",
         "text": null
       },
-      "oneDimensionSteps": 2,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 35
     },
     {
       "task": "supplement1-pyramid-parallel-sab",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 10,
+      "stepCount": 12,
       "answer": {
         "tex": "S = \\dfrac{4\\sqrt{39}}{3} \\approx 8,3267",
         "text": null
       },
-      "oneDimensionSteps": 2,
+      "oneDimensionSteps": 0,
       "volumeFormulaMissing": false
     },
     {
@@ -8528,7 +8897,7 @@
       "method": "traces",
       "kind": "segment-plane-ratio",
       "status": "ok",
-      "stepCount": 4,
+      "stepCount": 10,
       "answer": {
         "tex": "SK:KA = 2:1",
         "text": null
@@ -8607,13 +8976,14 @@
       "method": "synthetic",
       "kind": "segment-length",
       "status": "ok",
-      "stepCount": 6,
+      "stepCount": 4,
       "answer": {
         "tex": "MN = \\sqrt{21} \\approx 4,5826",
         "text": null
       },
-      "oneDimensionSteps": 3,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 11
     },
     {
       "task": "supplement1-pyramid-sa-bc",
@@ -8695,13 +9065,14 @@
       "method": "synthetic",
       "kind": "segment-ratio",
       "status": "ok",
-      "stepCount": 8,
+      "stepCount": 3,
       "answer": {
         "tex": "KL:AB = 1:3",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 6
     },
     {
       "task": "supplement1-tetrahedron-centroids",
@@ -8783,13 +9154,14 @@
       "method": "synthetic",
       "kind": "tetrahedron-volume",
       "status": "ok",
-      "stepCount": 7,
+      "stepCount": 4,
       "answer": {
         "tex": "V = \\dfrac{4}{3} \\approx 1,3333",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 29
     },
     {
       "task": "supplement1-tetrahedron-face-centres-volume",
@@ -8871,13 +9243,14 @@
       "method": "synthetic",
       "kind": "segment-ratio",
       "status": "ok",
-      "stepCount": 3,
+      "stepCount": 2,
       "answer": {
         "tex": "KL:BC = 1:2",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 2
     },
     {
       "task": "supplement1-tetrahedron-midline",
@@ -8920,8 +9293,9 @@
         "tex": "MN = 3\\sqrt{2} \\approx 4,2426",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 3
     },
     {
       "task": "supplement1-tetrahedron-mn",
@@ -8958,23 +9332,29 @@
       "task": "supplement1-tetrahedron-mnk",
       "method": "synthetic",
       "kind": "section",
-      "status": "refused",
-      "stepCount": 0,
+      "status": "ok",
+      "stepCount": 6,
+      "answer": {
+        "tex": "S = \\dfrac{3\\sqrt{41}}{2} \\approx 9,6047",
+        "text": null
+      },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 63
     },
     {
       "task": "supplement1-tetrahedron-mnk",
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 21,
+      "stepCount": 6,
       "answer": {
         "tex": "S = \\dfrac{3\\sqrt{41}}{2} \\approx 9,6047",
         "text": null
       },
       "oneDimensionSteps": 0,
-      "volumeFormulaMissing": false
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 63
     },
     {
       "task": "supplement1-tetrahedron-mnk",
@@ -9016,7 +9396,7 @@
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 13,
+      "stepCount": 15,
       "answer": {
         "tex": "S = \\dfrac{5\\sqrt{51}}{4} \\approx 8,9268",
         "text": null
@@ -9064,7 +9444,7 @@
       "method": "traces",
       "kind": "segment-plane-ratio",
       "status": "ok",
-      "stepCount": 6,
+      "stepCount": 11,
       "answer": {
         "tex": "AK:KC = 1:2",
         "text": null
@@ -9112,7 +9492,7 @@
       "method": "traces",
       "kind": "segment-plane-ratio",
       "status": "ok",
-      "stepCount": 6,
+      "stepCount": 12,
       "answer": {
         "tex": "BM:MC = 1:2",
         "text": null
@@ -9543,7 +9923,7 @@
       "method": "synthetic",
       "kind": "dihedral-edge",
       "status": "ok",
-      "stepCount": 4,
+      "stepCount": 3,
       "answer": {
         "tex": "\\varphi = \\operatorname{arccos}\\left(\\dfrac{1}{3}\\right) \\approx 70^\\circ32^{\\prime}",
         "text": null
@@ -9593,8 +9973,9 @@
         "tex": "S = 8\\sqrt{3} \\approx 13,8564",
         "text": null
       },
-      "oneDimensionSteps": 1,
-      "volumeFormulaMissing": false
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false,
+      "pedagogicalCost": 4
     },
     {
       "task": "triangle-area-section",

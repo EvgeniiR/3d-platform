@@ -50,7 +50,7 @@ export function referenceCertificate(task: PreparedPerpendicularTask, plan: Prep
   const { snapshot, recipe } = plan,
     apps: Application[] = [];
   const facts = new Map<string, { claim: Claim; ref: EvidenceRef }>();
-  const focused = focusRules(snapshot, recipe.demands, PERPENDICULAR_RULES, recipe.ruleIds);
+  const focused = focusRules(snapshot, recipe.demands, PERPENDICULAR_RULES, recipe.ruleIds, { finiteOnly: true });
   let proposalWork = 0;
   function add(binding: RuleBinding, premises: readonly Claim[] = []) {
     const rule = PERPENDICULAR_RULES.find((r) => r.id === binding.kind)!;
@@ -77,7 +77,7 @@ export function referenceCertificate(task: PreparedPerpendicularTask, plan: Prep
       expect(rule.check(snapshot, binding, reduced)).toBeNull();
       const missing = new Set(reduced.map(factKey));
       const rejected = [
-        ...focusRules(snapshot, recipe.demands, PERPENDICULAR_RULES, recipe.ruleIds)
+        ...focusRules(snapshot, recipe.demands, PERPENDICULAR_RULES, recipe.ruleIds, { finiteOnly: true })
           .find((r) => r.id === binding.kind)!
           .propose({
             snapshot,
@@ -152,14 +152,19 @@ export function referenceCertificate(task: PreparedPerpendicularTask, plan: Prep
       ]);
     }
   } else if (q.kind === 'prove-planes-perpendicular') {
+    const declared = recipe.demands.map((demand) => demand.binding).find((binding) => binding.kind === 'perpendicular.planes');
+    if (declared?.kind !== 'perpendicular.planes') throw Error('Reference plan has no plane criterion');
     const normal = [...facts.values()]
       .map((f) => f.claim)
       .find(
         (c): c is Extract<Claim, { kind: 'line-perp-plane' }> =>
-          c.kind === 'line-perp-plane' && c.plane === q.second && holds(snapshot, { kind: 'line-in-plane', line: c.line, plane: q.first }),
+          c.kind === 'line-perp-plane' &&
+          c.plane === declared.second &&
+          stableKey(canonicalLine(c.line)) === stableKey(canonicalLine(declared.line)) &&
+          holds(snapshot, { kind: 'line-in-plane', line: c.line, plane: declared.first }),
       )!;
-    const member = contained(canonicalLine(normal.line), q.first);
-    add({ kind: 'perpendicular.planes', first: q.first, second: q.second, line: member.line }, [member, normal]);
+    const member = contained(canonicalLine(normal.line), declared.first);
+    add({ kind: 'perpendicular.planes', first: declared.first, second: declared.second, line: member.line }, [member, normal]);
   }
   const root = [...facts.values()].find(({ claim }) => requestedPerpendicular(q, claim));
   if (!root) throw new Error('Reference certificate has no requested root');

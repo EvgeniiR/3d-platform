@@ -1,4 +1,5 @@
 /** Signed school arithmetic from retained theorem premises; no inferred coordinate shares. */
+import { lengthAnswer, rootValue } from '../../math/format';
 import { tr } from '../../i18n/messages';
 import { RAD_ONE, RAD_ZERO, radDiv, radEq, radIsZero, radMul, radNeg, radSign, radSquare, radSub, type Rad } from '../../math/rad';
 import type { Application, Claim, DivisionRef, LineRef, ProofSnapshot, ReplayedProof } from '../claim/types';
@@ -8,7 +9,13 @@ import { createSectionGeometry } from './sectionIncidence';
 import type { AngleFragmentRenderer, MathRuntime } from './angleTypes';
 
 const NOTES = {
+  'measure.trace-meeting':
+    'Построенная точка лежит в секущей плоскости и на прямой ребра. Доказанную направленную долю читаем как отношение частей или длину отрезка.',
+  'section.transversal-nonparallel':
+    'Если соединяющие прямые параллельны, направленные параллельные основания равны. Их коэффициент отличается от единицы, поэтому прямые пересекаются.',
   'section.triangle-scale': 'Соответствующие стороны параллельны. Их направленные отношения равны; порядок вершин сохраняет соответствие.',
+  'section.menelaus':
+    'По теореме Менелая произведение трёх направленных отношений на прямых сторон равно −1. Внешние точки учитываем со знаком.',
   'section.thales': 'Параллельный отрезок отсекает на двух сторонах треугольника одинаковые направленные доли.',
   'section.thales-converse': 'Равные направленные доли на двух сторонах треугольника задают параллельный отрезок с тем же коэффициентом.',
   'section.thales-nonparallel': 'Различные направленные доли исключают параллельность отсекаемого отрезка и противоположной стороны.',
@@ -21,10 +28,15 @@ const NOTES = {
   'section.division-solve': 'x и y обозначают направленные доли относительно одного отрезка. Из доказанных равенств выражаем искомую долю.',
   'section.parallel-division-transfer':
     'Равные доли равных сонаправленных отрезков дают равные векторы до точек; при их вычитании остаётся вектор переноса.',
+  'section.parallel-intercept':
+    'Параллельные прямые пересекают противоположные стороны параллелограмма в одинаковых направленных долях; это следует из теоремы Фалеса.',
   'section.scale-length': 'Длины изменяются в отношении абсолютных значений коэффициента, а квадраты длин — в отношении его квадрата.',
 } as const;
 const NOTE_BASES: Readonly<Record<keyof typeof NOTES, number>> = {
+  'measure.trace-meeting': 160,
+  'section.transversal-nonparallel': 160,
   'section.triangle-scale': 109,
+  'section.menelaus': 124,
   'section.thales': 89,
   'section.thales-converse': 106,
   'section.thales-nonparallel': 99,
@@ -34,6 +46,7 @@ const NOTE_BASES: Readonly<Record<keyof typeof NOTES, number>> = {
   'section.scale-compose': 97,
   'section.division-solve': 110,
   'section.parallel-division-transfer': 130,
+  'section.parallel-intercept': 147,
   'section.scale-length': 106,
 };
 /** Prose contains no point/plane labels or metric values; these appear in the exact formula rows. */
@@ -42,6 +55,9 @@ export function sectionRatiosNoteProfile(app: Application, _snapshot: ProofSnaps
 }
 export function sectionRatiosProfile(app: Application, _consumed: ReadonlyMap<string, ReadonlySet<number>>): number | null {
   switch (app.binding.kind) {
+    case 'measure.trace-meeting':
+    case 'section.transversal-nonparallel':
+    case 'section.menelaus':
     case 'section.triangle-scale':
     case 'section.scale-compose':
     case 'section.division-solve':
@@ -53,6 +69,7 @@ export function sectionRatiosProfile(app: Application, _consumed: ReadonlyMap<st
     case 'section.midline-median':
     case 'section.division-scale':
     case 'section.scale-as-division':
+    case 'section.parallel-intercept':
     case 'section.parallel-division-transfer':
       // Exact retained values can need scalar definitions and continuation rows.
       return 9;
@@ -110,11 +127,56 @@ export function createSectionRatiosTemplate(snapshot: ProofSnapshot, proof: Repl
       inputs = math.premises(app);
     let title = tr('Направленные отношения');
     switch (b.kind) {
+      case 'measure.trace-meeting': {
+        title = tr('Ответ');
+        const d = division(inputs, { point: b.point, a: b.a, b: b.b });
+        g.claim(d);
+        const first = g.segment([b.a, b.point]),
+          second = g.segment([b.point, b.b]);
+        if (b.measure === 'ratio') {
+          const rest = radSub(RAD_ONE, d.t),
+            ratio = radDiv(d.t, rest)!;
+          g.add(`\\dfrac{${first}}{${second}}=\\dfrac{${g.coefficient(d.t)}}{${g.coefficient(rest)}}=${g.coefficient(ratio)}`);
+        } else {
+          const length = inputs.find((c) => c.kind === 'length-sq');
+          const answer = app.outputs[0];
+          if (length?.kind !== 'length-sq' || answer.kind !== 'length-sq') throw Error('Missing checked trace length');
+          g.add(`${first}=\\left|${g.coefficient(d.t)}\\right|\\cdot ${g.segment([b.a, b.b])}`);
+          g.add(`${first}=${lengthAnswer(rootValue(answer.value))}`);
+        }
+        break;
+      }
+      case 'section.transversal-nonparallel':
+        title = tr('Пересечение прямых');
+        inputs.filter((c) => c.kind !== 'noncollinear').forEach(g.claim);
+        app.outputs.forEach(g.claim);
+        break;
       case 'section.triangle-scale':
         title = tr('Соответствующие стороны треугольников');
         inputs.forEach(g.claim);
         app.outputs.forEach(g.claim);
         break;
+      case 'section.menelaus': {
+        title = tr('Теорема Менелая');
+        const [a, c, d] = b.triangle,
+          first = division(inputs, { point: b.first, a, b: c }),
+          second = division(inputs, { point: b.second, a: c, b: d }),
+          output = app.outputs[0];
+        if (output.kind !== 'division') throw Error('Missing checked Menelaus intercept');
+        const quotient = (from: string, point: string, to: string) =>
+          `\\dfrac{\\overline{${g.segment([from, point])}}}{\\overline{${g.segment([from, to])}}}`;
+        g.add(`u=${quotient(a, b.first, c)}=${g.coefficient(first.t)}`);
+        g.add(`v=${quotient(c, b.second, d)}=${g.coefficient(second.t)}`);
+        g.add(`w=${quotient(d, b.target, a)}`);
+        g.add('\\dfrac{u}{1-u}\\cdot\\dfrac{v}{1-v}=-\\dfrac{1-w}{w}');
+        const r = radMul(radSub(RAD_ONE, first.t), radSub(RAD_ONE, second.t)),
+          s = radMul(first.t, second.t);
+        g.add(`r=(1-u)(1-v)=${g.coefficient(r)}`);
+        g.add(`s=u\\cdot v=${g.coefficient(s)}`);
+        g.add(`w=r:(r-s)=${g.coefficient(output.t)}`);
+        g.claim(output);
+        break;
+      }
       case 'section.thales': {
         title = tr('Теорема Фалеса');
         g.claim(division(inputs, { point: b.second[0], a: b.apex, b: b.first[0] }));
@@ -206,6 +268,12 @@ export function createSectionRatiosTemplate(snapshot: ProofSnapshot, proof: Repl
         if (!recomputed || !radEq(recomputed, answer.t)) throw Error('Displayed scalar elimination disagrees with checked result');
         g.value('x', answer.t);
         g.claim(answer);
+        break;
+      }
+      case 'section.parallel-intercept': {
+        title = tr('Доли на противоположных сторонах параллелограмма');
+        inputs.forEach(g.claim);
+        app.outputs.forEach(g.claim);
         break;
       }
       case 'section.parallel-division-transfer': {

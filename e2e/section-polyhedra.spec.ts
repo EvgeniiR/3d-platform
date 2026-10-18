@@ -1,0 +1,76 @@
+import { expect, test } from './fixtures';
+import { DOCUMENT_FORMAT, DOCUMENT_VERSION } from '../src/app/document';
+import {
+  inspectorAction,
+  libraryButton,
+  openObjectCatalog,
+  openTaskFields,
+  openWalkthrough,
+  waitForScene,
+  waitForStoredWork,
+} from './helpers';
+
+/** Public authoring route only: both exact halves, one undo, reload and ordinary measurement tasks. */
+test('a transverse section constructs both solid parts together and exposes their volumes and ratio', async ({ page }) => {
+  await page.goto('/');
+  await waitForScene(page);
+  const lesson = {
+    format: DOCUMENT_FORMAT,
+    version: DOCUMENT_VERSION,
+    scene: { template: { id: 'cube', params: { a: '4' } }, sections: [{ plane: ['B', 'D', 'A1'], shift: '1/6' }] },
+    taskKind: 'section',
+    slots: {},
+    solutionMethod: 'coordinate',
+  };
+  await libraryButton(page).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Открыть файл', exact: true }).click();
+  await (await chooser).setFiles({ name: 'cut-parts.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(lesson)) });
+  const replacement = page.getByRole('dialog', { name: 'Открыть другую задачу?', exact: true });
+  if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+  await openObjectCatalog(page);
+  await page.getByTestId('section-row').click();
+  const build = await inspectorAction(page, 'Построить два многогранника по сторонам плоскости');
+  await expect(build).toBeEnabled();
+  expect((await build.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  await build.click();
+  await expect(page.locator('.column--left .object-inspector')).toHaveAttribute('data-inspects', 'polyhedron');
+  await openObjectCatalog(page);
+  await expect(page.getByTestId('polyhedron-row')).toHaveCount(2);
+  await expect(page.getByTestId('point-row')).toHaveCount(6);
+  await page.getByLabel('История изменений').getByRole('button', { name: 'Отменить', exact: true }).click();
+  await expect(page.getByTestId('polyhedron-row')).toHaveCount(0);
+  await expect(page.getByTestId('point-row')).toHaveCount(0);
+  await page.getByLabel('История изменений').getByRole('button', { name: 'Вернуть', exact: true }).click();
+  await expect(page.getByTestId('polyhedron-row')).toHaveCount(2);
+  await expect(page.getByTestId('point-row')).toHaveCount(6);
+  await waitForStoredWork(page);
+  await page.reload();
+  await waitForScene(page);
+  await openObjectCatalog(page);
+  await expect(page.getByTestId('polyhedron-row')).toHaveCount(2);
+
+  // The central section divides a cube of volume 64 into two solids of volume 32.
+  for (let index = 0; index < 2; index += 1) {
+    await openObjectCatalog(page);
+    await page.getByTestId('polyhedron-row').nth(index).click();
+    await (await inspectorAction(page, 'Найти объём этого многогранника')).click();
+    const confirm = page.getByRole('button', { name: 'Заменить условие и данные', exact: true });
+    if (await confirm.isVisible()) await confirm.click();
+    await openWalkthrough(page);
+    await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
+    await expect(page.locator('.answer__value annotation')).toHaveText(/^V = 32/);
+    await page.getByRole('button', { name: 'Вернуться к задаче', exact: true }).click();
+  }
+  await page.getByLabel('Что найти', { exact: true }).selectOption('volume-ratio');
+  await openTaskFields(page);
+  const numerator = page.getByLabel('Тело в числителе', { exact: true });
+  const denominator = page.getByLabel('Тело в знаменателе', { exact: true });
+  const choices = numerator.locator('option[value^="polyhedron-"]');
+  await expect(choices).toHaveCount(2);
+  await numerator.selectOption((await choices.nth(0).getAttribute('value'))!);
+  await denominator.selectOption((await choices.nth(1).getAttribute('value'))!);
+  await openWalkthrough(page);
+  await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
+  await expect(page.locator('.answer__value annotation')).toHaveText(/=1$/);
+});
