@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { boundConstructedPlans } from '../planning/sourceGoalGeneration';
 import { templateScene } from '../../test/scenes';
 import { parseExact } from '../../math/parse';
 import { vLenSq, vSub } from '../../math/vec3';
@@ -103,7 +104,9 @@ describe('shared finite angle metric demands', () => {
     expect(spine.division(centre)?.b).toBe(midpoint);
     expect(Object.keys(spine.auxiliaries)).toHaveLength(2);
     for (const t of ['1/5', '2/5']) spine.addAux({ kind: 'division', a: 'A', b: 'S', t: parseExact(t) });
-    expect(spine.finish('over-budget')).toBeNull();
+    const recipe = spine.finish('over-budget')!;
+    expect(Object.keys(recipe.auxiliaries)).toHaveLength(4);
+    expect(boundConstructedPlans([recipe]).plans).toEqual([]);
   });
   it('replays the corrected median-derived translated length without importing a coordinate metric', () => {
     const scene = templateScene('tetrahedron', { a: '6' }),

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { RAD_ONE, radDiv, radIsZero, radNeg } from '../../math/rad';
 import { q, R } from './core.testSupport';
 import { factShape } from './factShape';
 import type { Claim } from './types';
@@ -62,4 +63,28 @@ describe('discovery fact shapes', () => {
     const division = { kind: 'division' as const, point: 'M', a: 'A', b: 'B' };
     expect(factShape({ ...division, t: q('1/2') })).not.toBe(factShape({ ...division, t: q('1/3') }));
   });
+});
+
+
+it('normalizes directed-scale endpoint orientations with exact signs and keeps ratios distinct', () => {
+  for (const ratio of ['0', '1', '-1', '4/5', '-4/5', 'sqrt(2)', '-sqrt(2)']) {
+    const scale = q(ratio);
+    const expected = factShape({ kind: 'directed-scale', first: ['A', 'B'], second: ['C', 'D'], scale });
+    if (!radIsZero(scale)) {
+      const inverse = radDiv(RAD_ONE, scale);
+      if (inverse) expect(factShape({ kind: 'directed-scale', first: ['C', 'D'], second: ['A', 'B'], scale: inverse })).toBe(expected);
+    }
+    for (const reverseFirst of [false, true]) for (const reverseSecond of [false, true]) {
+      const first = reverseFirst ? ['B', 'A'] as const : ['A', 'B'] as const;
+      const second = reverseSecond ? ['D', 'C'] as const : ['C', 'D'] as const;
+      expect(factShape({ kind: 'directed-scale', first, second,
+        scale: reverseFirst !== reverseSecond ? radNeg(scale) : scale,
+      })).toBe(expected);
+    }
+  }
+  const relation = { kind: 'directed-scale' as const, first: ['A', 'B'] as const, second: ['C', 'D'] as const };
+  expect(factShape({ ...relation, scale: q('4/5') })).not.toBe(factShape({ ...relation, scale: q('-4/5') }));
+  expect(factShape({ ...relation, scale: q('0') })).not.toBe(factShape({ ...relation, scale: q('1') }));
+  expect(factShape({ ...relation, first: relation.second, second: relation.first, scale: q('4/5') })).not.toBe(factShape({ ...relation, scale: q('4/5') }));
+  expect(factShape({ ...relation, scale: q('1/4') })).not.toBe(factShape({ ...relation, scale: q('4/5') }));
 });

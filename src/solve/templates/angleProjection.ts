@@ -22,6 +22,10 @@ export const angleProjectionProfile: AngleFragmentProfile = (app) => {
       return 6;
     case 'angle.line-plane-normal':
       return 7;
+    case 'angle.line-plane-parallel':
+      return 3;
+    case 'angle.line-plane-parallel-plane':
+      return 2;
     case 'angle.line-plane-distance':
       return app.outputs.some(
         (claim) => claim.kind === 'angle' && (radIsZero(claim.value.cosSquared) || radEq(claim.value.cosSquared, RAD_ONE)),
@@ -49,7 +53,7 @@ export function createAngleProjectionTemplate(snapshot: ProofSnapshot, proof: Re
       notes: string[] = [],
       segments: LineRef[] = [],
       planes: string[] = [];
-    const angles: { at: string; first: string; second: string }[] = [];
+    const angles: { at: string; first: string; second: string; value?: import('../claim/types').AngleValue }[] = [];
     let title = context.title ?? '';
     const measured = (): Extract<Claim, { kind: 'angle' }> => {
       const claim = app.outputs.find((output): output is Extract<Claim, { kind: 'angle' }> => output.kind === 'angle');
@@ -232,10 +236,8 @@ export function createAngleProjectionTemplate(snapshot: ProofSnapshot, proof: Re
           producer.binding.plane === binding.plane
             ? producer.binding.foot
             : null);
-        if (binding.foot)
-          lines.push(
-            `${tex(binding.foot)}\\in(${plane(binding.plane)}),\\quad ${line([binding.far, binding.foot])}\\perp(${plane(binding.plane)})`,
-          );
+        if (foot)
+          lines.push(`${tex(foot)}\\in(${plane(binding.plane)}),\\quad ${line([binding.far, foot])}\\perp(${plane(binding.plane)})`);
         lines.push(
           `${tex(binding.at)}\\in(${plane(binding.plane)})`,
           foot !== null && foot !== binding.at
@@ -266,13 +268,42 @@ export function createAngleProjectionTemplate(snapshot: ProofSnapshot, proof: Re
           segments.push([binding.far, foot]);
           if (foot !== binding.at) {
             segments.push([binding.at, foot]);
-            angles.push({ at: binding.at, first: binding.far, second: foot });
+            // The checked foot realizes the acute line-plane angle as these exact rays.
+            angles.push({ at: binding.at, first: binding.far, second: foot, value: measured().value });
           }
         }
         segments.push(binding.line, [binding.at, binding.far]);
         planes.push(binding.plane);
         break;
       }
+      case 'angle.line-plane-parallel': {
+        title ||= tr('Прямая, параллельная плоскости');
+        const same = binding.parallel[0] === binding.line[0] && binding.parallel[1] === binding.line[1];
+        lines.push(
+          same
+            ? `${line(binding.line)}\\subset(${plane(binding.plane)})`
+            : `${line(binding.line)}\\parallel ${line(binding.parallel)},\\quad ${line(binding.parallel)}\\subset(${plane(binding.plane)})`,
+          '\\varphi=0^\\circ',
+        );
+        notes.push(
+          same
+            ? tr('Прямая лежит в плоскости, поэтому угол между прямой и плоскостью равен 0°.')
+            : tr('Прямая параллельна прямой, лежащей в плоскости, поэтому её направление принадлежит плоскости и угол равен 0°.'),
+        );
+        segments.push(binding.line, binding.parallel);
+        planes.push(binding.plane);
+        break;
+      }
+      case 'angle.line-plane-parallel-plane':
+        title ||= tr('Угол прямой с параллельной плоскостью');
+        lines.push(
+          `(${plane(binding.plane)})\\parallel(${plane(binding.reference)})`,
+          `\\angle(${line(binding.line)},(${plane(binding.plane)}))=\\angle(${line(binding.line)},(${plane(binding.reference)}))`,
+        );
+        notes.push(tr('Параллельные плоскости составляют с прямой равные углы.'));
+        segments.push(binding.line);
+        planes.push(binding.plane, binding.reference);
+        break;
       default:
         throw new Error('Missing owned projection fragment');
     }

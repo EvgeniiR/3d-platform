@@ -1,10 +1,14 @@
+import { observationEnabled, observePhase, observeProofEvent } from '../observation';
+import { runInferenceSearch } from './inferenceSearch';
+import { bindCheckedInferenceViewObservation } from './inferenceViewObservation';
 import { createProofAgenda } from './agenda';
-import { compareProofRank } from './ranking';
+import { createRuleCheckMemo } from './ruleCheckMemo';
+import { compareProofRank, objectiveRejection, rankCompleteProof } from './ranking';
 import { createFactIndex } from './factIndex';
 import { applicationId, compare, factKey, immutable, stableKey } from './identity';
-import { proofContext, ruleMetadata } from './policy';
+import { proofContext, ruleAllowed } from './policy';
 import { buildSchoolRenderPlan } from './render';
-import { checkedProofQuality, proofSemanticSignature } from './proofQuality';
+import { checkedProofQuality, completeProofArithmetic, proofSemanticSignature } from './proofQuality';
 import type { SchoolContinuationPolicy, SchoolRenderPlan } from './schoolRenderPlanTypes';
 import { createReplaySession, replay, searchLimits } from './replay';
 import type {
@@ -13,8 +17,10 @@ import type {
   Claim,
   EvidenceRef,
   ReplayedProof,
+  RenderPlan,
   RuleProposal,
-  RuleResult,
+  ObjectiveRejection,
+  RuleId,
   SearchLimits,
   SearchRequest,
   SearchResult,
@@ -22,6 +28,7 @@ import type {
 } from './types';
 
 interface Alternative {
+  readonly completeRank?: { readonly cost: number; readonly signature: string } | ObjectiveRejection;
   readonly identity: string;
   readonly candidate: Candidate;
   readonly proof: ReplayedProof;
@@ -29,28 +36,84 @@ interface Alternative {
   /** False when building the render plan of this root throws. */
   readonly presentable: boolean;
   readonly renderError?: string;
+  readonly renderPlan: SchoolRenderPlan;
 }
 const rank = (a: Alternative, b: Alternative): number =>
   compareProofRank(
     {
-      cost: a.proof.quality?.cost ?? a.proof.cost,
+      cost: a.completeRank && 'rejected' in a.completeRank ? Infinity : (a.completeRank?.cost ?? a.proof.quality?.cost ?? a.proof.cost),
       blocks: 0,
       get signature() {
-        return a.signature;
+        return (a.completeRank && 'signature' in a.completeRank ? a.completeRank.signature : undefined) ?? a.signature;
       },
     },
     {
-      cost: b.proof.quality?.cost ?? b.proof.cost,
+      cost: b.completeRank && 'rejected' in b.completeRank ? Infinity : (b.completeRank?.cost ?? b.proof.quality?.cost ?? b.proof.cost),
       blocks: 0,
       get signature() {
-        return b.signature;
+        return (b.completeRank && 'signature' in b.completeRank ? b.completeRank.signature : undefined) ?? b.signature;
       },
     },
   );
+export interface SearchJob<Plan extends SchoolRenderPlan = RenderPlan> {
+  /** Undefined is pending work, never an answer or a mathematical refusal. */
+  resume(maxDispatches?: number): SearchResult<Plan> | undefined;
+}
+
 /** Bounded alternative-DAG search. A frontier eviction never rewrites archived provenance. */
 export function search(request: SearchRequest): SearchResult;
 export function search(request: SearchRequest<SchoolContinuationPolicy | undefined>): SearchResult<SchoolRenderPlan>;
 export function search(request: SearchRequest<SchoolContinuationPolicy | undefined>): SearchResult<SchoolRenderPlan> {
+  const job = createSearchJob(request);
+  let result: SearchResult<SchoolRenderPlan> | undefined;
+  while (!(result = job.resume())) {
+    /* Resume the same archive, agenda and producer stage. */
+  }
+  return result;
+}
+
+export function createSearchJob(request: SearchRequest): SearchJob;
+export function createSearchJob(request: SearchRequest<SchoolContinuationPolicy | undefined>): SearchJob<SchoolRenderPlan>;
+export function createSearchJob(request: SearchRequest<SchoolContinuationPolicy | undefined>): SearchJob<SchoolRenderPlan> {
+  const inferenceObservation = bindCheckedInferenceViewObservation(request.workspace !== undefined);
+  // Capture owned data before the first slice, including when a caller resumes the job later.
+  request = {
+    ...request,
+    workspace: request.workspace?.fork(),
+    snapshot: immutable(request.snapshot),
+    context: proofContext(request.context),
+    limits: searchLimits(request.limits),
+    rules: Object.freeze(request.rules.map((rule) => Object.freeze({ ...rule }))),
+  };
+  const iterator = request.workspace ? runInferenceSearch(request, inferenceObservation) : runSearch(request);
+  let result: SearchResult<SchoolRenderPlan> | undefined;
+  return {
+    resume(maxDispatches = 64) {
+      if (!Number.isSafeInteger(maxDispatches) || maxDispatches < 1 || maxDispatches > 1_000_000) throw Error('Invalid search slice');
+      if (result) return result;
+      inferenceObservation?.beforeResume();
+      return observePhase('search', () => {
+        for (let i = 0; i < maxDispatches; i++) {
+          let next: IteratorResult<void, SearchResult<SchoolRenderPlan>>;
+          try {
+            next = iterator.next();
+          } catch (error) {
+            inferenceObservation?.discard();
+            throw error;
+          }
+          if (next.done) {
+            result = next.value;
+            inferenceObservation?.deliver(result);
+            return result;
+          }
+        }
+        return undefined;
+      });
+    },
+  };
+}
+
+function* runSearch(request: SearchRequest<SchoolContinuationPolicy | undefined>): Generator<void, SearchResult<SchoolRenderPlan>> {
   const snapshot = immutable(request.snapshot);
   const limits = searchLimits(request.limits, snapshot);
   const context = proofContext(request.context);
@@ -58,7 +121,7 @@ export function search(request: SearchRequest<SchoolContinuationPolicy | undefin
     throw new Error(request.snapshot.section ? 'Section proof requires a goal policy' : 'Volume proof requires a goal policy');
   const rules = [...request.rules].sort((a, b) => compare(a.id, b.id));
   if (new Set(rules.map((rule) => rule.id)).size !== rules.length) throw new Error('Duplicate rule registration');
-  const replayCandidate = createReplaySession(snapshot, rules, limits, request.authority, context);
+  const replayCandidate = createReplaySession(snapshot, rules, limits, request.authority, context, false);
   const store: Record<string, Application> = Object.create(null);
   const facts = new Map<string, Claim>(),
     frontier = new Map<string, Alternative[]>();
@@ -67,7 +130,12 @@ export function search(request: SearchRequest<SchoolContinuationPolicy | undefin
   let attemptedHits = 0,
     frontierAdditions = 0,
     frontierEvictions = 0;
-  const checkedBindings = new Map<string, RuleResult | null>();
+  const firstAdmissions = new Map<
+    RuleId,
+    { rule: RuleId; sequence: number; outputs: string[]; omittedOutputs: number; truncatedOutputs: number }
+  >();
+  const checkedBindings = request.ruleCheckMemo ?? createRuleCheckMemo(rules, context);
+  const memoStart = checkedBindings.statistics();
   const attempted = new Set<string>(),
     caps = new Set<keyof SearchLimits>();
   const pruned = new Set<'incompatible-producers'>();
@@ -101,10 +169,15 @@ export function search(request: SearchRequest<SchoolContinuationPolicy | undefin
   // Semantic presentation can depend on the root output slot, as well as the immutable premise DAG.
   // A presentation error while ranking is a property of that candidate, never of the whole search.
   const plans = new Map<string, SchoolRenderPlan | { readonly failed: string }>();
+  const completed = new Map<string, Alternative>();
+  let omittedGoals = 0;
   const renderRejected: { root: EvidenceRef; rule: string; error: string }[] = [];
   let renderRejectedCount = 0;
-  const alternative = (candidate: Candidate, proof: ReplayedProof): Alternative => {
+  // A goal is rated once, after its arithmetic ledger is complete; `rated` false defers that.
+  const alternative = (candidate: Candidate, proof: ReplayedProof, rated = true): Alternative => {
     let signature: string | undefined;
+    const claim = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
+    const completeRank = rated && claim && request.goal(claim) ? rankCompleteProof(request, snapshot, proof, rules) : undefined;
     const plan = (): SchoolRenderPlan | { readonly failed: string } => {
       const key = stableKey([candidate.root.app, candidate.root.output]);
       let found = plans.get(key);
@@ -122,15 +195,21 @@ export function search(request: SearchRequest<SchoolContinuationPolicy | undefin
       return found;
     };
     return {
+      completeRank,
       identity: stableKey([candidate.root, candidate.applications]),
       candidate,
       proof,
+      get renderPlan() {
+        const found = plan();
+        if ('failed' in found) throw Error(found.failed);
+        return found;
+      },
       get presentable() {
-        return !('failed' in plan());
+        return !objectiveRejection(completeRank) && !('failed' in plan());
       },
       get renderError() {
         const found = plan();
-        return 'failed' in found ? found.failed : undefined;
+        return objectiveRejection(completeRank) ?? ('failed' in found ? found.failed : undefined);
       },
       get signature() {
         return (signature ??= proofSemanticSignature(proof));
@@ -139,7 +218,7 @@ export function search(request: SearchRequest<SchoolContinuationPolicy | undefin
   };
   const index = createFactIndex();
   const agenda = createProofAgenda<Alternative>({
-    rules: rules.filter((rule) => ruleMetadata(rule).family !== 'beyond-syllabus'),
+    rules: rules.filter((rule) => ruleAllowed(rule, context)),
     publish: (claims, spend) =>
       index.append(
         claims.map((claim) => ({ key: factKey(claim), claim })),
@@ -152,6 +231,7 @@ export function search(request: SearchRequest<SchoolContinuationPolicy | undefin
           snapshot,
           facts: entries,
           byKey: index.keyed(entries),
+          byShape: index.shaped(entries),
           factRevision: shapes === undefined ? index.revision : undefined,
           spend,
         }
@@ -173,7 +253,9 @@ export function search(request: SearchRequest<SchoolContinuationPolicy | undefin
     },
     admit,
   });
-  agenda.run();
+  while (!observePhase('agenda-scheduling', () => agenda.run(1))) yield;
+  // A producer-stage transition cannot spend a second dispatch inside the same slice slot.
+  yield;
   if (!stopped && reserve.size && (!best || request.producers === 'first-then-all')) {
     // Stage B: re-admit the deferred producers of facts that had several, and combine only the new tuples.
     // A proof already found may use at most as much again to improve; without one, the whole budget remains.
@@ -183,7 +265,7 @@ export function search(request: SearchRequest<SchoolContinuationPolicy | undefin
     for (const key of widened) frontierRevisions.set(key, (frontierRevisions.get(key) ?? 0) + 1);
     reserve.clear();
     agenda.notify([], widened);
-    agenda.run();
+    while (!observePhase('agenda-scheduling', () => agenda.run(1))) yield;
   }
   // Deferred producers that were never combined make the closure bounded, not exhausted.
   if (reserve.size) caps.add('alternatives');
@@ -192,6 +274,13 @@ export function search(request: SearchRequest<SchoolContinuationPolicy | undefin
   const diagnose = () =>
     immutable({
       ...agenda.diagnostics(),
+      ruleCheckMemo: {
+        ...checkedBindings.statistics(),
+        hits: checkedBindings.statistics().hits - memoStart.hits,
+        misses: checkedBindings.statistics().misses - memoStart.misses,
+        evictions: checkedBindings.statistics().evictions - memoStart.evictions,
+      },
+      firstAdmissions: [...firstAdmissions.values()],
       attemptedHits,
       frontierAdditions,
       frontierEvictions,
@@ -222,6 +311,17 @@ export function search(request: SearchRequest<SchoolContinuationPolicy | undefin
   return {
     agenda: diagnose(),
     status: 'proved',
+    ...(request.retainGoals
+      ? {
+          // Proof records are already owned; checked render plans also carry identity-bound Map metadata.
+          completedGoals: Object.freeze(
+            [...completed.values()].map((goal) =>
+              Object.freeze({ candidate: goal.candidate, proof: goal.proof, renderPlan: goal.renderPlan }),
+            ),
+          ),
+          goalCollection: { retained: completed.size, omitted: omittedGoals },
+        }
+      : {}),
     renderPlan,
     candidate: best.candidate,
     proof: final.proof,
@@ -245,12 +345,7 @@ export function search(request: SearchRequest<SchoolContinuationPolicy | undefin
     }
     attempted.add(stamp);
     const premiseClaims = premises.map((ref) => store[ref.app].outputs[ref.output]);
-    const checkKey = stableKey([proposal.binding, premiseClaims]);
-    let checked = checkedBindings.get(checkKey);
-    if (checked === undefined) {
-      checked = immutable(rule.check(snapshot, proposal.binding, premiseClaims));
-      checkedBindings.set(checkKey, checked);
-    }
+    const checked = observePhase('rule-check-cache', () => checkedBindings.check(snapshot, context, rule, proposal.binding, premiseClaims));
     if (!checked || !checked.outputs.length || checked.outputs.length > limits.facts) {
       counters.discarded++;
       return;
@@ -283,7 +378,19 @@ export function search(request: SearchRequest<SchoolContinuationPolicy | undefin
     // replay owns ancestor-repeat normalization, construction ownership and full DAG validation.
     const root = { app: app.id, output: 0, fact: factKey(app.outputs[0]) };
     const candidate = immutable({ root, applications: ids });
-    const result = replayCandidate(candidate, { ...store, [app.id]: app });
+    const candidateStore = observePhase('candidate-store', () => {
+      // Replay reads only the declared dependency closure. Keep its own-record lookup
+      // isolated without copying unrelated archive entries or mutating accepted evidence.
+      const selected: Record<string, Application> = Object.create(null);
+      for (const id of ids) {
+        if (id === app.id) selected[id] = app;
+        else if (Object.hasOwn(store, id)) selected[id] = store[id];
+      }
+      return selected;
+    });
+    const result = observationEnabled()
+      ? observePhase('candidate-verification', () => replayCandidate(candidate, candidateStore))
+      : replayCandidate(candidate, candidateStore);
     if (!result.ok) {
       if (result.error === 'Conclusion depends on itself' || result.error === 'Conflicting construction ownership')
         pruned.add('incompatible-producers');
@@ -293,6 +400,14 @@ export function search(request: SearchRequest<SchoolContinuationPolicy | undefin
     }
     store[app.id] = app;
     counters.applications++;
+    if (!firstAdmissions.has(rule.id))
+      firstAdmissions.set(rule.id, {
+        rule: rule.id,
+        sequence: counters.applications,
+        outputs: app.outputs.slice(0, 2).map((claim) => factKey(claim).slice(0, 1024)),
+        omittedOutputs: Math.max(0, app.outputs.length - 2),
+        truncatedOutputs: app.outputs.slice(0, 2).filter((claim) => factKey(claim).length > 1024).length,
+      });
     const newClaims: Claim[] = [],
       changedKeys: string[] = [];
     for (const [output, claim] of app.outputs.entries()) {
@@ -303,24 +418,38 @@ export function search(request: SearchRequest<SchoolContinuationPolicy | undefin
         counters.facts++;
       }
       const nextCandidate = immutable({ ...candidate, root: { app: app.id, output, fact: key } });
-      const proof =
+      let proof =
         output === 0
           ? result.proof
           : immutable({
               ...result.proof,
               root: nextCandidate.root,
-              quality: checkedProofQuality(snapshot, { ...result.proof, root: nextCandidate.root }, rules),
+              quality: checkedProofQuality(snapshot, { ...result.proof, root: nextCandidate.root }, rules, false),
             });
-      const next = alternative(nextCandidate, proof);
-      if (request.goal(claim)) {
-        if (!charge('goals')) return;
+      const isGoal = request.goal(claim);
+      let next = alternative(nextCandidate, proof, !isGoal);
+      if (isGoal) {
+        if (!charge('goals')) {
+          omittedGoals++;
+          return;
+        }
+        proof = completeProofArithmetic(snapshot, proof);
+        next = alternative(nextCandidate, proof);
         const accepted = !request.goalPolicy || request.goalPolicy.accept(snapshot, proof);
         chargedGoals.push({ root: nextCandidate.root, accepted });
+        if (accepted) observeProofEvent('first-checked-goal');
         if (accepted && !next.presentable) {
           // A root that cannot be printed never becomes the answer; it may still print inside a larger proof.
           reject(nextCandidate.root, next.renderError!);
           counters.discarded++;
         } else if (accepted) {
+          if (request.retainGoals) {
+            const semantic = next.signature;
+            if (!completed.has(semantic)) {
+              if (completed.size < limits.goals) completed.set(semantic, next);
+              else omittedGoals++;
+            }
+          }
           if (!best || rank(next, best) < 0) best = next;
         } else counters.discarded++;
       }

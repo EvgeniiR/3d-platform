@@ -23,7 +23,6 @@ import {
   dotSubstitutionLines,
   factorTex,
   lengthDerivation,
-  tripleDeterminantTex,
   valueAnswerTex,
   vectorTex,
   approximateWidth,
@@ -414,13 +413,15 @@ export function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
   }
 
   const distance = divideByRoot(radAbs(triple), lengthNormal.value);
+  const mixed = `\\left(${vectorTex(a1, c1)}, \\vec{u}, \\vec{v}\\right)`;
   steps.push({
     id: 'distance',
     title: tr('Расстояние'),
     lines: [
       `d = \\dfrac{\\left|\\left(${vectorTex(a1, c1)}, \\vec{u}, \\vec{v}\\right)\\right|}{\\left|\\vec{u} \\times \\vec{v}\\right|}`,
-      `\\left(${vectorTex(a1, c1)}, \\vec{u}, \\vec{v}\\right) = ${tripleDeterminantTex(ac, a, b)}`,
-      `\\left(${vectorTex(a1, c1)}, \\vec{u}, \\vec{v}\\right) = ${radToTex(triple)}`,
+      // The mixed product is the scalar product with the cross product just found: its determinant would repeat that cross product's minors.
+      `${mixed} = ${vectorTex(a1, c1)} \\cdot \\vec{n}`,
+      ...dotSubstitutionLines(mixed, ac, normal, triple),
       `d = ${dividedTex(absTex(triple), lengthNormal.value.tex)} = ${distance.tex}`,
     ],
     note: radIsZero(triple)

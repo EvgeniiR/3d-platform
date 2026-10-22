@@ -1,3 +1,4 @@
+import { figureVertices } from '../claim/sectionTruth';
 import { boundConstructedPlans, constructionStages } from '../planning/sourceGoalGeneration';
 import { generatePositionGoals } from './goalGeneration';
 /** Native P0 capability is selected before search and retains its immutable source envelope. */
@@ -11,6 +12,7 @@ import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } 
 import type { Pt, SolveInput } from '../types';
 import { planPosition } from './strategies';
 import { planPositionClosure } from './closureStrategies';
+import { planHomotheticPlanes } from './homotheticPlanes';
 import { planPositionConcurrency } from './concurrencyRecipes';
 import type { PositionKind, PositionPreparation, PositionQuestion } from './types';
 
@@ -79,19 +81,18 @@ export function preparePosition(
     source = checkedFigureSource(scene, records);
   if (
     !source ||
-    source.kind === 'general-prism' ||
-    source.kind === 'general-pyramid' ||
-    !['box', 'regular-prism', 'regular-pyramid', 'regular-tetrahedron'].includes(source.kind)
+    ![
+      'box',
+      'regular-prism',
+      'regular-pyramid',
+      'regular-tetrahedron',
+      'six-edge-tetrahedron',
+      'general-prism',
+      'general-pyramid',
+    ].includes(source.kind)
   )
     return { status: 'outside-framework', reason: 'source-mode' };
-  const native =
-      source.kind === 'box' || source.kind === 'regular-prism'
-        ? [...source.bottom, ...source.top]
-        : source.kind === 'regular-pyramid'
-          ? [...source.base, source.apex]
-          : source.kind === 'regular-tetrahedron'
-            ? [...source.vertices]
-            : [],
+  const native = figureVertices(source),
     points: Pt[] = fields.flatMap((field) => input.slots[field]);
   const selected = [...new Set(points.map((p) => p.id))].sort(compare),
     closure = selectedDefinitionClosure(scene, selected);
@@ -109,14 +110,21 @@ export function preparePosition(
     const actual = resolvePoint(base, point.id);
     if (!actual || !vEq(actual, point.position)) return { status: 'invalid-input', reason: 'point-mismatch' };
   }
-  const context = proofContext({ chapter: input.chapter ?? 'parallelism', method: 'synthetic', allowBeyondSyllabus: false });
+  const context = proofContext({
+    ...(input.curriculum ? { curriculum: input.curriculum } : {}),
+    chapter: input.chapter ?? 'parallelism',
+    method: 'synthetic',
+    allowBeyondSyllabus: false,
+  });
   const generic = generatePositionGoals(base, question);
   const accelerated =
     question.kind === 'prove-segments-concurrent'
       ? (options.concurrencyPlanners ?? [planPositionConcurrency]).flatMap((planner) =>
           planner(immutable({ base, segments: question.segments, context })),
         )
-      : (options.planners ?? [planPosition, planPositionClosure]).flatMap((planner) => planner(immutable({ base, question, context })));
+      : (options.planners ?? [planPosition, planPositionClosure, planHomotheticPlanes]).flatMap((planner) =>
+          planner(immutable({ base, question, context })),
+        );
   const bounded = boundConstructedPlans([...accelerated, ...generic.plans]),
     recipes = bounded.plans;
   const generation = {
@@ -146,7 +154,13 @@ export function preparePosition(
     context,
     plans,
     capability: {
-      partition: stableKey([kind, source.kind, source.mode, points.map((p) => native.indexOf(p.id)), recipes.map((r) => r.id)]),
+      partition: stableKey([
+        kind,
+        source.kind,
+        'mode' in source ? source.mode : source.base.given.mode,
+        points.map((p) => native.indexOf(p.id)),
+        recipes.map((r) => r.id),
+      ]),
       recipeIds: recipes.map((r) => r.id),
       sourceKind: source.kind,
     },

@@ -120,6 +120,24 @@ export function semanticPlaneId(record: PlaneRecord): string {
       return `plane:${stableKey({ ...def, reference: [...def.reference].sort(compare) })}`;
   }
 }
+/** A prism is the same body under any common rotation and reversal of its paired base and top. */
+function canonicalPrism(base: Cycle, top: Cycle): { base: Cycle; top: Cycle } {
+  let best: { base: Cycle; top: Cycle } | undefined, bestKey: string | undefined;
+  for (const reverse of [false, true])
+    for (let i = 0; i < base.length; i++) {
+      const turn = (cycle: Cycle) => {
+        const order = reverse ? [...cycle].reverse() : cycle;
+        return [...order.slice(i), ...order.slice(0, i)];
+      };
+      const candidate = { base: turn(base), top: turn(top) },
+        key = stableKey(candidate);
+      if (bestKey === undefined || compare(key, bestKey) < 0) {
+        best = candidate;
+        bestKey = key;
+      }
+    }
+  return best!;
+}
 function canonicalCycle(cycle: Cycle): Cycle {
   const cached = canonicalCycles.get(cycle);
   if (cached) return cached;
@@ -165,6 +183,8 @@ export function factKey(claim: Claim): string {
 }
 function computeFactKey(claim: Claim): string {
   switch (claim.kind) {
+    case 'regular-tetrahedron':
+      return stableKey({ ...claim, vertices: [...claim.vertices].sort(compare) });
     case 'segments-concurrent':
       return stableKey({ ...claim, segments: claim.segments.map(canonicalLine) });
     case 'volume-ratio':
@@ -207,6 +227,10 @@ function computeFactKey(claim: Claim): string {
     case 'triangle-centroid':
     case 'triangle-area-sq':
       return stableKey({ ...claim, triangle: [...claim.triangle].sort(compare) });
+    case 'prism-body':
+      return stableKey({ kind: claim.kind, ...canonicalPrism(claim.base, claim.top) });
+    case 'pyramid-body':
+      return stableKey({ ...claim, base: canonicalCycle(claim.base) });
     case 'bipyramid-poles':
       return stableKey({ ...claim, equator: canonicalCycle(claim.equator), poles: canonicalLine(claim.poles) });
     case 'square-bipyramid-boundary':
@@ -247,6 +271,8 @@ function computeFactKey(claim: Claim): string {
       return stableKey({ ...claim, square: canonicalCycle(claim.square) });
     case 'division':
       return stableKey(compare(claim.a, claim.b) <= 0 ? claim : { ...claim, a: claim.b, b: claim.a, t: radSub(RAD_ONE, claim.t) });
+    case 'length-less':
+      return stableKey({ ...claim, first: canonicalLine(claim.first), second: canonicalLine(claim.second) });
     case 'length-sq':
       return stableKey({ ...claim, segment: canonicalLine(claim.segment) });
     case 'length-ratio-sq':
@@ -265,6 +291,8 @@ function computeFactKey(claim: Claim): string {
         ...(claim.value === 'intersecting' ? { point: claim.point } : {}),
       });
     case 'not-parallel-directions':
+    case 'unequal-length':
+    case 'not-orthogonal-directions':
     case 'equal-length':
     case 'parallel-directions':
     case 'orthogonal-directions':

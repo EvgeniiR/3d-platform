@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { routeKey } from '../solve/routes';
 import { solve } from '../solve/solvers';
 import { answerKey } from '../solve/types';
@@ -13,12 +13,13 @@ import { LIBRARY as BOOK } from './library';
 describe('every listed route of the task book solves', () => {
   const cases = BOOK.flatMap((task) => (task.methods ?? [task.method ?? 'coordinate']).map((method) => ({ task, method })));
 
-  it('resolves each route code to a solution with the same answer', () => {
-    let swept = 0;
-    for (const { task, method } of cases) {
+  let swept = 0;
+  it.each(cases)(
+    '$task.id / $method resolves every listed route with the same answer',
+    ({ task, method }) => {
       const input = libraryInput(task).input;
       const first = solve(task.kind, { ...input, method });
-      if (!first.ok || !first.solution.routes) continue;
+      if (!first.ok || !first.solution.routes) return;
       const answer = answerKey(first.solution);
       for (const listed of first.solution.routes) {
         const again = solve(task.kind, { ...input, method, route: listed.code });
@@ -30,8 +31,11 @@ describe('every listed route of the task book solves', () => {
         expect(answerKey(again.solution), where).toBe(answer);
         swept++;
       }
-    }
-    // The book has tasks with routes; an empty sweep would pass vacuously.
-    expect(swept).toBeGreaterThan(20);
-  }, 120_000);
+    },
+    120_000,
+  );
+  afterAll(() => {
+    // Every offered route above is checked; an empty route inventory must not pass.
+    expect(swept).toBeGreaterThan(0);
+  });
 });

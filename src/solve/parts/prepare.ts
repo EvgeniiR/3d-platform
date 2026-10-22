@@ -7,6 +7,7 @@ import { proofContext } from '../claim/policy';
 import { resolvePoint } from '../claim/truth';
 import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
 import { requestedPartBody, partConfiguration, partParentVertices } from './authority';
+import { decidedBodyKind } from './bodyKind';
 import { planPartVolume } from './strategies';
 import { requestedBodies, type PartKind, type PartPreparation, type PartQuestion, type PartSolveInput, type PartPlanner } from './types';
 
@@ -15,7 +16,8 @@ export function preparePartVolume(
   input: PartSolveInput,
   planners: readonly PartPlanner[] = [planPartVolume],
 ): PartPreparation {
-  if (kind !== 'solid-volume' && kind !== 'solid-volume-ratio') return { status: 'outside-framework', reason: 'kind' };
+  if (kind !== 'solid-volume' && kind !== 'solid-volume-ratio' && kind !== 'solid-surface-area' && kind !== 'polyhedron-kind')
+    return { status: 'outside-framework', reason: 'kind' };
   if (input.method && input.method !== 'synthetic') return { status: 'outside-framework', reason: 'method' };
   if (input.route) return { status: 'outside-framework', reason: 'route' };
   if (Object.keys(input.unresolved ?? {}).length || Object.values(input.slots).some((points) => points.length))
@@ -24,18 +26,28 @@ export function preparePartVolume(
   if (!input.scene) return { status: 'outside-framework', reason: 'source-mode' };
   const scene = structuredClone(input.scene),
     figure = checkedFigureSource(scene);
-  if (!figure || !partParentVertices(figure)) return { status: 'outside-framework', reason: 'source-mode' };
+  // A selected prism or pyramid needs no native parent; the other families do.
+  if (!figure || (kind === 'solid-volume-ratio' && !partParentVertices(figure)))
+    return { status: 'outside-framework', reason: 'source-mode' };
   const ids =
-    kind === 'solid-volume'
+    kind === 'solid-volume' || kind === 'solid-surface-area' || kind === 'polyhedron-kind'
       ? [input.targetSlots?.body ?? input.targets?.[kind]]
       : [input.targetSlots?.numerator, input.targetSlots?.denominator];
   if (ids.some((id) => !id)) return { status: 'outside-framework', reason: 'target' };
+  // Without a native parent only a selected right prism or pyramid can be measured: other bodies are not supported.
+  const hasParent = !!partParentVertices(figure),
+    undefinedBody = (): PartPreparation =>
+      hasParent ? { status: 'invalid-input', reason: 'definitions' } : { status: 'outside-framework', reason: 'source-mode' };
   const bodies = ids.map((id) => requestedPartBody(scene, id!, figure));
-  if (bodies.some((body) => !body)) return { status: 'invalid-input', reason: 'definitions' };
-  const question: PartQuestion = immutable(
-    kind === 'solid-volume' ? { kind, body: bodies[0]! } : { kind, numerator: bodies[0]!, denominator: bodies[1]! },
+  if (bodies.some((body) => !body)) return undefinedBody();
+  let question: PartQuestion = immutable(
+    kind === 'solid-volume-ratio'
+      ? { kind, numerator: bodies[0]!, denominator: bodies[1]! }
+      : kind === 'polyhedron-kind'
+        ? { kind, body: bodies[0]!, named: { family: 'prism' as const, n: 0 } }
+        : { kind, body: bodies[0]! },
   );
-  const wholeVertices = partParentVertices(figure)!;
+  const wholeVertices = partParentVertices(figure) ?? [];
   if (
     input.polyhedra &&
     requestedBodies(question)
@@ -45,11 +57,11 @@ export function preparePartVolume(
         return supplied.length !== 1 || !!supplied[0].error || stableKey([...supplied[0].refs].sort()) !== stableKey(body.vertices);
       })
   )
-    return { status: 'invalid-input', reason: 'definitions' };
+    return undefinedBody();
   const selected = [...new Set([...wholeVertices, ...requestedBodies(question).flatMap((body) => body.vertices)])];
-  if (!selectedDefinitionClosure(scene, selected)) return { status: 'invalid-input', reason: 'definitions' };
+  if (!selectedDefinitionClosure(scene, selected)) return undefinedBody();
   const snapshot = createFigureSnapshot(scene, selected, {}, {});
-  if (!snapshot) return { status: 'invalid-input', reason: 'definitions' };
+  if (!snapshot) return undefinedBody();
   if (
     input.allPoints &&
     (new Set(input.allPoints.map((point) => point.id)).size !== input.allPoints.length ||
@@ -62,7 +74,18 @@ export function preparePartVolume(
     return { status: 'invalid-input', reason: 'point-mismatch' };
   const configuration = partConfiguration(snapshot, question);
   if (!configuration) return { status: 'outside-framework', reason: 'configuration' };
-  const context = proofContext({ chapter: input.chapter ?? 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false }),
+  if (question.kind === 'polyhedron-kind') {
+    // The exact classification only proposes the name; the certificate below must prove exactly this class.
+    const named = decidedBodyKind(snapshot, question.body.vertices);
+    if (!named) return { status: 'outside-framework', reason: 'configuration' };
+    question = immutable({ ...question, named });
+  }
+  const context = proofContext({
+      ...(input.curriculum ? { curriculum: input.curriculum } : {}),
+      chapter: input.chapter ?? (kind === 'polyhedron-kind' ? 'polyhedra' : 'perpendicularity'),
+      method: 'synthetic',
+      allowBeyondSyllabus: false,
+    }),
     generic = generatePartGoals(snapshot, question, context),
     bounded = boundConstructedPlans([...planners.flatMap((planner) => planner(snapshot, question)), ...generic.plans]),
     recipes = bounded.plans,

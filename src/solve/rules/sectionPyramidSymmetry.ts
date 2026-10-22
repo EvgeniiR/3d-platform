@@ -21,7 +21,7 @@ export const sectionPyramidLateralCongruence = makeRule({
     const f = validateFigureSource(s);
     if (
       f?.kind !== 'regular-pyramid' ||
-      f.base.length !== 4 ||
+      ![3, 4].includes(f.base.length) ||
       f.apex !== b.apex ||
       factKey({ kind: 'regular-polygon', cycle: f.base }) !== factKey({ kind: 'regular-polygon', cycle: b.cycle }) ||
       b.cycle.includes(b.centre) ||
@@ -37,6 +37,16 @@ export const sectionPyramidLateralCongruence = makeRule({
     ];
   },
   conclude(_s, b) {
+    if (b.cycle.length === 3) {
+      const claims: Claim[] = [];
+      for (let i = 0; i < 3; i++)
+        for (let j = i + 1; j < 3; j++)
+          claims.push(
+            { kind: 'equal-length', first: [b.apex, b.cycle[i]], second: [b.apex, b.cycle[j]] },
+            { kind: 'equal-length', first: [b.cycle[i], b.cycle[(i + 1) % 3]], second: [b.cycle[j], b.cycle[(j + 1) % 3]] },
+          );
+      return result(...claims);
+    }
     const [a, bb, c, d] = b.cycle;
     return result(
       { kind: 'equal-length', first: [b.apex, a], second: [b.apex, bb] },

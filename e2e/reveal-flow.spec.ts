@@ -48,7 +48,7 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-test('the answer follows a typed ratio, and a change of structure hides it as before', async ({ page }) => {
+test('the answer follows a typed ratio, and a change of structure hides it as before', { tag: '@smoke' }, async ({ page }) => {
   await openTaskbookTask(page, PRISM);
   await showAnswer(page);
   const before = await answerValue(page).textContent();

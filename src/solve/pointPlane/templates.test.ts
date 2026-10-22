@@ -111,7 +111,7 @@ describe('checked point-plane mathematical templates', () => {
     const stepOf = (index: number) => result.solution.steps.find((step) => step.id === result.plan.blocks[index].id)!;
     expect(stepOf(volumeIndex).note).toMatch(/попарно перпендикулярны/);
     expect(stepOf(volumeIndex).lines.some((line) => line.includes('\\dfrac16'))).toBe(true);
-    expect(stepOf(finalIndex).lines.some((line) => line.includes('3V_'))).toBe(true);
+    expect(stepOf(finalIndex).lines.some((line) => line.startsWith('d^{2}=\\dfrac{9V_'))).toBe(true);
   });
 
   it('states three equal proved sides and substitutes the elementary equilateral-area formula', () => {

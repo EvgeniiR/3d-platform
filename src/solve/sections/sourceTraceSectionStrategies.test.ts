@@ -10,8 +10,8 @@ import { planeOfSlot } from '../givenPlane';
 import { prepareSection } from './prepare';
 import { SECTION_AREA_PLANNERS } from './registry';
 import { solvePreparedSection } from './solve';
-import { sourceTraceSectionAreaPlanner } from './sourceTraceSectionStrategies';
 import { sectionTraceCertificate } from './traceCertificate';
+import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 
 it.each([
   ['1/3', '1/4', '2/3'],
@@ -62,7 +62,7 @@ it.each([
     method: 'synthetic' as const,
     chapter: 'perpendicularity' as const,
   };
-  const prepared = prepareSection(input, 'section', [sourceTraceSectionAreaPlanner]);
+  const prepared = prepareSection(input, 'section', []);
   if (prepared.status !== 'ready') throw Error(prepared.reason);
   expect(prepared.capability.family).toBe('source-boundary');
   const outcome = solvePreparedSection(prepared);
@@ -90,7 +90,7 @@ it('uses the same face closure on a regular prism without a new boundary scenari
     method: 'synthetic' as const,
     chapter: 'perpendicularity' as const,
   };
-  const prepared = prepareSection(input, 'section', [sourceTraceSectionAreaPlanner]);
+  const prepared = prepareSection(input, 'section', []);
   if (prepared.status !== 'ready') throw Error(prepared.reason);
   expect(prepared.capability.family).toBe('source-boundary');
   const outcome = solvePreparedSection(prepared);
@@ -107,8 +107,14 @@ it('uses the same face closure on a regular prism without a new boundary scenari
 });
 
 it.each([
+  ['1/5', '4/5', '20736/625'],
+  ['1/4', '3/4', '729/16'],
   ['1/3', '2/3', '64'],
   ['2/5', '3/5', '46656/625'],
+  ['3/5', '2/5', '46656/625'],
+  ['2/3', '1/3', '64'],
+  ['3/4', '1/4', '729/16'],
+  ['4/5', '1/5', '20736/625'],
 ])('transfers equal triangular-face shares %s without a new boundary scenario', (t, complement, squared) => {
   let scene = templateScene('tetrahedron', { a: '6' });
   for (const [name, a, b, share] of [
@@ -122,7 +128,7 @@ it.each([
     method: 'synthetic' as const,
     chapter: 'perpendicularity' as const,
   };
-  const prepared = prepareSection(input, 'section', [sourceTraceSectionAreaPlanner]);
+  const prepared = prepareSection(input, 'section', []);
   if (prepared.status !== 'ready') throw Error(prepared.reason);
   expect(prepared.capability.family).toBe('source-boundary');
   const outcome = solvePreparedSection(prepared);
@@ -135,4 +141,28 @@ it.each([
   expect(outcome.proof.applications.some((app) => app.rule === 'section.thales')).toBe(true);
   const selected = prepared.plans.find((plan) => plan.recipe.id === outcome.planId)!;
   expect(sectionTraceCertificate(outcome.snapshot, selected.recipe, outcome.proof)).not.toBeNull();
+});
+
+it.each(['1/3', '4', 'sqrt(2)'])('reuses the direct Thales scale of a parallel construction at cube scale %s', (a) => {
+  const original = findLibraryTask('supplement1-cube-nm-parallel-ab1')!;
+  for (const method of ['synthetic', 'traces'] as const) {
+    const loaded = loadLibraryTask({ ...original, template: { ...original.template, params: { ...original.template.params, a } } });
+    if (!loaded.ok) throw Error(loaded.error);
+    loaded.loaded.scene.points.forEach((point, at) => {
+      point.name = `X${at + 1}`;
+    });
+    loaded.loaded.scene.points.reverse();
+    const input = { ...assembleSolveInput({ scene: loaded.loaded.scene, slots: loaded.loaded.slots, taskKind: 'section' }), method };
+    const prepared = prepareSection(input, 'section', SECTION_AREA_PLANNERS);
+    if (prepared.status !== 'ready') throw Error(prepared.reason);
+    const outcome = solvePreparedSection(prepared);
+    if (outcome.status !== 'proved' || outcome.kind !== 'section') throw Error(outcome.status);
+    const plane = planeOfSlot(input, 'plane');
+    if (typeof plane === 'string') throw Error(plane);
+    const exact = crossSection(input.faces!, plane.plane);
+    if (!exact.ok || exact.section.kind !== 'polygon') throw Error('Missing exact contour');
+    expect(radEq(outcome.squaredArea, polygonArea(exact.section.polygon).underRoot)).toBe(true);
+    expect(outcome.proof.applications.some((app) => app.rule === 'section.thales')).toBe(true);
+    expect(outcome.proof.applications.some((app) => app.rule === 'section.thales-converse')).toBe(false);
+  }
 });

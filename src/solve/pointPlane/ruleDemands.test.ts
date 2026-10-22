@@ -4,6 +4,7 @@ import { templateScene } from '../../test/scenes';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { compare, factKey, planeId } from '../claim/identity';
+import { factShape } from '../claim/factShape';
 import { replay, searchLimits } from '../claim/replay';
 import { resolvePoint } from '../claim/truth';
 import { search } from '../claim/search';
@@ -344,6 +345,9 @@ describe('finite point-plane rule demands', () => {
       ...rule.propose({
         snapshot: prepared.snapshot,
         facts: entries,
+        byKey: new Map(entries.map((entry) => [entry.key, entry])),
+        byShape: new Map(entries.map((entry) => [factShape(entry.claim), [entry]])),
+        factRevision: { added: entries },
         spend: () => {
           charges++;
           return true;
@@ -353,5 +357,8 @@ describe('finite point-plane rule demands', () => {
     expect(charges).toBeGreaterThanOrEqual(entries.length);
     expect(seen!.facts.map((entry) => entry.claim)).toEqual([required]);
     expect(seen!.facts[0]).toBe(entries.find((entry) => entry.claim === required));
+    expect(seen!.byKey).toBeUndefined();
+    expect(seen!.byShape).toBeUndefined();
+    expect(seen!.factRevision).toBeUndefined();
   });
 });

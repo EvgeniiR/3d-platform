@@ -151,7 +151,9 @@ describe('whole-solid actual public dispatch under local activation', () => {
     const source = SOLID_QUALITY_FIXTURES['prism6-volume'].source,
       loaded = loadLibraryTask(source);
     if (!loaded.ok) throw Error(loaded.error);
-    const refs = ['A', 'B', 'F', 'A1'],
+    // The tetrahedron ABFA1 stands on a named foot and is measured by the selected-body route; this pyramid over a
+    // lateral face has no named foot below its apex and stays outside.
+    const refs = ['A', 'B', 'C', 'A1', 'B1'],
       scene = withPolyhedron(loaded.loaded.scene, refs),
       input = taskSolveInput({
         scene,

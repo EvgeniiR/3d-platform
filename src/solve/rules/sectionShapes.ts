@@ -111,6 +111,8 @@ function equalSides(facts: readonly Claim[], first: LineRef, second: LineRef): C
   return a && b && radEq(a.value, b.value) ? [a, b] : null;
 }
 function unequalSides(facts: readonly Claim[], first: LineRef, second: LineRef): Claim[] | null {
+  const relation = lookup(facts, { kind: 'unequal-length', first, second });
+  if (relation) return [relation];
   const a = measured(facts, first),
     b = measured(facts, second);
   return a && b && !radEq(a.value, b.value) ? [a, b] : null;
@@ -121,6 +123,10 @@ function corner(facts: readonly Claim[], cycle: Cycle, at: number, right: boolea
     c = cycle[(at + 1) % cycle.length];
   const first: LineRef = [b, a],
     second: LineRef = [b, c];
+  if (!right) {
+    const excluded = lookup(facts, { kind: 'not-orthogonal-directions', first, second });
+    if (excluded) return [excluded];
+  }
   if (right) {
     const orthogonal = lookup(facts, { kind: 'orthogonal-directions', first, second });
     if (orthogonal) return [orthogonal];
@@ -542,10 +548,12 @@ export const sectionKindGoal = makeRule({
     const proof = classificationEvidence(cycle, value, facts);
     return proof ? unique([{ kind: 'section-boundary', plane, cycle }, convex(cycle), ...proof]) : null;
   },
-  conclude: (_snapshot, { plane, cycle, value }) =>
+  conclude: (_snapshot, { plane, cycle, value }, premises) =>
     result(
       { kind: 'section-kind', plane, cycle, value },
-      ...(value === 'regular-polygon' ? [{ kind: 'regular-polygon' as const, cycle }] : []),
+      ...(value === 'regular-polygon' && !lookup(premises, { kind: 'regular-polygon', cycle })
+        ? [{ kind: 'regular-polygon' as const, cycle }]
+        : []),
     ),
 });
 

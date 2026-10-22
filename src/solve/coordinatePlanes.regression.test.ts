@@ -237,7 +237,7 @@ describe('the coordinate section solution for a plane given by parallelism', () 
     expect(line.note).toBe(
       'Плоскость проходит через K и L параллельно BB₁: векторы KL и BB₁ ей параллельны, их векторное произведение — нормаль.',
     );
-    expect(line.lines[0]).toMatch(/^\\vec\{[nw]\} = \\overrightarrow\{KL\} \\times \\overrightarrow\{BB_\{1\}\}$/);
+    expect(line.lines[0]).toBe('\\vec{w}_{KL,BB_{1}}=\\overrightarrow{KL}\\times\\overrightarrow{BB_{1}}');
     const lines = solveRef({ refs: [k.id, at('B').id, at('B1').id, at('A').id, at('D').id], form: 'parallel-lines' }, []);
     expect(lines.note).toBe(
       'Плоскость проходит через K параллельно прямым BB₁ и AD: векторы этих прямых ей параллельны, их векторное произведение — нормаль.',

@@ -4,7 +4,7 @@ import { v3int, vAdd, vScale, vSub } from '../../math/vec3';
 import { factKey, freezeSnapshot } from '../claim/identity';
 import { holds, resolvePoint } from '../claim/truth';
 import type { Claim, PointRecord, Square, Triple } from '../claim/types';
-import { faceCentreRules, parallelogramCentreDiagonals, triangleCentroidMedian } from './faceCentres';
+import { centreMediansCross, faceCentreRules, parallelogramCentreDiagonals, triangleCentroidMedian } from './faceCentres';
 
 /** General tilted affine figures test the theorem, without claiming public native source authority. */
 function fixture(scale = '1') {
@@ -138,5 +138,84 @@ describe('face centre theorem leaves', () => {
       expect(rule).toMatchObject({ cost: 1, family: 'planimetry', chapter: 'planimetry', print: 'step' });
     }
     expect([...triangleCentroidMedian.propose({ snapshot, facts: facts.slice(0, 2), spend: () => true })]).toEqual([]);
+  });
+});
+
+describe('the crossing of two medians', () => {
+  const half = q('1/2'),
+    third = q('2/3');
+  const facts = (triangle: Triple): Claim[] => {
+    const [a, b, c] = triangle;
+    return [
+      { kind: 'noncollinear', triangle },
+      { kind: 'division', point: `M${a}`, a: b, b: c, t: half },
+      { kind: 'division', point: `M${b}`, a, b: c, t: half },
+      { kind: 'on-line', point: 'G', line: [a, `M${a}`] },
+      { kind: 'on-line', point: 'G', line: [b, `M${b}`] },
+    ];
+  };
+  const bind = (triangle: Triple) => ({
+    kind: 'centre.medians-cross' as const,
+    point: 'G',
+    triangle,
+    first: `M${triangle[0]}`,
+    second: `M${triangle[1]}`,
+  });
+
+  it('divides both medians two to one from their vertices, for every vertex order and scale', () => {
+    for (const scale of ['1/3', '1', 'sqrt(2)', '2+sqrt(3)'])
+      for (const triangle of triangles) {
+        const snapshot = fixture(scale);
+        const output = centreMediansCross.check(snapshot, bind(triangle), facts(triangle));
+        expect(output?.introduces).toEqual([]);
+        expect(output?.outputs).toEqual([
+          { kind: 'division', point: 'G', a: triangle[0], b: `M${triangle[0]}`, t: third },
+          { kind: 'division', point: 'G', a: triangle[1], b: `M${triangle[1]}`, t: third },
+        ]);
+        for (const claim of output!.outputs) expect(holds(snapshot, claim)).toBe(true);
+      }
+  });
+
+  it('needs the triangle, both midpoints and both memberships, and no other point or line', () => {
+    const snapshot = fixture(),
+      triangle = triangles[0],
+      given = facts(triangle);
+    given.forEach((_, at) =>
+      expect(
+        centreMediansCross.check(
+          snapshot,
+          bind(triangle),
+          given.filter((_claim, index) => index !== at),
+        ),
+        `missing ${at}`,
+      ).toBeNull(),
+    );
+    // A third of the side is no midpoint; a point on the side's other cevian is no point of the median.
+    expect(
+      centreMediansCross.check(snapshot, bind(triangle), [...given.slice(0, 1), { ...given[1], t: q('1/3') } as Claim, ...given.slice(2)]),
+    ).toBeNull();
+    expect(
+      centreMediansCross.check(snapshot, bind(triangle), [
+        ...given.slice(0, 3),
+        { kind: 'on-line', point: 'G', line: ['A', 'B'] },
+        given[4],
+      ]),
+    ).toBeNull();
+    expect(centreMediansCross.check(snapshot, { ...bind(triangle), second: 'MA' }, given)).toBeNull();
+    expect(centreMediansCross.check(snapshot, { ...bind(triangle), point: 'O' }, given)).toBeNull();
+  });
+
+  it('is requested only', () => {
+    const snapshot = fixture(),
+      entries = facts(triangles[0]).map((claim) => ({ claim, key: factKey(claim) }));
+    expect([...centreMediansCross.propose({ snapshot, facts: entries, spend: () => true })]).toEqual([]);
+    expect([
+      ...centreMediansCross.propose({ snapshot, facts: entries, requestedBindings: [bind(triangles[0])], spend: () => true }),
+    ]).toHaveLength(1);
+    let used = 0;
+    expect([
+      ...centreMediansCross.propose({ snapshot, facts: entries, requestedBindings: [bind(triangles[0])], spend: () => ++used <= 0 }),
+    ]).toEqual([]);
+    expect(used).toBe(1);
   });
 });

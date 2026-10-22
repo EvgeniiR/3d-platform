@@ -1,3 +1,4 @@
+import { finalizeCachedCompetition } from '../claim/competition.testSupport';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { RAD_ZERO } from '../../math/rad';
@@ -197,7 +198,7 @@ describe('independent native perpendicular certificates without graph search', (
       stats,
       search: 'exhausted' as const,
     };
-    const execute = vi.spyOn(competition, 'compete').mockReturnValue(result);
+    const execute = vi.spyOn(competition, 'compete').mockImplementation((request) => finalizeCachedCompetition(request, result));
     const limits = { proposals: 127 };
     const outcome = solvePreparedPerpendicular(task, { rules: PERPENDICULAR_RULES, limits });
     expect(outcome).toMatchObject({ status: 'proved', finish: 'semantic-proof', proofBlocks: 1, visibleSteps: 1 });
@@ -216,10 +217,9 @@ describe('independent native perpendicular certificates without graph search', (
       throw new Error('Presentation boundary fixture');
     });
     const failed = solvePreparedPerpendicular(task, { rules: PERPENDICULAR_RULES });
-    expect(failed).toMatchObject({ status: 'render-error', reason: 'presentation' });
-    if (failed.status !== 'render-error') throw new Error(failed.status);
-    expect(failed.proof).toBe(result.proof);
-    expect(failed.candidate).toBe(result.candidate);
+    expect(failed).toMatchObject({ status: 'not-found', reason: 'presentation' });
+    if (failed.status !== 'not-found') throw new Error(failed.status);
+    expect(failed.finalizationRejected?.[0].root).toBe(result.proof.root);
     expect(execute).toHaveBeenCalledOnce();
     execute.mockClear();
     const badPlan = immutable({ ...task, plans: [{ ...task.plans[0], recipe: { ...task.plans[0].recipe, argument: 'volume' as const } }] });

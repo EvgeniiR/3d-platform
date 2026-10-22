@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest';
+import { activeParams, getTemplate } from '../model/templates';
+import { answerShape } from '../solve/answerShape';
+import { answerKey, type SolutionMethod } from '../solve/types';
+import { classVariantsEligibility, MIN_VARIANTS, variantStatementText } from './classVariants';
+import { retiredLibraryMethod, supportedLibraryMethods } from './libraryCorpus.testSupport';
+import { LIBRARY } from './library';
+import { DEEP, sweepSize } from '../test/deep.testSupport';
+import { statementText } from './statement';
+import {
+  generateClassVariants,
+  authoredBoardTask,
+  coordinateFixture,
+  solveAnswer,
+  REFUSED_BY_ID,
+  FEWER_THAN_FOUR,
+  REFUSED_BY_KIND,
+  SAMPLE_COUNT,
+  refusalOf,
+  expectProfileKept,
+  expectAspectCapped,
+  expectWholeValuesStayRational,
+} from './classVariants.testSupport';
+
+/**
+ * The tasks a default-tier sweep generates variants for; `DEEP=1` keeps the whole book.
+ *
+ * Generating four variants and solving each with every method costs seconds per variant (a section task about ten),
+ * so a sweep over the book is most of an hour. Every cell (task kind, method of the opener, body of the figure) keeps
+ * its first and its last task in book order, and so does every task whose refusal or shortfall is stated by id: all
+ * kinds, methods and bodies stay represented, and the tasks between are left to the deep tier.
+ */
+const NAMED = new Set([...Object.keys(REFUSED_BY_ID), ...Object.keys(FEWER_THAN_FOUR)]);
+const BOOK = (() => {
+  if (DEEP) return LIBRARY;
+  const cells = new Map<string, typeof LIBRARY>();
+  for (const task of LIBRARY) {
+    const cell = `${task.kind}/${task.method ?? 'coordinate'}/${task.template.id}`;
+    cells.set(cell, [...(cells.get(cell) ?? []), task]);
+  }
+  const kept = new Set(
+    [...cells.values()].flatMap((tasks) => tasks.filter((task, at) => at === 0 || at === tasks.length - 1 || NAMED.has(task.id))),
+  );
+  return LIBRARY.filter((task) => kept.has(task));
+})();
+
+/** The generator over every task of the task book: refusals, balance, methods and aspect of each variant. */
+describe('problem variants over the task book', () => {
+  it('names only tasks that exist', () => {
+    const ids = new Set(LIBRARY.map((task) => task.id));
+    for (const id of [...Object.keys(REFUSED_BY_ID), ...Object.keys(FEWER_THAN_FOUR)]) expect(ids.has(id), id).toBe(true);
+  });
+
+  it.each(BOOK.map((task) => [task.id, task] as const))(
+    '%s',
+    async (id, task) => {
+      const state = authoredBoardTask(task);
+      const expected =
+        REFUSED_BY_ID[id] ??
+        (REFUSED_BY_KIND[task.kind] ? { code: 'answer-independent' as const, reason: REFUSED_BY_KIND[task.kind]! } : undefined);
+      const eligibility = classVariantsEligibility(state);
+
+      if (retiredLibraryMethod(task, state.solutionMethod) && eligibility.ok) {
+        expect(solveAnswer(state, state.solutionMethod).ok, `${id}: retired opener must refuse`).toBe(false);
+        expect(await refusalOf(state), `${id}: a retired opener cannot generate variants`).toBe('not-solved');
+        // Shape invariance remains independently checkable through the active coordinate argument.
+        if (expected?.code === 'answer-independent') expect(await refusalOf(coordinateFixture(task)), expected.reason).toBe(expected.code);
+        return;
+      }
+      if (expected !== undefined) {
+        expect(await refusalOf(state), expected.reason).toBe(expected.code);
+        return;
+      }
+      expect(eligibility.ok, eligibility.ok ? '' : `refused by ${eligibility.code}`).toBe(true);
+      const result = await generateClassVariants(state, { count: SAMPLE_COUNT });
+      expect(result.ok, result.ok ? '' : `refused by ${result.code} with ${result.found} found`).toBe(true);
+      if (!result.ok) return;
+      expect(result.requested).toBe(SAMPLE_COUNT);
+      const short = FEWER_THAN_FOUR[id];
+      if (short !== undefined) {
+        expect(result.variants.length, short).toBeGreaterThanOrEqual(MIN_VARIANTS);
+        expect(result.variants.length, short).toBeLessThan(SAMPLE_COUNT);
+      } else {
+        expect(result.variants).toHaveLength(SAMPLE_COUNT);
+      }
+
+      const primary = task.method ?? 'coordinate';
+      const methods = new Set<SolutionMethod>(supportedLibraryMethods(task));
+      const original = solveAnswer(state, primary);
+      expect(original.ok, original.ok ? '' : original.error).toBe(true);
+      if (!original.ok) return;
+      const originalShape = answerShape(original.answerTex, original.answerText);
+      expect(originalShape.kind, 'the original answer is classified').not.toBe('unknown');
+
+      const template = getTemplate(task.template.id)!;
+      const choiceKeys = activeParams(template, state.scene.template!.params)
+        .filter((param) => param.kind === 'choice')
+        .map((param) => param.key);
+      const originalStatement = statementText(state);
+      const seen = new Set<string>([answerKey({ answerTex: original.answerTex, answerText: original.answerText })]);
+
+      for (const [variantIndex, variant] of result.variants.entries()) {
+        // A choice (n-gon side count, angle, coordinate origin) is not a dimension and is never touched (D-004).
+        for (const key of choiceKeys)
+          expect(variant.params[key]).toBe(state.scene.template!.params[key] ?? template.params.find((p) => p.key === key)!.default);
+        expectProfileKept(task, variant.params);
+        expectAspectCapped(task, variant.params);
+        expect(['strict', 'loose']).toContain(variant.balance);
+        expect(variant.task.taskKind).toBe(task.kind);
+        expect(variant.task.slots).toEqual(state.slots);
+
+        const checkedAnswers = new Map<SolutionMethod, ReturnType<typeof solveAnswer>>();
+        for (const method of methods) {
+          // The default tier solves every variant with the opener and the coordinate argument and the first two with
+          // every other method; `DEEP=1` solves every variant with every method.
+          if (!DEEP && variantIndex >= 2 && method !== primary && method !== 'coordinate') continue;
+          const outcome = solveAnswer(variant.task, method);
+          expect(outcome.ok, outcome.ok ? '' : `${id} ${JSON.stringify(variant.lengths)} / ${method}: ${outcome.error}`).toBe(true);
+          checkedAnswers.set(method, outcome);
+        }
+        const answer = checkedAnswers.get(primary) ?? solveAnswer(variant.task, primary);
+        expect(answer.ok).toBe(true);
+        if (!answer.ok) continue;
+
+        const shape = answerShape(answer.answerTex, answer.answerText);
+        expect(shape.kind, 'same shape of the answer').toBe(originalShape.kind);
+        expect(shape.height, 'numbers no more than a digit longer').toBeLessThanOrEqual(originalShape.height + 1);
+        expect(answer.steps, 'a solution as long as the original').toBe(original.steps);
+        expectWholeValuesStayRational(original.stepLines, answer.stepLines, `${id} ${JSON.stringify(variant.lengths)}`);
+        const key = answerKey({ answerTex: answer.answerTex, answerText: answer.answerText });
+        expect(seen.has(key), `answers differ from each other and from the original's: ${answer.answerTex}`).toBe(false);
+        seen.add(key);
+        // The variant's own record is what an independent solution prints (a plain quantity here).
+        expect(variant.answerTex).toBe(answer.answerTex);
+
+        expect(variantStatementText(variant)).not.toBe(originalStatement);
+      }
+    },
+    // A section task costs about ten seconds per accepted variant in the school-proof search, and a task has four.
+    sweepSize(420_000, 900_000),
+  );
+});

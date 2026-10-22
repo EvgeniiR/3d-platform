@@ -2,7 +2,14 @@ import { constructionSchedule } from '../planning/constructionSchedule';
 /** Standalone semantic angle adapter; a bounded failure never invokes a legacy solver. */
 import { RAD_ZERO, radEq } from '../../math/rad';
 import { factKey } from '../claim/identity';
-import { compete, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import {
+  compete,
+  ordinaryRenderPlan,
+  type CompetitionCertificate,
+  type CompetitionEngine,
+  type CompetitionResult,
+} from '../claim/competition';
+import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import type { AngleValue, Claim, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
 import { planeTriple } from '../claim/planes';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
@@ -15,6 +22,8 @@ import { renderAngleSolution } from './templates';
 import type { AngleKind, AnglePreparation, PreparedAngleTask } from './types';
 
 export interface AngleSolveOptions {
+  /** Engineering-only angle-lines comparison; public SolveInput never selects an engine. */
+  readonly engine?: CompetitionEngine;
   readonly rules: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
   readonly candidateBudget?: number;
@@ -29,13 +38,19 @@ export type AngleOutcome = { readonly generation?: readonly import('../planning/
       readonly finish: 'semantic-proof';
       readonly solution: Solution;
       readonly rendered: RenderedProof;
+      readonly derivation: PresentationRecord;
       readonly proofBlocks: number;
       readonly visibleSteps: number;
     })
   | (Certificate & { readonly status: 'render-error'; readonly reason: 'presentation'; readonly error: string })
 );
 
+function checkEngineScope(kind: AngleKind, options: AngleSolveOptions): void {
+  if (options.engine !== undefined && kind !== 'angle-lines') throw Error('Engine comparison only supports angle-lines');
+}
+
 export function solveAngle(kind: AngleKind, input: SolveInput, options: AngleSolveOptions): AngleOutcome {
+  checkEngineScope(kind, options);
   const prepared = prepareAngle(kind, input);
   return prepared.status === 'ready' ? solvePreparedAngle(prepared, options) : prepared;
 }
@@ -67,6 +82,7 @@ function volumeHeightIsGiven(task: PreparedAngleTask): 'face-height-volume' | 'p
 }
 
 export function solvePreparedAngle(task: PreparedAngleTask, options: AngleSolveOptions): AngleOutcome {
+  checkEngineScope(task.question.kind, options);
   if (task.context.method === 'volume' && task.question.kind !== 'angle-line-plane')
     return { status: 'outside-framework', reason: 'method' };
   const circular = volumeHeightIsGiven(task);
@@ -75,14 +91,17 @@ export function solvePreparedAngle(task: PreparedAngleTask, options: AngleSolveO
   const goal = (claim: Claim): claim is Extract<Claim, { kind: 'angle' }> =>
     claim.kind === 'angle' && factKey({ ...claim, value: { cosSquared: RAD_ZERO, cosSign: 0 } }) === identity;
   const searched = compete<AngleValue>({
+    ...(options.engine !== undefined ? { engine: options.engine } : {}),
     plans: task.plans.map((prepared) => ({
       id: prepared.recipe.id,
+      ...(prepared.recipe.argument === 'volume' ? { requiredChapters: ['volumes' as const] } : {}),
       ...constructionSchedule(prepared.recipe),
       snapshot: prepared.snapshot,
       rules: focusAngleRules(prepared, options.rules),
       goal,
       goalPolicy: angleMethodPolicy(prepared.snapshot, task.question, prepared.recipe.argument),
     })),
+    teaching: { domain: task.question.kind },
     candidateBudget: options.candidateBudget,
     context: task.context,
     authority: FIGURE_AUTHORITY,
@@ -91,6 +110,13 @@ export function solvePreparedAngle(task: PreparedAngleTask, options: AngleSolveO
     limits: options.limits,
     readValue: (_plan, claim) => (goal(claim) ? claim.value : null),
     equalValues: (first, second) => first.cosSign === second.cosSign && radEq(first.cosSquared, second.cosSquared),
+    finalize: (plan, proof, renderPlan) =>
+      finalizePresentation(
+        renderAngleSolution(plan.snapshot, proof, options.rules, task.question, ordinaryRenderPlan(renderPlan)),
+        proof,
+        plan.snapshot,
+      ),
+    gaps: presentationGaps,
   });
   const found = {
     ...searched,
@@ -99,12 +125,13 @@ export function solvePreparedAngle(task: PreparedAngleTask, options: AngleSolveO
   };
   if (found.status !== 'proved') return found;
   try {
-    const rendered = renderAngleSolution(found.snapshot, found.proof, options.rules, task.question, found.renderPlan);
+    const rendered = found.finalized as Finalized<ReturnType<typeof renderAngleSolution>>;
     return {
       ...found,
       finish: 'semantic-proof',
       solution: rendered.solution,
       rendered: rendered.rendered,
+      derivation: rendered.derivation,
       proofBlocks: rendered.plan.blocks.length,
       visibleSteps: rendered.solution.steps.length,
     };

@@ -60,7 +60,8 @@ describe('bounded original selected-body preparation', () => {
     }
     const task = preparePartVolume(quotient.kind, referencePartInput('parts-box-reversed', quotient));
     if (task.status !== 'ready') throw Error('Reversed authored shares should be supported');
-    expect(task.plans).toHaveLength(1);
+    expect(task.plans.length).toBeGreaterThan(0);
+    expect(task.plans.length).toBeLessThanOrEqual(8);
     expect(task.plans[0].recipe.demands.length).toBeLessThanOrEqual(48);
     expect(task.plans[0].recipe.auxiliaries).toEqual({});
     expect(

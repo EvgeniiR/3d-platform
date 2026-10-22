@@ -163,7 +163,11 @@ const heldOut = [
 describe('classification held-outs and native symmetry orbits', () => {
   it.each(heldOut)('holds out box $a,$b,$c without weakening the label', (c) => {
     const input = nativeKindInput('box', { a: c.a, b: c.b, c: c.c }, ['A1', 'C', 'A']);
-    input.scene!.points.forEach((p, i) => (p.name = `V${i + 1}`));
+    // The authored names live in the scene and in every point list the task input derives from it.
+    const renamed = new Map(input.scene!.points.map((p, i) => [p.id, `V${i + 1}`] as const));
+    input.scene!.points.forEach((p) => (p.name = renamed.get(p.id)!));
+    for (const list of [input.allPoints ?? [], ...Object.values(input.slots)])
+      for (const p of list as { id: string; name?: string }[]) if (renamed.has(p.id)) p.name = renamed.get(p.id);
     input.faces = [...input.faces!].reverse();
     const result = solveSection(input, 'section-kind', { planners: SECTION_KIND_PLANNERS });
     expect(result.status).toBe('proved');
@@ -226,11 +230,15 @@ describe('classification held-outs and native symmetry orbits', () => {
         if (result.status === 'proved') expect(result.sectionKind).toBe(c.value);
       }
   });
-  it('refuses unsupported native triangles, non-native boundaries, routes and changed sources', () => {
+  it('refuses unsupported native triangles, routes and changed sources, and classifies the plane of a face', () => {
     const outside = nativeKindInput('box', { a: '3', b: '4', c: '5' }, ['B', 'D', 'A1']);
     expect(solveSection(outside, 'section-kind', { planners: SECTION_KIND_PLANNERS }).status).not.toBe('proved');
     const face = nativeKindInput('cube', { a: '4' }, ['A', 'B', 'C']);
-    expect(prepareSection(face, 'section-kind', SECTION_KIND_PLANNERS).status).toBe('outside-framework');
+    // The plane of a face is classified by the generated source-boundary proof: the face itself is a square.
+    expect(prepareSection(face, 'section-kind', SECTION_KIND_PLANNERS).status).toBe('ready');
+    const faceResult = solveSection(face, 'section-kind', { planners: SECTION_KIND_PLANNERS });
+    expect(faceResult.status).toBe('proved');
+    if (faceResult.status === 'proved') expect(faceResult.sectionKind).toBe('square');
     const routed = { ...nativeKindInput('cube', { a: '4' }, ['B', 'D', 'A1']), route: { kind: 'traces' as const, sections: [] } };
     expect(prepareSection(routed, 'section-kind', SECTION_KIND_PLANNERS)).toMatchObject({ status: 'outside-framework', reason: 'route' });
     const changed = nativeKindInput('cube', { a: '4' }, ['B', 'D', 'A1']);

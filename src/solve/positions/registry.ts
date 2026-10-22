@@ -1,21 +1,24 @@
+import { definitionGeneralBase, definitionGeneralExtrusion } from '../rules/generalDefinitions';
 import { areaHeron } from '../rules/triangleArea';
 import { metricPythagoras } from '../rules/pilotMetric';
 /** One object per theorem ID; production dispatch owns activation. */
 import type { RuleRegistry } from '../claim/types';
 import { definitionBox, definitionPrism } from '../rules/definitionBoxPrism';
-import { definitionRegularBase } from '../rules/definitionRegular';
+import { recognizeRegularTetrahedron, definitionRegularBase } from '../rules/definitionRegular';
 import { incidenceAffine, incidenceDefinition, incidenceLineInPlane } from '../rules/pilotIncidence';
 import { constructionMidpoint } from '../rules/pilotSquarePyramid';
-import { sectionParallelogram, sectionDiagonalMidpoints } from '../rules/sectionShapes';
+import { sectionParallelogram, sectionDiagonalMidpoints, sectionShape } from '../rules/sectionShapes';
 import { sectionScaleCompose, sectionThalesConverse } from '../rules/sectionRatios';
 import { CONCURRENCY_RULES } from '../rules/concurrency';
 import { PARALLEL_PROPERTY_RULES } from '../rules/parallelProperties';
 import { sourceAdmit } from '../rules/pilotSources';
-import { POSITION_RULES } from '../rules/positions';
+import { POSITION_RULES, positionOutsideSpanned } from '../rules/positions';
+import { incidenceNoncollinearPlane } from '../rules/incidenceSeparation';
 import {
   sectionDirectionContained,
   sectionDirectionTransfer,
   sectionPlaneDirectionTransfer,
+  sectionPlaneDefinition,
   sectionNativeFace,
   sectionNoncollinear,
   sectionNoncollinearArea,
@@ -29,14 +32,19 @@ const composed: RuleRegistry = [
   sourceAdmit,
   areaHeron,
   metricPythagoras,
+  definitionGeneralBase,
+  definitionGeneralExtrusion,
   definitionBox,
   definitionPrism,
+  recognizeRegularTetrahedron,
   definitionRegularBase,
   incidenceDefinition,
   incidenceLineInPlane,
   incidenceAffine,
+  incidenceNoncollinearPlane,
   constructionMidpoint,
   sectionParallelogram,
+  sectionShape,
   sectionDiagonalMidpoints,
   sectionThalesConverse,
   sectionScaleCompose,
@@ -50,8 +58,10 @@ const composed: RuleRegistry = [
   sectionDirectionContained,
   sectionDirectionTransfer,
   sectionPlaneDirectionTransfer,
+  sectionPlaneDefinition,
   ...PARALLEL_PROPERTY_RULES,
   ...POSITION_RULES,
+  positionOutsideSpanned,
   ...CONCURRENCY_RULES,
 ];
 const unique = new Map(composed.map((rule) => [rule.id, rule]));

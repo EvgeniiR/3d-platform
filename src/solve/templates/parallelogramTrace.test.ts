@@ -30,12 +30,6 @@ describe('face trace endpoint presentation', () => {
       const inputs: Claim[] = [
         { kind: 'convex-polygon', cycle },
         { kind: 'square', cycle },
-        ...(binding.kind === 'section.parallelogram-trace-division'
-          ? [
-              { kind: 'on-line' as const, point: 'D', line: ['B', 'D'] as const },
-              { kind: 'on-line' as const, point: 'D', line: ['A', 'D'] as const },
-            ]
-          : []),
       ];
       const rule = SECTION_PARALLELOGRAM_TRACE_RULES.find((r) => r.id === binding.kind)!;
       const checked = rule.check(snapshot, binding as RuleBinding, inputs);

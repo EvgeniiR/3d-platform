@@ -31,13 +31,15 @@ export function createSolidTemplate(snapshot: ProofSnapshot, proof: ReplayedProo
     const base = abbreviatedName(binding.base.map(tex));
     const figure = snapshot.figure;
     const displayVertices =
-      binding.kind === 'solid.pyramid-volume'
-        ? [binding.apex, ...binding.base]
-        : figure?.kind === 'general-prism'
-          ? [...figure.base.cycle, ...figure.top]
-          : figure?.kind === 'box' || figure?.kind === 'regular-prism'
-            ? [...figure.bottom, ...figure.top]
-            : [binding.apex, ...binding.base];
+      binding.kind === 'solid.prism-volume' && binding.top
+        ? [...binding.base, ...binding.top]
+        : binding.kind === 'solid.pyramid-volume'
+          ? [binding.apex, ...binding.base]
+          : figure?.kind === 'general-prism'
+            ? [...figure.base.cycle, ...figure.top]
+            : figure?.kind === 'box' || figure?.kind === 'regular-prism'
+              ? [...figure.bottom, ...figure.top]
+              : [binding.apex, ...binding.base];
     const solid = abbreviatedLabel(displayVertices.map(plain));
     const heightName = line([binding.apex, binding.foot]);
     const pyramid = binding.kind === 'solid.pyramid-volume';

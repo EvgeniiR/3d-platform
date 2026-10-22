@@ -13,6 +13,7 @@ import * as preparation from './pointPlane/solve';
 import * as coordinate from './coordinate';
 import { solvePointPlane } from './pointPlane/solve';
 import { POINT_PLANE_RULES } from './rules/pointPlaneRegistry';
+import { retainedEvidence } from './claim/presentationFinalize';
 import { solve } from './solvers';
 import type { Solution, SolveInput } from './types';
 
@@ -48,7 +49,7 @@ describe('semantic proof finishing', () => {
     const result = solvePointPlane({ ...input, scale: null }, { rules: POINT_PLANE_RULES });
     expect(result.status).toBe('proved');
     if (result.status !== 'proved') throw new Error('The independently replayed fixture failed');
-    const diagnostics = { kind: 'semantic-proof' as const, proof: result.checkedProof, blocks: result.rendered.diagnostics };
+    const diagnostics = retainedEvidence(result.checkedProof, result.rendered, result.snapshot, result.derivation);
     const solution = result.solution;
     vi.spyOn(preparation, 'solvePreparedPointPlane').mockReturnValue(result);
     const letter = vi.spyOn(lettering, 'letterBuiltPoints');

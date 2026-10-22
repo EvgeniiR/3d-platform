@@ -1,4 +1,7 @@
+import { figureCapabilities } from '../rules/figureCapabilities';
 import { planPerpendicularSections } from './perpendicularSectionStrategies';
+import { planHomotheticAngles } from './homotheticAngles';
+import { planParallelAngles, planProjectionAngles } from './projectionStrategies';
 import { recipeAlternatives } from '../planning/recipeAlternatives';
 /** Finite source-role recipes; this module requests proofs and never executes them. */
 import { resolvePoint } from '../claim/truth';
@@ -29,7 +32,7 @@ function boxRealization(plan: AngleMetricSpine, carrier: LineRef, at: string, fa
   const representative = line(at, far);
   if (stableKey(carrier) === stableKey(representative))
     return [at, far].every((point) => plan.membership(point, { kind: 'line', line: carrier })) ? [on(at, carrier), on(far, carrier)] : null;
-  const figure = plan.base.figure;
+  const figure = figureCapabilities(plan.base.figure);
   if (figure?.kind !== 'box') return null;
   const vertices = [...figure.bottom, ...figure.top],
     axis = boxAxis(vertices, carrier);
@@ -152,12 +155,12 @@ function pyramidVolume(input: AngleStrategyInput, geometry: AnglePlanRecipe): An
 
 /** Native bases/faces and a native apex or one selected point on a normal edge. */
 function nativeProjectionRecipes(input: AngleStrategyInput): readonly AnglePlanRecipe[] {
-  if (input.question.kind !== 'angle-line-plane' || input.route || !input.base.figure || !input.base.admission) return [];
+  const figure = figureCapabilities(input.base.figure);
+  if (input.question.kind !== 'angle-line-plane' || input.route || !figure || !input.base.admission) return [];
   const { line: carrier, plane } = input.question.target,
     record = input.base.planes[plane];
   if (!record || !('triple' in record)) return [];
-  const figure = input.base.figure,
-    plan = new AngleMetricSpine(input.base);
+  const plan = new AngleMetricSpine(input.base);
   let vertices: readonly string[] = [],
     projectNative: (point: string) => string | null = () => null;
   if (figure.kind === 'box') {
@@ -291,7 +294,7 @@ function nativeProjectionRecipes(input: AngleStrategyInput): readonly AnglePlanR
 
 /** One finite native-edge representative, or the original native segment through the plane. */
 function carriedBoxRecipes(input: AngleStrategyInput): readonly AnglePlanRecipe[] {
-  const figure = input.base.figure;
+  const figure = figureCapabilities(input.base.figure);
   if (figure?.kind !== 'box' || input.question.target.kind !== 'line-plane') return [];
   const { plane } = input.question.target,
     carrier = line(...input.question.target.line),
@@ -332,7 +335,18 @@ function carriedBoxRecipes(input: AngleStrategyInput): readonly AnglePlanRecipe[
 
 /** Capability is decided before the sole bounded competition; unsupported carriers stay outside. */
 export function planLinePlane(input: AngleStrategyInput): readonly AnglePlanRecipe[] {
-  if (input.question.kind !== 'angle-line-plane' || input.route || !input.base.figure || !input.base.admission) return [];
+  if (input.question.kind !== 'angle-line-plane' || input.route || !figureCapabilities(input.base.figure) || !input.base.admission)
+    return [];
   if (!planeTriple(input.base, input.question.target.plane)) return recipeAlternatives(planPerpendicularSections(input));
-  return recipeAlternatives([...planPerpendicularSections(input), ...nativeProjectionRecipes(input), ...carriedBoxRecipes(input)]);
+  // A face the figure projects onto natively keeps its own recipes; the constructed projection serves the other planes.
+  const native = nativeProjectionRecipes(input);
+  const found = [
+    ...planPerpendicularSections(input),
+    ...native,
+    ...carriedBoxRecipes(input),
+    ...(native.length ? [] : planProjectionAngles(input)),
+    ...planHomotheticAngles(input, planLinePlane),
+  ];
+  // A parallel or contained line is read as zero only where no other recipe already answers it.
+  return recipeAlternatives(found.length ? found : planParallelAngles(input));
 }

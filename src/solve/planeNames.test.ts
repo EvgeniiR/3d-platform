@@ -95,13 +95,16 @@ describe("a face the task names is written in the task's order, in every method"
         input,
       )?.display,
     ).toBe('ADD₁A₁');
-    expect(shown).toContain('Плоскость ADD₁');
+    expect(outcome.solution.answerText).toContain('ADD₁');
     expect(shown).not.toContain('AA₁D₁D');
-    expect(shown).toContain('Плоскость BCC₁');
+    expect(outcome.solution.answerText).toContain('BCC₁');
     const synthetic = solve('prove-planes-parallel', { ...input, method: 'synthetic' });
-    expect(synthetic.ok).toBe(false);
-    if (synthetic.ok) throw Error('The geometric parallelism family is not activated');
-    expect(synthetic.error).toContain('полное доказательство');
+    expect(synthetic.ok).toBe(true);
+    if (!synthetic.ok) throw Error(synthetic.error);
+    expect(synthetic.diagnostics?.kind).toBe('semantic-proof');
+    expect(synthetic.solution.answerText).toContain('ADD₁');
+    expect(synthetic.solution.answerText).toContain('BCC₁');
+    expect(text(synthetic.solution.steps)).not.toContain('AA₁D₁D');
   });
 
   it('the trace method', () => {
@@ -109,7 +112,7 @@ describe("a face the task names is written in the task's order, in every method"
     const at = (name: string): Pt => input.allPoints!.find((p) => p.name === name)!;
     const outcome = solve('section', { ...input, method: 'traces', slots: { plane: [at('A'), at('B'), at('B1')] } });
     if (!outcome.ok) throw new Error(outcome.error);
-    expect(outcome.solution.steps[0].title).toBe('Плоскость совпадает с гранью ABB₁A₁');
+    expect(text(outcome.solution.steps)).toContain('ABB₁A₁');
   });
 
   it('the coordinate argument of a surface', () => {

@@ -1,10 +1,12 @@
 /** Closed school display vocabulary. None of these records is a mathematical premise. */
 import type { Rad } from '../../math/rad';
 import type { Rat } from '../../math/rational';
-import type { Application, EvidenceRef, ReplayedProof } from './types';
+import type { Application, EvidenceRef, LineRef, PointRecord, ReplayedProof, RuleBinding } from './types';
 
 export type SchoolSourceLengthSelector =
-  { readonly kind: 'box-edge'; readonly axis: 0 | 1 | 2 } | { readonly kind: 'regular-side' | 'prism-height' | 'regular-edge' };
+  | { readonly kind: 'tetrahedron-edge'; readonly index: 0 | 1 | 2 | 3 | 4 | 5 }
+  | { readonly kind: 'box-edge'; readonly axis: 0 | 1 | 2 }
+  | { readonly kind: 'regular-side' | 'prism-height' | 'regular-edge' };
 export type SchoolScalarSlot =
   | { readonly kind: 'claim-scalar'; readonly ref: EvidenceRef; readonly field: 'value' | 't' | 'cosSquared' | 'scale' }
   | { readonly kind: 'surface-radicand' | 'surface-coefficient'; readonly ref: EvidenceRef; readonly term: number }
@@ -39,14 +41,42 @@ export type SchoolPresentationPayload =
         | 'surface-sum'
         | 'surface-faces';
     };
+/** Opt-in finite episode metadata extends this display language, never the theorem registry. */
+export type SchoolExplanationProfileId = 'perpendicular-distance-pythagoras-v1';
+export type SchoolExplanationRule =
+  | 'source.admit'
+  | 'definition.box'
+  | 'incidence.definition'
+  | 'incidence.line-in-plane'
+  | 'perpendicular.two-directions'
+  | 'metric.pythagoras'
+  | 'metric.pythagoras-converse'
+  | 'distance.perpendicular';
+export interface SchoolExplanationObligation {
+  readonly profile: SchoolExplanationProfileId;
+  readonly roles: Extract<RuleBinding, { kind: SchoolExplanationRule }>;
+  /** Concrete output identities; equal-valued or coincident objects are not interchangeable. */
+  readonly conclusions: readonly EvidenceRef[];
+  /** Ordered premise roles, including repeated references. */
+  readonly premises: readonly EvidenceRef[];
+  readonly definitions: readonly { readonly point: string; readonly definition: PointRecord['definition'] }[];
+  readonly scalars: readonly SchoolScalarSlot[];
+  readonly witnesses: {
+    readonly points: readonly string[];
+    readonly segments: readonly LineRef[];
+    readonly planes: readonly string[];
+  };
+}
 export interface SchoolPresentationNode {
   readonly id: string;
   readonly owner: string;
   /** Derived once at the owner's first fragment, never supplied by a scalar definition. */
   readonly introduces: readonly string[];
   readonly payload: SchoolPresentationPayload;
+  readonly explanation?: SchoolExplanationObligation;
 }
 export interface SchoolPresentation {
+  readonly explanationProfile?: SchoolExplanationProfileId;
   /** Template-profile overflow may request the same closed phases even for short scalar slots. */
   readonly expandOwners: readonly string[];
   readonly mode: SchoolPresentationMode;

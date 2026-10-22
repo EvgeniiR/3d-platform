@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { setAppLocale } from '../../i18n/locale';
+import { radEq } from '../../math/rad';
+import { yieldSweep } from '../../test/sweep';
+import { afterEach, describe, expect, it } from 'vitest';
 import { parseExact } from '../../math/parse';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
@@ -8,6 +11,8 @@ import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { prepareMeasure } from './prepare';
 import { MEASURE_RULES } from './registry';
 import { measureGoalPolicy, solvePreparedMeasure } from './solve';
+
+afterEach(() => setAppLocale('ru'));
 
 describe('school-derived ratios of independently measured segments', () => {
   it('derives asymmetric edge ratios and tetrahedron median ratios from independent school lengths', () => {
@@ -65,4 +70,36 @@ describe('school-derived ratios of independently measured segments', () => {
       }
     }
   });
+});
+
+it.each(['1/3', 'sqrt(2)', '7'])('replays cube diagonal ratios at scale %s across authored names and endpoint orders', async (a) => {
+  for (const renamed of [false, true])
+    for (const reverse of [false, true])
+      for (const reciprocal of [false, true]) {
+        await yieldSweep();
+        const scene = templateScene('cube', { a });
+        if (renamed) scene.points.reverse().forEach((point, i) => (point.name = `T${i + 1}`));
+        setAppLocale(renamed ? 'en' : 'ru');
+        for (const [first, second, squared, inverse] of [
+          [['A', 'C1'], ['A', 'C'], '3/2', '2/3'],
+          [['B', 'D'], ['A', 'C'], '1', '1'],
+        ] as const) {
+          const pairs = [first, second].map((pair) => (reverse ? [...pair].reverse() : [...pair]));
+          if (reciprocal) pairs.reverse();
+          const input = assembleSolveInput({ scene, taskKind: 'segment-ratio', slots: { s1: pairs[0], s2: pairs[1] } });
+          const task = prepareMeasure('segment-ratio', input);
+          if (task.status !== 'ready') throw Error(task.reason);
+          const result = solvePreparedMeasure(task);
+          if (result.status !== 'proved')
+            throw Error(`${a}/${renamed}/${reverse}/${reciprocal}: ${result.status}: ${'error' in result ? result.error : ''}`);
+          expect(radEq(result.value.squared, parseExact(reciprocal ? inverse : squared))).toBe(true);
+          expect(result.solution.steps.every((step) => step.note!.length <= 340 && step.cues.length > 0)).toBe(true);
+          expect(
+            replay(result.snapshot, result.candidate, result.store, MEASURE_RULES, undefined, FIGURE_AUTHORITY, {
+              context: task.context,
+              goalPolicy: measureGoalPolicy(result.snapshot, task.question),
+            }).ok,
+          ).toBe(true);
+        }
+      }
 });

@@ -1,3 +1,4 @@
+import { sectionAreaIdentityFold } from '../templates/sectionAreas';
 import { relatedTeachingGroups, areaIdentityParent } from '../claim/teachingMotifs';
 import { faceTraceTeachingModel } from './faceTraceTeaching';
 /** Semantic DAG contraction for any section proof; no source family or scenario lookup. */
@@ -103,7 +104,13 @@ export function genericSectionPartitions(
       points.length <= 3 &&
       points.every((point) => corners.has(point)) &&
       introduced.every((app, i) => i === 0 || ancestryOf(proof, [app]).has(introduced[i - 1].id));
-    if ((points.length > 1 && !dependentCorners) || group.reduce((sum, app) => sum + rows(app), 0) > 9) return false;
+    const preceding = new Set<string>();
+    const physicalRows = group.reduce((sum, app) => {
+      const count = sectionAreaIdentityFold(app, proof, preceding) ? 0 : rows(app);
+      preceding.add(app.id);
+      return sum + count;
+    }, 0);
+    if ((points.length > 1 && !dependentCorners) || physicalRows > 9) return false;
     const notes = new Map<string, number>();
     const overrides = sectionSemanticBlockNotes(group);
     overrides.forEach((override) => notes.set(override.note, override.bound));
@@ -116,11 +123,19 @@ export function genericSectionPartitions(
     return nonempty.reduce((sum, size) => sum + size, Math.max(0, nonempty.length - 1)) <= 340;
   };
   const events = faceTraceTeachingModel(snapshot, proof);
-  const fixed = new Set(events?.stages.flatMap((stage) => stage.applications) ?? []);
-  let groups: Group[] = [
-    ...(events?.stages.map((stage) => stage.applications.map((id) => archive.get(id)!)) ?? []),
-    ...ordered.filter((app) => !fixed.has(app.id)).map((app) => [app]),
-  ].sort((a, b) => Math.min(...a.map((app) => order.get(app.id)!)) - Math.min(...b.map((app) => order.get(app.id)!)));
+  const fixed = new Set<string>();
+  let groups: Group[] = ordered.map((app) => [app]);
+  // Individually valid motifs can interleave through shared prerequisites. Admit
+  // each contraction against the complete quotient, including the other motifs.
+  for (const stage of events?.stages ?? []) {
+    const ids = new Set(stage.applications);
+    const joined = ordered.filter((app) => ids.has(app.id));
+    const next = [joined, ...groups.filter((group) => !group.some((app) => ids.has(app.id)))];
+    if (!acyclic(next)) continue;
+    groups = next;
+    stage.applications.forEach((id) => fixed.add(id));
+  }
+  groups.sort((a, b) => Math.min(...a.map((app) => order.get(app.id)!)) - Math.min(...b.map((app) => order.get(app.id)!)));
 
   const mergeMany = (indices: readonly number[]) => {
     const at = [...new Set(indices)].sort((a, b) => a - b);
@@ -133,6 +148,26 @@ export function genericSectionPartitions(
     return true;
   };
   const merge = (first: number, second: number) => mergeMany([first, second]);
+  // A qualitative conclusion and its immediate geometric reason form one paragraph
+  // only when the complete theorem rows, notes and dependency quotient fit.
+  const qualitativeParents: Readonly<Record<string, readonly string[]>> = {
+    'relation.plane-nonorthogonal': ['relation.isosceles-nonorthogonal', 'relation.pythagoras-exclusion'],
+    'relation.hypotenuse-comparison': ['incidence.noncollinear-plane'],
+    'relation.equidistant-axis': ['section.pyramid-lateral-congruence'],
+    'section.kind-goal': ['section.shape'],
+  };
+  for (const app of ordered) {
+    const allowed = qualitativeParents[app.rule];
+    if (!allowed) continue;
+    for (const ref of app.premises) {
+      const parent = archive.get(ref.app)!;
+      if (!allowed.includes(parent.rule)) continue;
+      const first = groups.findIndex((g) => g.includes(app)),
+        second = groups.findIndex((g) => g.includes(parent));
+      if (first !== second) merge(Math.min(first, second), Math.max(first, second));
+    }
+  }
+
   // Triangle/polygon/section readings are identities, so their certificates
   // belong to the event that actually computes the area, even at a full row budget.
   for (const app of ordered) {
@@ -209,6 +244,7 @@ export function genericSectionPartitions(
     );
     if (selected.length > 1) mergeMany(selected);
   }
+
   const signature = (group: Group) => {
     const meaningful = group.filter((app) => category(app) !== 'support' && !app.introduces.length);
     return [...new Set((meaningful.length ? meaningful : group.filter((app) => category(app) !== 'support')).map(category))]
@@ -231,6 +267,14 @@ export function genericSectionPartitions(
     const candidates = groups
       .map((_, at) => at)
       .filter((at) => at !== i && groups[at].some((app) => parents.has(app.id) || app.premises.some((ref) => ids.has(ref.app))));
+    // Native properties can form a givens paragraph when every theorem consuming
+    // them already fills its physical budget. Their reason remains beside literal data.
+    if (groups[i].some((app) => app.rule.startsWith('definition.')))
+      candidates.push(
+        ...groups.flatMap((group, at) =>
+          at !== i && !candidates.includes(at) && group.some((app) => app.rule === 'source.admit') ? [at] : [],
+        ),
+      );
     for (const at of candidates) if (merge(Math.min(i, at), Math.max(i, at))) break;
   }
   return groups.map((group) => group.map((app) => app.id));

@@ -259,6 +259,9 @@ const OTHER_PUBLIC_TYPED_REFERENCE_TASKS = new Set([
   'school-prism3-face-diagonal-inclination',
 ]);
 
+/** The opposite edges of the regular tetrahedron: a skew-line distance with a source reference for both methods. */
+const SKEW_DISTANCE_REFERENCE_TASKS = new Set(['school-tetrahedron-skew-distance']);
+
 const DEVELOPMENT_REFERENCE_TASKS = new Set(SOLVER_DEVELOPMENT_REFERENCES.map((reference) => reference.task));
 
 /** Existing preference bounds take precedence; other enrolled references retain their independent draft ceiling. */
@@ -271,7 +274,8 @@ export const BENCHMARK_REFERENCES = TEACHER_REFERENCES.map<TeacherReference & Re
         ...reference,
         acceptance: { basis: 'engineering-milestone', membership: 'calibration', maxSteps: preference.maxSteps },
       }
-    : (POINT_PLANE_REFERENCE_TASKS.has(reference.task) && (reference.method === 'synthetic' || reference.method === 'volume')) ||
+    : ((POINT_PLANE_REFERENCE_TASKS.has(reference.task) || SKEW_DISTANCE_REFERENCE_TASKS.has(reference.task)) &&
+          (reference.method === 'synthetic' || reference.method === 'volume')) ||
         (OTHER_PUBLIC_TYPED_REFERENCE_TASKS.has(reference.task) && reference.method === 'synthetic') ||
         (DEVELOPMENT_REFERENCE_TASKS.has(reference.task) && reference.method === 'traces')
       ? { ...reference, acceptance: { basis: 'engineering-milestone', membership: 'calibration' } }

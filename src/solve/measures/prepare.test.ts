@@ -50,16 +50,26 @@ describe('native measure preparation', () => {
       }),
     ).toEqual({ status: 'invalid-input', reason: 'point-mismatch' });
   });
-  it('leaves unsupported authored-division and native partitions outside preparation', () => {
+  it('admits authored-division and native partitions with original source authority', () => {
     const scene = templateScene('cube', { a: '4' });
     scene.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } });
-    expect(
-      prepareMeasure('triangle-area', assembleSolveInput({ scene, taskKind: 'triangle-area', slots: { tri: ['M', 'D', 'C1'] } })),
-    ).toEqual({ status: 'outside-framework', reason: 'configuration' });
     const tetra = templateScene('tetrahedron', { a: '4' });
-    expect(
-      prepareMeasure('triangle-area', assembleSolveInput({ scene: tetra, taskKind: 'triangle-area', slots: { tri: ['A', 'B', 'C'] } })),
-    ).toEqual({ status: 'outside-framework', reason: 'configuration' });
+    for (const [source, triangle] of [
+      [scene, ['M', 'D', 'C1']],
+      [tetra, ['A', 'B', 'C']],
+    ] as const) {
+      const prepared = prepareMeasure(
+        'triangle-area',
+        assembleSolveInput({ scene: source, taskKind: 'triangle-area', slots: { tri: [...triangle] } }),
+      );
+      expect(prepared.status).toBe('ready');
+      if (prepared.status !== 'ready') throw Error(prepared.reason);
+      expect(prepared.plans.length).toBeGreaterThan(0);
+      for (const plan of prepared.plans) {
+        expect(FIGURE_AUTHORITY.validate(plan.snapshot)).toBe(true);
+        expect(plan.snapshot.admission!.scene).toEqual(source);
+      }
+    }
   });
   it('rejects repeated and coplanar measure fields before search', () => {
     const input = fixture();

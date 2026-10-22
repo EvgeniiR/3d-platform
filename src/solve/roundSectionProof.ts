@@ -199,7 +199,7 @@ function levelRoute(
         definedPoints: [...(witness!.introduced ? [displayName(witness!.point.name)] : []), displayName(witness!.basePointName)],
         lines: [
           `${o}${o1}=h_{${names[0]}}=${level}`,
-          `\\dfrac{R}{r}=\\dfrac{${s}${o1}}{${s}${o}}=\\dfrac{h-${level}}{h}=${radToTex(ratio)}`,
+          `\\dfrac{R}{r}=\\dfrac{${s}${o1}}{${s}${o}}=\\dfrac{h-${o}${o1}}{h}=1-${radToTex(share)}=${radToTex(ratio)}`,
           `R=${productSubstitutionTex([ratio, radius])}=${lengthAnswer(rootValue(radMul(geometry.radiusSq, radMul(ratio, ratio))))}`,
         ],
         note: tr(

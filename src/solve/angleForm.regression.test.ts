@@ -3,8 +3,9 @@
  * `preferredAngle`): a task prints one answer whichever method solved it, and an answer written
  * with arctg is argued through the tangent in the step that closes the solution.
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { sceneFromTemplate } from '../model/sceneTemplate';
+import { LIBRARY } from '../tasks/library';
 import { librarySolutions } from '../tasks/libraryCorpus.testSupport';
 import { solve } from './solvers';
 import type { Solution, TaskKind, SolveInput } from './types';
@@ -24,15 +25,15 @@ function figureInput(template: string, params: Record<string, string>, slots: Re
 }
 
 describe('angle answers in the form a teacher writes', () => {
-  it('states the tangent in the closing steps of every library solution whose answer is an arctg', () => {
-    let seen = 0;
-    for (const { task, method, solution } of librarySolutions()) {
+  let seen = 0;
+  afterAll(() => expect(seen).toBeGreaterThan(0));
+  it.each(LIBRARY.map((task) => task.id))('%s states the tangent when its answer uses arctg', (id) => {
+    for (const { task, method, solution } of librarySolutions(new Set([id]))) {
       if (!solution.answerTex.includes(ARCTG)) continue;
       seen += 1;
-      expect(tangentIsStated(solution), `${task.id} / ${method}`).toBe(true);
+      expect(tangentIsStated(solution), `${task.id}/${method}`).toBe(true);
     }
-    expect(seen).toBeGreaterThan(0);
-  }, 120000);
+  });
 
   it('gives the same answer by both methods over lines and planes of a cube and a box', () => {
     const vertices = ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1'];
@@ -84,12 +85,7 @@ describe('angle answers in the form a teacher writes', () => {
     expect(tangents).toBeGreaterThan(5);
   }, 240000);
 
-  /*
-   * The geometric method reads the tangent from the two legs of the right triangle (BH : AH) when that
-   * prints no more steps than the sine route plus its bridge to the tangent: no length of the
-   * slanted line itself is derived. The step bounds are those of the sine route.
-   */
-  it('reads the tangent from the legs in the geometric method of the four arctg task-book answers', () => {
+  it('concludes the four geometric arctg answers with a complete tangent argument within reviewed bounds', () => {
     const bounds: Record<string, number> = {
       'school-box-oblique-plane': 7,
       'school-box-midpoint-inclination': 6,
@@ -105,11 +101,13 @@ describe('angle answers in the form a teacher writes', () => {
         task.id,
       ).toBe(true);
       expect(solution.steps.length, task.id).toBeLessThanOrEqual(bounds[task.id]);
-      // The legs, not the hypotenuse: no Pythagorean length of the line itself is derived.
-      expect(
-        solution.steps.some((step) => step.lines.some((line) => /\\sin\\varphi/.test(line))),
-        task.id,
-      ).toBe(false);
+      const formulas = solution.steps.flatMap((step) => step.lines).join('\n');
+      // A distance reading uses a proved hypotenuse and explicitly recovers both
+      // cosine and tangent; a direct projection reading uses the two proved legs.
+      if (formulas.includes('\\sin\\varphi')) {
+        expect(formulas, task.id).toContain('\\cos\\varphi=');
+        expect(formulas, task.id).toContain('\\operatorname{tg}\\varphi=\\dfrac{\\sin\\varphi}{\\cos\\varphi}');
+      }
     }
   }, 120000);
 });

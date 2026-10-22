@@ -26,6 +26,7 @@ type Part = 'object' | 'value' | 'method' | 'route' | 'scale';
 const PARTS: { [Field in keyof SolveInput]-?: Part } = {
   method: 'method',
   chapter: 'value',
+  curriculum: 'value',
   route: 'route',
   scene: 'object',
   slots: 'object',
@@ -68,6 +69,7 @@ function answersFor(input: SolveInput): Map<string, unknown> {
 /** The value `stage` of this solve gives for `kind` and `input`, computed once. */
 export function memoized<T>(stage: string, kind: TaskKind, input: SolveInput, compute: () => T): T {
   const values = FIELDS.filter((field) => PARTS[field] !== 'object').map((field) => {
+    if (field === 'curriculum') return input.curriculum ? JSON.stringify(input.curriculum) : '';
     switch (PARTS[field]) {
       case 'route':
         return input.route ? routeKey(input.route) : '';

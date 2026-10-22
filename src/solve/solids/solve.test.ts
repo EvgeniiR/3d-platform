@@ -1,3 +1,4 @@
+import { finalizeCachedCompetition } from '../claim/competition.testSupport';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { deserialize, serialize } from 'node:v8';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -121,10 +122,14 @@ describe('whole-native-volume certificates and presentation', () => {
     expect(outcome.finish).toBe('semantic-proof');
     expect(outcome.proofBlocks).toBeLessThanOrEqual(maxBlocks);
     expect(outcome.solution.method).toBe(task.context.method);
-    expect(outcome.attempts).toHaveLength(1);
-    expect(outcome.attempts[0].allocatedLimits.auxiliaries).toBe(3);
+    expect(outcome.attempts.length).toBeGreaterThan(0);
+    expect(outcome.attempts.length).toBeLessThanOrEqual(task.plans.length);
+    expect(outcome.attempts.every((attempt) => attempt.allocatedLimits.auxiliaries === 3)).toBe(true);
     expect(outcome.stats.caps.every((cap) => cap === 'alternatives')).toBe(true);
-    expect(outcome.search).toBe(outcome.stats.caps.length ? 'bounded' : 'exhausted');
+    const generationBounded = 'generation' in outcome && outcome.generation?.some((stage) => stage.capHit);
+    expect(outcome.search).toBe(
+      outcome.stats.caps.length || outcome.stats.pruned.length || outcome.candidates?.capHit || generationBounded ? 'bounded' : 'exhausted',
+    );
     expect(goals.length).toBeGreaterThan(0);
     expect(goals).toHaveLength(outcome.stats.goals);
     const before = stableKey([outcome.snapshot, outcome.proof]);
@@ -195,21 +200,19 @@ describe('whole-native-volume certificates and presentation', () => {
     );
     expect(search).not.toHaveBeenCalled();
   });
-  it('retains the real competition certificate on a presentation failure', () => {
+  it('retains checked attempts and typed limits on finalization failure', () => {
     const { task, outcome } = gate('pyramid4-volume');
     if (outcome.status !== 'proved') throw Error(outcome.status);
-    vi.spyOn(competition, 'compete').mockReturnValue(outcome);
+    vi.spyOn(competition, 'compete').mockImplementation((request) => finalizeCachedCompetition(request, outcome));
     vi.spyOn(templates, 'renderSolidSolution').mockImplementation(() => {
       throw new SolidMeasureRenderingLimit('solid.surface-sum', 'arithmetic presentation probe', 30, 57);
     });
     const result = solvePreparedSolid(task);
-    expect(result.status).toBe('render-error');
-    if (result.status !== 'render-error') throw Error(result.status);
-    expect(result.proof).toBe(outcome.proof);
-    expect(result.candidate).toBe(outcome.candidate);
+    expect(result).toMatchObject({ status: 'not-found', reason: 'presentation' });
+    if (result.status !== 'not-found') throw Error(result.status);
     expect(result.stats).toBe(outcome.stats);
-    expect(result.value).toBe(outcome.value);
-    expect(result.renderingLimit).toEqual({
+    expect(result.finalizationRejected?.[0].root).toBe(outcome.proof.root);
+    expect(result.finalizationRejected?.[0].data).toMatchObject({
       code: 'solid-measure-rendering-limit',
       rule: 'solid.surface-sum',
       detail: 'arithmetic presentation probe',
@@ -220,7 +223,7 @@ describe('whole-native-volume certificates and presentation', () => {
   it('keeps all six caller quotas and clamps only the ordinary auxiliary ceiling', () => {
     const { task, outcome } = gate('pyramid4-volume');
     if (outcome.status !== 'proved') throw Error(outcome.status);
-    const competing = vi.spyOn(competition, 'compete').mockReturnValue(outcome);
+    const competing = vi.spyOn(competition, 'compete').mockImplementation((request) => finalizeCachedCompetition(request, outcome));
     const quotas = { facts: 7, applications: 8, proposals: 9, combinations: 10, expansions: 11, goals: 12 };
     solvePreparedSolid(task, { limits: { ...quotas, auxiliaries: 99 } });
     expect(competing.mock.calls[0][0].limits).toEqual({ ...quotas, auxiliaries: 3 });

@@ -172,7 +172,7 @@ function replayArea(f: ReturnType<typeof fixture>, goalCorners: number, expected
   // No common search, candidate competition, presentation gate or production activation.
   const admitted = admitRecipe(f.input, f.recipe);
   expect(admitted.snapshot.id).toBe(f.snapshot.id);
-  const rules = focusRules(f.snapshot, admitted.recipe.demands, registry, admitted.recipe.ruleIds);
+  const rules = focusRules(f.snapshot, admitted.recipe.demands, registry, admitted.recipe.ruleIds, { finiteOnly: true });
   const facts = new Map<string, FactEntry>(),
     evidence = new Map<string, EvidenceRef>(),
     apps = new Map<string, Application>();

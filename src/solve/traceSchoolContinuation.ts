@@ -4,7 +4,7 @@ import { RAD_ONE, radDiv, radEq, radSub, type Rad } from '../math/rad';
 import { plainName } from '../math/format';
 import { vEq } from '../math/vec3';
 import { freezeSnapshot, immutable, stableKey } from './claim/identity';
-import { compete } from './claim/competition';
+import { compete, ordinaryRenderPlan } from './claim/competition';
 import { resolvePoint } from './claim/truth';
 import type { Claim, GoalProofPolicy, LineRef, ProofSnapshot, RuleBinding, Triple } from './claim/types';
 import { TRACE_MEASURE_RENDER_POLICY } from './traceMeasurementTeaching';
@@ -20,9 +20,11 @@ import { SECTION_RULES, composeSectionRules } from './sections/registry';
 import { PARALLEL_PROJECTION_RULES } from './rules/parallelProjection';
 import { transversalNonparallel } from './rules/transversalNonparallel';
 import { traceMeetingReading } from './rules/traceMeetingReading';
+import { definitionNativeRectangle } from './rules/nativeSolidProperties';
 export const TRACE_MEASURE_RULES = composeSectionRules(SECTION_RULES, PARALLEL_PROJECTION_RULES, [
   transversalNonparallel,
   traceMeetingReading,
+  definitionNativeRectangle,
 ]);
 import { TraceBoundaryBuilder, contained, direction, member, nc, on, parallel, type Division } from './sections/traceBoundaryBuilder';
 import { nativeParallelFacts, sourceParallel, sourcePlaneDirections } from './sections/sourceNativeDirectionClosure';
@@ -427,7 +429,8 @@ export function prepareTraceContinuation(
     member(point, g.question.plane),
     ...(kind === 'segment-plane-length' ? [{ kind: 'length-sq' as const, segment: [from.id, to.id] as LineRef }] : []),
   ]);
-  const assembled = freezeSnapshot({ ...g.s.snapshot, admission: base.admission, section: base.section });
+  const { id: _planningId, ...snapshotInput } = g.s.snapshot;
+  const assembled = freezeSnapshot({ ...snapshotInput, admission: base.admission, section: base.section });
   return {
     status: 'ready' as const,
     snapshot: assembled,
@@ -467,29 +470,40 @@ export function schoolSegmentPlaneContinuation(
   const prepared = prepareTraceContinuation(kind, input, trace, meeting);
   if (prepared.status !== 'ready')
     return { ok: false, error: prepared.reason, search: noSearchDiagnostics('trace-measure', prepared.status, prepared.reason) };
+  return solvePreparedPlaneDivision(prepared, `trace.measure.${stableKey(trace.route)}`);
+}
+
+export function solvePreparedPlaneDivision(
+  prepared: Extract<ReturnType<typeof prepareTraceContinuation>, { status: 'ready' }>,
+  planId: string,
+  renderPolicy = TRACE_MEASURE_RENDER_POLICY,
+): MethodSolveOutcome {
   const { snapshot: assembled, context, question, demands, names, target } = prepared;
   const goal = measureGoal(question);
   const found = compete<Rad>({
     plans: [
       {
-        id: `trace.measure.${stableKey(trace.route)}`,
+        id: planId,
         snapshot: assembled,
         rules: focusRules(assembled, demands, TRACE_MEASURE_RULES, [...new Set(demands.map((d) => d.binding.kind))], { finiteOnly: true }),
         goal,
         goalPolicy: traceMeasureGoalPolicy(assembled, question, target),
       },
     ],
+    teaching: { domain: 'trace-measure' },
     context,
     authority: SECTION_AUTHORITY,
     registry: TRACE_MEASURE_RULES,
-    renderPolicy: TRACE_MEASURE_RENDER_POLICY,
+    renderPolicy,
     readValue: (_plan, claim) => (goal(claim) ? claim.value : null),
     equalValues: radEq,
+    finalize: (plan, proof, renderPlan) =>
+      renderMeasureSolution(plan.snapshot, proof, TRACE_MEASURE_RULES, question, ordinaryRenderPlan(renderPlan), names),
   });
   const search = searchDiagnostics('trace-measure', found, context);
   if (found.status !== 'proved') return { ok: false, error: found.status, search };
   try {
-    const rendered = renderMeasureSolution(found.snapshot, found.proof, TRACE_MEASURE_RULES, question, found.renderPlan, names);
+    const rendered = found.finalized as ReturnType<typeof renderMeasureSolution>;
     return {
       ok: true,
       finish: 'semantic-proof',

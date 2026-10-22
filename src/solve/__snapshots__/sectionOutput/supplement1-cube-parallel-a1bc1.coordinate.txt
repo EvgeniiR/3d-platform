@@ -53,30 +53,37 @@ warnings: none
    t=\dfrac{1}{3},\quad 0<t<1
    P_{5}=C+\dfrac{1}{3}\,\overrightarrow{CC_{1}}=\left(6;\ 6;\ 2\right)
    note: Линейная функция f−d равна нулю в плоскости. Разные знаки на концах дают единственную точку ребра X = A + t·AB, где 0 < t < 1. При двух нулях лежит всё ребро, при одном — его конец; одинаковые ненулевые знаки исключают ребро. Граница проходит по общим граням.
-7. Пересечения с рёбрами AA₁  [proof-0f291fe35e78dac1ba1586ad1f71f941]
+7. Пересечения с рёбрами AA₁  [proof-ca650975275e52a718ff0ee36d5dae6f]
    f(B_{1})-d=10
    K\in[AA_{1}]\cap\alpha
    \left([A_{1}B_{1}]\cup[BB_{1}]\cup[B_{1}C_{1}]\right)\cap\alpha=\varnothing
    \left([AD]\cup[CD]\cup[DD_{1}]\right)\cap\alpha=\varnothing
+   note: Линейная функция f−d равна нулю в плоскости. Разные знаки на концах дают единственную точку ребра X = A + t·AB, где 0 < t < 1. При двух нулях лежит всё ребро, при одном — его конец; одинаковые ненулевые знаки исключают ребро. Граница проходит по общим граням.
+8. Сумма векторов площадей: KP₂, P₂P₁, P₁P₅  [proof-fa61e1cb6b805b9f44381f856836130b]
    \alpha\cap\mathcal B=KP_{2}P_{1}P_{5}P_{4}P_{3}
-   note: 𝓑 — Куб. Линейная функция f−d равна нулю в плоскости. Разные знаки на концах дают единственную точку ребра X = A + t·AB, где 0 < t < 1. При двух нулях лежит всё ребро, при одном — его конец; одинаковые ненулевые знаки исключают ребро. Граница проходит по общим граням.
-8. Векторы площадей треугольников 1, 2, 3  [proof-43d6f84291a47ad866df0c2c6483c560]
-   \overrightarrow{KP_{2}}=P_{2}-K=\left(2;\ 0;\ -2\right)
-   \overrightarrow{KP_{1}}=P_{1}-K=\left(6;\ 4;\ -2\right)
-   \mathbf w_{1}=\overrightarrow{KP_{2}}\times\overrightarrow{KP_{1}}=\left(8;\ -8;\ 8\right)
-   \overrightarrow{KP_{5}}=P_{5}-K=\left(6;\ 6;\ 0\right)
-   \mathbf w_{2}=\overrightarrow{KP_{1}}\times\overrightarrow{KP_{5}}=\left(12;\ -12;\ 12\right)
-   \mathbf W_{1}=\mathbf w_{1}+\mathbf w_{2}=\left(20;\ -20;\ 20\right)
-   \overrightarrow{KP_{4}}=P_{4}-K=\left(2;\ 6;\ 4\right)
-   \mathbf w_{3}=\overrightarrow{KP_{5}}\times\overrightarrow{KP_{4}}=\left(24;\ -24;\ 24\right)
-   \mathbf W_{2}=\mathbf W_{1}+\mathbf w_{3}=\left(44;\ -44;\ 44\right)
-   note: Диагонали из первой вершины разбивают выпуклое сечение на треугольники. Векторные произведения двух сторон перпендикулярны плоскости и сонаправлены, их длины равны удвоенным площадям. Половина длины их суммы даёт площадь сечения.
-9. Площадь сечения  [proof-ffb498aadef5874ecd9889389c4191a2]
-   \overrightarrow{KP_{3}}=P_{3}-K=\left(0;\ 4;\ 4\right)
-   \mathbf w_{4}=\overrightarrow{KP_{4}}\times\overrightarrow{KP_{3}}=\left(8;\ -8;\ 8\right)
-   \mathbf W_{3}=\mathbf W_{2}+\mathbf w_{4}=\left(52;\ -52;\ 52\right)
-   S=\dfrac12\left\|\mathbf W_{3}\right\|
+   \mathbf w_{1}=\mathbf r_{K}\times\mathbf r_{P_{2}}
+   \mathbf w_{1}=\left(0;\ 0;\ 2\right)\times \left(2;\ 0;\ 0\right)=\left(0;\ 4;\ 0\right)
+   \mathbf w_{2}=\mathbf r_{P_{2}}\times\mathbf r_{P_{1}}
+   \mathbf w_{2}=\left(2;\ 0;\ 0\right)\times \left(6;\ 4;\ 0\right)=\left(0;\ 0;\ 8\right)
+   \mathbf W_{1}=\mathbf w_{1}+\mathbf w_{2}=\left(0;\ 4;\ 8\right)
+   \mathbf w_{3}=\mathbf r_{P_{1}}\times\mathbf r_{P_{5}}
+   \mathbf w_{3}=\left(6;\ 4;\ 0\right)\times \left(6;\ 6;\ 2\right)=\left(8;\ -12;\ 12\right)
+   \mathbf W_{2}=\mathbf W_{1}+\mathbf w_{3}=\left(8;\ -8;\ 20\right)
+   note: 𝓑 — Куб. Складываем векторные произведения радиус-векторов соседних вершин по обходу границы. При переносе начала координат добавленные члены сокращаются. Начало в первой вершине даёт сумму удвоенных векторов площадей треугольников; поэтому площадь — половина длины суммы.
+9. Сумма векторов площадей: P₅P₄, KP₂, P₂P₁, P₁P₅, P₄P₃, P₃K  [proof-5590b6f21abb0e3c38b9ac90cfab87dc]
+   \mathbf w_{4}=\mathbf r_{P_{5}}\times\mathbf r_{P_{4}}
+   \mathbf w_{4}=\left(6;\ 6;\ 2\right)\times \left(2;\ 6;\ 6\right)=\left(24;\ -32;\ 24\right)
+   \mathbf W_{3}=\mathbf W_{2}+\mathbf w_{4}=\left(32;\ -40;\ 44\right)
+   \mathbf w_{5}=\mathbf r_{P_{4}}\times\mathbf r_{P_{3}}
+   \mathbf w_{5}=\left(2;\ 6;\ 6\right)\times \left(0;\ 4;\ 6\right)=\left(12;\ -12;\ 8\right)
+   \mathbf W_{4}=\mathbf W_{3}+\mathbf w_{5}=\left(44;\ -52;\ 52\right)
+   \mathbf w_{6}=\mathbf r_{P_{3}}\times\mathbf r_{K}
+   \mathbf w_{6}=\left(0;\ 4;\ 6\right)\times \left(0;\ 0;\ 2\right)=\left(8;\ 0;\ 0\right)
+   \mathbf W_{5}=\mathbf W_{4}+\mathbf w_{6}=\left(52;\ -52;\ 52\right)
+   note: Складываем векторные произведения радиус-векторов соседних вершин по обходу границы. При переносе начала координат добавленные члены сокращаются. Начало в первой вершине даёт сумму удвоенных векторов площадей треугольников; поэтому площадь — половина длины суммы.
+10. Площадь сечения  [proof-85ca21db742bf7b9f7e0cf912226fcf9]
+   S=\dfrac12\left\|\mathbf W_{5}\right\|
    \begin{aligned}4S^2&=52^2+\left(-52\right)^2\\&{}+52^2=8112\end{aligned}
    S^2=2028
    S=26\sqrt{3}
-   note: Диагонали из первой вершины разбивают выпуклое сечение на треугольники. Векторные произведения двух сторон перпендикулярны плоскости и сонаправлены, их длины равны удвоенным площадям. Половина длины их суммы даёт площадь сечения.
+   note: Складываем векторные произведения радиус-векторов соседних вершин по обходу границы. При переносе начала координат добавленные члены сокращаются. Начало в первой вершине даёт сумму удвоенных векторов площадей треугольников; поэтому площадь — половина длины суммы.

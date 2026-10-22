@@ -21,6 +21,7 @@ import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } 
 import { routeKey } from '../routes';
 import type { SolveInput } from '../types';
 import { planSkew } from './strategies';
+import { planProjectionSkew } from './projectionStrategies';
 
 import type { SkewQuestion } from './types';
 export interface PreparedSkewTask {
@@ -39,6 +40,8 @@ export interface PreparedSkewTask {
     readonly route?: SolveInput['route'];
   };
   readonly plans: readonly PreparedDistancePlan[];
+  /** Parallel-plane projection recipes, searched only when the plans above prove nothing. */
+  readonly projectionPlans: readonly PreparedDistancePlan[];
 }
 export type SkewPreparation =
   | PreparedSkewTask
@@ -113,6 +116,7 @@ export function prepareSkew(input: SolveInput): SkewPreparation {
   }
   const question: SkewQuestion = { kind: 'distance-skew-lines', first: [first[0].id, first[1].id], second: [second[0].id, second[1].id] };
   const context = proofContext({
+    ...(input.curriculum ? { curriculum: input.curriculum } : {}),
     chapter: input.chapter ?? 'perpendicularity',
     method: input.method ?? 'synthetic',
     allowBeyondSyllabus: false,
@@ -128,28 +132,38 @@ export function prepareSkew(input: SolveInput): SkewPreparation {
   if (input.route) recipes = recipes.filter((recipe) => recipe.route && routeKey(recipe.route) === routeKey(input.route!));
   const sourceBudget = budgetConstructionSources(recipes, generation?.diagnostics);
   recipes = sourceBudget.plans;
-  if (!recipes.length)
+  // The projection reduction serves the pairs that no other orbit proves; it never competes with a proof they find.
+  const projection = input.route ? [] : recipeAlternatives(planProjectionSkew({ base, context, question, route: input.route }));
+  const material = (list: readonly DistanceRecipe[]): readonly PreparedDistancePlan[] | SkewPreparation => {
+    if (new Set(list.map((recipe) => recipe.id)).size !== list.length) throw new Error('Skew planner must declare uniquely named recipes');
+    const found: PreparedDistancePlan[] = [];
+    for (const recipe of list) {
+      if (!validSkewRecipe(recipe, context)) throw new Error('Invalid bounded skew recipe');
+      const witnesses = [...new Set([...selected, ...recipe.witnesses])].sort(compare);
+      const status = closureStatus(witnesses);
+      if (status === 'invalid') return { status: 'invalid-input', reason: 'definitions' };
+      if (status === 'outside') return { status: 'outside-framework', reason: 'closure' };
+      for (const [id, record] of Object.entries(base.planes))
+        if (recipe.planes[id] && stableKey(recipe.planes[id]) !== stableKey(record))
+          throw new Error('Skew recipe rewrites an existing plane');
+      const snapshot = createFigureSnapshot(scene, witnesses, { ...recipe.planes, ...base.planes }, recipe.auxiliaries);
+      if (!snapshot) return { status: 'invalid-input', reason: 'definitions' };
+      found.push({ recipe, snapshot });
+    }
+    return found;
+  };
+  if (!recipes.length && !projection.length)
     return {
       status: 'outside-framework',
       reason: input.route ? 'route' : sourceBudget.diagnostics.unsearched ? 'generation-budget' : 'configuration',
       ...(input.route ? {} : { generation: constructionGenerationStages(sourceBudget.diagnostics) }),
     };
-  if (new Set(recipes.map((recipe) => recipe.id)).size !== recipes.length)
-    throw new Error('Skew planner must declare uniquely named recipes');
-  const plans: PreparedDistancePlan[] = [];
-  for (const recipe of recipes) {
-    if (!validSkewRecipe(recipe, context)) throw new Error('Invalid bounded skew recipe');
-    const witnesses = [...new Set([...selected, ...recipe.witnesses])].sort(compare);
-    const status = closureStatus(witnesses);
-    if (status === 'invalid') return { status: 'invalid-input', reason: 'definitions' };
-    if (status === 'outside') return { status: 'outside-framework', reason: 'closure' };
-    for (const [id, record] of Object.entries(base.planes))
-      if (recipe.planes[id] && stableKey(recipe.planes[id]) !== stableKey(record))
-        throw new Error('Skew recipe rewrites an existing plane');
-    const snapshot = createFigureSnapshot(scene, witnesses, { ...recipe.planes, ...base.planes }, recipe.auxiliaries);
-    if (!snapshot) return { status: 'invalid-input', reason: 'definitions' };
-    plans.push({ recipe, snapshot });
-  }
+  const primary = material(recipes.length ? recipes : projection),
+    secondary = recipes.length && projection.length ? material(projection) : [];
+  for (const found of [primary, secondary]) if (!Array.isArray(found)) return found as SkewPreparation;
+  const plans = primary as readonly PreparedDistancePlan[],
+    projectionPlans = secondary as readonly PreparedDistancePlan[];
+  recipes = plans.map((entry) => entry.recipe);
   const closureIds = selectedDefinitionClosure(scene, selected)!;
   const basePoints = base.points;
   const closureKinds = [...new Set([...closureIds].map((id) => base.points[id].definition.kind))].sort(compare);
@@ -168,6 +182,7 @@ export function prepareSkew(input: SolveInput): SkewPreparation {
     originalSkewQuestion: question,
     context,
     plans,
+    projectionPlans,
     capability: {
       generation: sourceBudget.diagnostics,
       partition: stableKey([

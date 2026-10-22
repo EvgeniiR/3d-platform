@@ -642,6 +642,7 @@ describe('ordinary benchmark migrated reference enrollment', () => {
         ['cube-line-plane', 'volume'],
         ['school-prism3-distance-side-face', 'synthetic'],
         ['cube-distance-skew', 'synthetic'],
+        ['cube-distance-skew', 'volume'],
         ...addedTasks.map((task) => [task, 'synthetic']),
         ...SOLVER_DEVELOPMENT_ACCEPTANCE_REFERENCES.map(({ task, method }) => [task, method]),
       ]
@@ -664,8 +665,7 @@ describe('ordinary benchmark migrated reference enrollment', () => {
             : undefined,
       );
     }
-    // This pair also has a five-step chapter override; the ordinary corpus uses its seven-step default.
-    expect(enrolled.find((reference) => reference.task === 'school-prism3-oblique-plane-distance')?.acceptance?.maxSteps).toBe(7);
+    expect(enrolled.find((reference) => reference.task === 'school-prism3-oblique-plane-distance')?.acceptance?.maxSteps).toBe(5);
   });
 
   it.each(enrolled.map((reference) => [caseKey(reference), reference] as const))(

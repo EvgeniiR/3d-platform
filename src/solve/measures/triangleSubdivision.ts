@@ -1,3 +1,4 @@
+import { figureCapabilities } from '../rules/figureCapabilities';
 /** Bounded authored subdivisions use common heights, independently of their resolved positions. */
 import { RAD_ONE, radSign, radSub } from '../../math/rad';
 import { compare } from '../claim/identity';
@@ -9,7 +10,7 @@ import type { MeasureRecipe } from './types';
 
 /** New subdivision metrics admit two interior authored levels on one native triangle only. */
 function subdivisionTriangle(base: ProofSnapshot, selected: readonly string[], allowSegment = false): readonly string[] | null {
-  const figure = base.figure;
+  const figure = figureCapabilities(base.figure);
   if (!base.admission || !figure || !['box', 'regular-tetrahedron', 'regular-prism', 'regular-pyramid'].includes(figure.kind)) return null;
   const native = new Set(nativeMeasurePoints(figure)),
     leaves = new Set<string>(),
@@ -42,7 +43,7 @@ interface Reduction {
 
 /** Every reduction replaces a divided vertex by its other endpoint, leaving the height fixed. */
 function reductionPaths(base: ProofSnapshot, triangle: Triple): readonly (readonly Reduction[])[] {
-  const native = new Set(nativeMeasurePoints(base.figure!)),
+  const native = new Set(nativeMeasurePoints(figureCapabilities(base.figure)!)),
     inspect = new MetricSpine(base),
     paths: Reduction[][] = [];
   let visited = 0;

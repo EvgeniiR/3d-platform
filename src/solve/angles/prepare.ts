@@ -1,3 +1,4 @@
+import { observePhase } from '../observation';
 import { retainedPointPlane, ordinaryPointPlaneInput } from '../planning/pointPlaneInput';
 import { constructionGenerationStages } from '../planning/goalConstructions';
 import { recipeAlternatives } from '../planning/recipeAlternatives';
@@ -95,118 +96,122 @@ function readQuestion(kind: AngleKind, input: SolveInput): ParseResult {
 
 /** The first slice admits native points and authored midpoint/ratio closure, never coordinate auxiliaries. */
 export function prepareAngle(kind: AngleKind, input: SolveInput): AnglePreparation {
-  const ordinary = ordinaryPointPlaneInput(input, kind === 'angle-planes' ? ['plane1', 'plane2'] : []);
-  if (typeof ordinary === 'string')
-    return ordinary === 'plane-form' ? { status: 'outside-framework', reason: ordinary } : { status: 'invalid-input', reason: ordinary };
-  input = ordinary;
-  if (input.method && input.method !== 'synthetic' && !(kind === 'angle-line-plane' && input.method === 'volume'))
-    return { status: 'outside-framework', reason: 'method' };
-  const parsed = readQuestion(kind, input);
-  if ('status' in parsed) return parsed;
-  if (!input.scene) return { status: 'outside-framework', reason: 'source-mode' };
-  const scene = structuredClone(input.scene);
-  const source = checkedFigureSource(scene, parsed.planes);
-  if (!source || source.kind === 'general-prism' || source.kind === 'general-pyramid')
-    return { status: 'outside-framework', reason: 'source-mode' };
-  const native = nativePoints(source),
-    nativeSet = new Set(native);
-  const selected = [...new Set(parsed.points.map((point) => point.id))].sort(compare);
-  function allowedClosure(ids: readonly string[]): 'invalid' | 'outside' | 'allowed' {
-    const closure = selectedDefinitionClosure(scene, ids);
-    if (!closure) return 'invalid';
-    for (const id of closure) {
-      const point = scene.points.find((point) => point.id === id)!;
-      if (!nativeSet.has(id) && !['midpoint', 'on-line', 'ratio'].includes(point.def.kind)) return 'outside';
+  return observePhase('preparation', () => {
+    const ordinary = ordinaryPointPlaneInput(input, kind === 'angle-planes' ? ['plane1', 'plane2'] : []);
+    if (typeof ordinary === 'string')
+      return ordinary === 'plane-form' ? { status: 'outside-framework', reason: ordinary } : { status: 'invalid-input', reason: ordinary };
+    input = ordinary;
+    if (input.method && input.method !== 'synthetic' && !(kind === 'angle-line-plane' && input.method === 'volume'))
+      return { status: 'outside-framework', reason: 'method' };
+    const parsed = readQuestion(kind, input);
+    if ('status' in parsed) return parsed;
+    if (!input.scene) return { status: 'outside-framework', reason: 'source-mode' };
+    const scene = structuredClone(input.scene);
+    const source = checkedFigureSource(scene, parsed.planes);
+    if (!source || source.kind === 'general-prism' || source.kind === 'general-pyramid')
+      return { status: 'outside-framework', reason: 'source-mode' };
+    const native = nativePoints(source),
+      nativeSet = new Set(native);
+    const selected = [...new Set(parsed.points.map((point) => point.id))].sort(compare);
+    function allowedClosure(ids: readonly string[]): 'invalid' | 'outside' | 'allowed' {
+      const closure = selectedDefinitionClosure(scene, ids);
+      if (!closure) return 'invalid';
+      for (const id of closure) {
+        const point = scene.points.find((point) => point.id === id)!;
+        if (!nativeSet.has(id) && !['midpoint', 'on-line', 'ratio'].includes(point.def.kind)) return 'outside';
+      }
+      return 'allowed';
     }
-    return 'allowed';
-  }
-  const closure = allowedClosure(selected);
-  if (closure === 'invalid') return { status: 'invalid-input', reason: 'definitions' };
-  if (closure === 'outside') return { status: 'outside-framework', reason: 'closure' };
-  const base = createFigureSnapshot(scene, selected, parsed.planes, {});
-  if (!base) return { status: 'invalid-input', reason: 'definitions' };
-  for (const point of parsed.points) {
-    const position = resolvePoint(base, point.id);
-    if (!position || !vEq(position, point.position)) return { status: 'invalid-input', reason: 'point-mismatch' };
-  }
-  const context = proofContext({
-    chapter: input.chapter ?? 'perpendicularity',
-    method: input.method === 'volume' ? 'volume' : 'synthetic',
-    allowBeyondSyllabus: false,
-  });
-  const planner = ANGLE_PLANNERS[kind];
-  const specialized = planner?.(immutable({ question: parsed.question, base, context, route: input.route })) ?? [];
-  if (new Set(specialized.map((recipe) => recipe.id)).size !== specialized.length)
-    throw new Error('Angle planner must declare uniquely named recipes');
-  const generated =
-    context.method === 'synthetic' && !input.route
-      ? parsed.question.kind === 'angle-lines'
-        ? constructLineAngleGoals(base, parsed.question.target)
-        : parsed.question.kind === 'angle-line-plane'
-          ? constructLinePlaneAngleGoals(base, parsed.question.target)
-          : constructPlaneAngleGoals(base, parsed.question.target)
-      : undefined;
-  const generation = generated ? supportedGoalConstructions(generated, ANGLE_RULES) : undefined;
-  let recipes = recipeAlternatives([...specialized, ...(generation?.plans ?? [])]);
-  if (input.route) recipes = recipes.filter((recipe) => recipe.route && routeKey(recipe.route) === routeKey(input.route!));
-  const sourceBudget = budgetConstructionSources(recipes, generation?.diagnostics);
-  recipes = sourceBudget.plans;
-  if (!recipes.length)
-    return {
-      status: 'outside-framework',
-      reason: input.route ? 'route' : sourceBudget.diagnostics.unsearched ? 'generation-budget' : 'configuration',
-      ...(input.route ? {} : { generation: constructionGenerationStages(sourceBudget.diagnostics) }),
-    };
-  if (new Set(recipes.map((recipe) => recipe.id)).size !== recipes.length)
-    throw new Error('Angle planner must declare uniquely named recipes');
-  const plans = [];
-  for (const recipe of recipes) {
-    if (recipe.demands.some((demand) => !recipe.ruleIds.includes(demand.binding.kind))) throw new Error('Invalid standalone angle recipe');
-    const witnesses = [...new Set([...selected, ...recipe.witnesses])].sort(compare);
-    const closure = allowedClosure(witnesses);
+    const closure = allowedClosure(selected);
     if (closure === 'invalid') return { status: 'invalid-input', reason: 'definitions' };
     if (closure === 'outside') return { status: 'outside-framework', reason: 'closure' };
-    for (const [id, record] of Object.entries(base.planes)) {
-      if (recipe.planes[id] && stableKey(recipe.planes[id]) !== stableKey(record))
-        throw new Error('Angle recipe rewrites an existing plane definition');
+    const base = createFigureSnapshot(scene, selected, parsed.planes, {});
+    if (!base) return { status: 'invalid-input', reason: 'definitions' };
+    for (const point of parsed.points) {
+      const position = resolvePoint(base, point.id);
+      if (!position || !vEq(position, point.position)) return { status: 'invalid-input', reason: 'point-mismatch' };
     }
-    const snapshot = createFigureSnapshot(scene, witnesses, { ...recipe.planes, ...base.planes }, recipe.auxiliaries);
-    if (!snapshot) return { status: 'invalid-input', reason: 'definitions' };
-    plans.push({ recipe, snapshot });
-  }
-  const closureIds = selectedDefinitionClosure(scene, selected)!;
-  const closureKinds = [...new Set([...closureIds].map((id) => base.points[id].definition.kind))].sort(
-    compare,
-  ) as PointDefinition['kind'][];
-  const pointRecords = base.points;
-  function role(id: string): unknown {
-    const at = native.indexOf(id);
-    if (at >= 0) return ['native', at];
-    const definition = pointRecords[id].definition;
-    if (definition.kind !== 'division') throw new Error('Unsupported selected angle role');
-    return ['division', role(definition.a), role(definition.b)];
-  }
-  return immutable({
-    status: 'ready',
-    generation: constructionGenerationStages(sourceBudget.diagnostics),
-    question: parsed.question,
-    context,
-    plans,
-    capability: {
-      generation: sourceBudget.diagnostics,
-      partition: stableKey([
-        kind,
-        source.kind,
-        source.mode,
-        parsed.points.map((point) => role(point.id)),
+    const context = proofContext({
+      ...(input.curriculum ? { curriculum: input.curriculum } : {}),
+      chapter: input.chapter ?? 'perpendicularity',
+      method: input.method === 'volume' ? 'volume' : 'synthetic',
+      allowBeyondSyllabus: false,
+    });
+    const planner = ANGLE_PLANNERS[kind];
+    const specialized = planner?.(immutable({ question: parsed.question, base, context, route: input.route })) ?? [];
+    if (new Set(specialized.map((recipe) => recipe.id)).size !== specialized.length)
+      throw new Error('Angle planner must declare uniquely named recipes');
+    const generated =
+      context.method === 'synthetic' && !input.route
+        ? parsed.question.kind === 'angle-lines'
+          ? constructLineAngleGoals(base, parsed.question.target)
+          : parsed.question.kind === 'angle-line-plane'
+            ? constructLinePlaneAngleGoals(base, parsed.question.target)
+            : constructPlaneAngleGoals(base, parsed.question.target)
+        : undefined;
+    const generation = generated ? supportedGoalConstructions(generated, ANGLE_RULES) : undefined;
+    let recipes = recipeAlternatives([...specialized, ...(generation?.plans ?? [])]);
+    if (input.route) recipes = recipes.filter((recipe) => recipe.route && routeKey(recipe.route) === routeKey(input.route!));
+    const sourceBudget = budgetConstructionSources(recipes, generation?.diagnostics);
+    recipes = sourceBudget.plans;
+    if (!recipes.length)
+      return {
+        status: 'outside-framework',
+        reason: input.route ? 'route' : sourceBudget.diagnostics.unsearched ? 'generation-budget' : 'configuration',
+        ...(input.route ? {} : { generation: constructionGenerationStages(sourceBudget.diagnostics) }),
+      };
+    if (new Set(recipes.map((recipe) => recipe.id)).size !== recipes.length)
+      throw new Error('Angle planner must declare uniquely named recipes');
+    const plans = [];
+    for (const recipe of recipes) {
+      if (recipe.demands.some((demand) => !recipe.ruleIds.includes(demand.binding.kind)))
+        throw new Error('Invalid standalone angle recipe');
+      const witnesses = [...new Set([...selected, ...recipe.witnesses])].sort(compare);
+      const closure = allowedClosure(witnesses);
+      if (closure === 'invalid') return { status: 'invalid-input', reason: 'definitions' };
+      if (closure === 'outside') return { status: 'outside-framework', reason: 'closure' };
+      for (const [id, record] of Object.entries(base.planes)) {
+        if (recipe.planes[id] && stableKey(recipe.planes[id]) !== stableKey(record))
+          throw new Error('Angle recipe rewrites an existing plane definition');
+      }
+      const snapshot = createFigureSnapshot(scene, witnesses, { ...recipe.planes, ...base.planes }, recipe.auxiliaries);
+      if (!snapshot) return { status: 'invalid-input', reason: 'definitions' };
+      plans.push({ recipe, snapshot });
+    }
+    const closureIds = selectedDefinitionClosure(scene, selected)!;
+    const closureKinds = [...new Set([...closureIds].map((id) => base.points[id].definition.kind))].sort(
+      compare,
+    ) as PointDefinition['kind'][];
+    const pointRecords = base.points;
+    function role(id: string): unknown {
+      const at = native.indexOf(id);
+      if (at >= 0) return ['native', at];
+      const definition = pointRecords[id].definition;
+      if (definition.kind !== 'division') throw new Error('Unsupported selected angle role');
+      return ['division', role(definition.a), role(definition.b)];
+    }
+    return immutable({
+      status: 'ready',
+      generation: constructionGenerationStages(sourceBudget.diagnostics),
+      question: parsed.question,
+      context,
+      plans,
+      capability: {
+        generation: sourceBudget.diagnostics,
+        partition: stableKey([
+          kind,
+          source.kind,
+          source.mode,
+          parsed.points.map((point) => role(point.id)),
+          closureKinds,
+          recipes.map((recipe) => recipe.id).sort(compare),
+        ]),
+        sourceKind: source.kind,
+        sourceMode: source.mode,
         closureKinds,
-        recipes.map((recipe) => recipe.id).sort(compare),
-      ]),
-      sourceKind: source.kind,
-      sourceMode: source.mode,
-      closureKinds,
-      recipeIds: recipes.map((recipe) => recipe.id).sort(compare),
-      route: input.route,
-    },
+        recipeIds: recipes.map((recipe) => recipe.id).sort(compare),
+        route: input.route,
+      },
+    });
   });
 }

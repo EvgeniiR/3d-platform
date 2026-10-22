@@ -177,8 +177,11 @@ export function concurrencyStageFragment(app: Application, presentation: Concurr
     g.add(`\\overrightarrow{${g.segment(scale.first)}}=\\overrightarrow{${g.segment(scale.second)}}`);
   } else if (b.kind === 'section.parallelogram') {
     g.contour(b.cycle);
-    const polygon = g.polygon(b.cycle);
-    g.add(`${polygon}\\text{ — ${tr('параллелограмм')}}`);
+    // Formulas carry no words (the verdict is the title and the note): the pair of opposite sides the criterion names.
+    const [first, second, third, fourth] = b.cycle;
+    g.add(
+      `${g.segment([first, second])}\\parallel ${g.segment([fourth, third])},\\quad ${g.segment([first, second])}=${g.segment([fourth, third])}`,
+    );
     title = `${tr('Признак параллелограмма')}: ${b.cycle.map(g.names.plain).join('')}`;
   } else if (b.kind === 'construction.midpoint' || b.kind === 'section.diagonal-midpoints') {
     [...inputs, ...app.outputs].filter((c) => c.kind === 'division').forEach(claim);

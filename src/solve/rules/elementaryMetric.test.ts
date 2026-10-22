@@ -64,7 +64,11 @@ function expectLength(outputs: readonly Claim[], a: string, b: string, value: Ra
   expect(outputs.map(factKey)).toContain(factKey(length(a, b, value)));
 }
 function proposals(rule: RuleSpec, snapshot: ProofSnapshot, claims: readonly Claim[], spend = () => true) {
-  return [...rule.propose({ snapshot, facts: claims.map((claim) => ({ claim, key: factKey(claim) })), spend })];
+  const requestedBindings: readonly RuleBinding[] | undefined =
+    rule.id === 'metric.congruent-right-triangles'
+      ? [{ kind: 'metric.congruent-right-triangles', first: ['V', 'A', 'B'], second: ['V', 'B', 'A'] }]
+      : undefined;
+  return [...rule.propose({ snapshot, facts: claims.map((claim) => ({ claim, key: factKey(claim) })), spend, requestedBindings })];
 }
 const context = { chapter: 'planimetry' as const, method: 'synthetic' as const, allowBeyondSyllabus: false as const };
 const source: RuleSpec = {
@@ -237,7 +241,7 @@ describe('elementary metric rules', () => {
   });
   it('enumerates established carriers with charged joins and stops immediately on exhausted budgets', () => {
     const f = fixture('2', '1/2', '1/2');
-    const claims = [f.division, f.foot, f.base, f.first, f.second];
+    const claims = [f.division, f.foot, f.base, f.first, f.second, orthogonal(['V', 'A'], ['V', 'B'])];
     for (const rule of ELEMENTARY_METRIC_RULES) {
       expect(rule).toMatchObject({ family: 'planimetry', chapter: 'planimetry', print: 'step', cost: rule === metricAffineLength ? 2 : 1 });
       expect(proposals(rule, f.snapshot, claims).length).toBeGreaterThan(0);

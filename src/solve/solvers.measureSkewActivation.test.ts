@@ -1,3 +1,4 @@
+import { finalizePresentation } from './claim/presentationFinalize';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SYMBOL_SCALE } from '../math/dimension';
 import { templateScene } from '../test/scenes';
@@ -151,7 +152,7 @@ function checkedMeasure(
     goalPolicy: measureGoalPolicy(snapshot, task.question),
   });
   if (!checked.ok) throw Error(JSON.stringify(checked));
-  const rendered = renderMeasureSolution(snapshot, checked.proof, MEASURE_RULES, task.question);
+  const rendered = finalizePresentation(renderMeasureSolution(snapshot, checked.proof, MEASURE_RULES, task.question), checked.proof, snapshot);
   const claim = root.outputs[0] as Extract<Claim, { kind: 'triangle-area-sq' | 'tetra-volume-sq' }>;
   return {
     status: 'proved',
@@ -161,6 +162,7 @@ function checkedMeasure(
     proof: checked.proof,
     renderPlan: rendered.plan,
     rendered: rendered.rendered,
+    derivation: rendered.derivation,
     solution: rendered.solution,
     planId: recipe.id,
     value: { squared: claim.value },

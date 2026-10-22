@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { parseExact } from '../math/parse';
 import { v3int } from '../math/vec3';
 import { vApprox } from '../math/vec3';
@@ -76,39 +76,39 @@ describe('prepared explanation camera bounds', () => {
           }
       }
   });
-  it('keeps the figure readable in the opening frame of every library solution, and widens for each far step in turn', () => {
-    let far = 0,
-      solutions = 0;
-    for (const task of LIBRARY) {
-      const { input } = libraryInput(task);
-      const points = input.allPoints!;
-      const native = points.map((point) => new THREE.Vector3(...vApprox(point.position)));
-      const box = new THREE.Box3().setFromPoints(native);
-      const centre = box.getCenter(new THREE.Vector3()).toArray() as [number, number, number];
-      const figure = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);
-      for (const method of task.methods ?? ['coordinate']) {
-        const outcome = solve(task.kind, { ...input, method });
-        if (!outcome.ok) continue;
-        solutions++;
-        const own = cueFramePoints(outcome.solution.cues),
-          steps = outcome.solution.steps.map((step) => cueFramePoints(step.cues));
-        const opening = cueFrameRadius(centre, figure, openingFramePoints(centre, figure, own, steps));
-        // The figure fills at least two thirds of the frame, unless the solution's own cues ask for more.
-        expect(opening, task.id + '/' + method).toBeLessThanOrEqual(
-          Math.max(figure * OPENING_REACH, cueFrameRadius(centre, figure, own)) * (1 + 1e-9),
-        );
-        // Reveal the steps in order the way the viewport does: each far one widens, none shrinks, all fit when shown.
-        let reached = opening;
-        for (const step of steps) {
-          const need = cueFrameRadius(centre, figure, step);
-          if (need > reached * (1 + 1e-6)) far++;
-          const next = Math.max(reached, need);
-          expect(next).toBeGreaterThanOrEqual(reached);
-          expect(need).toBeLessThanOrEqual(next * (1 + 1e-9));
-          reached = next;
-        }
+  let far = 0,
+    solutions = 0;
+  it.each(LIBRARY)('$id keeps its opening frame readable and widens for each far step', (task) => {
+    const { input } = libraryInput(task);
+    const points = input.allPoints!;
+    const native = points.map((point) => new THREE.Vector3(...vApprox(point.position)));
+    const box = new THREE.Box3().setFromPoints(native);
+    const centre = box.getCenter(new THREE.Vector3()).toArray() as [number, number, number];
+    const figure = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);
+    for (const method of task.methods ?? ['coordinate']) {
+      const outcome = solve(task.kind, { ...input, method });
+      if (!outcome.ok) continue;
+      solutions++;
+      const own = cueFramePoints(outcome.solution.cues),
+        steps = outcome.solution.steps.map((step) => cueFramePoints(step.cues));
+      const opening = cueFrameRadius(centre, figure, openingFramePoints(centre, figure, own, steps));
+      // The figure fills at least two thirds of the frame, unless the solution's own cues ask for more.
+      expect(opening, task.id + '/' + method).toBeLessThanOrEqual(
+        Math.max(figure * OPENING_REACH, cueFrameRadius(centre, figure, own)) * (1 + 1e-9),
+      );
+      // Reveal the steps in order the way the viewport does: each far one widens, none shrinks, all fit when shown.
+      let reached = opening;
+      for (const step of steps) {
+        const need = cueFrameRadius(centre, figure, step);
+        if (need > reached * (1 + 1e-6)) far++;
+        const next = Math.max(reached, need);
+        expect(next).toBeGreaterThanOrEqual(reached);
+        expect(need).toBeLessThanOrEqual(next * (1 + 1e-9));
+        reached = next;
       }
     }
+  });
+  afterAll(() => {
     expect(solutions).toBeGreaterThan(40);
     // The library does contain solutions with a step far outside the figure; the sweep is not vacuous.
     expect(far).toBeGreaterThan(5);

@@ -333,7 +333,7 @@ export function polyhedronKindSteps(
  */
 export function polyhedronVertices(
   faces: readonly V3[][],
-  known: Pt[] | undefined,
+  known: readonly Pt[] | undefined,
 ): {
   positions: V3[];
   points: Pt[];

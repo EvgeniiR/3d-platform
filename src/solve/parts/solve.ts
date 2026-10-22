@@ -1,6 +1,7 @@
 /** One bounded competition with original body authority and a request-bound semantic root. */
 import { radEq } from '../../math/rad';
-import { compete, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { compete, ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import { factKey, immutable, stableKey } from '../claim/identity';
 import type { GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
 import { focusRules } from '../planning/focus';
@@ -34,6 +35,7 @@ export type PartOutcome = (
       readonly finish: 'semantic-proof';
       readonly solution: Solution;
       readonly rendered: RenderedProof;
+      readonly derivation: PresentationRecord;
       readonly proofBlocks: number;
       readonly visibleSteps: number;
     })
@@ -66,6 +68,7 @@ export function partGoalPolicy(snapshot: ProofSnapshot, question: PartQuestion):
     },
   });
 }
+const SURFACE_GOALS = 24;
 export function solvePartVolume(kind: PartKind, input: PartSolveInput, options: PartSolveOptions = {}): PartOutcome {
   const task = preparePartVolume(kind, input);
   return task.status === 'ready' ? solvePreparedPartVolume(task, options) : task;
@@ -86,11 +89,15 @@ export function solvePreparedPartVolume(task: PreparedPartTask, options: PartSol
   const searched = compete<PartValue>({
     plans: task.plans.map(({ recipe, snapshot }) => ({
       id: recipe.id,
+      ...(task.question.kind === 'solid-surface-area' || task.question.kind === 'polyhedron-kind'
+        ? {}
+        : { requiredChapters: ['volumes' as const] }),
       snapshot,
       rules: focusRules(snapshot, recipe.demands, registry, recipe.ruleIds),
       goal: (claim) => requestedPartValue(task.question, claim) !== null,
       goalPolicy: partGoalPolicy(snapshot, task.question),
     })),
+    teaching: { domain: 'selected-volume' },
     candidateBudget: options.candidateBudget,
     context: task.context,
     authority: partSourceAuthority(task.question),
@@ -100,10 +107,25 @@ export function solvePreparedPartVolume(task: PreparedPartTask, options: PartSol
       ...options.limits,
       auxiliaries: Math.min(options.limits?.auxiliaries ?? 3, 3),
       goalCorners: 0,
+      // A face sum has many equal-valued derivations of its lengths; the first few rank by cost, all would be printed.
+      ...(task.question.kind === 'solid-surface-area' ? { goals: Math.min(options.limits?.goals ?? SURFACE_GOALS, SURFACE_GOALS) } : {}),
     },
     readValue: (_plan, claim) => requestedPartValue(task.question, claim),
     equalValues: (a, b) =>
-      'squared' in a && 'squared' in b ? radEq(a.squared, b.squared) : 'ratio' in a && 'ratio' in b && radEq(a.ratio, b.ratio),
+      'squared' in a && 'squared' in b
+        ? radEq(a.squared, b.squared)
+        : 'ratio' in a && 'ratio' in b
+          ? radEq(a.ratio, b.ratio)
+          : 'terms' in a && 'terms' in b
+            ? stableKey(a.terms) === stableKey(b.terms)
+            : 'family' in a && 'family' in b && a.family === b.family && a.n === b.n,
+    finalize: (plan, proof, renderPlan) =>
+      finalizePresentation(
+        renderPartSolution(plan.snapshot, proof, registry, task.question, policy, ordinaryRenderPlan(renderPlan)),
+        proof,
+        plan.snapshot,
+      ),
+    gaps: presentationGaps,
   });
   const found = {
     ...searched,
@@ -112,12 +134,13 @@ export function solvePreparedPartVolume(task: PreparedPartTask, options: PartSol
   };
   if (found.status !== 'proved') return found;
   try {
-    const result = renderPartSolution(found.snapshot, found.proof, registry, task.question, policy, found.renderPlan);
+    const result = found.finalized as Finalized<ReturnType<typeof renderPartSolution>>;
     return {
       ...found,
       finish: 'semantic-proof',
       solution: result.solution,
       rendered: result.rendered,
+      derivation: result.derivation,
       proofBlocks: result.plan.blocks.length,
       visibleSteps: result.solution.steps.length,
     };

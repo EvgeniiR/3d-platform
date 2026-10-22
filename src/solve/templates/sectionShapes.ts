@@ -73,29 +73,38 @@ export function sectionShapesProfile(
       // one row per two radical terms. Equal-value grouping can only reduce this.
       return Math.max(
         1,
-        premises.reduce(
-          (rows, claim) =>
-            rows +
-            (claim.kind === 'length-sq'
-              ? Math.max(1, Math.ceil(claim.value.terms.length / 2))
-              : [
-                    'equal-length',
-                    'equal-directed-segments',
-                    'parallel-directions',
-                    'not-parallel-directions',
-                    'orthogonal-directions',
-                    'angle',
-                  ].includes(claim.kind)
-                ? 1
-                : 0),
-          0,
-        ),
+        // An unequal-bases trapezoid adds one row, the non-parallel legs.
+        (app.binding.property === 'trapezoid' && !premises.some((claim) => claim.kind === 'not-parallel-directions') ? 1 : 0) +
+          premises.reduce(
+            (rows, claim) =>
+              rows +
+              (claim.kind === 'length-sq'
+                ? Math.max(1, Math.ceil(claim.value.terms.length / 2))
+                : [
+                      'unequal-length',
+                      'not-orthogonal-directions',
+                      'equal-length',
+                      'equal-directed-segments',
+                      'parallel-directions',
+                      'not-parallel-directions',
+                      'orthogonal-directions',
+                      'angle',
+                    ].includes(claim.kind)
+                  ? 1
+                  : 0),
+            0,
+          ),
       );
     }
     case 'section.kind-goal': {
       if (app.binding.value === 'square') return 2;
       if (app.binding.value === 'equilateral-triangle') return 1;
       if (app.binding.value === 'regular-polygon') return 2;
+      if (app.binding.value === 'trapezoid' && proof) {
+        const claims = app.premises.map((ref) => proof.applications.find((a) => a.id === ref.app)!.outputs[ref.output]);
+        if (claims.some((c) => c.kind === 'unequal-length') && claims.filter((c) => c.kind === 'not-orthogonal-directions').length === 2)
+          return 4;
+      }
       if (app.binding.value !== 'isosceles-triangle' || !proof) return 9;
       const groups = new Map<string, { value: Rad; count: number }>();
       let rows = 4;
@@ -107,9 +116,15 @@ export function sectionShapesProfile(
           groups.set(key, { value: claim.value, count: (previous?.count ?? 0) + 1 });
         } else if (claim.kind === 'angle') rows += Math.max(1, Math.ceil(claim.value.cosSquared.terms.length / 2));
         else if (
-          ['equal-length', 'equal-directed-segments', 'parallel-directions', 'not-parallel-directions', 'orthogonal-directions'].includes(
-            claim.kind,
-          )
+          [
+            'unequal-length',
+            'not-orthogonal-directions',
+            'equal-length',
+            'equal-directed-segments',
+            'parallel-directions',
+            'not-parallel-directions',
+            'orthogonal-directions',
+          ].includes(claim.kind)
         )
           rows++;
       }
@@ -156,7 +171,9 @@ export function createSectionShapesTemplate(snapshot: ProofSnapshot, proof: Repl
         if (claim.kind === 'length-sq') {
           const key = radToTex(claim.value);
           lengths.set(key, [...(lengths.get(key) ?? []), claim]);
-        } else if (claim.kind === 'equal-length') add(`${line(claim.first)}=${line(claim.second)}`);
+        } else if (claim.kind === 'unequal-length') add(`${line(claim.first)}\\ne ${line(claim.second)}`);
+        else if (claim.kind === 'not-orthogonal-directions') add(`${line(claim.first)}\\not\\perp ${line(claim.second)}`);
+        else if (claim.kind === 'equal-length') add(`${line(claim.first)}=${line(claim.second)}`);
         else if (claim.kind === 'equal-directed-segments') row(directedEqualityTex(claim.first, claim.second, names, null));
         else if (claim.kind === 'parallel-directions') row(parallelRelationTex(claim.first, claim.second, names));
         else if (claim.kind === 'not-parallel-directions') add(`${line(claim.first)}\\nparallel ${line(claim.second)}`);
@@ -273,6 +290,23 @@ export function createSectionShapesTemplate(snapshot: ProofSnapshot, proof: Repl
     } else if (b.kind === 'section.shape') {
       title = `${tr(LABELS[b.property])}: ${polygon}`;
       evidence(premises, b.property === 'rectangle');
+      if (b.property === 'trapezoid' && cycle.length === 4 && !premises.some((claim) => claim.kind === 'not-parallel-directions')) {
+        // Unequal parallel bases of a convex quadrilateral leave the legs non-parallel; the row states that conclusion.
+        const sides = cycle.map((point, i) => [point, cycle[(i + 1) % 4]] as const);
+        for (const claim of premises) {
+          if (claim.kind !== 'parallel-directions') continue;
+          const at = sides.findIndex((side) => sameSegment(side, claim.first) || sameSegment(side, claim.second));
+          if (
+            at < 0 ||
+            !(sameSegment(sides[at], claim.first)
+              ? sameSegment(sides[(at + 2) % 4], claim.second)
+              : sameSegment(sides[(at + 2) % 4], claim.first))
+          )
+            continue;
+          add(`${line(sides[(at + 1) % 4])}\\nparallel ${line(sides[(at + 3) % 4])}`);
+          break;
+        }
+      }
       notes.push(tr(REASONS[b.property]), tr('{{0}} — {{1}}.', [polygon, tr(LABELS[b.property])]));
     } else if (b.kind === 'section.kind-goal') {
       title = `${tr('Вид сечения')}: ${polygon}`;

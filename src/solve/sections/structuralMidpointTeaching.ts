@@ -113,8 +113,8 @@ export function structuralMidpointTeachingModel(snapshot: ProofSnapshot, proof: 
       throw Error('Unreviewed structural metric');
     };
     let chunk = 0;
-    for (let start = 0; start < lengths.length; start += 8) {
-      const batch = lengths.slice(start, start + 8);
+    for (let start = 0; start < lengths.length; start += 9) {
+      const batch = lengths.slice(start, start + 9);
       b.stage(
         `structural-midpoint-lengths-${chunk}`,
         chunk++ === 0 ? 'Общая длина диагоналей граней' : 'Длины средних линий сечения',

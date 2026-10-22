@@ -38,8 +38,51 @@ const step = (solution: Solution, id: string): SolutionStep => {
 };
 const near = (a: number, b: number): boolean => Math.abs(a - b) <= EPS * Math.max(1, Math.abs(a), Math.abs(b));
 const nearVec = (a: Vec, b: Vec): boolean => a.every((component, i) => near(component, b[i]));
-/** The last printed normal of a plane step. */
-const normalOf = (planeStep: SolutionStep): Vec => vectorIn(planeStep.lines.filter((line) => /^\\vec\{n\} = \\left\(/.test(line)).pop()!);
+
+/** The scene names written in TeX, such as `D_{1}Q_{5}`. */
+const namesIn = (tex: string): string[] => [...tex.matchAll(/([A-Z])(?:_\{(\d+)\})?/g)].map(([, letter, index]) => letter + (index ?? ''));
+/** The coefficients of `\overrightarrow{X}=α\cdot\overrightarrow{U}±β\cdot\overrightarrow{V}`. */
+const combination = (line: string): [number, number] => {
+  const terms = [
+    ...line
+      .split('=')
+      .slice(1)
+      .join('=')
+      .matchAll(/(^|[+-])\s*(.*?)\\cdot\s*\\overrightarrow\{/g),
+  ];
+  if (terms.length !== 2) throw new Error(`no two terms in ${line}`);
+  return terms.map(([, sign, coefficient]) => printedArithmetic(coefficient || '1') * (sign === '-' ? -1 : 1)) as [number, number];
+};
+/**
+ * The affine frame a proof announces (`e₁ = AB`, ...): printed components are checked against the world vector
+ * that the named points span, so a wrong coefficient or a wrong name cannot pass.
+ */
+function affineFrame(solution: Solution, input: Parameters<typeof solve>[1]) {
+  const point = (name: string): Vec => {
+    const found = input.allPoints!.find((candidate) => candidate.name === name);
+    if (!found) throw new Error(`no point ${name}`);
+    return at(found);
+  };
+  const edge = (tex: string): Vec => {
+    const [from, to] = namesIn(/\\overrightarrow\{(.*)\}$/.exec(tex.trim())![1]);
+    return sub(point(to), point(from));
+  };
+  const basis = step(solution, 'affine-basis').lines.slice(0, 3).map(edge);
+  const volume = dot(basis[0], cross(basis[1], basis[2]));
+  /** The world vector that a printed line `\overrightarrow{XY}=...` names. */
+  const world = (line: string): Vec => edge(line.split('=')[0]);
+  return {
+    volume,
+    world,
+    /** The printed components of a line, after checking that they are those of its world vector. */
+    printed(line: string): Vec {
+      const components = vectorIn(line.split('=').slice(1).join('='));
+      const spanned = basis.reduce((sum, e, i) => sum.map((c, j) => c + components[i] * e[j]) as Vec, [0, 0, 0] as Vec);
+      expect(nearVec(spanned, world(line)), `${line}: components`).toBe(true);
+      return components;
+    },
+  };
+}
 
 function trueClaims(kind: ClaimKind) {
   return claimCases(kind)
@@ -84,44 +127,59 @@ describe('the printed facts equal the recomputation', () => {
   it('lines: the printed k gives v = k·u, and C is off the line AB', () => {
     for (const { where, input } of trueClaims('prove-lines-parallel')) {
       const solution = solved('prove-lines-parallel', input);
-      const [a, b] = step(solution, 'direction-vectors').lines.map(vectorIn);
-      const k = lastValue(step(solution, 'collinear-directions').lines[1]);
+      const frame = affineFrame(solution, input);
+      const lines = step(solution, 'affine-parallel-lines').lines;
+      const [a, b] = lines.slice(0, 2).map((line) => frame.printed(line));
+      const k = printedArithmetic(lines[2].split('=')[1].split('\\,')[0]);
       expect(nearVec(b, a.map((c) => k * c) as Vec), `${where}: k`).toBe(true);
-      const [ac, product] = step(solution, 'not-coincident').lines.map(vectorIn);
-      expect(nearVec(ac, sub(at(input.slots.l2[0]), at(input.slots.l1[0]))), `${where}: AC`).toBe(true);
-      expect(nearVec(product, cross(ac, a)), `${where}: AC × AB`).toBe(true);
-      expect(len(product), where).toBeGreaterThan(1e-6);
+      frame.printed(lines[3]);
+      // The joining vector is not proportional to the direction: AC × AB, recomputed in the world, is not zero.
+      expect(len(cross(frame.world(lines[3]), frame.world(lines[0]))), where).toBeGreaterThan(1e-6);
       expect(solution.answerText, where).toMatch(/параллельны$/);
     }
   });
 
-  it('line and plane: n·a = 0 and n·PM ≠ 0 for the printed normal', () => {
+  it('line and plane: the printed combination lies in the plane and the determinant is not zero', () => {
     for (const { where, input } of trueClaims('prove-line-plane-parallel')) {
       const solution = solved('prove-line-plane-parallel', input);
-      const n = normalOf(step(solution, 'claim-plane'));
-      const a = vectorIn(step(solution, 'direction-vector').lines[0]);
-      const dotLines = step(solution, 'normal-dot').lines;
-      expect(near(dot(n, a), 0), `${where}: n·a`).toBe(true);
-      expect(near(lastValue(dotLines[dotLines.length - 1]), 0), `${where}: printed n·a`).toBe(true);
-      const off = step(solution, 'point-off-plane').lines;
-      const shift = vectorIn(off[0]);
-      const printed = lastValue(off[off.length - 1]);
-      expect(near(printed, dot(n, shift)), `${where}: n·PM`).toBe(true);
+      const frame = affineFrame(solution, input);
+      const inPlane = step(solution, 'affine-direction-in-plane').lines;
+      const [u, v] = inPlane.slice(0, 2).map((line) => frame.printed(line));
+      const direction = frame.printed(inPlane[2]);
+      const [first, second] = combination(inPlane[3]);
+      expect(nearVec(direction, u.map((c, i) => first * c + second * v[i]) as Vec), `${where}: combination`).toBe(true);
+      const off = step(solution, 'affine-point-off-plane').lines;
+      const join = frame.printed(off[0]);
+      const printed = lastValue(off[2]);
+      expect(near(printed, dot(u, cross(v, join))), `${where}: determinant`).toBe(true);
+      expect(
+        near(printed, dot(frame.world(inPlane[0]), cross(frame.world(inPlane[1]), frame.world(off[0]))) / frame.volume),
+        `${where}: world`,
+      ).toBe(true);
       expect(Math.abs(printed), where).toBeGreaterThan(1e-6);
     }
   });
 
-  it('planes: the printed k gives n₂ = k·n₁, and the second plane misses the first', () => {
+  it('planes: the printed coefficients give both direction vectors, and the second plane misses the first', () => {
     for (const { where, input } of trueClaims('prove-planes-parallel')) {
       const solution = solved('prove-planes-parallel', input);
-      const n1 = normalOf(step(solution, 'plane-one'));
-      const n2 = normalOf(step(solution, 'plane-two'));
-      const collinear = step(solution, 'normals-collinear').lines;
-      const k = printedArithmetic(collinear[1].split('k=').pop()!);
-      expect(nearVec(n2, n1.map((c) => k * c) as Vec), `${where}: k`).toBe(true);
-      const off = step(solution, 'point-off-plane').lines;
-      const printed = lastValue(off[off.length - 1]);
-      expect(near(printed, dot(n1, vectorIn(off[0]))), `${where}: n₁·PQ`).toBe(true);
+      const frame = affineFrame(solution, input);
+      const lines = step(solution, 'affine-parallel-planes').lines;
+      const [u, v, first, second] = [0, 1, 2, 4].map((index) => frame.printed(lines[index]));
+      for (const [vector, relation] of [
+        [first, lines[3]],
+        [second, lines[5]],
+      ] as const) {
+        const [alpha, beta] = combination(relation);
+        expect(nearVec(vector, u.map((c, i) => alpha * c + beta * v[i]) as Vec), `${where}: ${relation}`).toBe(true);
+      }
+      const off = step(solution, 'affine-point-off-plane').lines;
+      const printed = lastValue(off[2]);
+      expect(near(printed, dot(u, cross(v, frame.printed(off[0])))), `${where}: determinant`).toBe(true);
+      expect(
+        near(printed, dot(frame.world(lines[0]), cross(frame.world(lines[1]), frame.world(off[0]))) / frame.volume),
+        `${where}: world`,
+      ).toBe(true);
       expect(Math.abs(printed), where).toBeGreaterThan(1e-6);
     }
   });
@@ -141,11 +199,12 @@ describe('the printed facts equal the recomputation', () => {
     const seen = { shared: 0, different: 0 };
     for (const { where, input } of trueClaims('prove-segments-concurrent')) {
       const solution = solved('prove-segments-concurrent', input);
-      const ratios = step(solution, 'division-ratios').lines.map(lastValue);
-      const third = step(solution, 'third-through').lines;
+      const ratios = step(solution, 'affine-concurrent-ratios')
+        .lines.filter((line) => line.includes(':'))
+        .map(lastValue);
+      expect(ratios.length, where).toBe(3);
       const k = solution.cues.find((cue) => cue.kind === 'point');
       if (k?.kind !== 'point') throw new Error(`${where}: no point`);
-      expect(third.length, where).toBe(3);
       ['s1', 's2', 's3'].forEach((key, i) => {
         const [p, q] = input.slots[key].map(at);
         const u = sub(q, p);

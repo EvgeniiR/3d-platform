@@ -252,15 +252,21 @@ describe('area relations with complete retained hypotheses', () => {
       [parallelFixture(), sectionAreaParallelBases],
     ] as const) {
       const facts = f.inputs.map((claim) => ({ claim, key: factKey(claim) }));
-      expect([
+      const inferred = [
         ...rule.propose({
           snapshot: f.snapshot,
           facts,
-          spend: () => {
-            throw Error('No request');
-          },
+          spend: () => true,
         }),
-      ]).toEqual([]);
+      ];
+      for (const proposal of inferred)
+        expect(
+          rule.check(
+            f.snapshot,
+            proposal.binding,
+            proposal.premises.map((key) => facts.find((entry) => entry.key === key)!.claim),
+          ),
+        ).not.toBeNull();
       let paid = 0;
       const proposed = [
         ...rule.propose({
@@ -273,7 +279,15 @@ describe('area relations with complete retained hypotheses', () => {
           },
         }),
       ];
-      expect(proposed).toEqual([{ binding: f.binding, premises: f.inputs.map(factKey) }]);
+      expect(proposed).toContainEqual({ binding: f.binding, premises: f.inputs.map(factKey) });
+      for (const proposal of proposed)
+        expect(
+          rule.check(
+            f.snapshot,
+            proposal.binding,
+            proposal.premises.map((key) => facts.find((entry) => entry.key === key)!.claim),
+          ),
+        ).not.toBeNull();
       expect(paid).toBeGreaterThan(facts.length);
       expect([...rule.propose({ snapshot: f.snapshot, facts: facts.slice(1), requestedBindings: [f.binding], spend: () => true })]).toEqual(
         [],

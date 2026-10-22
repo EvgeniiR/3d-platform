@@ -1,12 +1,13 @@
 /** The coordinate method for the length of a segment, the ratio of two segments and the position of two lines. */
 import { tr } from '../i18n/messages';
 
-import { radAbs, radDiv, radIsZero, radToNumber } from '../math/rad';
+import { radAbs, radDiv, radIsZero, radToNumber, RAD_ZERO } from '../math/rad';
 import { radToTex, vecToTex, displayName, escapeName, lengthAnswer } from '../math/format';
 import { vCross, vIsZero, vSub } from '../math/vec3';
 import {
   crossDeterminantTex,
   divideRoots,
+  dotSubstitutionLines,
   type ExactOrApprox,
   lengthDerivation,
   ratioAnswerTex,
@@ -171,6 +172,7 @@ export function solveLinesPosition(input: SolveInput): SolveOutcome {
     { kind: 'line', through: c1.position, direction: v, color: 'b', label: second },
   ];
   const between = vectorTex(a1, c1);
+  const mixed = `\\left(${between},\\vec{a},\\vec{b}\\right)`;
   const betweenCue = (color: CueColor): Cue[] =>
     vIsZero(ac) ? [] : [{ kind: 'vector', from: a1.position, to: c1.position, color, label: segmentLabel(a1, c1) }];
   const steps: SolutionStep[] = coordinateSteps(input, [a1, a2, c1, c2]);
@@ -233,10 +235,7 @@ export function solveLinesPosition(input: SolveInput): SolveOutcome {
     steps.push({
       id: 'mixed-product',
       title: tr('Смешанное произведение'),
-      lines: [
-        `${between}=${vecToTex(ac)}`,
-        `\\left(${between},\\vec{a},\\vec{b}\\right)=${tripleDeterminantTex(ac, u, v)}=${radToTex(relation.triple)}`,
-      ],
+      lines: [`${between}=${vecToTex(ac)}`, `${mixed}=${tripleDeterminantTex(ac, u, v)}=${radToTex(relation.triple)}`],
       note: tr(
         'Смешанное произведение не равно нулю: три вектора не лежат в одной плоскости, поэтому и прямые {{0}} и {{1}} не лежат в одной плоскости. Значит, они скрещиваются.',
         [first, second],
@@ -247,7 +246,12 @@ export function solveLinesPosition(input: SolveInput): SolveOutcome {
     steps.push({
       id: 'mixed-product',
       title: tr('Смешанное произведение'),
-      lines: [`${between}=${vecToTex(ac)}`, `\\left(${between},\\vec{a},\\vec{b}\\right)=${tripleDeterminantTex(ac, u, v)}=0`],
+      lines: [
+        `${between}=${vecToTex(ac)}`,
+        // The mixed product is the scalar product with the cross product of the directions found above.
+        `${mixed}=${between}\\cdot\\left(\\vec{a}\\times\\vec{b}\\right)`,
+        ...dotSubstitutionLines(mixed, ac, directions, RAD_ZERO),
+      ],
       note: tr(
         'Смешанное произведение равно нулю: векторы лежат в одной плоскости, значит, прямые {{0}} и {{1}} лежат в одной плоскости. Они не параллельны, поэтому пересекаются.',
         [first, second],

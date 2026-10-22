@@ -118,7 +118,8 @@ describe('the projection route over a box and a cube', () => {
             const geometric = solve('segment-plane-ratio', { ...data, method: 'synthetic', route });
             expect(geometric.ok, label).toBe(false);
             if (geometric.ok) throw Error('The geometric segment-plane family is not activated');
-            expect(geometric.error, label).toContain(route ? 'сохранённому построению' : 'полное доказательство');
+            // A segment off every edge has no complete school construction of its meeting point (`traces.ts`).
+            expect(geometric.error, label).toContain(route ? 'сохранённому построению' : 'полного школьного построения точки пересечения');
           }
           checked += 1;
         }

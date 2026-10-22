@@ -20,6 +20,17 @@ const task = LIBRARY.find((entry) => entry.kind === 'section')!;
 const answer = (outcome: ReturnType<typeof solve>): string => (outcome.ok ? outcome.solution.answerTex : outcome.error);
 
 describe('one solve of a method per input', () => {
+  it('keys explicit curriculum independently of inferred topic and caller-owned arrays', () => {
+    const input = libraryInput(task).input;
+    const compute = vi.fn(() => ({}));
+    const curriculum = { provenance: 'explicit' as const, chapters: ['foundations' as const] };
+    const first = memoized('explicit-curriculum', task.kind, { ...input, curriculum }, compute);
+    const unrestricted = memoized('explicit-curriculum', task.kind, input, compute);
+    expect(unrestricted).not.toBe(first);
+    expect(memoized('explicit-curriculum', task.kind, { ...input, curriculum: structuredClone(curriculum) }, compute)).toBe(first);
+    expect(compute).toHaveBeenCalledTimes(2);
+  });
+
   it('never reuses a proof across curriculum chapters', () => {
     const input = libraryInput(task).input;
     const compute = vi.fn(() => ({}));

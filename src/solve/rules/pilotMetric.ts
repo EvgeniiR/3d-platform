@@ -1,3 +1,4 @@
+import { pythagorasBackward } from './backwardMetric';
 import { auxiliaryId, compare } from '../claim/identity';
 import type { BoundRuleView, Claim, LineRef, ProofSnapshot } from '../claim/types';
 import { RAD_ZERO, RAD_ONE, radSub, radAdd, radDiv, radIsZero, radMul, radSign } from '../../math/rad';
@@ -82,6 +83,8 @@ export const constructionFootLine = makeRule({
 });
 export const metricPythagoras = makeRule({
   id: 'metric.pythagoras',
+  backward: pythagorasBackward('metric.pythagoras'),
+  backwardKinds: ['length-sq'],
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -123,6 +126,8 @@ export const metricPythagoras = makeRule({
 /** Pythagoras solved for a leg; the right angle is evidence, never inferred from lengths. */
 export const metricPythagorasLeg = makeRule({
   id: 'metric.pythagoras-leg',
+  backward: pythagorasBackward('metric.pythagoras-leg'),
+  backwardKinds: ['length-sq'],
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,

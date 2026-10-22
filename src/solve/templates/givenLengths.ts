@@ -90,7 +90,7 @@ export function givenLengthLines(groups: readonly GivenLength[], line: (segment:
  * the substitution, `BD^{2}=16+16=32,\quad BD=4\sqrt{2}`), the half side of a square and the same half side
  * read from the radius rule (the letters and the substitution share a line).
  */
-function compactable(app: Application, consumed: ReadonlyMap<string, ReadonlySet<number>>): boolean {
+function compactable(app: Application, consumed: ReadonlyMap<string, ReadonlySet<number>>, applications: readonly Application[]): boolean {
   const binding = app.binding;
   if (binding.kind === 'regular.radius') {
     const radiusUsed = app.outputs.some(
@@ -98,6 +98,13 @@ function compactable(app: Application, consumed: ReadonlyMap<string, ReadonlySet
     );
     return binding.cycle.length === 4 && !!binding.sideMidpoint && !radiusUsed;
   }
+  // A median calculation may share its numerical root with the normal criterion it establishes;
+  // standalone median/projection paragraphs retain their ordinary grouping.
+  if (binding.kind === 'metric.isosceles-altitude')
+    return (
+      applications.some((member) => member.rule === 'perpendicular.two-directions') &&
+      app.outputs.some((claim, at) => claim.kind === 'length-sq' && consumed.get(app.id)?.has(at))
+    );
   return app.rule === 'metric.pythagoras' || app.rule === 'square.midpoint-radius';
 }
 
@@ -114,11 +121,13 @@ export function compactCalculations(
   rows: number,
   consumed: ReadonlyMap<string, ReadonlySet<number>>,
 ): boolean {
-  const saved = applications.filter((app) => compactable(app, consumed)).length;
+  const saved = applications.filter((app) => compactable(app, consumed, applications)).length;
   return rows > STEP_ROWS && rows - givenLengthRows(applications, consumed) <= STEP_ROWS && rows - saved <= STEP_ROWS;
 }
 
 /** Rows of a step: its full count, or the count of the shorter calculations where they make it fit. */
 export function fittedRows(applications: readonly Application[], rows: number, consumed: ReadonlyMap<string, ReadonlySet<number>>): number {
-  return compactCalculations(applications, rows, consumed) ? rows - applications.filter((app) => compactable(app, consumed)).length : rows;
+  return compactCalculations(applications, rows, consumed)
+    ? rows - applications.filter((app) => compactable(app, consumed, applications)).length
+    : rows;
 }

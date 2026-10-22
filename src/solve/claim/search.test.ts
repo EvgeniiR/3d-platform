@@ -1,7 +1,8 @@
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { applicationShape, auxiliaryId, factKey, freezeSnapshot, stableKey } from './identity';
 import { proofSemanticSignature } from './proofQuality';
 import { replay } from './replay';
+import * as replayModule from './replay';
 import { buildSchoolRenderPlan } from './render';
 import { isSchoolContinuationPlan, schoolPlanRootBlock } from './schoolRenderPlan';
 import type { SchoolContinuationPolicy, SchoolRenderPlan } from './schoolRenderPlanTypes';
@@ -626,4 +627,44 @@ describe('bounded alternative proof search', () => {
       'Invalid proof budget',
     );
   });
+});
+
+
+it('verifies each exact dependency closure without copying unrelated accepted archive records', () => {
+  const snapshot = world();
+  const rules = [source(), graphRule(yBinding, [], [Y]), graphRule(goalBinding, [R], [GOAL])];
+  const original = replayModule.createReplaySession;
+  let verifications = 0;
+  const session = vi.spyOn(replayModule, 'createReplaySession').mockImplementation((...args) => {
+    const verify = original(...args);
+    return (proofCandidate, store) => {
+      verifications++;
+      expect(Object.getPrototypeOf(store)).toBeNull();
+      expect(Object.keys(store).sort()).toEqual([...proofCandidate.applications].sort());
+      for (const id of proofCandidate.applications) expect(Object.hasOwn(store, id)).toBe(true);
+      const checked = verify(proofCandidate, store);
+      const ancestor = proofCandidate.applications.find((id) => id !== proofCandidate.root.app);
+      if (ancestor) {
+        const missing = { ...store };
+        delete missing[ancestor];
+        expect(verify(proofCandidate, missing).ok).toBe(false);
+        expect(verify({ ...proofCandidate, applications: [...proofCandidate.applications, 'unknown-application'] }, store).ok).toBe(false);
+      }
+      return checked;
+    };
+  });
+  try {
+    const result = search({ snapshot, rules, authority: fixtureAuthority, goal });
+    expect(result.status).toBe('proved');
+    if (result.status !== 'proved') throw Error(result.status);
+    expect(verifications).toBeGreaterThan(1);
+    // Unrelated accepted evidence stays in the public archive, with no provisional lookup leaking.
+    expect(Object.keys(result.store).length).toBeGreaterThan(result.candidate.applications.length);
+    for (const id of result.candidate.applications) expect(Object.hasOwn(result.store, id)).toBe(true);
+    const checked = replay(snapshot, result.candidate, result.store, rules, undefined, fixtureAuthority, { context: PILOT_PROOF_CONTEXT });
+    expect(checked.ok).toBe(true);
+    if (checked.ok) expect(checked.proof).toEqual(result.proof);
+  } finally {
+    session.mockRestore();
+  }
 });

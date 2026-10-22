@@ -1,10 +1,11 @@
 import { createFaceCentreTemplate } from '../templates/faceCentreBodies';
-import { regularSurfaceWitnesses } from '../templates/focusedWitnesses';
+import { bipyramidWitnesses, regularSurfaceWitnesses } from '../templates/focusedWitnesses';
 import { witnessCues } from '../templates/witnesses';
 import { renderGeneralDefinitions } from '../templates/generalDefinitions';
 import { renderGeneralSourceCosine } from '../templates/generalSourceMetric';
 /** Whole-solid presentation composes checked fragments and bounded native theorem paragraphs. */
 import { tr } from '../../i18n/messages';
+import { withDistinctTitles, withoutRestatedLines } from '../restatedLines';
 import { angleAnswer, displayName, rootSumValue, rootValue } from '../../math/format';
 import { vEq } from '../../math/vec3';
 import { RAD_ZERO, radFromInt, radMul, radSqrt } from '../../math/rad';
@@ -14,6 +15,9 @@ import { buildRenderPlan, renderProof } from '../claim/render';
 import type { BlockTemplate, LineRef, ProofSnapshot, RenderPlan, RenderPolicy, ReplayedProof, RuleRegistry } from '../claim/types';
 import type { Cue, Solution } from '../types';
 import { consumedSlots, createMathNames, createMathTemplate, type MathApplicationContext } from '../templates/math';
+import { createSectionRatiosTemplate } from '../templates/sectionRatios';
+import { createSelectedBodyTemplate } from '../templates/selectedBodies';
+import { createSectionMetricDirectionTemplate } from '../templates/sectionMetricDirections';
 import { createSectionShapesTemplate } from '../templates/sectionShapes';
 import { createSectionAreaTemplate } from '../templates/sectionAreas';
 import { createSectionIncidenceTemplate } from '../templates/sectionIncidence';
@@ -33,6 +37,12 @@ import type { SolidQuestion } from './types';
 import { compactNativeFragment, nativeMathPresentation } from './nativePresentation';
 import { compactTriangularPyramid, triangularPyramidPresentation } from './triangularPyramidTeaching';
 
+/** Whole-body perpendicular rows keep their elementary wording; only a sub-segment of a normal needs its own row. */
+const parallelNormalTemplate: typeof createSectionMetricDirectionTemplate = (snapshot, proof, math) => {
+  const render = createSectionMetricDirectionTemplate(snapshot, proof, math);
+  return (app, context) => (app.binding.kind === 'perpendicular.parallel-normal' ? render(app, context) : null);
+};
+
 export function createSolidMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof): BlockTemplate {
   const math = createMathTemplate(snapshot, proof),
     consumed = consumedSlots(proof),
@@ -41,6 +51,9 @@ export function createSolidMathTemplate(snapshot: ProofSnapshot, proof: Replayed
       renderGeneralSourceCosine,
       createSectionIncidenceTemplate,
       createSectionShapesTemplate,
+      parallelNormalTemplate,
+      createSelectedBodyTemplate,
+      createSectionRatiosTemplate,
       createSectionAreaTemplate,
       createFaceCentreTemplate,
       createSolidTemplate,
@@ -225,7 +238,7 @@ export function createSolidMathTemplate(snapshot: ProofSnapshot, proof: Replayed
           color: 'aux',
         });
       }
-    const focused = regularSurfaceWitnesses(block.applications, proof);
+    const focused = bipyramidWitnesses(block.applications) ?? regularSurfaceWitnesses(block.applications, proof);
     const drawing = focused
       ? witnessCues(
           snapshot,
@@ -277,7 +290,8 @@ export function renderSolidSolution(
   const solution: Solution = {
     method: proof.context.method,
     question: question.kind === 'solid-volume' ? tr('Объём') : tr('Площадь поверхности'),
-    steps: [...rendered.steps],
+    // The printed argument the contract reads is the one published: restated rows are already removed.
+    steps: withDistinctTitles(withoutRestatedLines(rendered.steps)),
     answerTex: root.kind === 'solid-volume-sq' ? `V = ${rootValue(root.value).tex}` : `S = ${rootSumValue(root.terms).tex}`,
     cues: [...rendered.steps.at(-1)!.cues],
     warnings: [],

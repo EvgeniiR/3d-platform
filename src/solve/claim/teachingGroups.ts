@@ -18,16 +18,21 @@ export function teachingGroups(proof: ReplayedProof) {
     return found;
   };
   const assigned = new Set<string>();
-  const stage = (apps: readonly Application[]): string[] => {
+  /** The applications a stage would take now, without claiming them. */
+  const peek = (apps: readonly Application[]): string[] => {
     const selected = new Set<string>();
     for (const app of apps) closure({ app: app.id, output: 0, fact: factKey(app.outputs[0]) }, selected);
-    const group = proof.applications.filter((app) => selected.has(app.id) && !assigned.has(app.id)).map((app) => app.id);
+    return proof.applications.filter((app) => selected.has(app.id) && !assigned.has(app.id)).map((app) => app.id);
+  };
+  const stage = (apps: readonly Application[]): string[] => {
+    const group = peek(apps);
     group.forEach((id) => assigned.add(id));
     return group;
   };
   return {
     archive,
     closure,
+    peek,
     stage,
     remaining: () => proof.applications.filter((app) => !assigned.has(app.id)).map((app) => app.id),
   };

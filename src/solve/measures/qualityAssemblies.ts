@@ -1,5 +1,5 @@
 /** Bounded, ancestor-closed presentation of retained measure arguments. */
-import { RAD_ONE, radDiv, radEq, radFromInt, radMul, radSign, radSquare } from '../../math/rad';
+import { RAD_ONE, radAbs, radDiv, radEq, radFromInt, radMul, radSign, radSquare } from '../../math/rad';
 import { canonicalLine, stableKey } from '../claim/identity';
 import type { Application, Claim, ReplayedProof } from '../claim/types';
 import { directedScaleValue } from '../rules/sectionRatios';
@@ -56,7 +56,7 @@ function equalMidlineInputs(proof: ReplayedProof): boolean {
       scale.app.rule !== 'section.thales-converse' ||
       scale.claim.kind !== 'directed-scale' ||
       !coefficient ||
-      !radEq(coefficient, half) ||
+      !radEq(radAbs(coefficient), half) ||
       !side ||
       radSign(side.value) <= 0 ||
       (first && !radEq(first.value, side.value)) ||

@@ -5,7 +5,8 @@ import { rootValue } from '../../math/format';
 import { equalityChainTex } from '../helpers';
 import type { Application, LineRef, RenderBlock, RenderPolicy, ReplayedProof } from '../claim/types';
 import { renderTopologicalOrder } from '../claim/renderGraph';
-import { equalPythagoreanCalculations } from '../angles/renderPolicy';
+import { equalPythagoreanCalculations, noteLength as angleNoteLength } from '../angles/renderPolicy';
+import { NOTE_BUDGET } from '../types';
 import { consumedSlots } from '../templates/math';
 import { distanceFormulaProfile } from '../templates/distanceMath';
 import { givenLengthRows } from '../templates/givenLengths';
@@ -19,6 +20,31 @@ import { prismTeaching } from './prismTeaching';
 import { faceDiagonalTeaching, isFaceDiagonalBlock } from './faceDiagonalTeaching';
 import { tetrahedronTeaching, tetrahedronBlock } from './tetrahedronTeaching';
 import { sectionIncidenceProfile } from '../templates/sectionIncidence';
+import { sectionRatiosProfile } from '../templates/sectionRatios';
+
+/** The parallel-plane projection reduction is recognized by the theorem that reads its distance. */
+const projectionProof = (proof: ReplayedProof): boolean =>
+  proof.applications.some((app) => app.rule === 'distance.lines-plane') &&
+  proof.applications.some((app) => app.rule.startsWith('projection.'));
+/** Sentences of the projection chain that the shared estimate does not list; theorems naming their own lines print one per application. */
+const PROJECTION_NOTE: Readonly<Record<string, number>> = {
+  'parallel.on-line': 110,
+  'projection.foot-plane': 140,
+  'distance.from-foot': 110,
+  'distance.lines-plane': 240,
+  'incidence.line-in-plane': 70,
+};
+const PER_APPLICATION = new Set(['perpendicular.plane-direction', 'perpendicular.two-directions']);
+function noteLength(applications: readonly Application[], proof: ReplayedProof): number {
+  const shared = angleNoteLength(applications);
+  if (!projectionProof(proof)) return shared;
+  const listed = [...new Set(applications.map((app) => app.rule))].reduce((total, rule) => total + (PROJECTION_NOTE[rule] ?? 0), 0);
+  // The shared estimate counts such a theorem once; each further application prints its own sentence.
+  const repeats =
+    applications.filter((app) => PER_APPLICATION.has(app.rule)).length -
+    new Set(applications.filter((app) => PER_APPLICATION.has(app.rule)).map((app) => app.rule)).size;
+  return shared + listed + Math.max(0, repeats) * 80;
+}
 
 /** Literal givens appear only in an otherwise explanatory standalone block. */
 export const standaloneSkewGivens = (applications: readonly Application[]): boolean =>
@@ -27,6 +53,7 @@ export const standaloneSkewGivens = (applications: readonly Application[]): bool
 function skewFormulaProfile(app: Application, consumed: ReadonlyMap<string, ReadonlySet<number>>): number {
   return (
     sectionIncidenceProfile(app, consumed) ??
+    sectionRatiosProfile(app, consumed) ??
     parallelPropertiesProfile(app, consumed) ??
     skewDistanceFormulaProfile(app, consumed) ??
     sectionShapesProfile(app, consumed) ??
@@ -145,6 +172,7 @@ function semanticGroups(blocks: readonly RenderBlock[], proof: ReplayedProof): s
 /** Mathematical stages depend on checked rule structure, never task IDs or source coordinates. */
 function stages(applications: readonly Application[], proof: ReplayedProof): Application[][] {
   const volume = proof.applications.some((app) => app.rule === 'distance.lines-volume');
+  const projection = projectionProof(proof);
   const statedHeight = proof.applications.some((app) => app.rule === 'pyramid.stated-height');
   const foot = proof.applications.some((app) => app.rule === 'metric.foot-line-lengths');
   const hasIntroductions = proof.applications.some((app) => app.introduces.length);
@@ -156,6 +184,8 @@ function stages(applications: readonly Application[], proof: ReplayedProof): App
       if (r === 'section.parallelogram') return volume ? 1 : 0;
       if (r.startsWith('volume.') || r === 'area.right-triangle') return volume ? 0 : 1;
       if (r.startsWith('metric.')) return 2;
+      if (projection && r.startsWith('perpendicular.')) return 2.5;
+      if (projection && (r.startsWith('projection.') || r === 'distance.from-foot')) return 2.6;
       if (r === 'angle.lines') return 4;
       if (r.startsWith('angle.')) return 3;
       if (r.startsWith('area.') || r === 'distance.from-volume') return volume ? 0 : 5;
@@ -170,6 +200,8 @@ function stages(applications: readonly Application[], proof: ReplayedProof): App
       if (r === 'pyramid.stated-height' || r === 'pyramid.height-direction' || r === 'metric.pythagoras') return 1;
       if (r === 'metric.foot-line-lengths') return 2;
       if (r === 'perpendicular.two-directions' || r.startsWith('distance.lines-')) return foot ? 3 : 2;
+      if (projection && (r.startsWith('perpendicular.') || r.startsWith('projection.') || r === 'distance.from-foot'))
+        return foot ? 2.5 : 2.2;
       return undefined;
     }
     if (r.startsWith('construction.') || r === 'regular.centre') return 0;
@@ -217,14 +249,37 @@ export const SKEW_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>({
       for (const app of applications) {
         const count = skewBlockProfile([app], proof);
         if (!Number.isSafeInteger(count) || count < 0 || count > 9) throw new Error(`Invalid skew physical row profile: ${app.rule}`);
-        if (current.length && skewBlockProfile([...current, app], proof) > 9) {
+        if (current.length && (skewBlockProfile([...current, app], proof) > 9 || noteLength([...current, app], proof) > NOTE_BUDGET)) {
+          // A perpendicular to a plane prints a formula only beside the theorem that uses it: it moves on with its consumer.
+          let carried: Application[] = [];
+          if (projectionProof(proof)) {
+            let cut = current.length;
+            while (cut > 1 && current[cut - 1].rule === 'perpendicular.plane-direction') cut--;
+            carried = current.slice(cut);
+            current = current.slice(0, cut);
+          }
           groups.push(current.map((member) => member.id));
-          current = [];
+          current = carried;
         }
         current.push(app);
       }
       if (current.length) groups.push(current.map((member) => member.id));
     }
-    return groups;
+    if (!projectionProof(proof)) return groups;
+    // A group of memberships and perpendiculars to planes prints no formula of its own: it opens the next group.
+    const apps = new Map(block.applications.map((app) => [app.id, app]));
+    const silent = (group: readonly string[]) =>
+      group.every((id) => {
+        const rule = apps.get(id)!.rule;
+        return rule.startsWith('incidence.') || rule.startsWith('definition.') || rule === 'perpendicular.plane-direction';
+      });
+    const merged: string[][] = [];
+    let pending: string[] = [];
+    for (const group of groups) {
+      if (silent(group)) pending = [...pending, ...group];
+      else (merged.push([...pending, ...group]), (pending = []));
+    }
+    if (pending.length) merged.length ? merged[merged.length - 1].push(...pending) : merged.push(pending);
+    return merged;
   },
 });

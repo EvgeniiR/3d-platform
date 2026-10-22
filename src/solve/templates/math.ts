@@ -1,4 +1,7 @@
-import { inverseBoxFragment } from './inverseDimensions';
+import { needsLengthEvaluation } from '../claim/compoundWork';
+import { directedScaleValue } from '../rules/sectionRatios';
+import { tetrahedronEdges } from '../claim/sectionTruth';
+import { inverseBoxFragment, inverseBoxRows } from './inverseDimensions';
 import { formatPlane, readPlaneRef } from '../../model/planeRef';
 /** Goal-independent mathematical fragments from independently checked applications. */
 import { tr } from '../../i18n/messages';
@@ -78,6 +81,24 @@ export function formulaProfile(app: Application, needed: ReadonlyMap<string, Rea
     return (radius ? (binding.cycle.length === 6 ? 1 : 3) : 0) + (inradius ? 4 : 0);
   }
   switch (binding.kind) {
+    case 'relation.hypotenuse-comparison':
+      return 4;
+    case 'relation.isosceles-nonorthogonal':
+      return 3;
+    case 'relation.scaled-lengths-unequal':
+      return 3;
+    case 'relation.pythagoras-exclusion':
+      return 2;
+    case 'relation.equidistant-axis':
+      return 3;
+    case 'relation.plane-nonorthogonal':
+      return 5;
+    case 'relation.nonorthogonal-transfer':
+      return 3;
+    case 'relation.divided-chords-unequal':
+      return 7;
+    case 'recognition.regular-tetrahedron':
+      return 1;
     case 'construction.midpoint':
     case 'construction.division':
     case 'pyramid.height-direction':
@@ -94,7 +115,7 @@ export function formulaProfile(app: Application, needed: ReadonlyMap<string, Rea
     case 'regular.side-altitude':
       return 4;
     case 'inverse.box-edge':
-      return 5;
+      return inverseBoxRows(app);
     case 'metric.pythagoras':
     case 'metric.pythagoras-leg':
       return 3;
@@ -127,6 +148,9 @@ export function formulaProfile(app: Application, needed: ReadonlyMap<string, Rea
     case 'distance.parallel-line':
       return 2;
     case 'metric.equal-segment':
+      return 2;
+    case 'distance.central-symmetry':
+      return 3;
     case 'distance.equal-transfer':
       return 2;
     default:
@@ -283,7 +307,12 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
     for (const claim of cueOutputs(app, block)) {
       if (claim.kind === 'length-sq') retain(claim.segment);
       if (claim.kind === 'line-perp-plane') retain(claim.line);
-      if (claim.kind === 'orthogonal-directions') {
+      if (
+        claim.kind === 'orthogonal-directions' ||
+        claim.kind === 'not-orthogonal-directions' ||
+        claim.kind === 'unequal-length' ||
+        claim.kind === 'length-less'
+      ) {
         retain(claim.first);
         retain(claim.second);
       }
@@ -295,6 +324,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         retain([c, a]);
       }
     }
+    if (app.binding.kind === 'recognition.regular-tetrahedron') tetrahedronEdges(app.binding.vertices).forEach(retain);
     if (app.binding.kind === 'volume.base-height') retain([app.binding.apex, app.binding.foot]);
     if (
       app.binding.kind === 'metric.pythagoras' ||
@@ -368,6 +398,8 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
     let title = initialTitle;
     const add = (...formulas: string[]) => lines.push(...formulas);
     const has = (kind: string) => block.applications.some((app) => app.rule === kind);
+    // Keep exact squares through the calculation; the final distance reading evaluates its own root.
+    const needsLengthRoot = () => needsLengthEvaluation(app, proof);
     const criterionNote = (binding: Extract<Application['binding'], { kind: 'perpendicular.two-directions' }>) =>
       tr('{{0}} ⟂ {{1}} и {{2}}; {{1}} и {{2}} пересекаются в {{3}} в ({{4}}). По признаку {{0}} ⟂ ({{4}}).', [
         binding.line.map(plain).join(''),
@@ -379,6 +411,126 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
     const premises = app.premises.map((ref) => archive.get(ref.app)!.outputs[ref.output]);
     const binding = app.binding;
     switch (binding.kind) {
+      case 'relation.hypotenuse-comparison': {
+        title = tr('Гипотенуза больше катета');
+        add(`\\angle ${tex(binding.first)}${tex(binding.at)}${tex(binding.second)}=90^\\circ`);
+        add(`${line([binding.at, binding.first])}\\ge ${line(binding.reference)}`);
+        add(`${line([binding.first, binding.second])}>${line([binding.at, binding.first])}\\ge ${line(binding.reference)}`);
+        add(`${line([binding.first, binding.second])}\\ne ${line(binding.reference)}`);
+        notes.push(
+          tr(
+            'В невырожденном прямоугольном треугольнике гипотенуза больше каждого катета. Сравнение заданных длин переносит строгое неравенство на указанный отрезок.',
+          ),
+        );
+        break;
+      }
+      case 'relation.isosceles-nonorthogonal': {
+        title = tr('Непрямой угол равнобедренного треугольника');
+        const [o, a, b] = binding.triangle,
+          [p, q] = binding.triangle.filter((id) => id !== binding.vertex);
+        add(`${line([o, a])}=${line([o, b])}`);
+        if (binding.vertex === o) add(`${line([a, b])}<${line([o, a])}`);
+        add(`${line([binding.vertex, p])}\\not\\perp ${line([binding.vertex, q])}`);
+        notes.push(
+          tr(
+            binding.vertex === o
+              ? 'Сторона, лежащая против прямого угла, была бы гипотенузой и превышала бы боковую сторону. Доказанное неравенство это исключает.'
+              : 'Прямой угол при основании сделал бы одну из равных боковых сторон гипотенузой, а другую — катетом. Гипотенуза строго больше катета, поэтому это невозможно.',
+          ),
+        );
+        break;
+      }
+      case 'relation.scaled-lengths-unequal': {
+        title = tr('Неравные пропорциональные отрезки');
+        const coefficients = [binding.first, binding.second].map((l) => {
+          const c = premises.find(
+            (q): q is Extract<Claim, { kind: 'directed-scale' | 'equal-directed-segments' }> =>
+              (q.kind === 'directed-scale' || q.kind === 'equal-directed-segments') && directedScaleValue(q, l, binding.reference) !== null,
+          )!;
+          return radAbs(directedScaleValue(c, l, binding.reference)!);
+        });
+        add(
+          `\\frac{${line(binding.first)}}{${line(binding.reference)}}=${radToTex(coefficients[0])},\\quad \\frac{${line(binding.second)}}{${line(binding.reference)}}=${radToTex(coefficients[1])}`,
+        );
+        add(`${radToTex(coefficients[0])}\\ne ${radToTex(coefficients[1])}`);
+        add(`${line(binding.first)}\\ne ${line(binding.second)}`);
+        notes.push(
+          tr('Длины пропорциональных ненулевых отрезков относятся как модули коэффициентов. Различные модули означают неравные длины.'),
+        );
+        break;
+      }
+      case 'relation.pythagoras-exclusion': {
+        title = tr('Исключение прямого угла');
+        add(`${line([binding.at, binding.a])}^2+${line([binding.at, binding.b])}^2\\ne ${line([binding.a, binding.b])}^2`);
+        add(`${line([binding.at, binding.a])}\\not\\perp ${line([binding.at, binding.b])}`);
+        notes.push(tr('Для прямого угла необходимо равенство Пифагора. Доказанные квадраты сторон этому равенству не удовлетворяют.'));
+        break;
+      }
+      case 'relation.equidistant-axis': {
+        title = tr('Перпендикуляр к отрезку');
+        for (const p of binding.axis) add(`${line([p, binding.ends[0]])}=${line([p, binding.ends[1]])}`);
+        add(`${line(binding.axis)}\\perp ${line(binding.ends)}`);
+        notes.push(tr('Обе точки равноудалены от концов отрезка, поэтому прямая через них лежит в плоскости, перпендикулярной отрезку.'));
+        break;
+      }
+      case 'relation.plane-nonorthogonal': {
+        title = tr('Исключение перпендикулярности в плоскости');
+        add(
+          `${line(binding.normal)}\\perp ${line(binding.reference)},\\quad ${line(binding.reference)}\\nparallel ${line(binding.target)}`,
+        );
+        add(`${line(binding.reference)},${line(binding.target)},${line(binding.witness)}\\subset (${plane(binding.plane)})`);
+        add(`${line(binding.normal)}\\not\\perp ${line(binding.witness)}`);
+        add(`${line(binding.normal)}\\perp ${line(binding.target)}\\Rightarrow ${line(binding.normal)}\\perp (${plane(binding.plane)})`);
+        add(`${line(binding.normal)}\\not\\perp ${line(binding.target)}`);
+        notes.push(
+          tr(
+            'Перпендикулярность двум непараллельным направлениям плоскости означала бы перпендикулярность каждой её прямой. Указанная прямая исключает это.',
+          ),
+        );
+        break;
+      }
+      case 'relation.nonorthogonal-transfer': {
+        title = tr('Непрямой угол при параллельных прямых');
+        add(`${line(binding.first)}\\parallel ${line(binding.reference)}`);
+        add(`${line(binding.reference)}\\not\\perp ${line(binding.second)}`);
+        add(`${line(binding.first)}\\not\\perp ${line(binding.second)}`);
+        notes.push(tr('Замена прямой параллельной ей сохраняет перпендикулярность и её отсутствие.'));
+        break;
+      }
+      case 'relation.divided-chords-unequal': {
+        title = tr('Сравнение сторон по теореме косинусов');
+        const [o, a, b] = binding.first,
+          [v, c, d] = binding.second;
+        const division = (p: string, at: string) => {
+          const q = premises.find((q): q is Extract<Claim, { kind: 'division' }> => q.kind === 'division' && q.point === p)!;
+          return radToTex(q.a === at ? q.t : radSub(RAD_ONE, q.t));
+        };
+        add(
+          `\\frac{${line([o, binding.firstChord[0]])}}{${line([o, a])}}=\\frac{${line([v, binding.secondChord[0]])}}{${line([v, c])}}=t=${division(binding.firstChord[0], o)}`,
+        );
+        add(
+          `\\frac{${line([o, binding.firstChord[1]])}}{${line([o, b])}}=\\frac{${line([v, binding.secondChord[1]])}}{${line([v, d])}}=u=${division(binding.firstChord[1], o)},\\quad t\\ne u`,
+        );
+        add(
+          `${line([o, a])}=${line([o, b])},\\quad ${line([v, c])}=${line([v, d])}${sameVertices([a, b], [c, d]) ? '' : `,\\quad ${line([a, b])}=${line([c, d])}`}`,
+        );
+        add(`${line(binding.firstChord)}^2=(t-u)^2${line([o, a])}^2+tu\\,${line([a, b])}^2`);
+        add(`${line(binding.secondChord)}^2=(t-u)^2${line([v, c])}^2+tu\\,${line([c, d])}^2`);
+        add(`${line(binding.firstChord)}^2-${line(binding.secondChord)}^2=(t-u)^2(${line([o, a])}^2-${line([v, c])}^2)\\ne0`);
+        add(`${line(binding.firstChord)}\\ne ${line(binding.secondChord)}`);
+        notes.push(
+          tr(
+            'В каждом равнобедренном треугольнике применяем теорему косинусов к исходным сторонам и к их долям. Общий член сокращается; оставшаяся разность ненулевая.',
+          ),
+        );
+        break;
+      }
+      case 'recognition.regular-tetrahedron': {
+        title = tr('Правильный тетраэдр {{0}}', [binding.vertices.map(plain).join('')]);
+        add(tetrahedronEdges(binding.vertices).map(line).join('='));
+        notes.push(tr('Все шесть рёбер тетраэдра равны, поэтому тетраэдр правильный.'));
+        break;
+      }
       case 'inverse.box-edge':
         return inverseBoxFragment(snapshot, app, premises, names);
       case 'definition.box':
@@ -386,10 +538,14 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
       case 'definition.regular-base':
         if (binding.kind === 'definition.box')
           notes.push(
-            tr('Рёбра прямоугольного параллелепипеда при одной вершине перпендикулярны; противоположные рёбра равны и параллельны.'),
+            tr(
+              neededOutputs(app).some((claim) => claim.kind === 'line-perp-plane')
+                ? 'Грани прямоугольного параллелепипеда — прямоугольники; боковые рёбра перпендикулярны плоскостям оснований.'
+                : 'Рёбра прямоугольного параллелепипеда при одной вершине перпендикулярны; противоположные рёбра равны и параллельны.',
+            ),
           );
         if (binding.kind === 'definition.prism')
-          notes.push(tr('Боковые рёбра прямой призмы перпендикулярны основаниям; её основания совмещаются параллельным переносом.'));
+          notes.push(tr('Прямая призма: боковые рёбра ⟂ основаниям; основания совмещаются переносом.'));
         break;
       case 'construction.division': {
         title = tr('Точка {{0}} на прямой {{1}}', [plain(binding.point), plainLine(binding.a, binding.b)]);
@@ -557,9 +713,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
           `${line([binding.h, binding.m])}\\parallel ${line([binding.a, binding.p])},\\quad ${line([binding.h, binding.m])}=${line([binding.a, binding.p])}`,
         );
         notes.push(
-          tr(
-            'Половины равных направленных параллельных отрезков равны и параллельны. Получается параллелограмм; его противоположные стороны равны и параллельны.',
-          ),
+          tr('Равные направленные половины параллельных отрезков задают параллелограмм; его противоположные стороны равны и параллельны.'),
         );
         break;
       case 'parallel.perpendicular-transfer': {
@@ -597,6 +751,39 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
           ),
         );
         break;
+      case 'distance.central-symmetry': {
+        add(`${line([binding.first, binding.centre])}=${line([binding.centre, binding.second])}`);
+        const incidence = app.premises
+          .map((ref) => archive.get(ref.app)!)
+          .find((parent) =>
+            parent.outputs.some((claim) => claim.kind === 'in-plane' && claim.point === binding.centre && claim.plane === binding.plane),
+          );
+        const division =
+          incidence?.binding.kind === 'incidence.affine' &&
+          incidence.binding.carrier.kind === 'plane' &&
+          incidence.binding.carrier.plane === binding.plane
+            ? incidence.premises
+                .map((ref) => archive.get(ref.app)!.outputs[ref.output])
+                .find((claim) => claim.kind === 'division' && claim.point === binding.centre)
+            : undefined;
+        const containsDivisionLine =
+          division?.kind === 'division' &&
+          [division.a, division.b].every((point) =>
+            incidence!.premises.some((ref) => {
+              const claim = archive.get(ref.app)!.outputs[ref.output];
+              return claim.kind === 'in-plane' && claim.point === point && claim.plane === binding.plane;
+            }),
+          );
+        add(
+          containsDivisionLine && division?.kind === 'division'
+            ? `${tex(binding.centre)}\\in ${line([division.a, division.b])}\\subset (${plane(binding.plane)})`
+            : `${tex(binding.centre)}\\in (${plane(binding.plane)})`,
+        );
+        add(`${distanceName(binding.first, binding.plane)}=${distanceName(binding.second, binding.plane)}`);
+        notes.push(tr('Центральная симметрия относительно точки плоскости сохраняет эту плоскость и расстояния до неё.'));
+        title ||= tr('Симметрия относительно точки {{0}}', [plain(binding.centre)]);
+        break;
+      }
       case 'distance.equal-transfer': {
         const output = app.outputs.find((claim): claim is Extract<Claim, { kind: 'distance-sq' }> => claim.kind === 'distance-sq')!;
         title ||= tr('Равные расстояния до плоскости ({{0}})', [plainPlane(binding.plane)]);
@@ -710,7 +897,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         add(
           `\\begin{aligned}16${name}^{2}&=2xy+2yz\\\\&\\quad+2zx-x^{2}\\\\&\\quad-y^{2}-z^{2}\\end{aligned}`,
           `\\begin{aligned}16${name}^{2}&=2\\cdot ${x}\\cdot ${y}+2\\cdot ${y}\\cdot ${z}\\\\&\\quad+2\\cdot ${z}\\cdot ${x}-${powers[0]}\\\\&\\quad-${powers[1]}-${powers[2]}=${radToTex(radMul(radFromInt(16), areaValue(binding.triangle)))}\\end{aligned}`,
-          `${name}=${rootValue(areaValue(binding.triangle)).tex}`,
+          `${name}^{2}=${radToTex(areaValue(binding.triangle))}`,
         );
         notes.push(
           tr(
@@ -760,7 +947,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         );
         notes.push(
           tr(
-            'К основанию {{0}} проведена доказанная высота {{1}}. Объём пирамиды равен трети произведения площади основания на эту высоту.',
+            'К плоскости основания {{0}} проведена доказанная высота {{1}}. Объём пирамиды равен трети произведения площади основания на эту высоту.',
             [binding.base.map(plain).join(''), plainLine(binding.apex, binding.foot)],
           ),
         );
@@ -830,12 +1017,12 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         title = tr('Тот же объём с основанием {{0}}', [written.map(plain).join('')]);
         add(
           `${volume}=\\dfrac13 ${area}\\cdot ${name}`,
-          `${name}=\\dfrac{3${volume}}{${area}}`,
+          `${name}^{2}=\\dfrac{9${volume}^{2}}{${area}^{2}}`,
           equalityChainTex([
-            name,
-            ratioSubstitutionTex([radFromInt(3), rootValue(volumeValue(tetra))], rootValue(areaValue(binding.base))),
-            rootValue(output.value).tex,
+            ratioSubstitutionTex([exactValue(radFromInt(9)), exactValue(volumeValue(tetra))], exactValue(areaValue(binding.base))),
+            radToTex(output.value),
           ]),
+          `${name}=${rootValue(output.value).tex}`,
         );
         notes.push(
           tr(
@@ -897,19 +1084,26 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         // Every checked incidence application remains in the plan and diagnostic sidecar.
         break;
       case 'perpendicular.plane-direction': {
-        const named = tr('{{0}} ⟂ ({{1}}), {{2}} ⊂ ({{1}}) ⇒ {{0}} ⟂ {{2}}.', [
-          plainLine(...binding.normal),
-          plainPlane(binding.plane),
-          plainLine(...binding.line),
-        ]);
-        // A step may carry several reasons: with long teacher labels the objects are left to the lines.
-        notes.push(named.length <= REASON_BUDGET ? named : tr('Перпендикуляр к плоскости перпендикулярен направлениям прямых в ней.', []));
+        notes.push(
+          tr('{{0}} ⟂ {{1}}: перпендикуляр к плоскости перпендикулярен её прямым.', [
+            plainLine(...binding.normal),
+            plainLine(...binding.line),
+          ]),
+        );
         break;
       }
-      case 'perpendicular.two-directions':
+      case 'perpendicular.two-directions': {
+        const reason = criterionNote(binding);
+        if (reason.length > REASON_BUDGET) {
+          add(
+            `${line(binding.line)}\\perp ${line(binding.first)},\\quad ${line(binding.line)}\\perp ${line(binding.second)}`,
+            `${tex(binding.intersection)}\\in ${line(binding.first)}\\cap ${line(binding.second)}\\subset (${plane(binding.plane)})`,
+          );
+          notes.push(tr('Прямая перпендикулярна двум пересекающимся прямым плоскости, поэтому перпендикулярна этой плоскости.'));
+        } else notes.push(reason);
         add(`${line(binding.line)}\\perp (${plane(binding.plane)})`);
-        notes.push(criterionNote(binding));
         break;
+      }
       case 'construction.foot-line':
         title = presentation.title?.() ?? tr('Перпендикуляр к прямой {{0}}', [binding.line.map(plain).join('')]);
         add(`${tex(binding.foot)}\\in ${line(binding.line)}`, `${line([binding.point, binding.foot])}\\perp ${line(binding.line)}`);
@@ -932,8 +1126,8 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
             `${leg}^{2}=${radToTex(squared(binding.a, binding.b))}-${valueInContextTex(squared(binding.at, binding.a), 'factor')}`,
             radToTex(squared(binding.at, binding.b)),
           ),
-          `${leg}=${rootValue(squared(binding.at, binding.b)).tex}`,
         );
+        if (needsLengthRoot()) add(`${leg}=${rootValue(squared(binding.at, binding.b)).tex}`);
         notes.push(tr('При доказанном прямом угле по Пифагору вычитаем квадрат известного катета из квадрата гипотенузы.'));
         break;
       }
@@ -946,7 +1140,8 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         const root = `${hypotenuse}=${rootValue(squared(binding.a, binding.b)).tex}`;
         const substituted = closedOn(`${hypotenuse}^{2}=${numbers}`, radToTex(squared(binding.a, binding.b)));
         // A row holds one sum: the root follows the substitution on its line, the letters keep theirs.
-        if (presentation.compactCalculations) add(letters, `${substituted},\\quad ${root}`);
+        if (!needsLengthRoot()) add(letters, substituted);
+        else if (presentation.compactCalculations) add(letters, `${substituted},\\quad ${root}`);
         else add(letters, substituted, root);
         title ||= tr('Теорема Пифагора');
         if (!has('metric.right-triangle-altitude')) notes.push(tr('При доказанном прямом угле применяем теорему Пифагора.'));
@@ -963,8 +1158,8 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         add(
           `2S_{${triangle}}=${first}\\cdot ${second}`,
           `2S_{${triangle}}=${hypotenuse}\\cdot ${altitude}`,
-          `${altitude}=\\dfrac{${first}\\cdot ${second}}{${hypotenuse}}`,
-          `${altitude}=${ratioSubstitutionTex([rootValue(squared(binding.at, binding.a)), rootValue(squared(binding.at, binding.b))], rootValue(squared(binding.a, binding.b)))}=${rootValue(squared(binding.at, binding.foot)).tex}`,
+          `${altitude}^{2}=\\dfrac{${first}^{2}\\cdot ${second}^{2}}{${hypotenuse}^{2}}`,
+          `${altitude}^{2}=${ratioSubstitutionTex([exactValue(squared(binding.at, binding.a)), exactValue(squared(binding.at, binding.b))], exactValue(squared(binding.a, binding.b)))}=${radToTex(squared(binding.at, binding.foot))}${needsLengthRoot() ? `,\\quad ${altitude}=${rootValue(squared(binding.at, binding.foot)).tex}` : ''}`,
         );
         notes.push(
           presentation.note?.() ??

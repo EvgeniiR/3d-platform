@@ -1,3 +1,5 @@
+import { tetrahedronEdges } from './sectionTruth';
+import { deriveExplanationProfileObligations } from './explanationProfileObligations';
 /** School-owned exact scalar continuation. This checks display, never replays mathematics. */
 import { radEq, radFromInt, radFromRat, radMul, radSign, radSquare, type Rad } from '../../math/rad';
 import { rat } from '../../math/rational';
@@ -11,6 +13,7 @@ import type { Application, Claim, EvidenceRef, ProofSnapshot, ReplayedProof, Rul
 import type {
   CheckedSchoolPresentation,
   SchoolDisplayValue,
+  SchoolExplanationProfileId,
   SchoolNodeMetadata,
   SchoolPresentation,
   SchoolPresentationMode,
@@ -37,6 +40,7 @@ const quantity = (claim: Claim): 'scalar' | 'positive-root' | 'surface' =>
 /** These existing rules have closed formula/substitution/result phases; no extension of their hypotheses. */
 const PHASE_RULES: ReadonlySet<RuleId> = new Set([
   'source.admit',
+  'recognition.regular-tetrahedron',
   'area.base-altitude',
   'area.equilateral',
   'area.native-congruent-faces',
@@ -193,7 +197,15 @@ function sourceLength(
   const f = snapshot.figure,
     edge = claim.segment;
   let selected: { selector: SchoolSourceLengthSelector; value: Rad; clause: string } | undefined;
-  if (f.kind === 'box') {
+  if (f.kind === 'six-edge-tetrahedron') {
+    const index = tetrahedronEdges(f.vertices).findIndex((pair) => sameLine(edge, pair));
+    if (index >= 0)
+      selected = {
+        selector: { kind: 'tetrahedron-edge', index: index as 0 | 1 | 2 | 3 | 4 | 5 },
+        value: f.edges[index],
+        clause: 'stated-tetrahedron-edge',
+      };
+  } else if (f.kind === 'box') {
     for (const cycle of [f.bottom, f.top])
       for (let i = 0; i < 4; i++)
         if (sameLine(edge, [cycle[i], cycle[(i + 1) % 4]])) {
@@ -306,11 +318,15 @@ export function prepareSchoolPresentation(
   rules: RuleRegistry,
   mode: SchoolPresentationMode = 'canonical',
   expandOwners: readonly string[] = [],
+  explanationProfile?: SchoolExplanationProfileId,
 ): CheckedSchoolPresentation {
   requireThat(mode === 'canonical' || mode === 'operands', 'unknown presentation mode');
   const snapshot = immutable(snapshotInput),
     proof = immutable(proofInput);
   const structure = proofStructure(snapshot, proof, rules);
+  const explanations =
+    explanationProfile !== undefined ? deriveExplanationProfileObligations(snapshot, proof, explanationProfile) : undefined;
+  requireThat(!explanations || (mode === 'canonical' && !expandOwners.length), 'profile requires whole canonical applications');
   requireThat(
     new Set(expandOwners).size === expandOwners.length && expandOwners.every((owner) => structure.owners.has(owner)),
     'foreign or repeated expansion owner',
@@ -388,7 +404,13 @@ export function prepareSchoolPresentation(
       );
       const id = `school:${owner}:${ownerNodeCount++}:${signature}`;
       requireThat(!metadata.has(id), 'presentation identity collision');
-      const node: SchoolPresentationNode = immutable({ id, owner, introduces: last ? [] : app.introduces, payload });
+      const node: SchoolPresentationNode = immutable({
+        id,
+        owner,
+        introduces: last ? [] : app.introduces,
+        payload,
+        ...(explanations ? { explanation: explanations.get(owner)! } : {}),
+      });
       const symbol = definition ? symbolName() : undefined;
       if (symbol) symbols.set(symbol, immutable({ node: id, owner, symbol, value: value!, ...definition }));
       for (const ref of covers) {
@@ -625,6 +647,7 @@ export function prepareSchoolPresentation(
   requireThat(coverage.size === structure.required.size, 'incomplete output coverage');
   const checked: CheckedSchoolPresentation = Object.freeze({
     kind: 'checked-school-presentation',
+    ...(explanationProfile ? { explanationProfile } : {}),
     snapshot: snapshot.id,
     root: proof.root,
     proof,
@@ -693,9 +716,24 @@ export function checkSchoolPresentation(
   rules: RuleRegistry,
   presentation: SchoolPresentation,
 ): CheckedSchoolPresentation {
-  const checked = prepareSchoolPresentation(snapshot, proof, rules, presentation.mode, presentation.expandOwners);
+  const checked = prepareSchoolPresentation(
+    snapshot,
+    proof,
+    rules,
+    presentation.mode,
+    presentation.expandOwners,
+    presentation.explanationProfile,
+  );
   requireThat(
-    sameClosed({ mode: checked.mode, expandOwners: checked.expandOwners, nodes: checked.nodes }, presentation),
+    sameClosed(
+      {
+        ...(checked.explanationProfile ? { explanationProfile: checked.explanationProfile } : {}),
+        mode: checked.mode,
+        expandOwners: checked.expandOwners,
+        nodes: checked.nodes,
+      },
+      presentation,
+    ),
     'invalid owner, phase, coverage, scalar definition or introduction',
   );
   return checked;

@@ -6,11 +6,22 @@ import { radEq, radFromInt, radFromRat } from '../math/rad';
 import { rat } from '../math/rational';
 import { stepDefinedLabels } from './solutionLabels';
 import { solve } from './solvers';
+import { measureTraceSection, proveTraceVertices } from './traceMeasurement';
+import { presentPublicSolution } from './publicPresentation';
+import { solveTraces } from './traces';
 
 function trace(id: string) {
   const result = solve('section', { ...libraryInput(LIBRARY.find((task) => task.id === id)!).input, method: 'traces' });
   if (!result.ok) throw Error(result.error);
   return result;
+}
+
+/** The face-by-face construction engine with its coordinate continuation: the saved-route alternative to the school proof. */
+function legacyTrace(id: string) {
+  const input = { ...libraryInput(LIBRARY.find((task) => task.id === id)!).input, method: 'traces' as const };
+  const outcome = solveTraces('section', input, measureTraceSection, proveTraceVertices);
+  if (!outcome.ok) throw Error(outcome.error);
+  return { solution: presentPublicSolution('section', input, outcome.solution, false) };
 }
 
 describe('construction facts in complete trace continuations', () => {
@@ -60,7 +71,7 @@ describe('construction facts in complete trace continuations', () => {
   });
 
   it('places a boundary vertex by the construction ratio and reuses that proof in its metric continuation', () => {
-    const legacy = trace('supplement1-box-a1d1k');
+    const legacy = legacyTrace('supplement1-box-a1d1k');
     expect(legacy.solution.steps.some((step) => step.id.startsWith('trace-similarity-'))).toBe(true);
     expect(legacy.solution.steps.some((step) => step.title === 'Вершина сечения из построения')).toBe(true);
 

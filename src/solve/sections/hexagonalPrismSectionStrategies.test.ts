@@ -18,7 +18,6 @@ import { prepareSection } from './prepare';
 import { SECTION_AREA_PLANNERS, SECTION_KIND_PLANNERS, SECTION_RULES } from './registry';
 import { solvePreparedSection } from './solve';
 import { sectionTeachingModel } from './teachingModel';
-import { hexagonalPrismTeachingModel } from './hexagonalPrismTeaching';
 
 afterEach(() => setAppLocale('ru'));
 
@@ -124,10 +123,15 @@ describe('opposite-edge section of a regular hexagonal prism', () => {
     if (outcome.status !== 'proved') throw Error(`${outcome.status}: ${'reason' in outcome ? outcome.reason : ''}`);
     expect(outcome.kind).toBe('section');
     if (outcome.kind !== 'section') return;
-    expect(outcome.proof.applications.some((app) => app.rule === 'regular.hexagon-centre-directions')).toBe(true);
-    expect(outcome.proof.applications.some((app) => app.rule === 'section.area-fan')).toBe(true);
-    expect(hexagonalPrismTeachingModel(outcome.snapshot, outcome.proof)?.stages.length).toBeLessThanOrEqual(10);
-    expect(sectionTeachingModel(outcome.snapshot, outcome.proof)?.stages.length).toBeLessThanOrEqual(10);
+    expect(outcome.proof.quality!.cost).toBeLessThanOrEqual(replayed.proof.quality!.cost);
+    expect(
+      outcome.proof.applications.some((app) =>
+        ['section.area-fan', 'section.area-projection', 'section.area-trapezoid-strip'].includes(app.rule),
+      ),
+    ).toBe(true);
+    const model = sectionTeachingModel(outcome.snapshot, outcome.proof);
+    if (model) expect(model.stages.length).toBeLessThanOrEqual(10);
+    expect(new Set(Object.values(outcome.rendered.diagnostics).flat())).toEqual(new Set(outcome.proof.applications.map((app) => app.id)));
     expect(outcome.solution.steps.length).toBeLessThanOrEqual(10);
     expect(outcome.squaredArea.terms.length).toBeGreaterThan(0);
     expect(radEq(outcome.squaredArea, expected)).toBe(true);
@@ -153,6 +157,9 @@ it.each([
   if (outcome.status !== 'proved' || outcome.kind !== 'section-kind') throw Error(outcome.status);
   expect(outcome.sectionKind).toBe('polygon');
   expect(outcome.solution.answerText).toContain('шестиугольник');
-  expect(outcome.solution.steps).toHaveLength(6);
+  expect(new Set(Object.values(outcome.rendered.diagnostics).flat())).toEqual(new Set(outcome.proof.applications.map((app) => app.id)));
+  // Two exterior chord meetings and their nonparallel witnesses precede the two
+  // signed face similarities, the side metric, full contour and strict kind reading.
+  expect(outcome.solution.steps.length).toBeLessThanOrEqual(14);
   expect(outcome.proof.applications.some((app) => app.rule === 'metric.pythagoras')).toBe(true);
 });

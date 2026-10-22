@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 // Private worker: each invocation owns a fresh solver module graph and memo cache.
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +31,7 @@ try {
     const { taskSolveInput } = await load('tasks/taskSolveInput');
     const { solve } = await load('solve/solvers');
     const { TEACHER_REFERENCES } = await load('solve/bench/references');
-    const task = LIBRARY.find(({ id }) => id === entry.task);
+    const task = entry.fixture ?? LIBRARY.find(({ id }) => id === entry.task);
     if (!task) throw new Error(`Unknown library task ${entry.task}`);
     const loaded = loadLibraryTask(task);
     if (!loaded.ok) throw new Error(loaded.error);
@@ -48,11 +49,15 @@ try {
     const reference = TEACHER_REFERENCES.find(({ task: id, method }) => id === entry.task && method === entry.method);
     metadata = {
       scope: entry.scope,
+      sourceIdentity: createHash('sha256').update(JSON.stringify(task)).digest('hex'),
+      profiling: options.profile ?? 'off',
       kind: task.kind,
       template: task.template.id,
       method: entry.method,
       locale: 'ru',
       chapter: input.chapter,
+      corpusMembership: entry.membership ?? 'not-declared',
+      obligation: entry.obligation ?? null,
       reference: reference
         ? {
             provenance: reference.provenance.status,
@@ -101,11 +106,14 @@ try {
     const solution = outcome.solution;
     const proof = outcome.diagnostics?.proof ?? outcome.proof;
     return {
+      profiling: phaseObservation ?? { status: 'unavailable', reason: 'Profiling disabled.' },
       success: outcome.ok === true || outcome.status === 'proved',
       status: outcome.status ?? (outcome.ok ? 'ok' : 'refused'),
       ...(outcome.error ? { error: outcome.error } : {}),
       ...(outcome.reason ? { reason: outcome.reason } : {}),
+      ...(outcome.detail ? { detail: outcome.detail } : {}),
       steps: solution?.steps.length ?? null,
+      answer: solution ? { tex: solution.answerTex, text: solution.answerText ?? null, argument: solution.argument ?? null } : null,
       proof: proof
         ? {
             kind: outcome.diagnostics?.kind ?? 'semantic-proof',
@@ -138,6 +146,15 @@ try {
             : null,
     };
   }
+  const { observeSolve } = await load('solve/observation');
+  const rawCall = call;
+  let phaseObservation;
+  if (options.profile === 'on')
+    call = (value) => {
+      const captured = observeSolve(() => rawCall(value));
+      phaseObservation = captured.observation;
+      return captured.value;
+    };
   const start = performance.now();
   const first = call(input);
   const coldMs = performance.now() - start;

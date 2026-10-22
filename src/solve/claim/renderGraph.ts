@@ -256,7 +256,7 @@ export function buildGraphRenderPlan<A extends RenderApplication>(
   return assemble(refined);
 }
 
-function validatePlan<A extends RenderApplication>(graph: RenderGraph<A>, plan: GraphRenderPlan<A>): void {
+export function validateGraphRenderPlan<A extends RenderApplication>(graph: RenderGraph<A>, plan: GraphRenderPlan<A>): void {
   requireRender(plan.cost === graph.cost, 'plan cost mismatch');
   const blockIds = new Set<string>();
   const seenApps = new Set<string>();
@@ -310,7 +310,7 @@ export function renderGraphProof<A extends RenderApplication>(
   template: GraphBlockTemplate<A>,
   fixedNames: Readonly<Record<string, string>> = {},
 ): GraphRenderedProof {
-  validatePlan(graph, plan);
+  validateGraphRenderPlan(graph, plan);
   const names: Record<string, string> = Object.create(null);
   const reserved = new Set(scene.reservedNames.map(plainName));
   for (const [id, point] of Object.entries(scene.points)) {
@@ -453,7 +453,10 @@ export function renderGraphProof<A extends RenderApplication>(
     }
     active = undefined;
     requireRender(text.title.trim() && text.lines.length && text.lines.every((line) => line.trim()), 'empty title or formulas');
-    requireRender(text.note.trim() && fitsNote(text.note), 'empty or over-budget mathematical note');
+    requireRender(
+      text.note.trim() && fitsNote(text.note),
+      `empty or over-budget mathematical note (${text.note.length} characters, ${text.title})`,
+    );
     requireRender(text.cues.length > 0, 'empty mathematical cues');
     const uses = new Set(text.uses);
     requireRender(

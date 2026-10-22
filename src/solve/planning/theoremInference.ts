@@ -22,6 +22,8 @@ const SCHOOL_DISCOVERY: readonly TheoremDiscovery[] = [
   theorem('distance.to-line', ['distance-to-line-sq'], ['on-line', 'foot-line', 'length-sq']),
   theorem('distance.perpendicular', ['distance-sq'], ['in-plane', 'line-perp-plane', 'length-sq']),
   theorem('distance.zero', ['distance-sq'], ['in-plane']),
+  theorem('distance.central-symmetry', ['equal-plane-distances'], ['division', 'in-plane']),
+  theorem('distance.equal-transfer', ['distance-sq'], ['equal-plane-distances', 'distance-sq']),
   theorem('distance.affine-scale', ['distance-sq'], ['division', 'in-plane', 'distance-sq']),
   theorem('distance.share-scale', ['distance-sq'], ['division', 'in-plane', 'distance-sq']),
   theorem('angle.equilateral', ['angle'], ['length-sq']),
@@ -70,6 +72,15 @@ export function schoolInference(
   registry: RuleRegistry,
   goals: readonly ClaimPattern[] = [],
 ) {
+  const discovery =
+    snapshot.figure?.kind === 'six-edge-tetrahedron'
+      ? [
+          ...SCHOOL_DISCOVERY.map((entry) =>
+            entry.rule === 'definition.regular-base' ? { ...entry, reads: [...entry.reads, 'regular-tetrahedron' as const] } : entry,
+          ),
+          theorem('recognition.regular-tetrahedron', ['regular-tetrahedron'], ['length-sq']),
+        ]
+      : SCHOOL_DISCOVERY;
   const targets = new Map<string, ClaimPattern>();
   const addTarget = (claim: ClaimPattern) => targets.set(factShape(claim), claim);
   goals.forEach(addTarget);
@@ -95,15 +106,14 @@ export function schoolInference(
     }
   const registered = new Set(registry.map((rule) => rule.id));
   const needed = new Set<Kind>([...goals, ...demands.flatMap((demand) => demand.facts)].map((claim) => claim.kind));
-  for (const demand of demands)
-    SCHOOL_DISCOVERY.find((entry) => entry.rule === demand.binding.kind)?.outputs.forEach((kind) => needed.add(kind));
+  for (const demand of demands) discovery.find((entry) => entry.rule === demand.binding.kind)?.outputs.forEach((kind) => needed.add(kind));
   if (!needed.size)
     ['length-sq', 'orthogonal-directions', 'parallel-directions', 'triangle-area-sq'].forEach((kind) => needed.add(kind as Kind));
   const selected = new Map<RuleId, TheoremDiscovery>();
   let changed = true;
   while (changed) {
     changed = false;
-    for (const entry of SCHOOL_DISCOVERY) {
+    for (const entry of discovery) {
       if (!registered.has(entry.rule) || selected.has(entry.rule) || !entry.outputs.some((kind) => needed.has(kind))) continue;
       selected.set(entry.rule, entry);
       for (const kind of [...entry.reads, ...EXISTENCE]) needed.add(kind);
@@ -197,9 +207,15 @@ export function schoolInference(
 }
 
 /** Value-free output roles for the audited profile, used before a proposal reaches proof search. */
-function bindingOutputs(binding: RuleBinding): readonly ClaimPattern[] | undefined {
+export function bindingOutputs(binding: RuleBinding): readonly ClaimPattern[] | undefined {
   const length = (a: string, b: string): ClaimPattern => ({ kind: 'length-sq', segment: canonicalLine([a, b]) });
   switch (binding.kind) {
+    case 'regular.chord':
+      return [length(binding.first, binding.second)];
+    case 'regular.radius':
+      return [length(binding.centre, binding.vertex)];
+    case 'regular.side-altitude':
+      return [length(binding.vertex, binding.foot)];
     case 'metric.pythagoras':
       return [length(binding.a, binding.b)];
     case 'metric.pythagoras-leg':

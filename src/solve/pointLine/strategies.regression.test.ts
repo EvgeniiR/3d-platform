@@ -17,6 +17,7 @@ import { resolvePoint } from '../claim/truth';
 import type { LineRef, ProofSnapshot } from '../claim/types';
 import type { DistanceRecipe } from '../planning/distanceTypes';
 import { focusRules } from '../planning/focus';
+import { recipeFamily } from '../planning/recipeAlternatives';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import { ELEMENTARY_METRIC_RULES } from '../rules/elementaryMetric';
@@ -60,7 +61,8 @@ function plans(scene: Scene, point: string, line: LineRef) {
   expect(base).not.toBeNull();
   const recipes = planPointLine({ base, question: { kind: 'distance-point-line', point, line }, context: PILOT_PROOF_CONTEXT });
   expect(recipes.length).toBeGreaterThan(0);
-  expect(recipes.length).toBeLessThanOrEqual(2);
+  // At most the four finite sources (endpoint hexagon altitude, measured foot, square apothem, three perpendiculars).
+  expect(recipes.length).toBeLessThanOrEqual(4);
   for (const recipe of recipes) {
     expect(Object.keys(recipe.auxiliaries).length).toBeLessThanOrEqual(3);
     expect(recipe.argument).toBe('geometry');
@@ -220,10 +222,14 @@ describe('direct regular point-line altitudes', () => {
         ['A1', ['E1', 'B']],
       ] as const) {
         const { recipes } = plans(prism, point, line);
-        const metric = recipes.find((p) => p.id === 'point-line.metric-foot')!;
+        // The measured foot and the endpoint altitude are retained as two alternatives of one family.
+        const metric = recipes.find(
+          (p) =>
+            recipeFamily(p.id) === 'point-line.metric-foot' &&
+            p.ruleIds.includes('regular.side-altitude') &&
+            p.ruleIds.includes('metric.right-triangle-altitude'),
+        )!;
         expect(Object.keys(metric.auxiliaries)).toHaveLength(1);
-        expect(metric.ruleIds).toContain('regular.side-altitude');
-        expect(metric.ruleIds).toContain('metric.right-triangle-altitude');
         expect(metric.ruleIds).not.toContain('regular.centre');
         expect(plans(prism, point, [line[1], line[0]]).recipes).toEqual(recipes);
       }
@@ -235,9 +241,8 @@ describe('direct regular point-line altitudes', () => {
         ['D', 'A'],
       ] as const) {
         const { recipes } = plans(pyramid, 'S', line);
-        const three = recipes.find((p) => p.id === 'point-line.three-perpendiculars')!;
+        const three = recipes.find((p) => recipeFamily(p.id) === 'point-line.three-perpendiculars' && p.ruleIds.includes('square.midpoint-radius'))!;
         expect(Object.keys(three.auxiliaries)).toHaveLength(2);
-        expect(three.ruleIds).toContain('square.midpoint-radius');
         expect(three.ruleIds).not.toContain('metric.isosceles-altitude');
         expect(
           three.demands
@@ -258,7 +263,10 @@ describe('direct regular point-line altitudes', () => {
     expect(recipes.map((r) => r.id)).toEqual(['point-line.metric-foot', 'point-line.three-perpendiculars']);
     expect(recipes.every((r) => !r.ruleIds.includes('square.midpoint-radius'))).toBe(true);
     const hex = plans(templateScene('prism', { n: '6', a: '4', h: '3' }), 'A', ['B', 'F1']);
-    expect(hex.recipes[0].ruleIds).not.toContain('regular.side-altitude');
+    // The endpoint altitude needs a hexagon chord; the other line keeps only the measured foot, checked against the oracle.
+    expect(hex.recipes.map((r) => r.id)).toEqual(['point-line.metric-foot']);
+    expect(hex.recipes[0].ruleIds).not.toContain('metric.right-triangle-altitude');
+    certify(hex.base, hex.recipes[0], 'A', ['B', 'F1']);
     const pyramid = plans(templateScene('pyramid', { n: '3', a: '4', h: '3' }), 'S', ['A', 'B']);
     expect(pyramid.recipes.every((r) => !r.ruleIds.includes('square.midpoint-radius'))).toBe(true);
     const base = createFigureSnapshot(prism, ['A1', 'B', 'C'], {}, {})!;
@@ -272,9 +280,9 @@ describe('direct regular point-line altitudes', () => {
   });
 
   it.each([
-    ['hexagon-upper-rotated', 'prism', { n: '6', a: '2/3', h: '7/2', origin: 'center' }, 'A1', ['B', 'E1'], 8],
-    ['square-rotated', 'pyramid', { n: '4', a: '5', h: '1/3', origin: 'center' }, 'S', ['C', 'B'], 9],
-  ] as const)('certifies the independently scaled role %s', (id, kind, dimensions, point, line, cost) => {
+    ['hexagon-upper-rotated', 'prism', { n: '6', a: '2/3', h: '7/2', origin: 'center' }, 'A1', ['B', 'E1'], 8, ['alternatives', 'proposals']],
+    ['square-rotated', 'pyramid', { n: '4', a: '5', h: '1/3', origin: 'center' }, 'S', ['C', 'B'], 9, ['alternatives']],
+  ] as const)('certifies the independently scaled role %s', (id, kind, dimensions, point, line, cost, caps) => {
     const scene = templateScene(kind, dimensions);
     scene.points.reverse();
     scene.points.forEach((record, at) => {
@@ -292,7 +300,8 @@ describe('direct regular point-line altitudes', () => {
     expect(['proved', 'render-error'], JSON.stringify('stats' in outcome ? outcome.stats : outcome)).toContain(outcome.status);
     if (outcome.status !== 'proved' && outcome.status !== 'render-error') throw new Error(outcome.status);
     expect(outcome.proof.cost).toBe(cost);
-    expect(outcome.stats.caps).toEqual(['alternatives']);
+    // On the hexagon prism the goal-driven alternative spends its whole proposal share beside the declared recipes.
+    expect(outcome.stats.caps).toEqual(caps);
     const [p, a, b] = [point, ...line].map((name) => resolvePoint(outcome.snapshot, name)!);
     expect(outcome.value).toEqual(radDiv(vLenSq(vCross(vSub(p, a), vSub(b, a))), vLenSq(vSub(b, a))));
     expect(
@@ -328,13 +337,12 @@ describe('direct regular point-line altitudes', () => {
     expect(outcome.proof.applications.flatMap((app) => app.introduces)).toHaveLength(auxiliaryCount);
     expect(outcome.proof.applications.some((app) => app.rule === rule)).toBe(true);
     expect(outcome.attempts).toHaveLength(prepared.plans.length);
-    expect(
-      outcome.attempts.every(
-        (attempt) =>
-          attempt.allocatedLimits.proposals === searchLimits().proposals / prepared.plans.length &&
-          attempt.allocatedLimits.auxiliaries === 3,
-      ),
-    ).toBe(true);
+    // The first scheduling round (at most three distinct approaches) shares the pool equally; later plans recycle the rest.
+    const firstRound = Math.min(3, prepared.plans.length),
+      shares = outcome.attempts.map((attempt) => attempt.allocatedLimits.proposals).sort((x, y) => y - x);
+    expect(shares.slice(0, firstRound)).toEqual(Array(firstRound).fill(searchLimits().proposals / firstRound));
+    expect(shares.slice(firstRound).every((share) => share <= shares[0])).toBe(true);
+    expect(outcome.attempts.every((attempt) => attempt.allocatedLimits.auxiliaries === 3)).toBe(true);
     const [p, a, b] = [prepared.question.point, ...prepared.question.line].map((point) => resolvePoint(outcome.snapshot, point)!);
     expect(outcome.value).toEqual(radDiv(vLenSq(vCross(vSub(p, a), vSub(b, a))), vLenSq(vSub(b, a))));
     const options = { context: prepared.context, goalPolicy: pointLineGoalPolicy(outcome.snapshot, prepared.question) };

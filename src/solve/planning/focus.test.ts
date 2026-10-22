@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { application, candidate, fixtureAuthority, graphRule, GOAL, q, R, ref, source, world, X, Y } from '../claim/core.testSupport';
 import { factShape } from '../claim/factShape';
+import { createFactIndex } from '../claim/factIndex';
 import { factKey, immutable, stableKey } from '../claim/identity';
 import { PILOT_PROOF_CONTEXT } from '../claim/policy';
 import { replay } from '../claim/replay';
 import { search } from '../claim/search';
 import type { Claim, FactEntry, FactRevision, RuleBinding, RuleSpec, RuleView } from '../claim/types';
-import { boundPremises, makeRule } from '../rules/pilotIncidence';
+import { boundPremises, makeRule, matchingShape } from '../rules/pilotIncidence';
 import { metricPythagoras } from '../rules/pilotMetric';
 import { focusRules as inferRules } from './focus';
 const focusRules: typeof inferRules = (snapshot, demands, registry, ruleIds, options) =>
@@ -345,5 +346,36 @@ describe('finite focused proposal enumeration', () => {
     expect(
       replay(snapshot, good.candidate, good.store, [source(), focused], {}, fixtureAuthority, { context: PILOT_PROOF_CONTEXT }).ok,
     ).toBe(true);
+  });
+
+  it('rebuilds lookup hints and discards shape and revision hints when independent inference narrows a view', () => {
+    const foreign: Claim = { kind: 'length-sq', segment: ['A', 'D'], value: q('1') };
+    const index = createFactIndex();
+    index.append(entries([R, X, foreign]), () => true);
+    const facts = index.capture(undefined, () => true)!;
+    let seen: RuleView | undefined;
+    const probe: RuleSpec = {
+      ...metricPythagoras,
+      *propose(view) {
+        seen = view;
+        expect([...matchingShape<'length-sq'>(view, { kind: 'length-sq', segment: ['A', 'D'] })]).toEqual([]);
+      },
+    };
+    const [focused] = inferRules(snapshot, [], [probe], undefined, { goals: [{ kind: 'length-sq', segment: ['B', 'C'] }] });
+    [
+      ...focused.propose({
+        snapshot,
+        facts,
+        byKey: index.keyed(facts),
+        byShape: index.shaped(facts),
+        factRevision: index.revision,
+        spend: () => true,
+      }),
+    ];
+    expect(seen).toBeDefined();
+    expect(seen!.facts.map((entry) => entry.key)).not.toContain(factKey(foreign));
+    expect([...seen!.byKey!.keys()]).toEqual(seen!.facts.map((entry) => entry.key));
+    expect(seen!.byShape).toBeUndefined();
+    expect(seen!.factRevision).toBeUndefined();
   });
 });

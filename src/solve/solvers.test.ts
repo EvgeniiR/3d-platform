@@ -70,7 +70,7 @@ describe('angles', () => {
     it('a line parallel to the plane: sin φ = 0 gives φ = 0°', () => {
       const { step, answerTex } = lastStep('angle-line-plane', { line: [A, B], plane: [A1, B1, C1] });
       expect(step.lines.at(-1)).toBe('\\varphi = \\arcsin 0 = 0^\\circ');
-      expect(step.note).toContain('угол равен 0°');
+      expect(step.note).toMatch(/угол равен 0°/i);
       expect(answerTex).toBe('\\varphi = 0^\\circ');
       // One substitution of a point of the line decides, before the sine, that the line is parallel to the plane and not in it.
       const decided = solve('angle-line-plane', { slots: { line: [A, B], plane: [A1, B1, C1] }, method: 'coordinate' });
@@ -998,7 +998,8 @@ describe('step drawing', () => {
   };
 
   const corpus: { name: string; kind: TaskKind; input: Parameters<typeof solve>[1] }[] = [
-    { name: 'угол между прямыми', kind: 'angle-lines', input: { slots: { l1: [A, C1], l2: [B, D] } } },
+    { name: 'perpendicular lines', kind: 'angle-lines', input: { slots: { l1: [A, C1], l2: [B, D] } } },
+    { name: 'nonperpendicular lines with independent lengths', kind: 'angle-lines', input: { slots: { l1: [A, B], l2: [A, C1] } } },
     { name: 'угол прямой с плоскостью', kind: 'angle-line-plane', input: { slots: { line: [A, A1], plane: [B, D, C1] } } },
     { name: 'угол между плоскостями', kind: 'angle-planes', input: { slots: { plane1: [A, B, C], plane2: [B, D, C1] } } },
     { name: 'двугранный угол', kind: 'dihedral-edge', input: { slots: { edge: [A, B], p1: [D], p2: [A1] } } },

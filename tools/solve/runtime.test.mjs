@@ -1,3 +1,4 @@
+import { DEVELOPMENT_CASES, DEVELOPMENT_CORPUS, DEVELOPMENT_CORPUS_ID, FOCUSED_DEVELOPMENT_IDS } from './development-corpus.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +10,7 @@ test('runtime CLI validates all numeric ranges, cases, formats and duplicate fla
   assert.equal(defaults.action, 'measure');
   assert.deepEqual(
     defaults.cases,
-    RUNTIME_CASES.map(({ id }) => id),
+    RUNTIME_CASES.filter((entry) => !DEVELOPMENT_CASES.includes(entry)).map(({ id }) => id),
   );
   assert.deepEqual(parseRuntimeArguments(['--help']), { action: 'help' });
   assert.deepEqual(parseRuntimeArguments(['--list']), { action: 'list' });
@@ -76,4 +77,52 @@ test('runtime diagnostics retain distinct outcomes and unavailable public search
     { samples: 2, ...unmeasured },
     { samples: 1, ...capped },
   ]);
+});
+
+test('development manifest is fixed, complete and independently partitioned before solving', () => {
+  assert.match(DEVELOPMENT_CORPUS_ID, /^[a-f0-9]{64}$/u);
+  assert.equal(DEVELOPMENT_CORPUS.boxGrid.configurations, 64);
+  const boxes = DEVELOPMENT_CASES.filter((entry) => entry.id.startsWith('development/box/'));
+  assert.equal(boxes.length, 128);
+  assert.equal(new Set(boxes.map((entry) => entry.fixture.id)).size, 64);
+  assert.equal(new Set(RUNTIME_CASES.map((entry) => entry.id)).size, RUNTIME_CASES.length);
+  assert.ok(DEVELOPMENT_CASES.every((entry) => ['held-out', 'calibration'].includes(entry.membership) && entry.obligation));
+  assert.deepEqual(parseRuntimeArguments(['--focused']).cases, FOCUSED_DEVELOPMENT_IDS);
+  assert.ok(FOCUSED_DEVELOPMENT_IDS.length < DEVELOPMENT_CASES.length);
+  assert.deepEqual(parseRuntimeArguments(['--manifest']), { action: 'manifest' });
+});
+
+test('every fixed development case assembles through the public library input contract without solving', async () => {
+  const { createServer } = await import('vite');
+  const server = await createServer({
+    configFile: false,
+    root: fileURLToPath(new URL('../../', import.meta.url)),
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    appType: 'custom',
+    logLevel: 'silent',
+  });
+  try {
+    const { LIBRARY, loadLibraryTask } = await server.ssrLoadModule('/src/tasks/library.ts');
+    const { taskSolveInput } = await server.ssrLoadModule('/src/tasks/taskSolveInput.ts');
+    for (const entry of DEVELOPMENT_CASES) {
+      const task = entry.fixture ?? LIBRARY.find(({ id }) => id === entry.task);
+      assert.ok(task, entry.id);
+      const loaded = loadLibraryTask(task);
+      assert.ok(loaded.ok, entry.id);
+      const { scene, slots, statement } = loaded.loaded;
+      assert.ok(
+        taskSolveInput({
+          scene,
+          slots,
+          taskKind: task.kind,
+          scale: { kind: 'plain' },
+          statement: { mode: 'scene', edited: false, nodes: statement },
+        }),
+        entry.id,
+      );
+    }
+  } finally {
+    await server.close();
+  }
 });

@@ -6,7 +6,7 @@ import { vAdd, vCross, vEq, vIsZero, vScale, vSub, vTriple } from '../math/vec3'
 import { prepareAffineCoordinates, affineCoefficients, affineSystem, type AffineCoordinates, type AffinePlane } from './affineCoordinates';
 import { concurrencyAnswer, concurrencyPointName } from './claims';
 import { planeOfSlot } from './givenPlane';
-import { ratioAnswerTex, tripleDeterminantTex, vectorTex } from './helpers';
+import { quotientSubstitutionTex, ratioAnswerTex, tripleDeterminantTex, vectorTex } from './helpers';
 import { divisionRatio, meetingPointName, segmentMeetsPlane } from './segmentPlane';
 import type { Cue, GivenPlane, Pt, SolutionStep, SolveInput, SolveOutcome, TaskKind } from './types';
 
@@ -380,7 +380,7 @@ function concurrent(input: SolveInput): SolveOutcome | null {
           title: tr('В каком отношении {{0}} делит отрезки', [displayName(name)]),
           lines: parameters.flatMap((t, index) => [
             `0<t_${index + 1}=${radToTex(t)}<1`,
-            `${segment(ends[index][0], point)}:${segment(point, ends[index][1])}=t_${index + 1}:(1-t_${index + 1})=${values[index]!.tex}`,
+            `${segment(ends[index][0], point)}:${segment(point, ends[index][1])}=t_${index + 1}:(1-t_${index + 1})=${quotientSubstitutionTex([{ tex: radToTex(t) }], [radToTex(radSub(RAD_ONE, t))])}=${values[index]!.tex}`,
           ]),
           note: tr('Параметр t задаёт долю отрезка от первого конца до точки пересечения; оставшаяся доля равна 1 − t.'),
           cues,

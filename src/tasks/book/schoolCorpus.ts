@@ -256,7 +256,7 @@ const ENTRIES: BookEntry[] = [
     id: 'school-prism3-skew-diagonals-angle',
     title: tr('диагонали соседних боковых граней', [], 'ru'),
     kind: 'angle-lines',
-    methods: ['coordinate'],
+    methods: ['coordinate', 'synthetic'],
     slots: { l1: ['A', 'B1'], l2: ['B', 'C1'] },
     value: '23/50',
     focus: tr('Параллельный перенос прямой и теорема косинусов.', [], 'ru'),

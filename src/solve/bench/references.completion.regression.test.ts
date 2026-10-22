@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LIBRARY, findLibraryTask } from '../../tasks/library';
-import { radAdd, radMulRat } from '../../math/rad';
+import { radAdd, radEq, radMulRat } from '../../math/rad';
 import { q } from './references.fixtures';
 import { TASK_SPECS } from '../types';
 import { TEMPLATES } from '../../model/templates';
@@ -18,6 +18,18 @@ const sourceOf = (task: string) => {
   return source;
 };
 
+/**
+ * Reference rows for pairs the book does not advertise: the measurement of a refused or unadvertised pair is a target for the benchmark
+ * (`baseline.regression.test.ts` counts a reference only where the pair answers), not an offered identity.
+ * The first two are refused before the search (`advertisedMethods.test.ts`); the section by parallelism is supported by the geometric method
+ * but the book advertises the trace method for it.
+ */
+const UNADVERTISED_REFERENCES = new Set([
+  'supplement1-tetrahedron-proof-face-centre-cevians/synthetic',
+  'supplement1-prism-face-centres-triangle/synthetic',
+  'supplement1-box-plane-cm-b1d/synthetic',
+]);
+
 describe('complete typed reference answers', () => {
   it('appends the remaining distance preferences without moving the foundation', () => {
     const pairs = (references: readonly { task: string; method: string }[]) => references.map(({ task, method }) => `${task}/${method}`);
@@ -34,11 +46,21 @@ describe('complete typed reference answers', () => {
   it('has unique pairs whose cached solved identities are still offered by the current source', () => {
     expect(new Set(TEACHER_REFERENCES.map(({ task, method }) => `${task}/${method}`)).size).toBe(TEACHER_REFERENCES.length);
     const inventory = referenceCoverage(TEACHER_REFERENCES);
+    // The exception list names only pairs that exist and are really not offered.
+    for (const pair of UNADVERTISED_REFERENCES) {
+      const [task, method] = pair.split('/');
+      const group = inventory.find((row) => row.method === method && row.references.includes(task));
+      expect(group, pair).toBeDefined();
+      expect(group!.eligibleTasks, pair).not.toContain(task);
+    }
     for (const group of inventory) {
       expect(group.cachedTasksMissingFromSource).toEqual([]);
       expect(group.sourceKindMismatches).toEqual([]);
-      expect(group.eligibleTasks.length).toBeGreaterThan(0);
-      for (const task of group.references) expect(group.eligibleTasks).toContain(task);
+      // A cached group may have nothing offered only when its references are exactly the unadvertised pairs.
+      if (group.eligibleTasks.length === 0)
+        expect(group.references.every((task) => UNADVERTISED_REFERENCES.has(`${task}/${group.method}`))).toBe(true);
+      for (const task of group.references)
+        if (!UNADVERTISED_REFERENCES.has(`${task}/${group.method}`)) expect(group.eligibleTasks).toContain(task);
     }
   });
   for (const reference of TEACHER_REFERENCES.slice(64)) {
@@ -239,11 +261,15 @@ describe('construction, classification and directed-cut corruption', () => {
     for (const reference of TEACHER_REFERENCES) {
       const source = sourceOf(reference.task);
       if (source.kind !== 'segment-plane-length' && source.kind !== 'segment-plane-ratio') continue;
+      // Reversing the segment inverts a ratio, which changes the answer unless the cut is the midpoint (ratio 1:1).
+      const midpoint =
+        reference.expected.quantity === 'ratio' && 'squared' in reference.expected && radEq(reference.expected.squared, q(1, 1));
       expect(
         validateReference(reference, { ...source, slots: { ...source.slots, from: source.slots.to, to: source.slots.from } }).some(
           ({ role, holds }) => role === 'answer' && !holds,
         ),
-      ).toBe(true);
+        `${reference.task}/${reference.method}`,
+      ).toBe(!midpoint);
       if (source.kind === 'segment-plane-length') {
         expect(() => validateReference(reference, { ...source, slots: { ...source.slots, plane: ['B', 'C', 'C1'] } })).toThrow('nonunique');
         expect(() =>

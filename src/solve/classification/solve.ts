@@ -67,7 +67,12 @@ export function prepareClassification(input: SolveInput) {
     snapshot,
     configuration: { ...configuration, centre, plane },
     target: { kind: 'polyhedron-kind' as const, body: id, vertices: body.vertices },
-    context: proofContext({ chapter: input.chapter ?? 'polyhedra', method: 'synthetic', allowBeyondSyllabus: false }),
+    context: proofContext({
+      ...(input.curriculum ? { curriculum: input.curriculum } : {}),
+      chapter: input.chapter ?? 'polyhedra',
+      method: 'synthetic',
+      allowBeyondSyllabus: false,
+    }),
   });
 }
 export function classificationAuthority(target: ClassificationTarget) {

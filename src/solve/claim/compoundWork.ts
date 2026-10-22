@@ -1,7 +1,8 @@
 /** Audited semantic work hidden inside compound school rules, independent of their printed rows. */
-import { vAdd, vEq, vSub, type V3 } from '../../math/vec3';
-import { resolvePoint } from './truth';
-import type { AngleTarget, Application, Claim, ProofSnapshot, RuleId } from './types';
+import { vAdd, vDot, vEq, vScale, vSub, type V3 } from '../../math/vec3';
+import { resolvePlane, resolvePoint } from './truth';
+import { radDiv } from '../../math/rad';
+import type { AngleTarget, Application, Claim, ProofSnapshot, RuleId, EvidenceRef } from './types';
 
 export interface CompoundWork {
   readonly angles?: readonly AngleTarget[];
@@ -10,6 +11,8 @@ export interface CompoundWork {
   readonly ratios?: readonly { readonly numerator: readonly [V3, V3]; readonly denominator: readonly [V3, V3] }[];
   readonly lines: readonly (readonly [V3, V3])[];
   readonly points: readonly V3[];
+  /** A projection foot needs its own construction unless retained evidence identifies it. */
+  readonly projectionPoints?: readonly { readonly point: string; readonly plane: string }[];
   /** Primitive technique prices normalize macro packaging, with the same curriculum checks. */
   readonly techniques?: readonly RuleId[];
 }
@@ -27,6 +30,7 @@ const READINGS = new Set<RuleId>([
   'section.equal-length',
   'metric.equal-segment',
   'distance.equal-transfer',
+  'distance.central-symmetry',
   'distance.parallel-line',
   'distance.lines-parallel',
   'distance.lines-plane',
@@ -59,6 +63,37 @@ export function compoundWork(
   };
   const b = app.binding;
   switch (b.kind) {
+    case 'relation.divided-chords-unequal':
+      return {
+        ...NONE,
+        lengths: [b.firstChord.map(p) as unknown as readonly [V3, V3], b.secondChord.map(p) as unknown as readonly [V3, V3]],
+        angles: [
+          { kind: 'rays', at: b.first[0], first: b.first[1], second: b.first[2] },
+          { kind: 'rays', at: b.second[0], first: b.second[1], second: b.second[2] },
+        ],
+        techniques: ['angle.cosine', 'length.cosine', 'angle.cosine', 'length.cosine'],
+      };
+    case 'distance.share-scale': {
+      const plane = resolvePlane(snapshot, b.plane);
+      if (!plane) throw Error('Missing compound projection plane');
+      const point = p(b.point),
+        amount = radDiv(vDot(plane.normal, vSub(point, plane.point)), vDot(plane.normal, plane.normal));
+      if (!amount) throw Error('Undefined compound projection foot');
+      const foot = vSub(point, vScale(plane.normal, amount));
+      // The projection lemma abbreviates the same foot, parallel and similar
+      // triangles as the explicit construction, then invokes the affine reading.
+      return {
+        scalarReadings: app.outputs.flatMap((claim, index) => (claim.kind === 'distance-sq' ? [index] : [])),
+        lengths: [[point, foot]],
+        lines: [
+          [point, foot],
+          [p(b.a), foot],
+        ],
+        points: [],
+        projectionPoints: [{ point: b.point, plane: b.plane }],
+        techniques: ['similarity.parallel-division', 'perpendicular.parallel-normal', 'distance.from-foot', 'projection.parallel-division'],
+      };
+    }
     case 'classification.cube-equator':
       return {
         ...NONE,
@@ -141,4 +176,28 @@ export function compoundWork(
     default:
       return NONE;
   }
+}
+
+/** The same semantic consumers govern displayed and audited intermediate length evaluations. */
+export function needsLengthEvaluation(
+  app: Application,
+  proof: { readonly applications: readonly Application[]; readonly root: EvidenceRef },
+): boolean {
+  const squareConsumers = new Set<RuleId>([
+    'metric.pythagoras',
+    'metric.pythagoras-leg',
+    'metric.right-triangle-altitude',
+    'metric.isosceles-altitude',
+    'area.heron',
+    'distance.from-foot',
+    'distance.perpendicular',
+  ]);
+  return app.outputs.some(
+    (claim, output) =>
+      claim.kind === 'length-sq' &&
+      ((proof.root.app === app.id && proof.root.output === output) ||
+        proof.applications.some(
+          (consumer) => !squareConsumers.has(consumer.rule) && consumer.premises.some((ref) => ref.app === app.id && ref.output === output),
+        )),
+  );
 }

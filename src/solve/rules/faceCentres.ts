@@ -2,7 +2,7 @@
 import { radDiv, radEq, radFromInt } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import type { Claim, RuleRegistry, Triple } from '../claim/types';
-import { makeRule, result, sameLine } from './pilotIncidence';
+import { findClaim, makeRule, result, sameLine } from './pilotIncidence';
 
 const HALF = radDiv(radFromInt(1), radFromInt(2))!;
 const TWO_THIRDS = radDiv(radFromInt(2), radFromInt(3))!;
@@ -74,6 +74,44 @@ export const parallelogramCentreDiagonals = makeRule({
     result(
       { kind: 'division', point: binding.centre, a: binding.cycle[0], b: binding.cycle[2], t: HALF },
       { kind: 'division', point: binding.centre, a: binding.cycle[1], b: binding.cycle[3], t: HALF },
+    ),
+});
+
+/**
+ * Two medians of a triangle, drawn from two vertices to the midpoints of the opposite sides, meet at one point that divides
+ * each of them 2:1 from its vertex; a point on both medians is that point.
+ */
+export const centreMediansCross = makeRule({
+  id: 'centre.medians-cross',
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 1,
+  print: 'step',
+  *bindings(view) {
+    for (const binding of view.requestedBindings ?? []) {
+      if (!view.spend()) return;
+      if (binding.kind === 'centre.medians-cross') yield binding;
+    }
+  },
+  hypotheses(_snapshot, { point, triangle, first, second }, facts) {
+    const [a, b, c] = triangle;
+    if (new Set([a, b, c, point, first, second]).size !== 6) return null;
+    const midpoint = (mid: string, x: string, y: string) =>
+      findClaim(facts, 'division', (claim) => claim.point === mid && radEq(claim.t, HALF) && sameLine([claim.a, claim.b], [x, y]));
+    const member = (carrier: [string, string]) =>
+      findClaim(facts, 'on-line', (claim) => claim.point === point && sameLine(claim.line, carrier));
+    const shape: Claim = { kind: 'noncollinear', triangle },
+      outer = midpoint(first, b, c),
+      inner = midpoint(second, a, c),
+      onFirst = member([a, first]),
+      onSecond = member([b, second]);
+    const triangleFact = facts.find((claim) => factKey(claim) === factKey(shape));
+    return triangleFact && outer && inner && onFirst && onSecond ? [triangleFact, outer, inner, onFirst, onSecond] : null;
+  },
+  conclude: (_snapshot, { point, triangle, first, second }) =>
+    result(
+      { kind: 'division', point, a: triangle[0], b: first, t: TWO_THIRDS },
+      { kind: 'division', point, a: triangle[1], b: second, t: TWO_THIRDS },
     ),
 });
 

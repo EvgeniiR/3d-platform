@@ -1,3 +1,5 @@
+import { homotheticDiagonalDivision } from './homotheticDiagonalDivision';
+import { parallelPlaneDivision } from './parallelPlaneDivision';
 import { withDistinctTitles } from './restatedLines';
 import { schoolSegmentPlaneContinuation } from './traceSchoolContinuation';
 import { tr } from '../i18n/messages';
@@ -362,12 +364,24 @@ export function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment
     (candidate) => !vEq(candidate.from, candidate.to) && onLine(candidate, a.position) && onLine(candidate, b.position),
   );
   if (!edge) {
+    const layerDivision = parallelPlaneDivision(kind, input);
+    if (layerDivision?.ok) return layerDivision;
+    const diagonalDivision = layerDivision ? null : homotheticDiagonalDivision(kind, input);
+    if (diagonalDivision?.ok) return diagonalDivision;
+    const parallelDivision = layerDivision ?? diagonalDivision;
     return {
+      ...(parallelDivision?.search ? { search: parallelDivision.search } : {}),
       ok: false,
-      error: tr('Метод следов не находит, где плоскость пересекает отрезок {{0}}: он умеет это только для отрезка на ребре фигуры. {{1}}', [
-        label,
-        chooseCoordinate,
-      ]),
+      error:
+        parallelDivision?.search?.outcome === 'render-error'
+          ? tr(
+              'Школьное доказательство пересечения отрезка {{0}} с плоскостью проверено, но платформа пока не может представить его полностью. {{1}}',
+              [label, chooseCoordinate],
+            )
+          : tr('Для отрезка {{0}} платформа пока не получает полного школьного построения точки пересечения с плоскостью. {{1}}', [
+              label,
+              chooseCoordinate,
+            ]),
     };
   }
   const edgeNames = [nameOf(edge.from), nameOf(edge.to)];
@@ -398,6 +412,12 @@ export function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment
 
   const known: Pt[] = [...(input.allPoints ?? []), ...Object.values(input.slots).flat()];
   const { name } = meetingPointName(known, meeting);
+  // A point the scene already stands at the meeting is the meeting only if replay derives that from its own
+  // definition, so each such point is offered under its own identity before the fresh one; position alone proves nothing.
+  const offered: Pt[] = [
+    ...known.filter((point, at) => vEq(point.position, meeting.point) && known.findIndex((other) => other.id === point.id) === at),
+    { id: `trace-${name}`, name, position: meeting.point },
+  ];
   const read = readFaces(input, input.faces ?? [], chooseCoordinate);
   if (!read.ok) return read;
   // The two faces of the edge each carry a trace through the meeting; the cheapest route of either is the default.
@@ -416,7 +436,12 @@ export function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment
     for (const trace of traced.traces) {
       // The trace must reach the meeting itself, as a point it names.
       if (!trace.points.some((entry) => vEq(entry.point.position, meeting.point))) continue;
-      const school = schoolSegmentPlaneContinuation(kind, input, trace, { id: `trace-${name}`, name, position: meeting.point });
+      let school = schoolSegmentPlaneContinuation(kind, input, trace, offered[0]);
+      for (const point of offered.slice(1)) {
+        if (school.ok) break;
+        if (school.search) schoolAttempts.push(school.search);
+        school = schoolSegmentPlaneContinuation(kind, input, trace, point);
+      }
       if (school.search) schoolAttempts.push(school.search);
       if (!school.ok && schoolOnly) continue;
       const measured = school.ok ? school : solveSegmentPlane(input, kind, { before: trace.steps, prefix: 'traces-' });

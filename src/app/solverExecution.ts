@@ -1,3 +1,4 @@
+import { observePhase } from '../solve/observation';
 import { getMethodOptions } from '../solve/methods';
 import { solve, solveAmong } from '../solve/solvers';
 import { stableKey } from '../solve/claim/identity';
@@ -46,11 +47,11 @@ export function executeSolverCommand(command: SolverCommand, publish: (response:
     id,
     request: { key, kind, input },
   } = command;
-  const outcome = solve(kind, input);
+  const outcome = observePhase('selected-method', () => solve(kind, input));
   publish({ id, key, type: 'selected', outcome });
   // Switching method clears the saved route, so discovery asks about each default
   // argument. Keep the selected route only in its own explanation and refusal.
-  const methods = getMethodOptions(kind, { ...input, route: undefined });
+  const methods = observePhase('alternative-methods', () => getMethodOptions(kind, { ...input, route: undefined }));
   publish({
     id,
     key,

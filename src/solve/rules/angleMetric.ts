@@ -167,6 +167,9 @@ export const angleScaledRays = makeRule({
   },
 });
 
+/** Strict triangle inequality in squared-side form; zero/straight is not a triangle theorem. */
+const strictTriangle = (first: Rad, second: Rad, opposite: Rad): boolean =>
+  radSign(radSub(radMul(radFromInt(4), radMul(first, second)), radSquare(radSub(radAdd(first, second), opposite)))) > 0;
 export const angleCosine = makeRule({
   id: 'angle.cosine',
   family: 'planimetry',
@@ -174,7 +177,16 @@ export const angleCosine = makeRule({
   cost: 1,
   print: 'step',
   *bindings(view) {
-    for (const triangle of measuredTriangles(view)) yield { kind: 'angle.cosine', ...triangle };
+    const squares = new Map<string, Rad>();
+    for (const { claim } of view.facts)
+      if (claim.kind === 'length-sq' && radSign(claim.value) > 0) squares.set(key(claim.segment), claim.value);
+    for (const triangle of measuredTriangles(view)) {
+      const first = squares.get(key([triangle.at, triangle.a])),
+        second = squares.get(key([triangle.at, triangle.b])),
+        opposite = squares.get(key([triangle.a, triangle.b]));
+      // A degenerate (straight) triple has no angle theorem: propose only what the rule can conclude.
+      if (first && second && opposite && strictTriangle(first, second, opposite)) yield { kind: 'angle.cosine', ...triangle };
+    }
   },
   hypotheses(_snapshot, { at, a, b }, facts) {
     if (new Set([at, a, b]).size !== 3) return null;
@@ -188,8 +200,7 @@ export const angleCosine = makeRule({
     if (first.kind !== 'length-sq' || second.kind !== 'length-sq' || opposite.kind !== 'length-sq') return null;
     const numerator = radSub(radAdd(first.value, second.value), opposite.value);
     const denominator = radMul(radFromInt(4), radMul(first.value, second.value));
-    // Strict triangle inequality in squared-side form; zero/straight is not a triangle theorem.
-    if (radSign(radSub(denominator, radSquare(numerator))) <= 0) return null;
+    if (!strictTriangle(first.value, second.value, opposite.value)) return null;
     const cosSquared = radDiv(radSquare(numerator), denominator);
     return cosSquared ? result(ray(at, a, b, squareValue(cosSquared, radSign(numerator)))) : null;
   },

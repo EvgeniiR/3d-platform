@@ -1,6 +1,8 @@
+import { renderGeneralDefinitions } from '../templates/generalDefinitions';
 /** Compose shared checked fragments; naming, cues and the final qualitative answer have one authority. */
 import { planeFromPoints } from '../../geometry/section';
 import { tr } from '../../i18n/messages';
+import { withDistinctTitles } from '../restatedLines';
 import { displayName, escapeName, radToTex } from '../../math/format';
 import { RAD_ONE, radDiv, radSub } from '../../math/rad';
 import { canonicalLine, factKey, stableKey } from '../claim/identity';
@@ -10,6 +12,7 @@ import { concurrencyAnswer } from '../claims';
 import { createConcurrencyTemplate } from '../templates/concurrency';
 import { positionAnswer } from '../lineMeeting';
 import { consumedSlots, createMathTemplate } from '../templates/math';
+import { createIncidenceSeparationTemplate } from '../templates/incidenceSeparation';
 import { createPositionTemplate } from '../templates/positions';
 import { createSectionGeometry, createSectionIncidenceTemplate } from '../templates/sectionIncidence';
 import { createSectionShapesTemplate } from '../templates/sectionShapes';
@@ -24,7 +27,9 @@ import type { PositionQuestion } from './types';
 
 function createPositionBlockTemplate(snapshot: ProofSnapshot, proof: ReplayedProof): BlockTemplate {
   const math = createMathTemplate(snapshot, proof),
+    general = renderGeneralDefinitions(snapshot, proof, math),
     position = createPositionTemplate(snapshot, proof, math),
+    separation = createIncidenceSeparationTemplate(snapshot, proof, math),
     concurrency = createConcurrencyTemplate(snapshot, proof, math),
     incidence = createSectionIncidenceTemplate(snapshot, proof, math),
     shapes = createSectionShapesTemplate(snapshot, proof, math),
@@ -35,6 +40,7 @@ function createPositionBlockTemplate(snapshot: ProofSnapshot, proof: ReplayedPro
   return (block, naming) => {
     const lines: string[] = [],
       notes: string[] = [],
+      held: string[] = [],
       used = new Set<string>(),
       segments = new Map<string, LineRef>(),
       planes = new Set<string>();
@@ -45,7 +51,9 @@ function createPositionBlockTemplate(snapshot: ProofSnapshot, proof: ReplayedPro
       const context = { block, naming: applicationNaming, onUse: (id: string) => used.add(id) };
       const fragment = bimedianStages
         ? concurrencyStageFragment(app, bimedianStages, context)
-        : (position(app, context) ??
+        : (general(app, context) ??
+          position(app, context) ??
+          separation(app, context) ??
           concurrency(app, context) ??
           parallels(app, context) ??
           ratios(app, context) ??
@@ -72,10 +80,12 @@ function createPositionBlockTemplate(snapshot: ProofSnapshot, proof: ReplayedPro
         lines.push(...compact.lines);
       } else lines.push(...fragment.lines);
       // Its noncollinearity formula is shown; the native convex-face and triangle-direction notes explain it together.
+      // A block that holds nothing else still explains itself with that note.
       if (app.rule !== 'section.noncollinear' && !(app.rule === 'construction.midpoint' && diagonalPositionProof(proof)))
         notes.push(...fragment.notes);
+      else held.push(...fragment.notes);
       const g = createSectionGeometry(context);
-      if (app.rule === 'source.admit' && !fragment.lines.length)
+      if (!bimedianStages && app.rule === 'source.admit' && !fragment.lines.length)
         for (const [index, claim] of app.outputs.entries()) if (needed.get(app.id)?.has(index)) g.claim(claim);
       for (const claim of nativeDirectionOutputs(app, block.applications, proof)) {
         if (claim.kind === 'parallel-directions')
@@ -118,7 +128,8 @@ function createPositionBlockTemplate(snapshot: ProofSnapshot, proof: ReplayedPro
     const rows = [...new Set(lines)];
     if (!rows.length)
       throw new Error(`Position block contains no mathematical rows: ${block.applications.map((app) => app.rule).join(', ')}`);
-    if (rows.reduce((sum, line) => sum + line.split('\\\\').length, 0) > 9) throw new Error('Position block exceeds nine rows');
+    if (rows.reduce((sum, line) => sum + line.split('\\\\').length, 0) > 9)
+      throw new Error(`Position block exceeds nine rows (${title}): ${rows.join('; ')}`);
     const divisionStage = divisionParallelProof(proof)
       ? block.applications.some((app) => app.rule.startsWith('position.'))
         ? 'separation'
@@ -129,7 +140,7 @@ function createPositionBlockTemplate(snapshot: ProofSnapshot, proof: ReplayedPro
       ? concurrencyStageNote(bimedianStages.stages.get(block.applications[0].id)!)
       : divisionStage
         ? divisionParallelNote(divisionStage)
-        : [...new Set(notes)].join(' ');
+        : [...new Set(notes.length ? notes : held)].join(' ');
     if (note.length > 340) throw new Error('Position block exceeds its note budget');
     return {
       title: title || tr('Свойства заданной фигуры'),
@@ -250,7 +261,7 @@ export function renderPositionSolution(
     question: questionText,
     answerText,
     answerTex,
-    steps: [...rendered.steps],
+    steps: withDistinctTitles(rendered.steps),
     cues: [...rendered.steps.at(-1)!.cues],
     warnings: [],
   };

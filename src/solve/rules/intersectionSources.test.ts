@@ -72,9 +72,50 @@ describe('authored tetrahedron intersection source authority', () => {
             .every((source) => source.claim.kind !== 'division'),
       ).toBe(true);
     }
-    const cube = templateScene('cube', { a: '2' });
-    cube.points.push({ id: 'X', name: 'X', role: 'aux', def: { kind: 'cross-lines', a: 'A', b: 'C', c: 'B', d: 'D' } });
-    expect(createFigureSnapshot(cube, ['X'], {}, {})).toBeNull();
+  });
+
+  it('admits outside the tetrahedron family only the diagonals of a native face and the medians of a native triangle', () => {
+    const crossing = (template: string, def: PointDef, extra: PointDef[] = []) => {
+      const scene = templateScene(template, { a: '2' });
+      extra.forEach((entry, at) => scene.points.push({ id: `Y${at}`, name: `Y${at}`, role: 'aux', def: entry }));
+      scene.points.push({ id: 'X', name: 'X', role: 'aux', def });
+      return createFigureSnapshot(scene, ['X'], {}, {});
+    };
+    // The diagonals of the cube's base face, written either way round, and of a lateral face.
+    for (const def of [
+      { kind: 'cross-lines', a: 'A', b: 'C', c: 'B', d: 'D' },
+      { kind: 'cross-lines', a: 'D', b: 'B', c: 'C', d: 'A' },
+      { kind: 'cross-lines', a: 'A', b: 'B1', c: 'B', d: 'A1' },
+    ] satisfies PointDef[]) {
+      const snapshot = crossing('cube', def);
+      expect(snapshot, JSON.stringify(def)).not.toBeNull();
+      expect(snapshot && FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
+      expect(
+        snapshot &&
+          Object.values(snapshot.sources)
+            .filter((source) => source.origin.kind === 'point-definition' && source.origin.point === 'X')
+            .map((source) => source.claim.kind),
+      ).toEqual(['on-line', 'on-line']);
+    }
+    // Two medians of a triangle of the cube's base: the midpoints are authored.
+    const medians: PointDef[] = [
+      { kind: 'midpoint', a: 'B', b: 'C' },
+      { kind: 'midpoint', a: 'A', b: 'C' },
+    ];
+    expect(crossing('cube', { kind: 'cross-lines', a: 'A', b: 'Y0', c: 'B', d: 'Y1' }, medians)).not.toBeNull();
+    // Space diagonals, a diagonal and a side, a median and a non-median and medians of two midpoints on one side are no theorem.
+    expect(crossing('cube', { kind: 'cross-lines', a: 'A', b: 'C1', c: 'B', d: 'D1' })).toBeNull();
+    expect(crossing('cube', { kind: 'cross-lines', a: 'A', b: 'C', c: 'A', d: 'B' })).toBeNull();
+    expect(crossing('cube', { kind: 'cross-lines', a: 'A', b: 'C', c: 'B', d: 'B1' })).toBeNull();
+    expect(
+      crossing('cube', { kind: 'cross-lines', a: 'A', b: 'Y0', c: 'B', d: 'Y1' }, [medians[0], { kind: 'midpoint', a: 'C', b: 'B' }]),
+    ).toBeNull();
+    expect(
+      crossing('cube', { kind: 'cross-lines', a: 'A', b: 'Y0', c: 'B', d: 'Y1' }, [
+        medians[0],
+        { kind: 'on-line', a: 'A', b: 'C', t: '1/3' },
+      ]),
+    ).toBeNull();
   });
 
   it.each([

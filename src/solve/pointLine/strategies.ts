@@ -1,3 +1,4 @@
+import { figureCapabilities } from '../rules/figureCapabilities';
 import { recipeAlternatives } from '../planning/recipeAlternatives';
 /** Finite point-line recipes; geometric predicates select witnesses, while demands prove them. */
 import { radEq, radFromRat } from '../../math/rad';
@@ -133,7 +134,7 @@ function measuredRightTriangle(spine: MetricSpine, at: string, a: string, b: str
 
 /** The short diagonal and adjacent side of a regular hexagon form an endpoint altitude. */
 function hexagonalAltitude(base: ProofSnapshot, point: string, line: LineRef): DistanceRecipe | null {
-  const figure = base.figure;
+  const figure = figureCapabilities(base.figure);
   if (figure?.kind !== 'regular-prism' || figure.bottom.length !== 6) return null;
   for (const [cycle, opposite] of [
     [figure.bottom, figure.top],
@@ -189,7 +190,7 @@ function hexagonalAltitude(base: ProofSnapshot, point: string, line: LineRef): D
 
 /** A square pyramid's apothem uses its centre-to-side radius, not two lateral edges. */
 function squareApothem(base: ProofSnapshot, point: string, line: LineRef): DistanceRecipe | null {
-  const figure = base.figure;
+  const figure = figureCapabilities(base.figure);
   if (figure?.kind !== 'regular-pyramid' || figure.base.length !== 4 || point !== figure.apex) return null;
   const at = figure.base.indexOf(line[0]);
   if (at < 0) return null;
@@ -277,6 +278,7 @@ function planes(figure: FigureSource): readonly Cycle[] {
       ];
     case 'regular-pyramid':
       return [figure.base];
+    case 'six-edge-tetrahedron':
     case 'regular-tetrahedron':
       return figure.vertices.map((omitted) => figure.vertices.filter((point) => point !== omitted));
     case 'regular-octahedron': {
@@ -295,7 +297,7 @@ function nativeNormal(figure: FigureSource, cycle: Cycle, line: LineRef): boolea
 }
 /** A normal is native, a regular pyramid's centre height, or a proved two-direction criterion. */
 function planeFoot(spine: MetricSpine, point: string, foot: string, plane: string, cycle: Cycle, centred: boolean): boolean {
-  const figure = spine.base.figure!;
+  const figure = figureCapabilities(spine.base.figure)!;
   if (!holds(spine.snapshot, { kind: 'foot-plane', point, foot, plane }) || !spine.membership(foot, { kind: 'plane', plane })) return false;
   if (centred && (figure.kind === 'regular-pyramid' || figure.kind === 'regular-tetrahedron')) {
     const centre: ClaimDemand = { kind: 'polygon-centre', point: foot, cycle };
@@ -344,7 +346,7 @@ function planeFoot(spine: MetricSpine, point: string, foot: string, plane: strin
   return true;
 }
 function threePlan(base: ProofSnapshot, point: string, line: LineRef): DistanceRecipe | null {
-  for (const cycle of planes(base.figure!)
+  for (const cycle of planes(figureCapabilities(base.figure)!)
     .slice()
     .sort((a, b) => compare(stableKey(a), stableKey(b)))) {
     // Native endpoints or their authored affine closure must lie in this declared plane.
@@ -354,7 +356,7 @@ function threePlan(base: ProofSnapshot, point: string, line: LineRef): DistanceR
     const candidates = Object.keys(base.points)
       .sort(compare)
       .filter((foot) => holds(probe.snapshot, { kind: 'foot-plane', point, plane, foot }));
-    const f = base.figure!;
+    const f = figureCapabilities(base.figure)!;
     const centreEligible =
       (f.kind === 'regular-pyramid' && point === f.apex) ||
       (f.kind === 'regular-tetrahedron' && !cycle.includes(point) && f.vertices.includes(point)) ||
@@ -431,7 +433,14 @@ function threePlan(base: ProofSnapshot, point: string, line: LineRef): DistanceR
 }
 
 export const planPointLine: DistancePlanner = ({ question, base, context, route }) => {
-  if (question.kind !== 'distance-point-line' || context.method !== 'synthetic' || route || !base.figure || !base.admission) return [];
+  if (
+    question.kind !== 'distance-point-line' ||
+    context.method !== 'synthetic' ||
+    route ||
+    !figureCapabilities(base.figure) ||
+    !base.admission
+  )
+    return [];
   const line = metricLine(...question.line),
     point = question.point;
   // The selected closure is finite; unsupported/deep recurrences never become an admission promise.

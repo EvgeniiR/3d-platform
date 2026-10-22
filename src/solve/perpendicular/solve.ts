@@ -1,5 +1,5 @@
 import { constructionSchedule } from '../planning/constructionSchedule';
-import { compete, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { compete, ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
 import { factKey, hasSnapshotIdentity, immutable, stableKey } from '../claim/identity';
 import type { GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
 import { focusRules } from '../planning/focus';
@@ -90,6 +90,7 @@ export function solvePreparedPerpendicular(
       goal: (claim) => requestedPerpendicular(task.question, claim) !== null,
       goalPolicy: perpendicularGoalPolicy(snapshot, task.question),
     })),
+    teaching: { domain: 'perpendicular' },
     candidateBudget: options.candidateBudget,
     context: task.context,
     authority: FIGURE_AUTHORITY,
@@ -98,6 +99,8 @@ export function solvePreparedPerpendicular(
     limits: options.limits,
     readValue: (_plan, claim) => requestedPerpendicular(task.question, claim),
     equalValues: (a, b) => factKey(a) === factKey(b),
+    finalize: (plan, proof, renderPlan) =>
+      renderPerpendicularSolution(plan.snapshot, proof, options.rules, task.question, ordinaryRenderPlan(renderPlan)),
   });
   const result = {
     ...searched,
@@ -106,13 +109,7 @@ export function solvePreparedPerpendicular(
   };
   if (result.status !== 'proved') return result;
   try {
-    const { solution, plan, rendered } = renderPerpendicularSolution(
-      result.snapshot,
-      result.proof,
-      options.rules,
-      task.question,
-      result.renderPlan,
-    );
+    const { solution, plan, rendered } = result.finalized as ReturnType<typeof renderPerpendicularSolution>;
     return {
       ...result,
       finish: 'semantic-proof',

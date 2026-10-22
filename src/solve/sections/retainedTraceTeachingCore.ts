@@ -22,6 +22,8 @@ const CORNER_RULES = new Set([
   'incidence.point-on-contained-line',
   'position.native-outside',
   'position.division-outside',
+  'position.parallel-line-plane',
+  'position.parallel-carrier-outside',
   'incidence.noncollinear-plane',
   'construction.division',
   'construction.midpoint',
@@ -59,6 +61,7 @@ const CORNER_RULES = new Set([
   'section.menelaus',
 ]);
 const METRIC_RULES = new Set([
+  'metric.congruent-right-triangles',
   'parallel.perpendicular-transfer',
   'perpendicular.parallel-normal',
   'perpendicular.three',
@@ -179,11 +182,11 @@ export function checkedTraceTeaching(
     );
   const coverage = new Map<TeachingRow, readonly Claim[]>();
   const row = (app: Application, emit: TeachingRow['emit'], coveredOutputs?: readonly Claim[]): TeachingRow => {
-    const item = { app: app.id, emit };
     const used = consumed(app);
     const claims = coveredOutputs ?? (used.length === 1 ? used : []);
     if (claims.some((claim) => !app.outputs.some((out) => factKey(out) === factKey(claim))))
       throw Error('Foreign teaching conclusion coverage');
+    const item = { app: app.id, emit, conclusions: claims };
     coverage.set(item, claims);
     return item;
   };

@@ -12,7 +12,15 @@ const CONGRUENCE_NOTES = {
     'Треугольники равны по трём сторонам. Равные направленные доли дают равные отрезки из соответствующих вершин. Поэтому меньшие треугольники равны по двум сторонам и углу между ними; соответствующие стороны равны.',
 } as const;
 export const sectionCongruenceProfile = (app: Application) =>
-  app.rule in CONGRUENCE_NOTES ? (app.rule === 'metric.congruent-right-triangles' ? 3 : 5) : null;
+  app.rule in CONGRUENCE_NOTES
+    ? app.rule === 'metric.congruent-right-triangles'
+      ? 3
+      : app.rule === 'section.pyramid-lateral-congruence'
+        ? app.binding.kind === 'section.pyramid-lateral-congruence' && app.binding.cycle.length === 3
+          ? 2
+          : app.outputs.length
+        : 5
+    : null;
 export function createSectionCongruenceTemplate(): AngleFragmentRenderer {
   return (app, { naming, onUse }) => {
     const b = app.binding;
@@ -49,7 +57,10 @@ export function createSectionCongruenceTemplate(): AngleFragmentRenderer {
       segments = app.outputs.flatMap((c) => (c.kind === 'equal-length' ? [c.first, c.second] : []));
     return {
       title: tr(b.kind === 'section.pyramid-lateral-congruence' ? 'Равенство боковых рёбер' : 'Равенство соответствующих отрезков'),
-      lines: app.outputs.flatMap((c) => (c.kind === 'equal-length' ? [`${n.line(c.first)}=${n.line(c.second)}`] : [])),
+      lines:
+        b.kind === 'section.pyramid-lateral-congruence' && b.cycle.length === 3
+          ? [b.cycle.map((p) => n.line([b.apex, p])).join('='), b.cycle.map((p, i) => n.line([p, b.cycle[(i + 1) % 3]])).join('=')]
+          : app.outputs.flatMap((c) => (c.kind === 'equal-length' ? [`${n.line(c.first)}=${n.line(c.second)}`] : [])),
       notes: [tr(CONGRUENCE_NOTES[b.kind])],
       segments,
       uses: segments.flat(),

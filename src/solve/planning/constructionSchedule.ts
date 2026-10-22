@@ -33,6 +33,9 @@ export function constructionSchedule(recipe: { readonly demands: readonly RuleDe
                 : 'native-normal'
           }`
         : (technique ?? 'school-inference'),
+    // Role-witness variants of one construction share the requested theorems, so they form one approach
+    // and cannot crowd out a recipe that argues through different theorems.
+    ...(kinds.size ? { searchApproach: [...kinds].sort().join('+') } : {}),
     searchPriority: recipe.demands.reduce((work, demand) => work + 1 + demand.facts.length, 0),
   };
 }

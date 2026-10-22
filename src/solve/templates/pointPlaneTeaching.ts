@@ -5,6 +5,7 @@ import { radDiv, radEq, radFromInt } from '../../math/rad';
 import type { Application, AppId, RenderBlock, ReplayedProof, ProofSnapshot } from '../claim/types';
 import { consumedSlots, formulaProfile } from './math';
 import { fittedRows, givenLengthRows } from './givenLengths';
+import { isCubeEdge } from './inverseDimensions';
 import { groupTextbookBlocks } from './textbookPerpendicular';
 
 export interface LateralVolumeTeaching {
@@ -111,6 +112,7 @@ export function groupPointPlaneBlocks(blocks: readonly RenderBlock[], proof: Rep
   const groups = groupTextbookBlocks(blocks, proof);
   const needed = consumedSlots(proof);
   const archive = new Map(proof.applications.map((app) => [app.id, app]));
+  mergeCubeEdges(groups, proof);
   for (const app of proof.applications) {
     const parent = app.premises
       .map((ref) => archive.get(ref.app)!)
@@ -119,10 +121,10 @@ export function groupPointPlaneBlocks(blocks: readonly RenderBlock[], proof: Rep
           ? candidate.rule.startsWith('area.')
           : app.rule === 'distance.perpendicular'
             ? candidate.rule === 'metric.right-triangle-altitude'
-            : app.rule === 'regular.side-altitude'
+            : ['regular.side-altitude', 'metric.isosceles-altitude'].includes(app.rule)
               ? candidate.binding.kind === 'construction.midpoint' &&
-                app.binding.kind === 'regular.side-altitude' &&
-                candidate.binding.point === app.binding.foot
+                (app.binding.kind === 'regular.side-altitude' || app.binding.kind === 'metric.isosceles-altitude') &&
+                candidate.binding.point === (app.binding.kind === 'regular.side-altitude' ? app.binding.foot : app.binding.midpoint)
               : false,
       );
     if (!parent) continue;
@@ -167,7 +169,7 @@ export function pointPlaneParagraph(applications: readonly Application[]): boole
   const has = (rule: string) => applications.some((app) => app.rule === rule);
   const volume = has('volume.base-height') && applications.filter((app) => app.rule.startsWith('area.')).length === 1;
   const altitude = has('metric.right-triangle-altitude') && has('distance.perpendicular');
-  const median = has('construction.midpoint') && has('regular.side-altitude');
+  const median = has('construction.midpoint') && (has('regular.side-altitude') || has('metric.isosceles-altitude'));
   return (
     (volume || altitude || median) &&
     applications.every(
@@ -181,7 +183,7 @@ export function pointPlaneParagraph(applications: readonly Application[]): boole
           'perpendicular.two-directions',
           'pyramid.height-direction',
           'pyramid.stated-height',
-          ...(median ? ['construction.midpoint', 'regular.side-altitude'] : []),
+          ...(median ? ['construction.midpoint', 'regular.side-altitude', 'metric.isosceles-altitude'] : []),
           ...(volume
             ? ['area.right-triangle', 'area.base-altitude', 'area.equilateral', 'volume.base-height']
             : ['metric.pythagoras', 'metric.right-triangle-altitude', 'distance.perpendicular']),
@@ -360,4 +362,27 @@ export function inversePyramidPreparationNote(
     tr('Высота {{0}} проходит через центр и перпендикулярна основанию и прямым в нём.', [names.plainLine(normal.apex, normal.centre)]),
   );
   return notes.join(' ');
+}
+
+/**
+ * The edges of a cube are one length: when the proof derives each of them from the same stated diagonal, the several
+ * derivations form one step ("all edges of the cube are equal") instead of one step per edge. Only blocks that consist
+ * of the source, its definition and these derivations are joined, and only while their rows fit one step.
+ */
+export function mergeCubeEdges(groups: AppId[][], proof: ReplayedProof): AppId[][] {
+  const archive = new Map(proof.applications.map((app) => [app.id, app])),
+    needed = consumedSlots(proof);
+  const plain = (app: Application) => app.rule === 'source.admit' || app.rule === 'definition.box' || app.rule.startsWith('incidence.');
+  const edgeBlocks = groups.filter((group) => {
+    const members = group.map((id) => archive.get(id)!);
+    return members.some(isCubeEdge) && members.every((app) => isCubeEdge(app) || plain(app));
+  });
+  if (edgeBlocks.length < 2) return groups;
+  const members = edgeBlocks.flat().map((id) => archive.get(id)!);
+  const rows = members.reduce((sum, member) => sum + formulaProfile(member, needed), 0) + givenLengthRows(members, needed);
+  if (fittedRows(members, rows, needed) > 9 || members.flatMap((member) => member.introduces).length > 0) return groups;
+  const first = groups.indexOf(edgeBlocks[0]);
+  groups[first] = edgeBlocks.flat();
+  for (const block of edgeBlocks.slice(1)) groups.splice(groups.indexOf(block), 1);
+  return groups;
 }

@@ -3,6 +3,7 @@ import { setAppLocale } from '../i18n/locale';
 import { PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../math/dimension';
 import * as methods from '../solve/methods';
 import * as coordinate from '../solve/coordinates/publicAdapter';
+import * as pointPlane from '../solve/pointPlane/solve';
 import { solve, solveAmong } from '../solve/solvers';
 import type { SolutionMethod } from '../solve/types';
 import { LIBRARY, loadLibraryTask } from '../tasks/library';
@@ -44,6 +45,54 @@ describe('worker solver execution', () => {
       asked.mockClear();
       run('another-key', { ...input, chapter: 'volumes', method: 'coordinate' });
       expect(asked).toHaveBeenCalledTimes(2);
+      asked.mockClear();
+      const restricted = run('same-key', { ...input, method: 'coordinate', curriculum: { provenance: 'explicit', chapters: ['foundations'] } });
+      expect(asked).not.toHaveBeenCalled();
+      if (restricted[0].type !== 'selected') throw Error('Expected selected response');
+      expect(restricted[0].outcome.ok).toBe(false);
+      expect(restricted[0].outcome.search?.reason).toBe('explicit-curriculum-unverified');
+    } finally {
+      asked.mockRestore();
+    }
+  });
+
+  it('partitions supported school proofs by explicit material across cloned messages with the same caller key', () => {
+    const { kind, input } = fixture('cube-distance-point-plane');
+    const execute = createSolverExecutor();
+    const asked = vi.spyOn(pointPlane, 'solvePreparedPointPlane');
+    const syntheticCalls = () => asked.mock.calls.filter(([prepared]) => prepared.context.method === 'synthetic').length;
+    const run = (curriculum?: typeof input.curriculum) => {
+      const responses: SolverResponse[] = [];
+      execute(structuredClone({ id: 1, request: { key: 'same-key', kind, locale: 'ru',
+        input: { ...input, method: 'synthetic', ...(curriculum ? { curriculum } : {}) },
+      } }), (response) => responses.push(response));
+      if (responses[0].type !== 'selected') throw Error('Expected selected response');
+      return responses[0].outcome;
+    };
+    const curriculum = { provenance: 'explicit' as const,
+      chapters: ['foundations', 'planimetry', 'parallelism', 'perpendicularity', 'polyhedra'] as const };
+    try {
+      const unrestricted = run();
+      expect(unrestricted.ok).toBe(true);
+      expect(syntheticCalls()).toBe(1);
+      expect(run()).toEqual(unrestricted);
+      expect(syntheticCalls()).toBe(1);
+      const restricted = run(curriculum);
+      expect(restricted.ok).toBe(true);
+      expect(syntheticCalls()).toBe(2);
+      if (!restricted.ok || restricted.diagnostics?.kind !== 'semantic-proof') throw Error('Missing school certificate');
+      expect(restricted.diagnostics.proof.context.curriculum).toEqual(curriculum);
+      expect(run(structuredClone(curriculum))).toEqual(restricted);
+      expect(syntheticCalls()).toBe(2);
+      expect(run()).toEqual(unrestricted);
+      expect(syntheticCalls()).toBe(2);
+      const excluded = { provenance: 'explicit' as const, chapters: ['foundations'] as const };
+      expect(run(excluded).ok).toBe(false);
+      expect(syntheticCalls()).toBe(3);
+      expect(run(excluded).ok).toBe(false);
+      expect(syntheticCalls()).toBe(3);
+      expect(run(curriculum)).toEqual(restricted);
+      expect(syntheticCalls()).toBe(3);
     } finally {
       asked.mockRestore();
     }

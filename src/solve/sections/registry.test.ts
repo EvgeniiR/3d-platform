@@ -53,19 +53,19 @@ describe('section theorem registry', () => {
         if (prepared.status !== 'ready') throw Error(prepared.reason);
         expect(prepared.capability).toMatchObject({ family: 'native-section', orbit });
         expect(prepared.context).toEqual({ method, chapter: 'planimetry', allowBeyondSyllabus: false });
-        expect(prepared.plans).toHaveLength(1);
+        expect(prepared.plans.length).toBeGreaterThan(0);
+        expect(new Set(prepared.plans.map((plan) => plan.recipe.id)).size).toBe(prepared.plans.length);
         const { recipe, snapshot, limits } = prepared.plans[0];
         expect(SECTION_AUTHORITY.validate(snapshot)).toBe(true);
         expect(recipe.question).toEqual(prepared.question);
-        expect(limits).toEqual({ goalCorners: 0, auxiliaries: 3 });
+        expect(limits).toEqual({ goalCorners: 0, auxiliaries: 8 });
         expect(recipe.goalCorners).toEqual([]);
         expect(Object.keys(recipe.auxiliaries)).toHaveLength(orbit === 'pyramid12-axial-triangle' ? 1 : 0);
         expect(recipe.traceEvents).toHaveLength(recipe.cycle.length);
         expect(recipe.ruleIds.every((id) => SECTION_RULES.some((rule) => rule.id === id))).toBe(true);
         expect(recipe.demands.some((d) => d.binding.kind === 'section.area-goal')).toBe(true);
       }
-      expect(prepareSection(original, 'section-kind', SECTION_AREA_PLANNERS).status).toBe('outside-framework');
-      expect(prepareSection({ ...original, route: { kind: 'traces', sections: [] } }, 'section', SECTION_AREA_PLANNERS)).toEqual({
+      expect(prepareSection({ ...original, route: { kind: 'traces', sections: [] } }, 'section', SECTION_AREA_PLANNERS)).toMatchObject({
         status: 'outside-framework',
         reason: 'route',
       });
@@ -104,19 +104,19 @@ describe('section theorem registry', () => {
         expect(prepared.status).toBe('ready');
         if (prepared.status !== 'ready') throw Error(prepared.reason);
         expect(prepared.capability.family).toBe('homothetic-section');
-        expect(prepared.plans).toHaveLength(1);
+        expect(prepared.plans.length).toBeGreaterThan(0);
+        expect(new Set(prepared.plans.map((plan) => plan.recipe.id)).size).toBe(prepared.plans.length);
         expect(prepared.context).toEqual({ method, chapter: 'planimetry', allowBeyondSyllabus: false });
         const { recipe, snapshot, limits } = prepared.plans[0];
         expect(SECTION_AUTHORITY.validate(snapshot)).toBe(true);
         expect(recipe.ruleIds.every((id) => SECTION_RULES.some((rule) => rule.id === id))).toBe(true);
-        expect(limits).toEqual({ auxiliaries: 3, goalCorners: recipe.goalCorners.length });
+        expect(limits).toEqual({ auxiliaries: 8, goalCorners: recipe.goalCorners.length });
         expect(recipe.goalCorners).toHaveLength(orbit === 'level4' || orbit === 'line' ? 1 : orbit === 'level6' ? 3 : 2);
         expect(Object.keys(recipe.auxiliaries).filter((p) => !recipe.goalCorners.some((g) => g.point === p)).length).toBeLessThanOrEqual(3);
         expect(recipe.traceEvents).toHaveLength(recipe.cycle.length);
         expect(recipe.demands.some((d) => d.binding.kind === 'section.area-homothety')).toBe(true);
         if (orbit === 'directions') expect(recipe.cycle).not.toContain('K');
       }
-      expect(prepareSection(input, 'section-kind', SECTION_AREA_PLANNERS).status).toBe('outside-framework');
     }
   });
   it('keeps the native partition disjoint from the one-cube and two-pyramid headline competitors', () => {
@@ -124,7 +124,10 @@ describe('section theorem registry', () => {
       const prepared = prepareSection(sectionInput(family), 'section', SECTION_AREA_PLANNERS);
       expect(prepared.status).toBe('ready');
       if (prepared.status !== 'ready') throw Error(prepared.reason);
-      expect(prepared.plans).toHaveLength(family === 'cube' ? 1 : 2);
+      expect(prepared.plans.length).toBeGreaterThanOrEqual(family === 'cube' ? 1 : 2);
+      expect(
+        prepared.generation?.filter((stage) => stage.id.startsWith('goal:')).every((stage) => stage.generated <= stage.limits.plans!),
+      ).toBe(true);
       expect(prepared.plans.every(({ recipe }) => !recipe.id.startsWith('section.native.'))).toBe(true);
     }
   });

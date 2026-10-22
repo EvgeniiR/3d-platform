@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["scripts/*.mjs", "src/**/*.test.{ts,tsx}", "server/**/*.test.ts", "e2e/**/*.spec.ts", "playwright*.ts", "tools/solve/*.mjs", "src/solve/bench/corpus.ts", "src/solve/bench/coverage.ts"],
+  "entry": ["scripts/*.mjs", "src/**/*.test.{ts,tsx}", "server/**/*.test.ts", "e2e/**/*.spec.ts", "playwright*.ts", "tools/solve/*.mjs", "src/solve/bench/corpus.ts", "src/solve/bench/coverage.ts", "src/solve/bench/atlasRun.ts", "src/solve/bench/atlasProbes.ts", "src/solve/bench/comparisonExport.ts", "src/solve/bench/atlasOracle.ts"],
   "project": ["src/**/*.{ts,tsx}", "server/**/*.ts", "e2e/**/*.ts", "scripts/*.mjs", "*.ts", "tools/solve/*.mjs"],
   "ignoreBinaries": ["ffmpeg"]
 }

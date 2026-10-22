@@ -1,4 +1,5 @@
 /** Finite declarations for native selected parents and their single authored cuts. */
+import { planSelectedShapes } from './selectedShapeStrategies';
 import { planFaceCentreVolume } from './faceCentreStrategies';
 import { createFigureSnapshot } from '../rules/figureSources';
 import { proofContext } from '../claim/policy';
@@ -13,7 +14,6 @@ import { partConfiguration } from './authority';
 import { samePartBody, type PartQuestion, type PartRecipe } from './types';
 
 export function planPartVolume(snapshot: ProofSnapshot, question: PartQuestion): readonly PartRecipe[] {
-  if (question.kind === 'solid-volume' && snapshot.figure?.kind !== 'box' && snapshot.figure?.kind !== 'regular-pyramid') return [];
   if (
     snapshot.figure?.kind === 'regular-pyramid' &&
     snapshot.admission &&
@@ -24,6 +24,9 @@ export function planPartVolume(snapshot: ProofSnapshot, question: PartQuestion):
   }
   const configuration = partConfiguration(snapshot, question);
   if (!configuration) return [];
+  if (configuration.family === 'selected-shape') return planSelectedShapes(snapshot, configuration, question);
+  if (question.kind === 'solid-surface-area' || question.kind === 'polyhedron-kind') return [];
+  if (question.kind === 'solid-volume' && snapshot.figure?.kind !== 'box' && snapshot.figure?.kind !== 'regular-pyramid') return [];
   if (configuration.family === 'face-centres') return planFaceCentreVolume(snapshot, configuration);
   if (configuration.family === 'pyramid') return planPyramidParts(snapshot, question, configuration);
   const { tetra, cut, roles } = configuration,
@@ -103,7 +106,7 @@ export function planPartVolume(snapshot: ProofSnapshot, question: PartQuestion):
 
 function planPyramidParts(
   snapshot: ProofSnapshot,
-  question: PartQuestion,
+  question: Exclude<PartQuestion, { kind: 'solid-surface-area' | 'polyhedron-kind' }>,
   config: Extract<import('./types').PartConfiguration, { family: 'pyramid' }>,
 ): readonly PartRecipe[] {
   const { apex, base, cut, roles } = config,

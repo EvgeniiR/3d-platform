@@ -84,7 +84,7 @@ describe('shared metric demands for finite distance recipes', () => {
     }
   });
   it('allows either already proved endpoint radius in a shared multi-chord proposal', () => {
-    const base = createFigureSnapshot(templateScene('prism', { n: '6', a: '2', h: '3' }), ['A', 'C', 'E'], {}, {})!;
+    const base = createFigureSnapshot(templateScene('prism', { n: '12', a: '2', h: '3' }), ['A', 'C', 'E'], {}, {})!;
     const spine = new MetricSpine(base);
     expect(spine.ensureLength('E', 'A')).toBe(true);
     expect(spine.ensureLength('A', 'C')).toBe(true);

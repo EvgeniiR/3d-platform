@@ -86,6 +86,7 @@ export function createSolverService(
         if (!isCurrent() || data.id !== id || data.key !== request.key) return;
         switch (data.type) {
           case 'selected':
+            if (selectedReady) return;
             if (pending) {
               promote();
               return;
@@ -94,12 +95,19 @@ export function createSolverService(
             publish({ ...snapshot, status: 'ready', outcome: data.outcome });
             break;
           case 'methods':
+            if (!selectedReady) return;
             if (pending) {
               promote();
               return;
             }
             busy = false;
-            publish({ ...snapshot, methods: data.methods, outcome: data.outcome ?? snapshot.outcome });
+            // Availability can refine a refusal's advice, but never publish a
+            // different proof after a walkthrough has received its first result.
+            publish({
+              ...snapshot,
+              methods: data.methods,
+              outcome: snapshot.outcome && !snapshot.outcome.ok && data.outcome && !data.outcome.ok ? data.outcome : snapshot.outcome,
+            });
             break;
           case 'error':
             fail(data.error);

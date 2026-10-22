@@ -14,7 +14,8 @@
  * A whole number that becomes a fraction (`a/2` for an odd `a`) and `k√m` that becomes `p√m/q` are odd-number
  * effects, not difficulty, and are allowed.
  *
- * A line that cannot be aligned (another number of lines, of facts or of equals signs) or a piece that one of the
+ * A chain of equalities that is longer on one side, from the same left side, is compared by the value it arrives at.
+ * A line that cannot be aligned (another number of lines or of facts, another left side with another number of equals signs) or a piece that one of the
  * two sides does not read is not a reason to reject; it is counted, so that a test can show how much of the
  * solutions the gate really looks at.
  */
@@ -102,14 +103,21 @@ export function compareSolutionSteps(original: readonly StepLines[], candidate: 
       }
       const left = factsOf(line);
       const right = factsOf(counterpart);
-      if (left.length !== right.length || left.some((fact, at) => fact.length !== right[at].length)) {
+      // A chain that stops earlier on the other side (`|AB|=\sqrt{100}=10` against `|AB|=\sqrt{85}`, where a root
+      // simplifies on one side only) is compared by the value it arrives at, when both start from the same left side.
+      const arrival = (fact: string[], other: string[]) =>
+        fact.length !== other.length && fact.length > 1 && other.length > 1 && fact[0].trim() === other[0].trim();
+      if (left.length !== right.length || left.some((fact, at) => fact.length !== right[at].length && !arrival(fact, right[at]))) {
         result.skipped += 1;
         return;
       }
       left.forEach((fact, at) =>
         fact.forEach((piece, position) => {
+          const other = right[at];
+          if (arrival(fact, other) && position !== fact.length - 1) return;
+          const counterpartPiece = arrival(fact, other) ? other[other.length - 1] : other[position];
           const before = readValue(piece);
-          const after = readValue(right[at][position]);
+          const after = readValue(counterpartPiece);
           if (!before || !after) {
             // Letters on both sides are the left of an equation, not a value; only a value read by one side is a gap.
             if (before || after) result.skipped += 1;
@@ -124,7 +132,7 @@ export function compareSolutionSteps(original: readonly StepLines[], candidate: 
             result.reason = reason;
             result.first = {
               fact: right[at]
-                .slice(0, position + 1)
+                .slice(0, arrival(fact, other) ? other.length : position + 1)
                 .map((part) => part.trim())
                 .join(' = '),
               original: piece.trim(),

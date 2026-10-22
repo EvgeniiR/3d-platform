@@ -1,0 +1,41 @@
+/** Public qualitative proofs retain the selected argument's independently replayed certificate. */
+import { tr } from '../../i18n/messages';
+import { otherMethodsTail } from '../methodSupport';
+import { noSearchDiagnostics, searchDiagnostics } from '../searchDiagnostics';
+import type { MethodSolveOutcome, SolveInput, TaskKind } from '../types';
+import { preparePosition } from './prepare';
+import { POSITION_ADAPTER_RULES } from './registry';
+import { solvePreparedPosition } from './solve';
+import type { PositionKind } from './types';
+
+const KINDS: readonly TaskKind[] = [
+  'lines-position',
+  'prove-lines-parallel',
+  'prove-lines-skew',
+  'prove-line-plane-parallel',
+  'prove-planes-parallel',
+  'prove-segments-concurrent',
+];
+export function positionOutcome(kind: TaskKind, input: SolveInput): MethodSolveOutcome | null {
+  if (input.method !== 'synthetic' || !KINDS.includes(kind)) return null;
+  const prepared = preparePosition(kind as PositionKind, input);
+  const outcome = prepared.status === 'ready' ? solvePreparedPosition(prepared, { rules: POSITION_ADAPTER_RULES }) : prepared;
+  const execution =
+    prepared.status === 'outside-framework'
+      ? noSearchDiagnostics('positions', prepared.status, prepared.reason)
+      : searchDiagnostics('positions', outcome, prepared.status === 'ready' ? prepared.context : undefined);
+  if (outcome.status === 'proved')
+    return {
+      ok: true,
+      finish: 'semantic-proof',
+      solution: outcome.solution,
+      search: execution,
+      diagnostics: { kind: 'semantic-proof', proof: outcome.proof, blocks: outcome.rendered.diagnostics },
+    };
+  return {
+    ok: false,
+    search: execution,
+    error:
+      `${tr('Для выбранных прямых, плоскостей и построений точек платформа пока не получает полного школьного доказательства их взаимного расположения.')} ${otherMethodsTail(kind, input.method)}`.trim(),
+  };
+}

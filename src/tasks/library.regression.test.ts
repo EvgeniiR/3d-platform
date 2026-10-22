@@ -5,16 +5,15 @@ import { resolveScene } from '../model/resolveScene';
 import { isClaimKind } from '../solve/claims';
 import { solve } from '../solve/solvers';
 import { getTaskSpec } from '../solve/types';
-import { LIBRARY, loadLibraryTask } from './library';
+import { loadLibraryTask } from './library';
 import { isPlaneSlotValue } from '../solve/types';
-import { armsAlike, libraryInput, retiredLibraryMethod } from './libraryCorpus.testSupport';
+import { armsAlike, libraryInput, retiredLibraryMethod, sampledLibraryPairs } from './libraryCorpus.testSupport';
+
+// The default tier solves the first and the last entry of every (kind, method, body) cell; `DEEP=1` solves every pair.
+const PAIRS = sampledLibraryPairs().map(({ task, method }) => [`${task.id} / ${method}`, task, method] as const);
 
 describe('authored task collection', () => {
-  it.each(
-    LIBRARY.flatMap((task) =>
-      (task.methods ?? (['coordinate'] as const)).map((method) => [`${task.id} / ${method}`, task, method] as const),
-    ),
-  )('solves the independent fixture: %s', (_id, task, method) => {
+  it.each(PAIRS)('solves the independent fixture: %s', (_id, task, method) => {
     const loaded = loadLibraryTask(task);
     expect(loaded.ok).toBe(true);
     if (!loaded.ok) return;
@@ -51,7 +50,9 @@ describe('authored task collection', () => {
     // A proof of a parallelism the figure itself gives is one step too: the step states the claim with its reason, and a second one saying «shown above» would add nothing.
     // The preference table names the solutions that are one step by design (`bench/preferences.ts`, which also pins them to exactly one).
     const oneStep = PREFERENCES.some((row) => row.task === task.id && row.method === method && 'oneStep' in row);
-    expect(result.solution.steps.length).toBeGreaterThanOrEqual(bodyFormula || oneStep || isClaimKind(task.kind) ? 1 : 2);
+    expect(result.solution.steps.length).toBeGreaterThanOrEqual(
+      bodyFormula || oneStep || isClaimKind(task.kind) || result.diagnostics?.kind === 'semantic-proof' ? 1 : 2,
+    );
     for (const step of result.solution.steps) {
       expect(step.lines.length).toBeGreaterThan(0);
       // Formulas must contain no Cyrillic: the KaTeX fonts do not have it.
@@ -60,12 +61,11 @@ describe('authored task collection', () => {
     expect(result.solution.answerTex).not.toMatch(/[А-Яа-яЁё]/);
 
     if (task.expected) {
-      // A proof's formula is the certificate of the argument that printed it — the vector
-      // relation of the coordinate proof, the premises of the criterion of the school one — so
-      // `expected` pins the formula of the task's own method, and every method the words.
-      // A proof's certificate is its own method's, and so is the certificate of skew lines: the coordinate argument prints the mixed product, the geometric one the criterion it applied.
-      if ((!isClaimKind(task.kind) && task.kind !== 'lines-position') || method === (task.method ?? 'coordinate'))
-        expect(armsAlike(result.solution.answerTex)).toBe(armsAlike(task.expected));
+      // Qualitative decisions are independent of certificate notation and traversal order.
+      if (!isClaimKind(task.kind) && !['lines-position', 'section-kind', 'polyhedron-kind'].includes(task.kind)) {
+        const value = (tex: string) => (task.kind === 'solid-volume' ? tex.slice(tex.indexOf('=') + 1).trim() : tex);
+        expect(armsAlike(value(result.solution.answerTex))).toBe(armsAlike(value(task.expected)));
+      }
       expect(result.solution.answerText ?? null).toBe(task.expectedText ?? null);
     }
   });

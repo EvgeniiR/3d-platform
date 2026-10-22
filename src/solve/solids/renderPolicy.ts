@@ -8,15 +8,27 @@ import { factKey } from '../claim/identity';
 import type { Application, ProofSnapshot, RenderBlock, RenderPolicy, ReplayedProof } from '../claim/types';
 import { consumedSlots } from '../templates/math';
 import { distanceFormulaProfile } from '../templates/distanceMath';
+import { angleMetricProfile } from '../templates/angleMetric';
+import { sectionMetricDirectionProfile } from '../templates/sectionMetricDirections';
 import { sectionShapesProfile } from '../templates/sectionShapes';
 import { sectionAreaProfile } from '../templates/sectionAreas';
 import { sectionPointLabelBound, sectionIncidenceProfile } from '../templates/sectionIncidence';
+import { sectionRatiosProfile } from '../templates/sectionRatios';
+import { selectedBodyNoteProfile, selectedBodyProfile } from '../templates/selectedBodies';
 import { solidFormulaProfile } from '../templates/solids';
 import { solidMeasuresNoteProfile, solidMeasuresProfile } from '../templates/solidMeasures';
 import { nativeSolidPropertiesNoteProfile, nativeSolidPropertiesProfile } from '../templates/nativeSolidProperties';
 import { pyramidAltitudeNoteProfile, pyramidAltitudeProfile } from '../templates/pyramidAltitude';
 import { sectionNoteEnvelope } from '../sections/renderPolicy';
-import { nativeApothemFragmentProfile, nativeSolidGroups, nativeTetrahedronFragmentProfile } from './nativePresentation';
+import {
+  nativeApothemFragmentProfile,
+  nativeBoxFragmentProfile,
+  nativeHexagonFragmentProfile,
+  nativeOctahedronFragmentProfile,
+  nativeOctagonFragmentProfile,
+  nativeSolidGroups,
+  nativeTetrahedronFragmentProfile,
+} from './nativePresentation';
 import { triangularPyramidGroups, triangularPyramidProfile } from './triangularPyramidTeaching';
 
 export const HEXAGON_RADIUS_NOTE =
@@ -170,6 +182,7 @@ function extendedNoteProfile(app: Application, snapshot: ProofSnapshot, proof: R
     );
   if (b.kind === 'regular.central-angle') return 135;
   if (b.kind === 'regular.chord') return 145;
+  if (b.kind === 'volume.trirectangular') return 163;
   if (b.kind === 'volume.base-height') return 145 + [...b.base, b.apex, b.foot].reduce((sum, id) => sum + point(id), 0);
   return sectionNoteEnvelope(app, snapshot, proof);
 }
@@ -192,10 +205,14 @@ export function solidBlockProfile(apps: readonly Application[], snapshot: ProofS
     ).length;
     const shape = nativeShapeProfile(app, snapshot, proof),
       pair = pairs.find((pair) => pair.includes(app)),
-      native =
-        triangularPyramidProfile(app, snapshot, proof) ??
+      native: { rows?: number; notes?: number } | null =
+        nativeBoxFragmentProfile(app, snapshot, proof, apps) ??
+        nativeHexagonFragmentProfile(app, snapshot, proof) ??
+        nativeOctahedronFragmentProfile(app, snapshot, proof, apps) ??
+        nativeOctagonFragmentProfile(app, snapshot, proof, apps) ??
+        triangularPyramidProfile(app, snapshot, proof, apps) ??
         nativeTetrahedronFragmentProfile(app, snapshot, proof) ??
-        nativeApothemFragmentProfile(app, snapshot, proof);
+        nativeApothemFragmentProfile(app, snapshot, proof, apps);
     rows +=
       native?.rows ??
       (app.rule === 'source.admit'
@@ -213,13 +230,18 @@ export function solidBlockProfile(apps: readonly Application[], snapshot: ProofS
               nativeSolidPropertiesProfile(app, consumed) ??
               solidMeasuresProfile(app, consumed, proof, apps) ??
               solidFormulaProfile(app, consumed) ??
+              selectedBodyProfile(app) ??
               sectionIncidenceProfile(app, consumed) ??
               faceCentreProfile(app) ??
               sectionAreaProfile(app, consumed) ??
               sectionShapesProfile(app, consumed) ??
-              distanceFormulaProfile(app, consumed)));
-    let size = native?.notes ?? shape?.notes ?? NOTES[app.rule] ?? extendedNoteProfile(app, snapshot, proof, apps);
-    if (app.binding.kind === 'regular.radius' && app.binding.cycle.length === 6 && !app.binding.sideMidpoint)
+              sectionRatiosProfile(app, consumed) ??
+              distanceFormulaProfile(app, consumed) ??
+              (app.binding.kind === 'perpendicular.parallel-normal' ? sectionMetricDirectionProfile(app) : null) ??
+              angleMetricProfile(app, consumed)));
+    let size =
+      native?.notes ?? shape?.notes ?? selectedBodyNoteProfile(app) ?? NOTES[app.rule] ?? extendedNoteProfile(app, snapshot, proof, apps);
+    if (native?.notes === undefined && app.binding.kind === 'regular.radius' && app.binding.cycle.length === 6 && !app.binding.sideMidpoint)
       size = pair ? (pair[0] === app ? 0 : noteBound(HEXAGON_RADIUS_NOTE)) : noteBound(HEXAGON_SINGLE_NOTE);
     if (app.rule === 'source.admit') {
       size = sourceRows && !sourceNote ? size : 0;
@@ -340,7 +362,7 @@ export function createSolidRenderPolicy(snapshots: readonly ProofSnapshot[]): Re
     id: 'native-solid-base-height-v1',
     partition(proof) {
       const snapshot = selected(proof),
-        groups = triangularPyramidGroups(snapshot, proof),
+        groups = triangularPyramidGroups(snapshot, proof) ?? nativeSolidGroups(snapshot, proof),
         archive = new Map(proof.applications.map((app) => [app.id, app]));
       if (proof.applications.some((app) => app.rule === 'volume.bipyramid-sum')) {
         const owner = teachingGroups(proof),
@@ -359,7 +381,7 @@ export function createSolidRenderPolicy(snapshots: readonly ProofSnapshot[]): Re
         if (owner.remaining().length) throw Error('Incomplete bipyramid teaching motifs');
         return result;
       }
-      if (!groups) return nativeSolidGroups(snapshot, proof);
+      if (!groups) return null;
       // Direct triangular-pyramid paragraphs own their boundaries only while complete fragments fit.
       // Alternative checked producers retain the ordinary bounded partition instead.
       return groups.every((group) => {

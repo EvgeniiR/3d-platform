@@ -1363,8 +1363,8 @@ describe('the section-kind task', () => {
     expect(
       errorPaths(
         authored({
-          taskKind: 'angle-line-plane',
-          slots: { line: ['A', 'B'], plane: { refs: ['A', 'B', 'C1', 'D'], form: 'parallel-line' } },
+          taskKind: 'plane-equation',
+          slots: { plane: { refs: ['A', 'B', 'C1', 'D'], form: 'parallel-line' } },
         }),
       ).length,
     ).toBeGreaterThan(0);
@@ -2001,7 +2001,7 @@ describe('a plane given by parallelism in the document', () => {
     }
   });
 
-  it('holds a plane given by parallelism in the section task field, and only there', () => {
+  it('holds a parallel definition in accepting plane fields and refuses it in three-point fields', () => {
     const task = (slots: Record<string, unknown>, taskKind = 'section') =>
       authored({
         taskKind,
@@ -2024,9 +2024,9 @@ describe('a plane given by parallelism in the document', () => {
     const again = parseDocument(JSON.parse(text));
     expect(again.ok && JSON.stringify(canonicalDocument(again.document))).toBe(text);
 
-    // Every other plane field keeps three points and says so.
-    expect(errorPaths(task({ line: ['A', 'B'], plane }, 'angle-line-plane'))).toEqual(['slots.plane']);
-    expect(parseDocument(task({ line: ['A', 'B'], plane }, 'angle-line-plane')).ok).toBe(false);
+    // A three-point-only field refuses a parallel definition.
+    expect(errorPaths(task({ plane }, 'plane-equation'))).toEqual(['slots.plane']);
+    expect(parseDocument(task({ plane }, 'plane-equation')).ok).toBe(false);
     // A plane through three points is a list; an object is only ever a parallel form.
     expect(errorPaths(task({ plane: { refs: ['K', 'L', 'S'] } }))).toEqual(['slots.plane.form']);
     expect(errorPaths(task({ plane: { refs: ['K', 'L', 'S', 'C'], form: 'parallel' } }))).toEqual(['slots.plane.form']);

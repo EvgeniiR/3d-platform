@@ -346,6 +346,8 @@ export interface Candidate {
 }
 
 export interface TraceContext {
+  /** The task; the walk choice asks the ratio engine which corners a walk leaves underived. */
+  input: SolveInput;
   names: readonly { at: V3; name: string }[];
   target: readonly V3[] | null;
   field: GivenPlane;

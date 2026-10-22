@@ -140,7 +140,7 @@ test('a finger dragged past the canvas edge does not cause an abrupt jump', asyn
   await expect(page.getByRole('button', { name: 'Отменить' })).toBeDisabled();
 });
 
-test('a finger tap on a face places a point even though the finger trembles', async ({ page }) => {
+test('a finger tap on a face places a point even though the finger trembles', { tag: '@smoke' }, async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await openObjectCatalog(page);
 
@@ -183,7 +183,7 @@ test('undo and redo work with on-screen buttons', async ({ page }) => {
  * an unfinished polyhedron presented as a failure. No test of an individual function
  * saw them, because each one began with "first choose a task type".
  */
-test('the first visit and a reload both give a neutral workspace', async ({ page }) => {
+test('the first visit and a reload both give a neutral workspace', { tag: '@smoke' }, async ({ page }) => {
   for (const stage of ['first visit', 'reload'] as const) {
     // Opening from scratch, not over the state left by the shared beforeEach.
     if (stage === 'first visit') await page.goto('/');
@@ -473,55 +473,59 @@ test('circle tools are usable by touch and resume without an active construction
   await expect(page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row')).toHaveCount(4);
 });
 
-test('the classroom board switches prepared methods with visible controls and reloads the chosen explanation', async ({ page }) => {
-  await useCoarsePointer(page);
-  await page.goto('/');
-  await waitForScene(page);
-  await libraryButton(page).tap();
-  const library = libraryDialog(page);
-  await library.getByRole('tab', { name: 'Задачник', exact: true }).tap();
-  await library.getByRole('button', { name: 'Все задачи' }).tap();
-  await library.locator('.library-item').filter({ hasText: 'Куб: расстояние от A до плоскости BDC₁' }).tap();
-  await library.getByRole('button', { name: 'Открыть задачу', exact: true }).tap();
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute(
-    'placeholder',
-    'Куб: расстояние от A до плоскости BDC₁',
-  );
-  await chooseMethod(page, 'volume');
-  const card = await openWalkthrough(page, { tap: true });
-  // Solved, the choice is one line on the card; the list stands behind “Change”.
-  await expect(card.locator('.method-line')).toContainText('Метод объёмов');
-  await expect(card.getByRole('group', { name: 'Метод решения', exact: true })).toHaveCount(0);
-  await waitForStoredWork(page);
-  await page.reload();
-  await waitForScene(page);
-  await expectMethod(page, 'volume');
-  await expect(page.locator('.answer__value')).toHaveCount(0);
-  // A reopened lesson enters teaching directly: the walkthrough prepares the hidden proof.
-  const reopened = await openWalkthrough(page, { tap: true });
-  await reopened.getByRole('button', { name: 'Показать первый шаг', exact: true }).tap();
-  await reopened.getByRole('button', { name: 'Показать ответ', exact: true }).tap();
-  const methods = reopened.getByRole('group', { name: 'Метод решения', exact: true });
-  const change = reopened.getByRole('button', { name: /^Сменить/ });
-  expect((await change.boundingBox())!.height).toBeGreaterThanOrEqual(40);
-  await change.tap();
-  for (const row of await reopened.locator('.method-option').all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(40);
-  await methods
-    .locator('.method-option')
-    .filter({ has: page.locator('input[value="coordinate"]') })
-    .tap();
-  await expect(reopened.locator('.answer__value')).toHaveCount(0);
-  await expect(reopened.locator('.step')).toHaveCount(0);
-  await expect(reopened.getByRole('button', { name: 'Показать первый шаг', exact: true })).toBeVisible();
-  await reopened.getByRole('button', { name: 'Показать первый шаг', exact: true }).tap();
-  await expect(reopened.locator('.step')).toHaveCount(1);
-  await reopened.getByRole('button', { name: 'Вернуться к задаче', exact: true }).tap();
-  await waitForStoredWork(page);
-  await page.reload();
-  await waitForScene(page);
-  await expectMethod(page, 'coordinate');
-  await expect(page.locator('.answer__value')).toHaveCount(0);
-  await expect(page.locator('.step')).toHaveCount(0);
-  await expect(page.locator('.capture-bar')).toHaveCount(0);
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
-});
+test(
+  'the classroom board switches prepared methods with visible controls and reloads the chosen explanation',
+  { tag: '@smoke' },
+  async ({ page }) => {
+    await useCoarsePointer(page);
+    await page.goto('/');
+    await waitForScene(page);
+    await libraryButton(page).tap();
+    const library = libraryDialog(page);
+    await library.getByRole('tab', { name: 'Задачник', exact: true }).tap();
+    await library.getByRole('button', { name: 'Все задачи' }).tap();
+    await library.locator('.library-item').filter({ hasText: 'Куб: расстояние от A до плоскости BDC₁' }).tap();
+    await library.getByRole('button', { name: 'Открыть задачу', exact: true }).tap();
+    await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute(
+      'placeholder',
+      'Куб: расстояние от A до плоскости BDC₁',
+    );
+    await chooseMethod(page, 'volume');
+    const card = await openWalkthrough(page, { tap: true });
+    // Solved, the choice is one line on the card; the list stands behind “Change”.
+    await expect(card.locator('.method-line')).toContainText('Метод объёмов');
+    await expect(card.getByRole('group', { name: 'Метод решения', exact: true })).toHaveCount(0);
+    await waitForStoredWork(page);
+    await page.reload();
+    await waitForScene(page);
+    await expectMethod(page, 'volume');
+    await expect(page.locator('.answer__value')).toHaveCount(0);
+    // A reopened lesson enters teaching directly: the walkthrough prepares the hidden proof.
+    const reopened = await openWalkthrough(page, { tap: true });
+    await reopened.getByRole('button', { name: 'Показать первый шаг', exact: true }).tap();
+    await reopened.getByRole('button', { name: 'Показать ответ', exact: true }).tap();
+    const methods = reopened.getByRole('group', { name: 'Метод решения', exact: true });
+    const change = reopened.getByRole('button', { name: /^Сменить/ });
+    expect((await change.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+    await change.tap();
+    for (const row of await reopened.locator('.method-option').all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+    await methods
+      .locator('.method-option')
+      .filter({ has: page.locator('input[value="coordinate"]') })
+      .tap();
+    await expect(reopened.locator('.answer__value')).toHaveCount(0);
+    await expect(reopened.locator('.step')).toHaveCount(0);
+    await expect(reopened.getByRole('button', { name: 'Показать первый шаг', exact: true })).toBeVisible();
+    await reopened.getByRole('button', { name: 'Показать первый шаг', exact: true }).tap();
+    await expect(reopened.locator('.step')).toHaveCount(1);
+    await reopened.getByRole('button', { name: 'Вернуться к задаче', exact: true }).tap();
+    await waitForStoredWork(page);
+    await page.reload();
+    await waitForScene(page);
+    await expectMethod(page, 'coordinate');
+    await expect(page.locator('.answer__value')).toHaveCount(0);
+    await expect(page.locator('.step')).toHaveCount(0);
+    await expect(page.locator('.capture-bar')).toHaveCount(0);
+    await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+  },
+);

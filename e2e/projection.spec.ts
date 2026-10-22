@@ -122,7 +122,7 @@ test('context fit controls the projection rather than the 3D scene', async ({ pa
   await expect.poll(() => viewBoxOf(projection)).toEqual(fitted);
 });
 
-test('object selection is shared by the projection and the net', async ({ page }) => {
+test('object selection is shared by the projection and the net', { tag: '@smoke' }, async ({ page }) => {
   await openProjection(page);
   const projectedPoint = page.getByTestId('projection-point').nth(1);
   const pointId = await projectedPoint.getAttribute('data-point-id');

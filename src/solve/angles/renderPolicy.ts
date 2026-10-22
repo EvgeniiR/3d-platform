@@ -1,3 +1,5 @@
+import { teachingGroups } from '../claim/teachingGroups';
+import { parallelProjectionProfile } from '../templates/parallelProjection';
 import { structuralDiagonalGroups } from './structuralDiagonalTeaching';
 import { pyramidDihedralGroups } from './pyramidDihedralTeaching';
 import { parallelPropertiesProfile } from '../templates/parallelProperties';
@@ -9,6 +11,7 @@ import { RAD_ONE, radDiv, radEq, radFromInt, radIsZero, radSign, radSub } from '
 import { rootValue } from '../../math/format';
 import { equalityChainTex, ratioSubstitutionTex, tangentLines } from '../helpers';
 import type { Application, Claim, RenderBlock, RenderPolicy, ReplayedProof } from '../claim/types';
+import { NOTE_BUDGET } from '../types';
 import { consumedSlots, formulaProfile } from '../templates/math';
 import { compactCalculations } from '../templates/givenLengths';
 import { elementaryMetricFormulaProfile } from '../templates/elementaryMetric';
@@ -28,6 +31,8 @@ import { sectionIncidenceProfile } from '../templates/sectionIncidence';
 import { sectionRatiosProfile } from '../templates/sectionRatios';
 import { sectionShapesProfile } from '../templates/sectionShapes';
 import { nativeSolidPropertiesProfile } from '../templates/nativeSolidProperties';
+import { incidenceSeparationProfile } from '../templates/incidenceSeparation';
+import { positionProfile } from '../templates/positions';
 
 const SHARED = new Set([
   'inverse.box-edge',
@@ -35,6 +40,7 @@ const SHARED = new Set([
   'definition.box',
   'definition.prism',
   'definition.regular-base',
+  'recognition.regular-tetrahedron',
   'construction.division',
   'construction.midpoint',
   'regular.centre',
@@ -121,11 +127,14 @@ function rows(app: Application, consumed: ReadonlyMap<string, ReadonlySet<number
   const owned =
     parallelPropertiesProfile(app, consumed) ??
     dihedralRealizationProfile(app, consumed) ??
+    parallelProjectionProfile(app) ??
     sectionIncidenceProfile(app, consumed) ??
     sectionRatiosProfile(app, consumed) ??
     regularDiameterProfile(app) ??
     sectionShapesProfile(app, consumed) ??
     nativeSolidPropertiesProfile(app, consumed) ??
+    incidenceSeparationProfile(app, consumed) ??
+    positionProfile(app, consumed) ??
     regularExtensionProfile(app, consumed) ??
     elementaryMetricFormulaProfile(app, consumed) ??
     angleMetricProfile(app, consumed) ??
@@ -641,9 +650,94 @@ function mergePresentationParts(groups: string[][], proof: ReplayedProof): strin
   return result;
 }
 
+function altitudeStartsParagraph(app: Application, prior: readonly Application[]): boolean {
+  return app.rule === 'metric.isosceles-altitude' && prior.some((member) => member.rule === 'metric.pythagoras');
+}
+
+/** The authored carrier, transverse geometry and metric triangle teach distinct ideas. */
+function authoredPlaneCarrierGroups(proof: ReplayedProof): string[][] | null {
+  const archive = new Map(proof.applications.map((app) => [app.id, app]));
+  const conclusion = archive.get(proof.root.app)!;
+  const root = conclusion.outputs[proof.root.output];
+  if (conclusion.binding.kind !== 'angle.line-plane-section' || root.kind !== 'angle' || root.target.kind !== 'line-plane') return null;
+  const plane = root.target.plane;
+  const transfers = new Set(
+    proof.applications
+      .filter((app) => {
+        const b = app.binding;
+        return (
+          b.kind === 'incidence.replace-carrier' &&
+          app.premises.filter((ref) => {
+            const claim = archive.get(ref.app)!.outputs[ref.output];
+            return claim.kind === 'on-line' && b.line.includes(claim.point);
+          }).length === 2
+        );
+      })
+      .map((app) => app.id),
+  );
+  const members = proof.applications.filter(
+    (app) =>
+      app.outputs.some((claim) => claim.kind === 'in-plane' && claim.plane === plane) && app.premises.some((ref) => transfers.has(ref.app)),
+  );
+  if (!members.length) return null;
+  const groups = teachingGroups(proof);
+  const phases = [
+    members,
+    proof.applications.filter((app) => app.rule === 'section.diagonal-midpoints'),
+    proof.applications.filter((app) => app.rule === 'perpendicular.planes'),
+    proof.applications.filter((app) => app.rule.startsWith('metric.')),
+    proof.applications.filter((app) => app.rule === 'angle.right-ratio' || app.rule === 'angle.right-tangent'),
+  ]
+    .map((apps) => groups.stage(apps))
+    .filter((ids) => ids.length);
+  const rest = groups.remaining();
+  if (rest.length) phases.push(rest);
+  return phases.flatMap((ids) => {
+    const parts: Application[][] = [];
+    for (const id of ids) {
+      const app = archive.get(id)!;
+      let last = parts.at(-1);
+      if (!last || blockRows([...last, app], proof) > 9) {
+        last = [];
+        parts.push(last);
+      }
+      last.push(app);
+    }
+    return parts.map((apps) => apps.map((app) => app.id));
+  });
+}
+
+/**
+ * Typical printed length of the sentence a theorem application adds to its block's note. A block repeats a sentence only once,
+ * so the estimate counts each theorem once; only the long criteria of the perpendicularity chain are listed.
+ */
+const NOTE_LENGTH: Readonly<Record<string, number>> = {
+  'metric.pythagoras-converse': 175,
+  'definition.prism': 85,
+  'metric.foot-line-lengths': 115,
+  'parallel.perpendicular-transfer': 65,
+  'perpendicular.two-directions': 115,
+  'perpendicular.planes': 105,
+  'perpendicular.plane-section': 150,
+  'perpendicular.plane-direction': 80,
+  'incidence.noncollinear-plane': 140,
+  'section.nonparallel': 80,
+  'section.native-face': 85,
+  'section.noncollinear': 80,
+  'section.plane-definition': 70,
+  'section.direction-transfer': 75,
+  'section.direction-contained': 60,
+  'position.native-outside': 105,
+  'position.division-outside': 105,
+};
+export const noteLength = (applications: readonly Application[]): number =>
+  [...new Set(applications.map((app) => app.rule))].reduce((total, rule) => total + (NOTE_LENGTH[rule] ?? 0), 0);
+
 export const ANGLE_RENDER_POLICY: RenderPolicy = {
   id: 'angle-school-blocks-v2',
   partition(proof) {
+    const carriers = authoredPlaneCarrierGroups(proof);
+    if (carriers) return carriers;
     const structural = structuralDiagonalGroups(proof);
     if (structural) return structural;
     const midpointSection = pyramidDihedralGroups(proof);
@@ -686,7 +780,7 @@ export const ANGLE_RENDER_POLICY: RenderPolicy = {
     for (const [, apps] of [...stages].sort(([a], [b]) => a - b)) {
       let current: Application[] = [];
       for (const app of apps) {
-        if (current.length && blockRows([...current, app], proof) > 9) {
+        if (current.length && (altitudeStartsParagraph(app, current) || blockRows([...current, app], proof) > 9)) {
           groups.push(current);
           current = [];
         }
@@ -914,7 +1008,9 @@ export const ANGLE_RENDER_POLICY: RenderPolicy = {
         const conclusion = root?.kind === 'angle' && (root.target.kind === 'planes' || root.target.kind === 'dihedral') ? 1 : 0;
         const size = rows(app, consumed, proof) + conclusion;
         if (!Number.isSafeInteger(size) || size < 0 || size > 9) throw new Error(`Invalid angle row profile for ${app.rule}`);
-        if (current.length && blockRows([...current.map((id) => proof.applications.find((member) => member.id === id)!), app], proof) > 9) {
+        const prior = current.map((id) => proof.applications.find((member) => member.id === id)!);
+        const altitudeBoundary = altitudeStartsParagraph(app, prior);
+        if (current.length && (altitudeBoundary || blockRows([...prior, app], proof) > 9 || noteLength([...prior, app]) > NOTE_BUDGET)) {
           groups.push(current);
           current = [];
         }

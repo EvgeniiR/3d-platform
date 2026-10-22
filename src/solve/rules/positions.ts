@@ -121,6 +121,41 @@ export const positionDivisionOutside = makeRule({
   conclude: (_s, b) => result(outside(b.point, b.plane)),
 });
 
+/**
+ * A plane through two points of a plane and a point outside it is another plane: it cannot contain a third point of the first
+ * that is not collinear with the two. The requested binding names the support plane and the spanning points.
+ */
+export const positionOutsideSpanned = makeRule({
+  id: 'position.outside-spanned',
+  family: 'stereometry',
+  chapter: 'parallelism',
+  cost: 1,
+  *bindings(view) {
+    for (const binding of view.requestedBindings ?? []) {
+      if (!view.spend()) return;
+      if (binding.kind === 'position.outside-spanned') yield binding;
+    }
+  },
+  hypotheses(s, { point, plane, support, through, apart }, facts) {
+    if (plane === support || !planeNormal(s, plane) || !planeNormal(s, support)) return null;
+    const [p, q] = through;
+    if (new Set([point, p, q, apart]).size !== 4) return null;
+    const need = [
+      member(point, support),
+      member(p, support),
+      member(q, support),
+      { kind: 'noncollinear', triangle: [point, p, q] } as Claim,
+      outside(apart, support),
+      member(p, plane),
+      member(q, plane),
+      member(apart, plane),
+    ];
+    const found = need.map((claim) => facts.find((fact) => factKey(fact) === factKey(claim)));
+    return found.every((claim): claim is Claim => !!claim) ? found : null;
+  },
+  conclude: (_s, { point, plane }) => result(outside(point, plane)),
+});
+
 export const positionParallelLines = makeRule({
   id: 'position.parallel-lines',
   family: 'stereometry',

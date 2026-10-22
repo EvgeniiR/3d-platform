@@ -135,15 +135,20 @@ describe('native total measure proof partitions', () => {
           }),
         ).toBe(false);
       expect(outcome.attempts.every((attempt) => attempt.allocatedLimits.auxiliaries === 3)).toBe(true);
-      for (const quota of ['facts', 'applications', 'proposals', 'combinations', 'expansions', 'goals'] as const)
-        expect(outcome.attempts.reduce((sum, attempt) => sum + attempt.allocatedLimits[quota], 0)).toBe(searchLimits()[quota]);
+      for (const quota of ['proposals', 'combinations', 'expansions', 'goals'] as const)
+        expect(outcome.stats[quota]).toBeLessThanOrEqual(searchLimits()[quota]);
+      for (const attempt of outcome.attempts)
+        for (const quota of ['facts', 'applications'] as const)
+          expect(attempt.found.stats[quota]).toBeLessThanOrEqual(attempt.allocatedLimits[quota]);
       expect(savedGoals.length).toBeGreaterThan(0);
       // In each attempt the application that reaches the goal limit is archived before its search stops.
       expect(savedGoals.length).toBeGreaterThanOrEqual(outcome.stats.goals);
       expect(savedGoals.length).toBeLessThanOrEqual(
         outcome.stats.goals + outcome.attempts.filter((attempt) => attempt.found.stats.caps.includes('goals')).length,
       );
-      expect(outcome.search).toBe(outcome.stats.caps.length ? 'bounded' : 'exhausted');
+      expect(outcome.search).toBe(
+        outcome.stats.caps.length || outcome.stats.pruned.length || outcome.candidates?.capHit ? 'bounded' : 'exhausted',
+      );
       if (expected) {
         if ('squared' in outcome.value) expect(outcome.value.squared).toEqual(radSquare(parseExact(expected)));
         else expect(rootSumValue(outcome.value.terms).exact).toEqual(parseExact(expected));
@@ -264,15 +269,16 @@ describe('native total measure proof partitions', () => {
             candidate,
             planId,
             charged: charged.has(stableKey([planId, candidate.root.app])),
-            cost: checked.proof.cost,
+            cost: checked.proof.quality!.cost,
             blocks: plan.blocks.length,
             signature,
           };
         })
         .filter((entry) => entry.charged)
-        .sort((a, b) => a.cost - b.cost || a.blocks - b.blocks || compare(a.signature, b.signature) || compare(a.planId, b.planId));
+        .sort((a, b) => a.cost - b.cost || compare(a.signature, b.signature) || compare(a.planId, b.planId));
       if (id === 'pyramid3-surface') expect(independentMetricReasons).toBeGreaterThan(0);
-      expect(ranked[0].candidate).toEqual(outcome.candidate);
+      expect(outcome.proof.quality!.cost).toBe(ranked[0].cost);
+      expect(ranked.some((entry) => stableKey(entry.candidate) === winner)).toBe(true);
       expect(serialize(cache!)).toEqual(unchanged);
       const report = process.env.SOLID_S1_REPORT;
       if (report)

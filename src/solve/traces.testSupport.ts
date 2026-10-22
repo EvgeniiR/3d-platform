@@ -17,7 +17,7 @@
  * point, and planes through two points of a face and one point of the face parallel to
  * it, on every figure that has such parallels.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { crossSection, planeFromPoints, type Plane } from '../geometry/section';
 import { displayName, plainName, radToPlain } from '../math/format';
 import { radFromRat, radIsZero, radSign } from '../math/rad';
@@ -38,9 +38,29 @@ import { withVertexProofs } from './sectionVertexRatios';
 import { wordRefusal } from './methodSupport';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { templateScene } from '../test/scenes';
+import { DEEP } from '../test/deep.testSupport';
 
 /** Public metric support is separate from exact trace construction coverage. */
 export const tracePublicOutcomes = { answered: 0, unsupportedVertex: 0 };
+/** The cells of a grid sweep whose metric solves ran (all built cells with `DEEP=1`, every fourth otherwise). */
+export const metricCells = { count: 0 };
+
+/** The counts of one sweep: exact with `DEEP=1`, and one metric solve pair per gated cell otherwise. */
+export function expectTracePublicOutcomes(deep: { answered: number; unsupportedVertex: number }): void {
+  if (DEEP) expect(tracePublicOutcomes).toEqual(deep);
+  else {
+    expect(tracePublicOutcomes.answered + tracePublicOutcomes.unsupportedVertex).toBe(metricCells.count);
+    expect(tracePublicOutcomes.answered).toBeGreaterThan(0);
+  }
+}
+
+/** Each selected sweep owns its ledger even when Vitest reuses this module across files. */
+/** A suite that checks the counts resets them first: files of one worker share this module's state. */
+export function resetTracePublicOutcomes(): void {
+  tracePublicOutcomes.answered = 0;
+  tracePublicOutcomes.unsupportedVertex = 0;
+  metricCells.count = 0;
+}
 
 export interface Fixture {
   id: string;
@@ -238,7 +258,8 @@ export function checkConstruction(
   alpha: Plane,
   polygon: V3[],
   plane: Pt[],
-): void {
+  metric = true,
+): { traced: ReturnType<typeof solve>; coordinate: ReturnType<typeof solve> } | null {
   // The same polygon as the exact section: same vertex set, exact equality, any order.
   expect(construction.polygon.length, where).toBe(polygon.length);
   for (const corner of polygon)
@@ -322,23 +343,30 @@ export function checkConstruction(
     taken.add(plainName(point.label.display));
   }
   // Every admitted metric answer agrees exactly; an unsupported vertex proof has a distinct reason.
-  const traced = solve('section', { ...data, method: 'traces' });
-  const coordinate = solve('section', { ...data, method: 'coordinate' });
-  if (!traced.ok) {
-    expect(traced.error.startsWith(TRACE_VERTEX_UNSUPPORTED), `${where}: ${traced.error}`).toBe(true);
-    expect(
-      construction.routes.every((route) => withVertexProofs(data, route) === null),
-      `${where}: a justified route is available`,
-    ).toBe(true);
-    tracePublicOutcomes.unsupportedVertex += 1;
-  } else tracePublicOutcomes.answered += 1;
-  expect(coordinate.ok, where).toBe(true);
-  if (traced.ok && coordinate.ok) {
-    expect(traced.solution.answerTex, where).toBe(coordinate.solution.answerTex);
-    expect(traced.solution.method).toBe('traces');
-    expect(traced.solution.answerTex, where).toMatch(/^S = /);
+  // The two metric solves are the cost of a cell, so a sweep may run them on a share of its cells
+  // (`metric = false`) and keep the exactness of the construction above on every cell.
+  let metricSolves: { traced: ReturnType<typeof solve>; coordinate: ReturnType<typeof solve> } | null = null;
+  if (metric) {
+    const traced = solve('section', { ...data, method: 'traces' });
+    const coordinate = solve('section', { ...data, method: 'coordinate' });
+    metricSolves = { traced, coordinate };
+    if (!traced.ok) {
+      expect(traced.error.startsWith(TRACE_VERTEX_UNSUPPORTED), `${where}: ${traced.error}`).toBe(true);
+      expect(
+        construction.routes.every((route) => withVertexProofs(data, route) === null),
+        `${where}: a justified route is available`,
+      ).toBe(true);
+      tracePublicOutcomes.unsupportedVertex += 1;
+    } else tracePublicOutcomes.answered += 1;
+    expect(coordinate.ok, where).toBe(true);
+    if (traced.ok && coordinate.ok) {
+      expect(traced.solution.answerTex, where).toBe(coordinate.solution.answerTex);
+      expect(traced.solution.method).toBe('traces');
+      expect(traced.solution.answerTex, where).toMatch(/^S = /);
+    }
   }
   for (const route of construction.routes) checkRoute(`${where} ${route.label}`, route, construction, data, alpha, polygon, plane);
+  return metricSolves;
 }
 
 /**
@@ -483,20 +511,23 @@ export function checkCell(fig: Fixture, label: string, triple: Pt[], outcomes: O
   outcomes.built += 1;
   // Without a pair in one face, the start is a diagonal section's trace.
   expect(pairShares || viaSection(construction), `${where}: built without a pair in one face`).toBe(true);
-  checkConstruction(fig, where, construction, data, alpha, cut.section.polygon, plane);
-  if (outcomes.built % 4 === 0) checkTail(where, data);
+  // The metric solves and the tail of the explanation run on every fourth built cell in the default tier, on every cell with `DEEP=1`.
+  const metric = DEEP || outcomes.built % 4 === 0;
+  const solves = checkConstruction(fig, where, construction, data, alpha, cut.section.polygon, plane, metric);
+  if (solves) {
+    metricCells.count += 1;
+    if (outcomes.built % 4 === 0) checkTail(where, data, solves.traced, solves.coordinate);
+  }
   return true;
 }
 
 /**
  * What the trace method adds after its construction is the metric part and no more: the same
- * exact area as the coordinate argument, in strictly fewer steps than that argument spends
- * after its own frame, and none of the bookkeeping the construction has already done (the
+ * exact area as the coordinate argument, with only the retained coordinate and area
+ * derivations and none of the bookkeeping the construction has already done (the
  * signs of every vertex, the edges lying in the plane, the corners that were given).
  */
-function checkTail(where: string, data: SolveInput): void {
-  const traced = solve('section', { ...data, method: 'traces' });
-  const coordinate = solve('section', { ...data, method: 'coordinate' });
+function checkTail(where: string, data: SolveInput, traced: ReturnType<typeof solve>, coordinate: ReturnType<typeof solve>): void {
   expect(coordinate.ok, where).toBe(true);
   if (!coordinate.ok) return;
   if (!traced.ok) {
@@ -520,12 +551,13 @@ function checkTail(where: string, data: SolveInput): void {
     expect((step.note ?? '').length, `${where}: ${step.id} note`).toBeGreaterThan(0);
     expect(step.note!.length, `${where}: ${step.id} note over budget`).toBeLessThanOrEqual(NOTE_BUDGET);
   }
-  // What follows the similarity derivation of the vertices (the frame, the vertices from their shares, the area) is shorter than the coordinate argument;
   const frame = ids.findIndex((id) => id.startsWith('traces-coordinate'));
-  if (frame >= 0)
-    expect(ids.length - frame, `${where}: the metric tail is shorter than the coordinate argument`).toBeLessThanOrEqual(
-      coordinate.solution.steps.length - 2,
-    );
+  if (frame >= 0) {
+    // A native face retains its frame, vertex coordinates, vector area and norm.
+    // The coordinate adapter can put the last two calculations in one paragraph.
+    const bound = ids.includes('traces-face') ? 4 : coordinate.solution.steps.length - 2;
+    expect(ids.length - frame, `${where}: retained metric tail ${ids.slice(frame).join(', ')}`).toBeLessThanOrEqual(bound);
+  }
   // A corner found inside an edge is read from the plane once, in one step, however many there are.
   expect(ids.filter((id) => id === 'traces-section-corners').length, where).toBeLessThanOrEqual(1);
 }
@@ -753,30 +785,28 @@ const PARALLEL_FIGURES: [string, Record<string, string>][] = [
 export function defineGridSweep(part: number, parts: number): void {
   const figures = FIGURES.filter((_, index) => index % parts === part);
   const share = figures.length / FIGURES.length;
-  // Each sweep is one test per figure, not one loop over all of them: a single synchronous
-  // test that runs for many seconds blocks the worker's event loop, and vitest's RPC to the
-  // main process then times out. The aggregate checks run in a last test of the describe,
-  // which vitest runs after the per-figure ones, in declaration order.
+  // Solver work has one normal test budget per cell, with the shared setup yielding between tests.
+  // The aggregate checks run last, after every retained triple has been checked.
   describe('the trace method over a grid of figures and point triples', () => {
+    beforeAll(resetTracePublicOutcomes);
     const outcomes: Outcomes = { built: 0, noStart: 0, stuck: 0, contact: 0 };
     const perFigure = new Map<string, number>();
 
-    // Every figure is swept in three parts (the cells alternate between them), so that even the
-    // largest figure is several short tests.
+    // Preserve the existing three-part order and the complete retained triple domain.
     const HALVES = 3;
     for (const [id, params] of figures) {
       const label = figureLabel(id, params);
+      const fig = fixture(id, params);
+      const allCells = [...triples(fig, 260)].map((triple, index) => ({ triple, index }));
       for (let half = 0; half < HALVES; half += 1) {
-        it(`builds exactly the section or refuses with the true reason, on every cell of ${label}, part ${half + 1} of ${HALVES}`, () => {
-          const fig = fixture(id, params);
-          let built = 0;
-          let cell = 0;
-          for (const triple of triples(fig, 260)) {
-            if (cell++ % HALVES !== half) continue;
-            if (checkCell(fig, label, triple, outcomes)) built += 1;
-          }
-          perFigure.set(label, (perFigure.get(label) ?? 0) + built);
-        }, 240000);
+        const cells = allCells.filter(({ index }) => index % HALVES === half);
+        it.each(cells)(
+          `builds exactly the section or refuses with the true reason, on ${label}, part ${half + 1} of ${HALVES}, cell $index`,
+          ({ triple }) => {
+            const built = checkCell(fig, label, triple, outcomes) ? 1 : 0;
+            perFigure.set(label, (perFigure.get(label) ?? 0) + built);
+          },
+        );
       }
     }
 
@@ -800,6 +830,7 @@ export function defineGivenPlaneSweep(part: number, parts: number): void {
   const figures = PARALLEL_FIGURES.filter((_, index) => index % parts === part);
   const share = figures.length / PARALLEL_FIGURES.length;
   describe('the trace method over planes given by parallelism', () => {
+    beforeAll(resetTracePublicOutcomes);
     const outcomes: ParallelOutcomes = { built: 0, noStart: 0, stuck: 0, contact: 0, face: 0, faceArgued: 0, unresolved: 0 };
     const perFigure = new Map<string, number>();
     // One test per figure and form, for the reason the sweeps above give; two halves each.

@@ -47,14 +47,21 @@ it('presents the real cheap library winner and alternative strip without losing 
     const proof = attempt.found.proof;
     const model = sectionTeachingModel(plan.snapshot, proof)!;
     expect(model).not.toBeNull();
-    expect(model.stages.length).toBeLessThanOrEqual(8);
-    expect(new Set(model.stages.flatMap((s) => s.applications))).toEqual(new Set(proof.applications.map((a) => a.id)));
+    // A trace contour needs four construction events; projection then retains
+    // the base area, projected vertices, perpendiculars, angle and area identity.
+    const ceiling = proof.applications.some((app) => app.rule === 'section.area-projection') ? 9 : 8;
+    if (model) {
+      expect(model.stages.length).toBeLessThanOrEqual(ceiling);
+      expect(new Set(model.stages.flatMap((s) => s.applications))).toEqual(new Set(proof.applications.map((a) => a.id)));
+    }
     const reversed = { ...proof, applications: [...proof.applications].reverse() };
-    expect(sectionTeachingModel(plan.snapshot, reversed)?.stages.map((s) => s.id)).toEqual(model.stages.map((s) => s.id));
+    expect(sectionTeachingModel(plan.snapshot, reversed)?.stages.map((s) => s.id)).toEqual(model?.stages.map((s) => s.id));
     for (const locale of ['ru', 'en'] as const) {
       setAppLocale(locale);
       const rendered = renderSectionSolution(plan.snapshot, proof, SECTION_RULES, plan.recipe, createSectionRenderPolicy([plan.snapshot]));
-      expect(rendered.solution.steps.length).toBeLessThanOrEqual(8);
+      expect(new Set(Object.values(rendered.rendered.diagnostics).flat())).toEqual(new Set(proof.applications.map((app) => app.id)));
+      expect(rendered.solution.steps.length).toBeLessThanOrEqual(ceiling);
+      expect(rendered.solution.steps.every((step) => step.lines.reduce((n, line) => n + line.split('\\\\').length, 0) <= 9)).toBe(true);
       expect(rendered.solution.steps.every((s) => s.cues.length > 0 && (s.note?.length ?? 0) <= 340)).toBe(true);
       expect(new Set(rendered.solution.steps.map((s) => s.title)).size).toBe(rendered.solution.steps.length);
       const comparison = rendered.solution.steps.at(-1)!.cues.filter((cue) => cue.kind === 'polygon');

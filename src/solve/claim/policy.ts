@@ -29,6 +29,14 @@ export function isProofMethod(value: unknown): value is ProofContext['method'] {
 export function proofContext(input: ProofContext): ProofContext {
   if (!input || !CHAPTERS.includes(input.chapter) || !isProofMethod(input.method) || input.allowBeyondSyllabus !== false)
     throw new Error('Invalid proof context');
+  if (
+    input.curriculum &&
+    (input.curriculum.provenance !== 'explicit' ||
+      !Array.isArray(input.curriculum.chapters) ||
+      !input.curriculum.chapters.every((chapter) => CHAPTERS.includes(chapter)) ||
+      new Set(input.curriculum.chapters).size !== input.curriculum.chapters.length)
+  )
+    throw new Error('Invalid explicit curriculum');
   return immutable(input);
 }
 export function ruleMetadata(rule: RuleSpec): { family: RuleFamily; chapter: Chapter } {
@@ -37,10 +45,17 @@ export function ruleMetadata(rule: RuleSpec): { family: RuleFamily; chapter: Cha
     throw new Error('Missing or invalid rule curriculum metadata');
   return { family, chapter };
 }
+/** Eligibility and score are separate: a later inferred chapter only affects preference. */
+export function ruleAllowed(rule: RuleSpec, context: ProofContext): boolean {
+  const policy = proofContext(context),
+    metadata = ruleMetadata(rule);
+  return metadata.family !== 'beyond-syllabus' && (!policy.curriculum || policy.curriculum.chapters.includes(metadata.chapter));
+}
 /** Legacy additive theorem/introduction accounting; full proof choice uses checked DAG quality. */
 export function applicationCost(rule: RuleSpec, app: Pick<Application, 'introduces'>, context: ProofContext): number {
   const policy = proofContext(context),
     metadata = ruleMetadata(rule);
+  if (policy.curriculum && !policy.curriculum.chapters.includes(metadata.chapter)) throw new Error('Rule outside explicit curriculum');
   if (metadata.family === 'beyond-syllabus') throw new Error('Rule outside enabled curriculum');
   if (!Number.isSafeInteger(rule.cost) || rule.cost < 0) throw new Error('Invalid rule cost');
   return rule.cost + 2 * app.introduces.length + Number(CHAPTERS.indexOf(metadata.chapter) > CHAPTERS.indexOf(policy.chapter));

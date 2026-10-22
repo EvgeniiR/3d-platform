@@ -1,10 +1,22 @@
 /** Shared semantic discovery keys; metric values are supplied only by checked evidence. */
-import { RAD_ZERO } from '../../math/rad';
-import { factKey } from './identity';
+import { RAD_ZERO, RAD_ONE, radNeg, radDiv, radIsZero } from '../../math/rad';
+import { canonicalLine, compare, factKey, stableKey } from './identity';
 import type { Claim, ClaimPattern } from './types';
 
 export function factShape(claim: Claim | ClaimPattern): string {
   switch (claim.kind) {
+    case 'directed-scale': {
+      // Discovery identifies the exact vector relation independently of the endpoint spelling.
+      // Actual claims keep their authored directions; theorem selectors and replay check them.
+      const first = canonicalLine(claim.first), second = canonicalLine(claim.second);
+      const reversed = (first[0] !== claim.first[0]) !== (second[0] !== claim.second[0]);
+      const scale = reversed ? radNeg(claim.scale) : claim.scale;
+      if (compare(stableKey(first), stableKey(second)) > 0 && !radIsZero(scale)) {
+        const inverse = radDiv(RAD_ONE, scale);
+        if (inverse) return factKey({ ...claim, first: second, second: first, scale: inverse });
+      }
+      return factKey({ ...claim, first, second, scale });
+    }
     case 'polygon-partition':
       return factKey(claim);
     case 'solid-surface-area':

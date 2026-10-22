@@ -136,10 +136,14 @@ describe('native measure proof roots and shared presentation', () => {
       });
     expect(outcome.status).toBe('not-found');
     if (outcome.status !== 'not-found') throw Error(outcome.status);
-    expect(search).toHaveBeenCalledTimes(prepared.plans.length);
+    expect(search).toHaveBeenCalledTimes(outcome.attempts.length);
+    expect(outcome.attempts.length).toBeGreaterThan(0);
+    expect(outcome.attempts.length).toBeLessThanOrEqual(prepared.plans.length);
+    expect(new Set(outcome.attempts.map((attempt) => attempt.id)).size).toBe(outcome.attempts.length);
     for (const [request] of search.mock.calls) expect(request.context).toEqual(prepared.context);
-    for (const quota of ['facts', 'applications', 'proposals', 'combinations', 'expansions', 'goals'] as const)
-      expect(outcome.attempts.reduce((n, attempt) => n + attempt.allocatedLimits[quota], 0)).toBe(2);
+    for (const quota of ['proposals', 'combinations', 'expansions', 'goals'] as const) expect(outcome.stats[quota]).toBeLessThanOrEqual(2);
+    for (const attempt of outcome.attempts)
+      for (const quota of ['facts', 'applications'] as const) expect(attempt.allocatedLimits[quota]).toBe(2);
     expect('solution' in outcome).toBe(false);
   });
 });
@@ -171,7 +175,7 @@ describe('bounded native measure expansion', () => {
     expect(
       Object.keys(outcome.snapshot.points).filter((id) => outcome.snapshot.points[id].origin === 'auxiliary').length,
     ).toBeLessThanOrEqual(3);
-    expect(outcome.attempts.length).toBeLessThanOrEqual(2);
+    expect(outcome.attempts.length).toBeLessThanOrEqual(prepared.plans.length);
   });
   it('replays unequal native dimensions, target reversal and renamed source roles', () => {
     for (const [params, ids] of [

@@ -546,7 +546,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'lines-position',
     slots: { l1: ['A1', 'B'], l2: ['D1', 'C'] },
     method: 'coordinate',
-    methods: ['coordinate'],
+    methods: ['synthetic', 'coordinate'],
     level: 'foundation',
     topic: 'parallelism',
     focus: tr('Сравните направления двух прямых: посмотрите, какими сторонами общей плоскости они являются.', [], 'ru'),

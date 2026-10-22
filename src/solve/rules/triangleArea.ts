@@ -1,3 +1,4 @@
+import { triangleAreaBackward } from './backwardMetric';
 import { polygonFans } from '../claim/polygonFans';
 import { compare, factKey, stableKey } from '../claim/identity';
 import type { BoundRuleView, Claim, RuleView, Triple } from '../claim/types';
@@ -88,6 +89,8 @@ function boundLength(view: BoundRuleView, a: string, b: string) {
 
 export const areaRightTriangle = makeRule({
   id: 'area.right-triangle',
+  backward: triangleAreaBackward('area.right-triangle'),
+  backwardKinds: ['triangle-area-sq'],
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -122,6 +125,8 @@ export const areaRightTriangle = makeRule({
 });
 export const areaBaseAltitude = makeRule({
   id: 'area.base-altitude',
+  backward: triangleAreaBackward('area.base-altitude'),
+  backwardKinds: ['triangle-area-sq'],
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -181,6 +186,8 @@ export const areaBaseAltitude = makeRule({
 });
 export const areaEquilateral = makeRule({
   id: 'area.equilateral',
+  backward: triangleAreaBackward('area.equilateral'),
+  backwardKinds: ['triangle-area-sq'],
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -209,6 +216,8 @@ export const areaEquilateral = makeRule({
  */
 export const areaHeron = makeRule({
   id: 'area.heron',
+  backward: triangleAreaBackward('area.heron'),
+  backwardKinds: ['triangle-area-sq'],
   family: 'formula',
   chapter: 'planimetry',
   cost: 6,

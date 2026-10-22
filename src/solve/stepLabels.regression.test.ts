@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { buildSolveInput } from '../app/solveInput';
 import { createInitialState, reducer } from '../app/store';
 import { vEq, type V3 } from '../math/vec3';
@@ -40,30 +40,28 @@ function unlettered(solution: Solution, stored: readonly V3[]): string[] {
 }
 
 describe('the letters of built points', () => {
-  it('stand on every step that draws through them, in every route of every method of the task book', () => {
-    let solutions = 0;
+  let solutions = 0;
+  afterAll(() => expect(solutions, 'the sweep met no solution').toBeGreaterThan(200));
+  it.each(BOOK.map((task) => [task.id, task] as const))('%s letters built points in every step, route and method', (_id, task) => {
     const missing: string[] = [];
-    for (const task of BOOK) {
-      const state = reducer(createInitialState(), { type: 'load-library-task', task });
-      for (const method of supportedLibraryMethods(task)) {
-        const base = { ...buildSolveInput(state), method, scale: state.scale };
-        const first = solve(state.taskKind, base);
-        expect(first.ok, first.ok ? '' : first.error).toBe(true);
-        if (!first.ok) continue;
-        const routes = first.solution.routes ?? [{ code: undefined, label: 'only route' }];
-        for (const option of routes) {
-          const outcome = option.code ? solve(state.taskKind, { ...base, route: option.code }) : first;
-          if (!outcome.ok) continue;
-          solutions += 1;
-          for (const line of unlettered(
-            outcome.solution,
-            (base.allPoints ?? []).map((point) => point.position),
-          ))
-            missing.push(`${task.id}/${method} / ${option.label}: ${line}`);
-        }
+    const state = reducer(createInitialState(), { type: 'load-library-task', task });
+    for (const method of supportedLibraryMethods(task)) {
+      const base = { ...buildSolveInput(state), method, scale: state.scale };
+      const first = solve(state.taskKind, base);
+      expect(first.ok, first.ok ? '' : first.error).toBe(true);
+      if (!first.ok) continue;
+      const routes = first.solution.routes ?? [{ code: undefined, label: 'only route' }];
+      for (const option of routes) {
+        const outcome = option.code ? solve(state.taskKind, { ...base, route: option.code }) : first;
+        if (!outcome.ok) continue;
+        solutions += 1;
+        for (const line of unlettered(
+          outcome.solution,
+          (base.allPoints ?? []).map((point) => point.position),
+        ))
+          missing.push(`${task.id}/${method} / ${option.label}: ${line}`);
       }
     }
-    expect(solutions, 'the sweep met no solution').toBeGreaterThan(200);
     expect(missing).toEqual([]);
-  }, 300000);
+  });
 });

@@ -24,10 +24,16 @@ export function rightTriangleAltitudeWitnesses(applications: readonly Applicatio
   };
 }
 export function regularSurfaceWitnesses(applications: readonly Application[], proof: ReplayedProof): NamedWitnesses | null {
+  const altitudes = applications.flatMap((app) =>
+    app.binding.kind === 'area.base-altitude'
+      ? [{ line: [app.binding.vertex, app.binding.foot] as LineRef, color: 'result' as const }]
+      : [],
+  );
   const fan = applications.find((a) => a.binding.kind === 'area.regular-fan');
   if (fan?.binding.kind === 'area.regular-fan') {
     const { cycle, centre } = fan.binding;
     return {
+      segments: altitudes,
       polygons: [
         { cycle, color: 'aux' },
         { cycle: [centre, cycle[0], cycle[1]], color: 'a', filled: true },
@@ -54,13 +60,16 @@ export function regularSurfaceWitnesses(applications: readonly Application[], pr
     }
     // A large unclassified face family needs the complete generic drawing.
     if (representatives.size > 3) return null;
-    return { polygons: [...representatives.values()].map((cycle, i) => ({ cycle, color: i === 0 ? 'a' : 'b', filled: true })) };
+    return {
+      segments: altitudes,
+      polygons: [...representatives.values()].map((cycle, i) => ({ cycle, color: i === 0 ? 'a' : 'b', filled: true })),
+    };
   }
   const congruence = applications.find((a) => a.binding.kind === 'area.native-congruent-faces');
   if (congruence?.binding.kind === 'area.native-congruent-faces') {
     const d = congruence.binding,
       second = d.faces.find((c) => cycleKey(c) !== cycleKey(d.representative));
-    return { segments: [...contour(d.representative, 'a'), ...(second ? contour(second, 'b') : [])] };
+    return { segments: [...contour(d.representative, 'a'), ...(second ? contour(second, 'b') : []), ...altitudes] };
   }
   return null;
 }
@@ -108,4 +117,22 @@ export function traceConstructionWitnesses(applications: readonly Application[])
     second = scale.binding.second;
   if (applications.flatMap((a) => a.introduces).some((id) => ![...first, ...second].includes(id))) return null;
   return { polygons: [{ cycle: boundary.binding.cycle, color: 'aux' }], segments: [...contour(first, 'a'), ...contour(second, 'b')] };
+}
+
+/** The common base and the two perpendicular heights explain the volume split. */
+export function bipyramidWitnesses(applications: readonly Application[]): NamedWitnesses | null {
+  const app = applications.find((app) => app.binding.kind === 'volume.bipyramid-partition' || app.binding.kind === 'volume.bipyramid-sum');
+  const b = app?.binding;
+  if (!b || (b.kind !== 'volume.bipyramid-partition' && b.kind !== 'volume.bipyramid-sum')) return null;
+  return {
+    points: [...b.equator, ...b.poles, b.centre],
+    polygons: [{ cycle: b.equator, color: 'aux', filled: true }],
+    segments: [
+      ...b.poles.flatMap((pole, i) =>
+        b.equator.map((vertex) => ({ line: [pole, vertex] as LineRef, color: i === 0 ? ('a' as const) : ('b' as const), label: false })),
+      ),
+      ...b.poles.map((pole) => ({ line: [pole, b.centre] as LineRef, color: 'result' as const })),
+    ],
+    angles: b.poles.map((pole) => ({ at: b.centre, first: pole, second: b.equator[0], color: 'result' as const })),
+  };
 }

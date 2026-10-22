@@ -27,14 +27,18 @@ it.each(['projection', 'trapezoid'] as const)('infers the %s argument after its 
   const method = technique === 'projection' ? 'section.area-projection' : 'section.area-parallel-bases';
   const independent = {
     ...prepared,
-    plans: prepared.plans.map((plan) => ({
-      ...plan,
-      recipe: {
-        ...plan.recipe,
-        demands: plan.recipe.demands.filter((d) => d.binding.kind !== method),
-        ruleIds: plan.recipe.ruleIds.filter((id) => id !== method),
-      },
-    })),
+    // The plans that carried the handwritten binding are the ones asked to infer it; the competition among the
+    // other area techniques (the objective prefers the fan of the section here) is not what this test is about.
+    plans: prepared.plans
+      .filter((plan) => plan.recipe.ruleIds.includes(method))
+      .map((plan) => ({
+        ...plan,
+        recipe: {
+          ...plan.recipe,
+          demands: plan.recipe.demands.filter((d) => d.binding.kind !== method),
+          ruleIds: plan.recipe.ruleIds.filter((id) => id !== method),
+        },
+      })),
   };
   const outcome = solvePreparedSection(independent);
   if (outcome.status !== 'proved' || outcome.kind !== 'section')

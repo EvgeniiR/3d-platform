@@ -37,14 +37,15 @@ import { yieldSweep } from '../test/sweep';
  * substitutes into a number outright: there is no intermediate line to write, and the
  * number standing where the letters were is the whole of the substitution.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { resolveScene } from '../model/resolveScene';
 import { addPoint } from '../model/sceneObjects';
 import { sceneFromTemplate } from '../model/sceneTemplate';
 import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
 import { printedArithmetic } from '../math/printedArithmetic.testSupport';
 import { LIBRARY, type LibraryTask } from '../tasks/library';
-import { libraryInput, supportedLibraryMethods } from '../tasks/libraryCorpus.testSupport';
+import { libraryInput, sampledLibraryPairs, supportedLibraryMethods } from '../tasks/libraryCorpus.testSupport';
+import { DEEP } from '../test/deep.testSupport';
 import { solve } from './solvers';
 import { type SolutionMethod, type SolutionStep, type TaskKind } from './types';
 import { LIBRARY as BOOK } from '../tasks/library';
@@ -276,25 +277,36 @@ it('reads a stated segment proportion separately from calculations in the same p
   expect(missing('grouped', step([proportion, String.raw`AO=BC\cdot OH`, 'AO=4 : 2=2']))).toEqual([]);
 });
 
-it('substitutes into every school formula of the task book before printing its value', () => {
+const bookSteps: { label: string; step: SolutionStep }[] = [];
+// The pinned entries below are always read. Beyond them the default tier reads the first and the last entry of every
+// (kind, method, body) cell of the book and pins what they cover; `DEEP=1` reads every pair and pins the coverage of the whole book.
+const PINNED = ['cube-section-triangle', 'school-box-triangular-section', 'supplement1-cube-kind-a1bc1'];
+const SAMPLED = new Map<string, SolutionMethod[]>();
+for (const { task, method } of sampledLibraryPairs(PINNED)) SAMPLED.set(task.id, [...(SAMPLED.get(task.id) ?? []), method]);
+it.each(BOOK.filter((task) => SAMPLED.has(task.id)))('$id substitutes every school formula before printing its value', (task) => {
   const steps: { label: string; step: SolutionStep }[] = [];
-  for (const task of BOOK) {
-    for (const method of supportedLibraryMethods(task)) {
-      for (const step of solution(task, method).steps) steps.push({ label: `${task.id}/${method}`, step });
-    }
+  const methods = SAMPLED.get(task.id)!;
+  for (const method of supportedLibraryMethods(task).filter((candidate) => methods.includes(candidate))) {
+    for (const step of solution(task, method).steps) steps.push({ label: `${task.id}/${method}`, step });
   }
-  const { wrong, checked } = judge(steps);
-  expect(wrong.slice(0, 5)).toEqual([]);
+  bookSteps.push(...steps);
+  const checked = judge(steps);
+  expect(checked.wrong, checked.wrong.join('\n')).toEqual([]);
+});
+afterAll(() => {
+  const { checked } = judge(bookSteps);
   // Native corner traces contribute their side calculations and, for area questions, the area calculation.
   for (const [label, count] of Object.entries({
     'cube-section-triangle/traces': 2,
     'school-box-triangular-section/traces': 2,
     'supplement1-cube-kind-a1bc1/traces': 1,
   })) {
-    expect(judge(steps.filter((entry) => entry.label === label)).checked, label).toBe(count);
+    expect(judge(bookSteps.filter((entry) => entry.label === label)).checked, label).toBe(count);
   }
-  // Pin the parsed substitution coverage of the supported corpus, now including the geometric proofs of every activated family.
-  expect(checked).toBe(391);
+  // Pin the parsed substitution coverage of the supported corpus, now including the geometric proofs of every activated family;
+  // the angle winners ranked by the teaching objective shift it by their printed calculations, and none lacks a substitution.
+  if (DEEP) expect(checked).toBe(487);
+  else expect(checked).toBe(295);
 });
 
 it('substitutes into trapezoid-prism measurements for every base definition', () => {

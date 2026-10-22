@@ -1,0 +1,141 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { setAppLocale } from '../../i18n/locale';
+import { LIBRARY, type LibraryTask } from '../../tasks/library';
+import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
+import { DEEP } from '../../test/deep.testSupport';
+import { observeCompetitions, type CompetitionPool } from '../claim/competition';
+import { TEACHING_DOMAINS, TEACHING_ENROLLMENT, withTeachingActivation, type TeachingDomain } from '../claim/teachingEnrollment';
+import { checkedTeachingQuality, teachingRuleCoverage } from '../claim/teachingQuality';
+import { solve } from '../solvers';
+import type { SolutionMethod, TaskKind } from '../types';
+
+afterEach(() => setAppLocale('ru'));
+
+/**
+ * The declared candidate domain of every family adapter, as the library poses it: the task kinds whose
+ * competitions run through the shared objective hook. A domain is "measured" when every searched rival of every
+ * library task of those kinds has complete teaching features; only a measured domain may be enrolled.
+ */
+const DOMAIN_KINDS: Readonly<Record<TeachingDomain, readonly TaskKind[]>> = {
+  section: ['section'],
+  'section-kind': ['section-kind'],
+  'angle-lines': ['angle-lines'],
+  'angle-line-plane': ['angle-line-plane'],
+  'angle-planes': ['angle-planes'],
+  'dihedral-edge': ['dihedral-edge'],
+  'distance-point-line': ['distance-point-line'],
+  'distance-point-plane': ['distance-point-plane'],
+  'distance-skew-lines': ['distance-skew-lines'],
+  position: [
+    'lines-position',
+    'prove-lines-parallel',
+    'prove-lines-skew',
+    'prove-line-plane-parallel',
+    'prove-planes-parallel',
+    'prove-segments-concurrent',
+  ],
+  perpendicular: ['prove-lines-perpendicular', 'prove-line-plane-perpendicular', 'prove-planes-perpendicular'],
+  'segment-length': ['segment-length'],
+  'segment-ratio': ['segment-ratio'],
+  'triangle-area': ['triangle-area'],
+  'tetrahedron-volume': ['tetrahedron-volume'],
+  'solid-volume': ['solid-volume'],
+  'solid-surface-area': ['solid-surface-area'],
+  'selected-volume': ['volume-ratio'],
+  'inverse-volume': [],
+  'trace-measure': ['segment-plane-ratio', 'segment-plane-length'],
+};
+/** Domains with a recorded measurement exception; the cause is a rule whose arithmetic the ledger cannot yet describe. */
+const MEASUREMENT_GAPS: Readonly<Partial<Record<TeachingDomain, readonly string[]>>> = {
+  'segment-ratio': ['supplement1-tetrahedron-pq-parallel-ck', 'supplement1-tetrahedron-pq-parallel-cm'],
+};
+const METHODS: readonly SolutionMethod[] = ['synthetic', 'volume', 'traces'];
+
+interface Measured {
+  readonly task: string;
+  readonly candidates: number;
+  readonly unmeasured: readonly string[];
+}
+function measure(task: LibraryTask, method: SolutionMethod): Measured | null {
+  setAppLocale('en');
+  const base = libraryInput(task).input;
+  const pools: CompetitionPool[] = [];
+  withTeachingActivation(
+    () => 'control',
+    () =>
+      observeCompetitions(
+        (pool) => pools.push(pool),
+        () => solve(task.kind, { ...base, slots: { ...base.slots }, method }),
+      ),
+  );
+  if (!pools.length) return null;
+  const unmeasured: string[] = [];
+  let candidates = 0;
+  for (const pool of pools)
+    for (const candidate of pool.candidates) {
+      candidates++;
+      const quality = checkedTeachingQuality(candidate.plan.snapshot, candidate.proof, pool.registry);
+      if (quality.status !== 'measured') unmeasured.push(...quality.unknown);
+    }
+  return { task: task.id, candidates, unmeasured: [...new Set(unmeasured)].sort() };
+}
+
+describe('teaching enrollment is gated by complete measurement of the declared candidate domain', () => {
+  const sampled = (tasks: readonly LibraryTask[]) => (DEEP ? tasks : tasks.filter((_, index) => index % 3 === 0));
+  for (const domain of TEACHING_DOMAINS) {
+    const kinds = DOMAIN_KINDS[domain];
+    const tasks = LIBRARY.filter((task) => kinds.includes(task.kind) && !/cylinder|cone|sphere/.test(task.id));
+    if (!tasks.length) continue;
+    const gaps = MEASUREMENT_GAPS[domain];
+    it(`${domain}: every searched rival of ${DEEP ? 'every' : 'a third of the'} library tasks has complete teaching features${gaps ? ' except the recorded gap' : ''}`, () => {
+      let searched = 0;
+      for (const task of sampled(tasks))
+        for (const method of METHODS.filter((m) => (task.methods ?? []).includes(m))) {
+          const found = measure(task, method);
+          if (!found) continue;
+          searched++;
+          if (gaps?.includes(task.id)) continue;
+          expect(found.unmeasured, `${task.id}/${method}`).toEqual([]);
+        }
+      expect(searched, 'the domain is not vacuous').toBeGreaterThan(0);
+    }, 300_000);
+  }
+  it('enrolls only domains without a recorded measurement gap, and gives each enrolled domain the teaching objective', () => {
+    for (const domain of TEACHING_DOMAINS) {
+      if (TEACHING_ENROLLMENT[domain].activation !== 'teaching') continue;
+      expect(MEASUREMENT_GAPS[domain], `${domain} is enrolled with a measurement gap`).toBeUndefined();
+      const task = LIBRARY.find(
+        (entry) =>
+          DOMAIN_KINDS[domain].includes(entry.kind) &&
+          !/cylinder|cone|sphere/.test(entry.id) &&
+          (entry.methods ?? []).includes('synthetic'),
+      );
+      if (!task) continue;
+      setAppLocale('en');
+      const base = libraryInput(task).input;
+      const outcome = solve(task.kind, { ...base, slots: { ...base.slots }, method: 'synthetic' });
+      expect(outcome.ok, `${domain}/${task.id}`).toBe(true);
+      const selection = outcome.search?.status === 'searched' ? outcome.search.selection : undefined;
+      expect(selection?.mode, `${domain}/${task.id}`).toBe('teaching');
+      expect(selection?.measurement?.ranking).toBe('objective');
+    }
+  }, 300_000);
+  it('has no rule that a library competition uses and the ledger classifies as unmapped', () => {
+    const task = LIBRARY.find((entry) => entry.id === 'cube-planes-angle')!;
+    setAppLocale('en');
+    const base = libraryInput(task).input;
+    const pools: CompetitionPool[] = [];
+    observeCompetitions(
+      (pool) => pools.push(pool),
+      () => solve(task.kind, { ...base, slots: { ...base.slots }, method: 'synthetic' }),
+    );
+    const unmapped = new Set<string>();
+    for (const pool of pools)
+      for (const candidate of pool.candidates)
+        for (const app of candidate.proof.applications) {
+          const spec = pool.registry.find((rule) => rule.id === app.rule)!;
+          if (teachingRuleCoverage(spec) === 'unmapped') unmapped.add(app.rule);
+        }
+    expect([...unmapped]).toEqual([]);
+  }, 120_000);
+});

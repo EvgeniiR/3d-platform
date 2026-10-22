@@ -11,6 +11,7 @@ import { resolveSections, sectionBasePlane } from '../model/sections';
 import { objectContext, run } from '../test/storeHarness';
 import { objectActions } from './objectActions';
 import { planSectionPolyhedra } from './sectionPolyhedra';
+import { sectionIsContact } from './sectionConstructions';
 import { createInitialState, reducer, type AppState } from './store';
 import { toDocumentState } from './store';
 import { canonicalDocument, parseDocument } from './persist';
@@ -133,7 +134,9 @@ describe('the two bodies separated by a plane section', () => {
       expect(refused.scene).toBe(state.scene);
       expect(refused.history.past).toHaveLength(state.history.past.length);
       const entry = objectActions(objectContext(state), { kind: 'section', id }).find((action) => action.id === 'section-polyhedra');
-      expect(entry).toMatchObject({ disabled: true, hint: plan.reason });
+      if (sectionIsContact(state.scene, resolveScene(state.scene), computeFigure(state.scene, resolveScene(state.scene)).faces, id))
+        expect(entry).toBeUndefined();
+      else expect(entry).toMatchObject({ disabled: true, hint: plan.reason });
     }
   });
 

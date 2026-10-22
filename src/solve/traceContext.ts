@@ -47,7 +47,7 @@ export function traceContext(
   target: readonly V3[] | null,
   auxiliaryCarrierLimit?: number,
 ): { stop: Work } | { ctx: TraceContext } {
-  const ctx = { names, target } as TraceContext;
+  const ctx = { names, target, input } as TraceContext;
   const faces = input.faces ?? [];
   if (faces.length === 0) {
     return {

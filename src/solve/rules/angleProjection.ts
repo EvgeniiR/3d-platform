@@ -521,6 +521,57 @@ export const angleLinePlaneDistance = makeRule({
   },
 });
 
+/** Parallel to a line of the plane, or in it: the line's direction lies in the plane, so the angle is zero. */
+export const angleLinePlaneParallel = makeRule({
+  id: 'angle.line-plane-parallel',
+  family: 'stereometry',
+  chapter: 'perpendicularity',
+  cost: 1,
+  print: 'step',
+  *bindings(view) {
+    for (const binding of view.requestedBindings ?? []) {
+      if (!view.spend()) return;
+      if (binding.kind === 'angle.line-plane-parallel') yield binding;
+    }
+  },
+  hypotheses(snapshot, { line: carrier, plane, parallel }, facts) {
+    if (!direction(snapshot, carrier) || !direction(snapshot, parallel) || !planeNormal(snapshot, plane)) return null;
+    const inPlane = contained(parallel, plane);
+    if (sameLine(carrier, parallel)) return [inPlane];
+    const relation = parallelRelation(facts, carrier, parallel);
+    return relation ? [relation, inPlane] : null;
+  },
+  conclude: (_snapshot, { line: carrier, plane }) => result(angle(carrier, plane, { cosSquared: RAD_ONE, cosSign: 1 })),
+});
+
+export const angleLinePlaneParallelPlane = makeRule({
+  id: 'angle.line-plane-parallel-plane',
+  family: 'stereometry',
+  chapter: 'parallelism',
+  cost: 1,
+  print: 'step',
+  *bindings(view) {
+    for (const binding of view.requestedBindings ?? []) {
+      if (!view.spend()) return;
+      if (binding.kind === 'angle.line-plane-parallel-plane') yield binding;
+    }
+  },
+  hypotheses(snapshot, { line: carrier, plane, reference }, facts) {
+    if (plane === reference || !direction(snapshot, carrier) || !planeNormal(snapshot, plane) || !planeNormal(snapshot, reference))
+      return null;
+    const measured = findClaim(
+      facts,
+      'angle',
+      (claim) => claim.target.kind === 'line-plane' && claim.target.plane === reference && sameLine(claim.target.line, carrier),
+    );
+    return measured ? [{ kind: 'parallel-plane-directions', first: plane, second: reference }, measured] : null;
+  },
+  conclude(_snapshot, { line: carrier, plane }, premises) {
+    const measured = premises[1];
+    return measured.kind === 'angle' ? result(angle(carrier, plane, measured.value)) : null;
+  },
+});
+
 export const ANGLE_PROJECTION_RULES = [
   perpendicularPlanes,
   perpendicularPlaneSection,
@@ -529,4 +580,6 @@ export const ANGLE_PROJECTION_RULES = [
   angleLinePlaneSection,
   angleLinePlaneNormal,
   angleLinePlaneDistance,
+  angleLinePlaneParallel,
+  angleLinePlaneParallelPlane,
 ] as const;

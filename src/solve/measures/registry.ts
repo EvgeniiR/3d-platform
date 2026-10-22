@@ -20,8 +20,9 @@ import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import { ELEMENTARY_METRIC_RULES } from '../rules/elementaryMetric';
 import { ANGLE_METRIC_RULES } from '../rules/angleMetric';
 import { MEASURE_READING_RULES } from '../rules/measureReadings';
-import { triangleCentroidMedian } from '../rules/faceCentres';
+import { centreMediansCross, parallelogramCentreDiagonals, triangleCentroidMedian } from '../rules/faceCentres';
 import { incidenceNoncollinearPlane } from '../rules/incidenceSeparation';
+import { definitionNativeRectangle } from '../rules/nativeSolidProperties';
 import { positionNativeOutside } from '../rules/positions';
 
 import { sectionThalesConverse, sectionScaleLength } from '../rules/sectionRatios';
@@ -51,6 +52,9 @@ for (const rule of [
   ...ANGLE_METRIC_RULES,
   ...MEASURE_READING_RULES,
   triangleCentroidMedian,
+  parallelogramCentreDiagonals,
+  centreMediansCross,
+  definitionNativeRectangle,
   incidenceNoncollinearPlane,
   positionNativeOutside,
   sectionThalesConverse,

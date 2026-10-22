@@ -1,4 +1,6 @@
-import { metricCongruentRightTriangles } from './elementaryMetric';
+import { sectionShape, sectionDiagonalMidpoints } from './sectionShapes';
+import { projectionParallelDivision } from './parallelProjection';
+import { metricCongruentRightTriangles, metricIsoscelesAltitude } from './elementaryMetric';
 import { sectionThalesConverse, sectionScaleLength } from './sectionRatios';
 import { sectionNativeFace, sectionNoncollinear } from './sectionIncidence';
 import { pyramidStatedApothem } from './pyramidDimensions';
@@ -7,7 +9,7 @@ import { inverseBoxEdge } from './inverseDimensions';
 import type { RuleRegistry } from '../claim/types';
 import { sourceAdmit } from './pilotSources';
 import { definitionBox, definitionPrism } from './definitionBoxPrism';
-import { definitionRegularBase, pyramidHeightDirection, pyramidStatedHeight } from './definitionRegular';
+import { recognizeRegularTetrahedron, definitionRegularBase, pyramidHeightDirection, pyramidStatedHeight } from './definitionRegular';
 import {
   incidenceDefinition,
   incidenceAffine,
@@ -36,7 +38,7 @@ import {
   metricEqualSegment,
 } from './parallelTransport';
 import { similarityParallelDivision } from './similarityDivision';
-import { distanceParallelLine, distanceEqualTransfer, projectionFootPlane, distanceFromFoot } from './projection';
+import { distanceCentralSymmetry, distanceParallelLine, distanceEqualTransfer, projectionFootPlane, distanceFromFoot } from './projection';
 import { TETRA_VOLUME_RULES } from './tetraVolume';
 import { definitionOctahedron } from './definitionOctahedron';
 import { regularCentralAngle, regularChord } from './regularPolygon';
@@ -53,7 +55,12 @@ export const POINT_PLANE_ACTIVATION_ENABLED: boolean = true;
 
 export const POINT_PLANE_RULES: RuleRegistry = Object.freeze([
   sourceAdmit,
+  sectionDiagonalMidpoints,
+  sectionShape,
+  distanceCentralSymmetry,
+  projectionParallelDivision,
   metricCongruentRightTriangles,
+  metricIsoscelesAltitude,
   sectionThalesConverse,
   sectionScaleLength,
   sectionNativeFace,
@@ -62,6 +69,7 @@ export const POINT_PLANE_RULES: RuleRegistry = Object.freeze([
   pyramidStatedApothem,
   definitionBox,
   definitionPrism,
+  recognizeRegularTetrahedron,
   definitionRegularBase,
   pyramidHeightDirection,
   pyramidStatedHeight,

@@ -1,30 +1,38 @@
+import { figureCapabilities } from '../rules/figureCapabilities';
 /** Finite authored-division measure declarations over the original admitted source closure. */
 import { RAD_ONE, radDiv, radEq, radFromInt, radIsZero, radSub } from '../../math/rad';
 import type { LineRef, ProofContext, ProofSnapshot, Tetra, Triple } from '../claim/types';
 import { definitionParents } from '../claim/truth';
 import { MetricSpine, lengthDemand as length, metricLine as line, orthogonalDemand as orthogonal } from '../planning/metricDemands';
 import type { ClaimDemand } from '../planning/demandTypes';
+import { snapshotCrossing } from '../rules/authoredCrossings';
 import { sectionNativeFaces } from '../rules/sectionIncidence';
 import { appendNativeTriangleArea, nativeMeasurePoints, nativeTetrahedronRecipes } from './recipes';
 import type { MeasureRecipe } from './types';
 
 export function admittedMeasurePoints(base: ProofSnapshot, selected: readonly string[], allowFaceCentres = false): boolean {
-  if (!base.figure || !base.admission) return false;
-  const native = new Set(nativeMeasurePoints(base.figure));
+  const figure = figureCapabilities(base.figure);
+  if (!figure || !base.admission) return false;
+  const native = new Set(nativeMeasurePoints(figure));
   const visit = (point: string, active: Set<string>): boolean => {
     if (native.has(point)) return true;
     if (active.has(point)) return false;
     const d = base.points[point]?.definition;
     if (d?.kind === 'face-center') {
-      if (!allowFaceCentres || d.definition !== 'triangle-medians' || !d.refs.every((id) => native.has(id))) return false;
+      if (!allowFaceCentres || !d.refs.every((id) => native.has(id))) return false;
       return Object.values(base.sources).some(
         (source) =>
           source.origin.kind === 'point-definition' &&
           source.origin.point === point &&
-          source.claim.kind === 'triangle-centroid' &&
-          source.claim.point === point &&
-          source.claim.triangle.length === d.refs.length &&
-          source.claim.triangle.every((id) => d.refs.includes(id)),
+          (d.definition === 'triangle-medians'
+            ? source.claim.kind === 'triangle-centroid' &&
+              source.claim.point === point &&
+              source.claim.triangle.length === d.refs.length &&
+              source.claim.triangle.every((id) => d.refs.includes(id))
+            : source.claim.kind === 'parallelogram-centre' &&
+              source.claim.point === point &&
+              source.claim.cycle.length === d.refs.length &&
+              source.claim.cycle.every((id, at) => d.refs[at] === id)),
       );
     }
     if (d?.kind === 'authored-intersection') {
@@ -32,7 +40,7 @@ export function admittedMeasurePoints(base: ProofSnapshot, selected: readonly st
       next.add(point);
       return (
         allowFaceCentres &&
-        base.figure?.kind === 'regular-tetrahedron' &&
+        (figure.kind === 'regular-tetrahedron' || !!snapshotCrossing(base, point)) &&
         definitionParents(d).every((id) => visit(id, next)) &&
         Object.values(base.sources).some((source) => source.origin.kind === 'point-definition' && source.origin.point === point)
       );
@@ -60,8 +68,8 @@ function mergeRecipe(base: ProofSnapshot, recipe: MeasureRecipe): MetricSpine {
   for (const demand of recipe.demands) plan.add(demand.binding, demand.facts);
   return plan;
 }
-function nativeNoncollinear(plan: MetricSpine, triangle: Triple): boolean {
-  const face = sectionNativeFaces(plan.base.figure!).find((cycle) => triangle.every((point) => cycle.includes(point)));
+export function nativeNoncollinear(plan: MetricSpine, triangle: Triple): boolean {
+  const face = sectionNativeFaces(figureCapabilities(plan.base.figure)!).find((cycle) => triangle.every((point) => cycle.includes(point)));
   if (!face) return false;
   const plane = plan.carrier(face.slice(0, 3) as unknown as Triple);
   plan.add({ kind: 'section.native-face', cycle: face, plane });
@@ -141,7 +149,7 @@ const normal = (carrier: LineRef, plane: string): ClaimDemand => ({ kind: 'line-
 
 /** Regular tetrahedron height from the established face centre and Pythagoras, with no stated height fiction. */
 export function regularTetrahedronVolume(base: ProofSnapshot, tetra: Tetra): readonly MeasureRecipe[] {
-  const figure = base.figure;
+  const figure = figureCapabilities(base.figure);
   if (
     !base.admission ||
     figure?.kind !== 'regular-tetrahedron' ||
@@ -196,8 +204,9 @@ export function regularTetrahedronVolume(base: ProofSnapshot, tetra: Tetra): rea
   return recipe ? [recipe] : [];
 }
 export function divisionVolumeRecipes(base: ProofSnapshot, tetra: Tetra, context: ProofContext): readonly MeasureRecipe[] {
-  if (!base.figure) return [];
-  const native = nativeMeasurePoints(base.figure),
+  const figure = figureCapabilities(base.figure);
+  if (!figure) return [];
+  const native = nativeMeasurePoints(figure),
     anchor = tetra.find((point) => native.includes(point));
   if (!anchor || tetra.filter((point) => native.includes(point)).length !== 1) return [];
   const inspect = new MetricSpine(base),
@@ -207,7 +216,7 @@ export function divisionVolumeRecipes(base: ProofSnapshot, tetra: Tetra, context
   const host = [anchor, ...replacements.map((item) => item.parent)] as unknown as Tetra;
   if (new Set(host).size !== 4) return [];
   const parents =
-    base.figure.kind === 'regular-tetrahedron' ? regularTetrahedronVolume(base, host) : nativeTetrahedronRecipes(base, host, context);
+    figure.kind === 'regular-tetrahedron' ? regularTetrahedronVolume(base, host) : nativeTetrahedronRecipes(base, host, context);
   const result: MeasureRecipe[] = [];
   for (const parent of parents) {
     const plan = mergeRecipe(base, parent);

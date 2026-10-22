@@ -3,7 +3,7 @@ import { tr } from '../../i18n/messages';
 import { polyhedronKindLabel } from '../../geometry/polyhedronKind';
 import { squareBipyramidEdges } from '../../geometry/squareBipyramid';
 import { displayName, escapeName, radToTex, rootValue } from '../../math/format';
-import { radDiv, radFromInt, radSquare } from '../../math/rad';
+import { radDiv, radFromInt, radMul, radSquare } from '../../math/rad';
 import { buildRenderPlan, renderProof } from '../claim/render';
 import type { BlockTemplate, LineRef, ProofSnapshot, RenderPolicy, ReplayedProof, RuleRegistry } from '../claim/types';
 import { relationChain } from '../helpers';
@@ -125,7 +125,7 @@ export function renderClassification(
       );
       lines = [
         `${diagonal}^2=${line(A, B)}^2+${line(B, C)}^2`,
-        `${diagonal}^2=2\\cdot(${a})^2`,
+        `${diagonal}^2=2\\cdot(${a})^2=${radToTex(radMul(radFromInt(2), radSquare(f.edges[0])))}`,
         `${e}=\\dfrac{${diagonal}}{2}`,
         `${e}^2=\\dfrac{(${a})^2}{2}=${radToTex(value)}`,
         `${e}=${rootValue(value).tex}`,

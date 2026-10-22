@@ -58,8 +58,7 @@ export function prepareMeasure(kind: MeasureKind, input: SolveInput): MeasurePre
       scene.points.some((point) => closure.has(point.id) && (point.def.kind === 'cross-lines' || point.def.kind === 'cross-plane'));
     return { status: 'outside-framework', reason: intersections ? 'intersection-source' : 'closure' };
   }
-  if (!admittedMeasurePoints(base, selected, kind === 'segment-ratio' || kind === 'tetrahedron-volume'))
-    return { status: 'outside-framework', reason: 'closure' };
+  if (!admittedMeasurePoints(base, selected, true)) return { status: 'outside-framework', reason: 'closure' };
   if (
     points.some((point) => {
       const exact = resolvePoint(base, point.id);
@@ -68,12 +67,13 @@ export function prepareMeasure(kind: MeasureKind, input: SolveInput): MeasurePre
   )
     return { status: 'invalid-input', reason: 'point-mismatch' };
   const context = proofContext({
+    ...(input.curriculum ? { curriculum: input.curriculum } : {}),
     chapter: input.chapter ?? 'perpendicularity',
     method: input.method ?? 'synthetic',
     allowBeyondSyllabus: false,
   });
   const proposedRecipes = planMeasure(immutable({ question, base, context, route: input.route }));
-  const generated = constructMeasureGoals(base, question);
+  const generated = constructMeasureGoals(base, question, proposedRecipes.length === 0);
   const attempts = question.kind === 'tetrahedron-volume' ? question.tetra.length : 1;
   const sourceBudget = budgetConstructionSources(
     recipeAlternatives([...proposedRecipes, ...generated]),

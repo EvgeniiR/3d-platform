@@ -66,6 +66,9 @@ function expectLedgers(f: ReturnType<typeof fixture>) {
   const sum = (record: Readonly<Record<string, number>>) => Object.values(record).reduce((a, b) => a + b, 0);
   expect(sum(d.proposalWork)).toBe(f.counters.proposals);
   expect(sum(d.combinationWork)).toBe(f.counters.combinations);
+  for (const phase of ['queue', 'frontier', 'preparation', 'leaf'] as const)
+    expect(d.combinationWorkByRule.reduce((total, entry) => total + entry.work[phase], 0)).toBeLessThanOrEqual(d.combinationWork[phase]);
+  expect(d.combinationWorkByRule.reduce((total, entry) => total + entry.work.leaf, 0)).toBe(d.combinationWork.leaf);
   expect(d.rules.reduce((total, r) => total + r.discoveryProposalCharges, 0) + d.notificationProposalCharges).toBe(f.counters.proposals);
 }
 
@@ -666,4 +669,26 @@ describe('charged incremental proof agenda', () => {
       if (!f.stopped()) expect(f.tuples()).toEqual(['a/x', 'a/y', 'b/x', 'b/y']);
     }
   });
+});
+
+
+it('preserves all producer identities and replacement tuples across independent jobs', () => {
+  const other = { ...binding, a: 'C', b: 'B' };
+  const spec = rule(function* () {
+    yield { binding, premises: [keys[0]] };
+    yield { binding: other, premises: [keys[0]] };
+  }, [factShape(R)]);
+  const f = fixture([spec]);
+  f.set(R, ['producer-a', 'producer-b']);
+  f.agenda.run();
+  expect(f.tuples().sort()).toEqual(['producer-a', 'producer-a', 'producer-b', 'producer-b']);
+  for (let revision = 0; revision < 4; revision++) {
+    f.set(R, ['producer-a', `replacement-${revision}`]);
+    f.agenda.run();
+  }
+  expect(f.tuples().filter((tuple) => tuple === 'producer-a')).toHaveLength(2);
+  for (let revision = 0; revision < 4; revision++)
+    expect(f.tuples().filter((tuple) => tuple === `replacement-${revision}`)).toHaveLength(2);
+  expect(f.tuples()).toHaveLength(12);
+  expectLedgers(f);
 });

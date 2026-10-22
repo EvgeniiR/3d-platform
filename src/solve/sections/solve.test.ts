@@ -1,3 +1,4 @@
+import { finalizeCachedCompetition } from '../claim/competition.testSupport';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
@@ -147,7 +148,7 @@ describe('section competition adapter', () => {
     for (const plan of request.plans) {
       expect(plan.auxiliaryAllowance).toBeUndefined();
       expect(plan.producers).toBe('first-then-all');
-      expect(plan.rules.find((rule) => rule.id === 'metric.pythagoras')!.discovery).toBeUndefined();
+      expect(plan.rules.find((rule) => rule.id === 'metric.pythagoras')!.discovery).toMatchObject({ kind: 'finite-demands' });
       for (const rule of plan.rules) expect(rule.check).toBe(SECTION_RULES.find((r) => r.id === rule.id)!.check);
     }
     const recipe = task.plans[0].recipe;
@@ -211,15 +212,15 @@ describe('section competition adapter', () => {
     let policy: CompetitionRequest<Rad>['renderPolicy'] | undefined;
     vi.spyOn(competition, 'compete').mockImplementation(<V>(request: CompetitionRequest<V, SchoolContinuationPolicy | undefined>) => {
       policy = request.renderPolicy;
-      return { ...cert, status: 'proved' } as unknown as CompetitionResult<V>;
+      return finalizeCachedCompetition(request, { ...cert, status: 'proved' } as unknown as CompetitionResult<V>);
     });
     const render = vi.spyOn(templates, 'renderSectionSolution').mockImplementation(() => {
       throw new Error('Missing checked fragment');
     });
     const outcome = solvePreparedSection(task);
-    expect(outcome).toMatchObject({ ...cert, status: 'render-error', reason: 'presentation', squaredArea: claim.value });
+    expect(outcome).toMatchObject({ status: 'not-found', reason: 'presentation' });
     expect(render.mock.calls[0][4]).toBe(policy);
     expect(render.mock.calls[0][5]).toBe(cert.renderPlan);
-    expect(outcome.status === 'render-error' && outcome.proof).toBe(cert.proof);
+    expect(outcome.status === 'not-found' && outcome.finalizationRejected?.[0].root).toBe(cert.proof.root);
   });
 });

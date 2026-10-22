@@ -1,5 +1,5 @@
 /** The trace method through diagonal sections of a figure. */
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { crossSection } from '../geometry/section';
 import { displayName, radToPlain } from '../math/format';
 import { givenPlane } from './givenPlane';
@@ -8,9 +8,10 @@ import { traceConstruction } from './traces';
 import { TRACE_NO_PARALLEL_START, TRACE_STUCK } from './traceTypes';
 import { routeCost } from './routes';
 import { checkConstruction, diagonalPlanes, figureLabel, fixture, viaSection } from './traces.testSupport';
-import { tracePublicOutcomes } from './traces.testSupport';
+import { resetTracePublicOutcomes, tracePublicOutcomes } from './traces.testSupport';
 
 describe('the trace method through diagonal sections', () => {
+  beforeAll(resetTracePublicOutcomes);
   const FIGURES_WITH_SECTIONS: [string, Record<string, string>][] = [
     ['cube', { a: '6' }],
     ['box', { a: '3', b: '4', c: '6' }],

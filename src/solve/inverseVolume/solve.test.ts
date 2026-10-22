@@ -43,7 +43,7 @@ describe('elementary inverse-volume school proofs', () => {
     expect(Object.hasOwn(task.source.known, task.source.unknown)).toBe(false);
     expect(Object.hasOwn(task.snapshot.sources, task.source.unknown)).toBe(false);
     const out = solveInverseVolume(input);
-    expect(out.status, 'error' in out ? out.error : out.status).toBe('proved');
+    expect(out.status, 'error' in out ? String(out.error) : out.status).toBe('proved');
     if (out.status !== 'proved') throw Error(out.status);
     expect(radEq(out.value, radSquare(parseExact(expected)))).toBe(true);
     expect(
@@ -114,7 +114,7 @@ describe('elementary inverse-volume school proofs', () => {
               method: 'synthetic' as const,
             };
             const out = solveInverseVolume(input);
-            expect(out.status, `${id}/${n}/${unknown}/${scale}: ${'error' in out ? out.error : out.status}`).toBe('proved');
+            expect(out.status, `${id}/${n}/${unknown}/${scale}: ${'error' in out ? String(out.error) : out.status}`).toBe('proved');
             if (out.status !== 'proved') throw Error(out.status);
             expect(radEq(out.value, radSquare(parseExact(unknown === 'a' ? scale : h)))).toBe(true);
             expect(

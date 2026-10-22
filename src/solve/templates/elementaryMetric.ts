@@ -272,8 +272,8 @@ export function createElementaryMetricTemplate(snapshot: ProofSnapshot, proof: R
               `${vm}^{2}`,
               `${radToTex(measured(vertex, a))}-${quotientSubstitutionTex([substitutedTerm(measured(a, b))], ['4'])}`,
               radToTex(outputLength(vertex, midpoint)),
-            ]),
-            `${vm}=${rootValue(outputLength(vertex, midpoint)).tex}`,
+            ]) + (context.presentation?.compactCalculations ? `,\\quad ${vm}=${rootValue(outputLength(vertex, midpoint)).tex}` : ''),
+            ...(!context.presentation?.compactCalculations ? [`${vm}=${rootValue(outputLength(vertex, midpoint)).tex}`] : []),
           );
         notes.push(tr('Равенство боковых сторон доказано. Медиана к основанию равнобедренного треугольника является высотой.'));
         if (needed.some((c) => c.kind === 'length-sq')) notes.push(tr('При доказанном прямом угле применяем теорему Пифагора.'));

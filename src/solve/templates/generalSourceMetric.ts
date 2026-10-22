@@ -24,7 +24,7 @@ export function renderGeneralSourceCosine(snapshot: ProofSnapshot, proof: Replay
       ...result,
       lines: [
         `\\theta=\\angle ${names.tex(b.first)}${names.tex(b.at)}${names.tex(b.second)},\\quad \\cos\\theta=${angle.value.cosSign < 0 ? '-' : ''}${rootValue(angle.value.cosSquared).tex}`,
-        `U=${a}^{2}+${c}^{2}=${valueInContextTex(first.value, 'subtrahend')}+${valueInContextTex(second.value, 'subtrahend')}`,
+        `U=${a}^{2}+${c}^{2}=${valueInContextTex(first.value, 'subtrahend')}+${valueInContextTex(second.value, 'subtrahend')}=${radToTex(sum)}`,
         `P=2\\cdot ${a}\\cdot ${c}\\cos\\theta=${radToTex(product)}`,
         `${d}^{2}=U-P=${valueInContextTex(sum, 'subtrahend')}-${valueInContextTex(product, 'subtrahend')}`,
         `${d}^{2}=${radToTex(output.value)}`,

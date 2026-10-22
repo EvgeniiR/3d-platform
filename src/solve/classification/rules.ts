@@ -34,7 +34,7 @@ function sourcePremises(snapshot: ProofSnapshot, b: CentreBody): Claim[] | null 
 const square = (b: CentreBody): Claim => ({ kind: 'square', cycle: b.equator });
 const centre = (b: CentreBody): Claim => ({ kind: 'centre', square: b.equator, point: b.centre });
 const polar = (b: CentreBody): Claim => ({ kind: 'bipyramid-poles', equator: b.equator, poles: b.poles, centre: b.centre });
-export const boundary = (b: CentreBody): Claim => ({
+const boundary = (b: CentreBody): Claim => ({
   kind: 'square-bipyramid-boundary',
   equator: b.equator,
   poles: b.poles,
@@ -48,7 +48,7 @@ function* requested<K extends RuleBinding['kind']>(view: Parameters<import('../c
     if (b.kind === kind) yield b as Extract<RuleBinding, { kind: K }>;
   }
 }
-export const cubeEquator = makeRule({
+const cubeEquator = makeRule({
   id: 'classification.cube-equator',
   family: 'planimetry',
   chapter: 'polyhedra',
@@ -74,7 +74,7 @@ export const cubeEquator = makeRule({
   // Thus the central parallelogram has equal perpendicular diagonals: it is a square.
   conclude: (_s, b) => result(square(b), centre(b)),
 });
-export const cubePoles = makeRule({
+const cubePoles = makeRule({
   id: 'classification.cube-poles',
   family: 'stereometry',
   chapter: 'polyhedra',
@@ -91,7 +91,7 @@ export const cubePoles = makeRule({
   // central section is parallel to them, halfway between them. O is its interior centre.
   conclude: (_s, b) => result(polar(b)),
 });
-export const bipyramidBoundary = makeRule({
+const bipyramidBoundary = makeRule({
   id: 'classification.bipyramid-boundary',
   family: 'stereometry',
   chapter: 'polyhedra',
@@ -113,7 +113,7 @@ export const bipyramidBoundary = makeRule({
   // edges, two faces per edge and degree four at each of the six vertices.
   conclude: (_s, b) => result(boundary(b)),
 });
-export const cubeCentreEdges = makeRule({
+const cubeCentreEdges = makeRule({
   id: 'classification.cube-centre-edges',
   family: 'planimetry',
   chapter: 'polyhedra',
@@ -143,7 +143,7 @@ export const cubeCentreEdges = makeRule({
       : null;
   },
 });
-export const regularOctahedron = makeRule({
+const regularOctahedron = makeRule({
   id: 'classification.regular-octahedron',
   family: 'definition',
   chapter: 'polyhedra',

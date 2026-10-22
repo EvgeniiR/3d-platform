@@ -1,3 +1,4 @@
+import { figureCapabilities } from '../rules/figureCapabilities';
 /** Four face midlines close the retained regular-tetrahedron midpoint cut. */
 import { RAD_ONE, radDiv, radFromInt } from '../../math/rad';
 import { immutable } from '../claim/identity';
@@ -12,7 +13,7 @@ export const tetrahedronMidpointSectionAreaPlanner: SectionPlanner = ({ base, co
   if (
     cap?.family !== 'midpoint-section' ||
     cap.orbit !== 'tetrahedron-midpoint-square' ||
-    base.figure?.kind !== 'regular-tetrahedron' ||
+    figureCapabilities(base.figure)?.kind !== 'regular-tetrahedron' ||
     question.kind !== 'section' ||
     base.section?.kind !== question.kind ||
     base.section.plane !== question.plane ||

@@ -1,3 +1,4 @@
+import { observePhase } from '../observation';
 import { goalCornerRoles } from './sectionRoles';
 import { planeDependencies } from './planes';
 import {
@@ -52,17 +53,27 @@ export function searchLimits(overrides: Partial<SearchLimits> = {}, _snapshot?: 
 }
 
 /** Every object in a binding, including carrier witnesses not repeated in its conclusion. */
-function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly string[] {
+export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly string[] {
   const plane = (id: string) => {
     const found = snapshot.planes[id];
     if (!found) throw new Error('Unknown plane definition');
     return planeDependencies(snapshot, id);
   };
   switch (binding.kind) {
+    case 'recognition.regular-tetrahedron':
+      return binding.vertices;
     case 'structure.box-centre-frame':
     case 'volume.bipyramid-partition':
     case 'volume.bipyramid-sum':
       return [...binding.equator, ...binding.poles, binding.centre, ...plane(binding.plane)];
+    case 'area.prism-faces':
+      return [...binding.base, ...binding.top];
+    case 'body.prism':
+      return [...binding.base, ...binding.top, ...plane(binding.basePlane)];
+    case 'body.regular-tetrahedron':
+      return binding.vertices;
+    case 'body.pyramid':
+      return [...binding.base, binding.apex, binding.foot, ...plane(binding.basePlane)];
     case 'classification.cube-equator':
     case 'classification.cube-poles':
     case 'classification.bipyramid-boundary':
@@ -115,6 +126,21 @@ function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly 
       return [binding.apex, binding.foot, ...plane(binding.base)];
     case 'metric.perpendicular-offset-length':
       return [binding.corner, binding.firstEnd, binding.secondEnd, binding.first, binding.second, binding.point];
+    case 'relation.hypotenuse-comparison':
+      return [binding.at, binding.first, binding.second, ...binding.reference];
+    case 'relation.isosceles-nonorthogonal':
+      return [...binding.triangle, binding.vertex];
+    case 'relation.pythagoras-exclusion':
+      return [binding.at, binding.a, binding.b];
+    case 'relation.equidistant-axis':
+      return [...binding.axis, ...binding.ends];
+    case 'relation.plane-nonorthogonal':
+      return [...binding.normal, ...binding.reference, ...binding.target, ...binding.witness, ...plane(binding.plane)];
+    case 'relation.scaled-lengths-unequal':
+    case 'relation.nonorthogonal-transfer':
+      return [...binding.first, ...binding.second, ...binding.reference];
+    case 'relation.divided-chords-unequal':
+      return [...binding.first, ...binding.second, ...binding.firstChord, ...binding.secondChord];
     case 'length.cosine':
       return [binding.at, binding.first, binding.second];
     case 'definition.native-rectangle':
@@ -166,8 +192,12 @@ function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly 
       return [binding.centre, ...binding.triangle, binding.midpoint];
     case 'centre.parallelogram-diagonals':
       return [binding.centre, ...binding.cycle];
+    case 'centre.medians-cross':
+      return [binding.point, ...binding.triangle, binding.first, binding.second];
     case 'position.native-outside':
       return [binding.point, ...plane(binding.plane), ...binding.face];
+    case 'position.outside-spanned':
+      return [binding.point, ...plane(binding.plane), ...plane(binding.support), ...binding.through, binding.apart];
     case 'position.division-outside':
       return [binding.point, binding.a, binding.b, ...plane(binding.plane)];
     case 'position.parallel-lines':
@@ -345,6 +375,10 @@ function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly 
       return [...binding.line, binding.at, binding.far, binding.along, ...plane(binding.plane), ...plane(binding.section)];
     case 'angle.line-plane-normal':
       return [...binding.line, ...plane(binding.plane), ...binding.normal];
+    case 'angle.line-plane-parallel':
+      return [...binding.line, ...plane(binding.plane), ...binding.parallel];
+    case 'angle.line-plane-parallel-plane':
+      return [...binding.line, ...plane(binding.plane), ...plane(binding.reference)];
     case 'angle.line-plane-distance':
       return [...binding.line, ...plane(binding.plane), binding.at, binding.far, ...(binding.foot ? [binding.foot] : [])];
     case 'perpendicular.planes':
@@ -479,6 +513,8 @@ function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): readonly 
       return [...binding.first, ...binding.second];
     case 'distance.parallel-line':
       return [binding.point, binding.other, ...binding.line, ...binding.carrier, ...plane(binding.plane)];
+    case 'distance.central-symmetry':
+      return [binding.first, binding.second, binding.centre, ...plane(binding.plane)];
     case 'distance.equal-transfer':
       return [binding.point, binding.other, ...plane(binding.plane)];
     case 'projection.foot-plane':
@@ -578,13 +614,16 @@ export function createReplaySession(
   limits: Partial<SearchLimits>,
   authority: SourceAuthority,
   context: ProofContext,
+  auditArithmetic = true,
+  // Availability witnesses need the same provenance checks without a partial-proof preference.
+  evaluateQuality = true,
 ) {
   const ownedSnapshot = immutable(snapshot);
   const options = { context: proofContext(context) };
   const registry = Object.freeze(rules.map((rule) => Object.freeze({ ...rule })));
   const cache: ReplayCache = { authorized: false, checked: new WeakMap() };
   return (candidate: Candidate, store: ApplicationStore): ReplayResult =>
-    replayInternal(ownedSnapshot, candidate, store, registry, limits, authority, cache, options);
+    replayInternal(ownedSnapshot, candidate, store, registry, limits, authority, cache, options, auditArithmetic, evaluateQuality);
 }
 
 /** Replay fixed application provenance, never the search frontier's current best facts. */
@@ -597,7 +636,9 @@ export function replay(
   authority: SourceAuthority | undefined,
   options: ReplayOptions,
 ): ReplayResult {
-  return replayInternal(snapshot, candidate, store, rules, overrides, authority, undefined, options);
+  return observePhase('independent-replay', () => {
+    return replayInternal(snapshot, candidate, store, rules, overrides, authority, undefined, options);
+  });
 }
 function replayInternal(
   snapshot: ProofSnapshot,
@@ -608,6 +649,8 @@ function replayInternal(
   authority?: SourceAuthority,
   cache?: ReplayCache,
   options?: ReplayOptions,
+  auditArithmetic = true,
+  evaluateQuality = true,
 ): ReplayResult {
   try {
     const limits = searchLimits(overrides, snapshot);
@@ -797,7 +840,9 @@ function replayInternal(
     const points = Object.fromEntries(
       [...new Set([...given, ...owners.keys()])].sort(compare).map((point) => [point, resolvePoint(snapshot, point)!]),
     );
-    const quality = checkedProofQuality(snapshot, { context, root: candidate.root, applications: ordered }, rules);
+    const quality = evaluateQuality
+      ? checkedProofQuality(snapshot, { context, root: candidate.root, applications: ordered }, rules, auditArithmetic)
+      : undefined;
     const proof = immutable({ context, snapshot: snapshot.id, root: candidate.root, applications: ordered, points, quality, cost });
     if (!cache && options?.goalPolicy && !options.goalPolicy.accept(snapshot, proof))
       throw new Error('Goal proof policy rejected candidate');

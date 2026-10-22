@@ -10,6 +10,16 @@ import { cubeSectionAreaPlanner, pyramidSectionAreaPlanner, SECTION_RULES } from
 import { sectionGoalPolicy } from './goalPolicy';
 import { cubeProjection, pyramidFan, pyramidPerpendicularDiagonals } from './teachingWorksheets.testSupport';
 
+/**
+ * The worksheets index the outputs of a box definition as they stood before native faces with equal declared
+ * edges added a `square` claim; the claims keep their order, so an old index names the same claim without the squares.
+ */
+function legacyOutput(app: Application, output: number): number {
+  if (app.binding.kind !== 'definition.box') return output;
+  const claim = app.outputs.filter((candidate) => candidate.kind !== 'square')[output];
+  return app.outputs.indexOf(claim);
+}
+
 export function teachingFixture(family: 'cube' | 'pyramid' = 'pyramid', fan = false, authored = false, size = '6', share = '1/3') {
   const input = sectionInput(family, share, size);
   if (authored) {
@@ -34,7 +44,7 @@ export function teachingFixture(family: 'cube' | 'pyramid' = 'pyramid', fan = fa
     const binding = JSON.parse(JSON.stringify(original), (_key, value) =>
       typeof value === 'string' && aliases[value] ? aliases[value] : value,
     ) as RuleBinding;
-    let refs = parents.map(([index, output]) => ref(apps[index], output));
+    let refs = parents.map(([index, output]) => ref(apps[index], legacyOutput(apps[index], output)));
     if (binding.kind === 'section.boundary')
       refs = refs.flatMap((parent) => {
         const claim = apps.find((a) => a.id === parent.app)!.outputs[parent.output];

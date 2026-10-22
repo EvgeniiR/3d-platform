@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { radFromInt, radSquare, radSub, radMul } from '../../math/rad';
 import { parseExact } from '../../math/parse';
+import { templateScene } from '../../test/scenes';
+import { addPoint } from '../../model/sceneObjects';
+import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { findLibraryTask } from '../../tasks/library';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { replay } from '../claim/replay';
@@ -11,6 +15,58 @@ import { solvePointPlane } from './solve';
 import { heightShareInput } from './heightShares.testSupport';
 
 describe('school height-share arguments', () => {
+  it.each([3, 6].flatMap((n) => ['1/3', '-1/2', '3/2'].map((t) => ({ n, t }))))(
+    'charges the implicit projection at share $t like the expanded argument for a $n-gon base',
+    ({ n, t }) => {
+      const scene = addPoint(templateScene('pyramid', { n: String(n), a: '6', h: '4' }), {
+        name: 'M',
+        role: 'aux',
+        def: { kind: 'on-line', a: 'S', b: 'B', t },
+      }).scene;
+      const input = {
+        ...assembleSolveInput({ scene, taskKind: 'distance-point-plane', slots: { point: ['M'], plane: ['A', 'B', 'C'] } }),
+        method: 'synthetic' as const,
+      };
+      const explicit = solvePointPlane(input, {
+        rules: POINT_PLANE_RULES.map((rule) => (rule.id === 'distance.share-scale' ? { ...rule, check: () => null } : rule)),
+      });
+      const packaged = solvePointPlane(input, {
+        rules: POINT_PLANE_RULES.map((rule) => (rule.id === 'similarity.parallel-division' ? { ...rule, check: () => null } : rule)),
+      });
+      expect(explicit.status).toBe('proved');
+      expect(packaged.status).toBe('proved');
+      if (explicit.status !== 'proved' || packaged.status !== 'proved') throw Error('Missing independently searched height-share rival');
+      expect(explicit.squared).toEqual(radMul(radFromInt(16), radSquare(radSub(radFromInt(1), parseExact(t)))));
+      expect(packaged.squared).toEqual(explicit.squared);
+      expect(explicit.checkedProof.applications.some((app) => app.rule === 'similarity.parallel-division')).toBe(true);
+      expect(packaged.checkedProof.applications.some((app) => app.rule === 'distance.share-scale')).toBe(true);
+      const prepared = preparePointPlane(input);
+      if (prepared.status !== 'ready') throw Error(prepared.status);
+      for (const outcome of [explicit, packaged]) {
+        const plan = prepared.plans.find((entry) => entry.snapshot.id === outcome.snapshot.id)!;
+        const checked = replay(outcome.snapshot, outcome.proof, outcome.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
+          context: prepared.context,
+          goalPolicy: pointPlaneMethodPolicy(
+            outcome.snapshot,
+            { point: plan.roles.target, plane: plan.roles.targetPlane },
+            outcome.argumentPlan,
+          ),
+        });
+        expect(checked.ok, checked.ok ? '' : checked.error).toBe(true);
+      }
+      const a = explicit.checkedProof.quality!,
+        b = packaged.checkedProof.quality!;
+      expect(b.auxiliaryPoints).toBe(a.auxiliaryPoints);
+      expect(b.auxiliaryLines).toBe(a.auxiliaryLines);
+      expect(b.computations).toBe(a.computations);
+      expect(b.cost).toBe(a.cost + 1);
+      const selected = solvePointPlane(input, { rules: POINT_PLANE_RULES });
+      expect(selected.status).toBe('proved');
+      if (selected.status !== 'proved') throw Error(selected.status);
+      expect(selected.checkedProof.applications.some((app) => app.rule === 'similarity.parallel-division')).toBe(true);
+    },
+  );
+
   it('retains the textbook similarity and the independent given-height volume for the one-third edge share', () => {
     for (const method of ['synthetic', 'volume'] as const) {
       const input = { ...heightShareInput(), method },

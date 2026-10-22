@@ -338,6 +338,14 @@ describe('checked elementary metric fragments', () => {
     expect(height.lines).toContain('VA^{2}=2=VB^{2}');
     expect(height.lines).toContain('VP^{2}=2-\\dfrac{4}{4}=1');
     expect(height.lines.at(-1)).toBe('VP=1');
+    const compactFixture = fixture('metric.isosceles-altitude', { output: 1 });
+    const compact = compactFixture.render(compactFixture.app, {
+      block: compactFixture.block,
+      naming: compactFixture.naming,
+      presentation: { compactCalculations: true },
+    })!;
+    expect(compact.lines).toHaveLength(height.lines.length - 1);
+    expect(compact.lines.at(-1)).toBe('VP^{2}=2-\\dfrac{4}{4}=1,\\quad VP=1');
     expect(height.notes.join(' ')).toContain('теорему Пифагора');
     expect(perpendicular.notes.join(' ')).not.toContain('Пифагора');
   });

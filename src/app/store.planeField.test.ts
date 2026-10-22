@@ -39,7 +39,7 @@ function board() {
 }
 
 /** The same board with the section task chosen and its plane field waiting. */
-function waiting(kind: 'section' | 'angle-line-plane' | 'angle-lines' = 'section') {
+function waiting(kind: 'section' | 'angle-line-plane' | 'plane-equation' | 'angle-lines' = 'section') {
   const fixture = board();
   const key = kind === 'angle-lines' ? 'l1' : 'plane';
   const state = run(fixture.state, { type: 'set-task-kind', kind }, { type: 'set-active-slot', key });
@@ -74,7 +74,7 @@ describe('the plane field takes a plane given by parallelism from a section', ()
   });
 
   it('a three-point section fills any plane field; a parallel one only the field that accepts it', () => {
-    const { state, through, parallel, points } = waiting('angle-line-plane');
+    const { state, through, parallel, points } = waiting('plane-equation');
     expect(run(state, { type: 'pick-section', id: points }).slots.plane).toEqual(through);
     const refused = run(state, { type: 'pick-section', id: parallel });
     expect(refused.slots.plane).toEqual([]);

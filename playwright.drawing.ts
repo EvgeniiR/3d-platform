@@ -71,7 +71,7 @@ export const browsersAtOnce =
  * leaves no trace of the render node having gone missing. Workers load the configuration too, and
  * only the process that starts the run has no worker index.
  */
-export function noteDrawing(browsers: number): void {
+function noteDrawing(browsers: number): void {
   if (process.env.CI || process.env.TEST_WORKER_INDEX) return;
   console.log(
     hardwareGl
@@ -86,7 +86,8 @@ export function noteDrawing(browsers: number): void {
  * Playwright runs this as `globalSetup`, and only where more than one browser is about to start.
  */
 export default async function verifyDrawing(config: FullConfig): Promise<void> {
-  if (!hardwareGl || browsersAtOnce < 2) return;
+  noteDrawing(config.workers);
+  if (!hardwareGl || config.workers < 2) return;
   const { launchOptions } = config.projects[0].use;
   const browser = await chromium.launch(launchOptions);
   try {
@@ -101,7 +102,7 @@ export default async function verifyDrawing(config: FullConfig): Promise<void> {
     if (/swiftshader|llvmpipe|software|no WebGL/i.test(renderer)) {
       throw new Error(
         `A render node was found, but Chrome draws with «${renderer}» — on the processor.\n` +
-          `${browsersAtOnce} browsers at once are only safe where the card draws them: they would take\n` +
+          `${config.workers} browsers at once are only safe where the card draws them: they would take\n` +
           'frames from each other and fail the checks that measure a gesture in frames.\n' +
           'Run with E2E_GPU=0 for the software suite (one browser at a time), or fix the driver.',
       );

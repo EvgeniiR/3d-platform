@@ -381,7 +381,7 @@ describe('shared checked distance presentation', () => {
       expect(result.plan.blocks[1].applications.map((app) => app.rule)).toContain('projection.foot-plane');
       expect(result.plan.blocks[1].applications.map((app) => app.rule)).toContain('perpendicular.three');
       // Each step that substitutes a given length states it first: the altitude step and the closing Pythagorean step gain one line.
-      expect(result.solution.steps.map((step) => step.lines.length)).toEqual([8, 5, 5]);
+      expect(result.solution.steps.map((step) => step.lines.length)).toEqual([8, 6, 5]);
       for (const [at, step] of result.solution.steps.entries()) {
         expect(step.lines.length).toBeLessThanOrEqual(distanceBlockProfile(result.plan.blocks[at].applications, f.proof));
         expect(step.note!.length).toBeLessThanOrEqual(NOTE_BUDGET);
@@ -394,7 +394,7 @@ describe('shared checked distance presentation', () => {
   it('keeps independent box dissection and regular-polygon explanations complete in their own semantic blocks', () => {
     for (const [f, blocks] of [
       [boxCornerVolumeRenderingFixture(), 5],
-      [hexagonalPrismDistanceRenderingFixture(), 9],
+      [hexagonalPrismDistanceRenderingFixture(), 10],
     ] as const) {
       const plans = [];
       for (const locale of ['ru', 'en'] as const) {

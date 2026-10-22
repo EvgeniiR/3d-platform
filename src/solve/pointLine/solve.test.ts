@@ -1,3 +1,4 @@
+import { finalizeCachedCompetition } from '../claim/competition.testSupport';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addPoint } from '../../model/sceneObjects';
 import { templateScene } from '../../test/scenes';
@@ -137,7 +138,7 @@ describe('standalone point-line assembly', () => {
 
   it('passes the same policy, explicit context, original authority and exact identity reader to the one executor', () => {
     const task = ready(input('A1'));
-    const execute = vi.spyOn(competition, 'compete').mockReturnValue(positive);
+    const execute = vi.spyOn(competition, 'compete').mockImplementation((request) => finalizeCachedCompetition(request, positive));
     solvePreparedPointLine(task, { rules: POINT_LINE_RULES });
     expect(execute).toHaveBeenCalledOnce();
     const request = execute.mock.calls[0][0];
@@ -151,17 +152,16 @@ describe('standalone point-line assembly', () => {
     expect(request.readValue(request.plans[0], { ...root, line: ['A', 'B'] })).toBeNull();
   });
 
-  it('preserves every replay certificate field when presentation throws', () => {
-    vi.spyOn(competition, 'compete').mockReturnValue(positive);
+  it('retains checked attempts when all final presentations fail', () => {
+    vi.spyOn(competition, 'compete').mockImplementation((request) => finalizeCachedCompetition(request, positive));
     vi.spyOn(templates, 'renderPointLineSolution').mockImplementation(() => {
       throw new Error('Injected presentation failure');
     });
     const result = solvePreparedPointLine(ready(input('A1')), { rules: POINT_LINE_RULES });
-    expect(result.status).toBe('render-error');
-    if (result.status !== 'render-error') throw new Error(result.status);
-    for (const key of ['snapshot', 'candidate', 'store', 'proof', 'renderPlan', 'value', 'attempts', 'stats', 'search'] as const)
-      expect(result[key]).toBe(positive[key]);
-    expect(result.error).toContain('Injected presentation failure');
+    expect(result).toMatchObject({ status: 'not-found', reason: 'presentation' });
+    if (result.status !== 'not-found') throw Error(result.status);
+    expect(result.attempts).toBe(positive.attempts);
+    expect(result.finalizationRejected?.[0].error).toContain('Injected presentation failure');
   });
 
   it('retains a bounded failure and the executor quota allocation without a second search', () => {

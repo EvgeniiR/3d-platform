@@ -1,7 +1,8 @@
 import { constructionSchedule } from '../planning/constructionSchedule';
 /** Registry-injected distance assembly; the production boundary owns final views and scale. */
 import { radEq, type Rad } from '../../math/rad';
-import { compete, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { compete, ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import { factKey } from '../claim/identity';
 import type { Claim, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
 import { focusRules } from '../planning/focus';
@@ -26,6 +27,7 @@ export type SkewOutcome = { readonly generation?: readonly import('../planning/g
       readonly finish: 'semantic-proof';
       readonly squared: Rad;
       readonly rendered: RenderedProof;
+      readonly derivation: PresentationRecord;
       readonly solution: Solution;
       readonly proofBlocks: number;
       readonly visibleSteps: number;
@@ -45,11 +47,21 @@ function requestedValue(question: SkewQuestion, claim: Claim): Rad | null {
     : null;
 }
 
-/** No fallback follows an admitted search, including a budget or pruning refusal. */
+/**
+ * No other method follows an admitted search, including a budget or pruning refusal. The parallel-plane projection plans are
+ * a second set of the same synthetic argument: they are searched only where the first set proves nothing.
+ */
 export function solvePreparedSkew(task: PreparedSkewTask, options: SkewSolveOptions): SkewOutcome {
+  const first = searchSkew(task, task.plans, options);
+  if (first.status === 'proved' || !task.projectionPlans.length) return first;
+  const second = searchSkew(task, task.projectionPlans, options);
+  return second.status === 'proved' ? second : first;
+}
+
+function searchSkew(task: PreparedSkewTask, plans: PreparedSkewTask['plans'], options: SkewSolveOptions): SkewOutcome {
   if (task.context.method !== 'synthetic' && task.context.method !== 'volume') return { status: 'outside-framework', reason: 'method' };
   if (
-    task.plans.some(
+    plans.some(
       ({ recipe, snapshot }) =>
         !validSkewRecipe(recipe, task.context) ||
         recipe.auxiliaryAllowance !== undefined ||
@@ -58,14 +70,16 @@ export function solvePreparedSkew(task: PreparedSkewTask, options: SkewSolveOpti
   )
     return { status: 'invalid-input', reason: 'definitions' };
   const searched = compete<Rad>({
-    plans: task.plans.map((prepared) => ({
+    plans: plans.map((prepared) => ({
       id: prepared.recipe.id,
+      ...(prepared.recipe.argument === 'volume' ? { requiredChapters: ['volumes' as const] } : {}),
       ...constructionSchedule(prepared.recipe),
       snapshot: prepared.snapshot,
       rules: focusRules(prepared.snapshot, prepared.recipe.demands, options.rules, prepared.recipe.ruleIds),
       goal: (claim) => requestedValue(task.originalSkewQuestion, claim) !== null,
       goalPolicy: skewMethodPolicy(prepared.snapshot, task.originalSkewQuestion, prepared.recipe.argument),
     })),
+    teaching: { domain: 'distance-skew-lines' },
     candidateBudget: options.candidateBudget,
     context: task.context,
     authority: FIGURE_AUTHORITY,
@@ -74,6 +88,13 @@ export function solvePreparedSkew(task: PreparedSkewTask, options: SkewSolveOpti
     limits: options.limits,
     readValue: (_plan, claim) => requestedValue(task.originalSkewQuestion, claim),
     equalValues: radEq,
+    finalize: (plan, proof, renderPlan) =>
+      finalizePresentation(
+        renderSkewSolution(plan.snapshot, proof, options.rules, task.question, ordinaryRenderPlan(renderPlan)),
+        proof,
+        plan.snapshot,
+      ),
+    gaps: presentationGaps,
   });
   const result = {
     ...searched,
@@ -82,13 +103,7 @@ export function solvePreparedSkew(task: PreparedSkewTask, options: SkewSolveOpti
   };
   if (result.status !== 'proved') return result;
   try {
-    const { solution, plan, rendered } = renderSkewSolution(
-      result.snapshot,
-      result.proof,
-      options.rules,
-      task.originalSkewQuestion,
-      result.renderPlan,
-    );
+    const { solution, plan, rendered, derivation } = result.finalized as Finalized<ReturnType<typeof renderSkewSolution>>;
     return {
       ...result,
       status: 'proved',
@@ -96,6 +111,7 @@ export function solvePreparedSkew(task: PreparedSkewTask, options: SkewSolveOpti
       squared: result.value,
       renderPlan: plan,
       rendered,
+      derivation,
       solution,
       proofBlocks: plan.blocks.length,
       visibleSteps: solution.steps.length,

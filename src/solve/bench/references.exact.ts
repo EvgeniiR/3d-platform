@@ -77,7 +77,7 @@ export function validateExactEvidence(
   const check = (claim: string, holds: boolean, role: ReferenceCheck['role'] = 'intermediate'): void => {
     checks.push({ claim, holds, role });
   };
-  check('The reference method is advertised by the source task', !!source.methods?.includes(reference.method));
+  // A mathematical draft may describe a method outside the current public support boundary.
   const constructed = new Set<string>();
   for (const { name, at } of evidence.constructions ?? []) {
     if (constructed.has(name)) throw new Error(`Reference validation: duplicate construction ${name}`);

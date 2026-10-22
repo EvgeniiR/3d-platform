@@ -64,12 +64,21 @@ export function retainedTetrahedronAreaTeachingModel(snapshot: ProofSnapshot, pr
     b.stage(
       'tetrahedron-base-foot',
       'Перпендикуляр из точки основания',
-      'На стороне основания строим точку с той же долей от вершины, что у заданной точки соседней стороны. Обратная теорема Фалеса даёт параллель катету, поэтому это перпендикуляр к другому катету. Длины на одной прямой получаем из доказанных долей; затем применяем теорему Пифагора.',
+      'На стороне основания строим точку с той же долей от вершины, что у заданной точки соседней стороны. Обратная теорема Фалеса даёт параллель катету, поэтому это перпендикуляр к другому катету.',
       317,
-      [footN, dm, du, dp, un, um, mn],
+      [footN],
       [
         row(uConstruct, (n) => `${n.tex(U)}\\in ${n.line([A, B])},\\quad ${b.share(n, U, [B, A])}`),
         row(thalesU, (n) => `${n.line([U, N])}\\parallel ${n.line([A, C])},\\quad ${n.line([U, N])}\\perp ${n.line([A, B])}`),
+      ],
+    );
+    b.stage(
+      'tetrahedron-base-metrics',
+      'Длины в основании',
+      'Доли на одной прямой определяют длины отрезков. Параллельный отрезок находим по подобию. Затем применяем теорему Пифагора к треугольнику с доказанным прямым углом.',
+      240,
+      [dm, du, dp, un, um, mn],
+      [
         ...b.divisionRows(dm),
         ...b.divisionRows(du),
         ...b.divisionRows(dp),
@@ -132,12 +141,27 @@ export function retainedTetrahedronAreaTeachingModel(snapshot: ProofSnapshot, pr
     }
     b.stage(
       'tetrahedron-section-sides',
-      'Длины сторон и диагонали сечения',
-      'Средняя линия грани параллельна высоте тетраэдра, поэтому перпендикулярна основанию. В основании и в перпендикулярной грани разность смещений вдоль катета даёт второй катет прямоугольного треугольника. Остальные стороны и диагональ находим по теореме Пифагора.',
+      'Средняя линия и перпендикуляр к основанию',
+      'Средняя линия грани параллельна высоте тетраэдра, поэтому перпендикулярна основанию.',
       304,
-      [dv, vk, normal, nv, kp, mv, nk, mk],
+      [normal],
       [
         b.intro(midpoint),
+        row(thalesV, (n) => `${n.line([V, K])}\\parallel ${n.line([A, D])}`),
+        row(
+          normal,
+          (n) =>
+            `${n.line([A, D])}\\perp(${n.plane(normal.binding.plane)})\\quad\\Longrightarrow\\quad ${n.line([V, K])}\\perp(${n.plane(normal.binding.plane)})`,
+        ),
+      ],
+    );
+    b.stage(
+      'tetrahedron-section-metrics',
+      'Длины сторон сечения',
+      'В прямоугольных треугольниках применяем теорему Пифагора. Для отрезка в основании катеты равны поперечному смещению и разности продольных смещений; для отрезка в боковой грани используем такую же разность вдоль вертикального катета.',
+      300,
+      [dv, vk, nv, kp, mv, nk, mk],
+      [
         row(
           dv,
           (n) =>
@@ -148,11 +172,6 @@ export function retainedTetrahedronAreaTeachingModel(snapshot: ProofSnapshot, pr
           vk,
           (n) =>
             `${n.line([V, K])}\\parallel ${n.line([A, D])},\\quad ${n.line([V, K])}=\\dfrac{${n.line([A, D])}}2=\\dfrac{${root(inputLength(vk, [A, D]))}}2=${root(length(vk, [V, K]))}`,
-        ),
-        row(
-          normal,
-          (n) =>
-            `${n.line([A, D])}\\perp(${n.plane(normal.binding.plane)})\\quad\\Longrightarrow\\quad ${n.line([V, K])}\\perp(${n.plane(normal.binding.plane)})`,
         ),
         offset(nv),
         b.pythagorasRow(mv),
@@ -179,26 +198,35 @@ export function retainedTetrahedronAreaTeachingModel(snapshot: ProofSnapshot, pr
         ),
       ];
     }
-    b.stage(
-      'tetrahedron-heron',
-      'Площади двух треугольников',
-      'Площади треугольников по обе стороны диагонали обозначаем S₁ и S₂ в порядке вычисления. Применяем формулу Герона: u, v, w — квадраты сторон, p — сумма первых двух, q — разность p и третьего. Тогда 16S² = 4uv − q². Все стороны уже доказаны; равенство численных площадей не означает равенство треугольников.',
-      305,
-      [mp, first, second],
+    for (const [app, index, sides] of [
       [
-        b.pythagorasRow(mp),
-        ...heron(first, 1, [
+        first,
+        1,
+        [
           [M, N],
           [N, K],
           [M, K],
-        ]),
-        ...heron(second, 2, [
+        ],
+      ],
+      [
+        second,
+        2,
+        [
           [M, K],
           [K, P],
           [M, P],
-        ]),
+        ],
       ],
-    );
+    ] as const) {
+      b.stage(
+        `tetrahedron-heron-${index}`,
+        'Площадь треугольника',
+        'Применяем формулу Герона к трём доказанным сторонам: u, v, w — квадраты сторон, p = u + v и q = p − w. Тогда 16S² = 4uv − q². Равенство численных площадей не означает равенство треугольников.',
+        270,
+        index === 1 ? [mp, app] : [app],
+        [...(index === 1 ? [b.pythagorasRow(mp)] : []), ...heron(app, index, sides)],
+      );
+    }
     const fan = one('section.area-fan'),
       finish = one('section.area-goal'),
       area1 = b.claim(first, 'triangle-area-sq'),
@@ -221,7 +249,7 @@ export function retainedTetrahedronAreaTeachingModel(snapshot: ProofSnapshot, pr
         row(finish, () => `S=${root(answer.value)}`),
       ],
     );
-    return b.finish(6);
+    return b.finish(9);
   } catch {
     return null;
   }

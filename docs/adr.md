@@ -630,9 +630,13 @@ body tasks show the applicable method as text instead of offering an empty compa
 
 ## D-100. Competing arguments retain independent proof provenance
 
-One question often has several valid school arguments. Each plan holds its own immutable source
-snapshot and proof provenance; applications, constructed points and names from competing plans never
-mix. Among retained printable proofs, the winner minimizes checked mathematical work and auxiliary
+One question often has several valid school arguments. Plans may share immutable checked inference
+records only within an identical source
+snapshot, rule registry and semantic proof context; each extracted certificate retains its concrete
+producer/output provenance, construction ownership and plan-specific goal and presentation obligations.
+Mutable search state, points and names never leak between plans, and a different construction catalogue
+or source snapshot requires a separate workspace. Among retained printable proofs, the winner minimizes
+checked mathematical work and auxiliary
 construction burden under the explicit curriculum context, then a stable semantic signature; plan
 identity breaks a remaining tie.
 Compound operations retain their underlying work, and shared quantities and constructions count once.
@@ -640,10 +644,34 @@ This replaces selection by printed block count or recipe and discovery order: pr
 constrain readability independently and never improve a proof's mathematical score. The selected proof
 passes a fresh independent replay before presentation.
 
+Enrolled domains rank complete rivals by a teaching objective instead: the number of distinct
+teaching ideas (repeated instances of one technique join only along a real dependency or comparison),
+the transitions between ideas, the operand arithmetic of the school-operation ledger and the
+construction burden, under integer weights fitted to reviewed preferences between rivals. One shared
+factory builds the objective for every family adapter; a rating is cached by plan, goal obligations,
+source snapshot, checked proof, registry, proof context and objective version, so it never depends on the
+engine, a focused rule subset or a rendering. The objective is applied to every complete candidate before
+any retention limit, in both search engines, so a candidate the base order would discard can still win;
+presentability is decided afterwards, in rank order, by the one finalization. A domain is enrolled only after
+complete substantive measurement of its declared candidate domain and review of its changed winners; an
+explicit table owns the decision and its reason, and any other domain keeps the base objective. One
+competition never mixes the two: when some eligible candidate has work the ledger cannot price, a new domain
+ranks the whole pool by the base objective, while the grandfathered section domains rank unpriced rivals after
+every priced one; the policy and the counts are visible in the selection diagnostics. The preferences are
+attributable agent assessments, not teacher approval; the cost is a larger extraction before ranking,
+bounded by the unchanged goal budget.
+
+Every typed family finalizes its winner through one independent displayed-derivation contract that reads the
+checked proof against the final printed stages, never an emitter's own account. A structural violation
+rejects a candidate; a content gap (an omitted conclusion, operand or witness) only defers it behind any
+complete rival, and when none exists the best-ranked formatted argument is published with its gaps recorded
+in the selection diagnostics. The accepted cost is that an incomplete explanation of a proved answer can
+reach the teacher instead of a refusal.
+
 The rejected alternatives are a shared mutable proof with partial rollback and treating more compact
 formula packaging as a simpler argument. A rival's leftover points or established lengths can enter a
 shared proof without their derivation, while packing more work into one block can conceal a harder
-argument. The accepted cost is independent proof storage, audited mathematical work and bounded
+argument. The accepted cost is concrete certificate extraction, audited mathematical work and bounded
 generation and search, with source authority and theorem premises checked again at the public
 certificate boundary.
 

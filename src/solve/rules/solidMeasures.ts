@@ -1,3 +1,4 @@
+import { figureCapabilities, tetrahedronRegularityPremises } from './figureCapabilities';
 /** Native totals use explicit measured premises; source topology certifies partitions and congruence only. */
 import { radAdd, radDiv, radEq, radFromInt, radMul, radSign, radSqrt, radSquare } from '../../math/rad';
 import { rat } from '../../math/rational';
@@ -6,6 +7,7 @@ import { figureFaces } from '../claim/sectionTruth';
 import type { Claim, Cycle, FigureSource, LineRef, RuleRegistry, Square, Triple } from '../claim/types';
 import { validateFigureSource } from './figureSources';
 import { findClaim, line, makeRule, result, sameLine } from './pilotIncidence';
+import { prismLateralFace } from './selectedBodies';
 
 const cycleKey = (cycle: Cycle) => factKey({ kind: 'convex-polygon', cycle });
 const sameCycle = (a: Cycle, b: Cycle) => cycleKey(a) === cycleKey(b);
@@ -123,7 +125,7 @@ export const solidOctahedronVolume = makeRule({
   cost: 3,
   print: 'step',
   *bindings(view) {
-    const figure = view.snapshot.figure;
+    const figure = figureCapabilities(view.snapshot.figure);
     if (figure?.kind !== 'regular-octahedron') return;
     const areas: Extract<Claim, { kind: 'polygon-area-sq' }>[] = [],
       normals: Extract<Claim, { kind: 'line-perp-plane' }>[] = [];
@@ -185,6 +187,7 @@ export const solidOctahedronVolume = makeRule({
 function nativeOrbits(figure: FigureSource): readonly (readonly Cycle[])[] {
   const faces = figureFaces(figure);
   switch (figure.kind) {
+    case 'six-edge-tetrahedron':
     case 'general-prism':
     case 'general-pyramid':
       return [];
@@ -217,7 +220,7 @@ export const areaNativeCongruentFaces = makeRule({
   cost: 1,
   print: 'step',
   *bindings(view) {
-    const figure = view.snapshot.figure;
+    const figure = figureCapabilities(view.snapshot.figure);
     if (!figure) return;
     const measured: Extract<Claim, { kind: 'polygon-area-sq' }>[] = [];
     for (const { claim } of view.facts) {
@@ -241,7 +244,7 @@ export const areaNativeCongruentFaces = makeRule({
       }
   },
   hypotheses(snapshot, binding, facts) {
-    const figure = validateFigureSource(snapshot),
+    const figure = figureCapabilities(validateFigureSource(snapshot)),
       { representative, faces } = binding;
     if (
       !figure ||
@@ -260,7 +263,7 @@ export const areaNativeCongruentFaces = makeRule({
       const metrics = cubeMetrics(figure, facts);
       return metrics ? [measured, ...metrics] : null;
     }
-    return [measured];
+    return [measured, ...tetrahedronRegularityPremises(snapshot)];
   },
   conclude(_snapshot, binding, premises) {
     const measured = premises[0];
@@ -273,6 +276,15 @@ export const areaNativeCongruentFaces = makeRule({
       : null;
   },
 });
+/** The faces of a certified selected body, each once: the prism's two bases and sides, the pyramid's base and triangles. */
+function selectedBodyFaces(body: Claim): readonly Cycle[] | null {
+  if (body.kind === 'prism-body') return [body.base, body.top, ...body.base.map((_, at) => prismLateralFace(body.base, body.top, at))];
+  if (body.kind === 'pyramid-body')
+    return [body.base, ...body.base.map((id, at): Cycle => [body.apex, id, body.base[(at + 1) % body.base.length]])];
+  return null;
+}
+const selectedBodyVertices = (body: Claim): readonly string[] =>
+  body.kind === 'prism-body' ? [...body.base, ...body.top] : body.kind === 'pyramid-body' ? [...body.base, body.apex] : [];
 export const solidSurfaceSum = makeRule({
   id: 'solid.surface-sum',
   family: 'formula',
@@ -280,23 +292,32 @@ export const solidSurfaceSum = makeRule({
   cost: 1,
   print: 'step',
   *bindings(view) {
-    const figure = view.snapshot.figure;
+    for (const binding of view.requestedBindings ?? []) {
+      if (!view.spend()) return;
+      if (binding.kind === 'solid.surface-sum') yield binding;
+    }
+    const figure = figureCapabilities(view.snapshot.figure);
     if (!figure) return;
     const faces = figureFaces(figure);
     for (const _face of faces) if (!view.spend()) return;
     yield { kind: 'solid.surface-sum', vertices: verticesOf(figure), faces };
   },
   hypotheses(snapshot, binding, facts) {
+    if (!binding.faces.every(validCycle)) return null;
     const figure = validateFigureSource(snapshot);
-    if (
-      !figure ||
-      !sameSet(binding.vertices, verticesOf(figure)) ||
-      !binding.faces.every(validCycle) ||
-      !faceSet(binding.faces, figureFaces(figure))
-    )
-      return null;
+    if (figure && sameSet(binding.vertices, verticesOf(figure)) && faceSet(binding.faces, figureFaces(figure))) {
+      const areas = binding.faces.map((face) => area(facts, face));
+      return areas.every((measured) => measured !== undefined) ? areas : null;
+    }
+    // A selected body: its certified shape lists the exterior faces; every other face of a partition is internal.
+    if (!figure) return null;
+    const body = facts.find((fact) => {
+      const faces = selectedBodyFaces(fact);
+      return !!faces && sameSet(binding.vertices, selectedBodyVertices(fact)) && faceSet(binding.faces, faces);
+    });
+    if (!body) return null;
     const areas = binding.faces.map((face) => area(facts, face));
-    return areas.every((measured) => measured !== undefined) ? areas : null;
+    return areas.every((measured) => measured !== undefined) ? [body, ...(areas as Claim[])] : null;
   },
   conclude(_snapshot, binding, premises) {
     const terms = canonicalSurfaceTerms(

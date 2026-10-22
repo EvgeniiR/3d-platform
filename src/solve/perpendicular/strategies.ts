@@ -5,6 +5,7 @@ import type { LineRef, Triple } from '../claim/types';
 import { planPyramidPerpendicular } from './pyramidStrategies';
 import { planSquareDiagonalPerpendicular } from './squareDiagonalStrategies';
 import { planCarrierPerpendicular } from './carrierStrategies';
+import { planTetrahedronPerpendicular } from './tetrahedronStrategies';
 import { MetricSpine, orthogonalDemand } from '../planning/metricDemands';
 import type { PerpendicularPlannerInput, PerpendicularRecipe } from './types';
 
@@ -15,6 +16,7 @@ export function planPerpendicular(input: PerpendicularPlannerInput): readonly Pe
   return recipeAlternatives([
     ...planNativePerpendicular(input),
     ...planSquareDiagonalPerpendicular(input),
+    ...planTetrahedronPerpendicular(input),
     ...planCarrierPerpendicular(input),
   ]);
 }

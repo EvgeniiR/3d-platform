@@ -95,7 +95,11 @@ export const sectionAreaTrapezoidStrip = makeRule({
   },
   hypotheses(snapshot, b, facts) {
     if (!valid(b) || ![...b.bases, b.transversal].every((line) => direction(snapshot, line))) return null;
-    const geometric = support(b).map((claim) => facts.find((actual) => factKey(actual) === factKey(claim)));
+    // The supporting claims are built here, so their key is not cached: compute it once, not once per fact.
+    const geometric = support(b).map((claim) => {
+      const key = factKey(claim);
+      return facts.find((actual) => factKey(actual) === key);
+    });
     const metrics = [...b.bases, b.transversal].map((segment) =>
       findClaim(facts, 'length-sq', (claim) => sameLine(segment, claim.segment) && radSign(claim.value) > 0),
     );

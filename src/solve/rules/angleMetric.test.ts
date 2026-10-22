@@ -63,8 +63,14 @@ function checked(rule: RuleSpec, snapshot: ProofSnapshot, binding: RuleBinding, 
   if (premises.length) expect(rule.check(snapshot, binding, [...premises, premises[0]])).toBeNull();
   return answer!.outputs;
 }
-function proposals(rule: RuleSpec, snapshot: ProofSnapshot, facts: readonly Claim[], spend = () => true) {
-  return [...rule.propose({ snapshot, facts: facts.map((claim) => ({ claim, key: factKey(claim) })), spend })];
+function proposals(
+  rule: RuleSpec,
+  snapshot: ProofSnapshot,
+  facts: readonly Claim[],
+  spend = () => true,
+  requestedBindings?: readonly RuleBinding[],
+) {
+  return [...rule.propose({ snapshot, facts: facts.map((claim) => ({ claim, key: factKey(claim) })), spend, requestedBindings })];
 }
 
 describe('elementary angle rules', () => {
@@ -289,26 +295,41 @@ describe('elementary angle rules', () => {
   it('charges indexed enumeration and stops at the first refused charge', () => {
     for (const rule of ANGLE_METRIC_RULES.filter((rule) => rule.id !== 'parallel.on-line')) {
       // The tangent rule reads only angles written with arctg: legs 2 and 3 (tan = 3/2) rather than the half-right angle.
-      const { snapshot, sides } = rule.id === 'angle.right-tangent' ? triangle('0', '3') : triangle('0', '2');
+      const { snapshot, sides } =
+        rule.id === 'angle.equilateral'
+          ? triangle('1', 'sqrt(3)')
+          : rule.id === 'angle.right-tangent'
+            ? triangle('0', '3')
+            : triangle('0', '2');
       const facts: Claim[] = [
         ...sides,
         ray('O', 'A', 'B', RAD_ZERO, 0),
         { kind: 'orthogonal-directions', first: ['O', 'A'], second: ['O', 'B'] },
       ];
+      const bindings: readonly RuleBinding[] | undefined =
+        rule.id === 'angle.scaled-rays' ? [{ kind: 'angle.scaled-rays', at: 'O', a: 'A', b: 'B', reference: ['O', 'A', 'B'] }] : undefined;
+      if (bindings)
+        for (const end of ['A', 'B']) facts.push({ kind: 'directed-scale', first: ['O', end], second: ['O', end], scale: RAD_ONE });
       let charged = 0;
-      const found = proposals(rule, snapshot, facts, () => {
-        charged++;
-        return true;
-      });
-      expect(found.length).toBeGreaterThan(0);
-      expect(charged).toBeGreaterThan(facts.length);
+      const found = proposals(
+        rule,
+        snapshot,
+        facts,
+        () => {
+          charged++;
+          return true;
+        },
+        bindings,
+      );
+      expect(found.length, rule.id).toBeGreaterThan(0);
+      expect(charged).toBeGreaterThan(bindings ? 1 : facts.length);
       for (const proposal of found) {
         const premises = proposal.premises.map((id) => facts.find((claim) => factKey(claim) === id)!);
         expect(rule.check(snapshot, proposal.binding, premises)).not.toBeNull();
       }
       for (const cap of [0, 1]) {
         let spent = 0;
-        expect(proposals(rule, snapshot, facts, () => ++spent <= cap)).toEqual([]);
+        expect(proposals(rule, snapshot, facts, () => ++spent <= cap, bindings)).toEqual([]);
         expect(spent).toBe(cap + 1);
       }
     }

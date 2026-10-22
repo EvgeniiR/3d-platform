@@ -6,12 +6,8 @@ import { extendRegularFaceTrace } from './sourceRegularFaceClosure';
 import { extendTriangleParallelTrace } from './sourceTriangleParallelClosure';
 /** Source-face trace closure from checked Menelaus and parallelogram share theorems. */
 import { vEq } from '../../math/vec3';
-import { immutable } from '../claim/identity';
 import { planeAnchors } from '../claim/planes';
 import { resolvePoint } from '../claim/truth';
-import type { Triple } from '../claim/types';
-import type { ClaimDemand } from '../planning/demandTypes';
-import { lengthDemand as length } from '../planning/metricDemands';
 import { sectionBoundaryInventory } from '../rules/sectionBoundaryInventory';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { TraceBoundaryBuilder } from './traceBoundaryBuilder';
@@ -177,48 +173,3 @@ export function sourceTraceSectionBoundaries(
   };
 }
 export const sourceTraceSectionBoundaryPlans: SectionPlanner = (input) => sourceTraceSectionBoundaries(input).plans;
-
-export const sourceTraceSectionAreaPlanner: SectionPlanner = (input) => {
-  const { base, question } = input;
-  if (question.kind !== 'section') return [];
-  const boundary = sourceTraceSectionBoundaryPlans(input)[0];
-  if (!boundary) return [];
-  try {
-    const g = new TraceBoundaryBuilder(base, question),
-      s = g.s,
-      corner = boundary;
-    Object.assign(s.auxiliaries, corner.auxiliaries);
-    Object.assign(s.planes, corner.planes);
-    for (const demand of corner.demands) s.add(demand.binding, demand.facts);
-    for (const demand of corner.demands)
-      for (const fact of demand.facts) if (fact.kind === 'division') s.registerDivision(fact.point, fact.a, fact.b, fact.t);
-    const triangles: Triple[] = corner.cycle.slice(1, -1).map((point, i) => [corner.cycle[0], point, corner.cycle[i + 2]]);
-    for (const triangle of triangles) {
-      for (let i = 0; i < 3; i++) if (!s.ensureLength(triangle[i], triangle[(i + 1) % 3])) return [];
-      s.add(
-        { kind: 'area.heron', triangle },
-        triangle.map((point, i) => length(point, triangle[(i + 1) % 3])),
-      );
-    }
-    s.add({ kind: 'section.area-fan', cycle: corner.cycle, triangles }, [
-      { kind: 'convex-polygon', cycle: corner.cycle },
-      ...triangles.map((triangle): ClaimDemand => ({ kind: 'triangle-area-sq', triangle })),
-    ]);
-    s.add({ kind: 'section.area-goal', plane: question.plane, cycle: corner.cycle }, [
-      { kind: 'section-boundary', plane: question.plane, cycle: corner.cycle },
-      { kind: 'polygon-area-sq', cycle: corner.cycle },
-    ]);
-    return [
-      immutable({
-        ...corner,
-        id: `${corner.id}.area`,
-        planes: s.planes,
-        auxiliaries: s.auxiliaries,
-        demands: s.demands,
-        ruleIds: [...new Set(s.demands.map((d) => d.binding.kind))],
-      }),
-    ];
-  } catch {
-    return [];
-  }
-};

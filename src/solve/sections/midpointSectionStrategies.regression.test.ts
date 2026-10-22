@@ -114,7 +114,7 @@ function checkRecipe(snapshot: ProofSnapshot, recipe: SectionPlanRecipe, context
 }
 
 describe('cube midpoint section boundary and metric obligations', () => {
-  it('renders the complete classification in three checked bilingual steps', () => {
+  it('renders the complete classification in eight checked bilingual steps: the boundary and lengths, then the angle witnesses', () => {
     const kindPlanner: SectionPlanner = (args) =>
       midpointSectionCorners(args).flatMap((corner) => extendMidpointSectionKindRecipes(args.base, args.context, corner));
     const prepared = prepareSection(input(), 'section-kind', kindPlanner);
@@ -123,20 +123,28 @@ describe('cube midpoint section boundary and metric obligations', () => {
     expect(result.status, result.status === 'render-error' ? result.error : result.status).toBe('proved');
     if (result.status !== 'proved') return;
     expect(result.sectionKind).toBe('regular-polygon');
-    expect(result.visibleSteps).toBeLessThanOrEqual(3);
+    expect(result.visibleSteps).toBeLessThanOrEqual(8);
     const model = midpointSectionTeachingModel(result.snapshot, result.proof)!;
-    expect(model.stages.map((stage) => stage.rows.length)).toEqual([3, 8, 9]);
-    const changedMetric = result.proof.applications.find((app) => app.rule === 'metric.affine-length')!;
-    expect(
-      midpointSectionTeachingModel(result.snapshot, {
-        ...result.proof,
-        applications: result.proof.applications.map((app) =>
-          app === changedMetric
-            ? { ...app, outputs: app.outputs.map((claim) => (claim.kind === 'length-sq' ? { ...claim, value: radFromInt(100) } : claim)) }
-            : app,
-        ),
-      }),
-    ).toBeNull();
+    // The three stages of the construction and the lengths are followed by the angle witnesses of the structural proof.
+    expect(model.stages.map((stage) => stage.rows.length)).toEqual([3, 8, 9, 8, 3, 6, 6, 7]);
+    // A forged squared length in any of the three kinds of metric application the structural proof uses is refused.
+    for (const rule of ['metric.pythagoras', 'section.scale-length', 'metric.equal-segment']) {
+      const changedMetric = result.proof.applications.find(
+        (app) => app.rule === rule && app.outputs.some((claim) => claim.kind === 'length-sq'),
+      )!;
+      expect(changedMetric, rule).toBeDefined();
+      expect(
+        midpointSectionTeachingModel(result.snapshot, {
+          ...result.proof,
+          applications: result.proof.applications.map((app) =>
+            app === changedMetric
+              ? { ...app, outputs: app.outputs.map((claim) => (claim.kind === 'length-sq' ? { ...claim, value: radFromInt(100) } : claim)) }
+              : app,
+          ),
+        }),
+        rule,
+      ).toBeNull();
+    }
     for (const locale of ['ru', 'en'] as const) {
       setAppLocale(locale);
       const rendered = renderSectionSolution(
@@ -176,7 +184,7 @@ describe('cube midpoint section boundary and metric obligations', () => {
       const result = solveSection({ ...original, chapter: 'polyhedra' }, 'section-kind', { planners: kindPlanner });
       expect(result.status, result.status === 'render-error' ? result.error : result.status).toBe('proved');
       if (result.status !== 'proved') continue;
-      expect(result.visibleSteps).toBeLessThanOrEqual(3);
+      expect(result.visibleSteps).toBeLessThanOrEqual(8);
       expect(result.sectionKind).toBe('regular-polygon');
     }
   }, 120000);

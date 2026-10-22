@@ -1,10 +1,15 @@
+import { drainInspectionCursor, INSPECTED, inspectionCursor, type InspectionSequence } from '../claim/inspectionCursor';
+import { registerBackwardGoalCursor } from '../planning/goalGraphCursor';
+import type { BackwardObligation, BackwardView } from '../claim/types';
 import { planeAnchors, planeDependencies } from '../claim/planes';
 import { compare, factKey, stableKey } from '../claim/identity';
+import { factShape } from '../claim/factShape';
 import { holds, resolvePoint, resolvePlane } from '../claim/truth';
 import type {
   BoundRuleView,
   Carrier,
   Claim,
+  ClaimPattern,
   FactEntry,
   LineRef,
   ProofSnapshot,
@@ -30,6 +35,23 @@ export const findClaim = <K extends Claim['kind']>(
   predicate: (claim: Extract<Claim, { kind: K }>) => boolean,
 ): Extract<Claim, { kind: K }> | undefined =>
   facts.find((claim): claim is Extract<Claim, { kind: K }> => claim.kind === kind && predicate(claim as Extract<Claim, { kind: K }>));
+
+/** Paid shape lookup; hand-built or independently filtered slices retain a complete scan fallback. */
+export function* matchingShape<K extends Claim['kind']>(
+  view: RuleView,
+  pattern: Extract<ClaimPattern, { kind: K }>,
+  predicate?: (claim: Extract<Claim, { kind: K }>) => boolean,
+): Iterable<Extract<Claim, { kind: K }>> {
+  if (!view.spend()) return;
+  const shape = factShape(pattern);
+  const entries = view.byShape ? (view.byShape.get(shape) ?? []) : view.facts;
+  for (const entry of entries) {
+    if (!view.spend()) return;
+    if (!view.byShape && factShape(entry.claim) !== shape) continue;
+    const claim = entry.claim as Extract<Claim, { kind: K }>;
+    if (!predicate || predicate(claim)) yield claim;
+  }
+}
 
 /** Exact realization rejects malformed carriers; it supplies no theorem hypothesis. */
 export const position = resolvePoint;
@@ -70,6 +92,8 @@ export function makeRule<K extends RuleId>(definition: {
   family: RuleFamily;
   chapter: Chapter;
   print?: 'inline' | 'step';
+  backward?: RuleSpec['backward'];
+  backwardKinds?: RuleSpec['backwardKinds'];
   bindings(view: RuleView): Iterable<Binding<K>>;
   /** Opt-in requires complete domain guards and preservation of every old valid declared list. */
   bound?: {
@@ -77,10 +101,14 @@ export function makeRule<K extends RuleId>(definition: {
     select(view: BoundRuleView, binding: Binding<K>): Iterable<readonly Claim[]>;
   };
   hypotheses(snapshot: ProofSnapshot, binding: Binding<K>, facts: readonly Claim[]): readonly Claim[] | null;
+  /** Audited discovery-only selector; independent replay always uses hypotheses above. */
+  discoveryHypotheses?(view: RuleView, binding: Binding<K>): readonly Claim[] | null;
   conclude(snapshot: ProofSnapshot, binding: Binding<K>, premises: readonly Claim[]): RuleResult | null;
 }): RuleSpec {
   return {
     id: definition.id,
+    backward: definition.backward,
+    backwardKinds: definition.backwardKinds,
     boundDiscovery: definition.bound && {
       version: 1,
       *propose(view, binding) {
@@ -108,9 +136,13 @@ export function makeRule<K extends RuleId>(definition: {
         if (!keyed) return;
         const actual: BoundRuleView = {
           ...view,
+          byKey: keyed,
           spend,
           lookup(claim) {
             return spend() ? keyed.get(factKey(claim))?.claim : undefined;
+          },
+          matchingShape(pattern, predicate) {
+            return matchingShape(actual, pattern, predicate);
           },
           *matching<K extends Claim['kind']>(kind: K, predicate?: (claim: Extract<Claim, { kind: K }>) => boolean) {
             for (const entry of keyed.values()) {
@@ -187,12 +219,44 @@ export function makeRule<K extends RuleId>(definition: {
         }
         return;
       }
-      const facts = view.facts.map((entry) => entry.claim);
-      const keys = new Set(view.facts.map((entry) => entry.key));
-      for (const binding of definition.bindings(view)) {
-        if (!view.spend()) return;
-        const hypotheses = definition.hypotheses(view.snapshot, binding, facts);
-        if (hypotheses && hypotheses.every((claim) => keys.has(factKey(claim)))) yield { binding, premises: hypotheses.map(factKey) };
+      let interrupted = false;
+      const actual: RuleView = definition.discoveryHypotheses
+        ? {
+            ...view,
+            spend(phase) {
+              if (interrupted) return false;
+              const accepted = view.spend(phase);
+              if (!accepted) interrupted = true;
+              return accepted;
+            },
+          }
+        : view;
+      const facts = definition.discoveryHypotheses ? [] : actual.facts.map((entry) => entry.claim);
+      let keys: ReadonlyMap<string, FactEntry> | ReadonlySet<string>;
+      if (actual.byKey) keys = actual.byKey;
+      else {
+        const built = new Set<string>();
+        for (const entry of actual.facts) {
+          if (definition.discoveryHypotheses && !actual.spend('index')) return;
+          built.add(entry.key);
+        }
+        keys = built;
+      }
+      for (const binding of definition.bindings(actual)) {
+        if (!actual.spend()) return;
+        const hypotheses = definition.discoveryHypotheses
+          ? definition.discoveryHypotheses(actual, binding)
+          : definition.hypotheses(actual.snapshot, binding, facts);
+        if (interrupted) return;
+        if (!hypotheses) continue;
+        const premises: string[] = [];
+        for (const claim of hypotheses) {
+          if (definition.discoveryHypotheses && !actual.spend()) return;
+          const key = factKey(claim);
+          if (!keys.has(key)) break;
+          premises.push(key);
+        }
+        if (premises.length === hypotheses.length) yield { binding, premises };
       }
     },
     check(snapshot, binding, premises) {
@@ -452,8 +516,31 @@ export const incidenceAffine = makeRule({
   },
   conclude: (_snapshot, binding) => result(membership(binding.point, binding.carrier)),
 });
+function* lineInPlaneBackwardSteps(view: Omit<BackwardView, 'spend'>): InspectionSequence<BackwardObligation> {
+  const goal = view.goal;
+  if (goal.kind !== 'line-in-plane' || goal.line[0] === goal.line[1] || !goal.line.every((p) => view.points.includes(p))) return;
+  yield INSPECTED;
+  yield {
+    kind: 'value',
+    value: {
+      binding: { kind: 'incidence.line-in-plane', line: goal.line, plane: goal.plane },
+      premises: goal.line.map((point) => ({ kind: 'in-plane', point, plane: goal.plane })),
+      conditions: [],
+    },
+  };
+}
+const openLineInPlaneBackward = (view: Omit<BackwardView, 'spend'>) => inspectionCursor(lineInPlaneBackwardSteps(view));
+const lineInPlaneBackward = registerBackwardGoalCursor(
+  function* (view) {
+    yield* drainInspectionCursor(openLineInPlaneBackward(view), view.spend);
+  },
+  openLineInPlaneBackward,
+  'incidence.line-in-plane-cursor-v1',
+);
 export const incidenceLineInPlane = makeRule({
   id: 'incidence.line-in-plane',
+  backwardKinds: ['line-in-plane'],
+  backward: lineInPlaneBackward,
   family: 'definition',
   chapter: 'foundations',
   cost: 0,
@@ -509,7 +596,9 @@ export const incidencePointOnContainedLine = makeRule({
       if (claim.kind === 'on-line') members.push(claim);
       if (claim.kind === 'line-in-plane') {
         const key = JSON.stringify(line(...claim.line));
-        byLine.set(key, [...(byLine.get(key) ?? []), claim]);
+        const bucket = byLine.get(key);
+        if (bucket) bucket.push(claim);
+        else byLine.set(key, [claim]);
       }
     }
     for (const first of members)

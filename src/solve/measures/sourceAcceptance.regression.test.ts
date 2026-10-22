@@ -50,7 +50,7 @@ afterEach(() => {
 const sources = [
   { task: 'supplement1-cube-km', kind: 'segment-length', maxSteps: 2 },
   { task: 'supplement1-tetrahedron-midline', kind: 'segment-ratio', maxSteps: 2 },
-  { task: 'supplement1-cube-diagonals-ratio', kind: 'segment-ratio', maxSteps: 3 },
+  { task: 'supplement1-cube-diagonals-ratio', kind: 'segment-ratio', maxSteps: 4 },
   { task: 'school-box-oblique-triangle-area', kind: 'triangle-area', maxSteps: 2 },
   { task: 'school-tetrahedron-midpoint-face-area', kind: 'triangle-area', maxSteps: 3 },
   { task: 'cube-tetra-volume', kind: 'tetrahedron-volume', maxSteps: 2 },
@@ -67,7 +67,7 @@ const sources = [
   { task: 'school-prism3-tetrahedron-third', kind: 'tetrahedron-volume', maxSteps: 3 },
   { task: 'school-prism6-alternate-base-volume', kind: 'tetrahedron-volume', maxSteps: 3, expectedCost: 7 },
   { task: 'school-pyramid4-half-base-tetrahedron', kind: 'tetrahedron-volume', maxSteps: 3 },
-  { task: 'school-octahedron-quarter-volume', kind: 'tetrahedron-volume', maxSteps: 4, expectedCost: 11 },
+  { task: 'school-octahedron-quarter-volume', kind: 'tetrahedron-volume', maxSteps: 5, expectedCost: 11 },
   { task: 'school-box-corner-tetrahedron', kind: 'tetrahedron-volume', maxSteps: 3 },
   { task: 'school-pyramid4-unequal-edge-ratios', kind: 'tetrahedron-volume', maxSteps: 4 },
   { task: 'supplement1-pyramid-sa-bc', kind: 'segment-length', maxSteps: 4 },

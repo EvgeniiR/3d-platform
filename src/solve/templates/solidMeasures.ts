@@ -227,20 +227,22 @@ function surfaceRowEnvelope(app: Application, proof: ReplayedProof): number {
     areas = app.premises.map((ref) => archive.get(ref.app)?.outputs[ref.output]).filter((c): c is Area => c?.kind === 'polygon-area-sq'),
     output = app.outputs.find((c) => c.kind === 'solid-surface-area');
   if (!output || !areas.length) return 9;
+  let numeric: ReturnType<typeof numericSurfaceLines>, substitution: ReturnType<typeof numericSurfaceLines>;
+  try {
+    numeric = numericSurfaceLines(app, output.terms, false);
+    substitution = numericSurfaceLines(app, output.terms, true);
+  } catch (error) {
+    if (error instanceof SolidMeasureRenderingLimit) return 9;
+    throw error;
+  }
   const groups = surfaceGroups(app, archive, areas),
-    terms = output.terms,
-    total = rootSumValue(terms),
-    substitutionParts = terms.reduce((sum, term) => sum + (rootValue(term.radicand).exact?.terms.length ?? 1), 0),
-    numericParts = total.exact?.terms.length ?? substitutionParts,
-    numericRows = Math.ceil(numericParts / 2),
-    substitutionRows = Math.ceil(substitutionParts / 2),
     symbolicRows = groups.length <= 3 ? Math.ceil(groups.length / 2) : 1,
-    head = symbolicRows + numericRows > 9 ? 1 : symbolicRows;
+    head = symbolicRows + numeric.length > 9 ? 1 : symbolicRows;
   // Unprintable arithmetic keeps the ordinary leaf envelope during proof ranking.
   // Rendering reports SolidMeasureRenderingLimit and the adapter retains the certificate.
-  if (head + numericRows > 9) return 9;
-  // The renderer may omit an identical substitution, but never prints more rows than this envelope.
-  return head + numericRows + (head + numericRows + substitutionRows <= 9 ? substitutionRows : 0);
+  if (head + numeric.length > 9) return 9;
+  const extra = substitution.join('') !== numeric.join('') && head + numeric.length + substitution.length <= 9;
+  return head + numeric.length + (extra ? substitution.length : 0);
 }
 export function createSolidMeasuresTemplate(snapshot: ProofSnapshot, proof: ReplayedProof, math: ReturnType<typeof createMathTemplate>) {
   if (proof.snapshot !== snapshot.id) throw new Error('Solid measure fragment needs its checked snapshot');

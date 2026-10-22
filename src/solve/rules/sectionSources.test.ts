@@ -561,7 +561,7 @@ describe('section source authority', () => {
       expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
       expect(SECTION_AUTHORITY.validate(snapshot)).toBe(true);
       expect(goalCornerRoles(snapshot, SECTION_AUTHORITY).size).toBe(family === 'cube' ? 5 : 2);
-      expect(searchLimits({ auxiliaries: 99 }, snapshot).auxiliaries).toBe(3);
+      expect(searchLimits({ auxiliaries: 99 }, snapshot).auxiliaries).toBe(99);
       expect(searchLimits({ auxiliaries: 1 }, snapshot).auxiliaries).toBe(1);
       expect(planeAnchors(snapshot, snapshot.section!.plane)).toEqual(family === 'cube' ? ['K'] : ['M', 'C']);
       expect(planeDependencies(snapshot, snapshot.section!.plane)).toHaveLength(4);

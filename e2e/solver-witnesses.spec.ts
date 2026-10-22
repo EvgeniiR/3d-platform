@@ -35,6 +35,7 @@ const cases: [string, SolutionMethod, string | RegExp, string[], ('ru' | 'en')?]
 
 for (const [id, method, selector, labels, locale = 'ru'] of cases) {
   test(`${id} / ${method} / ${locale}: its mathematical witnesses survive direct navigation and reopening`, async ({ page }) => {
+    test.setTimeout(Math.max(test.info().timeout, 120_000));
     const task = findLibraryTask(id)!;
     const loaded = loadLibraryTask(task);
     if (!loaded.ok) throw Error(loaded.error);
@@ -71,15 +72,19 @@ for (const [id, method, selector, labels, locale = 'ru'] of cases) {
     for (const reopened of [false, true]) {
       if (reopened) {
         await page.reload();
-        await waitForScene(page);
+        await waitForScene(
+          page,
+          true,
+          scene.points.map((point) => point.name),
+        );
       }
       const board = test.info().project.name === 'board';
-      if (locale === 'ru') await openWalkthrough(page, { tap: board });
+      if (locale === 'ru') await openWalkthrough(page, { tap: board, timeout: Math.max(test.info().timeout, 60_000) });
       else {
         const entry = page.getByRole('button', { name: 'Solution walkthrough', exact: true });
         if (board) await entry.tap();
         else await entry.click();
-        await expect(walkthroughCard(page)).toBeVisible();
+        await expect(walkthroughCard(page)).toBeVisible({ timeout: Math.max(test.info().timeout, 60_000) });
       }
       const showAll = walkthroughCard(page).getByRole('button', {
         name: locale === 'ru' ? 'Показать все шаги' : 'Show all steps',

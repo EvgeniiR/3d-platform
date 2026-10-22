@@ -17,7 +17,20 @@ import type {
   Triple,
 } from '../claim/types';
 import type { RuleDemand } from './demandTypes';
-import { schoolInference } from './theoremInference';
+import { bindingOutputs, schoolInference } from './theoremInference';
+import { decomposeGoals } from './goalObligations';
+import type { GoalDecomposition } from './goalObligations';
+
+/**
+ * `stableKey` of a rule binding. The same demand objects are keyed again for every rule of the registry and every
+ * competing plan; a binding is read-only data, so its key is computed once per object.
+ */
+const bindingKeys = new WeakMap<object, string>();
+function bindingKey(binding: RuleDemand['binding']): string {
+  let key = bindingKeys.get(binding);
+  if (key === undefined) bindingKeys.set(binding, (key = stableKey(binding)));
+  return key;
+}
 
 /** Original checks, revisions, metadata and ordered premise alternatives remain authoritative. */
 export function focusRules(
@@ -27,6 +40,9 @@ export function focusRules(
   ruleIds: readonly RuleId[] = requested.map((demand) => demand.binding.kind),
   options: {
     readonly gated?: boolean;
+    /** Object-specific backward jobs supplement recipe macros under independent finite bounds. */
+    readonly backward?: boolean;
+    readonly onDecomposition?: (result: GoalDecomposition) => void;
     /** Keep a compatibility proof's exact finite script, without independent school inference. */
     readonly finiteOnly?: true;
     /** Semantic task goals seed backwards theorem relevance even without a recipe. */
@@ -37,15 +53,50 @@ export function focusRules(
     readonly inferPolygons?: readonly Cycle[];
   } = {},
 ): RuleRegistry {
+  const backwardEnabled = options.backward && !options.finiteOnly;
+  const macroOutputs = new Set(backwardEnabled ? requested.flatMap((demand) => bindingOutputs(demand.binding) ?? []).map(shape) : []);
+  const backwardKinds = new Set(backwardEnabled ? registry.flatMap((rule) => (rule.backward ? (rule.backwardKinds ?? []) : [])) : []);
+  const unknownBackwardKinds = backwardEnabled && registry.some((rule) => rule.backward && !rule.backwardKinds);
+  const backwardGoals = backwardEnabled
+    ? [...(options.goals ?? []), ...requested.flatMap((demand) => demand.facts)].filter(
+        (goal) => (unknownBackwardKinds || backwardKinds.has(goal.kind)) && !macroOutputs.has(shape(goal)),
+      )
+    : [];
+  const backward = backwardEnabled ? decomposeGoals(snapshot, backwardGoals, registry) : undefined;
+  if (backward) options.onDecomposition?.(backward);
+  // A recipe is an expanded macro: additional jobs depend on its advertised objects and premises.
+  const admittedShapes = new Set(
+    backward?.demands.length
+      ? [
+          ...macroOutputs,
+          ...[...requested.flatMap((demand) => demand.facts), ...Object.values(snapshot.sources).map((source) => source.claim)].map(shape),
+        ]
+      : [],
+  );
+  const macroBindings = new Set(backward?.demands.length ? requested.map((demand) => bindingKey(demand.binding)) : []);
+  const backwardTargets = new Set(backwardGoals.map(shape));
+  const backwardDemands =
+    backward?.demands.filter(
+      (demand) =>
+        !macroBindings.has(bindingKey(demand.binding)) &&
+        (!requested.length ||
+          ((bindingOutputs(demand.binding) ?? []).some((output) => backwardTargets.has(shape(output))) &&
+            demand.facts.every((fact) => admittedShapes.has(shape(fact))))),
+    ) ?? [];
+  const planned = backward ? [...requested, ...backwardDemands] : requested;
   const semantic =
-    !options.finiteOnly && options.infer === undefined ? schoolInference(snapshot, requested, registry, options.goals) : undefined;
-  const demands = semantic && registry.some((rule) => rule.id === 'source.admit') ? [...requested, ...semantic.sources] : requested;
+    !options.finiteOnly && options.infer === undefined ? schoolInference(snapshot, planned, registry, options.goals) : undefined;
+  const demands = semantic && registry.some((rule) => rule.id === 'source.admit') ? [...planned, ...semantic.sources] : planned;
   const registered = new Set(registry.map((rule) => rule.id));
   if (registered.size !== registry.length) throw new Error('Duplicate rule registration in proof plan');
   const inferred = new Set(options.infer ?? []);
   for (const id of [...ruleIds, ...inferred, ...demands.map((demand) => demand.binding.kind)])
     if (!registered.has(id)) throw new Error(`Proof plan requests an unregistered rule: ${id}`);
-  const allowed = new Set([...ruleIds, ...(semantic ? ['source.admit' as const] : [])]);
+  const allowed = new Set([
+    ...ruleIds,
+    ...backwardDemands.map((demand) => demand.binding.kind),
+    ...(semantic ? ['source.admit' as const] : []),
+  ]);
   for (const demand of demands)
     if (!allowed.has(demand.binding.kind) && !inferred.has(demand.binding.kind))
       throw new Error(`Proof plan disables a requested rule: ${demand.binding.kind}`);
@@ -78,7 +129,7 @@ export function focusRules(
   return registry.map((rule) => {
     const requestedDemands = demands.filter((demand) => (allowed.has(rule.id) || inferred.has(rule.id)) && demand.binding.kind === rule.id);
     const requestedBindings = immutable(
-      [...new Map(requestedDemands.map(({ binding }) => [stableKey(binding), binding]))]
+      [...new Map(requestedDemands.map(({ binding }) => [bindingKey(binding), binding]))]
         .sort(([a], [b]) => compare(a, b))
         .map(([, binding]) => binding),
     );
@@ -105,7 +156,7 @@ export function focusRules(
     );
     const bindings = new Map<string, Set<string>>();
     for (const demand of requestedDemands) {
-      const key = stableKey(demand.binding);
+      const key = bindingKey(demand.binding);
       const facts = bindings.get(key) ?? new Set<string>();
       demand.facts.forEach((claim) => facts.add(shape(claim)));
       bindings.set(key, facts);
@@ -151,7 +202,7 @@ export function focusRules(
       }
       const actual = { ...view, ...hints, factRevision: undefined };
       const proposals = binding ? rule.boundDiscovery!.propose(actual, binding) : rule.propose(actual);
-      const only = binding && stableKey(binding);
+      const only = binding && bindingKey(binding);
       for (const proposal of proposals) {
         // A union-slice proposer enumerates bindings of other demands too; each is paid before being dropped.
         if (selected && !view.spend('registration')) return;
@@ -178,7 +229,7 @@ export function focusRules(
     const finite = immutable(
       requestedBindings.map((binding) => ({
         binding,
-        shapes: [...bindings.get(stableKey(binding))!].sort(compare),
+        shapes: [...bindings.get(bindingKey(binding))!].sort(compare),
       })),
     );
     const discovery: RuleSpec['discovery'] =
@@ -200,14 +251,17 @@ export function focusRules(
             const facts = index.capture(demand.shapes, view.spend);
             if (!facts) return;
             // The agenda pays to register each proposal itself; a standalone caller pays here.
-            for (const proposal of filtered({ ...view, facts, byKey: index.keyed(facts), factRevision: undefined }, demand.binding)) {
+            for (const proposal of filtered(
+              { ...view, facts, byKey: index.keyed(facts), byShape: index.shaped(facts), factRevision: undefined },
+              demand.binding,
+            )) {
               if (!view.spend('registration')) return;
               yield proposal;
             }
           }
         } else {
           const facts = index.capture([...requested].sort(compare), view.spend);
-          if (facts) yield* filtered({ ...view, facts, byKey: index.keyed(facts), factRevision: undefined });
+          if (facts) yield* filtered({ ...view, facts, byKey: index.keyed(facts), byShape: index.shaped(facts), factRevision: undefined });
         }
       },
     };
@@ -236,6 +290,7 @@ export function focusRules(
         ...view,
         facts,
         byKey: new Map(facts.map((fact) => [fact.key, fact])),
+        byShape: undefined,
         factRevision: undefined,
         ...hints,
         requestedBindings: undefined,
@@ -256,12 +311,21 @@ function withIndependent(focused: RuleSpec, independent: (view: RuleView) => Ite
     deferredDiscovery: independent,
     *propose(view: RuleView) {
       const seen = new Set<string>();
+      let exhausted = false;
+      const spend: RuleView['spend'] = (category) => {
+        if (exhausted) return false;
+        const allowed = view.spend(category);
+        exhausted = !allowed;
+        return allowed;
+      };
+      const bounded = { ...view, spend };
       // Standalone callers enumerate both lanes; the agenda schedules them independently.
-      for (const proposal of focused.propose(view)) {
+      for (const proposal of focused.propose(bounded)) {
         seen.add(stableKey(proposal));
         yield proposal;
       }
-      for (const proposal of independent(view)) {
+      if (exhausted) return;
+      for (const proposal of independent(bounded)) {
         const key = stableKey(proposal);
         if (seen.has(key)) continue;
         seen.add(key);

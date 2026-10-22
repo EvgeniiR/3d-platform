@@ -5,7 +5,7 @@ import { Window } from 'happy-dom';
 import { setAppLocale } from '../../i18n/locale';
 import { SYMBOL_SCALE } from '../../math/dimension';
 import { displayName, escapeName, plainName } from '../../math/format';
-import { radAdd, radEq, radFromInt, radMul, radSquare, radDiv } from '../../math/rad';
+import { radAdd, radEq, radFromInt, radMul, radSquare, radDiv, radSign } from '../../math/rad';
 import { parseExact } from '../../math/parse';
 import { templateScene } from '../../test/scenes';
 import { LIBRARY, loadLibraryTask } from '../../tasks/library';
@@ -22,10 +22,27 @@ import { replay } from '../claim/replay';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { sectionGoalPolicy } from './goalPolicy';
 import { prepareSection } from './prepare';
+import { solvePreparedSection } from './solve';
 import { sectionOutcome, SECTION_ACTIVATION_ENABLED } from './publicAdapter';
 import { SECTION_AREA_PLANNERS, SECTION_KIND_PLANNERS, SECTION_RULES } from './registry';
 import { checkedTraceTeaching } from './retainedTraceTeachingCore';
 import { sectionTraceCertificate } from './traceCertificate';
+import { factKey } from '../claim/identity';
+import type { ReplayedProof } from '../claim/types';
+
+function expectAllSideLengths(proof: ReplayedProof) {
+  const root = proof.applications.find((app) => app.id === proof.root.app)!.outputs[proof.root.output];
+  if (root.kind !== 'section-kind' && root.kind !== 'section-area-sq') throw Error('Missing native triangle root');
+  const lengths = proof.applications.flatMap((app) => app.outputs).filter((claim) => claim.kind === 'length-sq');
+  for (const [i, a] of root.cycle.entries()) {
+    const b = root.cycle[(i + 1) % root.cycle.length];
+    expect(
+      lengths.some(
+        (claim) => radSign(claim.value) > 0 && factKey(claim) === factKey({ kind: 'length-sq', segment: [a, b], value: claim.value }),
+      ),
+    ).toBe(true);
+  }
+}
 
 const cases = [
   { id: 'cube-section-triangle', kind: 'section', trace: 3, preview: 4 },
@@ -52,9 +69,13 @@ describe('complete native box-corner arguments', () => {
             throw Error(outcome?.ok ? 'Expected complete semantic proof' : outcome?.error);
           const { proof, blocks } = outcome.diagnostics;
           expect(proof.context.method).toBe(method);
-          expect(sectionTraceCertificate(prepared.plans[0].snapshot, prepared.plans[0].recipe, proof)).not.toBeNull();
+          expect(
+            prepared.plans.some(
+              (plan) => plan.snapshot.id === proof.snapshot && sectionTraceCertificate(plan.snapshot, plan.recipe, proof) !== null,
+            ),
+          ).toBe(true);
           expect(proof.applications.flatMap((a) => a.introduces)).toEqual([]);
-          expect(proof.applications.filter((a) => a.rule === 'metric.pythagoras')).toHaveLength(3);
+          expectAllSideLengths(proof);
           expect(Object.values(blocks).flat()).toHaveLength(proof.applications.length);
           expect(new Set(Object.values(blocks).flat())).toEqual(new Set(proof.applications.map((a) => a.id)));
           const root = proof.applications.find((a) => a.id === proof.root.app)!.outputs[proof.root.output];
@@ -133,16 +154,27 @@ describe('complete native box-corner arguments', () => {
           expect(outcome.solution.steps).toHaveLength(3);
           const prepared = prepareSection(input, kind, kind === 'section' ? SECTION_AREA_PLANNERS : SECTION_KIND_PLANNERS);
           if (prepared.status !== 'ready') throw Error(prepared.reason);
-          const snapshot = prepared.plans[0].snapshot,
-            proof = outcome.diagnostics.proof;
-          const ordinary = checkedTraceTeaching(snapshot, proof, ['area.equilateral', 'section.kind-goal']);
+          const proof = outcome.diagnostics.proof,
+            snapshot = prepared.plans.find((plan) => plan.snapshot.id === proof.snapshot)!.snapshot;
+          const ordinary = checkedTraceTeaching(snapshot, proof, [
+            'area.equilateral',
+            'section.kind-goal',
+            'metric.congruent-right-triangles',
+          ]);
           expect(() => ordinary.literal(parseExact('3+2*sqrt(2)'))).toThrow('compact trace scalar');
-          const reviewed = checkedTraceTeaching(snapshot, proof, ['area.equilateral', 'section.kind-goal'], 2);
+          const reviewed = checkedTraceTeaching(
+            snapshot,
+            proof,
+            ['area.equilateral', 'section.kind-goal', 'metric.congruent-right-triangles'],
+            2,
+          );
           expect(reviewed.literal(parseExact('3+2*sqrt(2)'))).toBe('3+2\\sqrt{2}');
           expect(() => reviewed.literal(parseExact('1+sqrt(2)+sqrt(3)'))).toThrow('compact trace scalar');
           const rows = outcome.solution.steps.flatMap((s) => s.lines);
-          expect(rows.filter((line) => line.includes('2\\cdot \\left(3+2\\sqrt{2}\\right)=6+4\\sqrt{2}'))).toHaveLength(3);
-          expect(outcome.diagnostics.proof.applications.filter((a) => a.rule === 'metric.pythagoras')).toHaveLength(3);
+          expect(rows.filter((line) => line.includes('2\\cdot \\left(3+2\\sqrt{2}\\right)=6+4\\sqrt{2}'))).toHaveLength(1);
+          expect(outcome.diagnostics.proof.applications.filter((a) => a.rule === 'metric.pythagoras')).toHaveLength(1);
+          expectAllSideLengths(proof);
+          expect(outcome.diagnostics.proof.applications.filter((a) => a.rule === 'metric.congruent-right-triangles')).toHaveLength(2);
           if (kind === 'section') {
             const proof = outcome.diagnostics.proof,
               root = proof.applications.find((a) => a.id === proof.root.app)!.outputs[proof.root.output];
@@ -166,18 +198,18 @@ describe('complete native box-corner arguments', () => {
   it.each([
     ['1+sqrt(2)', '3', '4'],
     ['sqrt(2)+sqrt(3)', '2', '5'],
-  ])('honestly retains a bounded no-goal search at additive edges %s/%s/%s', (a, b, c) => {
+  ])('retains exact additive-edge measurement at %s/%s/%s and records an explicitly bounded school search', (a, b, c) => {
     const scene = templateScene('box', { a, b, c, origin: 'vertex' }),
-      input = { ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: ['B', 'D', 'A1'] } }), method: 'traces' as const },
-      outcome = solve('section', input);
-    expect(outcome.ok).toBe(false);
-    expect(outcome.search?.status).toBe('searched');
-    if (outcome.search?.status !== 'searched') throw Error('Expected actual bounded search evidence');
-    expect(outcome.search.outcome).toBe('not-found');
-    expect(outcome.search.reason).toBe('budget');
-    expect(outcome.search.stats.goals).toBe(0);
-    expect(outcome.search.stats.caps).toContain('alternatives');
-    if (!outcome.ok) expect(outcome.error).toContain('Не удалось завершить точное школьное доказательство');
+      input = { ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: ['B', 'D', 'A1'] } }), method: 'traces' as const };
+    const outcome = solve('section', input);
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) throw Error('Missing exact additive-edge answer');
+    if (outcome.diagnostics?.kind === 'semantic-proof') expectAllSideLengths(outcome.diagnostics.proof);
+    else expect(outcome.solution.argument).toBe('traces-coordinate');
+    const prepared = prepareSection(input, 'section', SECTION_AREA_PLANNERS);
+    if (prepared.status !== 'ready') throw Error(prepared.reason);
+    const bounded = solvePreparedSection(prepared, { limits: { proposals: 0 } });
+    expect(bounded).toMatchObject({ status: 'not-found', reason: 'budget' });
   });
 
   it('retains authored native names and two separate scale wrappers around the full triangle proof', () => {
@@ -201,11 +233,11 @@ describe('complete native box-corner arguments', () => {
     );
   });
 
-  it('leaves other native orbits and non-equilateral classification outside the trace admission domain', () => {
+  it('retains supported rectangle and non-equilateral native classifications through the trace boundary', () => {
     const box = libraryInput(LIBRARY.find((t) => t.id === 'school-box-triangular-section')!).input;
-    expect(schoolTraceMeasurement('section-kind', { ...box, method: 'traces' })).toBeNull();
+    expect(schoolTraceMeasurement('section-kind', { ...box, method: 'traces' })?.ok).toBe(true);
     const rectangle = libraryInput(LIBRARY.find((t) => t.id === 'supplement1-cube-abc1d1')!).input;
-    expect(schoolTraceMeasurement('section', { ...rectangle, method: 'traces' })).toBeNull();
+    expect(schoolTraceMeasurement('section', { ...rectangle, method: 'traces' })?.ok).toBe(true);
   });
 });
 
@@ -226,11 +258,15 @@ describe('native trace classification answer compatibility', () => {
     const proof = outcome.diagnostics.proof;
     const root = proof.applications.find((app) => app.id === proof.root.app)!.outputs[proof.root.output];
     expect(root).toMatchObject({ kind: 'section-kind', value: 'equilateral-triangle' });
-    expect(proof.applications.filter((app) => app.rule === 'metric.pythagoras')).toHaveLength(3);
+    expectAllSideLengths(proof);
     const prepared = prepareSection(input, 'section-kind', SECTION_KIND_PLANNERS);
     if (prepared.status !== 'ready') throw Error(prepared.reason);
-    expect(sectionTraceCertificate(prepared.plans[0].snapshot, prepared.plans[0].recipe, proof)).not.toBeNull();
-    const snapshot = prepared.plans[0].snapshot;
+    expect(
+      prepared.plans.some(
+        (plan) => plan.snapshot.id === proof.snapshot && sectionTraceCertificate(plan.snapshot, plan.recipe, proof) !== null,
+      ),
+    ).toBe(true);
+    const snapshot = prepared.plans.find((plan) => plan.snapshot.id === proof.snapshot)!.snapshot;
     expect(
       replay(
         snapshot,
@@ -277,10 +313,10 @@ describe('native trace classification answer compatibility', () => {
         expect(outcome.solution.steps).toHaveLength(3);
         const prepared = prepareSection(input, 'section-kind', SECTION_KIND_PLANNERS);
         if (prepared.status !== 'ready') throw Error(prepared.reason);
-        const snapshot = prepared.plans[0].snapshot;
+        const proof = outcome.diagnostics.proof;
+        const snapshot = prepared.plans.find((plan) => plan.snapshot.id === proof.snapshot)!.snapshot;
         expect(snapshot.admission!.question!.plane.refs).toEqual([...refs].reverse());
         expect(snapshot.planes[prepared.question.plane]).toEqual({ triple: [...refs].reverse(), displayOrder: refs });
-        const proof = outcome.diagnostics.proof;
         expect(
           replay(
             snapshot,

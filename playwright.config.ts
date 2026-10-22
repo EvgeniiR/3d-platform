@@ -13,9 +13,7 @@ export default defineConfig({
   ...config,
   // The cloud UI is checked by a separate build, `playwright.cloud.config.ts`; the ordinary
   // offline build deliberately has no cloud.
-  testIgnore: ['cloud.spec.ts', 'tasks.spec.ts'],
-  // Checks that the render node, when one is claimed, is the one actually drawing.
-  globalSetup: './playwright.drawing.ts',
+  testIgnore: ['cloud.spec.ts', 'tasks.spec.ts', 'solver-runtime.spec.ts'],
   projects: [
     {
       name: 'chromium',
@@ -30,7 +28,7 @@ export default defineConfig({
       name: 'board',
       // Anchored at the file name: `parallel-projection.spec.ts` is not `projection.spec.ts`.
       testMatch:
-        /(^|[\\/])(board|targets|layout|net|projection|front-face|section-picking|section-alternatives|sketch|drag|scene-ink|point-plane-activation|angle-distance-activation|angle-intersection|solver-source-modes|solver-pyramid-modes|solver-witnesses)\.spec\.ts$/,
+        /(^|[\\/])(board|targets|layout|net|projection|front-face|section-picking|section-alternatives|section-delivery|sketch|drag|scene-ink|point-plane-activation|angle-distance-activation|angle-intersection|solver-source-modes|solver-pyramid-modes|solver-witnesses)\.spec\.ts$/,
       // A whiteboard has no hover; mouse preview/drag checks stay in desktop.
       grepInvert: /@mouse/,
       use: desktopChromium({ hasTouch: true }),
@@ -38,5 +36,5 @@ export default defineConfig({
   ],
   // The offline suite builds with the cloud switched off whatever the developer's .env.local says,
   // so the same run means the same thing on every machine.
-  webServer: previewServer(`VITE_CLOUD_ENABLED= E2E_BUILD_DIR=${buildDir} npm run build`, buildDir, port, baseURL),
+  webServer: previewServer(`VITE_CLOUD_ENABLED= E2E_BUILD_DIR=${buildDir} npm run build:assets`, buildDir, port, baseURL),
 });

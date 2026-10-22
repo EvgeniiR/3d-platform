@@ -5,10 +5,10 @@ import { lengthAnswer, rootValue } from '../../math/format';
 import { otherMethodsTail } from '../methodSupport';
 import { withDistinctTitles } from '../restatedLines';
 import type { MethodSolveOutcome, SolveInput, TaskKind } from '../types';
+import { retainedEvidence } from '../claim/presentationFinalize';
 import { prepareSection } from './prepare';
 import { SECTION_AREA_PLANNERS, SECTION_KIND_PLANNERS } from './registry';
 import { solvePreparedSection } from './solve';
-import { presentSectionInTaskOrder } from './taskOrderPresentation';
 
 export const SECTION_ACTIVATION_ENABLED: boolean = true;
 
@@ -42,12 +42,7 @@ export function sectionOutcome(kind: TaskKind, input: SolveInput, enabled = SECT
         otherMethodsTail(kind, input.method ?? 'synthetic'),
       ]),
     };
-  // The plain proof stands when the task's own plane does not trace its boundary.
-  const presented =
-    prepared.status === 'ready'
-      ? presentSectionInTaskOrder(input, prepared, outcome, prepared.plans.find((plan) => plan.recipe.id === outcome.planId)!.recipe.cycle)
-      : null;
-  const proof = presented?.solution ?? outcome.solution;
+  const proof = outcome.solution;
   return {
     ok: true,
     search: execution,
@@ -60,6 +55,6 @@ export function sectionOutcome(kind: TaskKind, input: SolveInput, enabled = SECT
       steps: withDistinctTitles(proof.steps),
       ...(outcome.kind === 'section' ? { answerTex: `S = ${lengthAnswer(rootValue(outcome.squaredArea))}` } : {}),
     },
-    diagnostics: { kind: 'semantic-proof', proof: outcome.proof, blocks: (presented?.rendered ?? outcome.rendered).diagnostics },
+    diagnostics: retainedEvidence(outcome.proof, outcome.rendered, outcome.snapshot, outcome.derivation),
   };
 }

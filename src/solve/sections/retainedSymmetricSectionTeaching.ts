@@ -1,3 +1,4 @@
+import { figureCapabilities } from '../rules/figureCapabilities';
 /** Closed classroom stages for the retained regular-tetrahedron and octahedron cuts. */
 import { radAbs, radEq } from '../../math/rad';
 import { planeId } from '../claim/identity';
@@ -19,7 +20,11 @@ function rectangleRows(b: TraceTeaching, area: AppOf<'section.area-rectangle'>, 
 }
 function tetrahedron(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingModel | null {
   const cap = sectionCapability(snapshot);
-  if (cap?.family !== 'midpoint-section' || cap.orbit !== 'tetrahedron-midpoint-square' || snapshot.figure?.kind !== 'regular-tetrahedron')
+  if (
+    cap?.family !== 'midpoint-section' ||
+    cap.orbit !== 'tetrahedron-midpoint-square' ||
+    figureCapabilities(snapshot.figure)?.kind !== 'regular-tetrahedron'
+  )
     return null;
   const b = checkedTraceTeaching(snapshot, proof, ['section.area-rectangle']),
     { A, B, C, D, M, N, K } = cap.roles;
@@ -124,7 +129,11 @@ function tetrahedron(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeac
 }
 function octahedron(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingModel | null {
   const cap = sectionCapability(snapshot);
-  if (cap?.family !== 'native-section' || cap.orbit !== 'octahedron-central-square' || snapshot.figure?.kind !== 'regular-octahedron')
+  if (
+    cap?.family !== 'native-section' ||
+    cap.orbit !== 'octahedron-central-square' ||
+    figureCapabilities(snapshot.figure)?.kind !== 'regular-octahedron'
+  )
     return null;
   const b = checkedTraceTeaching(snapshot, proof, ['definition.octahedron', 'section.area-rectangle']);
   const definition = b.one('definition.octahedron'),

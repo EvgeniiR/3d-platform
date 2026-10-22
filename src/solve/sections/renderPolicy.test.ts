@@ -242,6 +242,18 @@ describe('finite section render grouping', () => {
     const groups = createSectionRenderPolicy([f.snapshot]).split({ id: 'projection', applications: apps, dependsOn: [] }, proof);
     // Reading the same computed area as the section area is an identity, so it needs no extra step.
     expect(groups).toEqual([[criterion.id], [projection.id, goal.id]]);
+    const policy = createSectionRenderPolicy([f.snapshot]);
+    expect(policy.split({ id: 'identity-only', applications: [goal], dependsOn: [] }, proof)).toEqual([[goal.id]]);
+    const changed = { ...goal, outputs: [{ ...goal.outputs[0], value: q('10') }] } as Application;
+    expect(() =>
+      policy.split(
+        { id: 'wrong-area', applications: [projection, changed], dependsOn: [] },
+        {
+          ...proof,
+          applications: [criterion, projection, changed],
+        },
+      ),
+    ).toThrow('Area identity changes the proved area');
   });
   it('uses one locale-independent note budget even when the formulas alone fit together', () => {
     const f = chain();

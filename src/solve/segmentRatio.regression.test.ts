@@ -4,6 +4,7 @@
  * every pair of segments a figure has, not the pairs one thought of.
  */
 import { describe, expect, it } from 'vitest';
+import { printedArithmetic } from '../math/printedArithmetic.testSupport';
 import { solve } from './solvers';
 import { CAP, at, combos, cross, len, spread, sub, world } from './worlds.testSupport';
 
@@ -41,7 +42,19 @@ describe('the ratio of two segments', () => {
         const collinear = len(cross(u, v)) < 1e-9;
         const ids = outcome.solution.steps.map((step) => step.id);
         const where = `${w.label} ${s1.join('')} / ${s2.join('')}`;
-        expect(ids.includes('collinear-vectors'), where).toBe(collinear);
+        // Inside the affine slice the factor is derived in the figure's independent basis (`affine-collinear-vectors`).
+        const factor = ids.includes('affine-collinear-vectors') ? 'affine-collinear-vectors' : 'collinear-vectors';
+        expect(ids.includes(factor), where).toBe(collinear);
+        expect(ids.includes(factor === 'collinear-vectors' ? 'affine-collinear-vectors' : 'collinear-vectors'), where).toBe(false);
+        if (collinear && factor === 'affine-collinear-vectors') {
+          const printed = outcome.solution.steps
+            .find((step) => step.id === factor)!
+            .lines.at(-1)!
+            .split('=')
+            .pop()!;
+          const expected = len(u) / len(v);
+          expect(Math.abs(printedArithmetic(printed) - expected), `${where}: printed ratio`).toBeLessThan(1e-8 * Math.max(1, expected));
+        }
         expect(ids.includes('lengths-ratio'), where).toBe(!collinear);
         if (collinear) parallel += 1;
         else general += 1;

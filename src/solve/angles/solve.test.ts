@@ -64,7 +64,7 @@ describe('standalone angle assembly', () => {
     },
     30000,
   );
-  it('returns the bounded executor outcome with one fixed attempt per plan and the public context unchanged', () => {
+  it('stops at the supplied work budget without retries and keeps the public context unchanged', () => {
     const { task, input } = book('cube-midpoint-angle');
     const prepared = prepareAngle(task.kind as AngleKind, { ...input, chapter: 'volumes' });
     if (prepared.status !== 'ready') throw Error(prepared.reason);
@@ -73,10 +73,12 @@ describe('standalone angle assembly', () => {
     expect(outcome.status).toBe('not-found');
     if (outcome.status !== 'not-found') throw Error(outcome.status);
     expect(outcome.reason).toBe('budget');
-    expect(search).toHaveBeenCalledTimes(prepared.plans.length);
-    expect(outcome.attempts).toHaveLength(prepared.plans.length);
+    expect(search).toHaveBeenCalledTimes(outcome.attempts.length);
+    expect(outcome.attempts.length).toBeGreaterThan(0);
+    expect(outcome.attempts.length).toBeLessThanOrEqual(prepared.plans.length);
+    expect(new Set(outcome.attempts.map((attempt) => attempt.id)).size).toBe(outcome.attempts.length);
     for (const [request] of search.mock.calls) expect(request.context).toEqual(prepared.context);
-    expect(outcome.attempts.reduce((sum, attempt) => sum + attempt.allocatedLimits.proposals, 0)).toBe(2);
+    expect(outcome.stats.proposals).toBeLessThanOrEqual(2);
     expect('solution' in outcome).toBe(false);
     expect(ANGLE_ACTIVATION_ENABLED).toBe(true);
   });

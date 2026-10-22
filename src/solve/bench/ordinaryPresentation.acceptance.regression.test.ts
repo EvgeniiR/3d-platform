@@ -53,7 +53,7 @@ describe('ordinary public typed proof presentation acceptance', () => {
       expect(!!reference.acceptance, `${reference.task}/${reference.method}`).toBe(kinds.has(source.kind) || separatelyEnrolled);
       if (separatelyEnrolled) expect(['segment-plane-ratio', 'solid-volume']).toContain(source.kind);
     }
-    expect(ORDINARY_TYPED_ACCEPTANCE_REFERENCES).toHaveLength(30);
+    expect(ORDINARY_TYPED_ACCEPTANCE_REFERENCES).toHaveLength(33);
   });
   it.each(ORDINARY_TYPED_ACCEPTANCE_REFERENCES)('$task/$method: source, replay, reasons, order and absolute ceiling', (reference) => {
     accept(reference, findLibraryTask(reference.task)!);
@@ -184,7 +184,10 @@ function accept(reference: (typeof ORDINARY_TYPED_ACCEPTANCE_REFERENCES)[number]
       diagnostics: { ...corpusDiagnostics(reference.method, solution.steps, true), semanticProof: serialized },
     };
     // The committed printed corpus is Russian; independent exact-answer and presentation gates run in both languages.
-    if (locale === 'ru' && !variant) expect(scoreCorpus([record], baseline, [reference], 'references').regressions).toEqual([]);
+    if (locale === 'ru' && !variant) {
+      const regressions = scoreCorpus([record], baseline, [reference], 'references').regressions;
+      expect(regressions, regressions.join('\n')).toEqual([]);
+    }
     expect(solution.steps.length).toBeLessThanOrEqual(
       reference.acceptance!.maxSteps ?? Math.max(reference.teacherSteps.length + 1, reference.teacherSteps.length * 1.25),
     );

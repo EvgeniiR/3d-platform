@@ -5,4 +5,5 @@ export interface GenerationStage {
   readonly generated: number;
   readonly capHit: boolean;
   readonly limits: Readonly<Record<string, number>>;
+  readonly reasons?: Readonly<Record<string, number>>;
 }

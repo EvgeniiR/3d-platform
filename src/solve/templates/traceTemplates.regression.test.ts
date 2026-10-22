@@ -18,13 +18,13 @@ afterEach(() => {
   vi.restoreAllMocks();
   setAppLocale('ru');
 });
-// Frozen before extraction at 29ba60e1: full construction routes, point provenance, views,
-// cue order, definitions, target-plane traces and downstream planar-ratio arguments. The English
-// digest was refrozen when the polygon names in the closing sentences of the English notes
-// became English (a Russian word per sample was the only difference).
+// Complete construction routes, provenance, views, cue order, definitions,
+// target-plane traces and downstream planar-ratio arguments share one digest per locale.
+// Refrozen when equal-cost walks began to prefer the one that leaves fewer corners underived: two of the 80 samples
+// changed (supplement1-parallelepiped-a1d1-midpoint and supplement1-box-construct-section-hexagon, first route).
 const BEFORE = {
-  ru: '4d5ce607dddf2c57a257f09d5e78b86f2c30e7f9184b4bdf9fe16a7ffbe20a01',
-  en: '6fd388529446844e30a38720b8f21a594dca99526b7effad4cc29d602b638475',
+  ru: '970e7600d3582ab5e18daad48fa6dc79aa6169cfa6279a246b181affd4080113',
+  en: '6cd0cf11a037a4b9ef0ec641c6fbd077b9db420c8f6be00d6a2a75c1e4b8d637',
 };
 describe('trace teaching events preserve the construction contract', () => {
   it.each(['ru', 'en'] as const)('keeps complete %s source arguments byte-identical', (locale) => {

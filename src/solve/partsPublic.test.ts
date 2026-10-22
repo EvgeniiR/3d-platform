@@ -1,3 +1,4 @@
+import { finalizePresentation } from './claim/presentationFinalize';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SYMBOL_SCALE } from '../math/dimension';
 import { referencePartInput, fixedPartProof } from './parts/testSupport';
@@ -53,12 +54,10 @@ function certificate(kind: PublicPartKind, source = input(kind)): Extract<family
   if (cached) return cached;
   const privateKind = kind === 'volume-ratio' ? 'solid-volume-ratio' : kind;
   const fixed = fixedPartProof(source, privateKind);
-  const rendered = renderPartSolution(
-    fixed.snapshot,
+  const rendered = finalizePresentation(
+    renderPartSolution(fixed.snapshot, fixed.proof, PART_RULES, fixed.task.question, createPartRenderPolicy([fixed.snapshot])),
     fixed.proof,
-    PART_RULES,
-    fixed.task.question,
-    createPartRenderPolicy([fixed.snapshot]),
+    fixed.snapshot,
   );
   const root = fixed.proof.applications.find((app) => app.id === fixed.proof.root.app)!.outputs[fixed.proof.root.output];
   const value = family.requestedPartValue(fixed.task.question, root);
@@ -69,6 +68,7 @@ function certificate(kind: PublicPartKind, source = input(kind)): Extract<family
     finish: 'semantic-proof',
     solution: rendered.solution,
     rendered: rendered.rendered,
+    derivation: rendered.derivation,
     renderPlan: rendered.plan,
     planId: fixed.recipe.id,
     value,

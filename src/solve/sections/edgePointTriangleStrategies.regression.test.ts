@@ -203,7 +203,13 @@ describe('authored box edge-point triangular sections', () => {
       expect(result.status).toBe('proved');
       if (result.status === 'proved') {
         expect(result.sectionKind).toBe('isosceles-triangle');
-        expect(result.proof.applications.filter((app) => app.rule === 'metric.pythagoras')).toHaveLength(3);
+        const metrics = result.proof.applications.flatMap((app) => app.outputs).filter((claim) => claim.kind === 'length-sq');
+        for (const [segment, square] of [
+          [['A1', 'D'], radAdd(radSquare(q(params.b)), radSquare(q(params.c)))],
+          [['D', 'B'], radAdd(radSquare(q(params.a)), radSquare(q(params.b)))],
+          [['B', 'A1'], radAdd(radSquare(q(params.a)), radSquare(q(params.c)))],
+        ] as const)
+          expect(metrics.some((claim) => factKey(claim) === factKey({ kind: 'length-sq', segment, value: square }))).toBe(true);
         expect(result.visibleSteps).toBeLessThanOrEqual(6);
       }
     }

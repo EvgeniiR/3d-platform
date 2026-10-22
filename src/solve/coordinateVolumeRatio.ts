@@ -20,6 +20,7 @@ interface Body {
   readonly name: string;
   /** The volume symbol of the body: V with its vertices as an index. */
   readonly volumeTex: string;
+  readonly sourcePoints?: readonly Pt[] | null;
 }
 
 /** The body a ratio field names: the figure itself or a polyhedron on chosen points, or the sentence that says why there is none. */
@@ -32,7 +33,14 @@ function bodyOf(input: SolveInput, id: string): Body | string {
   if (!found) return tr('Выбранный многогранник больше не существует');
   if (found.error !== null) return found.error;
   const letters = found.refs.map((ref) => escapeName(input.allPoints?.find((point) => point.id === ref)?.name ?? ref));
-  return { id, faces: found.faces, name: found.name, volumeTex: `V_{${abbreviatedName(letters)}}` };
+  const sourcePoints = found.refs.map((ref) => input.allPoints?.find((point) => point.id === ref));
+  return {
+    id,
+    faces: found.faces,
+    name: found.name,
+    volumeTex: `V_{${abbreviatedName(letters)}}`,
+    sourcePoints: sourcePoints.every((p) => p) ? (sourcePoints as Pt[]) : null,
+  };
 }
 
 /** The steps of the second body that the first body's steps do not already hold: shared frame and points are written once. */
@@ -56,6 +64,7 @@ export function solveVolumeRatio(input: SolveInput): SolveOutcome {
   const same = numerator.id === denominator.id;
   const operations = new CoordinateOperations(input);
   const verticesOf = (body: Body) =>
+    body.sourcePoints ??
     body.faces
       .flat()
       .filter((p, i, all) => all.findIndex((q) => vEq(p, q)) === i)
@@ -133,6 +142,7 @@ export function solveVolumeRatio(input: SolveInput): SolveOutcome {
       'volume',
       operations,
       index === 0 ? '-numerator' : '-denominator',
+      body.sourcePoints,
     ),
   }));
   for (const { outcome } of measured) if (!outcome.ok) return outcome;

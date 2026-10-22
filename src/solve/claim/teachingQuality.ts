@@ -1,0 +1,428 @@
+/** Experimental classroom-work features over complete checked DAGs; never an extraction lower bound. */
+import { checkedTeachingArithmeticWork, type TeachingArithmeticWork } from './arithmeticWork';
+import { compoundWork } from './compoundWork';
+import { immutable, stableKey } from './identity';
+import { ruleAllowed } from './policy';
+import { describeTeachingMotifs, relatedTeachingGroups } from './teachingMotifs';
+import { teachingProofSignature } from './teachingSignature';
+import type { Claim, EvidenceRef, ProofSnapshot, ReplayedProof, RuleId, RuleRegistry, RuleSpec } from './types';
+export type TeachingIdea =
+  | 'construction'
+  | 'parallel-ratio'
+  | 'congruence-similarity'
+  | 'right-triangle'
+  | 'metric'
+  | 'perpendicular-projection'
+  | 'area'
+  | 'volume'
+  | 'classification'
+  | 'boundary';
+const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
+  [
+    'parallel-ratio',
+    [
+      'projection.parallel-line',
+      'projection.parallel-segment',
+      'section.thales',
+      'section.thales-converse',
+      'section.triangle-scale',
+      'section.scale-length',
+      'section.scale-compose',
+      'section.scale-as-division',
+      'section.division-scale',
+      'section.parallel-division-transfer',
+      'section.midline-median',
+      'section.diagonal-midpoints',
+      'section.division-solve',
+      'section.menelaus',
+      'section.parallelogram-trace-direction',
+      'section.parallelogram-trace-division',
+      'section.plane-direction-transfer',
+      'section.nonparallel-transfer',
+      'parallel.on-line',
+      'parallel.transitive',
+      'regular.parallel-chords',
+      'regular.hexagon-directions',
+      'regular.hexagon-centre-directions',
+      'section.parallelogram-bimedian',
+      'parallel.midpoint-transfer',
+      'section.direction-transfer',
+      'angle.scaled-rays',
+      'angle.parallelogram-supplement',
+      'section.parallel-intercept',
+      'regular.transversal-direction',
+      'regular.transversal-division',
+    ],
+  ],
+  [
+    'congruence-similarity',
+    [
+      'similarity.parallel-division',
+      'metric.congruent-right-triangles',
+      'section.congruent-cevians',
+      'section.pyramid-lateral-congruence',
+      'section.equal-length',
+      'metric.equal-segment',
+      'area.native-congruent-faces',
+      'angle.equilateral',
+    ],
+  ],
+  [
+    'right-triangle',
+    [
+      'pyramid.apothem-height',
+      'metric.pythagoras',
+      'metric.pythagoras-leg',
+      'metric.pythagoras-converse',
+      'metric.isosceles-altitude',
+      'metric.right-triangle-altitude',
+      'metric.right-triangle-offset-altitude',
+      'regular.inscribed-right-angle',
+    ],
+  ],
+  [
+    'metric',
+    [
+      'metric.translation-length',
+      'square.midpoint-radius',
+      'square.centre',
+      'angle.line-plane-distance',
+      'measure.trace-meeting',
+      'structure.box-centre-frame',
+      'metric.division-length',
+      'metric.affine-length',
+      'metric.division-pair',
+      'metric.foot-line-lengths',
+      'metric.parallel-heights',
+      'metric.perpendicular-offset-length',
+      'regular.radius',
+      'regular.chord',
+      'regular.central-angle',
+      'regular.side-altitude',
+      'regular.centre',
+      'centre.triangle-median',
+      'centre.parallelogram-diagonals',
+      'centre.medians-cross',
+      'angle.cosine',
+      'length.cosine',
+      'angle.right-ratio',
+      'angle.right-tangent',
+      'measure.ratio-lengths',
+      'measure.ratio-scale',
+    ],
+  ],
+  [
+    'perpendicular-projection',
+    [
+      'angle.line-plane-projection',
+      'octahedron.central-axes',
+      'angle.line-plane-normal',
+      'angle.dihedral-realization',
+      'square.diagonals',
+      'square.diagonal-directions',
+      'distance.lines-plane',
+      'distance.lines-parallel',
+      'distance.lines-common-perpendicular',
+      'polygon.projection-convex',
+      'perpendicular.plane-direction',
+      'perpendicular.two-directions',
+      'perpendicular.parallel-normal',
+      'parallel.perpendicular-transfer',
+      'perpendicular.three',
+      'perpendicular.plane-section',
+      'perpendicular.planes',
+      'projection.foot-line',
+      'projection.foot-plane',
+      'projection.division',
+      'projection.parallel-division',
+      'distance.to-line',
+      'distance.from-foot',
+      'distance.perpendicular',
+      'distance.zero',
+      'distance.share-scale',
+      'distance.affine-scale',
+      'distance.equal-transfer',
+      'distance.parallel-line',
+      'distance.central-symmetry',
+      'angle.area-projection',
+      'angle.line-plane-section',
+      'angle.planes',
+      'angle.lines',
+      'angle.linear-dihedral',
+      'angle.rays-directions',
+      'angle.lines-directions',
+      'pyramid.height-direction',
+      'pyramid.stated-height',
+      'pyramid.stated-apothem',
+    ],
+  ],
+  [
+    'area',
+    [
+      'area.right-triangle',
+      'area.base-altitude',
+      'area.equilateral',
+      'area.heron',
+      'area.edge-scale',
+      'area.regular-fan',
+      'section.area-rectangle',
+      'section.area-fan',
+      'section.area-partition',
+      'section.area-corner-cuts',
+      'section.area-perpendicular-diagonals',
+      'section.area-parallelogram',
+      'section.area-parallel-bases',
+      'section.area-homothety',
+      'section.area-projection',
+      'section.area-trapezoid-strip',
+      'section.polygon-partition',
+    ],
+  ],
+  [
+    'volume',
+    [
+      'solid.prism-volume',
+      'solid.pyramid-volume',
+      'distance.lines-volume',
+      'volume.box-corners',
+      'volume.bipyramid-partition',
+      'volume.pyramid-whole',
+      'volume.pyramid-cut',
+      'volume.pyramid-partition-ratio',
+      'volume.selected-tetrahedron',
+      'volume.tetrahedron-cut',
+      'volume.partition-ratio',
+      'volume.part-scale',
+      'inverse.volume-length',
+      'inverse.box-edge',
+      'volume.base-height',
+      'volume.trirectangular',
+      'volume.affine-scale',
+      'volume.bipyramid-sum',
+      'distance.from-volume',
+      'solid.tetrahedron-volume',
+      'solid.octahedron-volume',
+      'solid.surface-sum',
+    ],
+  ],
+  [
+    'classification',
+    [
+      'position.skew',
+      'position.parallel-lines',
+      'position.parallel-planes',
+      'relation.pythagoras-exclusion',
+      'relation.divided-chords-unequal',
+      'section.shape',
+      'section.parallelogram',
+      'section.rhombus-diagonals',
+      'section.kind-goal',
+      'relation.equidistant-axis',
+      'relation.hypotenuse-comparison',
+      'relation.isosceles-nonorthogonal',
+      'relation.nonorthogonal-transfer',
+      'relation.plane-nonorthogonal',
+      'relation.scaled-lengths-unequal',
+    ],
+  ],
+  [
+    'boundary',
+    [
+      'section.transversal-nonparallel',
+      'section.noncollinear-area',
+      'section.boundary',
+      'section.native-face',
+      'section.direction-contained',
+      'section.nonparallel',
+      'section.thales-nonparallel',
+      'section.noncollinear-transfer',
+      'section.collinear-directions',
+      'section.parallel-membership',
+      'position.division-outside',
+      'position.parallel-carrier-outside',
+      'position.parallel-line-plane',
+      'position.plane-directions',
+      'section.noncollinear',
+    ],
+  ],
+];
+const IDEAS = new Map(GROUPS.flatMap(([idea, rules]) => rules.map((rule) => [rule, idea] as const)));
+const IDENTITIES: ReadonlySet<RuleId> = new Set(['area.triangle-polygon', 'section.area-goal']);
+/** How the ledger classifies a rule's technique: a teaching idea, a construction, a definition/identity without work, or unmapped. */
+export function teachingRuleCoverage(spec: Pick<RuleSpec, 'id' | 'family'>): TeachingIdea | 'definition' | 'identity' | 'unmapped' {
+  if (spec.family === 'construction') return 'construction';
+  const idea = IDEAS.get(spec.id);
+  if (idea) return idea;
+  if (spec.family === 'definition') return 'definition';
+  return IDENTITIES.has(spec.id) ? 'identity' : 'unmapped';
+}
+export interface TeachingEvent {
+  readonly owner: string;
+  readonly idea: TeachingIdea;
+  readonly technique: RuleId;
+  readonly premises: readonly EvidenceRef[];
+  readonly witnesses: readonly Claim[];
+}
+export interface TeachingIdeaMotif {
+  readonly idea: TeachingIdea;
+  readonly events: readonly number[];
+  readonly applications: readonly string[];
+}
+export interface TeachingQuality {
+  readonly manifest: 'teaching-work-v4';
+  readonly status: 'measured' | 'incomplete';
+  readonly events: readonly TeachingEvent[];
+  readonly motifs: readonly TeachingIdeaMotif[];
+  readonly arithmetic: TeachingArithmeticWork;
+  readonly features: { readonly ideas: number; readonly transitions: number; readonly arithmetic: number; readonly construction: number };
+  readonly sharedApplications: number;
+  readonly unknown: readonly string[];
+  readonly signature: string;
+}
+/** The candidate is ineligible for this objective (not merely unpriced): a competition rejects it. */
+export class TeachingEligibilityError extends Error {}
+/** Call after replay; all semantic motifs and their finite premise witnesses remain inspectable. */
+export function checkedTeachingQuality(snapshot: ProofSnapshot, proof: ReplayedProof, registry: RuleRegistry): TeachingQuality {
+  if (snapshot.id !== proof.snapshot || !proof.quality)
+    throw new TeachingEligibilityError('Teaching features require a complete replayed quality ledger');
+  const specs = new Map(registry.map((r) => [r.id, r])),
+    unknown = new Set<string>(),
+    events: TeachingEvent[] = [];
+  const needed = new Set([stableKey([proof.root.app, proof.root.output])]);
+  proof.applications.forEach((app) => app.premises.forEach((ref) => needed.add(stableKey([ref.app, ref.output]))));
+  const motifs = describeTeachingMotifs(
+    snapshot,
+    proof,
+    proof.applications.map((app) => [app.id]),
+  );
+  const byOwner = new Map<string, TeachingIdea[]>();
+  for (let at = 0; at < proof.applications.length; at++) {
+    const app = proof.applications[at],
+      spec = specs.get(app.rule);
+    if (!spec || !ruleAllowed(spec, proof.context)) throw new TeachingEligibilityError('Teaching rule outside checked context');
+    const work = compoundWork(
+      snapshot,
+      app,
+      app.outputs.filter((_, output) => needed.has(stableKey([app.id, output]))),
+    );
+    const techniques = app.binding.kind === 'section.area-fan' && app.binding.triangles.length === 1 ? [] : (work.techniques ?? [app.rule]);
+    for (const technique of techniques) {
+      // A technique named by a compound rule may belong to a theorem the competition's registry does not carry.
+      const primitive = specs.get(technique);
+      if (!primitive && !IDEAS.has(technique)) {
+        unknown.add('technique:' + technique);
+        continue;
+      }
+      const idea = primitive?.family === 'construction' ? 'construction' : IDEAS.get(technique);
+      if (!idea) {
+        if (primitive!.family !== 'definition' && !IDENTITIES.has(technique)) unknown.add('idea:' + technique);
+        continue;
+      }
+      const roles = byOwner.get(app.id) ?? [];
+      roles.push(idea);
+      byOwner.set(app.id, roles);
+      events.push({ owner: app.id, idea, technique, premises: app.premises, witnesses: motifs[at].witnesses });
+    }
+  }
+  const consumers = new Map<string, Set<string>>();
+  let transitions = 0;
+  // Follow dependencies through inline definitions, so packaging cannot remove a transition.
+  const frontier = new Map<string, ReadonlySet<TeachingIdea>>();
+  for (const app of proof.applications) {
+    const own = new Set(byOwner.get(app.id) ?? []),
+      before = new Set<TeachingIdea>();
+    for (const ref of app.premises) {
+      consumers.set(ref.app, (consumers.get(ref.app) ?? new Set()).add(app.id));
+      for (const idea of frontier.get(ref.app) ?? []) before.add(idea);
+    }
+    if (own.size) {
+      for (const from of before) for (const to of own) if (from !== to) transitions++;
+      frontier.set(app.id, own);
+    } else frontier.set(app.id, before);
+  }
+  // Repeated instances of the same technique can teach one idea only when they
+  // share an actual dependency or a checked comparison. All instances and their
+  // arithmetic remain in the ledger; card boundaries never enter this grouping.
+  const archive = new Map(proof.applications.map((app) => [app.id, app]));
+  // Components of the dependency/comparison graph are independent of replay
+  // order. Construction occurrences remain separate: equal coordinates do not
+  // make two authored constructions the same work.
+  const transports = new Set<RuleId>([
+    'metric.equal-segment',
+    'section.equal-length',
+    'section.scale-as-division',
+    'section.division-scale',
+  ]);
+  const parent = events.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let i = 0; i < events.length; i++)
+    for (let j = i + 1; j < events.length; j++) {
+      const a = events[i],
+        b = events[j];
+      if (
+        a.idea === 'construction' ||
+        a.owner === b.owner ||
+        a.idea !== b.idea ||
+        (a.technique !== b.technique && !transports.has(a.technique) && !transports.has(b.technique))
+      )
+        continue;
+      if (relatedTeachingGroups(proof, [archive.get(a.owner)!], [archive.get(b.owner)!])) parent[find(j)] = find(i);
+    }
+  const components = new Map<number, { idea: TeachingIdea; events: number[]; applications: string[] }>();
+  events.forEach((event, index) => {
+    const root = find(index);
+    const group = components.get(root) ?? { idea: event.idea, events: [], applications: [] };
+    group.events.push(index);
+    group.applications.push(event.owner);
+    components.set(root, group);
+  });
+  const ideaMotifs = [...components.values()];
+  // An audit that cannot complete leaves the candidate unpriced, never ineligible.
+  let arithmetic: TeachingArithmeticWork;
+  try {
+    arithmetic = checkedTeachingArithmeticWork(snapshot, proof.applications, proof.root);
+  } catch (error) {
+    arithmetic = {
+      manifest: 'school-operation-dag-v3',
+      operations: 0,
+      fractions: 0,
+      radicals: 0,
+      work: 0,
+      unknown: ['audit-failed'],
+      failure: String(error),
+    };
+  }
+  arithmetic.unknown.forEach((rule) => unknown.add('arithmetic:' + rule));
+  const features = { ideas: ideaMotifs.length, transitions, arithmetic: arithmetic.work, construction: proof.quality.drawingComplexity };
+  return immutable({
+    manifest: 'teaching-work-v4',
+    status: unknown.size ? 'incomplete' : 'measured',
+    events,
+    motifs: ideaMotifs,
+    arithmetic,
+    features,
+    sharedApplications: [...consumers.values()].filter((set) => set.size > 1).length,
+    unknown: [...unknown].sort(),
+    signature: teachingProofSignature(snapshot, proof),
+  });
+}
+export type TeachingWeights = Readonly<Record<keyof TeachingQuality['features'], number>>;
+/**
+ * Weights of `teaching-work-v4` for polyhedral sections, fitted to agent-reviewed preferences between complete
+ * rivals (a rectangle recognised as a rectangle, an auxiliary-point proof over a median/cosine chain, one coherent
+ * argument over a long chain of unrelated ones). Every integer vector in 1..8 that reproduces all reviewed winners
+ * weighs arithmetic at least twice the construction burden; this one sits well inside that region. The draft that
+ * weighed arithmetic at 1 prefers the long arguments and is not the production objective.
+ */
+export const TEACHING_WEIGHTS: TeachingWeights = Object.freeze({ ideas: 4, transitions: 2, arithmetic: 6, construction: 2 });
+export function scoreTeachingQuality(
+  quality: TeachingQuality,
+  weights: TeachingWeights,
+): { readonly score: number; readonly contributions: TeachingQuality['features'] } | null {
+  for (const weight of Object.values(weights)) if (!Number.isSafeInteger(weight) || weight < 0) throw Error('Invalid teaching weight');
+  if (quality.status !== 'measured' || quality.unknown.length) return null;
+  const contributions = Object.fromEntries(
+    Object.entries(quality.features).map(([key, value]) => [key, value * weights[key as keyof TeachingWeights]]),
+  ) as unknown as TeachingQuality['features'];
+  return { score: Object.values(contributions).reduce((a, b) => a + b, 0), contributions };
+}

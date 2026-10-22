@@ -238,6 +238,12 @@ export interface SemanticProofDiagnostics {
   readonly proof: ReplayedProof;
   /** Printed block IDs map to applications in the independently checked proof. */
   readonly blocks: RenderedProof['diagnostics'];
+  /** The displayed name of every point of the proof, for independent review of the printed stages. */
+  readonly names?: RenderedProof['names'];
+  /** The source snapshot the proof was replayed from. */
+  readonly snapshot?: import('./claim/types').ProofSnapshot;
+  /** What the displayed-derivation contract examined and found in the published argument (`claim/presentationFinalize.ts`). */
+  readonly derivation?: import('./claim/presentationFinalize').PresentationRecord;
 }
 
 /** Coordinate evidence has its own proof language and cost manifest. Never a school certificate. */
@@ -959,6 +965,8 @@ export interface SolveInput {
   method?: SolutionMethod;
   /** Task curriculum context, assembled from structural source metadata; never persisted. */
   chapter?: Chapter;
+  /** Explicit allowed school chapters; absent permits the supported syllabus, and unverified paths refuse. */
+  curriculum?: import('./claim/types').ExplicitCurriculum;
   /**
    * The route the teacher chose (`routes.ts`). A route producer that gets a code it cannot
    * honour solves the default route and sets `Solution.routeFallback` (`chooseRoute`).

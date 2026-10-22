@@ -1,3 +1,4 @@
+import { finalizeCachedCompetition } from '../claim/competition.testSupport';
 import katex from 'katex';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { deserialize, serialize } from 'node:v8';
@@ -122,15 +123,20 @@ describe('standalone skew assembly with one actual paired adapter run', () => {
     const normal = vCross(vSub(b, a), vSub(d, c));
     expect(radEq(result.squared, radDiv(radSquare(vDot(vSub(c, a), normal)), vLenSq(normal))!)).toBe(true);
     expect(result.finish).toBe('semantic-proof');
-    expect(result.attempts).toHaveLength(2);
-    expect(result.stats.caps).toEqual(['alternatives']);
+    expect(result.attempts.length).toBeGreaterThanOrEqual(2);
+    expect(result.attempts.length).toBeLessThanOrEqual(task.plans.length);
+    expect(result.stats.caps.every((cap) => cap === 'alternatives' || cap === 'proposals')).toBe(true);
     expect(result.stats.pruned).toEqual([]);
-    for (const key of ['facts', 'applications', 'proposals', 'combinations', 'expansions', 'goals'] as const)
-      expect(result.attempts.reduce((sum, a) => sum + a.allocatedLimits[key], 0)).toBe(searchLimits()[key]);
+    for (const key of ['proposals', 'combinations', 'expansions', 'goals'] as const)
+      expect(result.stats[key]).toBeLessThanOrEqual(searchLimits()[key]);
+    for (const attempt of result.attempts)
+      for (const key of ['facts', 'applications'] as const) expect(attempt.allocatedLimits[key]).toBe(searchLimits()[key]);
     for (const attempt of result.attempts) {
       expect(attempt.allocatedLimits.auxiliaries).toBe(3);
-      expect(attempt.found.status).toBe('proved');
-      if (attempt.found.status !== 'proved') throw new Error(attempt.found.status);
+      if (attempt.found.status !== 'proved') {
+        expect(attempt.found).toMatchObject({ status: 'not-found', reason: 'budget' });
+        continue;
+      }
       const plan = task.plans.find((p) => p.recipe.id === attempt.id)!;
       const found = attempt.found;
       const policy = skewMethodPolicy(plan.snapshot, task.originalSkewQuestion, plan.recipe.argument);
@@ -168,13 +174,11 @@ describe('standalone skew assembly with one actual paired adapter run', () => {
       ).toBe(false);
     }
     // Public volume audits the real consumed endpoint volume under its original method context.
-    const volume = task.plans.find((p) => p.recipe.argument === 'volume')!;
-    const found = result.attempts.find((a) => a.id === volume.recipe.id)!.found;
-    if (found.status !== 'proved') throw new Error(found.status);
+    const found = proved(solveSkew({ ...input(), method: 'volume' }, { rules: SKEW_RULES }));
     expect(
-      replay(volume.snapshot, found.candidate, found.store, SKEW_RULES, undefined, FIGURE_AUTHORITY, {
+      replay(found.snapshot, found.candidate, found.store, SKEW_RULES, undefined, FIGURE_AUTHORITY, {
         context: { ...task.context, method: 'volume' },
-        goalPolicy: skewMethodPolicy(volume.snapshot, task.originalSkewQuestion, 'volume'),
+        goalPolicy: skewMethodPolicy(found.snapshot, task.originalSkewQuestion, 'volume'),
       }).ok,
     ).toBe(true);
   });
@@ -184,7 +188,7 @@ describe('standalone skew assembly with one actual paired adapter run', () => {
     for (const locale of ['ru', 'en'] as const) {
       setAppLocale(locale);
       for (const attempt of result.attempts) {
-        if (attempt.found.status !== 'proved') throw new Error(attempt.found.status);
+        if (attempt.found.status !== 'proved') continue;
         const prepared = task.plans.find((p) => p.recipe.id === attempt.id)!;
         const proof = attempt.found.proof,
           snapshot = prepared.snapshot;
@@ -218,7 +222,11 @@ describe('standalone skew assembly with one actual paired adapter run', () => {
           // The idea of the volume method is a step of its own that no block of the plan stands behind.
           const block = plan.blocks.find((candidate) => candidate.id === step.id);
           if (step.id === VOLUME_IDEA_ID) expect(block).toBeUndefined();
-          else expect(rows).toBeLessThanOrEqual(skewBlockProfile(block!.applications, proof));
+          else
+            expect(
+              rows,
+              JSON.stringify({ locale, title: step.title, lines: step.lines, rules: block!.applications.map((app) => app.rule) }),
+            ).toBeLessThanOrEqual(skewBlockProfile(block!.applications, proof));
           for (const line of step.lines) {
             boundedSums(line);
             expect(() => katex.renderToString(line, { throwOnError: true, strict: 'error' })).not.toThrow();
@@ -251,7 +259,7 @@ describe('standalone skew assembly with one actual paired adapter run', () => {
       limits = { proposals: 0 };
     const failure = { status: 'not-found', reason: 'budget', attempts: [], stats: result.stats } as const;
     const execute = vi.spyOn(competition, 'compete').mockReturnValue(failure);
-    expect(solvePreparedSkew(task, { rules: SKEW_RULES, limits })).toBe(failure);
+    expect(solvePreparedSkew(task, { rules: SKEW_RULES, limits })).toEqual({ ...failure, generation: task.generation });
     expect(execute).toHaveBeenCalledOnce();
     const request = execute.mock.calls[0][0];
     expect(request.limits).toBe(limits);
@@ -259,24 +267,29 @@ describe('standalone skew assembly with one actual paired adapter run', () => {
     expect(request.authority).toBe(FIGURE_AUTHORITY);
     expect(request.renderPolicy).toBe(SKEW_RENDER_POLICY);
     for (const plan of request.plans) {
-      const found = result.attempts.find((a) => a.id === plan.id)!.found;
-      if (found.status !== 'proved') throw new Error(found.status);
+      const attempted = result.attempts.find((a) => a.id === plan.id);
+      if (!attempted) {
+        expect(result.candidates!.unsearchedPlanIds).toContain(plan.id);
+        continue;
+      }
+      const found = attempted.found;
+      if (found.status !== 'proved') continue;
       expect(plan.goalPolicy.accept(plan.snapshot, found.proof)).toBe(true);
       expect(auditSkewMethod(plan.snapshot, found.proof, task.originalSkewQuestion).ok).toBe(true);
     }
   });
 
-  it('retains the checked certificate when presentation fails and never relabels geometry as public volume', () => {
+  it('retains checked attempts on finalization failure and never relabels geometry as public volume', () => {
     const task = ready();
-    const execute = vi.spyOn(competition, 'compete').mockReturnValue(result);
+    const execute = vi.spyOn(competition, 'compete').mockImplementation((request) => finalizeCachedCompetition(request, result));
     vi.spyOn(templates, 'renderSkewSolution').mockImplementation(() => {
       throw new Error('Injected fragment failure');
     });
     const failed = solvePreparedSkew(task, { rules: SKEW_RULES });
-    expect(failed.status).toBe('render-error');
-    if (failed.status !== 'render-error') throw new Error(failed.status);
-    for (const key of ['snapshot', 'candidate', 'store', 'proof', 'renderPlan', 'attempts', 'stats', 'search'] as const)
-      expect(failed[key]).toBe(result[key]);
+    expect(failed).toMatchObject({ status: 'not-found', reason: 'presentation' });
+    if (failed.status !== 'not-found') throw Error(failed.status);
+    expect(failed.attempts).toBe(result.attempts);
+    expect(failed.finalizationRejected?.[0].root).toBe(result.proof.root);
     execute.mockClear();
     const relabelled = {
       ...task,

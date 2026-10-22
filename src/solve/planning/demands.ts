@@ -1,3 +1,5 @@
+import { tetrahedronEdges } from '../claim/sectionTruth';
+import { tetrahedronRegularityPremises, figureCapabilities } from '../rules/figureCapabilities';
 import { inverseBoxDemands } from './inverseDimensionDemands';
 import { planeDependencies, planeAnchors, requirePlaneTriple } from '../claim/planes';
 /** Pure typed requests for finite theorem applications; no search or source admission. */
@@ -39,9 +41,20 @@ export class Plan {
   private readonly memberships = new Set<string>();
   readonly requests: { readonly binding: Pattern; readonly facts: readonly Claim[] }[] = [];
   constructor(readonly snapshot: Pick<ProofSnapshot, 'points' | 'planes' | 'figure'>) {
+    if (snapshot.figure?.kind === 'six-edge-tetrahedron' && figureCapabilities(snapshot.figure)?.kind === 'regular-tetrahedron')
+      this.add(
+        { kind: 'recognition.regular-tetrahedron', vertices: snapshot.figure.vertices },
+        tetrahedronEdges(snapshot.figure.vertices).map(length),
+      );
     for (const { binding, facts } of inverseBoxDemands(snapshot.figure)) this.add(binding, facts);
   }
   add(binding: Pattern, facts: readonly Claim[] = []) {
+    if (
+      binding.kind === 'definition.regular-base' ||
+      binding.kind === 'pyramid.height-direction' ||
+      binding.kind === 'area.native-congruent-faces'
+    )
+      facts = [...facts, ...tetrahedronRegularityPremises(this.snapshot)];
     const entries = this.demands.get(binding.kind) ?? [];
     const demand = { binding, facts: new Set(facts.map(shape)) };
     if (!entries.some((entry) => stableKey(entry.binding) === stableKey(binding))) {

@@ -51,6 +51,7 @@ export function prepareSolid(kind: SolidKind, input: SolveInput, planners: reado
     return { status: 'invalid-input', reason: 'point-mismatch' };
   const question: SolidQuestion = immutable({ kind, target: FIGURE_TARGET, vertices }),
     context = proofContext({
+      ...(input.curriculum ? { curriculum: input.curriculum } : {}),
       chapter: input.chapter ?? 'perpendicularity',
       method: input.method ?? 'synthetic',
       allowBeyondSyllabus: false,

@@ -234,8 +234,24 @@ function checkSection(
       owner = outcome.solution.steps.find((step) => outcome.rendered.diagnostics[step.id].includes(app.id))!;
     expect(owner.lines).not.toContain(`${line(first)}\\parallel ${line(second)}`);
     const other = second.find((point) => !first.includes(point));
-    if (kind === 'section' && other) expect(owner.lines).toContain(`${escapeName(names[other])}\\in (${line(first)})`);
-    if (kind === 'section') expect(owner.note).toContain(english ? 'points lie on one line' : 'точки лежат на одной прямой');
+    // A conclusion is printed once: the point on the line is shown, with its note, by the first card that needs it
+    // (this one or an earlier one) and not repeated by a later card. The compact theorem card of the congruent-fan proof
+    // names the transfer in its note instead of a row.
+    if (kind === 'section' && other) {
+      const row = `${escapeName(names[other])}\\in (${line(first)})`,
+        upTo = outcome.solution.steps.slice(0, outcome.solution.steps.indexOf(owner) + 1),
+        shown = upTo.find((step) => step.lines.includes(row));
+      if (shown) expect(shown.note).toContain(english ? 'points lie on one line' : 'точки лежат на одной прямой');
+      else
+        expect(
+          upTo.some((step) =>
+            step.note?.includes(
+              english ? 'line containment and parallel translation preserve' : 'принадлежность прямых и параллельный перенос сохраняют',
+            ),
+          ),
+          row,
+        ).toBe(true);
+    }
   }
   if (outcome.kind === 'section') expect(radEq(outcome.squaredArea, q(expected))).toBe(true);
   else expect(outcome.sectionKind).toBe(expected);

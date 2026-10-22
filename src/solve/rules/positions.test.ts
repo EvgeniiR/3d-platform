@@ -17,6 +17,7 @@ import {
   POSITION_RULES,
   positionNativeOutside,
   positionDivisionOutside,
+  positionOutsideSpanned,
   positionParallelLines,
   positionParallelLinePlane,
   positionPlaneDirections,
@@ -214,7 +215,7 @@ describe('strict position leaf theorems with isolated typed hypotheses', () => {
         }
         expect(stableKey(snapshot)).toBe(before);
       }
-    expect(POSITION_RULES).toHaveLength(9);
+    expect(POSITION_RULES).toHaveLength(10);
     for (const rule of POSITION_RULES)
       expect(rule.cost).toBe(['position.native-outside', 'position.intersection', 'position.coincident'].includes(rule.id) ? 0 : 1);
   });
@@ -529,4 +530,71 @@ it('retains directed evidence and every strict parallel separation witness witho
       ).toBeNull();
     }
   }
+});
+
+describe('a point outside a plane spanned by points of another plane and one outside it', () => {
+  const binding = {
+    kind: 'position.outside-spanned',
+    point: 'A',
+    plane: 'tilted',
+    support: 'base',
+    through: ['B', 'C'],
+    apart: 'A1',
+  } as const;
+  const premises: Claim[] = [
+    { kind: 'in-plane', point: 'A', plane: 'base' },
+    { kind: 'in-plane', point: 'B', plane: 'base' },
+    { kind: 'in-plane', point: 'C', plane: 'base' },
+    { kind: 'noncollinear', triangle: ['A', 'B', 'C'] },
+    { kind: 'not-in-plane', point: 'A1', plane: 'base' },
+    { kind: 'in-plane', point: 'B', plane: 'tilted' },
+    { kind: 'in-plane', point: 'C', plane: 'tilted' },
+    { kind: 'in-plane', point: 'A1', plane: 'tilted' },
+  ];
+  const fixture = () => {
+    const { snapshot } = isolated();
+    return freezeSnapshot({ ...snapshot, planes: { ...snapshot.planes, tilted: { triple: ['B', 'C', 'A1'] } } });
+  };
+  it('concludes the point is outside, and needs every premise', () => {
+    const snapshot = fixture();
+    const checked = positionOutsideSpanned.check(snapshot, binding, premises);
+    expect(checked?.outputs).toEqual([{ kind: 'not-in-plane', point: 'A', plane: 'tilted' }]);
+    expect(holds(snapshot, checked!.outputs[0])).toBe(true);
+    for (let missing = 0; missing < premises.length; missing++)
+      expect(
+        positionOutsideSpanned.check(
+          snapshot,
+          binding,
+          premises.filter((_, i) => i !== missing),
+        ),
+        `missing ${missing}`,
+      ).toBeNull();
+    expect(positionOutsideSpanned.check(snapshot, binding, [...premises, premises[0]])).toBeNull();
+  });
+  it('refuses the support itself, repeated points and a spanning point that is not outside the support', () => {
+    const snapshot = fixture();
+    expect(positionOutsideSpanned.check(snapshot, { ...binding, plane: 'base' }, premises)).toBeNull();
+    expect(positionOutsideSpanned.check(snapshot, { ...binding, through: ['B', 'A'] }, premises)).toBeNull();
+    expect(positionOutsideSpanned.check(snapshot, { ...binding, apart: 'B' }, premises)).toBeNull();
+    // The spanned plane is the support itself: its point D is no point outside it, and the premise is false.
+    const plane = freezeSnapshot({ ...snapshot, planes: { ...snapshot.planes, tilted: { triple: ['B', 'C', 'D'] } } });
+    expect(
+      positionOutsideSpanned.check(
+        plane,
+        { ...binding, apart: 'D' },
+        premises.map((claim) =>
+          claim.kind === 'not-in-plane' || (claim.kind === 'in-plane' && claim.point === 'A1') ? { ...claim, point: 'D' } : claim,
+        ),
+      ),
+    ).toBeNull();
+  });
+  it('is requested only', () => {
+    const snapshot = fixture();
+    const facts = premises.map((claim) => ({ claim, key: factKey(claim) }));
+    expect([...positionOutsideSpanned.propose({ snapshot, facts, spend: () => true })]).toEqual([]);
+    expect([...positionOutsideSpanned.propose({ snapshot, facts, requestedBindings: [binding], spend: () => true })]).toHaveLength(1);
+    let used = 0;
+    expect([...positionOutsideSpanned.propose({ snapshot, facts, requestedBindings: [binding], spend: () => ++used <= 0 })]).toEqual([]);
+    expect(used).toBe(1);
+  });
 });

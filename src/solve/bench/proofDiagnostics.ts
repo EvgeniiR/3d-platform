@@ -1,5 +1,5 @@
 import { factKey } from '../claim/identity';
-import { isProofMethod } from '../claim/policy';
+import { isProofMethod, proofContext } from '../claim/policy';
 import type { EvidenceRef, ProofContext } from '../claim/types';
 import type { ProofQuality } from '../claim/proofQuality';
 import type { SemanticProofDiagnostics, SolutionMethod, SolutionStep } from '../types';
@@ -62,11 +62,25 @@ function isQuality(value: unknown): value is ProofQuality {
   if (!isRecord(value)) return false;
   const keys = ['theoremCost', 'computations', 'auxiliaryPoints', 'auxiliaryLines', 'auxiliaryPlanes', 'drawingComplexity', 'cost'];
   if (!keys.every((key) => isCount(value[key]))) return false;
+  const arithmetic = value.arithmetic;
+  if (!isRecord(arithmetic) || !['operations', 'fractions', 'radicals', 'work'].every((key) => isCount(arithmetic[key]))) return false;
+  if (arithmetic.manifest !== 'school-operation-dag-v1') return false;
+  if (!Array.isArray(arithmetic.unknown) || !arithmetic.unknown.every((rule) => typeof rule === 'string')) return false;
+  if (arithmetic.work !== (arithmetic.operations as number) + (arithmetic.fractions as number) + (arithmetic.radicals as number))
+    return false;
   return (
     value.drawingComplexity ===
       2 * (value.auxiliaryPoints as number) + (value.auxiliaryLines as number) + (value.auxiliaryPlanes as number) &&
     value.cost === (value.theoremCost as number) + (value.computations as number) + (value.drawingComplexity as number)
   );
+}
+function validContext(value: unknown): boolean {
+  try {
+    proofContext(value as ProofContext);
+    return true;
+  } catch {
+    return false;
+  }
 }
 function hasShape(value: unknown): value is SerializedProofDiagnostics {
   if (!isRecord(value)) return false;
@@ -80,6 +94,7 @@ function hasShape(value: unknown): value is SerializedProofDiagnostics {
     isId(value.snapshot) &&
     isCount(value.cost) &&
     (value.quality === undefined || isQuality(value.quality)) &&
+    validContext(context) &&
     isRecord(context) &&
     typeof context.chapter === 'string' &&
     ['foundations', 'planimetry', 'parallelism', 'perpendicularity', 'polyhedra', 'volumes'].includes(context.chapter) &&

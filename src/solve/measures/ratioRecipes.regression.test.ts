@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { parseExact } from '../../math/parse';
+import { radDiv, radEq } from '../../math/rad';
+import { vLenSq, vSub } from '../../math/vec3';
 import * as searchModule from '../claim/search';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { prepareMeasure } from './prepare';
@@ -37,8 +39,12 @@ describe('finite ratio preparation', () => {
         if (task.status !== 'ready') throw Error(task.reason);
         expect(task.context.chapter).toBe('volumes');
         expect(task.question).toEqual({ kind: 'segment-ratio', numerator: s1, denominator: s2 });
-        expect(task.plans).toHaveLength(1);
-        const { recipe, snapshot } = task.plans[0];
+        // The measured-lengths goal construction is a second, independent alternative beside the declared scale recipe.
+        expect(task.plans.map((plan) => plan.recipe.id)).toHaveLength(2);
+        expect(task.plans.filter((plan) => plan.recipe.id.startsWith('goal.')).map((plan) => plan.recipe.id)).toEqual([
+          'goal.measured-ratio',
+        ]);
+        const { recipe, snapshot } = task.plans.find((plan) => !plan.recipe.id.startsWith('goal.'))!;
         expect(recipe.argument).toBe('directed-scale-ratio');
         expect(recipe.demands.filter((d) => d.binding.kind === 'section.thales-converse')).toHaveLength(1);
         expect(recipe.demands.filter((d) => d.binding.kind === 'measure.ratio-scale')).toHaveLength(1);
@@ -69,7 +75,8 @@ describe('finite ratio preparation', () => {
         task = prepareMeasure('segment-ratio', input);
       if (task.status !== 'ready') throw Error(task.reason);
       expect(task.context).toEqual({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
-      expect(task.plans).toHaveLength(1);
+      // The declared measured-lengths recipe and the goal construction are the same argument: one plan remains.
+      expect(task.plans.map((plan) => plan.recipe.id)).toEqual(['goal.measured-ratio']);
       const { recipe } = task.plans[0];
       expect(recipe.argument).toBe('measured-lengths-ratio');
       expect(Object.keys(recipe.auxiliaries)).toHaveLength(0);
@@ -118,10 +125,14 @@ describe('finite ratio preparation', () => {
         role: 'aux',
         def: { kind: 'face-center', refs: ['A', 'B', 'C'], definition: 'triangle-medians' },
       });
-      expect(
-        solveMeasure('segment-ratio', assembleSolveInput({ scene, taskKind: 'segment-ratio', slots: { s1: ['G', 'D'], s2: ['B', 'C'] } })),
-      ).toEqual({ status: 'outside-framework', reason: 'configuration' });
       expect(search).not.toHaveBeenCalled();
+      // The centre is a source claim: its centre theorem gives the divisions that the ratio of the measured sides needs.
+      const centre = assembleSolveInput({ scene, taskKind: 'segment-ratio', slots: { s1: ['G', 'D'], s2: ['B', 'C'] } });
+      const measured = solveMeasure('segment-ratio', centre);
+      if (measured.status !== 'proved') throw Error(measured.status);
+      const [g, d] = centre.slots.s1.map((point) => point.position),
+        [b, c] = centre.slots.s2.map((point) => point.position);
+      expect(radEq(measured.value.squared, radDiv(vLenSq(vSub(g, d)), vLenSq(vSub(b, c)))!)).toBe(true);
     } finally {
       search.mockRestore();
     }

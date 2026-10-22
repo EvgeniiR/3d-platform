@@ -76,7 +76,8 @@ describe('selected square-pyramid volumes from the original apothem', () => {
         expect(
           outcome.proof.applications.some((app) => app.rule === 'pyramid.stated-height' || app.rule === 'pyramid.stated-apothem'),
         ).toBe(false);
-        expect(outcome.attempts.every((attempt) => attempt.found.stats.caps.length === 0)).toBe(true);
+        expect(outcome.stats.caps).toEqual([...new Set(outcome.attempts.flatMap((attempt) => attempt.found.stats.caps))].sort());
+        if (outcome.stats.caps.length) expect(outcome.search).toBe('bounded');
         const check = (store = outcome.store) =>
           replay(outcome.snapshot, outcome.candidate, store, PART_RULES, undefined, partSourceAuthority(prepared.question), {
             context: outcome.proof.context,

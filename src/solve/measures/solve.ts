@@ -2,7 +2,8 @@ import { constructionSchedule } from '../planning/constructionSchedule';
 /** One bounded competition, independent replay, and an actual measure root. */
 import { RAD_ZERO, radEq } from '../../math/rad';
 import { factKey, immutable, stableKey } from '../claim/identity';
-import { compete, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { compete, ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import type { Claim, GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
 import { focusRules } from '../planning/focus';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
@@ -27,6 +28,7 @@ export type MeasureOutcome = { readonly generation?: readonly import('../plannin
       readonly finish: 'semantic-proof';
       readonly solution: Solution;
       readonly rendered: RenderedProof;
+      readonly derivation: PresentationRecord;
       readonly proofBlocks: number;
       readonly visibleSteps: number;
     })
@@ -89,6 +91,7 @@ export function solvePreparedMeasure(task: PreparedMeasureTask, options: Measure
       goal,
       goalPolicy: measureGoalPolicy(snapshot, task.question),
     })),
+    teaching: { domain: task.question.kind },
     candidateBudget: options.candidateBudget,
     context: task.context,
     authority: FIGURE_AUTHORITY,
@@ -97,6 +100,13 @@ export function solvePreparedMeasure(task: PreparedMeasureTask, options: Measure
     limits: options.limits,
     readValue: (_plan, claim) => (goal(claim) ? { squared: claim.value } : null),
     equalValues: (a, b) => radEq(a.squared, b.squared),
+    finalize: (plan, proof, renderPlan) =>
+      finalizePresentation(
+        renderMeasureSolution(plan.snapshot, proof, registry, task.question, ordinaryRenderPlan(renderPlan)),
+        proof,
+        plan.snapshot,
+      ),
+    gaps: presentationGaps,
   });
   const found = {
     ...searched,
@@ -105,12 +115,13 @@ export function solvePreparedMeasure(task: PreparedMeasureTask, options: Measure
   };
   if (found.status !== 'proved') return found;
   try {
-    const rendered = renderMeasureSolution(found.snapshot, found.proof, registry, task.question, found.renderPlan);
+    const rendered = found.finalized as Finalized<ReturnType<typeof renderMeasureSolution>>;
     return {
       ...found,
       finish: 'semantic-proof',
       solution: rendered.solution,
       rendered: rendered.rendered,
+      derivation: rendered.derivation,
       proofBlocks: rendered.plan.blocks.length,
       visibleSteps: rendered.solution.steps.length,
     };

@@ -132,7 +132,9 @@ export function nativeSectionTeachingModel(snapshot: ProofSnapshot, proof: Repla
       b.stage(
         'native-lengths',
         'Длины сторон сечения',
-        'В прямоугольных треугольниках граней применяем теорему Пифагора. Треугольники с равными соответствующими катетами равны по двум сторонам и прямому углу; равенство гипотенуз переносит вычисленную длину на остальные стороны.',
+        metrics.some((app) => app.rule === 'metric.congruent-right-triangles')
+          ? 'В прямоугольных треугольниках граней применяем теорему Пифагора. Треугольники с равными соответствующими катетами равны по двум сторонам и прямому углу; равенство гипотенуз переносит вычисленную длину на остальные стороны.'
+          : 'При доказанном прямом угле применяем теорему Пифагора.',
         290,
         metrics,
         metrics.flatMap((a) => {
@@ -189,6 +191,24 @@ export function nativeSectionTeachingModel(snapshot: ProofSnapshot, proof: Repla
               (n) => `S=\\dfrac{(${n.line(lengths[0].segment)}+${n.line(lengths[1].segment)})\\cdot ${n.line(lengths[2].segment)}}2`,
             ),
             row(area, () => `S=${root(lengths[0].value)}\\cdot ${root(lengths[2].value)}=${root(b.claim(area, 'polygon-area-sq').value)}`),
+          ],
+        );
+      } else if (d.kind === 'section.area-rectangle') {
+        const shape = one('section.shape', (a) => a.binding.property === 'rectangle');
+        const [a, c, e, f] = d.cycle;
+        const lengths = b.inputs(area).filter((c) => c.kind === 'length-sq');
+        if (lengths.length !== 2) return null;
+        b.stage(
+          'native-area',
+          'Площадь прямоугольника сечения',
+          'Противоположные стороны сечения параллельны. Одна сторона перпендикулярна плоскости основания, поэтому перпендикулярна лежащей в ней соседней стороне. Параллелограмм с прямым углом является прямоугольником; его площадь равна произведению соседних сторон.',
+          300,
+          [goal],
+          [
+            row(shape, (n) => `${n.line([a, c])}\\parallel ${n.line([e, f])},\\quad ${n.line([c, e])}\\parallel ${n.line([f, a])}`),
+            row(shape, (n) => `${n.line([a, c])}\\perp ${n.line([c, e])}`),
+            row(area, (n) => `S=${n.line(lengths[0].segment)}\\cdot ${n.line(lengths[1].segment)}`),
+            row(area, () => `S=${root(lengths[0].value)}\\cdot ${root(lengths[1].value)}=${root(b.claim(area, 'polygon-area-sq').value)}`),
           ],
         );
       } else return null;

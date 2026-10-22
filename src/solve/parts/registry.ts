@@ -1,4 +1,6 @@
 /** Private finite family registry; public activation is separately owned. */
+import { sectionParallelDivisionTransfer } from '../rules/sectionRatios';
+import { SELECTED_BODY_RULES } from '../rules/selectedBodies';
 import { FACE_CENTRE_BODY_RULES } from '../rules/faceCentreBodies';
 import { SOLID_RULES, composeSolidRules } from '../solids/registry';
 import type { RuleRegistry } from '../claim/types';
@@ -14,5 +16,7 @@ export const PART_RULES: RuleRegistry = composeSolidRules(SOLID_RULES, [
   volumeTrirectangular,
   ...VOLUME_PART_RULES,
   ...FACE_CENTRE_BODY_RULES,
+  ...SELECTED_BODY_RULES,
+  sectionParallelDivisionTransfer,
   ...PYRAMID_PART_RULES,
 ]);

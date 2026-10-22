@@ -505,7 +505,9 @@ export const sectionAreaPerpendicularDiagonals = makeRule({
       const [a, b, c, d] = cycle;
       const support = boundPremises(view, [convex(cycle), orthogonal([a, c], [b, d])]);
       if (!support) return;
-      for (const first of boundLength(view, [a, c])) for (const second of boundLength(view, [b, d])) yield [...support, first, second];
+      for (const first of view.matchingShape<'length-sq'>({ kind: 'length-sq', segment: [a, c] }, (claim) => radSign(claim.value) > 0))
+        for (const second of view.matchingShape<'length-sq'>({ kind: 'length-sq', segment: [b, d] }, (claim) => radSign(claim.value) > 0))
+          yield [...support, first, second];
     },
   },
   hypotheses(_snapshot, { cycle }, facts) {

@@ -72,7 +72,8 @@ describe('bounded native triangle subdivision metrics', () => {
     };
     const prepared = prepareMeasure(kind, input);
     if (prepared.status !== 'ready') throw Error(JSON.stringify(prepared));
-    expect(prepared.plans.length).toBeLessThanOrEqual(2);
+    // The measured-sides goal construction is one more alternative beside the declared subdivision recipes.
+    expect(prepared.plans.filter((plan) => !plan.recipe.id.startsWith('goal.')).length).toBeLessThanOrEqual(2);
     const outcome = solvePreparedMeasure(prepared);
     expect(outcome.status, 'error' in outcome ? outcome.error : outcome.status).toBe('proved');
     if (outcome.status !== 'proved') throw Error(outcome.status);
@@ -212,17 +213,28 @@ describe('bounded native triangle subdivision metrics', () => {
     }
   });
 
-  it('refuses exterior subdivisions, excessive depth and degeneracy at the new boundary', () => {
-    for (const share of ['-1/3', '4/3', '0', '1']) {
-      const input = assembleSolveInput({ scene: sceneFor(share), taskKind: 'triangle-area', slots: { tri: ['A', 'P', 'Q'] } });
-      expect(prepareMeasure('triangle-area', input).status).not.toBe('ready');
-    }
+  it('leaves exterior subdivisions, excessive depth and degeneracy to the goal-driven sides, or refuses them', () => {
+    // Beyond the native boundary only the measured-sides construction applies; its answer is the exact area.
+    const goalOnly = (input: ReturnType<typeof assembleSolveInput>) => {
+      const prepared = prepareMeasure('triangle-area', input);
+      if (prepared.status !== 'ready') throw Error(prepared.status);
+      expect(prepared.plans.map((plan) => plan.recipe.id)).toEqual(['goal.measured-triangle']);
+      const outcome = solvePreparedMeasure(prepared);
+      if (outcome.status !== 'proved') throw Error(outcome.status);
+      expect(outcome.planId).toBe('goal.measured-triangle');
+      expect(radEq(outcome.value.squared, independent('triangle-area', input))).toBe(true);
+    };
+    for (const share of ['-1/3', '4/3', '1'])
+      goalOnly(assembleSolveInput({ scene: sceneFor(share), taskKind: 'triangle-area', slots: { tri: ['A', 'P', 'Q'] } }));
+    // A degenerate triangle stays invalid input.
+    expect(
+      prepareMeasure('triangle-area', assembleSolveInput({ scene: sceneFor('0'), taskKind: 'triangle-area', slots: { tri: ['A', 'P', 'Q'] } })),
+    ).toEqual({ status: 'invalid-input', reason: 'geometry' });
     const scene = sceneFor();
     scene.points.push(
       { id: 'R', name: 'R', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'P', t: '1/2' } },
       { id: 'T', name: 'T', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'R', t: '1/2' } },
     );
-    const input = assembleSolveInput({ scene, taskKind: 'triangle-area', slots: { tri: ['A', 'T', 'Q'] } });
-    expect(prepareMeasure('triangle-area', input)).toMatchObject({ status: 'outside-framework', reason: 'configuration' });
+    goalOnly(assembleSolveInput({ scene, taskKind: 'triangle-area', slots: { tri: ['A', 'T', 'Q'] } }));
   });
 });

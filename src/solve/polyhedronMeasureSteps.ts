@@ -88,6 +88,7 @@ export function solvePolyhedronMeasure(
   requested: 'volume' | 'surface',
   operations = new CoordinateOperations(input),
   suffix = '',
+  sourcePoints?: readonly Pt[] | null,
 ): SolveOutcome {
   operations.assertSource(input);
   const stepId = (id: string) => `${id}${suffix}`;
@@ -99,7 +100,8 @@ export function solvePolyhedronMeasure(
         )
       : note;
   const faces = input.faces ?? [];
-  const order = polyhedronVertices(faces, input.allPoints);
+  const measurePoints = sourcePoints ?? input.allPoints;
+  const order = polyhedronVertices(faces, measurePoints);
   const measures = faces.length === 0 ? null : measuresOfPolyhedron(faces, order.positions[0]);
   if (!measures) {
     // A scene of round bodies alone has no polyhedron to measure, and «операция доступна
@@ -181,7 +183,7 @@ export function solvePolyhedronMeasure(
   // The figure is named the way the statement names it — by its vertices in scene order —
   // and only when every corner of the hull really is a named point of the scene. A hull
   // vertex with no point behind it would turn the question into «многогранник ABP₁».
-  const named = (input.allPoints ?? []).filter(
+  const named = (measurePoints ?? []).filter(
     (point, index, all) =>
       positions.some((position) => vEq(position, point.position)) &&
       all.findIndex((other) => vEq(other.position, point.position)) === index,
@@ -304,7 +306,25 @@ export function solvePolyhedronMeasure(
   /** The base area step shared by the volume and the surface of a prism or a pyramid. */
   const baseAreaStep = (): { steps: SolutionStep[]; area: RootValue } => {
     const { cycle, vector } = solid!;
-    const derivation = areaFromVectorLines('u', `S_{${baseName}}`, vector);
+    const areaName = `S_{${baseName}}`;
+    const corners = displayCycle(cycle).map((position) => operations.point(position, labelAt(position).display));
+    const established = sourcePoints === null ? undefined : operations.knownArea(corners);
+    if (established) {
+      const area = rootValue(operations.measureArea(corners, vector, stepId('polyhedron-base-area'), areaName).squared);
+      return {
+        area,
+        steps: [
+          {
+            id: 'polyhedron-base-area',
+            title: tr('Площадь основания {{0}}', [baseLabel]),
+            lines: [`${areaName}=${established.symbol === areaName ? '' : established.symbol + '='}${area.tex}`],
+            note: tr('Основания заданы одним и тем же многоугольником; используем его найденную площадь.'),
+            cues: [...baseCue('a'), ...cycle.map((at): Cue => ({ kind: 'point', at, label: labelAt(at).display, color: 'aux' }))],
+          },
+        ],
+      };
+    }
+    const derivation = areaFromVectorLines('u', areaName, vector);
     const structural = structuralPolygonAreaVectorLines(cycle.map(labelAt), cycle, '\\vec{u}');
     const cues: Cue[] = [
       ...baseCue('a'),
@@ -312,6 +332,15 @@ export function solvePolyhedronMeasure(
     ];
     const vectorLines = areaVectorLines('\\vec{u}', baseFace!, 'polyhedron-base-area');
     const split = !!structural || physicalRows([...vectorLines, ...derivation.lines.slice(1)]) > 9;
+    if (sourcePoints !== null) {
+      const measured = operations.measureArea(
+        corners,
+        vector,
+        stepId(split ? 'polyhedron-base-area-value' : 'polyhedron-base-area'),
+        areaName,
+      );
+      if (!radEq(measured.squared, radMulRat(vLenSq(vector), rat(1n, 4n)))) throw Error('Coordinate base-area scalar mismatch');
+    }
     const steps: SolutionStep[] = [
       {
         id: 'polyhedron-base-area',

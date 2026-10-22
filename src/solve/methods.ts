@@ -1,4 +1,4 @@
-import type { SolveSearchDiagnostics } from './searchDiagnostics';
+import { searchBoundary, type SearchBoundary, type SolveSearchDiagnostics } from './searchDiagnostics';
 /** One registry serves authoring, presentation, and the task book. */
 import { KIND_METHODS } from './methodSupport';
 import { solve, solveAmong } from './solvers';
@@ -16,6 +16,8 @@ export interface SolutionMethodOption extends SolutionMethodSpec {
   reason?: string;
   /** A solver exception is execution failure, not an ordinary unsupported configuration. */
   failure?: { reason: 'internal-error'; detail?: string };
+  /** Evidence behind a failed attempt; bounded search is not mathematical unavailability. */
+  boundary?: SearchBoundary;
   /** Transient evidence from the actual method solve; availability never reruns it for diagnostics. */
   search?: SolveSearchDiagnostics;
 }
@@ -37,6 +39,7 @@ export function getMethodOptions(kind: TaskKind, rawInput: SolveInput): Solution
     return {
       ...spec,
       available: false,
+      ...(result.search ? { boundary: searchBoundary(result.search) ?? undefined } : {}),
       reason: refusal.ok ? result.error : refusal.error,
       ...(result.reason === 'internal-error'
         ? { failure: { reason: result.reason, ...(result.detail ? { detail: result.detail } : {}) } }

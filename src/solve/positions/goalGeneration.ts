@@ -6,18 +6,33 @@ import { planeTriple } from '../claim/planes';
 import type { Cycle, LineRef, Triple } from '../claim/types';
 import type { ClaimDemand } from '../planning/demandTypes';
 import { MetricSpine } from '../planning/metricDemands';
-import { appendParallelDirections } from '../planning/schoolConstructions';
+import { appendNativeDirectedEquality, appendParallelDirections } from '../planning/schoolConstructions';
 import { sectionNativeFaces } from '../rules/sectionIncidence';
 import { boundConstructedPlans } from '../planning/sourceGoalGeneration';
+import { collinear, transferTriangle } from './closureStrategies';
 import type { PositionQuestion, PositionRecipe } from './types';
 const key = (l: LineRef) => stableKey(canonicalLine(l));
 const parallel = (first: LineRef, second: LineRef): ClaimDemand => ({ kind: 'parallel-directions', first, second });
 const member = (point: string, plane: string): ClaimDemand => ({ kind: 'in-plane', point, plane });
 const on = (point: string, line: LineRef): ClaimDemand => ({ kind: 'on-line', point, line });
 const direction = (line: LineRef, plane: string): ClaimDemand => ({ kind: 'direction-in-plane', line, plane });
+/** A midline parallel to the third side of its triangle: `end` lies on the side `apex`–`side`, the target is `side`–`other`. */
+interface Midline {
+  readonly apex: string;
+  readonly side: string;
+  readonly other: string;
+  readonly end: string;
+  readonly authored: LineRef;
+  readonly target: LineRef;
+}
 function proveParallel(s: MetricSpine, first: LineRef, second: LineRef): boolean {
-  if (key(first) === key(second)) return false;
-  if (appendParallelDirections(s, first, second)) return true;
+  return parallelRoute(s, first, second) !== null;
+}
+function parallelRoute(s: MetricSpine, first: LineRef, second: LineRef): { readonly midline?: Midline } | null {
+  if (key(first) === key(second)) return null;
+  if (appendParallelDirections(s, first, second)) return {};
+  // Two diagonals of faces that a native edge translates onto each other are opposite sides of a parallelogram.
+  if (appendNativeDirectedEquality(s, first, second) ?? appendNativeDirectedEquality(s, first, [second[1], second[0]])) return {};
   for (const [authored, target] of [
     [first, second],
     [second, first],
@@ -42,15 +57,15 @@ function proveParallel(s: MetricSpine, first: LineRef, second: LineRef): boolean
     s.add({ kind: 'section.native-face', cycle: face, plane });
     s.add({ kind: 'section.noncollinear', cycle: face, triangle }, [{ kind: 'convex-polygon', cycle: face }]);
     s.add({ kind: 'section.thales-converse', apex, first: reference, second: authored }, [{ kind: 'noncollinear', triangle }, md, nd]);
-    if (key(reference) === key(target)) return true;
+    if (key(reference) === key(target)) return { midline: { apex, side: a, other: b, end: m, authored, target } };
     if (!appendParallelDirections(s, reference, target)) continue;
     s.add({ kind: 'parallel.transitive', first: authored, via: reference, second: target }, [
       parallel(authored, reference),
       parallel(reference, target),
     ]);
-    return true;
+    return {};
   }
-  return false;
+  return null;
 }
 function outside(s: MetricSpine, point: string, face: Cycle, plane: string): boolean {
   const vertices = new Set(sectionNativeFaces(s.base.figure!).flat());
@@ -189,6 +204,29 @@ export function generatePositionGoals(
       } else plans.push(null);
     } else plans.push(null);
   } else {
+    // A midline lies in the plane of its triangle, so no plane through the third side excludes a point of the midline.
+    // The strict exclusion is the triangle's noncollinearity: the end of the midline on a side is not on the third side.
+    if (question.kind !== 'prove-lines-skew') {
+      const s = new MetricSpine(base),
+        route = parallelRoute(s, question.first, question.second);
+      const midline = route?.midline;
+      if (midline) {
+        const { apex, side, other, end, authored, target } = midline;
+        if (
+          s.membership(end, { kind: 'line', line: authored }) &&
+          collinear(s, [side, end], [side, apex], [side, apex]) &&
+          collinear(s, [side, other], [side, other], [side, other])
+        ) {
+          transferTriangle(s, [side, other, end], [side, other, apex]);
+          s.add({ kind: 'position.parallel-lines', first: authored, second: target, witness: { kind: 'noncollinear', point: end } }, [
+            parallel(authored, target),
+            on(end, authored),
+            { kind: 'noncollinear', triangle: [end, ...target] },
+          ]);
+          finish(s);
+        }
+      }
+    }
     for (const [first, second] of [
       [question.first, question.second],
       [question.second, question.first],
@@ -220,6 +258,10 @@ export function generatePositionGoals(
           plans.push(null);
           continue;
         }
+        s.add({ kind: 'section.native-face', cycle: face, plane });
+        s.add({ kind: 'section.noncollinear', cycle: face, triangle: [intersection, ...second] }, [
+          { kind: 'convex-polygon', cycle: face },
+        ]);
         s.add({ kind: 'position.skew', first, second, plane, intersection, outside: witness }, [
           { kind: 'line-in-plane', line: second, plane },
           on(intersection, first),

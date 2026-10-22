@@ -62,12 +62,6 @@
       "reason": "The checked section proof does not admit this source configuration; the legacy school engine is retired."
     },
     {
-      "task": "supplement1-prism-klm",
-      "method": "traces",
-      "tag": "engine-retired",
-      "reason": "Trace construction or measurement needs a retired school derivation outside the retained exact trace continuation."
-    },
-    {
       "task": "supplement1-parallelepiped-tetrahedron-volume",
       "method": "synthetic",
       "tag": "engine-retired",
@@ -80,48 +74,6 @@
       "reason": "The checked triangle-area proof does not admit this source configuration; the legacy school engine is retired."
     },
     {
-      "task": "supplement1-cube-ab-cc1",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked lines-position proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-cube-a1b-d1c",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked lines-position proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-cube-diagonals-meet",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked lines-position proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-pyramid-mn-cd",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked lines-position proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-tetrahedron-an-dm",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked lines-position proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-prism-ab1-a1b",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked lines-position proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-cube-plane-c1m-bd1",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked segment-plane-ratio proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
       "task": "supplement1-pyramid-plane-bn-ac",
       "method": "synthetic",
       "tag": "engine-retired",
@@ -132,12 +84,6 @@
       "method": "synthetic",
       "tag": "engine-retired",
       "reason": "The checked segment-plane-ratio proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-box-plane-cm-b1d",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked segment-plane-length proof does not admit this source configuration; the legacy school engine is retired."
     },
     {
       "task": "supplement1-box-plane-a1dc1",
@@ -165,18 +111,6 @@
     },
     {
       "task": "supplement1-prism-plane-a1-parallel-bcm",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked segment-plane-ratio proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-tetrahedron-plane-dm-parallel-an",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked segment-plane-ratio proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-prism-plane-bm-parallel-nk",
       "method": "synthetic",
       "tag": "engine-retired",
       "reason": "The checked segment-plane-ratio proof does not admit this source configuration; the legacy school engine is retired."
@@ -230,28 +164,10 @@
       "reason": "The checked section-kind proof does not admit this source configuration; the legacy school engine is retired."
     },
     {
-      "task": "supplement1-box-proof-aa1-dd1c1",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked prove-line-plane-parallel proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-prism-proof-a1l-abc",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked prove-line-plane-parallel proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
       "task": "supplement1-tetrahedron-proof-mn-acd",
       "method": "synthetic",
       "tag": "engine-retired",
       "reason": "The checked prove-line-plane-parallel proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-cube-proof-planes-add1-bcc1",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked prove-planes-parallel proof does not admit this source configuration; the legacy school engine is retired."
     },
     {
       "task": "supplement1-cube-proof-planes-ab1d1-c1bd",
@@ -260,25 +176,7 @@
       "reason": "The checked prove-planes-parallel proof does not admit this source configuration; the legacy school engine is retired."
     },
     {
-      "task": "supplement1-tetrahedron-proof-skew-an-dm",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked prove-lines-skew proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-pyramid-proof-mn-cd",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked prove-lines-parallel proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
       "task": "supplement1-tetrahedron-proof-face-centre-cevians",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked prove-segments-concurrent proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-tetrahedron-proof-bimedians",
       "method": "synthetic",
       "tag": "engine-retired",
       "reason": "The checked prove-segments-concurrent proof does not admit this source configuration; the legacy school engine is retired."
@@ -296,22 +194,10 @@
       "reason": "The checked prove-planes-parallel proof does not admit this source configuration; the legacy school engine is retired."
     },
     {
-      "task": "supplement1-cube-polyhedron-volume-face-centres",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked solid-volume proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
       "task": "supplement1-box-polyhedron-kind-face-centres",
       "method": "synthetic",
       "tag": "engine-retired",
       "reason": "The checked polyhedron-kind proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-box-polyhedron-volume-face-centres",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked solid-volume proof does not admit this source configuration; the legacy school engine is retired."
     },
     {
       "task": "supplement1-tetrahedron-polyhedron-kind-edge-midpoints",
@@ -324,30 +210,6 @@
       "method": "synthetic",
       "tag": "engine-retired",
       "reason": "The checked solid-surface-area proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-cube-polyhedron-kind-diagonal-tetrahedron",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked polyhedron-kind proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-box-polyhedron-kind-pyramid-c1",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked polyhedron-kind proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-box-polyhedron-volume-pyramid-c1",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked solid-volume proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-box-polyhedron-kind-triangular-prism",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked polyhedron-kind proof does not admit this source configuration; the legacy school engine is retired."
     },
     {
       "task": "supplement1-prism-polyhedron-kind-midpoints",

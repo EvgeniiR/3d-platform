@@ -182,27 +182,27 @@ describe('the answers the platform is asked for', () => {
     expect(named.ok && named.solution.answerText).toMatch(/ — правильная четырёхугольная пирамида$/);
   });
 
-  it('offers coordinates and explains the unsupported geometric and volume arguments', () => {
+  it('offers checked face-centre arguments and explains unsupported methods', () => {
     const scene = withPolyhedron(cubeWithCentres(), ['K', 'L', 'M', 'N', 'P', 'Q']);
     const id = scene.polyhedra[0].id;
     const options = (kind: TaskKind) => getMethodOptions(kind, inputFor(scene, kind, id));
     expect(options('polyhedron-kind').map((option) => [option.method, option.available])).toEqual([
-      ['synthetic', false],
+      ['synthetic', true],
       ['traces', false],
       ['volume', false],
       ['coordinate', true],
     ]);
-    expect(options('polyhedron-kind')[0].reason).toContain('полное доказательство');
+    expect(options('polyhedron-kind')[0].reason).toBeUndefined();
     expect(options('polyhedron-kind')[2].reason).toBe(
-      'Вид многогранника метод объёмов не определяет. Выберите координатно-векторный метод.',
+      'Вид многогранника метод объёмов не определяет. Выберите геометрический или координатно-векторный метод.',
     );
     for (const kind of ['solid-volume', 'solid-surface-area'] as const) {
       const available = options(kind)
         .filter((option) => option.available)
         .map((option) => option.method);
-      expect(available, kind).toEqual(['coordinate']);
+      expect(available, kind).toEqual(kind === 'solid-volume' ? ['synthetic', 'coordinate'] : ['coordinate']);
       expect(options(kind).find((option) => option.method === 'volume')?.reason, kind).toBe(
-        'Объём и площадь поверхности многогранника на выбранных точках метод объёмов не находит. Выберите координатно-векторный метод.',
+        `Объём и площадь поверхности многогранника на выбранных точках метод объёмов не находит. Выберите ${kind === 'solid-volume' ? 'геометрический или координатно-векторный' : 'координатно-векторный'} метод.`,
       );
     }
     // The figure keeps the ordinary list of arguments: the whole cube is answered by the geometric family as well.

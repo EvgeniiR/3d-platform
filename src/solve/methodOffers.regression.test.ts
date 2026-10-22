@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { buildSolveInput } from '../app/solveInput';
 import { createInitialState, reducer } from '../app/store';
 import { getMethodOptions } from './methods';
@@ -17,10 +17,11 @@ const NAMES: readonly { method: SolutionMethod; word: RegExp }[] = [
 ];
 
 describe('the methods a refusal recommends', () => {
-  it('are all available for the task the refusal is about', () => {
-    const wrong: string[] = [];
-    let recommendations = 0;
-    for (const task of BOOK) {
+  let recommendations = 0;
+  it.each(BOOK)(
+    '$id recommends only available methods',
+    (task) => {
+      const wrong: string[] = [];
       const state = reducer(createInitialState(), { type: 'load-library-task', task });
       const options = getMethodOptions(state.taskKind, { ...buildSolveInput(state), scale: state.scale });
       for (const option of options) {
@@ -35,8 +36,11 @@ describe('the methods a refusal recommends', () => {
             wrong.push(`${task.id}: ${option.method} says «${tail}», ${method} is unavailable`);
         }
       }
-    }
+      expect(wrong).toEqual([]);
+    },
+    120_000,
+  );
+  afterAll(() => {
     expect(recommendations, 'the sweep met no refusal that recommends a method').toBeGreaterThan(20);
-    expect(wrong).toEqual([]);
-  }, 120_000);
+  });
 });

@@ -532,7 +532,7 @@ describe('direct general SAS and SSS source authority', () => {
           }
   });
 
-  it('uses model defaults and ignores inactive numeric poison without admitting other modes', () => {
+  it('uses model defaults and ignores inactive numeric poison while retaining authored mode authority', () => {
     for (const [kind, params] of generalCases) {
       const scene = templateScene(kind, params);
       const original = checkedFigureSource(scene);
@@ -577,7 +577,7 @@ describe('direct general SAS and SSS source authority', () => {
       checkedFigureSource(
         templateScene('general-tetrahedron', { baseMode: 'six-edges', a: '3', b: '4', c: '5', d: '12', e: 'sqrt(153)', f: 'sqrt(160)' }),
       ),
-    ).toBeNull();
+    ).toMatchObject({ kind: 'six-edge-tetrahedron', mode: 'six-edges' });
   });
 
   it('admits direct triangular SSS givens without deriving an angle or altitude metric', () => {

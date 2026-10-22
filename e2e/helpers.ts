@@ -458,12 +458,16 @@ export async function expectOpenedTask(page: Page, title: string | RegExp): Prom
   await expect(input).toHaveAttribute('placeholder', title);
 }
 
-/** Wait until the scene is assembled: the canvas exists and the cube's vertices are computed. */
-export async function waitForScene(page: Page, dismissWelcome = true): Promise<void> {
+/** Wait for the initial cube, or the named points of a document reopened by the scenario. */
+export async function waitForScene(page: Page, dismissWelcome = true, pointNames?: readonly string[]): Promise<void> {
   await expect(canvas(page)).toBeVisible();
   await expect
     .poll(() => page.locator('.viewport-labels .scene-label__name').count(), { message: 'the initial figure vertices are rendered' })
-    .toBeGreaterThanOrEqual(8);
+    .toBeGreaterThanOrEqual(pointNames?.length ?? 8);
+  for (const name of pointNames ?? [])
+    await expect(page.locator('.viewport-labels .scene-label__name').and(page.getByText(displayName(name), { exact: true }))).toHaveCount(
+      1,
+    );
   if (dismissWelcome) {
     const welcome = page.getByRole('dialog', { name: /^(Знакомство с площадкой|Introduction to the platform)$/ });
     if (await welcome.isVisible()) await welcome.getByRole('button', { name: /^(Пропустить|Skip)$/, exact: true }).click();
@@ -1212,12 +1216,12 @@ export function walkthroughEntry(page: Page): Locator {
  * Presses «Разбор решения» and waits for the card; the answer and the steps stay hidden.
  * `tap` is for the interactive board, where the press is a finger and not a mouse click.
  */
-export async function openWalkthrough(page: Page, options: { tap?: boolean } = {}): Promise<Locator> {
+export async function openWalkthrough(page: Page, options: { tap?: boolean; timeout?: number } = {}): Promise<Locator> {
   const entry = walkthroughEntry(page);
   if (options.tap) await entry.tap();
   else await entry.click();
   const card = walkthroughCard(page);
-  await expect(card).toBeVisible();
+  await expect(card).toBeVisible({ timeout: options.timeout });
   await nextFrames(page, 3);
   return card;
 }

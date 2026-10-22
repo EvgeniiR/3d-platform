@@ -77,7 +77,12 @@ describe('semantic point-plane preparation', () => {
       const input = bookInput(id);
       const task = preparePointPlane(input);
       if (task.status !== 'ready') throw new Error(task.status);
-      const expected = strategy.startsWith('box-') ? ['volume'] : strategy === 'tetrahedron-height' ? ['geometry'] : ['geometry', 'volume'];
+      const expected =
+        strategy === 'tetrahedron-height'
+          ? ['geometry']
+          : strategy.startsWith('box-') && strategy !== 'box-corner'
+            ? ['volume']
+            : ['geometry', 'volume'];
       expect([...new Set(task.plans.map((plan) => plan.argumentPlan))].sort()).toEqual([...expected].sort());
       expect(new Set(task.plans.map((plan) => plan.recipe?.id ?? plan.argumentPlan)).size).toBe(task.plans.length);
       expect(Object.isFrozen(task)).toBe(true);

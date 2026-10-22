@@ -1,6 +1,8 @@
+import { constructionSchedule } from '../planning/constructionSchedule';
 /** One common competition with original source authority and an exact whole-solid measure root. */
 import { RAD_ZERO, radEq } from '../../math/rad';
-import { compete, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { compete, ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import { canonicalSurfaceTerms, factKey, immutable, stableKey } from '../claim/identity';
 import type { Claim, GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
 import { nativeMeasurePoints } from '../measures/recipes';
@@ -27,6 +29,7 @@ export type SolidOutcome = (
       readonly finish: 'semantic-proof';
       readonly solution: Solution;
       readonly rendered: RenderedProof;
+      readonly derivation: PresentationRecord;
       readonly proofBlocks: number;
       readonly visibleSteps: number;
     })
@@ -109,11 +112,14 @@ export function solvePreparedSolid(task: PreparedSolidTask, options: SolidSolveO
   const searched = compete<SolidValue>({
     plans: task.plans.map(({ recipe, snapshot }) => ({
       id: recipe.id,
+      ...(task.question.kind === 'solid-volume' ? { requiredChapters: ['volumes' as const] } : {}),
+      ...constructionSchedule(recipe),
       snapshot,
       rules: focusRules(snapshot, recipe.demands, registry, recipe.ruleIds),
       goal,
       goalPolicy: solidGoalPolicy(snapshot, task.question),
     })),
+    teaching: { domain: task.question.kind },
     candidateBudget: options.candidateBudget,
     context: task.context,
     authority: FIGURE_AUTHORITY,
@@ -126,6 +132,13 @@ export function solvePreparedSolid(task: PreparedSolidTask, options: SolidSolveO
       'squared' in a && 'squared' in b
         ? radEq(a.squared, b.squared)
         : 'terms' in a && 'terms' in b && stableKey(canonicalSurfaceTerms(a.terms)) === stableKey(canonicalSurfaceTerms(b.terms)),
+    finalize: (plan, proof, renderPlan) =>
+      finalizePresentation(
+        renderSolidSolution(plan.snapshot, proof, registry, task.question, policy, ordinaryRenderPlan(renderPlan)),
+        proof,
+        plan.snapshot,
+      ),
+    gaps: presentationGaps,
   });
   const found = {
     ...searched,
@@ -134,12 +147,13 @@ export function solvePreparedSolid(task: PreparedSolidTask, options: SolidSolveO
   };
   if (found.status !== 'proved') return found;
   try {
-    const result = renderSolidSolution(found.snapshot, found.proof, registry, task.question, policy, found.renderPlan);
+    const result = found.finalized as Finalized<ReturnType<typeof renderSolidSolution>>;
     return {
       ...found,
       finish: 'semantic-proof',
       solution: result.solution,
       rendered: result.rendered,
+      derivation: result.derivation,
       proofBlocks: result.plan.blocks.length,
       visibleSteps: result.solution.steps.length,
     };

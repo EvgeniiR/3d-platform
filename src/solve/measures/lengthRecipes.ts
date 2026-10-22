@@ -1,3 +1,4 @@
+import { figureCapabilities } from '../rules/figureCapabilities';
 /** Selected lengths use their own metric root; no distance adapter or resolved metric is imported. */
 import { RAD_ONE, radDiv, radEq, radFromInt } from '../../math/rad';
 import type { LineRef, ProofContext, ProofSnapshot } from '../claim/types';
@@ -19,7 +20,7 @@ function isosceles(plan: MetricSpine, vertex: string, midpoint: string): boolean
   return true;
 }
 function oppositeMidpoints(base: ProofSnapshot, segment: LineRef): MeasureRecipe | null {
-  const f = base.figure;
+  const f = figureCapabilities(base.figure);
   if (f?.kind !== 'regular-tetrahedron') return null;
   const plan = new MetricSpine(base),
     [m, n] = segment,
@@ -47,7 +48,7 @@ function oppositeMidpoints(base: ProofSnapshot, segment: LineRef): MeasureRecipe
   return finishMeasure(plan, 'measure.length.opposite-midpoints', 'isosceles-altitude');
 }
 function pyramidMidpoints(base: ProofSnapshot, segment: LineRef): MeasureRecipe | null {
-  const f = base.figure;
+  const f = figureCapabilities(base.figure);
   if (f?.kind !== 'regular-pyramid' || f.base.length !== 3) return null;
   const plan = new MetricSpine(base),
     m = segment.find((point) => {
@@ -96,7 +97,7 @@ function pyramidMidpoints(base: ProofSnapshot, segment: LineRef): MeasureRecipe 
   return finishMeasure(plan, 'measure.length.pyramid-median', 'segment-metric');
 }
 function parallelBoxEdges(base: ProofSnapshot, segment: LineRef): MeasureRecipe | null {
-  const f = base.figure;
+  const f = figureCapabilities(base.figure);
   if (f?.kind !== 'box') return null;
   const native = [...f.bottom, ...f.top];
   const bits = (point: string) => BOX_VERTEX_BITS[native.indexOf(point)];

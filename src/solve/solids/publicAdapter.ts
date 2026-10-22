@@ -3,8 +3,8 @@ import { noSearchDiagnostics, searchDiagnostics } from '../searchDiagnostics';
 import { tr } from '../../i18n/messages';
 import { lengthAnswer, rootSumValue, rootValue } from '../../math/format';
 import { otherMethodsTail } from '../methodSupport';
-import { withDistinctTitles, withoutRestatedLines } from '../restatedLines';
 import { FIGURE_TARGET, type MethodSolveOutcome, type SolveInput, type TaskKind } from '../types';
+import { retainedEvidence } from '../claim/presentationFinalize';
 import { prepareSolid } from './prepare';
 import { SOLID_ACTIVATION_ENABLED } from './registry';
 import { solvePreparedSolid } from './solve';
@@ -43,9 +43,9 @@ export function solidOutcome(kind: TaskKind, input: SolveInput, enabled = SOLID_
     finish: 'semantic-proof',
     solution: {
       ...found.solution,
-      steps: withDistinctTitles(withoutRestatedLines(found.solution.steps)),
+      steps: found.solution.steps,
       answerTex: `${kind === 'solid-volume' ? 'V' : 'S'} = ${lengthAnswer(measure)}`,
     },
-    diagnostics: { kind: 'semantic-proof', proof: found.proof, blocks: found.rendered.diagnostics },
+    diagnostics: retainedEvidence(found.proof, found.rendered, found.snapshot, found.derivation),
   };
 }

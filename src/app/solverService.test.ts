@@ -273,3 +273,48 @@ describe('solver worker lifetime', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 });
+
+it('keeps the first selected proof fixed across later improvements and availability delivery', () => {
+  const { service, workers } = harness();
+  service.request(request());
+  const worker = workers[0];
+  const proof = (id: string) => ({
+    ok: true as const,
+    solution: {
+      question: 'Exact proof',
+      answerTex: '1',
+      steps: [{ id, title: 'Checked conclusion', note: 'The conclusion follows from the retained premises.', lines: ['1=1'], cues: [] }],
+      cues: [],
+      warnings: [],
+    },
+  });
+  worker.respond({ type: 'methods', methods: [], outcome: proof('premature') });
+  expect(service.getSnapshot()).toMatchObject({ status: 'pending', outcome: null, methods: null });
+  const first = proof('first');
+  worker.respond({ type: 'selected', outcome: first });
+  for (let at = 0; at < 6; at++) {
+    worker.respond({ type: 'selected', outcome: proof('improvement-' + at) });
+    worker.respond({ type: 'methods', methods: [], outcome: proof('availability-' + at) });
+    expect(service.getSnapshot().outcome).toBe(first);
+  }
+  service.request(request('Explicit recomputation'));
+  expect(service.getSnapshot()).toMatchObject({ status: 'pending', outcome: null });
+  const recomputed = proof('recomputed');
+  worker.respond({ type: 'selected', outcome: recomputed });
+  expect(service.getSnapshot().outcome).toBe(recomputed);
+});
+it('refines refusal wording without turning late discovery into a silently published proof', () => {
+  const { service, workers } = harness();
+  service.request(request());
+  const worker = workers[0];
+  worker.respond({ type: 'selected', outcome: { ok: false, error: 'Initial refusal' } });
+  const refined = { ok: false as const, error: 'Refusal with answering alternatives' };
+  worker.respond({ type: 'methods', methods: [], outcome: refined });
+  expect(service.getSnapshot().outcome).toBe(refined);
+  worker.respond({
+    type: 'methods',
+    methods: [],
+    outcome: { ok: true, solution: { question: 'Late proof', answerTex: '1', steps: [], cues: [], warnings: [] } },
+  });
+  expect(service.getSnapshot().outcome).toBe(refined);
+});

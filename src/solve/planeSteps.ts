@@ -145,7 +145,7 @@ export function cuttingPlaneStep(
   scale: MeasureScale | null | undefined,
   outline?: V3[],
   /** How the step is named and, for three points, what its note says; the section's by default. */
-  options: { id: string; title: string; pointsNote: string; normal?: 'n' | 'n_1' | 'n_2' } = {
+  options: { id: string; title: string; pointsNote: string; normal?: 'n' | 'n_1' | 'n_2'; crossStep?: string } = {
     id: 'cutting-plane',
     title: tr('Секущая плоскость'),
     pointsNote: tr('Плоскость сечения задаём уравнением — по нему проверяем, с какой стороны лежит каждая вершина.'),
@@ -153,6 +153,8 @@ export function cuttingPlaneStep(
   operations?: CoordinateOperations,
 ): { points: Pt[]; normal: V3; step: SolutionStep; steps: SolutionStep[] } | null {
   const [p, q, r] = given.through;
+  // The step that prints the cross product: a pair's second plane has no separate normal step.
+  const crossStep = options.crossStep ?? `${options.id}-normal`;
   const name = (point: Pt) => displayName(point.name);
   const pair = ([a, b]: [Pt, Pt]) => `${name(a)}${name(b)}`;
   let derived: ReturnType<typeof normalOfVectors>;
@@ -160,7 +162,7 @@ export function cuttingPlaneStep(
   let note: string;
   switch (given.form) {
     case 'points':
-      derived = normalOfPlane(p, q, r, options.normal ?? 'n', operations, `${options.id}-normal`);
+      derived = normalOfPlane(p, q, r, options.normal ?? 'n', operations, crossStep);
       points = [p, q, r];
       note = options.pointsNote;
       break;
@@ -172,7 +174,7 @@ export function cuttingPlaneStep(
         vectorTex(p, q),
         vectorTex(line[0], line[1]),
         options.normal ?? 'n',
-        operations?.cross([p, q], line, `${options.id}-normal`),
+        operations?.cross([p, q], line, crossStep),
       );
       points = [p, q, line[0], line[1]];
       note =
@@ -188,7 +190,7 @@ export function cuttingPlaneStep(
         vectorTex(first[0], first[1]),
         vectorTex(second[0], second[1]),
         options.normal ?? 'n',
-        operations?.cross(first, second, `${options.id}-normal`),
+        operations?.cross(first, second, crossStep),
       );
       points = [p, first[0], first[1], second[0], second[1]];
       note =
@@ -204,7 +206,7 @@ export function cuttingPlaneStep(
         vectorTex(a, b),
         vectorTex(a, c),
         options.normal ?? 'n',
-        operations?.cross([a, b], [a, c], `${options.id}-normal`),
+        operations?.cross([a, b], [a, c], crossStep),
       );
       points = [p, ...given.parallelTo!];
       note = tr('Параллельные плоскости имеют общую нормаль: берём нормаль плоскости {{0}} и проводим плоскость через {{1}}.', [

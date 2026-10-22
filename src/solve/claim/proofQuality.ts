@@ -1,3 +1,4 @@
+import { observePhase } from '../observation';
 /** Mathematical work and drawing burden of a checked DAG, independent of its screen partition. */
 import { planeFromPoints, type Plane } from '../../geometry/section';
 import { radIsZero } from '../../math/rad';
@@ -5,6 +6,7 @@ import { vCross, vDot, vIsZero, vSub, type V3 } from '../../math/vec3';
 import { canonicalLine, compare, factKey, immutable, stableKey } from './identity';
 import { compoundWork, isScalarReading } from './compoundWork';
 import { applicationCost } from './policy';
+import { checkedArithmeticWork, type ArithmeticWork } from './arithmeticWork';
 import { figureFaces } from './sectionTruth';
 import { resolvePlane, resolvePoint } from './truth';
 import type { AngleTarget, Application, Claim, EvidenceRef, LineRef, ProofContext, ProofSnapshot, RuleRegistry } from './types';
@@ -14,6 +16,8 @@ export const PROOF_QUALITY_MANIFEST = 'checked-dag-quality-v1' as const;
 export interface ProofQuality {
   /** Registered school technique prices and curriculum distance, with audited compound work expanded. */
   readonly theoremCost: number;
+  /** Audited operand/operation ledger; partial coverage remains diagnostic, never a free calculation. */
+  readonly arithmetic: ArithmeticWork;
   /** Distinct derived scalar quantities, including the intermediate work of compound operations. */
   readonly computations: number;
   readonly auxiliaryPoints: number;
@@ -97,6 +101,8 @@ function quantity(snapshot: ProofSnapshot, claim: Claim): string | undefined {
 function internalComputations(app: Application): number {
   const b = app.binding;
   switch (b.kind) {
+    case 'relation.divided-chords-unequal':
+      return 1; // Subtract and factor the two independently derived chord-square identities.
     case 'section.area-fan':
       return Math.max(0, b.triangles.length - 2);
     case 'section.area-partition':
@@ -219,15 +225,9 @@ function emptyCarriers(): Carriers {
   return { lines: new Set(), planes: new Set() };
 }
 
-/** Call only after provenance, hypotheses and outputs have independently replayed. */
-export function checkedProofQuality(snapshot: ProofSnapshot, proof: CheckedDAG, rules: RuleRegistry): ProofQuality {
-  // Public replay also accepts content-checked plain snapshots; caches only retain owned immutable data.
-  snapshot = immutable(snapshot);
-  const specs = new Map(rules.map((rule) => [rule.id, rule]));
-  const needed = new Set([stableKey([proof.root.app, proof.root.output])]);
-  for (const app of proof.applications) for (const ref of app.premises) needed.add(stableKey([ref.app, ref.output]));
-  const given = emptyCarriers(),
-    used = emptyCarriers();
+/** Shared ledger inventory; a declared plane contributes its plane, not its defining triangle. */
+function givenCarriers(snapshot: ProofSnapshot, root: Claim | undefined): Carriers {
+  const given = emptyCarriers();
   for (const face of snapshot.figure ? figureFaces(snapshot.figure) : []) {
     carriers(snapshot, given, { cycle: face });
     const positions = face.slice(0, 3).map((id) => qualityPosition(snapshot, id));
@@ -237,9 +237,68 @@ export function checkedProofQuality(snapshot: ProofSnapshot, proof: CheckedDAG, 
     }
   }
   for (const source of Object.values(snapshot.sources)) carriers(snapshot, given, source.claim);
-  const root = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
   if (root) carriers(snapshot, given, root);
   if (snapshot.section) carriers(snapshot, given, snapshot.section.plane);
+  return given;
+}
+
+/** Diagnostic only: callers must independently prove that this claim is a consumed proof obligation. */
+export function additionalClaimDrawingLines(snapshot: ProofSnapshot, root: Claim, claim: Claim): number {
+  snapshot = immutable(snapshot);
+  const given = givenCarriers(snapshot, root),
+    used = emptyCarriers();
+  carriers(snapshot, used, claim);
+  return [...used.lines].filter((id) => !given.lines.has(id)).length;
+}
+
+const projectionPointKey = (point: string, plane: string) => stableKey([point, plane]);
+
+/** Retained incidences identify a perpendicular foot without borrowing a coordinate coincidence. */
+function establishedProjectionPoints(proof: CheckedDAG): ReadonlySet<string> {
+  const memberships = new Map<string, Set<string>>(),
+    onLines = new Map<string, Set<string>>(),
+    normals: Extract<Claim, { kind: 'line-perp-plane' }>[] = [],
+    known = new Set<string>();
+  const member = (point: string, plane: string) => {
+    memberships.set(plane, (memberships.get(plane) ?? new Set()).add(point));
+    known.add(projectionPointKey(point, plane));
+  };
+  const onLine = (point: string, line: LineRef) => {
+    const key = stableKey(canonicalLine(line));
+    onLines.set(key, (onLines.get(key) ?? new Set()).add(point));
+  };
+  for (const app of proof.applications)
+    for (const claim of app.outputs) {
+      if (claim.kind === 'in-plane') member(claim.point, claim.plane);
+      if (claim.kind === 'on-line') onLine(claim.point, claim.line);
+      if (claim.kind === 'division') onLine(claim.point, [claim.a, claim.b]);
+      if (claim.kind === 'line-perp-plane') normals.push(claim);
+      if (claim.kind === 'foot-plane') {
+        member(claim.foot, claim.plane);
+        known.add(projectionPointKey(claim.point, claim.plane));
+      }
+    }
+  for (const normal of normals) {
+    const points = new Set([...normal.line, ...(onLines.get(stableKey(canonicalLine(normal.line))) ?? [])]);
+    if (![...points].some((point) => memberships.get(normal.plane)?.has(point))) continue;
+    for (const point of points) known.add(projectionPointKey(point, normal.plane));
+  }
+  return known;
+}
+
+/** Call only after provenance, hypotheses and outputs have independently replayed. */
+export function checkedProofQuality(snapshot: ProofSnapshot, proof: CheckedDAG, rules: RuleRegistry, auditArithmetic = true): ProofQuality {
+  return observePhase('proof-quality', () => computeProofQuality(snapshot, proof, rules, auditArithmetic));
+}
+function computeProofQuality(snapshot: ProofSnapshot, proof: CheckedDAG, rules: RuleRegistry, auditArithmetic: boolean): ProofQuality {
+  // Public replay also accepts content-checked plain snapshots; caches only retain owned immutable data.
+  snapshot = immutable(snapshot);
+  const specs = new Map(rules.map((rule) => [rule.id, rule]));
+  const needed = new Set([stableKey([proof.root.app, proof.root.output])]);
+  for (const app of proof.applications) for (const ref of app.premises) needed.add(stableKey([ref.app, ref.output]));
+  const root = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
+  const given = givenCarriers(snapshot, root),
+    used = emptyCarriers();
   const givenQuantities = new Set(
     Object.values(snapshot.sources)
       .map(({ claim }) => quantity(snapshot, claim))
@@ -248,8 +307,10 @@ export function checkedProofQuality(snapshot: ProofSnapshot, proof: CheckedDAG, 
   const quantities = new Set<string>(),
     points = new Set<string>();
   const virtualPoints = new Map<string, V3>();
-  let theoremCost = 0,
-    internal = 0;
+  const virtualProjections = new Set<string>();
+  let theoremCost = 0;
+  const internalWork = new Map<string, number>();
+
   for (const app of proof.applications) {
     const spec = specs.get(app.rule);
     if (!spec) throw Error('Missing rule for proof quality');
@@ -261,6 +322,7 @@ export function checkedProofQuality(snapshot: ProofSnapshot, proof: CheckedDAG, 
       (id) => qualityPosition(snapshot, id),
     );
     const primitives = work.techniques?.map((id) => specs.get(id));
+    if (proof.context.curriculum && primitives?.some((rule) => !rule)) throw Error('Missing primitive curriculum metadata');
     theoremCost += primitives?.every((rule) => rule !== undefined)
       ? primitives.reduce((sum, rule) => sum + applicationCost(rule, { introduces: [] }, proof.context), 0)
       : applicationCost(spec, { introduces: [] }, proof.context);
@@ -278,7 +340,8 @@ export function checkedProofQuality(snapshot: ProofSnapshot, proof: CheckedDAG, 
     }
     for (const [a, b] of work.lines) if (!vIsZero(vSub(b, a))) used.lines.add(geometricLineIdentity(snapshot, a, b));
     for (const point of work.points) virtualPoints.set(stableKey(point), point);
-    internal += internalComputations(app);
+    for (const projection of work.projectionPoints ?? []) virtualProjections.add(projectionPointKey(projection.point, projection.plane));
+    internalWork.set(stableKey([app.rule, app.binding]), internalComputations(app));
     for (const point of app.introduces) {
       points.add(point);
       const definition = snapshot.points[point].definition;
@@ -305,8 +368,9 @@ export function checkedProofQuality(snapshot: ProofSnapshot, proof: CheckedDAG, 
         !work.scalarReadings?.includes(output) &&
         key !== undefined &&
         !givenQuantities.has(key)
-      )
+      ) {
         quantities.add(key);
+      }
     }
   }
   const auxiliaryLines = [...used.lines].filter((id) => !given.lines.has(id)).length;
@@ -315,11 +379,27 @@ export function checkedProofQuality(snapshot: ProofSnapshot, proof: CheckedDAG, 
     .filter(([id, record]) => record.origin === 'given' || points.has(id))
     .map(([id]) => stableKey(qualityPosition(snapshot, id)!));
   const existing = new Set(existingPositions);
-  const auxiliaryPoints = points.size + [...virtualPoints.keys()].filter((key) => !existing.has(key)).length;
+  const knownProjections = virtualProjections.size ? establishedProjectionPoints(proof) : new Set<string>();
+  const auxiliaryPoints =
+    points.size +
+    [...virtualPoints.keys()].filter((key) => !existing.has(key)).length +
+    [...virtualProjections].filter((key) => !knownProjections.has(key)).length;
+  const internal = [...internalWork.values()].reduce((sum, count) => sum + count, 0);
   const computations = quantities.size + internal;
   const drawingComplexity = 2 * auxiliaryPoints + auxiliaryLines + auxiliaryPlanes;
+  const arithmetic: ArithmeticWork = auditArithmetic
+    ? arithmeticAudit(snapshot, proof)
+    : {
+        manifest: 'school-operation-dag-v1',
+        operations: 0,
+        fractions: 0,
+        radicals: 0,
+        work: 0,
+        unknown: ['arithmetic-audit-deferred'],
+      };
   return {
     theoremCost,
+    arithmetic,
     computations,
     auxiliaryPoints,
     auxiliaryLines,
@@ -327,6 +407,29 @@ export function checkedProofQuality(snapshot: ProofSnapshot, proof: CheckedDAG, 
     drawingComplexity,
     cost: theoremCost + computations + drawingComplexity,
   };
+}
+
+/** Diagnostic-only arithmetic is materialized when a checked root becomes a goal candidate. */
+export function completeProofArithmetic<T extends CheckedDAG & { readonly quality?: ProofQuality }>(snapshot: ProofSnapshot, proof: T): T {
+  if (!proof.quality?.arithmetic.unknown.includes('arithmetic-audit-deferred')) return proof;
+  return immutable({ ...proof, quality: { ...proof.quality, arithmetic: arithmeticAudit(snapshot, proof) } });
+}
+function arithmeticAudit(snapshot: ProofSnapshot, proof: CheckedDAG): ArithmeticWork {
+  try {
+    return observePhase('arithmetic-audit', () => checkedArithmeticWork(snapshot, proof.applications, proof.root));
+  } catch (error) {
+    // Optional arithmetic coverage never invalidates independently replayed mathematics.
+    // The diagnostic records unknown; production selection always uses the common base objective.
+    return {
+      manifest: 'school-operation-dag-v1',
+      operations: 0,
+      fractions: 0,
+      radicals: 0,
+      work: 0,
+      unknown: ['arithmetic-audit-failed'],
+      failure: error instanceof Error ? error.message : String(error),
+    };
+  }
 }
 
 /** Canonical ordered rooted DAG: opaque provenance IDs locate nodes but never enter its ordering. */

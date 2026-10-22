@@ -1,0 +1,159 @@
+/**
+ * Shape certificates for a selected body: a right prism over a convex base, or a pyramid over one.
+ *
+ * Each certificate states only what the volume and surface rules consume (convex planar base, translated
+ * top or apex off the plane) and proves it from premises alone: convexity, the translation of consecutive
+ * base sides, membership in the base plane and the perpendicular. The exact hull proposes candidates but
+ * never stands in for a premise (D-091).
+ */
+import { radEq, radMul, radSign } from '../../math/rad';
+import { factKey, stableKey } from '../claim/identity';
+import type { Claim, RuleBinding, RuleId, RuleRegistry, RuleView } from '../claim/types';
+import { findClaim, line, makeRule, result, sameLine } from './pilotIncidence';
+
+const cycleKey = (cycle: readonly string[]) => factKey({ kind: 'convex-polygon', cycle });
+const present = (expected: readonly Claim[], facts: readonly Claim[]) =>
+  expected.every((claim) => facts.some((fact) => factKey(fact) === factKey(claim))) ? expected : null;
+function* requested<K extends RuleId>(view: RuleView, kind: K) {
+  for (const binding of view.requestedBindings ?? []) {
+    if (!view.spend()) return;
+    if (binding.kind === kind) yield binding as Extract<RuleBinding, { kind: K }>;
+  }
+}
+/** A triangle is convex once its corners are not collinear, or its area is positive; any longer base needs its own proved convexity. */
+function baseNondegenerate(base: readonly string[], facts: readonly Claim[]): Claim | undefined {
+  if (base.length > 3) return findClaim(facts, 'convex-polygon', (claim) => cycleKey(claim.cycle) === cycleKey(base));
+  const corners = stableKey([...base].sort());
+  return (
+    findClaim(facts, 'noncollinear', (claim) => stableKey([...claim.triangle].sort()) === corners) ??
+    findClaim(facts, 'polygon-area-sq', (claim) => cycleKey(claim.cycle) === cycleKey(base) && radSign(claim.value) > 0)
+  );
+}
+const inPlane = (points: readonly string[], plane: string): Claim[] =>
+  [...new Set(points)].map((point) => ({ kind: 'in-plane' as const, point, plane }));
+
+export const bodyPrism = makeRule({
+  id: 'body.prism',
+  family: 'stereometry',
+  chapter: 'volumes',
+  cost: 3,
+  print: 'step',
+  *bindings(view) {
+    yield* requested(view, 'body.prism');
+  },
+  hypotheses(_snapshot, b, facts) {
+    const n = b.base.length;
+    if (n < 3 || n > 20 || b.top.length !== n || new Set([...b.base, ...b.top]).size !== 2 * n) return null;
+    const nondegenerate = baseNondegenerate(b.base, facts);
+    if (!nondegenerate) return null;
+    return present(
+      [
+        nondegenerate,
+        ...b.base.slice(0, -1).map((point, at): Claim => ({
+          kind: 'equal-directed-segments',
+          first: [point, b.base[at + 1]],
+          second: [b.top[at], b.top[at + 1]],
+        })),
+        ...inPlane(b.base, b.basePlane),
+        { kind: 'line-perp-plane', line: line(b.top[0], b.base[0]), plane: b.basePlane },
+      ],
+      facts,
+    );
+  },
+  // Equal directed sides move every base vertex by the common vector [Q0, T0]; it is perpendicular to the
+  // plane and nonzero because its endpoints are distinct, so the top is the translate along a normal.
+  conclude: (_snapshot, b) => result({ kind: 'prism-body', base: b.base, top: b.top }),
+});
+
+export const bodyPyramid = makeRule({
+  id: 'body.pyramid',
+  family: 'stereometry',
+  chapter: 'volumes',
+  cost: 3,
+  print: 'step',
+  *bindings(view) {
+    yield* requested(view, 'body.pyramid');
+  },
+  hypotheses(_snapshot, b, facts) {
+    const n = b.base.length;
+    if (n < 3 || n > 39 || b.apex === b.foot || new Set([...b.base, b.apex]).size !== n + 1) return null;
+    const nondegenerate = baseNondegenerate(b.base, facts);
+    if (!nondegenerate) return null;
+    return present(
+      [
+        nondegenerate,
+        ...inPlane([...b.base, b.foot], b.basePlane),
+        { kind: 'line-perp-plane', line: line(b.apex, b.foot), plane: b.basePlane },
+      ],
+      facts,
+    );
+  },
+  // The perpendicular meets the plane at its foot, and the apex differs from that foot, so it is off the plane.
+  conclude: (_snapshot, b) => result({ kind: 'pyramid-body', base: b.base, apex: b.apex }),
+});
+
+/** Four points with all six distances equal and positive: the faces are equilateral triangles of one side. */
+export const bodyRegularTetrahedron = makeRule({
+  id: 'body.regular-tetrahedron',
+  family: 'definition',
+  chapter: 'polyhedra',
+  cost: 2,
+  print: 'step',
+  *bindings(view) {
+    yield* requested(view, 'body.regular-tetrahedron');
+  },
+  hypotheses(_snapshot, b, facts) {
+    if (new Set(b.vertices).size !== 4) return null;
+    const edges = b.vertices.flatMap((a, at) => b.vertices.slice(at + 1).map((c) => line(a, c)));
+    const lengths = edges.map((edge) => findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, edge) && radSign(claim.value) > 0));
+    if (lengths.some((claim) => !claim)) return null;
+    const retained = lengths as Extract<Claim, { kind: 'length-sq' }>[];
+    return retained.every((claim) => radEq(claim.value, retained[0].value)) ? retained : null;
+  },
+  // Equal edges make every face an equilateral triangle; four such faces on four points that are not coplanar
+  // (a plane holds at most three mutually equidistant points) bound a regular tetrahedron.
+  conclude: (_snapshot, b) => result({ kind: 'polyhedron-kind', vertices: [...b.vertices], value: 'regular-tetrahedron' }),
+});
+
+/** The faces of a prism in the order its surface rule lists them: top, then each lateral face; the base is separate. */
+export const prismLateralFace = (base: readonly string[], top: readonly string[], at: number): string[] => {
+  const next = (at + 1) % base.length;
+  return [base[at], base[next], top[next], top[at]];
+};
+export const areaPrismFaces = makeRule({
+  id: 'area.prism-faces',
+  family: 'stereometry',
+  chapter: 'polyhedra',
+  cost: 2,
+  print: 'step',
+  *bindings(view) {
+    yield* requested(view, 'area.prism-faces');
+  },
+  hypotheses(_snapshot, b, facts) {
+    const n = b.base.length;
+    if (n < 3 || n > 7 || b.top.length !== n) return null;
+    const body = facts.find((fact) => factKey(fact) === factKey({ kind: 'prism-body', base: b.base, top: b.top }));
+    const area = findClaim(facts, 'polygon-area-sq', (claim) => cycleKey(claim.cycle) === cycleKey(b.base) && radSign(claim.value) > 0);
+    const sides = b.base.map((id, at) =>
+      findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, [id, b.base[(at + 1) % n]]) && radSign(claim.value) > 0),
+    );
+    const height = findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, [b.base[0], b.top[0]]) && radSign(claim.value) > 0);
+    return body && area && height && sides.every(Boolean) ? [body, area, ...(sides as Claim[]), height] : null;
+  },
+  // A right prism has equal bases and rectangular lateral faces: each is the product of a base side and the height.
+  conclude(_snapshot, b, premises) {
+    const n = b.base.length,
+      area = premises[1],
+      height = premises.at(-1)!;
+    if (area.kind !== 'polygon-area-sq' || height.kind !== 'length-sq') return null;
+    const faces: Claim[] = [{ kind: 'polygon-area-sq', cycle: b.top, value: area.value }];
+    for (let at = 0; at < n; at++) {
+      const side = premises[2 + at];
+      if (side.kind !== 'length-sq') return null;
+      faces.push({ kind: 'polygon-area-sq', cycle: prismLateralFace(b.base, b.top, at), value: radMul(side.value, height.value) });
+    }
+    return result(...faces);
+  },
+});
+
+export const SELECTED_BODY_RULES: RuleRegistry = Object.freeze([bodyPrism, bodyPyramid, bodyRegularTetrahedron, areaPrismFaces]);

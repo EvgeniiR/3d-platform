@@ -1,3 +1,4 @@
+import { figureCapabilities } from '../rules/figureCapabilities';
 import { planSquareDiagonalPerpendicular } from '../perpendicular/squareDiagonalStrategies';
 import { recipeAlternatives } from '../planning/recipeAlternatives';
 /** Two finite line-angle recipes; school premises are delegated to the shared metric spine. */
@@ -28,7 +29,7 @@ const parallel = (first: LineRef, second: LineRef): ClaimDemand => ({
 
 /** These are precisely the equal/parallel edge groups supplied by the source definitions. */
 function nativeGroups(base: ProofSnapshot): readonly (readonly LineRef[])[] {
-  const f = base.figure;
+  const f = figureCapabilities(base.figure);
   if (f?.kind === 'box') {
     const b = f.bottom,
       t = f.top;
@@ -74,7 +75,7 @@ function options(base: ProofSnapshot, target: LineRef): readonly RayRealization[
         if (!same(line, target))
           supports.set(stableKey(metricLine(...line)), { line: metricLine(...line), relation: parallel(target, line) });
   // Opposite native edges name a parallelogram; its other sides need the actual theorem.
-  if (base.figure?.kind === 'box')
+  if (figureCapabilities(base.figure)?.kind === 'box')
     for (const group of nativeGroups(base))
       for (let i = 0; i < group.length; i++)
         for (let j = i + 1; j < group.length; j++) {
@@ -195,7 +196,7 @@ function merge(target: AngleMetricSpine, recipe: AnglePlanRecipe): void {
 
 /** One paid centre, with actual diameter incidence rather than an invented second midpoint. */
 function diameterReuse(spine: AngleMetricSpine, first: LineRef, second: LineRef): boolean {
-  const f = spine.base.figure;
+  const f = figureCapabilities(spine.base.figure);
   const cycles: readonly Cycle[] = f?.kind === 'regular-prism' ? [f.bottom, f.top] : f?.kind === 'regular-pyramid' ? [f.base] : [];
   const cycle = cycles.find(
     (cycle) =>
@@ -232,7 +233,7 @@ function diameterReuse(spine: AngleMetricSpine, first: LineRef, second: LineRef)
 
 /** Endpoint altitudes of a native regular hexagon lift through its prism normal. */
 function hexagonPrismPerpendicularReuse(base: ProofSnapshot, first: LineRef, second: LineRef): AnglePlanRecipe | null {
-  const f = base.figure;
+  const f = figureCapabilities(base.figure);
   if (f?.kind !== 'regular-prism' || f.bottom.length !== 6) return null;
   for (const [cycle, other] of [
     [f.bottom, f.top],
@@ -286,7 +287,7 @@ function hexagonPrismPerpendicularReuse(base: ProofSnapshot, first: LineRef, sec
 
 /** An authored face median and a native side form a right triangle with two measured sides. */
 function tetrahedronMedianReuse(base: ProofSnapshot, first: LineRef, second: LineRef): AnglePlanRecipe | null {
-  const f = base.figure;
+  const f = figureCapabilities(base.figure);
   if (f?.kind !== 'regular-tetrahedron') return null;
   for (const [median, edge] of [
     [first, second],
@@ -381,7 +382,7 @@ function medianPlanePerpendicular(spine: AngleMetricSpine, baseEnds: LineRef, ve
 
 /** Opposite native edges of a regular tetrahedron need only two isosceles altitudes. */
 function tetrahedronPerpendicularReuse(base: ProofSnapshot, first: LineRef, second: LineRef): AnglePlanRecipe | null {
-  const f = base.figure;
+  const f = figureCapabilities(base.figure);
   if (
     f?.kind !== 'regular-tetrahedron' ||
     new Set([...first, ...second]).size !== 4 ||
@@ -409,7 +410,7 @@ function tetrahedronPerpendicularReuse(base: ProofSnapshot, first: LineRef, seco
 
 /** Two isosceles altitudes span the plane perpendicular to the native face diagonal. */
 function boxPerpendicularReuse(base: ProofSnapshot, first: LineRef, second: LineRef): AnglePlanRecipe | null {
-  const f = base.figure;
+  const f = figureCapabilities(base.figure);
   if (f?.kind !== 'box') return null;
   const bottom = f.bottom,
     top = f.top;
@@ -461,7 +462,7 @@ function boxPerpendicularReuse(base: ProofSnapshot, first: LineRef, second: Line
  * translation.
  */
 function parallelogramDiagonals(base: ProofSnapshot, first: LineRef, second: LineRef): AnglePlanRecipe | null {
-  if (base.figure?.kind !== 'box') return null;
+  if (figureCapabilities(base.figure)?.kind !== 'box') return null;
   const groups = nativeGroups(base);
   const native = (edge: LineRef) => groups.some((group) => group.some((line) => same(line, edge)));
   for (const group of groups)
@@ -518,7 +519,13 @@ function parallelogramDiagonals(base: ProofSnapshot, first: LineRef, second: Lin
 
 /** Capability follows finite semantic carriers and independent metric recipes, before search. */
 export function planLines(input: AngleStrategyInput): readonly AnglePlanRecipe[] {
-  if (input.question.kind !== 'angle-lines' || input.context.method !== 'synthetic' || input.route || !input.base.figure) return [];
+  if (
+    input.question.kind !== 'angle-lines' ||
+    input.context.method !== 'synthetic' ||
+    input.route ||
+    !figureCapabilities(input.base.figure)
+  )
+    return [];
   const { base } = input;
   const [first, second] = [metricLine(...input.question.target.first), metricLine(...input.question.target.second)].sort((a, b) =>
     compare(stableKey(a), stableKey(b)),
@@ -556,6 +563,7 @@ export function planLines(input: AngleStrategyInput): readonly AnglePlanRecipe[]
   ]);
   const nativeDiameter = diameterReuse(reuse, first, second);
   hasReuse ||= nativeDiameter;
+  const existingPointRealizations: AnglePlanRecipe[] = [];
   const secondByOrigin = new Map<string, RayRealization[]>();
   for (const ray of options(base, second)) secondByOrigin.set(ray.at, [...(secondByOrigin.get(ray.at) ?? []), ray]);
   for (const ray1 of options(base, first))
@@ -572,6 +580,9 @@ export function planLines(input: AngleStrategyInput): readonly AnglePlanRecipe[]
         { kind: 'angle', target: { kind: 'rays', at, first: r1.far, second: r2.far } },
       ]);
       const recipe = spine.finish('lines.reuse');
+      // A complete argument through existing points competes independently of other ray realizations.
+      if (recipe && !Object.keys(recipe.auxiliaries).length)
+        existingPointRealizations.push({ ...recipe, id: `lines.rays.${existingPointRealizations.length}` });
       if (!recipe || new Set([...Object.keys(reuse.auxiliaries), ...Object.keys(recipe.auxiliaries)]).size > 3) continue;
       merge(reuse, recipe);
       hasReuse = true;
@@ -648,5 +659,5 @@ export function planLines(input: AngleStrategyInput): readonly AnglePlanRecipe[]
       plans.push(recipe);
     }
   }
-  return recipeAlternatives(plans);
+  return recipeAlternatives([...existingPointRealizations, ...plans]);
 }

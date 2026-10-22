@@ -6,7 +6,7 @@ import type { SectionTeachingModel } from './teachingModel';
 import type { hexagonalPrismContour } from './hexagonalPrismTeaching';
 
 export function prismAreaWitnesses(model: SectionTeachingModel, contour: ReturnType<typeof hexagonalPrismContour>): SectionTeachingModel {
-  const { b, A, B, C, D, E, F, A1, B1, C1, F1, O, T, P, Q } = contour;
+  const { b, A, C, D, E, F, A1, B1, C1, F1, O, T, P, Q } = contour;
   const edges = (lines: readonly LineRef[], color: 'a' | 'b' | 'aux' = 'a') => lines.map((line) => ({ line, color }));
   const cycle = b.one('section.boundary').binding.cycle;
   return prismStripWitnesses(
@@ -63,56 +63,6 @@ export function prismAreaWitnesses(model: SectionTeachingModel, contour: ReturnT
               ),
             ],
           };
-        else if (stage.id === 'prism-projection-base')
-          witnesses = {
-            polygons: [
-              { cycle: [A, B, C, D, E, F], color: 'aux' },
-              { cycle: [O, A, B], color: 'a', filled: true },
-            ],
-          };
-        else if (stage.id === 'prism-projection-feet')
-          witnesses = {
-            polygons: [
-              { cycle, color: 'a' },
-              { cycle: [A, B, C, D, E, F], color: 'b' },
-            ],
-            segments: edges(
-              [
-                [A1, A],
-                [B1, B],
-                [P, C],
-                [Q, F],
-              ],
-              'aux',
-            ),
-          };
-        else if (['prism-projection-perpendiculars', 'prism-projection-angle'].includes(stage.id))
-          witnesses = {
-            segments: [
-              ...edges([[A1, A]], 'aux'),
-              ...edges([[A, E]], 'b'),
-              ...edges([
-                [A1, E],
-                [D, E],
-              ]),
-            ],
-            angles: [
-              ...(stage.id === 'prism-projection-angle'
-                ? [{ at: E, first: A, second: A1, color: 'result' as const }]
-                : [
-                    { at: E, first: A, second: D, color: 'aux' as const },
-                    { at: E, first: A1, second: D, color: 'aux' as const },
-                  ]),
-              { at: A, first: A1, second: E, color: 'aux' },
-            ],
-          };
-        else if (stage.id === 'prism-projection-area')
-          witnesses = {
-            polygons: [
-              { cycle, color: 'a', filled: true },
-              { cycle: [A, B, C, D, E, F], color: 'b', filled: true },
-            ],
-          };
 
         return witnesses ? { ...stage, witnesses } : stage;
       }),
@@ -129,7 +79,54 @@ export function prismStripWitnesses(model: SectionTeachingModel, b: TraceTeachin
     stages: model.stages.map((stage) => {
       let witnesses: NamedWitnesses | undefined;
       const applications = stage.applications.map((id) => b.archive.get(id)!);
-      if (stage.id === 'prism-strip-partition' || stage.id === 'prism-strip-area') {
+      if (stage.id.startsWith('prism-projection-')) {
+        const projection = b.one('section.area-projection').binding;
+        if (stage.id === 'prism-projection-base') {
+          const triangle = b.one('area.equilateral').binding.triangle;
+          witnesses = {
+            polygons: [
+              { cycle: projection.projected, color: 'aux' },
+              { cycle: triangle, color: 'a', filled: true },
+            ],
+          };
+        } else if (stage.id === 'prism-projection-feet') {
+          const feet = b.topological().flatMap((app) => (app.binding.kind === 'projection.foot-plane' ? [app.binding] : []));
+          witnesses = {
+            polygons: [
+              { cycle: projection.cycle, color: 'a' },
+              { cycle: projection.projected, color: 'b' },
+            ],
+            segments: feet.map((foot) => ({ line: [foot.point, foot.foot] as const, color: 'aux' })),
+          };
+        } else if (stage.id === 'prism-projection-area') {
+          witnesses = {
+            polygons: [
+              { cycle: projection.cycle, color: 'a', filled: true },
+              { cycle: projection.projected, color: 'b', filled: true },
+            ],
+          };
+        } else {
+          const three = b.one('perpendicular.three').binding;
+          const other = three.line.find((point) => point !== three.foot)!;
+          witnesses = {
+            segments: [
+              { line: [three.point, three.projection], color: 'aux' },
+              { line: [three.projection, three.foot], color: 'b' },
+              { line: [three.point, three.foot], color: 'a' },
+              { line: three.line, color: 'a' },
+            ],
+            angles: [
+              ...(stage.id === 'prism-projection-angle'
+                ? [{ at: three.foot, first: three.projection, second: three.point, color: 'result' as const }]
+                : [
+                    { at: three.foot, first: three.projection, second: other, color: 'aux' as const },
+                    { at: three.foot, first: three.point, second: other, color: 'aux' as const },
+                  ]),
+              { at: three.projection, first: three.point, second: three.foot, color: 'aux' },
+            ],
+          };
+        }
+      } else if (stage.id === 'prism-strip-partition' || stage.id === 'prism-strip-area') {
         const strip = b.one('section.area-trapezoid-strip').binding;
         witnesses = {
           polygons: strip.parts.map((part, i) => ({ cycle: part, color: i === 0 ? 'a' : 'b', filled: true })),

@@ -7,6 +7,7 @@ import { createAngleProjectionTemplate } from '../templates/angleProjection';
 import { consumedSlots, createMathTemplate } from '../templates/math';
 import type { AngleFragmentRenderer } from '../templates/angleTypes';
 import { createRegularDiameterTemplate } from '../templates/regularDiameter';
+import { createElementaryMetricTemplate } from '../templates/elementaryMetric';
 import { createSectionGeometry } from '../templates/sectionIncidence';
 
 export function perpendicularFragmentProfile(app: Application, proof: ReplayedProof): { rows: number; notes: number } {
@@ -41,6 +42,10 @@ export function perpendicularFragmentProfile(app: Application, proof: ReplayedPr
   switch (app.rule) {
     case 'square.diagonal-directions':
       return { rows: 1, notes: 65 };
+    case 'construction.midpoint':
+      return { rows: 1, notes: 140 };
+    case 'metric.isosceles-altitude':
+      return { rows: 3, notes: 120 };
     case 'perpendicular.two-directions':
       return { rows: 5, notes: 110 };
     case 'source.admit':
@@ -80,6 +85,7 @@ export function createPerpendicularFragments(snapshot: ProofSnapshot, proof: Rep
     projection = createAngleProjectionTemplate(snapshot, proof, math),
     diameter = createRegularDiameterTemplate(snapshot, proof, math),
     metric = createAngleMetricTemplate(snapshot, proof, math),
+    elementary = createElementaryMetricTemplate(snapshot, proof, math),
     direction = createSectionMetricDirectionTemplate(snapshot, proof, math);
   const pyramid = snapshot.figure?.kind === 'regular-pyramid';
   return (app, context) => {
@@ -88,6 +94,7 @@ export function createPerpendicularFragments(snapshot: ProofSnapshot, proof: Rep
       projection(app, context) ??
       diameter(app, context) ??
       metric(app, context) ??
+      elementary(app, context) ??
       direction(app, context) ??
       math.renderApplication(app, context);
     if (!fragment) return null;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { librarySolutions } from '../tasks/libraryCorpus.testSupport';
+import { sweepSize } from '../test/deep.testSupport';
+import { sampledLibrarySolutions } from '../tasks/libraryCorpus.testSupport';
 import { answerShape, readValue } from './answerShape';
 
 describe('answerShape', () => {
@@ -95,18 +96,23 @@ describe('answerShape', () => {
     for (const tex of ['AC_{1}', 'BA^2', '3\\cdot 4\\sqrt{10}', '60^\\circ', '', '\\dfrac12', 't']) expect(readValue(tex), tex).toBeNull();
   });
 
-  it('classifies every answer the task book produces, by every method it advertises', () => {
-    const unknown: string[] = [];
-    const kinds = new Set<string>();
-    for (const entry of librarySolutions()) {
-      const shape = answerShape(entry.solution.answerTex, entry.solution.answerText);
-      kinds.add(shape.kind.replace(/^words:.*/, 'words'));
-      if (shape.kind === 'unknown') unknown.push(`${entry.task.id} / ${entry.method}: ${entry.solution.answerTex}`);
-    }
-    expect(unknown).toEqual([]);
-    // The corpus exercises every family of the grammar, not one lucky answer.
-    for (const kind of ['rational', 'radical', 'pi', 'degrees', 'ratio', 'plane-equation', 'words']) expect(kinds, kind).toContain(kind);
-    expect([...kinds].some((kind) => kind.startsWith('arccos('))).toBe(true);
-    expect([...kinds].some((kind) => kind.startsWith('sum('))).toBe(true);
-  }, 120000);
+  // The default tier reads the first and the last entry of every (kind, method, body) cell of the book; `DEEP=1` reads every pair.
+  it(
+    'classifies every answer the task book produces, by every method it advertises',
+    () => {
+      const unknown: string[] = [];
+      const kinds = new Set<string>();
+      for (const entry of sampledLibrarySolutions()) {
+        const shape = answerShape(entry.solution.answerTex, entry.solution.answerText);
+        kinds.add(shape.kind.replace(/^words:.*/, 'words'));
+        if (shape.kind === 'unknown') unknown.push(`${entry.task.id} / ${entry.method}: ${entry.solution.answerTex}`);
+      }
+      expect(unknown).toEqual([]);
+      // The corpus exercises every family of the grammar, not one lucky answer.
+      for (const kind of ['rational', 'radical', 'pi', 'degrees', 'ratio', 'plane-equation', 'words']) expect(kinds, kind).toContain(kind);
+      expect([...kinds].some((kind) => kind.startsWith('arccos('))).toBe(true);
+      expect([...kinds].some((kind) => kind.startsWith('sum('))).toBe(true);
+    },
+    sweepSize(300_000, 900_000),
+  );
 });

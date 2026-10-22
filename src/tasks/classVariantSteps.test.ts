@@ -45,6 +45,16 @@ describe('comparing the steps of two solutions', () => {
     expect(compareSolutionSteps(original, [step('s', 'B_{1}K^{2}=\\sqrt{3},\\qquad B_{1}K=7\\sqrt{3}')]).heavier).toBe(true);
   });
 
+  it('compares a chain that stops earlier on one side by the value it arrives at', () => {
+    // `\\sqrt{100}` simplifies to 10 in the original and `\\sqrt{85}` does not simplify in the variant.
+    const original = [step('s', '\\left|\\overrightarrow{AB_{1}}\\right|=\\sqrt{100}=10')];
+    const harder = compareSolutionSteps(original, [step('s', '\\left|\\overrightarrow{AB_{1}}\\right|=\\sqrt{85}')]);
+    expect(harder).toMatchObject({ heavier: true, reason: 'rational-became-irrational', compared: 1 });
+    expect(harder.first).toEqual({ fact: '\\left|\\overrightarrow{AB_{1}}\\right| = \\sqrt{85}', original: '10' });
+    // The other way round the variant is the lighter one.
+    expect(compareSolutionSteps([step('s', 'x=\\sqrt{85}')], [step('s', 'x=\\sqrt{100}=10')]).heavier).toBe(false);
+  });
+
   it('matches steps by their id, not by their place', () => {
     const original = [step('a', 'x=3'), step('b', 'y=4')];
     expect(compareSolutionSteps(original, [step('b', 'y=5'), step('a', 'x=\\sqrt{3}')]).heavier).toBe(true);
@@ -65,7 +75,7 @@ describe('comparing the steps of two solutions', () => {
       compared: 0,
       skipped: 1,
     });
-    expect(compareSolutionSteps([step('a', 'x=y=3')], [step('a', 'x=\\sqrt{3}')])).toEqual({ heavier: false, compared: 0, skipped: 1 });
+    expect(compareSolutionSteps([step('a', 'x=y=3')], [step('a', 'z=\\sqrt{3}')])).toEqual({ heavier: false, compared: 0, skipped: 1 });
     expect(
       compareSolutionSteps(
         [step('a', '\\begin{aligned}x&=3\\\\y&=4\\end{aligned}')],

@@ -67,7 +67,7 @@ describe('inverse pyramid dimensions compose with point-to-plane proofs', () => 
         const lines = result.solution.steps.flatMap((s) => s.lines),
           printed = lines.join('\n');
         expect(printed).toContain('OS^{2}=');
-        expect(printed).toContain('OS=4');
+        expect(lines.some((line) => /^OS\^\{2\}=.*=16$/.test(line))).toBe(true);
         expect(printed).toContain(mode === 'apothem' ? 'SM=5' : 'AS=\\sqrt{34}');
         expect(result.solution.steps.map((s) => s.note).join(' ')).not.toMatch(/Длина высоты задана|altitude.s length is given/);
         for (const step of result.solution.steps) {

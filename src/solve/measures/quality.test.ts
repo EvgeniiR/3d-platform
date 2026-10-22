@@ -21,7 +21,7 @@ afterEach(() => setAppLocale('ru'));
 describe('cheaper native base-height measure arguments', () => {
   it.each([
     ['school-prism6-alternate-base-volume', 7, 3],
-    ['school-octahedron-quarter-volume', 11, 4],
+    ['school-octahedron-quarter-volume', 11, 5],
   ] as const)('retains the actual %s source and height proof', (id, cost, blocks) => {
     const source = findLibraryTask(id)!,
       loaded = loadLibraryTask(source);

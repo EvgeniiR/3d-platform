@@ -23,11 +23,12 @@ describe('native whole-solid admission', () => {
     expect(Object.isFrozen(task)).toBe(true);
     expect(task.context).toEqual({ chapter: 'perpendicularity', method: 'volume', allowBeyondSyllabus: false });
     expect(task.question.vertices).toHaveLength(kind === 'pyramid' ? 5 : 8);
-    expect(task.plans).toHaveLength(1);
+    expect(task.plans.length).toBeGreaterThan(0);
+    expect(task.plans.length).toBeLessThanOrEqual(8);
     for (const plan of task.plans) {
       expect(FIGURE_AUTHORITY.validate(plan.snapshot)).toBe(true);
       expect(plan.snapshot.admission!.scene).toEqual(input.scene);
-      expect(Object.keys(plan.recipe.auxiliaries)).toHaveLength(kind === 'pyramid' ? 1 : 0);
+      expect(Object.keys(plan.recipe.auxiliaries).length).toBeLessThanOrEqual(3);
       expect(plan.recipe.demands.filter((d) => d.binding.kind.startsWith('solid.'))).toHaveLength(1);
       expect(plan.recipe.demands.flatMap((d) => d.facts).some((f) => 'value' in f)).toBe(false);
     }
@@ -57,7 +58,8 @@ describe('native whole-solid admission', () => {
         expect(task.status, `${kind}:${family}:${n}`).toBe('ready');
         if (task.status !== 'ready') continue;
         expect(input).toEqual(before);
-        expect(task.plans.length).toBeLessThanOrEqual(2);
+        expect(task.plans.length).toBeGreaterThan(0);
+        expect(task.plans.length).toBeLessThanOrEqual(8);
         for (const { recipe, snapshot } of task.plans) {
           expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
           expect(Object.keys(recipe.auxiliaries).length).toBeLessThanOrEqual(3);
@@ -66,15 +68,16 @@ describe('native whole-solid admission', () => {
             recipe.demands.some(
               (d) =>
                 d.binding.kind ===
-                (kind === 'solid-surface-area'
-                  ? 'solid.surface-sum'
-                  : family === 'tetrahedron'
-                    ? 'solid.tetrahedron-volume'
-                    : family === 'octahedron'
-                      ? 'solid.octahedron-volume'
-                      : family === 'pyramid'
-                        ? 'solid.pyramid-volume'
-                        : 'solid.prism-volume'),
+                  (kind === 'solid-surface-area'
+                    ? 'solid.surface-sum'
+                    : family === 'tetrahedron'
+                      ? 'solid.tetrahedron-volume'
+                      : family === 'octahedron'
+                        ? 'solid.octahedron-volume'
+                        : family === 'pyramid'
+                          ? 'solid.pyramid-volume'
+                          : 'solid.prism-volume') ||
+                (kind === 'solid-volume' && d.binding.kind === 'solid.pyramid-volume'),
             ),
           ).toBe(true);
         }

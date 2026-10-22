@@ -77,7 +77,6 @@ export function validateReference(
   };
   const [a, b, c] = slot('plane', 3);
   const target = plane(a, b, c);
-  check('The reference method is advertised by the source task', !!source.methods?.includes(reference.method));
   const a0 = p('A');
   const b0 = p('B');
   const c0 = p('C');

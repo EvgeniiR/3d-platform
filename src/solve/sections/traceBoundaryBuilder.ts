@@ -34,6 +34,8 @@ export class TraceBoundaryBuilder {
   private readonly noncollinear = new Set<string>();
   private readonly scales: Extract<ClaimDemand, { kind: 'directed-scale' | 'equal-directed-segments' }>[] = [];
   private readonly introduced = new Set<string>();
+  /** Planes through three given points, besides the question plane and the native faces: their points are members by definition. */
+  private readonly carried = new Map<string, Triple>();
   constructor(
     readonly base: ProofSnapshot,
     readonly question: SectionPlanRecipe['question'],
@@ -94,8 +96,17 @@ export class TraceBoundaryBuilder {
     this.online(carrier[1], carrier);
     this.s.add({ kind: 'incidence.affine', point, carrier: { kind: 'line', line: carrier } }, [d, ...carrier.map((p) => on(p, carrier))]);
   }
+  /** The plane through `triple`, whose three points are members by the plane's own definition. */
+  carry(triple: Triple): string {
+    const plane = this.s.carrier(triple);
+    if (!this.carried.has(plane)) {
+      this.carried.set(plane, triple);
+      this.s.add({ kind: 'section.plane-definition', plane });
+    }
+    return plane;
+  }
   inPlane(point: string, plane: string): void {
-    if (plane === this.question.plane) return;
+    if (plane === this.question.plane || this.carried.get(plane)?.includes(point)) return;
     const face = this.native.find((f) => this.facePlane(f) === plane);
     if (!face) throw Error('Unknown trace carrier');
     if (face.includes(point)) return;
@@ -453,6 +464,22 @@ export class TraceBoundaryBuilder {
       current = next.edge.find((p) => p !== current)!;
     }
     if (current !== cycle[0]) throw Error('Trace cycle is open');
+    // A plane through a complete native face is bounded by that face; the boundary theorem states its own vertex order.
+    const supporting = this.native.find((face) => face.length === cycle.length && face.every((point) => cycle.includes(point)));
+    if (supporting) {
+      const next = (at: number) => supporting[(at + 1) % supporting.length];
+      const adjacent = supporting.map((point, at) =>
+        this.native.find(
+          (face) =>
+            face !== supporting &&
+            face.some((q, j) => stableKey(line(point, next(at))) === stableKey(line(q, face[(j + 1) % face.length]))),
+        ),
+      );
+      if (adjacent.every(Boolean)) {
+        cycle.splice(0, cycle.length, ...supporting);
+        faces.splice(0, faces.length, ...(adjacent as Cycle[]));
+      }
+    }
     this.noncollinearTriangle([cycle[0], cycle[1], cycle[2]]);
     this.s.add({ kind: 'section.boundary', plane: this.question.plane, cycle, placements, faces }, [
       ...cycle.map((p) => member(p, this.question.plane)),

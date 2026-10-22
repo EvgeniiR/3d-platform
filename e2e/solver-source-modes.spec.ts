@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { loadLibraryTask } from '../src/tasks/library';
 import { createInitialState, reducer } from '../src/app/store';
 import { sceneFromTemplate } from '../src/model/sceneTemplate';
 import type { ScenePoint } from '../src/model/types';
@@ -84,7 +85,9 @@ test('a stated box space diagonal derives the remaining edge before it is used i
       if (/AC_\{1\}=13/.test(line) && stated < 0) stated = row;
       if (/AA_\{1\}=12/.test(line) && derived < 0) derived = row;
       // The volume argument names the requested height d and its already proved tetrahedron/base.
-      if (line.startsWith('d=\\dfrac{3V_{BADC_{1}}}') && line.includes('}{S_{ADC_{1}}}') && distance < 0) distance = row;
+      const ordinaryHeight = line.startsWith('d=\\dfrac{3V_{BADC_{1}}}') && line.includes('}{S_{ADC_{1}}}');
+      const squaredHeight = line.startsWith('d^{2}=\\dfrac{9V_{BADC_{1}}^{2}}') && line.includes('}{S_{ADC_{1}}^{2}}');
+      if ((ordinaryHeight || squaredHeight) && distance < 0) distance = row;
       row++;
     }
   });
@@ -133,4 +136,81 @@ test('staggered edge divisions show the source and projected polygons in their p
   const answer = (await card.locator(`.answer__value ${texSelector}`).textContent())!.replace(/\s/g, '');
   expect(answer).toContain('\\operatorname{arccos}\\left(\\dfrac{2\\sqrt{17}}{17}\\right)');
   await expect(card.getByTestId('answer-refusal')).toHaveCount(0);
+});
+
+test('two authored points recover the plane carrier before the line-plane angle is read', async ({ page }) => {
+  test.setTimeout(Math.max(test.info().timeout, 120_000));
+  const state = sourceLesson(
+    'Plane through two points of one diagonal',
+    { a: '4', b: '4', c: '3' },
+    'angle-line-plane',
+    { line: ['A', 'A1'], plane: ['T', 'U', 'C1'] },
+    [
+      { id: 'T', name: 'T', role: 'aux', def: { kind: 'on-line', a: 'B', b: 'D', t: '1/4' } },
+      { id: 'U', name: 'U', role: 'aux', def: { kind: 'on-line', a: 'D', b: 'B', t: '1/4' } },
+    ],
+  );
+  const card = await openSourceProof(page, state);
+  let carrier = -1,
+    conclusion = -1;
+  await visibleProof(page, async (formulas, index) => {
+    if (formulas.some((line) => /B.*\\in.*TU|D.*\\in.*TU/.test(line))) carrier = index;
+    if (formulas.some((line) => /varphi.*arcsin/.test(line))) conclusion = index;
+  });
+  expect(carrier).toBeGreaterThan(0);
+  expect(conclusion).toBeGreaterThan(carrier);
+  await showAnswer(page);
+  await expect(card.locator('.answer__value')).toBeVisible();
+  await expect(card.getByTestId('answer-refusal')).toHaveCount(0);
+  const tex = await card.locator(`.answer__value ${texSelector}`).textContent();
+  expect(tex).toContain('2\\sqrt{34}');
+  await page.screenshot({ path: test.info().outputPath('authored-plane-carrier.png'), fullPage: true });
+  await page.reload();
+  await waitForScene(page, true, ['T', 'U']);
+  await openWalkthrough(page, { tap: test.info().project.name === 'board' });
+  await expect(walkthroughCard(page).getByTestId('answer-refusal')).toHaveCount(0);
+});
+
+test('coordinate volumes reuse the exact common base area after its complete derivation', async ({ page }) => {
+  test.setTimeout(Math.max(test.info().timeout, 120_000));
+  const loaded = loadLibraryTask({
+    id: 'shared-pyramid-base',
+    title: 'Two pyramids on one base',
+    statement: 'Find the ordered volume ratio.',
+    template: { id: 'box', params: { a: '3', b: '4', c: '5' } },
+    extras: [{ name: 'H', def: { kind: 'on-line', a: 'A', b: 'A1', t: '1/2' } }],
+    polyhedra: [
+      ['A', 'B', 'C', 'D', 'H'],
+      ['A', 'B', 'C', 'D', 'B1'],
+    ],
+    kind: 'volume-ratio',
+    slots: { numerator: ['polyhedron-1'], denominator: ['polyhedron-2'] },
+  });
+  if (!loaded.ok) throw Error(loaded.error);
+  const scene = loaded.loaded.scene;
+  let state = { ...createInitialState(), scene, templateId: 'box', templateParams: scene.template!.params };
+  state = reducer(state, { type: 'set-task-kind', kind: 'volume-ratio' });
+  state = { ...state, slots: loaded.loaded.slots, solutionMethod: 'coordinate' };
+  await page.goto('/?lang=ru');
+  await waitForScene(page);
+  await openDocumentState(page, state);
+  const card = await openWalkthrough(page, { tap: test.info().project.name === 'board' });
+  await expect(card.locator('.answer__hidden')).toBeVisible();
+  await showAllSteps(page);
+  let norms = 0,
+    references = 0;
+  await visibleProof(page, async (formulas) => {
+    norms += formulas.filter((line) => /left\|.*vec\{u\}.*right\|.*\^\{2\}/.test(line)).length;
+    if (formulas.length === 1 && formulas[0].replace(/\s/g, '') === 'S_{ABCD}=12') {
+      references++;
+      await expect(card.getByTestId('walkthrough-step').locator('.step__note')).toContainText('найденную площадь');
+      await page.screenshot({ path: test.info().outputPath('shared-base-reference.png'), fullPage: true });
+    }
+  });
+  expect(norms).toBe(1);
+  expect(references).toBe(1);
+  await showAnswer(page);
+  const answer = await card.locator(`.answer__value ${texSelector}`).textContent();
+  expect(answer).toContain('dfrac{1}{2}');
+  await page.screenshot({ path: test.info().outputPath('shared-base-ratio.png'), fullPage: true });
 });

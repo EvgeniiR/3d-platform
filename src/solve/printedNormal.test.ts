@@ -18,17 +18,21 @@ function equal(a: Triple, b: Triple, context: string) {
 function readNormals(lines: string[]): Map<string, Triple> {
   const values = new Map<string, Triple>();
   for (const line of lines) {
-    const assignment = /^\\vec\{([nw](?:_[12])?)\}\s*=\s*(.*)$/.exec(line);
-    if (!assignment) continue;
-    const [, name, rhs] = assignment;
+    const [left, ...right] = line.split('=');
+    const symbol = left.trim(),
+      expression = right.join('=');
+    if (!/^\\vec\{[nw](?:_[12])?\}(?:_\{.*\})?$/.test(symbol) || !right.length) continue;
+    const key = (symbol: string) => symbol.replace(/^\\vec\{([nw](?:_[12])?)\}/, '$1');
+    const name = key(symbol),
+      rhs = expression.split('=').at(-1)!.trim();
     let value: Triple | undefined;
     const tuple = /^\\left\((.*)\\right\)$/.exec(rhs);
     if (tuple) value = tuple[1].split(';').map((component) => printedArithmetic(component.replace(/\\ /g, '').trim())) as Triple;
-    const multiple = /^(.*)\\cdot\s*\\vec\{([nw](?:_[12])?)\}$/.exec(rhs);
+    const multiple = /^(?:(.*)\\cdot\s*|(-)?)(\\vec\{[nw](?:_[12])?\}(?:_\{.*\})?)$/.exec(rhs);
     if (multiple) {
-      const premise = values.get(multiple[2]);
+      const premise = values.get(key(multiple[3]));
       expect(premise, `Missing earlier vector in ${line}`).toBeDefined();
-      const factor = printedArithmetic(multiple[1]);
+      const factor = multiple[1] ? printedArithmetic(multiple[1]) : multiple[2] ? -1 : 1;
       expect(factor).not.toBe(0);
       value = premise!.map((component) => component * factor) as Triple;
     }
@@ -51,8 +55,16 @@ function checkNormalReadout(solution: Solution, planes: Pt[][]) {
     count++;
     const [p, q, r] = plane.map(components),
       raw = cross(subtract(q, p), subtract(r, p));
-    const product = values.get(name.replace('n', 'w')) ?? normal;
-    equal(product, raw, 'Printed cross product must retain its actual magnitude and orientation');
+    const normalStep = solution.steps.find((step) => step.lines.some((line) => new RegExp(`^\\\\vec\\{${name}\\}\\s*=`).test(line)));
+    const coordinatePlane = normalStep?.lines.find((line) => /\)=O(?:xy|xz|yz)$/.test(line));
+    if (coordinatePlane) {
+      const axis = coordinatePlane.endsWith('Oxy') ? 2 : coordinatePlane.endsWith('Oxz') ? 1 : 0;
+      expect(plane.every((point) => components(point)[axis] === 0)).toBe(true);
+      equal(normal, [0, 1, 2].map((i) => Number(i === axis)) as Triple, 'Coordinate-plane normal is its positive axis unit vector');
+    } else {
+      const product = values.get(name.replace('n', 'w')) ?? normal;
+      equal(product, raw, 'Printed cross product must retain its actual magnitude and orientation');
+    }
     equal(cross(normal, raw), [0, 0, 0], 'Chosen normal must remain proportional to the product');
     expect(Math.hypot(...normal)).toBeGreaterThan(0);
     for (const step of solution.steps)

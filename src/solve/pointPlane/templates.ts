@@ -1,3 +1,4 @@
+import { cubeEdgesTitle } from '../templates/inverseDimensions';
 import { createSimilarityDivisionTemplate } from '../templates/similarityDivision';
 import { createSectionMetricDirectionTemplate, sectionMetricDirectionProfile } from '../templates/sectionMetricDirections';
 import { axialGeometryTeaching, axialGeometryParagraph } from './axialGeometryTeaching';
@@ -284,7 +285,11 @@ function prismSection(applications: readonly Application[]) {
 
 function sideAltitudeSection(applications: readonly Application[]): boolean {
   return (
-    applications.some((app) => app.binding.kind === 'regular.side-altitude' && app.binding.cycle.length === 3) &&
+    applications.some(
+      (app) =>
+        (app.binding.kind === 'regular.side-altitude' && app.binding.cycle.length === 3) ||
+        app.binding.kind === 'metric.isosceles-altitude',
+    ) &&
     applications.some((app) => app.rule === 'perpendicular.two-directions') &&
     applications.every(
       (app) =>
@@ -296,6 +301,7 @@ function sideAltitudeSection(applications: readonly Application[]): boolean {
           'construction.midpoint',
           'construction.division',
           'regular.side-altitude',
+          'metric.isosceles-altitude',
           'perpendicular.plane-direction',
           'perpendicular.two-directions',
           'distance.perpendicular',
@@ -429,6 +435,7 @@ export function createPointPlaneTemplate(
       else notes.push(...fragment.notes);
       return fragment;
     });
+    title = cubeEdgesTitle(block.applications) ?? title;
     const prism = prismSection(block.applications);
     if (prism) {
       const { transfer, altitude, criterion, distance, metric, introduction, near, far } = prism;
@@ -481,24 +488,27 @@ export function createPointPlaneTemplate(
       );
     }
     if (sideAltitudeSection(block.applications)) {
-      const altitude = block.applications.map((app) => app.binding).find((binding) => binding.kind === 'regular.side-altitude')!;
+      const altitude = block.applications
+        .map((app) => app.binding)
+        .find((binding) => binding.kind === 'regular.side-altitude' || binding.kind === 'metric.isosceles-altitude')!;
       const criterion = block.applications.map((app) => app.binding).find((binding) => binding.kind === 'perpendicular.two-directions')!;
       const normal = block.applications.map((app) => app.binding).find((binding) => binding.kind === 'perpendicular.plane-direction')!;
       if (
-        altitude.kind === 'regular.side-altitude' &&
+        (altitude.kind === 'regular.side-altitude' || altitude.kind === 'metric.isosceles-altitude') &&
         criterion.kind === 'perpendicular.two-directions' &&
         normal.kind === 'perpendicular.plane-direction'
       ) {
-        const height = plainLine(altitude.vertex, altitude.foot),
-          side = altitude.side.map(plain).join('');
+        const foot = altitude.kind === 'regular.side-altitude' ? altitude.foot : altitude.midpoint;
+        const height = plainLine(altitude.vertex, foot),
+          side = (altitude.kind === 'regular.side-altitude' ? altitude.side : [altitude.a, altitude.b]).map(plain).join('');
         title = tr('Перпендикуляр {{0}} к плоскости ({{1}})', [height, plainPlane(criterion.plane)]);
         notes.splice(
           0,
           notes.length,
-          block.defines === altitude.foot
-            ? wording.midpointNote(plain(altitude.foot), side)
-            : wording.givenMidpoint(plain(altitude.foot), side),
-          tr('Медиана {{0}} равностороннего основания — высота; её длину находим по Пифагору.', [height]),
+          block.defines === foot ? wording.midpointNote(plain(foot), side) : wording.givenMidpoint(plain(foot), side),
+          altitude.kind === 'regular.side-altitude'
+            ? tr('Медиана {{0}} равностороннего основания — высота; её длину находим по Пифагору.', [height])
+            : tr('Медиана к основанию равнобедренного треугольника — высота; длина — по Пифагору.'),
           tr('Боковое ребро {{0}} перпендикулярно основанию, значит, и {{1}}.', [normal.normal.map(plain).join(''), height]),
           criterionNote(criterion),
         );

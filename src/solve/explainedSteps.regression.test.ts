@@ -11,7 +11,7 @@ import { stepDefinedLabels } from './solutionLabels';
  * where a class stops following. The property is checked over the whole task book so
  * that a new solver branch cannot quietly reintroduce a silent step.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { resolveScene } from '../model/resolveScene';
 import { addPoint } from '../model/sceneObjects';
 import { sceneFromTemplate } from '../model/sceneTemplate';
@@ -33,21 +33,15 @@ function solution(task: LibraryTask, method: SolutionMethod) {
   return result.solution;
 }
 
-it('explains every step of every advertised solution in words', () => {
-  const silent: string[] = [];
-  let steps = 0;
-  for (const task of BOOK) {
-    for (const method of supportedLibraryMethods(task)) {
-      for (const step of solution(task, method).steps) {
-        steps += 1;
-        if ((step.note ?? '').trim() === '') silent.push(`${task.id}/${method}: ${step.title}`);
-      }
+let explainedSteps = 0;
+afterAll(() => expect(explainedSteps).toBeGreaterThan(500));
+it.each(BOOK.map((task) => [task.id, task] as const))('%s explains every advertised step in words', (_id, task) => {
+  for (const method of supportedLibraryMethods(task))
+    for (const step of solution(task, method).steps) {
+      explainedSteps += 1;
+      expect((step.note ?? '').trim(), `${task.id}/${method}: ${step.title}`).not.toBe('');
     }
-  }
-  expect(silent).toEqual([]);
-  expect(steps).toBeGreaterThan(500);
 });
-
 /**
  * An explanation is about the mathematics, not about the solver.
  *
@@ -130,6 +124,7 @@ const LINEAR_ANGLE = 'Линейный угол двугранного угла'
 /** Native authored carriers, with edge/plane order reversed, exercise the active public angle families. */
 describe('the linear angle of a dihedral angle', () => {
   const found: Solution[] = [];
+  const withLinearAngle = new Set<Solution>();
   beforeAll(async () => {
     for (const task of BOOK.filter((task) => task.kind === 'angle-planes' || task.kind === 'dihedral-edge')) {
       if (!supportedLibraryMethods(task).includes('synthetic')) continue;
@@ -145,6 +140,13 @@ describe('the linear angle of a dihedral angle', () => {
         // Supplementary-angle policy belongs to every public plane/dihedral conclusion,
         // including typed proofs whose linear-angle calculation shares a paragraph.
         found.push(result.solution);
+        if (
+          result.diagnostics?.kind === 'semantic-proof' &&
+          result.diagnostics.proof.applications.some(
+            (app) => app.rule === 'angle.linear-dihedral' || app.rule === 'angle.dihedral-realization',
+          )
+        )
+          withLinearAngle.add(result.solution);
       }
     }
   }, 120_000);
@@ -177,7 +179,7 @@ describe('the linear angle of a dihedral angle', () => {
       // The choice of the smaller adjacent angle is the step that closes an angle between planes, after the linear angle.
       const offered = solved.steps.some((step) => /не больший из двух смежных/.test(step.note ?? ''));
       const betweenPlanes = /плоскостями/.test(solved.question);
-      if (offered !== betweenPlanes) wrong.push(solved.question);
+      if ((offered && !betweenPlanes) || (betweenPlanes && withLinearAngle.has(solved) && !offered)) wrong.push(solved.question);
     }
     expect(wrong.slice(0, 5)).toEqual([]);
     expect(found.some((solved) => /плоскостями/.test(solved.question))).toBe(true);

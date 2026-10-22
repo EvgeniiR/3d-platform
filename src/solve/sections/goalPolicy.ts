@@ -74,7 +74,19 @@ export function sectionGoalPolicy(snapshot: ProofSnapshot, context: ProofContext
       const chain = ancestors(boundary);
       if (!chain) return false;
       const inChain = proof.applications.filter((app) => chain.has(app.id));
-      if (!inChain.some((app) => app.binding.kind === 'section.plane-definition' && app.binding.plane === request.plane)) return false;
+      // Original plane anchors and supporting native faces can establish the
+      // requested plane without a separate reading of that same definition.
+      if (
+        !inChain.some(
+          (app) =>
+            ((app.binding.kind === 'section.plane-definition' || app.binding.kind === 'section.native-face') &&
+              app.binding.plane === request.plane) ||
+            (app.binding.kind === 'incidence.definition' &&
+              app.binding.carrier.kind === 'plane' &&
+              app.binding.carrier.plane === request.plane),
+        )
+      )
+        return false;
       const facts = new Set(inChain.flatMap((app) => app.outputs.map(factKey)));
       for (const placement of request.goalCorners) {
         if (!root.cycle.includes(placement.point)) return false;

@@ -1,8 +1,10 @@
+import type { SectionExplanationProfile } from './nativeBoxSectionExplanation';
 import { crossSection } from '../../geometry/section';
 import { classifyPolygon } from '../../geometry/polygonKind';
 import { plainName } from '../../math/format';
 import { vEq } from '../../math/vec3';
 import type { PointId, RenderedProof } from '../claim/types';
+import type { PresentationRecord } from '../claim/presentationFinalize';
 import { planeOfSlot } from '../givenPlane';
 import { sectionLabels } from '../helpers';
 import { sectionInNamedOrder } from '../planeNames';
@@ -14,7 +16,8 @@ import type { PreparedSectionTask } from './prepare';
 import type { SectionOutcome } from './solve';
 import { renderSectionSolution } from './templates';
 
-type ProvedSection = Extract<SectionOutcome, { readonly status: 'proved' }>;
+type ProvedSection = Pick<Extract<SectionOutcome, { readonly status: 'proved' }>, 'snapshot' | 'proof' | 'planId' | 'renderPlan'> &
+  ({ readonly kind: 'section' } | { readonly kind: 'section-kind'; readonly sectionKind: import('../claim/types').SectionKindValue });
 
 /**
  * A proved section written the way the coordinate method writes it: its auxiliary vertices carry
@@ -27,7 +30,13 @@ export function presentSectionInTaskOrder(
   prepared: PreparedSectionTask,
   outcome: ProvedSection,
   cycleIds: readonly PointId[],
-): { readonly solution: Solution; readonly rendered: RenderedProof } | null {
+  explanationProfile?: SectionExplanationProfile,
+): {
+  readonly solution: Solution;
+  readonly rendered: RenderedProof;
+  readonly gaps: readonly string[];
+  readonly derivation: PresentationRecord;
+} | null {
   const cycle = cycleIds.map((id) => outcome.proof.points[id]);
   const given = planeOfSlot(input, 'plane');
   if (typeof given === 'string') return null;
@@ -52,10 +61,17 @@ export function presentSectionInTaskOrder(
     createSectionRenderPolicy(prepared.plans.map((plan) => plan.snapshot)),
     outcome.renderPlan,
     fixedNames,
+    explanationProfile,
   );
-  if (outcome.kind !== 'section-kind') return { solution: rendered.solution, rendered: rendered.rendered };
+  if (outcome.kind !== 'section-kind')
+    return { solution: rendered.solution, rendered: rendered.rendered, gaps: rendered.gaps, derivation: rendered.derivation };
   // The classification names the kind only after the replayed goal certified the same exact kind.
   const classification = classifyPolygon(polygon);
   if (classification.code !== outcome.sectionKind) return null;
-  return { solution: { ...rendered.solution, ...sectionKindAnswer(classification, labels) }, rendered: rendered.rendered };
+  return {
+    solution: { ...rendered.solution, ...sectionKindAnswer(classification, labels) },
+    rendered: rendered.rendered,
+    gaps: rendered.gaps,
+    derivation: rendered.derivation,
+  };
 }

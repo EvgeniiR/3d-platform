@@ -206,16 +206,11 @@ export function pyramidProjectedHeightTeachingModel(snapshot: ProofSnapshot, pro
         angles: [{ at: H, first: A, second: T, color: 'b' }],
       },
       {
-        polygons: [{ cycle: boundary.binding.cycle, color: 'a', filled: false }],
-        segments: [
-          { line: [M, H], color: 'b' },
-          { line: [M, T], color: 'aux' },
-          { line: [T, H], color: 'aux' },
-        ],
-        angles: [
-          { at: T, first: M, second: H, color: 'aux' },
-          { at: H, first: A, second: M, color: 'b' },
-        ],
+        // The altitude's two legs are drawn in the preceding projection and base steps.
+        // This picture shows the measured trapezoid in its own plane.
+        polygons: [{ cycle: boundary.binding.cycle, color: 'a', filled: true }],
+        segments: [{ line: [M, H], color: 'b' }],
+        angles: [{ at: H, first: A, second: M, color: 'b' }],
       },
     ];
     const model = b.finish(5);

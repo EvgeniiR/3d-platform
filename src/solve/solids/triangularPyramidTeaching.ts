@@ -158,7 +158,20 @@ function noteArgs(
     altitude: [line(p.point, p.projection), line(p.projection, p.foot), line(p.point, p.foot), line(...p.line)],
   };
 }
-export function triangularPyramidProfile(app: Application, snapshot: ProofSnapshot, proof: ReplayedProof) {
+/** A companion in the same paragraph can own a fragment's explanation. */
+function noteSubsumed(app: Application, c: NonNullable<ReturnType<typeof chain>>, apps: readonly Application[]): boolean {
+  if (!c.subsumedNotes.has(app)) return false;
+  if (['construction.midpoint', 'construction.division', 'regular.centre'].includes(app.rule)) return apps.includes(c.radius);
+  if (app.rule === 'source.admit') return apps.includes(c.radius) || apps.includes(c.baseArea);
+  return apps.includes(c.perpendicular);
+}
+
+export function triangularPyramidProfile(
+  app: Application,
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+  apps: readonly Application[] = proof.applications,
+) {
   const c = chain(snapshot, proof);
   if (!c) return null;
   const point = (id: string) => 'x'.repeat(sectionPointLabelBound(snapshot, id)),
@@ -167,8 +180,8 @@ export function triangularPyramidProfile(app: Application, snapshot: ProofSnapsh
   if (app === c.radius) return { rows: 4, notes: bound(CONSTRUCTION_NOTE, args.construction) };
   if (app === c.perpendicular) return { rows: 1, notes: bound(ALTITUDE_NOTE, args.altitude) };
   if (app === c.area) return { rows: 3 };
-  if (app === c.footPlane || app === c.footLine) return { rows: 0, notes: 0 };
-  if (c.subsumedNotes.has(app)) return { notes: 0 };
+  if ((app === c.footPlane || app === c.footLine) && apps.includes(c.perpendicular)) return { rows: 0, notes: 0 };
+  if (noteSubsumed(app, c, apps)) return { notes: 0 };
   return null;
 }
 export function triangularPyramidPresentation(
@@ -215,10 +228,10 @@ export function compactTriangularPyramid(
     lines = [`${names.line([b.point, b.foot])}\\perp ${names.line(b.line)}`];
     notes = [tr(ALTITUDE_NOTE, args().altitude)];
   }
-  if (app === c.footPlane || app === c.footLine) {
+  if ((app === c.footPlane || app === c.footLine) && context.block.applications.includes(c.perpendicular)) {
     lines = [];
     notes = [];
   }
-  if (c.subsumedNotes.has(app)) notes = [];
+  if (noteSubsumed(app, c, context.block.applications)) notes = [];
   return { ...fragment, title, lines, notes, uses: [...fragment.uses, ...names.uses()] };
 }

@@ -186,20 +186,30 @@ describe('default routes of the textbook examples', () => {
     },
   ];
   it.each([
-    'supplement1-cube-plane-c1m-bd1',
     'supplement1-box-plane-a1dc1',
-    'supplement1-tetrahedron-plane-dm-parallel-an',
     'supplement1-pyramid-plane-bn-ac',
     'supplement1-cube-plane-d1-parallel-cek',
-    'supplement1-prism-plane-bm-parallel-nk',
-    'supplement1-tetrahedron-pq-parallel-cm',
     'supplement1-tetrahedron-pq-parallel-ck',
   ])('%s: refuses the unsupported geometric route family without substituting a default', (id) => {
     const task = LIBRARY.find((candidate) => candidate.id === id)!;
     const solved = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
     expect(solved.ok).toBe(false);
     if (solved.ok) throw Error('This geometric projection proof is not supported');
-    expect(solved.error).toMatch(/полное (?:геометрическое )?доказательство/);
+    expect(solved.error).toContain('Выберите');
+  });
+  it.each([
+    'supplement1-cube-plane-c1m-bd1',
+    'supplement1-tetrahedron-plane-dm-parallel-an',
+    'supplement1-prism-plane-bm-parallel-nk',
+    'supplement1-tetrahedron-pq-parallel-cm',
+  ])('%s: completes its checked geometric argument', (id) => {
+    const task = LIBRARY.find((candidate) => candidate.id === id)!;
+    const solved = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
+    expect(solved.ok, solved.ok ? '' : solved.error).toBe(true);
+    if (solved.ok) {
+      expect(solved.solution.method).toBe('synthetic');
+      expect(solved.solution.answerTex).toBe(task.expected);
+    }
   });
   it.each(ROWS.map((row) => [row.id, row] as const))('%s', (_id, row) => {
     const task = LIBRARY.find((candidate) => candidate.id === row.id)!;

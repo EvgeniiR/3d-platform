@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { compareTeachingPool, teachingPromotionGate } from '../bench/teachingComparison';
+import { TEACHING_WEIGHTS } from './teachingQuality';
 import { radEq } from '../../math/rad';
 import { compete, type CompetitionPlan, type CompetitionRequest } from './competition';
 import { application, candidate, fixtureAuthority, GOAL, graphRule, q, R, ref, source, world, X } from './core.testSupport';
@@ -8,7 +10,7 @@ import { PILOT_PROOF_CONTEXT } from './policy';
 import { buildRenderPlan, buildSchoolRenderPlan } from './render';
 import type { SchoolContinuationPolicy, SchoolRenderPlan } from './schoolRenderPlanTypes';
 import { isSchoolContinuationPlan, schoolPlanRootBlock } from './schoolRenderPlan';
-import type { RenderPlan } from './types';
+import type { RenderPlan, ReplayedProof } from './types';
 import { replay, searchLimits } from './replay';
 import { search } from './search';
 import type { Claim, GoalProofPolicy, ProofContext, RenderPolicy, RuleBinding, RuleRegistry, SearchResult, SearchStats } from './types';
@@ -89,6 +91,132 @@ beforeEach(() => {
 });
 
 describe('bounded immutable plan competition', () => {
+  it('excludes a lower-score final-format rejection and retains the printable independently replayed rival', () => {
+    const { request } = fixture(0, 8);
+    const finalized: string[] = [];
+    const result = compete({
+      ...request,
+      finalize: (plan) => {
+        finalized.push(plan.id);
+        if (plan.id === 'geometry') throw Error('Teacher label exceeds the unchanged note bound');
+        return { printed: plan.id };
+      },
+    });
+    expect(result.status).toBe('proved');
+    if (result.status !== 'proved') throw Error(result.status);
+    expect(result.planId).toBe('volume');
+    expect(result.finalized).toEqual({ printed: 'volume' });
+    expect(result.selection?.rejected).toMatchObject([
+      { plan: 'geometry', error: 'Error: Teacher label exceeds the unchanged note bound' },
+    ]);
+    expect(finalized.sort()).toEqual(['geometry', 'volume']);
+  });
+
+  it('prefers a rival without content gaps and records the deferred gapped one in the selection diagnostics', () => {
+    const { request } = fixture(0, 8);
+    const result = compete({
+      ...request,
+      finalize: (plan) => ({ printed: plan.id }),
+      gaps: (finalized) => ((finalized as { printed: string }).printed === 'geometry' ? ['Operand is not displayed'] : []),
+    });
+    if (result.status !== 'proved') throw Error(result.status);
+    expect(result.planId).toBe('volume');
+    expect(result.selection?.finalization?.incomplete).toEqual([{ plan: 'geometry', gaps: ['Operand is not displayed'] }]);
+    expect(result.selection?.finalization?.published).toBeUndefined();
+  });
+
+  it('publishes the best formatted argument when no rival is complete and shows its gaps in the diagnostics', () => {
+    const { request } = fixture(0, 8);
+    const result = compete({
+      ...request,
+      finalize: (plan) => ({ printed: plan.id }),
+      gaps: (finalized) => [`Conclusion is not stated in ${(finalized as { printed: string }).printed}`],
+    });
+    if (result.status !== 'proved') throw Error(result.status);
+    const finalization = result.selection?.finalization;
+    expect(finalization?.incomplete?.map((entry) => entry.plan)).toContain(result.planId);
+    expect(finalization?.published).toEqual({ plan: result.planId, gaps: [`Conclusion is not stated in ${result.planId}`] });
+    expect(finalization?.incomplete?.length).toBe(finalization?.attempted);
+  });
+
+  it.each([false, true])('finalizes real retained goals of one search and replays its printable rival (reverse=%s)', async (reverse) => {
+    const actual = await vi.importActual<typeof import('./search')>('./search');
+    const { request, a, b } = fixture(0, 8);
+    searchMock.mockImplementation(actual.search);
+    const rules = reverse ? [...a.plan.rules].reverse() : a.plan.rules;
+    const finalized = vi.fn((_plan: CompetitionPlan, proof: ReplayedProof) => {
+      if (proof.root.app === a.found.proof.root.app) throw Error('final formula exceeds presentation bound');
+      return { root: proof.root, checked: true };
+    });
+    const result = compete({ ...request, plans: [{ ...a.plan, rules }], finalize: finalized });
+    expect(result.status).toBe('proved');
+    if (result.status !== 'proved') throw Error(result.status);
+    expect(result.proof.root).toEqual(b.found.proof.root);
+    expect(result.selection?.rejected).toMatchObject([{ plan: a.plan.id, root: a.found.proof.root }]);
+    expect(result.selection?.retained).toBeGreaterThanOrEqual(2);
+    expect(result.finalized).toEqual({ root: b.found.proof.root, checked: true });
+    expect(finalized).toHaveBeenCalledTimes(2);
+    expect(result.attempts[0].found).not.toHaveProperty('completedGoals');
+    expect(
+      replay(result.snapshot, result.candidate, result.store, request.registry, result.attempts[0].allocatedLimits, fixtureAuthority, {
+        context: request.context,
+        goalPolicy: a.plan.goalPolicy,
+      }).ok,
+    ).toBe(true);
+  });
+
+  it('checks all exact values before filtering an unprintable completed rival', () => {
+    const { request } = fixture();
+    const finalize = vi.fn((plan: CompetitionPlan) => {
+      if (plan.id === 'volume') throw Error('unprintable');
+      return {};
+    });
+    const result = compete({ ...request, readValue: (plan) => q(plan.id === 'geometry' ? '1' : '2'), finalize });
+    expect(result.status).toBe('invalid-input');
+    expect('reason' in result && result.reason).toBe('inconsistent-plans');
+    expect(finalize).not.toHaveBeenCalled();
+  });
+
+  it('uses one explicit base mode for the whole retained collection if any arithmetic model is unknown', () => {
+    const { request } = fixture();
+    const result = compete({ ...request, finalize: (plan) => ({ printed: plan.id }) });
+    expect(result.status).toBe('proved');
+    if (result.status !== 'proved') throw Error(result.status);
+    expect(result.selection?.mode).toBe('base');
+    expect(result.selection?.arithmeticRole).toBe('diagnostic');
+    expect(result.selection?.unknownRules.length).toBeGreaterThan(0);
+    for (const score of result.selection!.scores) expect(score.score).toBe(score.base);
+  });
+
+  it('excludes explicitly forbidden mandatory plan chapters before allocating search work', () => {
+    const { request, a, b } = fixture();
+    const context = {
+      ...PILOT_PROOF_CONTEXT,
+      curriculum: {
+        provenance: 'explicit' as const,
+        chapters: ['foundations', 'planimetry', 'perpendicularity', 'parallelism', 'polyhedra'] as ProofContext['chapter'][],
+      },
+    };
+    const result = compete({ ...request, context, plans: [a.plan, { ...b.plan, requiredChapters: ['volumes'] }] });
+    expect(result.status).toBe('proved');
+    expect(searchMock).toHaveBeenCalledTimes(1);
+    expect(searchMock.mock.calls[0][0].rules).toBe(a.plan.rules);
+    expect(searchMock.mock.calls[0][0].context).toEqual(context);
+  });
+
+  it('reports every final rejection without accepting an unprintable proof', () => {
+    const { request } = fixture();
+    const result = compete({
+      ...request,
+      finalize: () => {
+        throw Error('unchanged format bound');
+      },
+    });
+    expect(result.status).toBe('not-found');
+    expect(result.finalizationRejected).toHaveLength(2);
+    expect(result.finalizationRejected?.every((item) => item.root.app)).toBe(true);
+  });
+
   it.each([0])('rejects %i plans before search with honest empty statistics', (count) => {
     const { request, a } = fixture();
     const result = compete({ ...request, plans: Array.from({ length: count }, (_, i) => ({ ...a.plan, id: String(i) })) });
@@ -233,6 +361,54 @@ describe('bounded immutable plan competition', () => {
       capHit: true,
       unsearchedPlanIds: plans.slice(3).map((p) => p.id),
     });
+  });
+
+  it('samples distinct admitted construction snapshots before formula and technique variants without growing the envelope', () => {
+    const { request, a } = fixture();
+    const construction = (name: string) =>
+      freezeSnapshot({ ...a.plan.snapshot, reservedNames: [name], section: { kind: 'section' as const, plane: 'base', goalCorners: [] } });
+    const first = construction('first'),
+      second = construction('second');
+    const plans = [
+      ...Array.from({ length: 20 }, (_, i) => ({
+        ...a.plan,
+        id: `variant-${i}`,
+        snapshot: first,
+        searchClass: 'fan',
+        searchPriority: i,
+      })),
+      { ...a.plan, id: 'other-construction', snapshot: second, searchClass: 'fan', searchPriority: 100 },
+    ];
+    searchMock.mockImplementation(({ limits }) =>
+      missed({ proposals: limits!.proposals, combinations: limits!.combinations, expansions: limits!.expansions, goals: limits!.goals }),
+    );
+    for (const inventory of [plans, [...plans].reverse()]) {
+      const result = compete({ ...request, plans: inventory, limits: { proposals: 90, combinations: 90, expansions: 90, goals: 90 } });
+      expect(result.attempts.slice(0, 2).map((a) => a.id)).toEqual(['variant-0', 'other-construction']);
+      expect(result.stats).toMatchObject({ proposals: 90, combinations: 90, expansions: 90, goals: 90 });
+      expect(result.candidates?.unsearchedPlanIds).toContain('variant-2');
+      expect(result.candidates?.scheduling).toMatchObject({ activeWorkspaceLimit: 1, pendingFamilies: [] });
+      const limited = compete({ ...request, plans: inventory, candidateBudget: 1 });
+      expect(limited.candidates?.scheduling?.pendingFamilies).toEqual([{ snapshot: second.id, reason: 'candidate-budget' }]);
+    }
+  });
+
+  it('preserves the first opportunity of each mathematical technique before repeated-lane construction sampling', () => {
+    const { request, a } = fixture();
+    const first = freezeSnapshot({ ...a.plan.snapshot, section: { kind: 'section', plane: 'base', goalCorners: [] } });
+    const second = freezeSnapshot({ ...first, reservedNames: ['second'] });
+    const plans = [
+      { ...a.plan, id: 'direct', snapshot: first, searchClass: 'direct' },
+      { ...a.plan, id: 'fan', snapshot: first, searchClass: 'fan' },
+      { ...a.plan, id: 'parallel-bases', snapshot: first, searchClass: 'parallel-bases' },
+      { ...a.plan, id: 'fan-other-construction', snapshot: second, searchClass: 'fan' },
+    ];
+    searchMock.mockImplementation(({ limits }) =>
+      missed({ proposals: limits!.proposals, combinations: limits!.combinations, expansions: limits!.expansions, goals: limits!.goals }),
+    );
+    const result = compete({ ...request, plans });
+    expect(result.attempts.map((a) => a.id)).toEqual(['direct', 'fan', 'parallel-bases']);
+    expect(result.candidates?.scheduling?.pendingFamilies).toEqual([{ snapshot: second.id, reason: 'resource-budget' }]);
   });
 
   it('keeps a zero candidate budget observable without searching or rejecting mathematical plans', () => {
@@ -715,4 +891,158 @@ describe('school continuation competition seam with cached search', () => {
     expectTypeOf(result.renderPlan).toEqualTypeOf<RenderPlan>();
     expect(result.renderPlan).toBe(a.found.renderPlan);
   });
+});
+
+it('formats complete candidates in mathematical order and defers dominated formatting after the first success', () => {
+  const { request } = fixture();
+  const finalize = vi.fn((plan: CompetitionPlan) => ({ printed: plan.id }));
+  const ordinary = compete(request);
+  const result = compete({ ...request, finalize });
+  expect(ordinary.status).toBe('proved');
+  expect(result.status).toBe('proved');
+  if (ordinary.status !== 'proved' || result.status !== 'proved') throw Error('Expected checked candidates');
+  expect(result.planId).toBe(ordinary.planId);
+  expect(result.candidate).toEqual(ordinary.candidate);
+  expect(finalize).toHaveBeenCalledTimes(1);
+  expect(result.selection?.finalization).toEqual({ attempted: 1, deferred: 1 });
+});
+
+it('captures the same bounded concrete pool without changing production ranking or formatting work', () => {
+  const { request } = fixture();
+  const format = vi.fn((plan: CompetitionPlan) => ({ printed: plan.id }));
+  const ordinary = compete({ ...request, finalize: format });
+  let captured: import('./competition').CompetitionPool | undefined;
+  const observed = compete({
+    ...request,
+    finalize: format,
+    observeCandidates: (pool) => {
+      captured = pool;
+    },
+  });
+  expect(observed.status).toBe('proved');
+  expect(ordinary.status).toBe('proved');
+  if (ordinary.status !== 'proved' || observed.status !== 'proved' || !captured) throw Error('Missing comparison pool');
+  expect(observed.planId).toBe(ordinary.planId);
+  expect(observed.stats).toEqual(ordinary.stats);
+  expect(format).toHaveBeenCalledTimes(2);
+  expect(captured.candidates).toHaveLength(2);
+  expect(Object.isFrozen(captured.candidates)).toBe(true);
+  for (const item of captured.candidates) {
+    expect(
+      replay(item.plan.snapshot, item.candidate, item.store, captured.registry, item.limits, captured.authority, {
+        context: captured.context,
+        goalPolicy: item.plan.goalPolicy,
+      }).ok,
+    ).toBe(true);
+    expect(item.finalize).toBeTypeOf('function');
+  }
+});
+
+it('distinguishes invalid proof, final-format rejection and incomplete teaching feature audit', () => {
+  const { request } = fixture();
+  let pool: import('./competition').CompetitionPool | undefined;
+  compete({
+    ...request,
+    observeCandidates: (value) => {
+      pool = value;
+    },
+  });
+  if (!pool) throw Error('Missing checked pool');
+  const valid = { solution: { steps: [{ note: 'An actual mathematical explanation', cues: [{ kind: 'point', point: 'A' }] }] } };
+  const records = compareTeachingPool(
+    {
+      ...pool,
+      candidates: [
+        { ...pool.candidates[0], finalize: () => valid },
+        {
+          ...pool.candidates[1],
+          finalize: () => {
+            throw Error('Formula cannot fit');
+          },
+        },
+        {
+          ...pool.candidates[0],
+          candidate: { ...pool.candidates[0].candidate, root: { ...pool.candidates[0].candidate.root, fact: 'foreign' } },
+          finalize: () => valid,
+        },
+        {
+          ...pool.candidates[0],
+          plan: { ...pool.candidates[0].plan, snapshot: { ...pool.candidates[0].plan.snapshot, sources: {} } },
+          finalize: () => valid,
+        },
+      ],
+    },
+    TEACHING_WEIGHTS,
+  );
+  expect(records[0].status).toBe('publishable');
+  expect(records[1]).toMatchObject({ status: 'format-rejected', reason: expect.stringContaining('cannot fit') });
+  expect(records[2].status).toBe('replay-rejected');
+  expect(records[3].status).toBe('replay-rejected');
+  expect(teachingPromotionGate(records, []).ready).toBe(false);
+});
+
+describe('engineering engine routing', () => {
+  it('preserves compact nonsection defaults and accepts the explicit compact control', () => {
+    const { request } = fixture();
+    const ordinary = compete(request);
+    expect(searchMock.mock.calls.every(([r]) => r.workspace === undefined)).toBe(true);
+    const ordinaryLimits = searchMock.mock.calls.map(([r]) => r.limits);
+    searchMock.mockClear();
+    const explicit = compete({ ...request, engine: 'compact' });
+    expect(explicit).toEqual(ordinary);
+    expect(searchMock.mock.calls.map(([r]) => r.limits)).toEqual(ordinaryLimits);
+    for (const [r] of searchMock.mock.calls) {
+      expect(r.workspace).toBeUndefined();
+      expect(r.retainWorkspace).toBeUndefined();
+    }
+  });
+
+  it('creates a fresh full-registry inference workspace per nonsection plan without donation', () => {
+    const { request } = fixture();
+    const result = compete({ ...request, engine: 'inference' });
+    expect(result.status).toBe('proved');
+    expect(searchMock).toHaveBeenCalledTimes(2);
+    const requests = searchMock.mock.calls.map(([r]) => r);
+    expect(requests[0].workspace).toBeDefined();
+    expect(requests[0].workspace).not.toBe(requests[1].workspace);
+    for (const r of requests) {
+      expect(r.retainWorkspace).toBeUndefined();
+      expect(r.workspace!.edges).toHaveLength(0);
+      expect(r.workspace!.registry).toEqual(request.registry);
+      expect(r.workspace!.matches(r.snapshot, request.context, request.registry, request.authority)).toBe(true);
+      expect(r.context).toEqual(request.context);
+      expect(r.goalPolicy).toBe(request.plans.find((p) => p.snapshot === r.snapshot && p.rules === r.rules)!.goalPolicy);
+    }
+  });
+
+  it('rejects unknown runtime engine selectors before search', () => {
+    const { request } = fixture();
+    expect(compete({ ...request, engine: 'unknown' as 'compact' })).toMatchObject({
+      status: 'invalid-input',
+      reason: 'plans',
+      attempts: [],
+    });
+    expect(searchMock).not.toHaveBeenCalled();
+  });
+});
+
+it('keeps default section archive routing while explicit engine runs remain isolated', () => {
+  const { request, a, b } = fixture();
+  const snapshot = freezeSnapshot({ ...a.plan.snapshot, section: { kind: 'section', plane: 'base', goalCorners: [] } });
+  const plans = [a.plan, b.plan].map((p) => ({ ...p, snapshot }));
+  searchMock.mockImplementation((r) => {
+    if (r.workspace) r.retainWorkspace?.(r.workspace);
+    return missed();
+  });
+  compete({ ...request, plans });
+  const defaults = searchMock.mock.calls.map(([r]) => r.workspace);
+  expect(defaults[0]).toBeDefined();
+  expect(defaults[1]).toBe(defaults[0]);
+  searchMock.mockClear();
+  compete({ ...request, plans, engine: 'compact' });
+  expect(searchMock.mock.calls.every(([r]) => r.workspace === undefined)).toBe(true);
+  searchMock.mockClear();
+  compete({ ...request, plans, engine: 'inference' });
+  expect(searchMock.mock.calls[0][0].workspace).not.toBe(searchMock.mock.calls[1][0].workspace);
+  expect(searchMock.mock.calls.every(([r]) => r.retainWorkspace === undefined)).toBe(true);
 });

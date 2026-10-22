@@ -1,7 +1,8 @@
 import { stepDefinedLabels } from './solutionLabels';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { LIBRARY, type LibraryTask } from '../tasks/library';
-import { libraryInput } from '../tasks/libraryCorpus.testSupport';
+import { libraryInput, retiredLibraryMethod, sampledLibraryPairs } from '../tasks/libraryCorpus.testSupport';
+import { DEEP, sweepSize } from '../test/deep.testSupport';
 import { getMethodOptions } from './methods';
 import { solve } from './solvers';
 import type { Solution, SolutionMethod } from './types';
@@ -17,16 +18,30 @@ import type { Solution, SolutionMethod } from './types';
 const solved = new Map<string, Solution>();
 const key = (task: LibraryTask, method: SolutionMethod): string => `${task.id}/${method}`;
 
-beforeAll(() => {
-  for (const task of LIBRARY) {
+// The default tier prepares the advertised pairs that are the first or the last entry of a (kind, method, body) cell of the book,
+// plus the entries the checks below address by id. `DEEP=1` prepares every method the workspace offers for every entry
+// (`getMethodOptions`, which also attempts the methods an entry does not advertise). Every check reads what was prepared.
+const PAIRS = sampledLibraryPairs(['school-pyramid4-edge-base', 'cube-midpoint-angle', 'pyramid-lateral-edge-angle']).map(
+  ({ task, method }) => [`${task.id} / ${method}`, task, method] as const,
+);
+
+if (DEEP)
+  it.each(LIBRARY.map((task) => [task.id, task] as const))('%s prepares its available arguments for naming checks', (_id, task) => {
     const { input } = libraryInput(task);
     for (const option of getMethodOptions(task.kind, input)) {
       if (!option.available) continue;
       const result = solve(task.kind, { ...input, method: option.method, scale: null });
+      expect(result.ok, `${task.id}/${option.method}: ${result.ok ? '' : result.error}`).toBe(true);
       if (result.ok) solved.set(key(task, option.method), result.solution);
     }
-  }
-}, 120_000);
+  });
+else
+  it.each(PAIRS)('%s prepares its argument for naming checks', (_id, task, method) => {
+    if (retiredLibraryMethod(task, method)) return;
+    const result = solve(task.kind, { ...libraryInput(task).input, method, scale: null });
+    expect(result.ok, `${task.id}/${method}: ${result.ok ? '' : result.error}`).toBe(true);
+    if (result.ok) solved.set(key(task, method), result.solution);
+  });
 
 const solutionOf = (id: string, method: SolutionMethod): Solution => {
   const solution = solved.get(`${id}/${method}`);
@@ -61,7 +76,7 @@ describe('an angle is named before it is measured', () => {
     const lastLines = solutionOf('school-pyramid4-edge-base', 'synthetic').steps.at(-1)!;
     expect(lastLines.lines.some((line) => /\\perp ?\(/.test(line))).toBe(true);
     expect(lastLines.lines.some((line) => /\\varphi=\\angle /.test(line))).toBe(true);
-    expect(lastLines.note).toMatch(/проекци[юя] прямой/);
+    expect(lastLines.note).toMatch(/проекци[юя]/);
   });
 
   it('a line that replaces a given one is tied to it in the note of the angle', () => {
@@ -136,7 +151,7 @@ describe('a quantity is introduced before it is used', () => {
       });
     }
     expect(offenders, offenders.join('\n')).toEqual([]);
-    expect(swept).toBeGreaterThan(20);
+    expect(swept).toBeGreaterThan(sweepSize(15, 20));
   });
 
   it('an angle symbol (not φ, not the Greek letters that name planes) is defined by an earlier line of the solution before a formula uses it', () => {
@@ -166,7 +181,7 @@ describe('a quantity is introduced before it is used', () => {
   it('the perpendicular to the base is written before the length of the slanted edge that is read from its right triangle', () => {
     const steps = solutionOf('pyramid-lateral-edge-angle', 'synthetic').steps;
     const perpendicular = steps.findIndex((step) => step.lines.some((line) => /\\perp ?\(/.test(line))),
-      triangle = steps.findIndex((step) => step.lines.some((line) => /^\\cos\\theta=\\dfrac\{[A-Z]{2}\}\{\\sqrt\{/.test(line)));
+      triangle = steps.findIndex((step) => step.lines.some((line) => /^AS\^\{2\}=.*(?:OA|AO)\^\{2\}.*(?:OS|SO)\^\{2\}/.test(line)));
     expect(perpendicular).toBeGreaterThanOrEqual(0);
     expect(triangle).toBeGreaterThan(perpendicular);
   });

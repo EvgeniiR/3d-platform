@@ -240,12 +240,13 @@ function parallelepiped(snapshot: ProofSnapshot, proof: ReplayedProof): SectionT
     L = meet.binding.point,
     boundary = one('section.boundary'),
     intercept = one('section.parallel-intercept'),
-    scale = one('section.scale-length');
+    scale = one('section.scale-length', (a) => !sameLine(a.binding.first, [B, C]));
   if (!sameLine(meet.binding.carrier, [B, B1]) || meet.binding.through !== K || !sameLine(meet.binding.direction, [B1, C1]))
     throw Error('Unexpected parallelepiped source correspondence');
   const eq = (line: LineRef) => one('metric.equal-segment', (a) => sameLine(a.binding.second, line));
   const base = eq([A1, D1]),
-    bc = eq([B, C]),
+    // The opposite base edge follows from the proved directed scale of the parallelogram as a scaled length.
+    bc = one('section.scale-length', (a) => sameLine(a.binding.first, [B, C]) && sameLine(a.binding.second, [A1, D1])),
     cc = eq([C, C1]),
     dd = eq([D, D1]);
   b.stage(
@@ -260,7 +261,7 @@ function parallelepiped(snapshot: ProofSnapshot, proof: ReplayedProof): SectionT
       row(boundary, (n) => `\\Sigma=${boundary.binding.cycle.map(n.tex).join('')}`),
       equalRow(b, base),
       scaleRow(b, scale),
-      equalRow(b, bc),
+      scaleRow(b, bc),
       equalRow(b, cc),
       equalRow(b, dd),
     ],

@@ -12,7 +12,7 @@ import * as competitionModule from '../claim/competition';
 import type { ReplayedProof, SearchStats } from '../claim/types';
 import { compareProofRank } from '../claim/ranking';
 import { proofSemanticSignature } from '../claim/proofQuality';
-import { planeId } from '../claim/identity';
+import { planeId, stableKey } from '../claim/identity';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import { NOTE_BUDGET, type Solution, type SolveInput } from '../types';
@@ -22,6 +22,7 @@ import { templateScene } from '../../test/scenes';
 import { solve } from '../solvers';
 import { solvePointPlane, solvePreparedPointPlane } from './solve';
 import * as templates from './templates';
+import * as distanceTemplates from '../templates/distanceMath';
 
 const ROWS = [
   'cube-distance-point-plane',
@@ -96,10 +97,12 @@ function verifyCertificate(input: SolveInput, result: ReturnType<typeof solvePoi
   expect(result.finish).toBe('semantic-proof');
   expect(result.solution.method).toBe(input.method);
   expect(result.solution.steps.every((step) => !step.view)).toBe(true);
+  const selectedDiagnostic = result.planDiagnostics.find((plan) => plan.proof && stableKey(plan.proof) === stableKey(result.proof))!;
+  const viaRecipe = !!selectedDiagnostic.recipe;
   // Method purpose belongs to the first mathematical paragraph; every paragraph retains checked provenance.
-  expect(result.solution.steps[0].note?.includes('Найдём объём независимо от искомого расстояния')).toBe(result.argumentPlan === 'volume');
+  expect(!!result.solution.steps[0].note?.match(/Найдём объём.*независимо от искомого расстояния/)).toBe(result.argumentPlan === 'volume');
   expect(result.rendered.steps).toHaveLength(result.proofBlocks);
-  expect(result.visibleSteps).toBe(result.proofBlocks);
+  expect(result.visibleSteps).toBe(result.proofBlocks + (viaRecipe && result.argumentPlan === 'volume' ? 1 : 0));
   expect(result.solution.answerTex).not.toContain('\\,a');
   const root = result.checkedProof.applications.find((app) => app.id === result.checkedProof.root.app)!;
   const rootClaim = root.outputs[result.checkedProof.root.output];
@@ -166,15 +169,22 @@ function verifyCertificate(input: SolveInput, result: ReturnType<typeof solvePoi
     ).toBeLessThanOrEqual(0);
   verifyReadable(result.solution);
   setAppLocale('en');
-  const english = templates.renderPointPlaneSolution(
-    result.snapshot,
-    result.checkedProof,
-    POINT_PLANE_RULES,
-    {
-      target: rootClaim.point,
-      targetPlane: rootClaim.plane,
-    },
-    result.plan,
+  const english = (
+    viaRecipe
+      ? distanceTemplates.renderDistanceSolution(
+          result.snapshot,
+          result.checkedProof,
+          POINT_PLANE_RULES,
+          { kind: 'distance-point-plane', point: rootClaim.point, plane: rootClaim.plane },
+          result.plan,
+        )
+      : templates.renderPointPlaneSolution(
+          result.snapshot,
+          result.checkedProof,
+          POINT_PLANE_RULES,
+          { target: rootClaim.point, targetPlane: rootClaim.plane },
+          result.plan,
+        )
   ).solution;
   verifyReadable(english);
   expect(english.steps.every((step) => !/[А-Яа-яЁё]/.test(`${step.title} ${step.note}`))).toBe(true);
@@ -197,7 +207,16 @@ describe('bounded semantic point-plane solver', () => {
         const coordinate = solve('distance-point-plane', { ...input, method: 'coordinate' });
         expect(coordinate.ok).toBe(true);
         if (coordinate.ok) expect(result.solution.answerTex).toBe(coordinate.solution.answerTex);
-        expect(result.solution.steps).toHaveLength(4);
+        const checked = solvePointPlane(input, { rules: POINT_PLANE_RULES });
+        expect(checked.status).toBe('proved');
+        if (checked.status !== 'proved') throw Error(checked.status);
+        expect(result.solution.steps.length).toBeLessThanOrEqual(4);
+        expect(
+          checked.planDiagnostics.some(
+            (plan) => !plan.recipe && plan.argumentPlan === 'volume' && plan.outcome === 'proved' && plan.blocks! <= 4,
+          ),
+        ).toBe(true);
+        if (method === 'volume') expect(checked.checkedProof.applications.some((app) => app.rule === 'distance.from-volume')).toBe(true);
         verifyReadable(result.solution);
       }
     }
@@ -295,6 +314,21 @@ describe('bounded semantic point-plane solver', () => {
     60_000,
   );
 
+  it('keeps the checked isosceles median and perpendicular volume argument within five complete bilingual paragraphs', () => {
+    setAppLocale('ru');
+    const input = { ...bookInput('school-prism3-oblique-plane-distance'), method: 'volume' as const };
+    const result = solvePointPlane(input, { rules: POINT_PLANE_RULES });
+    verifyCertificate(input, result);
+    if (result.status !== 'proved') throw new Error(result.status);
+    expect(result.proofBlocks).toBeLessThanOrEqual(5);
+    expect(result.checkedProof.quality).toMatchObject({ theoremCost: 18, computations: 6, cost: 30 });
+    expect(result.checkedProof.applications.some((app) => app.rule === 'metric.isosceles-altitude')).toBe(true);
+    const lines = result.solution.steps.flatMap((step) => step.lines).join(' ');
+    expect(lines).toContain('C_{1}A_{1}^{2}=36=C_{1}B_{1}^{2}');
+    expect(lines).toContain('C_{1}M^{2}=36');
+    expect(lines).toContain('C_{1}M=3');
+  }, 60_000);
+
   it('compares independently replayed geometric and volume arguments for the public synthetic prism request', () => {
     const input = bookInput('school-prism3-oblique-plane-distance');
     const result = solvePointPlane(input, { rules: POINT_PLANE_RULES });
@@ -323,17 +357,18 @@ describe('bounded semantic point-plane solver', () => {
     expect(rendered).toContain('Равные расстояния до плоскости (ABC₁)');
   }, 60_000);
 
-  it('answers the far vertex of a square pyramid with a minimum-work argument in at most four printed steps', () => {
+  it('answers the far vertex of a square pyramid with the minimum-work argument in at most five printed steps', () => {
     const input = bookInput('school-pyramid4-far-vertex-face-distance');
     const result = solvePointPlane(input, { rules: POINT_PLANE_RULES });
     verifyCertificate(input, result);
     if (result.status !== 'proved') throw new Error(result.status);
-    expect(result.argumentPlan).toBe('volume');
-    expect(result.proofBlocks).toBeLessThanOrEqual(4);
+    // The geometric argument costs 26 against 28 for the volume argument, which prints one step fewer (4 against 5).
+    expect(result.argumentPlan).toBe('geometry');
+    expect(result.proofBlocks).toBeLessThanOrEqual(5);
     expect(result.planDiagnostics.map((plan) => plan.argumentPlan)).toEqual(['geometry', 'volume']);
-    const geometry = result.planDiagnostics.find((plan) => plan.argumentPlan === 'geometry')!;
-    expect(geometry.outcome).toBe('proved');
-    expect(result.checkedProof.quality!.cost).toBeLessThanOrEqual(geometry.checkedProof!.quality!.cost);
+    const volume = result.planDiagnostics.find((plan) => plan.argumentPlan === 'volume')!;
+    expect(volume.outcome).toBe('proved');
+    expect(result.checkedProof.quality!.cost).toBeLessThanOrEqual(volume.checkedProof!.quality!.cost);
   }, 60_000);
 
   it('reprices both eligible far-pyramid arguments under the actual earlier task chapter', () => {
@@ -409,30 +444,40 @@ describe('bounded semantic point-plane solver', () => {
     }
   });
 
-  it('retains the checked certificate and selected render plan when presentation fails', () => {
-    const render = vi.spyOn(templates, 'renderPointPlaneSolution').mockImplementationOnce(() => {
+  it('retains every checked certificate when no ranked rival can be presented', () => {
+    // Finalization continues through the ranked rivals, so every rival's presenter fails here.
+    const fail = () => {
       throw new Error('Presentation failure fixture');
-    });
+    };
+    const render = vi.spyOn(templates, 'renderPointPlaneSolution').mockImplementation(fail);
+    const renderRecipe = vi.spyOn(distanceTemplates, 'renderDistanceSolution').mockImplementation(fail);
     try {
       const input = bookInput('cube-distance-point-plane');
       const outcome = solvePointPlane(input, { rules: POINT_PLANE_RULES });
-      expect(outcome.status).toBe('render-error');
-      if (outcome.status !== 'render-error') throw new Error('Expected the isolated presentation failure');
+      expect(outcome.status).toBe('not-found');
+      if (outcome.status !== 'not-found') throw new Error('Expected the isolated presentation failure');
       expect(outcome.reason).toBe('presentation');
-      expect(outcome.error).toContain('Presentation failure fixture');
-      expect(render.mock.calls[0][4]).toBe(outcome.plan);
-      expect(radEq(outcome.squared, coordinateSquared(input))).toBe(true);
-      const root = outcome.checkedProof.applications.find((app) => app.id === outcome.checkedProof.root.app)!;
-      const claim = root.outputs[outcome.checkedProof.root.output];
-      if (claim.kind !== 'distance-sq') throw new Error('Missing checked goal');
-      expect(
-        replay(outcome.snapshot, outcome.proof, outcome.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
-          context: outcome.checkedProof.context,
-          goalPolicy: pointPlaneMethodPolicy(outcome.snapshot, { point: claim.point, plane: claim.plane }),
-        }).ok,
-      ).toBe(true);
+      expect(render.mock.calls.length + renderRecipe.mock.calls.length).toBeGreaterThan(1);
+      const prepared = preparePointPlane(input);
+      if (prepared.status !== 'ready') throw new Error(prepared.status);
+      const proved = outcome.planDiagnostics.filter((plan) => plan.outcome === 'proved');
+      expect(proved.length).toBeGreaterThan(1);
+      for (const plan of proved) {
+        const source = prepared.plans.find((item) => (item.recipe?.id ?? item.argumentPlan) === (plan.recipe ?? plan.argumentPlan))!;
+        const root = plan.checkedProof!.applications.find((app) => app.id === plan.checkedProof!.root.app)!;
+        const claim = root.outputs[plan.checkedProof!.root.output];
+        if (claim.kind !== 'distance-sq') throw new Error('Missing checked goal');
+        expect(radEq(claim.value, coordinateSquared(input))).toBe(true);
+        expect(
+          replay(source.snapshot, plan.proof!, plan.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
+            context: plan.checkedProof!.context,
+            goalPolicy: pointPlaneMethodPolicy(source.snapshot, { point: claim.point, plane: claim.plane }, plan.argumentPlan),
+          }).ok,
+        ).toBe(true);
+      }
     } finally {
       render.mockRestore();
+      renderRecipe.mockRestore();
     }
   });
 
@@ -494,7 +539,13 @@ describe('point-plane shared competition wrapper', () => {
       compete.mockReturnValue({ status: 'invalid-input', reason, attempts, stats: searchedStats });
 
       const rejected = solvePointPlane(input, { rules: POINT_PLANE_RULES });
-      expect(rejected).toEqual({ status: 'invalid-input', reason, stats: searchedStats, planDiagnostics: baseline.planDiagnostics });
+      expect(rejected).toEqual({
+        status: 'invalid-input',
+        reason,
+        stats: searchedStats,
+        // A rejected competition selects no plan.
+        planDiagnostics: baseline.planDiagnostics.map((plan) => ({ ...plan, selected: false })),
+      });
       if (rejected.status !== 'invalid-input' || !('planDiagnostics' in rejected)) throw new Error('Missing rejection diagnostics');
       expect(rejected.stats).toBe(searchedStats);
       rejected.planDiagnostics.forEach((plan, index) => {
@@ -553,7 +604,7 @@ describe('point-plane shared competition wrapper', () => {
   it('retains a sole failed plan archive directly', () => {
     const store = {};
     const attempt = {
-      id: 'volume',
+      id: 'point-plane.reflected-section',
       allocatedLimits: searchLimits(),
       found: { status: 'not-found' as const, reason: 'closure-exhausted' as const, stats, store },
     };

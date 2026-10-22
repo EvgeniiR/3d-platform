@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { displayName, lengthAnswer, rootValue } from '../math/format';
 import { parseExact } from '../math/parse';
 import { radDiv, radIsZero, radSquare } from '../math/rad';
@@ -10,6 +10,7 @@ import { addPoint } from '../model/sceneObjects';
 import type { Scene } from '../model/types';
 import { solve } from './solvers';
 import { NOTE_BUDGET, type Pt, type SolveInput } from './types';
+import { sweepSize } from '../test/deep.testSupport';
 import { templateScene } from '../test/scenes';
 
 /** Exact line-distance oracles survive retirement of the old projection routes. */
@@ -51,41 +52,59 @@ function geometric(item: Figure, l1: Pt[], l2: Pt[], method: 'synthetic' | 'coor
 }
 
 describe('skew distances after projection-route retirement', () => {
-  it('agrees with the exact coordinate distance across the figure grid wherever the geometric proof answers', () => {
-    expect(SKEW_ACTIVATION_ENABLED).toBe(true);
-    let geometricSolved = 0;
-    for (const item of FIGURES()) {
-      let checked = 0;
+  describe('sampled strictly skew line pairs', () => {
+    // Registration evaluates only exact incidence predicates; solver work stays in individual tests.
+    const figures = FIGURES().map((item) => {
       const lines = pairs(item.points);
-      const stride = item.points.length > 12 ? 4 : 1;
-      pairs(lines).forEach(([l1, l2], index) => {
-        if (index % stride !== 0) return;
+      // The default tier takes one pair in three of the small figures; `DEEP=1` takes every pair.
+      const stride = item.points.length > 12 ? 4 : sweepSize(3, 1);
+      const cells = pairs(lines).flatMap(([l1, l2], index) => {
+        if (index % stride !== 0) return [];
         const cross = vCross(vSub(l1[1].position, l1[0].position), vSub(l2[1].position, l2[0].position));
         const normalSquare = vLenSq(cross);
         const triple = vDot(vSub(l2[0].position, l1[0].position), cross);
         // Strictly skew lines avoid incidence answers which precede method dispatch.
-        if (radIsZero(normalSquare) || radIsZero(triple)) return;
+        if (radIsZero(normalSquare) || radIsZero(triple)) return [];
         const label = `${item.label}: ${l1.map((p) => displayName(p.name)).join('')} and ${l2.map((p) => displayName(p.name)).join('')}`;
-        const square = radDiv(radSquare(triple), normalSquare)!;
+        return [{ item, l1, l2, label, square: radDiv(radSquare(triple), normalSquare)! }];
+      });
+      return { item, cells };
+    });
+    const cells = figures.flatMap((entry) => entry.cells);
+    let checked = 0;
+    let geometricSolved = 0;
+    beforeAll(() => {
+      checked = 0;
+      geometricSolved = 0;
+    });
+    it.each(figures)('retains strictly skew cases for $item.label', ({ cells }) => {
+      expect(SKEW_ACTIVATION_ENABLED).toBe(true);
+      expect(cells.length).toBeGreaterThan(0);
+    });
+    it.each(cells)(
+      'agrees with the exact coordinate distance for $label wherever the geometric proof answers',
+      ({ item, l1, l2, label, square }) => {
         const coordinate = geometric(item, l1, l2, 'coordinate');
         expect(coordinate.ok, label).toBe(true);
         if (!coordinate.ok) return;
         expect(coordinate.solution.answerTex, label).toBe(`d = ${lengthAnswer(rootValue(square))}`);
-        // The geometric argument either reaches the very same distance or declines in the standard words; it never answers differently.
+        // The geometric argument reaches the same distance or declines in the standard words.
         const result = geometric(item, l1, l2);
         if (result.ok) {
           expect(result.solution.answerTex, label).toBe(coordinate.solution.answerTex);
           geometricSolved++;
-        } else expect(result.error, label).toMatch(/доказательств/);
+        } else expect(result.error, label).toMatch(/перпендикуляр|доказательств/);
         for (const step of coordinate.solution.steps) {
           expect(step.lines.length, label).toBeGreaterThan(0);
           expect(step.note?.length ?? 0, label).toBeLessThanOrEqual(NOTE_BUDGET);
         }
         checked++;
-      });
-      expect(checked, item.label).toBeGreaterThan(0);
-    }
-    expect(geometricSolved).toBeGreaterThan(0);
+      },
+    );
+    afterAll(() => {
+      expect(checked).toBe(cells.length);
+      expect(geometricSolved).toBeGreaterThan(0);
+    });
   });
 
   it.each([
@@ -98,8 +117,9 @@ describe('skew distances after projection-route retirement', () => {
     expect(coordinate.ok).toBe(true);
     if (coordinate.ok) expect(coordinate.solution.answerTex).toBe(`d = ${lengthAnswer(rootValue(parseExact(answer)))}`);
     const school = geometric(item, named(first), named(second));
-    // These two admitted configurations stay with the coordinate argument: the geometric proof declines them in words.
-    expect(school.ok).toBe(false);
-    if (!school.ok) expect(school.error.trim().length).toBeGreaterThan(0);
+    if (school.ok) {
+      expect(school.solution.answerTex).toBe(coordinate.ok ? coordinate.solution.answerTex : '');
+      expect(school.diagnostics?.kind).toBe('semantic-proof');
+    } else expect(school.error.trim().length).toBeGreaterThan(0);
   });
 });

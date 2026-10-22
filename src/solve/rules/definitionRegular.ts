@@ -1,3 +1,6 @@
+import { tetrahedronEdges } from '../claim/sectionTruth';
+import { radEq, radSign } from '../../math/rad';
+import { figureCapabilities, tetrahedronRegularityPremises } from './figureCapabilities';
 import { planeTriple } from '../claim/planes';
 import { compare, factKey } from '../claim/identity';
 import type { Claim, Cycle, FigureSource, ProofSnapshot, Square } from '../claim/types';
@@ -6,7 +9,8 @@ import { validateFigureSource } from './figureSources';
 import { nativeFaceIncidence } from './definitionBoxPrism';
 export { pyramidStatedHeight } from './pilotSquarePyramid';
 
-function cycles(figure: FigureSource): readonly Cycle[] {
+function cycles(figure: FigureSource | null): readonly Cycle[] {
+  if (!figure) return [];
   if (figure.kind === 'regular-prism') return [figure.bottom, figure.top];
   if (figure.kind === 'regular-pyramid') return [figure.base];
   if (figure.kind === 'regular-tetrahedron')
@@ -22,7 +26,7 @@ export const definitionRegularBase = makeRule({
   cost: 0,
   *bindings(view) {
     if (!view.snapshot.figure) return;
-    for (const cycle of [...cycles(view.snapshot.figure)].sort((a, b) =>
+    for (const cycle of [...cycles(figureCapabilities(view.snapshot.figure)!)].sort((a, b) =>
       compare(factKey({ kind: 'regular-polygon', cycle: a }), factKey({ kind: 'regular-polygon', cycle: b })),
     ))
       yield { kind: 'definition.regular-base', source: 'figure', cycle };
@@ -30,7 +34,7 @@ export const definitionRegularBase = makeRule({
   bound: {
     domain(view, binding) {
       if (binding.source !== 'figure' || !view.snapshot.figure) return false;
-      for (const cycle of cycles(view.snapshot.figure)) {
+      for (const cycle of cycles(figureCapabilities(view.snapshot.figure)!)) {
         if (!view.spend()) return false;
         // Pay for the variable native cycle before canonical comparison.
         for (const _point of cycle) if (!view.spend()) return false;
@@ -39,13 +43,13 @@ export const definitionRegularBase = makeRule({
       }
       return false;
     },
-    *select() {
-      yield [];
+    *select(view) {
+      yield tetrahedronRegularityPremises(view.snapshot);
     },
   },
-  hypotheses: () => [],
+  hypotheses: (snapshot) => tetrahedronRegularityPremises(snapshot),
   conclude(snapshot, binding) {
-    const figure = validateFigureSource(snapshot);
+    const figure = figureCapabilities(validateFigureSource(snapshot));
     if (!figure || binding.source !== 'figure' || !cycles(figure).some((cycle) => sameCycle(cycle, binding.cycle))) return null;
     const claims: Claim[] = [{ kind: 'regular-polygon', cycle: binding.cycle }, ...nativeFaceIncidence(snapshot, binding.cycle)];
     if (binding.cycle.length === 4) {
@@ -61,7 +65,7 @@ export const definitionRegularBase = makeRule({
   },
 });
 function heightBase(snapshot: ProofSnapshot, apex: string, base: string): Cycle | null {
-  const figure = validateFigureSource(snapshot),
+  const figure = figureCapabilities(validateFigureSource(snapshot)),
     triple = planeTriple(snapshot, base);
   if (!figure || !triple) return null;
   if (figure.kind === 'regular-pyramid' && figure.apex === apex && triple.every((point) => figure.base.includes(point))) return figure.base;
@@ -79,7 +83,7 @@ export const pyramidHeightDirection = makeRule({
   chapter: 'foundations',
   cost: 0,
   *bindings(view) {
-    const figure = view.snapshot.figure;
+    const figure = figureCapabilities(view.snapshot.figure);
     if (!figure || (figure.kind !== 'regular-pyramid' && figure.kind !== 'regular-tetrahedron')) return;
     const centres = new Map<string, Set<string>>();
     for (const { claim } of view.facts) {
@@ -108,7 +112,39 @@ export const pyramidHeightDirection = makeRule({
       cycle.length === 4
         ? findClaim(facts, 'centre', (claim) => claim.point === binding.centre && sameCycle(claim.square, cycle))
         : undefined;
-    return legacy ? [legacy] : [{ kind: 'polygon-centre', point: binding.centre, cycle }];
+    return [
+      ...(legacy ? [legacy] : [{ kind: 'polygon-centre' as const, point: binding.centre, cycle }]),
+      ...tetrahedronRegularityPremises(snapshot),
+    ];
   },
   conclude: (_snapshot, binding) => result({ kind: 'line-perp-plane', line: line(binding.apex, binding.centre), plane: binding.base }),
+});
+
+/** The six authored metric premises establish regularity; coordinates can only reject. */
+export const recognizeRegularTetrahedron = makeRule({
+  id: 'recognition.regular-tetrahedron',
+  family: 'definition',
+  chapter: 'foundations',
+  cost: 1,
+  print: 'step',
+  *bindings(view) {
+    const f = view.snapshot.figure;
+    if (f?.kind === 'six-edge-tetrahedron') yield { kind: 'recognition.regular-tetrahedron', vertices: f.vertices };
+  },
+  hypotheses(snapshot, binding, facts) {
+    const f = validateFigureSource(snapshot);
+    if (
+      f?.kind !== 'six-edge-tetrahedron' ||
+      factKey({ kind: 'regular-tetrahedron', vertices: f.vertices }) !==
+        factKey({ kind: 'regular-tetrahedron', vertices: binding.vertices })
+    )
+      return null;
+    const lengths = tetrahedronEdges(f.vertices).map((segment) =>
+      findClaim(facts, 'length-sq', (claim) => factKey({ ...claim, segment }) === factKey(claim) && radSign(claim.value) > 0),
+    );
+    if (lengths.some((claim) => !claim)) return null;
+    const retained = lengths.filter((claim): claim is Extract<Claim, { kind: 'length-sq' }> => !!claim);
+    return retained.every((claim) => radEq(claim.value, retained[0].value)) ? retained : null;
+  },
+  conclude: (_snapshot, binding) => result({ kind: 'regular-tetrahedron', vertices: binding.vertices }),
 });

@@ -15,8 +15,23 @@ const HALF_NOTE = 'Середина делит отрезок на две рав
 export function sectionIsMidline(app: Application): boolean {
   return app.binding.kind === 'section.thales-converse' && app.outputs.some((c) => c.kind === 'directed-scale' && radEq(c.scale, HALF));
 }
+/**
+ * The checked relation concerns directions. When both carriers hold the same named point, the second segment lies on the
+ * first line (uniqueness of the parallel through that point): the card shows that point on the line, as the scalar renderer does.
+ * `undefined` means there is no such point to show; `null` means the carriers share no point.
+ */
+function transferCollinear(app: Application): string | null | undefined {
+  const b = app.binding;
+  if (b.kind !== 'parallel.perpendicular-transfer' || !b.first.some((point) => b.second.includes(point))) return null;
+  return b.second.find((point) => !b.first.includes(point));
+}
 function semanticNote(app: Application): string | undefined {
   if (sectionIsMidline(app)) return MIDLINE_NOTE;
+  const collinear = transferCollinear(app);
+  if (collinear !== null && app.binding.kind === 'parallel.perpendicular-transfer')
+    return collinear
+      ? 'Указанные точки лежат на одной прямой, поэтому прямой угол с её направлением сохраняется.'
+      : 'Отрезки совпадают, поэтому прямой угол с их направлением сохраняется.';
   if (app.binding.kind === 'section.division-scale' && app.outputs.some((c) => c.kind === 'directed-scale' && radEq(c.scale, HALF)))
     return HALF_NOTE;
   return NOTES[app.rule];
@@ -161,6 +176,7 @@ export function sectionSemanticProfile(app: Application, proof: ReplayedProof): 
     case 'section.direction-contained':
       return 0;
     case 'parallel.perpendicular-transfer':
+      return transferCollinear(app) ? 2 : 1;
     case 'perpendicular.three':
     case 'incidence.noncollinear-plane':
     case 'position.division-outside':
@@ -199,6 +215,10 @@ export function createSectionSemanticTemplate(snapshot: ProofSnapshot, proof: Re
         break;
       case 'parallel.perpendicular-transfer':
         title = tr('Перпендикулярные направления');
+        {
+          const other = transferCollinear(app);
+          if (other) g.add(`${g.names.tex(other)}\\in (${g.segment(binding.first)})`);
+        }
         g.add(`${g.segment(binding.normal)}\\perp ${g.segment(binding.second)}`);
         break;
       case 'perpendicular.three':

@@ -1,8 +1,8 @@
 /** Area relations consume complete incidence and metric certificates. */
 import { RAD_ONE, radAdd, radDiv, radEq, radFromInt, radIsZero, radMul, radSign, radSqrt, radSquare, radSub } from '../../math/rad';
 import { factKey } from '../claim/identity';
-import type { Claim, Cycle, RuleBinding, RuleView } from '../claim/types';
-import { direction, findClaim, makeRule, orthogonal, result, sameLine } from './pilotIncidence';
+import type { Claim, Cycle, LineRef, ProofSnapshot, RuleBinding, RuleView } from '../claim/types';
+import { direction, findClaim, line, makeRule, matchingShape, orthogonal, result, sameLine } from './pilotIncidence';
 
 type AreaBinding = Extract<RuleBinding, { kind: 'section.area-homothety' | 'section.area-parallel-bases' }>;
 const validCycle = (cycle: Cycle) => cycle.length >= 3 && cycle.length <= 40 && new Set(cycle).size === cycle.length;
@@ -72,6 +72,38 @@ export const sectionAreaHomothety = makeRule({
     return checked ? result(checked.output) : null;
   },
 });
+
+function parallelBasesHypotheses(
+  snapshot: ProofSnapshot,
+  { cycle, bases, vertex, foot }: Extract<AreaBinding, { kind: 'section.area-parallel-bases' }>,
+  length: (segment: LineRef) => Extract<Claim, { kind: 'length-sq' }> | undefined,
+): readonly Claim[] | null {
+  if (
+    cycle.length !== 4 ||
+    !validCycle(cycle) ||
+    !bases[1].includes(vertex) ||
+    vertex === foot ||
+    !direction(snapshot, bases[0]) ||
+    !direction(snapshot, bases[1]) ||
+    !direction(snapshot, [vertex, foot])
+  )
+    return null;
+  const edge = (line: LineRef) => cycle.findIndex((point, i) => sameLine(line, [point, cycle[(i + 1) % 4]]));
+  const first = edge(bases[0]),
+    second = edge(bases[1]);
+  if (first < 0 || second < 0 || (first + 2) % 4 !== second) return null;
+  const [u, v, h] = [...bases, [vertex, foot] as const].map(length);
+  if (!u || !v || !h || !radSqrt(radMul(u.value, v.value))) return null;
+  return [
+    convex(cycle),
+    { kind: 'parallel-directions', first: bases[0], second: bases[1] },
+    { kind: 'on-line', point: foot, line: bases[0] },
+    orthogonal([vertex, foot], bases[0]),
+    u,
+    v,
+    h,
+  ];
+}
 export const sectionAreaParallelBases = makeRule({
   id: 'section.area-parallel-bases',
   family: 'planimetry',
@@ -81,18 +113,32 @@ export const sectionAreaParallelBases = makeRule({
   *bindings(view) {
     // Explicit requests remain optional acceleration; the theorem's mathematical
     // roles can be enumerated from any proved quadrilateral and known altitude.
-    yield* demanded(view, 'section.area-parallel-bases');
-    for (const { claim } of view.facts) {
+    for (const binding of view.requestedBindings ?? []) {
       if (!view.spend()) return;
-      if (claim.kind !== 'convex-polygon' || claim.cycle.length !== 4) continue;
+      if (binding.kind === 'section.area-parallel-bases') yield binding;
+    }
+    // One stable projection preserves the original fact order within each line.
+    const members = new Map<string, Extract<Claim, { kind: 'on-line' }>[]>();
+    const polygons: Extract<Claim, { kind: 'convex-polygon' }>[] = [];
+    for (const { claim } of view.facts) {
+      if (!view.spend('index')) return;
+      if (claim.kind === 'convex-polygon' && claim.cycle.length === 4) polygons.push(claim);
+      if (claim.kind !== 'on-line' || claim.line[0] === claim.line[1]) continue;
+      const key = JSON.stringify(line(...claim.line));
+      const bucket = members.get(key);
+      if (bucket) bucket.push(claim);
+      else members.set(key, [claim]);
+    }
+    for (const claim of polygons) {
+      if (!view.spend()) return;
       if (view.requestedPolygons && !view.requestedPolygons.some((cycle) => sameCycle(cycle, claim.cycle))) continue;
       const cycle = claim.cycle as readonly [string, string, string, string];
       for (let at = 0; at < 4; at++) {
+        if (!view.spend()) return;
         const first = [cycle[at], cycle[(at + 1) % 4]] as const;
         const second = [cycle[(at + 2) % 4], cycle[(at + 3) % 4]] as const;
-        for (const { claim: incidence } of view.facts) {
+        for (const incidence of members.get(JSON.stringify(line(...first))) ?? []) {
           if (!view.spend()) return;
-          if (incidence.kind !== 'on-line' || !sameLine(incidence.line, first)) continue;
           for (const vertex of second) {
             if (!view.spend()) return;
             if (vertex !== incidence.point)
@@ -102,35 +148,16 @@ export const sectionAreaParallelBases = makeRule({
       }
     }
   },
-  hypotheses(snapshot, { cycle, bases, vertex, foot }, facts) {
-    if (
-      cycle.length !== 4 ||
-      !validCycle(cycle) ||
-      !bases[1].includes(vertex) ||
-      vertex === foot ||
-      !direction(snapshot, bases[0]) ||
-      !direction(snapshot, bases[1]) ||
-      !direction(snapshot, [vertex, foot])
-    )
-      return null;
-    const edge = (line: (typeof bases)[0]) => cycle.findIndex((point, i) => sameLine(line, [point, cycle[(i + 1) % 4]]));
-    const first = edge(bases[0]),
-      second = edge(bases[1]);
-    if (first < 0 || second < 0 || (first + 2) % 4 !== second) return null;
-    const metrics = [...bases, [vertex, foot] as const].map((line) =>
-      findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, line) && radSign(claim.value) > 0),
+  hypotheses(snapshot, binding, facts) {
+    return parallelBasesHypotheses(snapshot, binding, (segment) =>
+      findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, segment) && radSign(claim.value) > 0),
     );
-    const [u, v, h] = metrics;
-    if (!u || !v || !h || !radSqrt(radMul(u.value, v.value))) return null;
-    return [
-      convex(cycle),
-      { kind: 'parallel-directions', first: bases[0], second: bases[1] },
-      { kind: 'on-line', point: foot, line: bases[0] },
-      orthogonal([vertex, foot], bases[0]),
-      u,
-      v,
-      h,
-    ];
+  },
+  discoveryHypotheses(view, binding) {
+    return parallelBasesHypotheses(view.snapshot, binding, (segment) => {
+      for (const claim of matchingShape<'length-sq'>(view, { kind: 'length-sq', segment }, (claim) => radSign(claim.value) > 0))
+        return claim;
+    });
   },
   conclude(_snapshot, { cycle }, premises) {
     const [u, v, h] = premises.slice(4);

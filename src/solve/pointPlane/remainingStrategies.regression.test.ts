@@ -27,11 +27,23 @@ function ready(scene: Scene, point: string, plane: readonly string[]) {
   return prepared;
 }
 
+/** A refusal before search still reports that goal generation found no construction (`prepare.ts`). */
+const OUTSIDE_WITH_EMPTY_GENERATION = {
+  status: 'outside-framework',
+  reason: 'configuration',
+  generation: [
+    { id: 'goal-constructions', examined: 1, generated: 0, capHit: false, limits: { candidates: 8, auxiliaries: 3 } },
+    { id: 'construction-sources', examined: 0, generated: 0, capHit: false, limits: { auxiliaries: 3 } },
+  ],
+};
+
 describe('remaining direct point-plane recipes', () => {
   it('declares native normal reuse across the admitted prism cycles without new auxiliaries', () => {
     for (const n of ['3', '4', '6', '8', '12']) {
-      const plan = ready(templateScene('prism', { n, a: '2', h: '3' }), 'A1', ['A', 'B', 'C']).plans[0];
-      expect(plan.recipe?.id).toBe('point-plane.reuse-perpendicular');
+      const task = ready(templateScene('prism', { n, a: '2', h: '3' }), 'A1', ['A', 'B', 'C']);
+      // The goal-driven native normal is an independent alternative of the declared reuse recipe.
+      expect(task.plans.map((p) => p.recipe?.id)).toEqual(['goal.point-plane-native-normal', 'point-plane.reuse-perpendicular']);
+      const plan = task.plans.find((p) => p.recipe?.id === 'point-plane.reuse-perpendicular')!;
       expect(Object.keys(plan.recipe!.auxiliaries)).toHaveLength(0);
       expect(plan.recipe!.demands.some((d) => d.binding.kind === 'projection.foot-plane')).toBe(true);
     }
@@ -65,7 +77,7 @@ describe('remaining direct point-plane recipes', () => {
       ['R', 'D', 'A1', '3/7'],
     ])
       scene.points.push({ id, name: id, role: 'aux', def: { kind: 'on-line', a, b, t } });
-    expect(preparePointPlane(input(scene, 'C', ['M', 'N', 'R']))).toEqual({ status: 'outside-framework', reason: 'configuration' });
+    expect(preparePointPlane(input(scene, 'C', ['M', 'N', 'R']))).toEqual(OUTSIDE_WITH_EMPTY_GENERATION);
   });
   it('declares a native four-construction projection only with independent box volume', () => {
     const scene = templateScene('box', { a: '2', b: '3', c: '5' });
@@ -112,7 +124,7 @@ describe('remaining point-plane checked proofs', () => {
   });
 });
 
-it('selects independent box volume within fixed public half-quotas', async () => {
+it('selects independent box volume within fixed public equal-share quotas', async () => {
   const { solvePreparedPointPlane } = await import('./solve');
   const task = ready(templateScene('box', { a: '2', b: '3', c: '5' }), 'A', ['C', 'B1', 'D1']);
   const result = solvePreparedPointPlane(task, { rules: POINT_PLANE_RULES });
@@ -120,17 +132,32 @@ it('selects independent box volume within fixed public half-quotas', async () =>
   if (result.status !== 'proved') throw new Error(result.status);
   expect(result.argumentPlan).toBe('volume');
   expect(result.proofBlocks).toBe(5);
-  expect(result.planDiagnostics.map((p) => p.allocatedLimits.proposals)).toEqual([
-    searchLimits().proposals / 2,
-    searchLimits().proposals / 2,
+  const byRecipe = new Map(result.planDiagnostics.map((p) => [p.recipe, p]));
+  // The three projections (one per vertex of the plane as the apex) are independent geometry alternatives.
+  expect([...byRecipe.keys()].sort()).toEqual([
+    'point-plane.box-corners',
+    'point-plane.generic-projection',
+    'point-plane.generic-projection:alternative:2',
+    'point-plane.generic-projection:alternative:3',
   ]);
-  expect(result.planDiagnostics.map((p) => p.allocatedLimits.auxiliaries)).toEqual([4, 3]);
-  // The geometry argument finds a proof within its half-quota, but a dearer and a longer one.
-  const geometry = result.planDiagnostics.find((p) => p.argumentPlan === 'geometry');
-  expect(geometry?.outcome).toBe('proved');
-  expect(geometry!.stats.proposals).toBeLessThan(geometry!.allocatedLimits.proposals);
-  expect(geometry!.cost!).toBeGreaterThan(result.checkedProof.cost);
-  expect(geometry!.blocks!).toBeGreaterThan(result.proofBlocks);
+  // The schedule samples three distinct approaches first and gives each an equal share of the fixed pool; the fourth
+  // alternative only recycles what the first round left unused.
+  const share = searchLimits().proposals / 3;
+  expect(byRecipe.get('point-plane.box-corners')!.allocatedLimits.proposals).toBe(share);
+  const proposals = result.planDiagnostics.map((p) => p.allocatedLimits.proposals).sort((x, y) => y - x);
+  expect(proposals.slice(0, 3)).toEqual([share, share, share]);
+  expect(proposals[3]).toBeLessThan(share);
+  expect(byRecipe.get('point-plane.box-corners')!.allocatedLimits.auxiliaries).toBe(3);
+  for (const diagnostic of result.planDiagnostics.filter((p) => p.argumentPlan === 'geometry'))
+    expect(diagnostic.allocatedLimits.auxiliaries).toBe(4);
+  // Every geometry argument that is found is dearer and longer than the volume argument.
+  const geometry = result.planDiagnostics.filter((p) => p.argumentPlan === 'geometry' && p.outcome === 'proved');
+  expect(geometry.length).toBeGreaterThan(0);
+  for (const found of geometry) {
+    expect(found.stats.proposals).toBeLessThan(found.allocatedLimits.proposals);
+    expect(found.cost!).toBeGreaterThan(result.checkedProof.cost);
+    expect(found.blocks!).toBeGreaterThan(result.proofBlocks);
+  }
   expect(result.checkedProof.applications.some((app) => app.rule === 'volume.box-corners')).toBe(true);
   expect(
     replay(result.snapshot, result.proof, result.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
@@ -176,15 +203,20 @@ it('leaves the authored regular-source projection outside capability', () => {
     ['R', 'D', 'E', '3/7'],
   ])
     scene.points.push({ id, name: id, role: 'aux', def: { kind: 'on-line', a, b, t } });
-  expect(preparePointPlane(input(scene, 'C', ['M', 'N', 'R']))).toEqual({ status: 'outside-framework', reason: 'configuration' });
+  expect(preparePointPlane(input(scene, 'C', ['M', 'N', 'R']))).toEqual(OUTSIDE_WITH_EMPTY_GENERATION);
 });
 
-it('allocates four auxiliaries only to the validated generic plan and honors an explicit caller cap', async () => {
+it('allocates four auxiliaries only to the validated generic plans and honors an explicit caller cap', async () => {
   const { solvePreparedPointPlane } = await import('./solve');
   const task = ready(templateScene('box', { a: '2', b: '3', c: '5' }), 'A', ['C', 'B1', 'D1']);
-  expect(task.plans.map((p) => [p.argumentPlan, p.recipe!.auxiliaryAllowance])).toEqual([
-    ['geometry', 4],
-    ['volume', undefined],
+  const GENERIC = [
+    'point-plane.generic-projection',
+    'point-plane.generic-projection:alternative:2',
+    'point-plane.generic-projection:alternative:3',
+  ];
+  expect(task.plans.map((p) => [p.recipe!.id, p.argumentPlan, p.recipe!.auxiliaryAllowance])).toEqual([
+    ['point-plane.box-corners', 'volume', undefined],
+    ...GENERIC.map((id) => [id, 'geometry', 4]),
   ]);
   for (const cap of [undefined, 0, 3]) {
     const result = solvePreparedPointPlane(task, {
@@ -193,14 +225,21 @@ it('allocates four auxiliaries only to the validated generic plan and honors an 
     });
     expect(result.status).toBe('not-found');
     if (result.status !== 'not-found') throw new Error(result.status);
-    expect(result.planDiagnostics.map((p) => [p.argumentPlan, p.allocatedLimits.auxiliaries])).toEqual([
-      ['geometry', cap ?? 4],
-      ['volume', cap ?? 3],
-    ]);
-    expect(result.planDiagnostics.map((p) => p.allocatedLimits.proposals)).toEqual([0, 0]);
+    // An exhausted pool stops the schedule after its first round of three distinct approaches.
+    const byRecipe = new Map(result.planDiagnostics.map((p) => [p.recipe!, p]));
+    expect(byRecipe.size).toBe(3);
+    expect(byRecipe.has('point-plane.box-corners')).toBe(true);
+    expect(byRecipe.get('point-plane.box-corners')!.allocatedLimits.auxiliaries).toBe(cap ?? 3);
+    for (const [id, diagnostic] of byRecipe)
+      if (id !== 'point-plane.box-corners') {
+        expect(GENERIC).toContain(id);
+        expect(diagnostic.allocatedLimits.auxiliaries).toBe(cap ?? 4);
+      }
+    for (const diagnostic of result.planDiagnostics) expect(diagnostic.allocatedLimits.proposals).toBe(0);
     for (const key of ['facts', 'applications', 'combinations', 'expansions', 'goals'] as const)
-      expect(result.planDiagnostics[0].allocatedLimits[key]).toBe(result.planDiagnostics[1].allocatedLimits[key]);
-    expect(result.planDiagnostics.find((p) => p.argumentPlan === 'geometry')!.recipe).toBe('point-plane.generic-projection');
+      for (const diagnostic of result.planDiagnostics)
+        // An even division of the pool among three plans differs by at most the remainder unit.
+        expect(Math.abs(diagnostic.allocatedLimits[key] - result.planDiagnostics[0].allocatedLimits[key])).toBeLessThanOrEqual(1);
   }
 });
 

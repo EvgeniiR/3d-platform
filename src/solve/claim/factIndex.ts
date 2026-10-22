@@ -24,13 +24,33 @@ function merged(lists: readonly (readonly FactEntry[])[], spend: Spend): readonl
     return lists[0];
   }
   const heads = lists.map(() => 0);
+  const heap = lists.flatMap((list, index) => (list.length ? [index] : []));
+  const less = (first: number, second: number) => compare(lists[first][heads[first]].key, lists[second][heads[second]].key) < 0;
+  const siftDown = (start: number) => {
+    const bucket = heap[start];
+    let at = start;
+    while (2 * at + 1 < heap.length) {
+      let child = 2 * at + 1;
+      if (child + 1 < heap.length && less(heap[child + 1], heap[child])) child++;
+      if (!less(heap[child], bucket)) break;
+      heap[at] = heap[child];
+      at = child;
+    }
+    heap[at] = bucket;
+  };
+  // One head per nonempty bucket: O(k) heapification, then O(log k) comparisons per entry.
+  // Capture registration and each emitted entry retain their existing budget charges.
+  for (let at = Math.floor(heap.length / 2) - 1; at >= 0; at--) siftDown(at);
   const result: FactEntry[] = [];
-  for (const total = lists.reduce((sum, list) => sum + list.length, 0); result.length < total;) {
+  while (heap.length) {
     if (!spend('selection')) return null;
-    let best = -1;
-    for (const [i, list] of lists.entries())
-      if (heads[i] < list.length && (best < 0 || compare(list[heads[i]].key, lists[best][heads[best]].key) < 0)) best = i;
-    result.push(lists[best][heads[best]++]);
+    const bucket = heap[0];
+    result.push(lists[bucket][heads[bucket]++]);
+    if (heads[bucket] === lists[bucket].length) {
+      const last = heap.pop()!;
+      if (heap.length) heap[0] = last;
+    }
+    if (heap.length) siftDown(0);
   }
   return Object.freeze(result);
 }
@@ -42,6 +62,7 @@ export function createFactIndex() {
   /** How many entries the last successful wildcard capture covered. */
   let captured = 0;
   const keyedSlices = new WeakMap<readonly FactEntry[], ReadonlyMap<string, FactEntry>>();
+  const shapedSlices = new WeakMap<readonly FactEntry[], ReadonlyMap<string, readonly FactEntry[]>>();
   const buckets = new Map<string, readonly FactEntry[]>();
   const versions = new Map<string, number>();
   const captures = new Map<string, { readonly versions: string; readonly facts: readonly FactEntry[] }>();
@@ -92,6 +113,7 @@ export function createFactIndex() {
       const key = shapes === undefined ? '*' : stableKey(shapes),
         current: number[] = [],
         groups: (readonly FactEntry[])[] = [];
+      const selectedBuckets = new Set<readonly FactEntry[]>();
       if (shapes === undefined) current.push(epoch);
       else
         for (const shape of shapes) {
@@ -99,7 +121,10 @@ export function createFactIndex() {
           current.push(versions.get(shape) ?? 0);
           // Equal shapes name one bucket; every entry lives in exactly one bucket.
           const bucket = buckets.get(shape) ?? EMPTY;
-          if (!groups.includes(bucket)) groups.push(bucket);
+          if (!selectedBuckets.has(bucket)) {
+            selectedBuckets.add(bucket);
+            groups.push(bucket);
+          }
         }
       const stamp = current.join(',');
       const cached = captures.get(key);
@@ -113,12 +138,25 @@ export function createFactIndex() {
       } else facts = merged(groups, spend);
       if (!facts) return null;
       if (!keyedSlices.has(facts)) keyedSlices.set(facts, new Map(facts.map((entry) => [entry.key, entry])));
+      if (!shapedSlices.has(facts)) {
+        // Publication already pays for the slice. Copy only the bucket directory;
+        // immutable bucket arrays remain exact even after a later append replaces them.
+        const selected = new Map<string, readonly FactEntry[]>();
+        for (const shape of shapes ?? buckets.keys()) {
+          const bucket = buckets.get(shape);
+          if (bucket?.length) selected.set(shape, bucket);
+        }
+        shapedSlices.set(facts, selected);
+      }
       captures.set(key, { versions: stamp, facts });
       return facts;
     },
     /** Key lookup over exactly a slice this index published; its construction was paid by the capture. */
     keyed(facts: readonly FactEntry[]): ReadonlyMap<string, FactEntry> | undefined {
       return keyedSlices.get(facts);
+    },
+    shaped(facts: readonly FactEntry[]): ReadonlyMap<string, readonly FactEntry[]> | undefined {
+      return shapedSlices.get(facts);
     },
     get revision(): FactRevision {
       return revision;

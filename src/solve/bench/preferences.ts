@@ -40,6 +40,49 @@ export type Preference = {
 
 export const PREFERENCES: readonly Preference[] = [
   {
+    task: 'cube-face-diagonals',
+    method: 'synthetic',
+    argument: 'geometric',
+    maxSteps: 5,
+    why: 'An existing native parallelogram transports a diagonal without auxiliary points; one Pythagorean calculation and checked right-triangle congruences establish the three sides.',
+  },
+  {
+    task: 'cube-distance-point-line',
+    method: 'synthetic',
+    argument: 'geometric',
+    maxSteps: 4,
+    why: 'The checked foot construction and complete projection arithmetic retain their finite witnesses before the distance conclusion.',
+  },
+  {
+    task: 'cube-planes-angle',
+    method: 'synthetic',
+    argument: 'geometric',
+    maxSteps: 6,
+    why: 'Both triangle areas and every required diagonal are derived before the orthogonal-projection area ratio gives the plane angle.',
+  },
+  {
+    task: 'school-pyramid4-opposite-lateral-lines',
+    method: 'synthetic',
+    argument: 'geometric',
+    maxSteps: 5,
+    why: 'The centre, perpendicular height, base diagonal and lateral sides precede the ray angle and its line-angle reading.',
+  },
+  {
+    task: 'school-pyramid3-base-dihedral',
+    method: 'synthetic',
+    argument: 'geometric',
+    maxSteps: 6,
+    why: 'The base midpoint, centre share and lateral lengths establish both perpendicular rays before their signed linear angle; long source names retain separate construction paragraphs.',
+  },
+  {
+    task: 'cube-distance-skew',
+    method: 'volume',
+    argument: 'volume',
+    maxSteps: 8,
+    why: 'The independent tetrahedron volume, base area and point-plane distance retain the complete nonparallel witness and final line-distance reading.',
+  },
+
+  {
     task: 'supplement1-box-polyhedron-volume-face-centres',
     method: 'synthetic',
     argument: 'geometric',
@@ -123,8 +166,8 @@ export const PREFERENCES: readonly Preference[] = [
     task: 'cube-line-plane',
     method: 'volume',
     argument: 'volume',
-    maxSteps: 7,
-    why: 'The volume method answers the angle by the same reading.',
+    maxSteps: 9,
+    why: 'An independent right-triangle base and tetrahedron volume precede the face diagonals, equilateral target base, height and final angle; the volume idea remains a separate opening.',
   },
   {
     task: 'school-box-vertex-base-line',

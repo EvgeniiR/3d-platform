@@ -10,7 +10,7 @@ import type { AngleFragmentRenderer, MathRuntime } from './angleTypes';
 
 const NOTES = {
   'measure.trace-meeting':
-    'Построенная точка лежит в секущей плоскости и на прямой ребра. Доказанную направленную долю читаем как отношение частей или длину отрезка.',
+    'Построенная точка лежит в секущей плоскости и на прямой заданного отрезка. Доказанную направленную долю читаем как отношение частей или длину отрезка.',
   'section.transversal-nonparallel':
     'Если соединяющие прямые параллельны, направленные параллельные основания равны. Их коэффициент отличается от единицы, поэтому прямые пересекаются.',
   'section.triangle-scale': 'Соответствующие стороны параллельны. Их направленные отношения равны; порядок вершин сохраняет соответствие.',
@@ -141,8 +141,11 @@ export function createSectionRatiosTemplate(snapshot: ProofSnapshot, proof: Repl
           const length = inputs.find((c) => c.kind === 'length-sq');
           const answer = app.outputs[0];
           if (length?.kind !== 'length-sq' || answer.kind !== 'length-sq') throw Error('Missing checked trace length');
-          g.add(`${first}=\\left|${g.coefficient(d.t)}\\right|\\cdot ${g.segment([b.a, b.b])}`);
-          g.add(`${first}=${lengthAnswer(rootValue(answer.value))}`);
+          const coefficient = g.coefficient(d.t);
+          g.add(`${first}=\\left|${coefficient}\\right|\\cdot ${g.segment([b.a, b.b])}`);
+          g.add(
+            `${first}=\\left|${coefficient}\\right|\\cdot ${lengthAnswer(rootValue(length.value))}=${lengthAnswer(rootValue(answer.value))}`,
+          );
         }
         break;
       }

@@ -10,6 +10,7 @@ import type { PartRole, ProofSnapshot, SourceAuthority, Square, Tetra, Triple } 
 import { authoredDivision, FIGURE_AUTHORITY, selectedDefinitionClosure } from '../rules/figureSources';
 import { pyramidPartVertices } from '../rules/pyramidParts';
 import { volumePartVertices } from '../rules/volumeParts';
+import { selectedShapes } from '../solids/selectedShape';
 import { FIGURE_TARGET } from '../types';
 import { requestedBodies, type PartBody, type PartConfiguration, type PartQuestion } from './types';
 
@@ -26,7 +27,7 @@ function originalPartBody(scene: Scene, id: string): PartBody | null {
 export function partParentVertices(figure: ProofSnapshot['figure']): readonly string[] | null {
   if (figure?.kind === 'box') return [figure.bottom[0], figure.bottom[1], figure.bottom[3], figure.top[0]];
   if (figure?.kind === 'regular-pyramid' && figure.base.length === 4) return [figure.apex, ...figure.base];
-  if (figure?.kind === 'regular-tetrahedron') return figure.vertices;
+  if (figure?.kind === 'regular-tetrahedron' || figure?.kind === 'six-edge-tetrahedron') return figure.vertices;
   if (figure?.kind === 'general-pyramid' && figure.base.kind === 'triangle') return [figure.apex, ...figure.base.cycle];
   return null;
 }
@@ -49,8 +50,27 @@ function validSelectedHull(snapshot: ProofSnapshot, body: PartBody): boolean {
   return !hull.warning && !hull.coincident.length && !hull.onFace.length && new Set(hull.faces.flat()).size === points.length;
 }
 
-/** Recognize a native parent and one authored cut determined by the selected bodies. */
+/** Recognize a native parent and one authored cut, a face-centre body, or a selected prism or pyramid. */
 export function partConfiguration(snapshot: ProofSnapshot, question: PartQuestion): PartConfiguration | null {
+  return (
+    (question.kind === 'solid-surface-area' || question.kind === 'polyhedron-kind' ? null : nativePartConfiguration(snapshot, question)) ??
+    selectedShapeConfiguration(snapshot, question)
+  );
+}
+
+/** The authored body, not a coincident point set, must be the requested one; the hull decides only the candidate shapes. */
+function selectedShapeConfiguration(snapshot: ProofSnapshot, question: PartQuestion): PartConfiguration | null {
+  if (question.kind === 'solid-volume-ratio' || question.body.id === FIGURE_TARGET) return null;
+  if (!FIGURE_AUTHORITY.validate(snapshot) || !snapshot.figure || !snapshot.admission) return null;
+  const { scene, selected } = snapshot.admission,
+    body = requestedPartBody(scene, question.body.id, snapshot.figure),
+    closure = selectedDefinitionClosure(scene, selected);
+  if (!body || stableKey(body) !== stableKey(question.body) || !closure || body.vertices.some((id) => !closure.has(id))) return null;
+  const shapes = selectedShapes(body.vertices, (id) => resolvePoint(snapshot, id));
+  return shapes.length ? immutable({ family: 'selected-shape', whole: body, shapes, roles: { [body.id]: 'whole' } }) : null;
+}
+
+function nativePartConfiguration(snapshot: ProofSnapshot, question: PartQuestion): PartConfiguration | null {
   if (snapshot.figure?.kind === 'regular-pyramid') return pyramidPartConfiguration(snapshot, question);
   if (!FIGURE_AUTHORITY.validate(snapshot) || !snapshot.figure || !snapshot.admission) return null;
   const { scene, selected } = snapshot.admission,

@@ -143,7 +143,9 @@ describe('native whole-solid source to public proof acceptance', () => {
         });
         expect(fresh.ok, fresh.ok ? '' : fresh.error).toBe(true);
         // Bounded alternatives remain honest even when a freshly replayed winner is available.
-        expect(found.search).toBe(found.stats.caps.length || found.stats.pruned.length ? 'bounded' : 'exhausted');
+        expect(found.search).toBe(
+          found.stats.caps.length || found.stats.pruned.length || found.candidates?.capHit ? 'bounded' : 'exhausted',
+        );
         expect(found.proof.cost).toBeLessThanOrEqual(solidReferenceCost(SOLID_QUALITY_COST_ITEMS[reference.task], fixture.context).total);
         const root = found.proof.applications.find((app) => app.id === found.proof.root.app)!.outputs[found.proof.root.output];
         if (expected.quantity === 'area-root-sum') {

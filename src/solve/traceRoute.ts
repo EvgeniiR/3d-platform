@@ -1,6 +1,7 @@
 import { tr } from '../i18n/messages';
 import { compare, stableKey } from './claim/identity';
 import { compareShapes } from './routes';
+import { constructionRatios } from './sectionVertexRatios';
 import { polygonName } from '../geometry/polygonKind';
 import { vEq } from '../math/vec3';
 import { type Cue } from './types';
@@ -193,10 +194,29 @@ export function runRoute(
         ])
         .sort((a, b) => compare(stableKey(a), stableKey(b))),
     );
+  // Equal work is told apart by completeness: a walk after which the ratio engine derives every corner's share on its edge
+  // beats one that leaves a corner underived. The count is asked only when the shapes tie, once per walk.
+  const gapCounts = new Map<Walk, number>();
+  const gaps = (candidate: Walk) => {
+    let count = gapCounts.get(candidate);
+    if (count === undefined) {
+      count = constructionRatios(
+        ctx.input,
+        { steps: candidate.steps, known: candidate.known, built: candidate.built },
+        { figure: ctx.figure, names: [], quick: true },
+      ).missing.length;
+      gapCounts.set(candidate, count);
+    }
+    return count;
+  };
   const chosenWalk = walks
     .filter((candidate) => !candidate.failure)
     .sort(
-      (left, right) => compareShapes(left.shape, right.shape) || compare(wiring(left), wiring(right)) || left.outOfTurn - right.outOfTurn,
+      (left, right) =>
+        compareShapes(left.shape, right.shape) ||
+        gaps(left) - gaps(right) ||
+        compare(wiring(left), wiring(right)) ||
+        left.outOfTurn - right.outOfTurn,
     )[0];
   if (!chosenWalk) return { ok: false, error: walks[0].failure! };
   const { steps, built, shape, used, known: boardKnown } = chosenWalk;

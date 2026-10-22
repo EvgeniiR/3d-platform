@@ -55,7 +55,7 @@ it('reads the checked sixty-degree consequence without a new cosine computation 
   for (const locale of ['ru', 'en'] as const) {
     setAppLocale(locale);
     const out = f.emit();
-    expect(out.lines).toContain('\\angle BAC=60^\\circ');
+    expect(out.lines).toContain('\\theta=\\angle BAC=60^\\circ');
     expect(out.lines.join('')).not.toContain('\\cos');
     expect(out.lines).toHaveLength(angleMetricProfile(f.app, new Map())!);
     expect(out.segments).toHaveLength(3);

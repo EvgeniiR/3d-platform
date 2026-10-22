@@ -118,6 +118,18 @@ describe('complete school trace measurement', () => {
     120_000,
   );
 
+  it.each(['supplement1-cube-nm-parallel-ab1', 'supplement1-cube-parallel-a1bc1'])(
+    '%s: the trace method competes among certifiable proofs and keeps a school argument',
+    (task) => {
+      const input = { ...libraryInput(LIBRARY.find((entry) => entry.id === task)!).input, method: 'traces' as const };
+      const result = solve('section', input);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.diagnostics?.kind).toBe('semantic-proof');
+      expect(JSON.stringify(result.search)).not.toContain('continuation-refused');
+    },
+  );
+
   it('keeps an explicitly saved face construction and offers the school diagonal route honestly', () => {
     const input = { ...sectionInput('pyramid'), method: 'traces' as const };
     const result = solve('section', input);

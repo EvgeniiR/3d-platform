@@ -7,7 +7,7 @@ import type { Application, Cycle, LineRef, NamingContext, ProofSnapshot } from '
 import type { Cue, CueColor } from '../types';
 export interface NamedWitnesses {
   readonly points?: readonly string[];
-  readonly segments?: readonly { readonly line: LineRef; readonly color: CueColor }[];
+  readonly segments?: readonly { readonly line: LineRef; readonly color: CueColor; readonly label?: boolean }[];
   readonly polygons?: readonly { readonly cycle: Cycle; readonly color: CueColor; readonly filled?: boolean }[];
   readonly planes?: readonly { readonly plane: string; readonly color: CueColor }[];
   readonly angles?: readonly { readonly at: string; readonly first: string; readonly second: string; readonly color: CueColor }[];
@@ -21,7 +21,7 @@ export function witnessCues(snapshot: ProofSnapshot, naming: NamingContext, witn
   };
   witnesses.points?.forEach(point);
   const segments = new Set<string>();
-  for (const { line, color } of witnesses.segments ?? []) {
+  for (const { line, color, label = true } of witnesses.segments ?? []) {
     // Coincident objects in different comparison roles remain separate witnesses.
     const key = `${color}:${stableKey(canonicalLine(line))}`;
     if (segments.has(key)) continue;
@@ -29,7 +29,13 @@ export function witnessCues(snapshot: ProofSnapshot, naming: NamingContext, witn
     const a = point(line[0]),
       b = point(line[1]);
     if (!vEq(a.position, b.position))
-      cues.push({ kind: 'segment', from: a.position, to: b.position, label: displayName(a.name) + displayName(b.name), color });
+      cues.push({
+        kind: 'segment',
+        from: a.position,
+        to: b.position,
+        ...(label ? { label: displayName(a.name) + displayName(b.name) } : {}),
+        color,
+      });
   }
   for (const { cycle, color, filled } of witnesses.polygons ?? [])
     cues.push({ kind: 'polygon', points: cycle.map((id) => point(id).position), color, filled });

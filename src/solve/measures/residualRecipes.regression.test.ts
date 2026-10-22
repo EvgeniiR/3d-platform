@@ -2,6 +2,8 @@ import { writeFileSync } from 'node:fs';
 import { serialize } from 'node:v8';
 import { describe, expect, it, vi } from 'vitest';
 import { parseExact } from '../../math/parse';
+import { radDiv, radEq } from '../../math/rad';
+import { vLenSq, vSub, type V3 } from '../../math/vec3';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { templateScene } from '../../test/scenes';
@@ -176,7 +178,10 @@ describe('bounded native residual declarations', () => {
       const data = book(id),
         { task } = data;
       if (task.status !== 'ready') throw Error(task.reason);
-      expect(task.plans.length).toBeLessThanOrEqual(2);
+      // The measured-sides goal construction is one more independent alternative beside the bounded native recipes.
+      const generated = task.plans.filter((plan) => plan.recipe.id.startsWith('goal.'));
+      expect(generated.map((plan) => plan.recipe.id)).toEqual(id === 'supplement1-tetrahedron-centroids' ? [] : ['goal.measured-triangle']);
+      expect(task.plans.length - generated.length).toBeLessThanOrEqual(2);
       const certificates = task.plans.map((plan) => {
         expect(Object.keys(plan.recipe.auxiliaries).length).toBeLessThanOrEqual(3);
         expect(FIGURE_AUTHORITY.validate(plan.snapshot)).toBe(true);
@@ -250,7 +255,10 @@ describe('bounded native residual declarations', () => {
       for (const tri of [[...triangle], [...triangle].reverse()]) {
         const task = prepareMeasure('triangle-area', assembleSolveInput({ scene, taskKind: 'triangle-area', slots: { tri } }));
         if (task.status !== 'ready') throw Error(task.reason);
-        expect(task.plans).toHaveLength(2);
+        expect(task.plans.filter((plan) => !plan.recipe.id.startsWith('goal.'))).toHaveLength(2);
+        expect(task.plans.filter((plan) => plan.recipe.id.startsWith('goal.')).map((plan) => plan.recipe.id)).toEqual([
+          'goal.measured-triangle',
+        ]);
         expect(task.context.chapter).toBe('perpendicularity');
         for (const { snapshot, recipe } of task.plans) {
           expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
@@ -273,10 +281,14 @@ describe('bounded native residual declarations', () => {
         expect(task).toEqual({ status: 'outside-framework', reason: 'source-mode' });
         expect(solveMeasure(source.kind as MeasureKind, input)).toEqual(task);
       }
-      const { input } = book('supplement1-tetrahedron-centroids');
-      const bad = { ...input, slots: { ...input.slots, s2: [input.slots.s1[0], input.slots.s2[0]] } };
-      expect(solveMeasure('segment-ratio', bad)).toEqual({ status: 'outside-framework', reason: 'configuration' });
       expect(search).not.toHaveBeenCalled();
+      // A ratio the bounded centroid recipe does not cover (one side from the centre) is served by the centre theorem.
+      const { input } = book('supplement1-tetrahedron-centroids');
+      const other = { ...input, slots: { ...input.slots, s2: [input.slots.s1[0], input.slots.s2[0]] } };
+      const measured = solveMeasure('segment-ratio', other);
+      if (measured.status !== 'proved') throw Error(measured.status);
+      const length = (pair: readonly { position: V3 }[]) => vLenSq(vSub(pair[0].position, pair[1].position));
+      expect(radEq(measured.value.squared, radDiv(length(input.slots.s1), length(other.slots.s2))!)).toBe(true);
     } finally {
       search.mockRestore();
     }

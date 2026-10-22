@@ -1,3 +1,4 @@
+import { renderParallelProjection } from '../templates/parallelProjection';
 import { createParallelPropertiesTemplate } from '../templates/parallelProperties';
 import { planeReference, requirePlaneTriple } from '../claim/planes';
 /** Raw angle solutions assembled from goal-independent checked mathematical fragments. */
@@ -11,7 +12,7 @@ import { RAD_ONE, RAD_ZERO, radEq, radNeg, radSub } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import { buildRenderPlan, renderProof } from '../claim/render';
 import type { AngleTarget, BlockTemplate, Claim, LineRef, ProofSnapshot, RenderPlan, ReplayedProof, RuleRegistry } from '../claim/types';
-import type { Cue, CueColor, Solution } from '../types';
+import { NOTE_BUDGET, type Cue, type CueColor, type Solution } from '../types';
 import { angleFromValue, tangentLines, tangentNote } from '../helpers';
 import { renameAuxiliaryAngles } from './auxiliaryAngleSymbols';
 import { createEqualIsoscelesCalculation } from '../templates/equalIsosceles';
@@ -35,6 +36,8 @@ import { createRegularDiameterTemplate } from '../templates/regularDiameter';
 import { createDihedralRealizationTemplate } from '../templates/dihedralRealization';
 import { createSectionIncidenceTemplate } from '../templates/sectionIncidence';
 import { createSectionRatiosTemplate } from '../templates/sectionRatios';
+import { createIncidenceSeparationTemplate } from '../templates/incidenceSeparation';
+import { createPositionTemplate } from '../templates/positions';
 import { createSectionShapesTemplate } from '../templates/sectionShapes';
 import type { AngleMathFragment } from '../templates/angleTypes';
 import {
@@ -81,9 +84,12 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
     diameter = createRegularDiameterTemplate(snapshot, proof, math),
     shapes = createSectionShapesTemplate(snapshot, proof, math),
     dihedral = createDihedralRealizationTemplate(snapshot, proof, math),
+    parallelProjection = renderParallelProjection(snapshot, proof, math),
     sectionIncidence = createSectionIncidenceTemplate(snapshot, proof, math),
     sectionRatios = createSectionRatiosTemplate(snapshot, proof, math),
-    nativeProperties = createNativeSolidPropertiesTemplate(snapshot, proof, math);
+    nativeProperties = createNativeSolidPropertiesTemplate(snapshot, proof, math),
+    separation = createIncidenceSeparationTemplate(snapshot, proof, math),
+    positions = createPositionTemplate(snapshot, proof, math);
   const rayClaims = proof.applications
     .flatMap((app) => app.outputs)
     .filter((claim): claim is Extract<Claim, { kind: 'angle' }> => claim.kind === 'angle' && claim.target.kind === 'rays');
@@ -127,6 +133,8 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
           .filter((claim): claim is Extract<Claim, { kind: 'division' }> => claim.kind === 'division')
       : [];
     let givenSharesPrinted = false;
+    // Notes that only restate a given share, which the step's formulas show as well.
+    const restatedShares = new Set<string>();
     const directionReasons = new Map<string, { index: number; normal: LineRef; plane: string; lines: LineRef[] }>();
     const collinearReasons: { index: number; lines: LineRef[] }[] = [];
     const lineKey = (ids: LineRef) => JSON.stringify([...ids].sort());
@@ -172,9 +180,12 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
         diameter(app, context) ??
         shapes(app, context) ??
         dihedral(app, context) ??
+        parallelProjection(app, context) ??
         sectionIncidence(app, context) ??
         sectionRatios(app, context) ??
-        nativeProperties(app, context);
+        nativeProperties(app, context) ??
+        separation(app, context) ??
+        positions(app, context);
       if (!fragment) throw new Error(`No angle mathematical fragment for ${app.rule}`);
       if (diameterCalculation(app, proof)) {
         const b = app.binding;
@@ -321,7 +332,10 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
                   ]),
                 );
               givenSharesPrinted = true;
-            } else notes.push(...fragment.notes);
+            } else {
+              notes.push(...fragment.notes);
+              if (app.outputs.some((claim) => claim.kind === 'division')) for (const note of fragment.notes) restatedShares.add(note);
+            }
             break;
           case 'projection.foot-plane':
             if (app !== pairedFoot) notes.push(...fragment.notes);
@@ -576,6 +590,18 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
       ]);
     for (const reason of collinearReasons)
       notes[reason.index] = tr('Отрезки {{0}} лежат на одной прямой.', [reason.lines.map((line) => plainLine(...line)).join(', ')]);
+    // The formulas retain the named perpendiculars; a long authored name must
+    // not make a repeated explanation of the plane-direction criterion overflow.
+    if ([...new Set(notes.filter(Boolean))].join(' ').length > NOTE_BUDGET)
+      for (const reason of directionReasons.values())
+        notes[reason.index] = tr('Перпендикуляр к плоскости перпендикулярен направлениям прямых в ней.');
+    if ([...new Set(notes.filter(Boolean))].join(' ').length > NOTE_BUDGET)
+      for (const reason of collinearReasons) notes[reason.index] = tr('Указанные отрезки лежат на одной прямой.');
+    // A note over the budget first drops the given shares that its formulas state anyway.
+    if ([...new Set(notes.filter(Boolean))].join(' ').length > NOTE_BUDGET) {
+      const kept = notes.filter((note) => note && !restatedShares.has(note));
+      if (kept.length) notes.splice(0, notes.length, ...kept);
+    }
     const root = block.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
     if (root?.kind === 'angle' && (root.target.kind === 'dihedral' || root.target.kind === 'planes')) {
       const magnitude = rootValue(root.value.cosSquared);
@@ -687,14 +713,13 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
     const shownAngles = new Set<string>();
     for (const fragment of fragments)
       for (const ray of fragment.angles ?? []) {
-        const target: AngleTarget = { kind: 'rays', ...ray },
+        const target: AngleTarget = { kind: 'rays', at: ray.at, first: ray.first, second: ray.second },
           key = targetKey(target);
         if (shownAngles.has(key)) continue;
         shownAngles.add(key);
         const claim = rayClaims.find((claim) => targetKey(claim.target) === key);
-        // A distance reading can establish the target without a separate ray-angle claim.
-        // Keep its proved segment/plane cues; draw an arc only for explicit checked rays.
-        if (!claim) continue;
+        const value = claim?.value ?? ray.value;
+        if (!value) continue;
         const at = naming.point(ray.at).position,
           first = naming.point(ray.first).position,
           second = naming.point(ray.second).position;
@@ -707,7 +732,7 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
           toward1: first,
           toward2: second,
           color: 'aux',
-          label: claim.value.cosSign < 0 && question.kind !== 'dihedral-edge' ? tr('Промежуточный угол {{0}}', [label]) : label,
+          label: value.cosSign < 0 && question.kind !== 'dihedral-edge' ? tr('Промежуточный угол {{0}}', [label]) : label,
         });
       }
     // The step that concludes an angle between planes or a dihedral angle draws the angle the answer names: the linear
@@ -739,7 +764,24 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
     }
     for (const id of used)
       cues.push({ kind: 'point', at: naming.point(id).position, label: displayName(naming.point(id).name), color: 'aux' });
-    return { title, lines: [...new Set(lines)], note: [...new Set(notes.filter(Boolean))].join(' '), cues, uses: [...used] };
+    const planeCriterion =
+      block.applications.some((app) => app.rule === 'square.diagonal-directions') &&
+      block.applications.some((app) => app.rule === 'perpendicular.two-directions') &&
+      block.applications.some((app) => app.rule === 'perpendicular.planes') &&
+      block.applications.every(
+        (app) =>
+          app.rule.startsWith('incidence.') ||
+          ['square.diagonal-directions', 'perpendicular.plane-direction', 'perpendicular.two-directions', 'perpendicular.planes'].includes(
+            app.rule,
+          ),
+      );
+    if (planeCriterion) title = tr('Признак перпендикулярности плоскостей');
+    const note = planeCriterion
+      ? tr(
+          'Диагонали квадрата перпендикулярны. Перпендикулярность двум пересекающимся прямым плоскости даёт перпендикуляр к ней. Плоскость, содержащая этот перпендикуляр, перпендикулярна данной плоскости.',
+        )
+      : [...new Set(notes.filter(Boolean))].join(' ');
+    return { title, lines: [...new Set(lines)], note, cues, uses: [...used] };
   };
 }
 

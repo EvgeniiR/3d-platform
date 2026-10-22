@@ -5,12 +5,8 @@ import { librarySolve, retiredLibraryMethod } from './libraryCorpus.testSupport'
 
 // Keep the audited negative corpus independent of what the catalogue advertises.
 const ADMISSION_REFUSALS = [
-  'supplement1-cube-a1b-d1c',
-  'supplement1-tetrahedron-plane-dm-parallel-an',
-  'supplement1-box-plane-cm-b1d',
   'supplement1-tetrahedron-proof-face-centre-cevians',
   'supplement1-cube-proof-planes-ab1d1-c1bd',
-  'supplement1-box-polyhedron-volume-face-centres',
   'supplement1-tetrahedron-polyhedron-surface-edge-midpoints',
   'supplement1-prism-polyhedron-kind-midpoints',
   'supplement1-parallelepiped-tetrahedron-volume',
@@ -37,15 +33,31 @@ describe('audited task-book method advertisements', () => {
     expect(source.methods).toContain(source.method);
   });
 
-  it('distinguishes an unfinished presentation from a preflight admission refusal', () => {
-    const source = task('school-prism3-skew-diagonals-angle');
-    expect(source.methods).toEqual(['coordinate']);
-    expect(source.method).toBe('coordinate');
-    expect(libraryMatchesMethod(source, 'synthetic')).toBe(false);
+  it.each([
+    'supplement1-tetrahedron-plane-dm-parallel-an',
+    'supplement1-box-plane-cm-b1d',
+    'supplement1-box-polyhedron-volume-face-centres',
+  ])('%s retains its newly supported checked school proof', (id) => {
+    const source = task(id);
+    expect(retiredLibraryMethod(source, 'synthetic')).toBeUndefined();
     const result = librarySolve(source, 'synthetic');
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.search).toMatchObject({ status: 'searched', outcome: 'render-error', reason: 'presentation' });
-    expect(librarySolve(source, source.method!).ok).toBe(true);
+    expect(result.ok, result.ok ? '' : result.error).toBe(true);
+    if (result.ok) expect(result.search).toMatchObject({ outcome: 'proved' });
+  });
+
+  it('advertises the completed translated-line school proof while retaining the coordinate opening', () => {
+    const source = task('school-prism3-skew-diagonals-angle');
+    expect(source.methods).toEqual(['coordinate', 'synthetic']);
+    expect(source.method).toBe('coordinate');
+    expect(libraryMatchesMethod(source, 'synthetic')).toBe(true);
+    const result = librarySolve(source, 'synthetic');
+    const coordinate = librarySolve(source, source.method!);
+    expect(result.ok).toBe(true);
+    expect(coordinate.ok).toBe(true);
+    if (!result.ok || !coordinate.ok) throw Error('Both independently computed methods must answer');
+    expect(result.diagnostics?.kind).toBe('semantic-proof');
+    expect(result.search).toMatchObject({ status: 'searched', outcome: 'proved' });
+    expect(result.solution.answerTex).toBe(coordinate.solution.answerTex);
   });
 
   it.each([

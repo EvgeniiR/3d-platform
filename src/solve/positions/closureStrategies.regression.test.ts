@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { preparePosition } from './prepare';
+import { POSITION_ADAPTER_RULES } from './registry';
+import { solvePosition } from './solve';
 
 function skew(t = '1/2', reverse = false) {
   const scene = templateScene('tetrahedron', { a: 'sqrt(2)' });
@@ -55,9 +57,21 @@ describe('finite P1 position recipes before search', () => {
         { id: 'M', name: 'M', role: 'aux', def: { kind: 'on-line', a: 'S', b: 'A', t } },
         { id: 'N', name: 'N', role: 'aux', def: { kind: 'on-line', a: 'S', b: 'B', t: t === '1' ? '1' : '1/2' } },
       );
-      expect(preparePosition('prove-lines-parallel', assembleSolveInput({ scene, slots: { l1: ['M', 'N'], l2: ['C', 'D'] } })).status).toBe(
-        'outside-framework',
-      );
+      const input = assembleSolveInput({ scene, slots: { l1: ['M', 'N'], l2: ['C', 'D'] } });
+      if (t === '2/3') {
+        // MN is not parallel to CD: no recipe applies.
+        expect(preparePosition('prove-lines-parallel', input).status).toBe('outside-framework');
+        continue;
+      }
+      // Share 1 puts M, N on the base vertices A, B: the native division recipe does not apply to this endpoint
+      // identity, and only the goal-driven position proof serves AB parallel to CD.
+      const task = preparePosition('prove-lines-parallel', input);
+      if (task.status !== 'ready') throw new Error(task.status);
+      expect(task.plans.every((plan) => plan.recipe.id.startsWith('goal.position.'))).toBe(true);
+      const outcome = solvePosition('prove-lines-parallel', input, { rules: POSITION_ADAPTER_RULES });
+      expect(outcome.status).toBe('proved');
+      if (outcome.status !== 'proved') throw new Error(outcome.status);
+      expect(outcome.solution.answerTex).toBe('MN\\parallel CD');
     }
   });
   it('keeps authored signed division witnesses and endpoint roles in the skew orbit', () => {

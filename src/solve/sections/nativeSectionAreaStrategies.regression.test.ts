@@ -104,8 +104,10 @@ function run(original: ReturnType<typeof input>, method: 'synthetic' | 'traces' 
   const prepared = prepareSection({ ...original, method }, 'section', planner);
   expect(prepared.status).toBe('ready');
   if (prepared.status !== 'ready') throw new Error(prepared.reason);
-  expect(prepared.plans.length).toBeLessThanOrEqual(2);
-  const { recipe, snapshot } = prepared.plans[0];
+  // The planner under test proposes at most two recipes; the open generator adds its own rivals beside them.
+  const proposed = prepared.plans.filter((plan) => !plan.recipe.id.includes('.generated.'));
+  expect(proposed.length).toBeLessThanOrEqual(2);
+  const { recipe, snapshot } = proposed[0];
   expect(recipe.demands.length).toBeLessThanOrEqual(160);
   const checked = checkedRecipe(snapshot, recipe, prepared.context);
   expect(sectionTraceCertificate(snapshot, recipe, checked.proof)?.events).toHaveLength(recipe.cycle.length);

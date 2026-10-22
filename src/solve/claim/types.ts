@@ -1,3 +1,6 @@
+import type { InferenceWorkspace } from './inferenceWorkspace';
+import type { ExtractionStats } from './inferenceExtraction';
+import type { RuleCheckMemo } from './ruleCheckMemo';
 import type { ProofQuality } from './proofQuality';
 import type { SchoolContinuationPolicy, SchoolRenderPlan } from './schoolRenderPlanTypes';
 import type { PlaneRef } from '../../model/planeRef';
@@ -63,7 +66,7 @@ type ParallelLinesWitness =
   | { readonly kind: 'noncollinear'; readonly point: PointId }
   | { readonly kind: 'outside-plane'; readonly point: PointId; readonly plane: PlaneId };
 
-export interface BipyramidFrame {
+interface BipyramidFrame {
   readonly equator: Square;
   readonly poles: LineRef;
   readonly centre: PointId;
@@ -71,10 +74,15 @@ export interface BipyramidFrame {
 }
 
 export type Claim =
+  | { readonly kind: 'regular-tetrahedron'; readonly vertices: Tetra }
   | ({ readonly kind: 'bipyramid-partition' } & BipyramidFrame)
+  /** The hull of a strictly convex planar base and its translate along a normal is a right prism. */
+  | { readonly kind: 'prism-body'; readonly base: Cycle; readonly top: Cycle }
+  /** The hull of a strictly convex planar base and a point outside its plane is a pyramid. */
+  | { readonly kind: 'pyramid-body'; readonly base: Cycle; readonly apex: PointId }
   | { readonly kind: 'bipyramid-poles'; readonly equator: Square; readonly poles: LineRef; readonly centre: PointId }
   | { readonly kind: 'square-bipyramid-boundary'; readonly equator: Square; readonly poles: LineRef; readonly faces: readonly Triple[] }
-  | { readonly kind: 'polyhedron-kind'; readonly vertices: readonly PointId[]; readonly value: 'regular-octahedron' }
+  | { readonly kind: 'polyhedron-kind'; readonly vertices: readonly PointId[]; readonly value: 'regular-octahedron' | 'regular-tetrahedron' }
   | { readonly kind: 'segments-concurrent'; readonly segments: readonly [LineRef, LineRef, LineRef]; readonly point: PointId }
   | { readonly kind: 'polyhedron-volume-sq'; readonly vertices: readonly PointId[]; readonly value: Rad }
   | { readonly kind: 'volume-ratio'; readonly numerator: readonly PointId[]; readonly denominator: readonly PointId[]; readonly value: Rad }
@@ -102,6 +110,9 @@ export type Claim =
   | { readonly kind: 'parallel-plane-directions'; readonly first: PlaneId; readonly second: PlaneId }
   | { readonly kind: 'directed-scale'; readonly first: LineRef; readonly second: LineRef; readonly scale: Rad }
   | { readonly kind: 'parallel-triangles'; readonly first: Triple; readonly second: Triple; readonly scale: Rad }
+  | { readonly kind: 'length-less'; readonly first: LineRef; readonly second: LineRef }
+  | { readonly kind: 'unequal-length'; readonly first: LineRef; readonly second: LineRef }
+  | { readonly kind: 'not-orthogonal-directions'; readonly first: LineRef; readonly second: LineRef }
   | { readonly kind: 'equal-length'; readonly first: LineRef; readonly second: LineRef }
   | { readonly kind: 'convex-polygon'; readonly cycle: Cycle }
   | { readonly kind: 'polygon-partition'; readonly cycle: Cycle; readonly parts: readonly Cycle[] }
@@ -232,7 +243,16 @@ type BoxSource = {
       readonly given: { readonly mode: 'face-diagonals'; readonly base: Rad; readonly first: Rad; readonly second: Rad };
     }
 );
+export interface SixEdgeTetrahedronSource {
+  readonly kind: 'six-edge-tetrahedron';
+  readonly templateId: 'general-tetrahedron';
+  readonly mode: 'six-edges';
+  readonly vertices: Tetra;
+  /** AB, AC, BC, AD, BD, CD in native authored slots. */
+  readonly edges: readonly [Rad, Rad, Rad, Rad, Rad, Rad];
+}
 export type FigureSource =
+  | SixEdgeTetrahedronSource
   | GeneralFigureSource
   | {
       readonly kind: 'regular-octahedron';
@@ -275,6 +295,8 @@ export interface ProofSnapshot {
     readonly question?: { readonly kind: 'section' | 'section-kind'; readonly plane: Readonly<PlaneRef> };
   };
   readonly section?: SectionRequest;
+  /** A richer constructor domain changes the content-addressed workspace namespace. */
+  readonly constructors?: import('../planning/constructorCatalogue').ConstructorCatalogue;
   readonly figure?: FigureSource;
   readonly reservedNames: readonly string[];
 }
@@ -302,6 +324,30 @@ interface BindingFields {
     readonly first: PointId;
     readonly second: PointId;
     readonly point: PointId;
+  };
+  'relation.hypotenuse-comparison': {
+    readonly at: PointId;
+    readonly first: PointId;
+    readonly second: PointId;
+    readonly reference: LineRef;
+  };
+  'relation.isosceles-nonorthogonal': { readonly triangle: Triple; readonly vertex: PointId };
+  'relation.scaled-lengths-unequal': { readonly first: LineRef; readonly second: LineRef; readonly reference: LineRef };
+  'relation.pythagoras-exclusion': { readonly at: PointId; readonly a: PointId; readonly b: PointId };
+  'relation.equidistant-axis': { readonly axis: LineRef; readonly ends: LineRef };
+  'relation.plane-nonorthogonal': {
+    readonly normal: LineRef;
+    readonly reference: LineRef;
+    readonly target: LineRef;
+    readonly witness: LineRef;
+    readonly plane: PlaneId;
+  };
+  'relation.nonorthogonal-transfer': { readonly first: LineRef; readonly second: LineRef; readonly reference: LineRef };
+  'relation.divided-chords-unequal': {
+    readonly first: Triple;
+    readonly second: Triple;
+    readonly firstChord: LineRef;
+    readonly secondChord: LineRef;
   };
   'length.cosine': { readonly at: PointId; readonly first: PointId; readonly second: PointId };
   'definition.native-rectangle': { readonly cycle: Square };
@@ -364,7 +410,20 @@ interface BindingFields {
   'section.area-perpendicular-diagonals': { readonly cycle: Square };
   'centre.triangle-median': { readonly centre: PointId; readonly triangle: Triple; readonly midpoint: PointId };
   'centre.parallelogram-diagonals': { readonly centre: PointId; readonly cycle: Square };
+  /** The medians from `triangle[0]` to `first` (midpoint of the opposite side) and from `triangle[1]` to `second` cross at `point`. */
+  'centre.medians-cross': { readonly point: PointId; readonly triangle: Triple; readonly first: PointId; readonly second: PointId };
   'position.native-outside': { readonly point: PointId; readonly plane: PlaneId; readonly face: Cycle };
+  /**
+   * `point`, `through` lie in the plane `support` and are not collinear, while `apart` does not: a plane through `through` and `apart`
+   * is not `support`, so it does not contain `point`.
+   */
+  'position.outside-spanned': {
+    readonly point: PointId;
+    readonly plane: PlaneId;
+    readonly support: PlaneId;
+    readonly through: LineRef;
+    readonly apart: PointId;
+  };
   'position.division-outside': { readonly point: PointId; readonly a: PointId; readonly b: PointId; readonly plane: PlaneId };
   'position.parallel-lines': { readonly first: LineRef; readonly second: LineRef; readonly witness: ParallelLinesWitness };
   'position.parallel-carrier-outside': { readonly point: PointId; readonly line: LineRef; readonly plane: PlaneId };
@@ -515,7 +574,7 @@ interface BindingFields {
   };
   'section.rhombus-diagonals': { readonly cycle: Square };
   'section.area-parallelogram': { readonly cycle: Square };
-  'section.pyramid-lateral-congruence': { readonly cycle: Square; readonly apex: PointId; readonly centre: PointId };
+  'section.pyramid-lateral-congruence': { readonly cycle: Cycle; readonly apex: PointId; readonly centre: PointId };
   'section.congruent-cevians': {
     readonly firstTriangle: Triple;
     readonly secondTriangle: Triple;
@@ -600,6 +659,10 @@ interface BindingFields {
   };
   'structure.box-centre-frame': BipyramidFrame;
   'volume.bipyramid-partition': BipyramidFrame;
+  'area.prism-faces': { readonly base: Cycle; readonly top: Cycle };
+  'body.prism': { readonly base: Cycle; readonly top: Cycle; readonly basePlane: PlaneId };
+  'body.pyramid': { readonly base: Cycle; readonly apex: PointId; readonly foot: PointId; readonly basePlane: PlaneId };
+  'body.regular-tetrahedron': { readonly vertices: Tetra };
   'volume.bipyramid-sum': BipyramidFrame;
   'angle.line-plane-section': {
     readonly line: LineRef;
@@ -610,6 +673,10 @@ interface BindingFields {
     readonly along: PointId;
   };
   'angle.line-plane-normal': { readonly line: LineRef; readonly plane: PlaneId; readonly normal: LineRef };
+  /** A line parallel to a line of the plane (or lying in it) makes the angle zero. */
+  'angle.line-plane-parallel': { readonly line: LineRef; readonly plane: PlaneId; readonly parallel: LineRef };
+  /** Planes with the same directions make the same angle with a line. */
+  'angle.line-plane-parallel-plane': { readonly line: LineRef; readonly plane: PlaneId; readonly reference: PlaneId };
   'perpendicular.planes': { readonly first: PlaneId; readonly second: PlaneId; readonly line: LineRef };
   'perpendicular.plane-section': {
     readonly first: PlaneId;
@@ -678,6 +745,7 @@ interface BindingFields {
 
   'definition.box': { readonly source: 'figure' };
   'definition.prism': { readonly source: 'figure' };
+  'recognition.regular-tetrahedron': { readonly vertices: Tetra };
   'definition.regular-base': { readonly source: 'figure'; readonly cycle: Cycle };
   'construction.division': { readonly point: PointId; readonly a: PointId; readonly b: PointId; readonly t: Rad };
   'regular.centre': { readonly cycle: Cycle; readonly centre: PointId; readonly medianMidpoint?: PointId };
@@ -702,6 +770,7 @@ interface BindingFields {
     readonly carrier: LineRef;
     readonly plane: PlaneId;
   };
+  'distance.central-symmetry': { readonly first: PointId; readonly second: PointId; readonly centre: PointId; readonly plane: PlaneId };
   'distance.equal-transfer': { readonly point: PointId; readonly other: PointId; readonly plane: PlaneId };
   'projection.foot-line': { readonly point: PointId; readonly line: LineRef; readonly foot: PointId };
   'projection.foot-plane': { readonly point: PointId; readonly plane: PlaneId; readonly foot: PointId };
@@ -726,6 +795,8 @@ interface BindingFields {
   'solid.prism-volume': {
     readonly vertices: readonly PointId[];
     readonly base: Cycle;
+    /** A selected prism names the translate of its base, vertex for vertex; a native prism omits it. */
+    readonly top?: Cycle;
     readonly basePlane: PlaneId;
     readonly apex: PointId;
     readonly foot: PointId;
@@ -827,6 +898,8 @@ export interface RuleView {
   readonly factRevision?: FactRevision;
   /** Key lookup over exactly `facts`, built once by the search-local index; absent for hand-built views. */
   readonly byKey?: ReadonlyMap<string, FactEntry>;
+  /** Immutable shape buckets over exactly `facts`, in that slice's order; never a live index. */
+  readonly byShape?: ReadonlyMap<string, readonly FactEntry[]>;
   /** Optional finite carrier hints for charged proposal enumeration; never theorem premises. */
   readonly requestedLines?: readonly LineRef[];
   /** Exact finite bindings for audited proposers only; never facts or permission to skip checking. */
@@ -849,6 +922,10 @@ export interface RuleView {
 /** Paid access to the immutable actual fact slice captured for one certified binding. */
 export interface BoundRuleView extends RuleView {
   lookup(claim: Claim): Claim | undefined;
+  matchingShape<K extends Claim['kind']>(
+    pattern: Extract<ClaimPattern, { kind: K }>,
+    predicate?: (claim: Extract<Claim, { kind: K }>) => boolean,
+  ): Iterable<Extract<Claim, { kind: K }>>;
   matching<K extends Claim['kind']>(
     kind: K,
     predicate?: (claim: Extract<Claim, { kind: K }>) => boolean,
@@ -864,7 +941,13 @@ interface BoundDiscovery {
 }
 export type RuleFamily = 'definition' | 'planimetry' | 'stereometry' | 'formula' | 'construction' | 'strategy' | 'beyond-syllabus';
 export type Chapter = 'foundations' | 'planimetry' | 'parallelism' | 'perpendicularity' | 'polyhedra' | 'volumes';
+export interface ExplicitCurriculum {
+  readonly provenance: 'explicit';
+  /** The complete allowed set, not an inferred progress marker. */
+  readonly chapters: readonly Chapter[];
+}
 export interface ProofContext {
+  readonly curriculum?: ExplicitCurriculum;
   readonly chapter: Chapter;
   readonly method: 'synthetic' | 'volume' | 'traces';
   readonly allowBeyondSyllabus: false;
@@ -905,10 +988,38 @@ interface FiniteDiscovery {
   propose(view: RuleView, binding: RuleBinding): Iterable<RuleProposal>;
 }
 export interface AgendaDiagnostics {
+  readonly inference?: {
+    readonly manifest: 'compact-inference-v1';
+    readonly inheritedTemplates: number;
+    readonly concreteApplications: number;
+    readonly extractionGoalLimit: number;
+    readonly pendingTemplates: readonly { readonly rule: string; readonly reason: string }[];
+    readonly pendingTemplateCount: number;
+    readonly facts: number;
+    readonly templates: number;
+    readonly premiseLinks: number;
+    readonly witnessLinks: number;
+    readonly encodedBytes: number;
+    readonly witnessValidations: number;
+    readonly materializations: number;
+    readonly materialization?: ReturnType<InferenceWorkspace['statistics']>['materialization'];
+    readonly extractionCharges: number;
+    readonly extraction: Readonly<ExtractionStats>;
+  };
+  /** Lookup counts belong to this search; retained capacity belongs to its bounded request-local memo. */
+  readonly ruleCheckMemo?: {
+    readonly hits: number;
+    readonly misses: number;
+    readonly evictions: number;
+    readonly retained: number;
+    readonly retainedBytes: number;
+  };
   /** Exact partition of `stats.proposals`; optional on older cached attempts. */
   readonly proposalWork?: Readonly<Record<ProposalWorkPhase, number>>;
   /** Exact partition of `stats.combinations`. */
   readonly combinationWork: Readonly<Record<CombinationWorkPhase, number>>;
+  /** Owner-attributed execution; notification work outside a job remains unattributed. */
+  readonly combinationWorkByRule?: readonly { readonly rule: string; readonly work: Readonly<Record<CombinationWorkPhase, number>> }[];
   readonly rules: readonly {
     readonly rule: RuleId;
     readonly discoveryStarts: number;
@@ -918,6 +1029,24 @@ export interface AgendaDiagnostics {
   }[];
   readonly notificationProposalCharges: number;
   readonly unchangedVectors: number;
+  readonly pendingRules?: readonly { readonly rule: string; readonly ready: number; readonly deferred: number; readonly gated: number }[];
+  /** Search-local capture reuse; retainedFacts counts latest revisions, not revision history. */
+  readonly frontierCaptures?: {
+    readonly hits: number;
+    readonly misses: number;
+    readonly copiedEntries: number;
+    readonly identityHits: number;
+    readonly identityMisses: number;
+    readonly retainedFacts: number;
+  };
+  /** First accepted application per rule, before finalization; at most two output keys of 1024 characters, with explicit omissions. */
+  readonly firstAdmissions?: readonly {
+    readonly rule: RuleId;
+    readonly sequence: number;
+    readonly outputs: readonly string[];
+    readonly omittedOutputs: number;
+    readonly truncatedOutputs: number;
+  }[];
   readonly attemptedHits: number;
   readonly frontierAdditions: number;
   readonly frontierEvictions: number;
@@ -926,7 +1055,23 @@ export interface AgendaDiagnostics {
   readonly renderRejected?: readonly { readonly root: EvidenceRef; readonly rule: string; readonly error: string }[];
   readonly renderRejectedCount?: number;
 }
+/** Planning metadata describes necessary evidence, never an established conclusion. */
+export interface BackwardObligation {
+  readonly binding: RuleBinding;
+  readonly premises: readonly ClaimPattern[];
+  /** Value constraints remain unknown until the original forward checker sees exact evidence. */
+  readonly conditions: readonly ('positive-lengths' | 'equal-lengths' | 'positive-difference' | 'nondegenerate-triangle')[];
+}
+export interface BackwardView {
+  readonly snapshot: ProofSnapshot;
+  readonly goal: ClaimPattern;
+  /** Frozen finite object domain; metadata cannot invent a point or a numeric parameter. */
+  readonly points: readonly PointId[];
+  readonly spend: () => boolean;
+}
 export interface RuleSpec {
+  readonly backwardKinds?: readonly ClaimPattern['kind'][];
+  backward?(view: BackwardView): Iterable<BackwardObligation>;
   /** Explicitly audited domain and local-selector capability, never inferred from a rule ID. */
   readonly boundDiscovery?: BoundDiscovery;
   /** Absent metadata reruns the proposer after new facts, one rule at a time in rule order once other work has drained. */
@@ -981,6 +1126,17 @@ export interface SourceAuthority {
 }
 /** The actual focused registry and producer policy passed to one bounded search. */
 export interface SearchExecution {
+  readonly planning?: {
+    readonly manifest: 'object-obligations-v1';
+    readonly scopeExamined: number;
+    readonly goals: number;
+    readonly alternatives: number;
+    readonly examined: number;
+    readonly capHit: boolean;
+    readonly limits: { readonly work: number; readonly goals: number; readonly depth: number; readonly scope: number };
+    readonly unresolved: readonly ClaimPattern[];
+    readonly unresolvedCount: number;
+  };
   readonly ruleIds: readonly string[];
   readonly producers: 'all' | 'first' | 'first-then-all';
 }
@@ -1007,8 +1163,68 @@ export interface ReplayedProof {
   readonly cost: number;
 }
 export type ReplayResult = { readonly ok: true; readonly proof: ReplayedProof } | { readonly ok: false; readonly error: string };
+export interface CompletedGoal<Plan extends SchoolRenderPlan = RenderPlan> {
+  /** Present when an independently evaluated finite root retains its own original archive. */
+  readonly store?: ApplicationStore;
+  readonly candidate: Candidate;
+  readonly proof: ReplayedProof;
+  readonly renderPlan: Plan;
+}
+/** The competing plan a complete candidate belongs to; several plans may share one snapshot. */
+export interface ObjectivePlan {
+  readonly id: string;
+  readonly snapshot: ProofSnapshot;
+}
+export interface ObjectiveRejection {
+  readonly rejected: string;
+}
+/**
+ * What an objective reports for one eligible complete candidate. `measured` false means the objective could not
+ * price part of the argument: `cost` then only orders such candidates among themselves and is not comparable to a
+ * measured one. `unknown` names the unpriced work.
+ */
+export interface ObjectiveRating {
+  readonly cost: number;
+  readonly signature: string;
+  readonly measured?: boolean;
+  readonly unknown?: readonly string[];
+}
+/** How a competition ranks a pool in which the objective could not price every eligible candidate. */
+export type IncompleteMeasurementPolicy =
+  /** The whole pool falls back to the base control objective; no scalar of the objective is mixed with an unpriced one. */
+  | 'control-pool'
+  /** Priced candidates rank first, unpriced ones follow by the control order (a coverage fallback, not a quality judgment). */
+  | 'measured-first';
+/** Every candidate an objective has rated in one competition, including those later omitted by a retention limit. */
+export interface ObjectiveMeasurement {
+  readonly rated: number;
+  readonly measured: number;
+  readonly unmeasured: number;
+  readonly rejected: number;
+  readonly unknown: readonly string[];
+}
+/** A bounded complete-certificate objective; partial discovery estimates remain separate. */
+export interface CompleteProofObjective {
+  readonly id: string;
+  /** Pool policy for candidates the objective could not price; absent means the ratings are always comparable. */
+  readonly incomplete?: IncompleteMeasurementPolicy;
+  /** Diagnostic ledger of all ratings given so far; read by the competition after its candidates are rated. */
+  readonly measurement?: () => ObjectiveMeasurement;
+  /** A rejection makes the complete candidate ineligible, with its reason; it is never retained or selected. */
+  readonly rank: (plan: ObjectivePlan, proof: ReplayedProof, registry: RuleRegistry) => ObjectiveRating | ObjectiveRejection;
+}
 export interface SearchRequest<Presentation extends SchoolContinuationPolicy | undefined = undefined> extends ReplayOptions {
+  /** Internal compact-engine boundary; public SolveInput and certificates keep their existing shape. */
+  readonly workspace?: InferenceWorkspace;
+  readonly retainWorkspace?: (workspace: InferenceWorkspace) => void;
+  /** Optional request-local pure-check reuse; it cannot authorize a source or bypass replay. */
+  readonly ruleCheckMemo?: RuleCheckMemo;
   readonly schoolPresentation?: Presentation;
+  /** Retain completed goals within the existing goal bound for adapter-finalized competition. */
+  readonly retainGoals?: boolean;
+  readonly completeObjective?: CompleteProofObjective;
+  /** Identity of the competing plan; required with a complete objective so that its rank sees the plan, not only the snapshot. */
+  readonly planId?: string;
   readonly renderPolicy?: RenderPolicy;
   readonly authority: SourceAuthority;
   readonly snapshot: ProofSnapshot;
@@ -1026,6 +1242,8 @@ export interface SearchRequest<Presentation extends SchoolContinuationPolicy | u
 export type SearchResult<Plan extends SchoolRenderPlan = RenderPlan> = { readonly agenda?: AgendaDiagnostics } & (
   | {
       readonly status: 'proved';
+      readonly completedGoals?: readonly CompletedGoal<Plan>[];
+      readonly goalCollection?: { readonly retained: number; readonly omitted: number };
       readonly renderPlan: Plan;
       readonly candidate: Candidate;
       readonly proof: ReplayedProof;

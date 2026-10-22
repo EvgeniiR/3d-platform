@@ -1,3 +1,4 @@
+import { observePhase } from '../observation';
 import { describeTeachingMotifs } from './teachingMotifs';
 import { checkSchoolPresentation, prepareSchoolPresentation, schoolPresentationGraph } from './schoolPresentation';
 import { isSchoolContinuationPlan, schoolPlanRootBlock } from './schoolRenderPlan';
@@ -278,31 +279,33 @@ export function buildSchoolRenderPlan(
   rules: RuleRegistry,
   options: SchoolRenderPlanOptions = {},
 ): SchoolRenderPlan {
-  const policy = options.schoolPresentation;
-  const selection = policy?.select(snapshot, proof);
-  if (!selection) return buildRenderPlan(snapshot, proof, rules, options);
-  requireRender(policy && typeof policy.id === 'string' && policy.id.trim(), 'empty school continuation policy identity');
-  requireRender(!options.requestedGroups?.length, 'application requested groups cannot name continuation nodes');
-  // The common school structural checks also validate plane display order.
-  proofGraph(snapshot, proof);
-  const checked = prepareSchoolPresentation(snapshot, proof, rules, selection.mode, selection.expandOwners);
-  const graph = schoolPresentationGraph(checked);
-  const projected = buildGraphRenderPlan(graph, {
-    anchors: new Set(graph.order),
-    policy: {
-      id: policy.id,
-      ...(policy.group ? { group: (blocks) => policy.group!(blocks, checked) } : {}),
-      split: (block) => policy.split?.(block, checked) ?? [block.applications.map((node) => node.id)],
-    },
+  return observePhase('presentation', () => {
+    const policy = options.schoolPresentation;
+    const selection = policy?.select(snapshot, proof);
+    if (!selection) return buildRenderPlan(snapshot, proof, rules, options);
+    requireRender(policy && typeof policy.id === 'string' && policy.id.trim(), 'empty school continuation policy identity');
+    requireRender(!options.requestedGroups?.length, 'application requested groups cannot name continuation nodes');
+    // The common school structural checks also validate plane display order.
+    proofGraph(snapshot, proof);
+    const checked = prepareSchoolPresentation(snapshot, proof, rules, selection.mode, selection.expandOwners);
+    const graph = schoolPresentationGraph(checked);
+    const projected = buildGraphRenderPlan(graph, {
+      anchors: new Set(graph.order),
+      policy: {
+        id: policy.id,
+        ...(policy.group ? { group: (blocks) => policy.group!(blocks, checked) } : {}),
+        split: (block) => policy.split?.(block, checked) ?? [block.applications.map((node) => node.id)],
+      },
+    });
+    const plan: SchoolContinuationPlan = Object.freeze({
+      kind: 'school-continuation',
+      ...projected,
+      presentation: checked,
+      rootCompletion: checked.rootCompletion,
+    });
+    schoolPlanRootBlock(plan, proof.root);
+    return plan;
   });
-  const plan: SchoolContinuationPlan = Object.freeze({
-    kind: 'school-continuation',
-    ...projected,
-    presentation: checked,
-    rootCompletion: checked.rootCompletion,
-  });
-  schoolPlanRootBlock(plan, proof.root);
-  return plan;
 }
 
 export function renderSchoolProof(

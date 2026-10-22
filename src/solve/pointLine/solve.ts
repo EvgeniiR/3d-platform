@@ -1,7 +1,8 @@
 import { constructionSchedule } from '../planning/constructionSchedule';
 /** Registry-injected distance assembly; the production boundary owns final views and scale. */
 import { radEq, type Rad } from '../../math/rad';
-import { compete, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { compete, ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import { canonicalLine, factKey, immutable, stableKey } from '../claim/identity';
 import type { Claim, GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
 import { focusRules } from '../planning/focus';
@@ -24,6 +25,7 @@ export type PointLineOutcome = { readonly generation?: readonly import('../plann
       readonly finish: 'semantic-proof';
       readonly squared: Rad;
       readonly rendered: RenderedProof;
+      readonly derivation: PresentationRecord;
       readonly solution: Solution;
       readonly proofBlocks: number;
       readonly visibleSteps: number;
@@ -85,6 +87,7 @@ export function solvePreparedPointLine(task: PreparedPointLineTask, options: Poi
       goal: (claim) => requestedValue(task.question, claim) !== null,
       goalPolicy: pointLineGoalPolicy(prepared.snapshot, task.question),
     })),
+    teaching: { domain: 'distance-point-line' },
     candidateBudget: options.candidateBudget,
     context: task.context,
     authority: FIGURE_AUTHORITY,
@@ -93,6 +96,13 @@ export function solvePreparedPointLine(task: PreparedPointLineTask, options: Poi
     limits: options.limits,
     readValue: (_plan, claim) => requestedValue(task.question, claim),
     equalValues: radEq,
+    finalize: (plan, proof, renderPlan) =>
+      finalizePresentation(
+        renderPointLineSolution(plan.snapshot, proof, options.rules, task.question, ordinaryRenderPlan(renderPlan)),
+        proof,
+        plan.snapshot,
+      ),
+    gaps: presentationGaps,
   });
   const result = {
     ...searched,
@@ -101,13 +111,7 @@ export function solvePreparedPointLine(task: PreparedPointLineTask, options: Poi
   };
   if (result.status !== 'proved') return result;
   try {
-    const { solution, plan, rendered } = renderPointLineSolution(
-      result.snapshot,
-      result.proof,
-      options.rules,
-      task.question,
-      result.renderPlan,
-    );
+    const { solution, plan, rendered, derivation } = result.finalized as Finalized<ReturnType<typeof renderPointLineSolution>>;
     return {
       ...result,
       status: 'proved',
@@ -115,6 +119,7 @@ export function solvePreparedPointLine(task: PreparedPointLineTask, options: Poi
       squared: result.value,
       renderPlan: plan,
       rendered,
+      derivation,
       solution,
       proofBlocks: plan.blocks.length,
       visibleSteps: solution.steps.length,

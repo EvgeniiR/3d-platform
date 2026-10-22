@@ -12,6 +12,7 @@ import type { Application, RenderPolicy, ReplayedProof } from '../claim/types';
 import { equalPythagoreanCalculations } from '../angles/renderPolicy';
 import { consumedSlots } from '../templates/math';
 import { sectionRatiosProfile } from '../templates/sectionRatios';
+import { nativeSolidPropertiesProfile } from '../templates/nativeSolidProperties';
 import { sectionIncidenceProfile } from '../templates/sectionIncidence';
 import { distanceFormulaProfile } from '../templates/distanceMath';
 import { measureReadingProfile } from '../templates/measureReadings';
@@ -98,10 +99,31 @@ export function measureBlockRows(applications: readonly Application[], proof: Re
         positionProfile(app, consumed) ??
         sectionRatiosProfile(app, consumed) ??
         sectionIncidenceProfile(app, consumed) ??
+        nativeSolidPropertiesProfile(app, consumed) ??
         distanceFormulaProfile(app, consumed)) +
       (app.rule === 'perpendicular.plane-direction' ? 1 : 0)
     );
   }, 0);
+}
+
+const CROSSING_RULES: ReadonlySet<string> = new Set(['section.diagonal-midpoints', 'centre.medians-cross']);
+
+/**
+ * The theorem that places an authored crossing is a paragraph of its own: what it rests on comes first, the metric reading
+ * after it. No application moves before a premise, since the first stage is closed under premises.
+ */
+function crossingStageOf(proof: ReplayedProof): ((app: Application) => number) | null {
+  const crossings = proof.applications.filter((app) => CROSSING_RULES.has(app.rule));
+  if (!crossings.length) return null;
+  const archive = new Map(proof.applications.map((app) => [app.id, app])),
+    rests = new Set<string>();
+  const visit = (id: string) => {
+    if (rests.has(id)) return;
+    rests.add(id);
+    archive.get(id)?.premises.forEach((ref) => visit(ref.app));
+  };
+  crossings.forEach((app) => app.premises.forEach((ref) => visit(ref.app)));
+  return (app) => (CROSSING_RULES.has(app.rule) ? 1 : rests.has(app.id) ? 0 : 2);
 }
 
 export const MEASURE_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>({
@@ -153,13 +175,18 @@ export const MEASURE_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>({
     const groups: string[][] = [];
     let current: Application[] = [],
       stage = -1;
-    for (const app of block.applications) {
+    const crossing = crossingStageOf(proof);
+    const ordered = crossing ? block.applications.slice().sort((a, b) => crossing(a) - crossing(b)) : block.applications;
+    for (const app of ordered) {
       const next = app.rule.startsWith('volume.') ? 2 : app.rule.startsWith('area.') ? 1 : stage < 0 ? 0 : stage;
       const count = measureBlockRows([app], proof);
       if (!Number.isSafeInteger(count) || count < 0 || count > 9) throw Error(`Invalid measure row profile: ${app.rule}`);
       const constructionBoundary =
+        (app.rule === 'metric.congruent-right-triangles' && current.some((member) => member.rule.startsWith('metric.'))) ||
+        (app.rule === 'metric.pythagoras' && current.some((member) => member.rule === 'metric.congruent-right-triangles')) ||
         (app.rule === 'area.edge-scale' &&
           current.some((member) => member.rule.startsWith('area.') && member.rule !== 'area.edge-scale')) ||
+        (crossing && current.length > 0 && crossing(app) !== crossing(current[current.length - 1])) ||
         app.rule === 'parallel.midpoint-transfer' ||
         app.rule === 'parallel.perpendicular-transfer' ||
         (app.rule === 'definition.box' && current.some((member) => member.rule === 'metric.division-pair')) ||

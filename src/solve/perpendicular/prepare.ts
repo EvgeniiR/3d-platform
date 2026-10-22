@@ -11,6 +11,7 @@ import { immutable, planeId, stableKey } from '../claim/identity';
 import { proofContext } from '../claim/policy';
 import { resolvePoint } from '../claim/truth';
 import type { LineRef, PlaneRecord, Triple } from '../claim/types';
+import { figureCapabilities } from '../rules/figureCapabilities';
 import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
 import type { SolveInput } from '../types';
 import { planPerpendicular } from './strategies';
@@ -68,14 +69,20 @@ export function preparePerpendicular(kind: PerpendicularKind, input: SolveInput)
   if (!input.scene) return { status: 'outside-framework', reason: 'source-mode' };
   const scene = structuredClone(input.scene),
     source = checkedFigureSource(scene, planes);
-  if (
-    !(source?.kind === 'box' && source.mode === 'edges') &&
-    source?.kind !== 'regular-prism' &&
-    !(source?.kind === 'regular-pyramid' && source.base.length === 4)
-  )
-    return { status: 'outside-framework', reason: 'source-mode' };
-  const native =
-    source.kind === 'box' || source.kind === 'regular-prism' ? [...source.bottom, ...source.top] : [...source.base, source.apex];
+  const regular = source && figureCapabilities(source);
+  const native: readonly string[] | null =
+    !source || !regular
+      ? null
+      : source.kind === 'box' && source.mode === 'edges'
+        ? [...source.bottom, ...source.top]
+        : source.kind === 'regular-prism'
+          ? [...source.bottom, ...source.top]
+          : source.kind === 'regular-pyramid' && source.base.length === 4
+            ? [...source.base, source.apex]
+            : regular.kind === 'regular-tetrahedron'
+              ? [...regular.vertices]
+              : null;
+  if (!source || !native) return { status: 'outside-framework', reason: 'source-mode' };
   const selected = [...new Set(fields.flatMap((field) => input.slots[field].map((p) => p.id)))].sort();
   const closure = selectedDefinitionClosure(scene, selected);
   if (!closure) return { status: 'invalid-input', reason: 'definitions' };
@@ -104,7 +111,12 @@ export function preparePerpendicular(kind: PerpendicularKind, input: SolveInput)
     if (!actual || !vEq(actual, point.position) || base.points[point.id].name !== point.name)
       return { status: 'invalid-input', reason: 'point-mismatch' };
   }
-  const context = proofContext({ chapter: input.chapter ?? 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
+  const context = proofContext({
+    ...(input.curriculum ? { curriculum: input.curriculum } : {}),
+    chapter: input.chapter ?? 'perpendicularity',
+    method: 'synthetic',
+    allowBeyondSyllabus: false,
+  });
   const goal =
     question.kind === 'prove-lines-perpendicular'
       ? { kind: 'orthogonal-directions' as const, first: question.first, second: question.second }
@@ -137,7 +149,7 @@ export function preparePerpendicular(kind: PerpendicularKind, input: SolveInput)
       partition: stableKey([
         kind,
         source.kind,
-        source.mode,
+        'mode' in source ? source.mode : null,
         fields.map((field) => input.slots[field].map((p) => native.indexOf(p.id))),
         [...closure].map((id) => native.indexOf(id)).sort((a, b) => a - b),
         sizes,

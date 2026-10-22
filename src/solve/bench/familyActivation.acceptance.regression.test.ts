@@ -181,9 +181,12 @@ describe('family actual source activation acceptance', () => {
         expect(outcome.status, outcome.status === 'render-error' ? outcome.error : outcome.status).toBe('proved');
         if (outcome.status !== 'proved') return;
         expect(outcome.stats.proposals).toBeGreaterThan(0);
-        expect(radEq('squared' in outcome.value ? outcome.value.squared : radSquare(outcome.value.ratio), reference.expected.squared)).toBe(
-          true,
-        );
+        expect(
+          radEq(
+            'squared' in outcome.value ? outcome.value.squared : 'ratio' in outcome.value ? radSquare(outcome.value.ratio) : RAD_ZERO,
+            reference.expected.squared,
+          ),
+        ).toBe(true);
         const checked = independentReplay(
           outcome,
           PART_RULES,

@@ -1,3 +1,4 @@
+import { incidenceReplaceCarrier } from '../rules/parallelProjection';
 /** Standalone angle rule composition; production dispatch has a separate activation gate. */
 import type { RuleRegistry } from '../claim/types';
 import { squareDiagonalDirections } from '../rules/pilotSquarePyramid';
@@ -27,7 +28,11 @@ import {
   sectionParallelMembership,
   sectionNativeFace,
   sectionNoncollinear,
+  sectionNonparallel,
+  sectionDirectionTransfer,
 } from '../rules/sectionIncidence';
+import { incidenceNoncollinearPlane } from '../rules/incidenceSeparation';
+import { positionDivisionOutside, positionNativeOutside, positionPlaneDirections } from '../rules/positions';
 import { sectionThalesConverse } from '../rules/sectionRatios';
 import { SECTION_SHAPE_RULES } from '../rules/sectionShapes';
 import { definitionNativeRectangle } from '../rules/nativeSolidProperties';
@@ -36,6 +41,7 @@ export const ANGLE_ACTIVATION_ENABLED: boolean = true;
 
 const composedRules: RuleRegistry = [
   ...POINT_PLANE_RULES,
+  incidenceReplaceCarrier,
   squareDiagonalDirections,
   angleAreaProjection,
   metricParallelHeights,
@@ -60,6 +66,13 @@ const composedRules: RuleRegistry = [
   sectionPlaneDefinition,
   sectionDirectionContained,
   sectionParallelMembership,
+  // The authored plane is carried to the parallel plane of its ray ends by the criterion of parallel planes.
+  sectionNonparallel,
+  sectionDirectionTransfer,
+  incidenceNoncollinearPlane,
+  positionDivisionOutside,
+  positionNativeOutside,
+  positionPlaneDirections,
 ];
 const uniqueRules = new Map<string, RuleRegistry[number]>();
 for (const rule of composedRules) {

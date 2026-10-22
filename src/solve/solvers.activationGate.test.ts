@@ -59,7 +59,7 @@ afterEach(() => {
 describe('point-plane activation boundary', () => {
   // Mathematical work selects the argument; presentation has its own absolute readability ceiling.
   it.each([
-    ['school-pyramid4-far-vertex-face-distance', 4],
+    ['school-pyramid4-far-vertex-face-distance', 5],
     ['school-prism3-oblique-plane-distance', 5],
   ] as const)('returns independently checked application provenance without applying the coordinate finisher for %s', (id, maxSteps) => {
     expect(activation.production).toBe(true);

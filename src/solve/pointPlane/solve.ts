@@ -1,7 +1,8 @@
 import { constructionSchedule } from '../planning/constructionSchedule';
 /** Registry-injected point-plane adapter. Semantic output is finished once by the production boundary. */
 import { radEq, type Rad } from '../../math/rad';
-import { compete } from '../claim/competition';
+import { compete, type CandidateAccounting, type ProofSelection } from '../claim/competition';
+import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import { planeTriple } from '../claim/planes';
 import { stableKey } from '../claim/identity';
 import { searchLimits } from '../claim/replay';
@@ -48,6 +49,8 @@ interface PlanDiagnostic {
   readonly cost?: number;
   readonly blocks?: number;
   readonly proof?: Candidate;
+  readonly selected?: boolean;
+  readonly discoveryBestRoot?: import('../claim/types').EvidenceRef;
   readonly checkedProof?: ReplayedProof;
   /** Goals this plan found but the presenter could not print (`claim/search.ts`). */
   readonly renderRejected?: NonNullable<AgendaDiagnostics['renderRejected']>;
@@ -55,6 +58,8 @@ interface PlanDiagnostic {
   readonly applications: ApplicationStore;
 }
 interface PointPlaneCertificate {
+  readonly candidates?: CandidateAccounting;
+  readonly selection?: ProofSelection;
   readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
   readonly argumentPlan: PointPlaneArgumentPlan;
   readonly planDiagnostics: readonly PlanDiagnostic[];
@@ -67,12 +72,16 @@ interface PointPlaneCertificate {
   readonly stats: SearchStats;
   readonly search: 'exhausted' | 'bounded';
 }
-export type PointPlaneOutcome = { readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[] } & (
+export type PointPlaneOutcome = {
+  readonly candidates?: CandidateAccounting;
+  readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
+} & (
   | Exclude<PointPlanePreparation, PreparedPointPlaneTask>
   | (PointPlaneCertificate & {
       readonly status: 'proved';
       readonly finish: 'semantic-proof';
       readonly rendered: RenderedProof;
+      readonly derivation: PresentationRecord;
       readonly solution: Solution;
       readonly proofBlocks: number;
       readonly visibleSteps: number;
@@ -126,10 +135,12 @@ export function solvePreparedPointPlane(task: PreparedPointPlaneTask, options: P
       const { snapshot, roles, strategy, argumentPlan } = prepared;
       return {
         id: prepared.recipe?.id ?? argumentPlan,
+        ...(argumentPlan === 'volume' ? { requiredChapters: ['volumes' as const] } : {}),
         ...(prepared.recipe
           ? constructionSchedule(prepared.recipe)
           : { searchClass: `distance.point-plane.${argumentPlan}`, searchPriority: 0 }),
         snapshot,
+        renderPolicy: prepared.recipe ? DISTANCE_RENDER_POLICY : POINT_PLANE_RENDER_POLICY,
         rules: prepared.recipe
           ? focusRules(snapshot, prepared.recipe.demands, options.rules, prepared.recipe.ruleIds)
           : focusPointPlaneRules(
@@ -146,11 +157,12 @@ export function solvePreparedPointPlane(task: PreparedPointPlaneTask, options: P
         goal: (claim) => claim.kind === 'distance-sq' && claim.point === roles.target && claim.plane === roles.targetPlane,
       };
     }),
+    teaching: { domain: 'distance-point-plane' },
     candidateBudget: options.candidateBudget,
     context: task.context,
     authority: FIGURE_AUTHORITY,
     registry: options.rules,
-    renderPolicy: plans.some((plan) => plan.recipe) ? DISTANCE_RENDER_POLICY : POINT_PLANE_RENDER_POLICY,
+    renderPolicy: POINT_PLANE_RENDER_POLICY,
     limits: options.limits,
     readValue: (plan, claim) => {
       const roles = plans.find((prepared) => (prepared.recipe?.id ?? prepared.argumentPlan) === plan.id)?.roles;
@@ -159,6 +171,21 @@ export function solvePreparedPointPlane(task: PreparedPointPlaneTask, options: P
         : null;
     },
     equalValues: radEq,
+    finalize: (plan, proof, renderPlan) => {
+      const prepared = plans.find((item) => (item.recipe?.id ?? item.argumentPlan) === plan.id)!;
+      if ('kind' in renderPlan) throw Error('Unexpected school continuation plan');
+      const rendered = prepared.recipe
+        ? renderDistanceSolution(
+            prepared.snapshot,
+            proof,
+            options.rules,
+            { kind: 'distance-point-plane', point: prepared.roles.target, plane: prepared.roles.targetPlane },
+            renderPlan,
+          )
+        : renderPointPlaneSolution(prepared.snapshot, proof, options.rules, prepared.roles, renderPlan);
+      return finalizePresentation(rendered, proof, prepared.snapshot);
+    },
+    gaps: presentationGaps,
   });
   const result = {
     ...searched,
@@ -167,7 +194,12 @@ export function solvePreparedPointPlane(task: PreparedPointPlaneTask, options: P
   };
   const planDiagnostics: PlanDiagnostic[] = result.attempts.map(({ id, allocatedLimits, execution, found }) => {
     const prepared = plans.find((plan) => (plan.recipe?.id ?? plan.argumentPlan) === id)!;
+    const selected = result.status === 'proved' && result.planId === id;
+    const checkedProof = selected && result.status === 'proved' ? result.proof : found.status === 'proved' ? found.proof : undefined;
+    const candidate = selected && result.status === 'proved' ? result.candidate : found.status === 'proved' ? found.candidate : undefined;
     return {
+      selected,
+      ...(found.status === 'proved' ? { discoveryBestRoot: found.proof.root } : {}),
       argumentPlan: prepared.argumentPlan,
       allocatedLimits,
       ...(execution ? { execution } : {}),
@@ -177,7 +209,12 @@ export function solvePreparedPointPlane(task: PreparedPointPlaneTask, options: P
       applications: found.store,
       ...(found.agenda?.renderRejected?.length ? { renderRejected: found.agenda.renderRejected } : {}),
       ...(found.status === 'proved'
-        ? { cost: found.proof.cost, blocks: found.renderPlan.blocks.length, proof: found.candidate, checkedProof: found.proof }
+        ? {
+            cost: checkedProof!.cost,
+            blocks: selected && result.status === 'proved' ? result.renderPlan.blocks.length : found.renderPlan.blocks.length,
+            proof: candidate,
+            checkedProof,
+          }
         : { reason: found.reason }),
       ...(prepared.recipe
         ? { recipe: prepared.recipe.id, ...(prepared.recipe.auxiliaryAllowance === 4 ? { auxiliaryAllowance: 4 as const } : {}) }
@@ -187,6 +224,7 @@ export function solvePreparedPointPlane(task: PreparedPointPlaneTask, options: P
   if (result.status === 'not-found')
     return {
       status: 'not-found',
+      candidates: result.candidates,
       generation: task.generation,
       reason: result.reason,
       stats: result.stats,
@@ -195,13 +233,21 @@ export function solvePreparedPointPlane(task: PreparedPointPlaneTask, options: P
     };
   if (result.status === 'invalid-input') {
     if (result.reason === 'inconsistent-plans')
-      return { status: 'invalid-input', reason: 'inconsistent-plans', stats: result.stats, planDiagnostics };
-    return { status: 'invalid-input', reason: result.reason === 'plans' ? 'definitions' : 'replay', stats: result.stats, planDiagnostics };
+      return { status: 'invalid-input', reason: 'inconsistent-plans', candidates: result.candidates, stats: result.stats, planDiagnostics };
+    return {
+      status: 'invalid-input',
+      reason: result.reason === 'plans' ? 'definitions' : 'replay',
+      candidates: result.candidates,
+      stats: result.stats,
+      planDiagnostics,
+    };
   }
   const prepared = plans.find((plan) => (plan.recipe?.id ?? plan.argumentPlan) === result.planId)!;
-  const { snapshot, roles, argumentPlan } = prepared;
+  const { snapshot, argumentPlan } = prepared;
   const certificate: PointPlaneCertificate = {
     generation: task.generation,
+    selection: result.selection,
+    candidates: result.candidates,
     argumentPlan,
     planDiagnostics,
     proof: result.candidate,
@@ -214,21 +260,14 @@ export function solvePreparedPointPlane(task: PreparedPointPlaneTask, options: P
     search: result.search,
   };
   try {
-    const { solution, plan, rendered } = prepared.recipe
-      ? renderDistanceSolution(
-          snapshot,
-          result.proof,
-          options.rules,
-          { kind: 'distance-point-plane', point: roles.target, plane: roles.targetPlane },
-          result.renderPlan,
-        )
-      : renderPointPlaneSolution(snapshot, result.proof, options.rules, roles, result.renderPlan);
+    const { solution, plan, rendered, derivation } = result.finalized as Finalized<ReturnType<typeof renderPointPlaneSolution>>;
     return {
       ...certificate,
       status: 'proved',
       finish: 'semantic-proof',
       plan,
       rendered,
+      derivation,
       solution,
       proofBlocks: plan.blocks.length,
       visibleSteps: solution.steps.length,

@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as arithmetic from './arithmeticWork';
 import { v3int } from '../../math/vec3';
 import { application, candidate, fixtureAuthority, GOAL, graphRule, q, R, ref, source, world, X, Y } from './core.testSupport';
 import { auxiliaryId, freezeSnapshot, stableKey } from './identity';
@@ -48,6 +49,29 @@ describe('checked DAG proof quality', () => {
       cost: 2,
     });
     expect(Object.isFrozen(result.proof.quality)).toBe(true);
+  });
+
+  it('keeps checked mathematics valid when optional arithmetic auditing fails', () => {
+    const snapshot = world();
+    const admitted = application(snapshot, { kind: 'source.admit', source: 'edge' }, [], [R]);
+    const computed = application(snapshot, metric, [ref(admitted)], [X]);
+    const payload = candidate([admitted, computed]);
+    const audit = vi.spyOn(arithmetic, 'checkedArithmeticWork').mockImplementation(() => {
+      throw Error('unsupported audit shape');
+    });
+    try {
+      const result = replay(snapshot, payload.candidate, payload.store, [source(), calculation(metric, [R], [X])], {}, fixtureAuthority, {
+        context,
+      });
+      expect(result.ok).toBe(true);
+      if (result.ok)
+        expect(result.proof.quality?.arithmetic).toMatchObject({
+          unknown: ['arithmetic-audit-failed'],
+          failure: 'unsupported audit shape',
+        });
+    } finally {
+      audit.mockRestore();
+    }
   });
 
   it('counts actual introduced points once and ignores unused declared auxiliaries', () => {
@@ -230,8 +254,34 @@ describe('checked DAG proof quality', () => {
     const expandedQuality = quality(expanded, [...given, build, copy, difference, finish], registry);
     for (const app of [macro, build, copy, difference, finish])
       for (const claim of app.outputs) expect(holds(app === macro ? base : expanded, claim)).toBe(true);
-    expect(macroQuality).toEqual(expandedQuality);
+    // Mathematical selection remains packaging-independent; arithmetic coverage is reported separately.
+    expect({ ...macroQuality, arithmetic: undefined }).toEqual({ ...expandedQuality, arithmetic: undefined });
+    expect(macroQuality.arithmetic.unknown).toContain('metric.perpendicular-offset-length');
     expect(macroQuality).toMatchObject({ theoremCost: 2, computations: 2, auxiliaryPoints: 1, auxiliaryLines: 1 });
+    // A cheap foundation-labelled macro cannot smuggle its planimetry primitives into an explicit restricted curriculum.
+    const restricted = { ...context, curriculum: { provenance: 'explicit' as const, chapters: ['foundations' as const] } };
+    const registryWithFoundationMacro = registry.map((rule) =>
+      rule.id === macro.rule
+        ? { ...rule, chapter: 'foundations' as const }
+        : rule.id === 'metric.division-pair' || rule.id === 'metric.pythagoras'
+          ? { ...rule, chapter: 'planimetry' as const }
+          : rule.id === 'source.admit'
+            ? {
+                ...rule,
+                check: (snapshot: ProofSnapshot, binding: RuleBinding) =>
+                  binding.kind === 'source.admit' && snapshot.sources[binding.source]
+                    ? { outputs: [snapshot.sources[binding.source].claim], introduces: [] }
+                    : null,
+              }
+            : rule,
+    );
+    const graph = candidate([...admitted, macro]);
+    expect(
+      replay(base, graph.candidate, graph.store, registryWithFoundationMacro, {}, { validate: () => true }, { context: restricted }),
+    ).toMatchObject({
+      ok: false,
+      error: 'Rule outside explicit curriculum',
+    });
   });
 
   it('retains the cosine and projection needed inside a general foot-length macro', () => {

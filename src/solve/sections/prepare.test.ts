@@ -430,7 +430,7 @@ describe('finite section preparation', () => {
     for (const t of ['-1', '2']) expect(prepareSection(sectionInput('cube', t), 'section', inventoryFixture).status).not.toBe('ready');
     const other = assembleSolveInput({ scene: input.scene!, slots: { plane: { form: 'parallel-plane', refs: ['K', 'A', 'B', 'C'] } } });
     const genericPlanner = vi.fn(() => []);
-    expect(prepareSection(other, 'section', genericPlanner).status).toBe('ready');
+    expect(prepareSection(other, 'section', genericPlanner)).toMatchObject({ status: 'outside-framework', reason: 'configuration' });
     expect(genericPlanner).toHaveBeenCalledOnce();
   });
   it('admits only the selected original closure and keeps unrelated authored metrics out', () => {

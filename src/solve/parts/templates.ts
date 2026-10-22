@@ -2,11 +2,12 @@ import { volumeComparisonWitnesses } from '../templates/focusedWitnesses';
 import { witnessCues } from '../templates/witnesses';
 /** Shared checked fragments pass through the common proof renderer exactly once. */
 import { tr } from '../../i18n/messages';
-import { displayName, escapeName, radToTex, rootValue } from '../../math/format';
+import { displayName, escapeName, radToTex, rootSumValue, rootValue } from '../../math/format';
 import { canonicalLine, factKey, stableKey } from '../claim/identity';
 import { buildRenderPlan, renderProof } from '../claim/render';
 import type { BlockTemplate, LineRef, ProofSnapshot, RenderPlan, RenderPolicy, ReplayedProof, RuleRegistry } from '../claim/types';
-import { abbreviatedName } from '../helpers';
+import { abbreviatedName, relationChain } from '../helpers';
+import { polyhedronKindLabel } from '../../geometry/polyhedronKind';
 import type { Cue, Solution } from '../types';
 import { createSolidMathTemplate } from '../solids/templates';
 import { createPartFragments, nativePartMetricBlock } from './fragments';
@@ -123,16 +124,71 @@ export function renderPartSolution(
   const volume = (body: PartBody) =>
     `V_{${abbreviatedName(body.displayOrder.map((id) => escapeName(rendered.names[id] ?? snapshot.points[id].name ?? id)))}}`;
   const value = requestedPartValue(question, root)!;
+  if (question.kind === 'polyhedron-kind') {
+    if (!('family' in value)) throw Error('Missing checked body class');
+    const text = (id: string) => rendered.names[id] ?? snapshot.points[id].name ?? id;
+    const name = question.body.displayOrder.map((id) => displayName(text(id))).join('');
+    const label = polyhedronKindLabel({
+      code:
+        value.family === 'prism'
+          ? 'right-prism'
+          : value.family === 'regular-tetrahedron'
+            ? 'regular-tetrahedron'
+            : value.n === 3
+              ? 'tetrahedron'
+              : 'pyramid',
+      vertices: question.body.vertices.length,
+      faces: 0,
+      n: value.n,
+      base: [],
+      top: [],
+      apex: null,
+    });
+    const tex = (ids: readonly string[]) => ids.map((id) => escapeName(text(id))).join('');
+    const arrow = (a: string, c: string) => `\\overrightarrow{${tex([a, c])}}`;
+    const answerTex =
+      root.kind === 'prism-body'
+        ? `${relationChain(
+            root.base.map((id, at) => arrow(id, root.top[at])),
+            '=',
+          )},\\ ${arrow(root.base[0], root.top[0])}\\perp(${tex(root.base)})`
+        : root.kind === 'polyhedron-kind'
+          ? relationChain(
+              root.vertices.flatMap((id, at) => root.vertices.slice(at + 1).map((other) => tex([id, other]))),
+              '=',
+            )
+          : tex(question.body.displayOrder);
+    return {
+      solution: {
+        method: proof.context.method,
+        question: tr('Вид многогранника'),
+        steps: [...rendered.steps],
+        answerTex,
+        answerText: tr('Многогранник {{0}} — {{1}}', [name, label]),
+        cues: [...rendered.steps.at(-1)!.cues],
+        warnings: [],
+      } satisfies Solution,
+      plan,
+      rendered,
+    };
+  }
   const solution: Solution = {
     method: proof.context.method,
-    question: question.kind === 'solid-volume' ? tr('Объём') : tr('Отношение объёмов частей'),
+    question:
+      question.kind === 'solid-volume'
+        ? tr('Объём')
+        : question.kind === 'solid-surface-area'
+          ? tr('Площадь поверхности')
+          : tr('Отношение объёмов частей'),
     steps: [...rendered.steps],
     answerTex:
       question.kind === 'solid-volume' && 'squared' in value
         ? `${volume(question.body)}=${rootValue(value.squared).tex}`
-        : question.kind === 'solid-volume-ratio' && 'ratio' in value
-          ? `\\dfrac{${volume(question.numerator)}}{${volume(question.denominator)}}=${radToTex(value.ratio)}`
-          : '',
+        : question.kind === 'solid-surface-area' && 'terms' in value
+          ? `S_{${abbreviatedName(question.body.displayOrder.map((id) => escapeName(rendered.names[id] ?? snapshot.points[id].name ?? id)))}}=${rootSumValue(value.terms).tex}`
+          : question.kind === 'solid-volume-ratio' && 'ratio' in value
+            ? `\\dfrac{${volume(question.numerator)}}{${volume(question.denominator)}}=${radToTex(value.ratio)}`
+            : '',
     cues: [...rendered.steps.at(-1)!.cues],
     warnings: [],
   };

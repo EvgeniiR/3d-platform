@@ -49,6 +49,7 @@ const FIGURES = (): Figure[] => [
 ];
 
 const REFUSALS = [
+  'Метод объёмов требует выразить объём через известные величины независимо от искомой высоты',
   'Для этих данных платформа пока не поддерживает полное доказательство',
   'Метод объёмов находит угол прямой с плоскостью через расстояние от точки прямой до плоскости',
   'Прямая параллельна плоскости или лежит в ней: угол равен 0°',
@@ -117,7 +118,7 @@ describe('the angle of a line with a plane by volumes', () => {
     });
     const volume = parallel.find((option) => option.method === 'volume')!;
     expect(volume.available).toBe(false);
-    expect(volume.reason).toContain('пока не поддерживает полное доказательство');
+    expect(volume.reason).toContain('Метод объёмов требует выразить объём через известные величины независимо от искомой высоты');
     const exact = run(cube, named('A', 'B'), named('A1', 'B1', 'C1'), 'coordinate');
     expect(exact.ok).toBe(true);
     if (exact.ok) expect(exact.solution.answerTex).toBe('\\varphi = 0^\\circ');

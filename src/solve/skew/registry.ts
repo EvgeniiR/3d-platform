@@ -4,7 +4,7 @@ import { ANGLE_RULES } from '../angles/registry';
 import { POINT_LINE_RULES } from '../pointLine/registry';
 import { SKEW_DISTANCE_RULES } from '../rules/skewDistance';
 import { SECTION_SHAPE_RULES } from '../rules/sectionShapes';
-import { regularParallelChords } from '../rules/parallelProperties';
+import { parallelTransitive, regularParallelChords } from '../rules/parallelProperties';
 import { sectionNoncollinearArea, sectionNonparallel } from '../rules/sectionIncidence';
 import { regularInscribedRightAngle } from '../rules/regularInscribed';
 
@@ -16,6 +16,7 @@ const composed: RuleRegistry = [
   ...SECTION_SHAPE_RULES,
   ...SKEW_DISTANCE_RULES,
   regularParallelChords,
+  parallelTransitive,
   sectionNoncollinearArea,
   sectionNonparallel,
   regularInscribedRightAngle,

@@ -1,3 +1,4 @@
+import { figureCapabilities } from '../rules/figureCapabilities';
 import { planeTriple, planeAnchors, planeDependencies } from '../claim/planes';
 import { factKey, immutable, stableKey } from '../claim/identity';
 import type { Application, Claim, EvidenceRef, GoalProofPolicy, LineRef, ProofSnapshot, ReplayedProof } from '../claim/types';
@@ -255,7 +256,7 @@ export function auditPointPlaneMethod(
   if (radSign(goalClaim.value) <= 0) return fail('missing-volume-root');
   // Independence belongs to the argument, including a volume argument under public synthetic.
   const roles = measurementRoles(snapshot, proof.applications, goal);
-  const source = snapshot.figure;
+  const source = figureCapabilities(snapshot.figure);
   if (
     proof.context.method === 'volume' &&
     source?.kind === 'regular-tetrahedron' &&

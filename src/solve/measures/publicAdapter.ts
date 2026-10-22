@@ -3,6 +3,7 @@ import { noSearchDiagnostics, searchDiagnostics } from '../searchDiagnostics';
 import { tr } from '../../i18n/messages';
 import { otherMethodsTail } from '../methodSupport';
 import type { MethodSolveOutcome, SolveInput, TaskKind } from '../types';
+import { retainedEvidence } from '../claim/presentationFinalize';
 import { prepareMeasure } from './prepare';
 import { MEASURE_ACTIVATION_ENABLED, MEASURE_RULES } from './registry';
 import { solvePreparedMeasure } from './solve';
@@ -50,6 +51,6 @@ export function measureOutcome(kind: TaskKind, input: SolveInput, enabled = MEAS
     search: execution,
     finish: 'semantic-proof',
     solution: outcome.solution,
-    diagnostics: { kind: 'semantic-proof', proof: outcome.proof, blocks: outcome.rendered.diagnostics },
+    diagnostics: retainedEvidence(outcome.proof, outcome.rendered, outcome.snapshot, outcome.derivation),
   };
 }

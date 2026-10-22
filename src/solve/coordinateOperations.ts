@@ -1,6 +1,8 @@
 /** Per-solution exact arithmetic provenance; equal coordinates never identify different source objects. */
-import { type Rad, radDiv, radFromInt, radIsZero, radNeg } from '../math/rad';
-import { type V3, vCross, vEq, vIsZero, vScale, vSub } from '../math/vec3';
+import { type Rad, radDiv, radEq, radFromInt, radIsZero, radMulRat, radNeg } from '../math/rad';
+import { type V3, vCross, vEq, vIsZero, vLenSq, vScale, vSub } from '../math/vec3';
+import { polygonAreaVector } from '../geometry/section';
+import { rat } from '../math/rational';
 import { displayName, escapeName } from '../math/format';
 import type { Pt, SolveInput } from './types';
 import { immutable, stableKey } from './claim/identity';
@@ -33,12 +35,35 @@ export interface CoordinateAreaStructure {
   readonly orientation: 1 | -1;
   readonly sum: V3;
 }
+interface CoordinateAreaMeasure {
+  readonly id: string;
+  readonly contour: readonly string[];
+  readonly raw: V3;
+  readonly squared: Rad;
+  readonly symbol: string;
+  readonly establishedAt: string;
+}
+interface CoordinateAreaUse {
+  readonly area: string;
+  readonly contour: readonly string[];
+  readonly raw: V3;
+  readonly step: string;
+  readonly establishes: boolean;
+}
+/** Cyclic and reversed outlines name one polygon; unordered point sets do not. */
+function areaKey(ids: readonly string[]): string {
+  return [ids, [...ids].reverse()]
+    .flatMap((cycle) => cycle.map((_, at) => stableKey([...cycle.slice(at), ...cycle.slice(0, at)])))
+    .sort()[0];
+}
 export interface CoordinateOperationEvidence {
   readonly frame: { readonly kind: 'legacy-scene-coordinates'; readonly scale: SolveInput['scale'] };
   readonly points: readonly Pt[];
   readonly operations: readonly CoordinateCrossOperation[];
   readonly uses: readonly CoordinateCrossUse[];
   readonly areaStructures?: readonly CoordinateAreaStructure[];
+  readonly areaMeasures?: readonly CoordinateAreaMeasure[];
+  readonly areaUses?: readonly CoordinateAreaUse[];
   readonly volumePartitions?: readonly { readonly step: string; readonly partition: CoordinateVolumePartition }[];
 }
 export interface CoordinateCrossResult {
@@ -64,6 +89,8 @@ export class CoordinateOperations {
   private readonly points = new Map<string, Pt>();
   private readonly operations = new Map<string, CoordinateCrossOperation>();
   private readonly uses: CoordinateCrossUse[] = [];
+  private readonly areaMeasures = new Map<string, CoordinateAreaMeasure>();
+  private readonly areaUses: CoordinateAreaUse[] = [];
   private readonly areaStructures: CoordinateAreaStructure[] = [];
   private readonly volumePartitions: { step: string; partition: CoordinateVolumePartition }[] = [];
   private readonly source: unknown;
@@ -148,6 +175,30 @@ export class CoordinateOperations {
       },
     };
   }
+  private areaContour(corners: readonly Pt[]): string[] {
+    if (corners.length < 3 || new Set(corners.map((p) => p.id)).size !== corners.length) throw Error('Invalid area contour');
+    for (const point of corners) {
+      const admitted = this.points.get(point.id);
+      if (!admitted || !vEq(admitted.position, point.position)) throw Error('Unadmitted area operand');
+    }
+    return corners.map((point) => point.id);
+  }
+  knownArea(corners: readonly Pt[]): CoordinateAreaMeasure | undefined {
+    const found = this.areaMeasures.get(areaKey(this.areaContour(corners)));
+    return found ? structuredClone(found) : undefined;
+  }
+  /** A raw doubled area vector establishes the scalar once, including its factor 1/2. */
+  measureArea(corners: readonly Pt[], raw: V3, step: string, symbol: string): CoordinateAreaMeasure {
+    const contour = this.areaContour(corners),
+      key = areaKey(contour);
+    const expected = polygonAreaVector(corners.map((point) => point.position));
+    if (vIsZero(expected) || !(vEq(raw, expected) || vEq(raw, vScale(expected, radFromInt(-1))))) throw Error('Invalid raw area vector');
+    const found = this.areaMeasures.get(key);
+    const measured = found ?? { id: key, contour, raw, squared: radMulRat(vLenSq(raw), rat(1n, 4n)), symbol, establishedAt: step };
+    if (!found) this.areaMeasures.set(key, structuredClone(measured));
+    this.areaUses.push(structuredClone({ area: key, contour, raw, step, establishes: !found }));
+    return structuredClone(measured);
+  }
   /** A structural shortcut retains every contour point and its independently checked vector identity. */
   areaStructure(
     corners: readonly Pt[],
@@ -214,6 +265,7 @@ export class CoordinateOperations {
       operations: [...this.operations.values()],
       uses: this.uses,
       ...(this.areaStructures.length ? { areaStructures: this.areaStructures } : {}),
+      ...(this.areaMeasures.size ? { areaMeasures: [...this.areaMeasures.values()], areaUses: this.areaUses } : {}),
       ...(this.volumePartitions.length ? { volumePartitions: this.volumePartitions } : {}),
     });
   }
@@ -289,6 +341,49 @@ export function replayCoordinateOperations(
     if (!vEq(first[0], center) || !vEq(second[0], center) || !vEq(first[1], contour[0]!.position) || !vEq(second[1], contour[1]!.position))
       return false;
   }
+  const areas = new Map((evidence.areaMeasures ?? []).map((area) => [area.id, area]));
+  if (areas.size !== (evidence.areaMeasures?.length ?? 0)) return false;
+  for (const area of areas.values()) {
+    const contour = area.contour.map((id) => points.get(id));
+    if (
+      contour.length < 3 ||
+      contour.some((point) => !point) ||
+      new Set(area.contour).size !== contour.length ||
+      areaKey(area.contour) !== area.id
+    )
+      return false;
+    const expected = polygonAreaVector(contour.map((point) => point!.position));
+    if (
+      vIsZero(expected) ||
+      !(vEq(area.raw, expected) || vEq(area.raw, vScale(expected, radFromInt(-1)))) ||
+      !radEq(area.squared, radMulRat(vLenSq(expected), rat(1n, 4n)))
+    )
+      return false;
+    const uses = (evidence.areaUses ?? []).filter((use) => use.area === area.id);
+    if (
+      uses.filter((use) => use.establishes).length !== 1 ||
+      !uses[0]?.establishes ||
+      uses[0].step !== area.establishedAt ||
+      !uses[0].contour.every((id, at) => id === area.contour[at]) ||
+      !vEq(uses[0].raw, area.raw)
+    )
+      return false;
+    const established = stepIds.indexOf(area.establishedAt);
+    if (established < 0) return false;
+    for (const use of uses) {
+      const contour = use.contour.map((id) => points.get(id));
+      if (
+        contour.length < 3 ||
+        contour.some((point) => !point) ||
+        areaKey(use.contour) !== area.id ||
+        stepIds.indexOf(use.step) < established
+      )
+        return false;
+      const expected = polygonAreaVector(contour.map((point) => point!.position));
+      if (!(vEq(use.raw, expected) || vEq(use.raw, vScale(expected, radFromInt(-1))))) return false;
+    }
+  }
+  if ((evidence.areaUses ?? []).some((use) => !areas.has(use.area))) return false;
   for (const witness of evidence.volumePartitions ?? []) {
     if (!stepIds.includes(witness.step)) return false;
     if (

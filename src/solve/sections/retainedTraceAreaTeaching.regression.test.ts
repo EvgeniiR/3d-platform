@@ -61,7 +61,11 @@ describe('complete retained trace area teaching', () => {
       for (const line of step.lines) {
         expect(() => renderToString(line, { throwOnError: true })).not.toThrow();
         expect(line).not.toContain('\\dfrac{\\dfrac');
-        for (const divisor of line.split(':').slice(1)) expect(divisor.startsWith('\\left(')).toBe(true);
+        for (const divisor of line.split(':').slice(1)) {
+          // A whole-number divisor needs no grouping; compound divisors do.
+          const text = divisor.trimStart();
+          expect(text.startsWith('\\left(') || /^[1-9][0-9]*(?:\s*=|\s*$)/.test(text)).toBe(true);
+        }
       }
     }
     if (id === 'supplement1-cube-parallel-d1cek') {

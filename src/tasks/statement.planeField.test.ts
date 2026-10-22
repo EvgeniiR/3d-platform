@@ -42,7 +42,7 @@ describe('the statement token of a plane field holding a plane given by parallel
   });
 
   it('a field that does not take a parallel plane never reads it as valid', () => {
-    const state = reducer(createInitialState(), { type: 'set-task-kind', kind: 'angle-line-plane' });
+    const state = reducer(createInitialState(), { type: 'set-task-kind', kind: 'plane-equation' });
     const refs = ['A', 'B', 'C', 'C1'].map((name) => state.scene.points.find((point) => point.name === name)?.id ?? '');
     const resolved = resolveStatementReference(
       { ...state, slots: { ...state.slots, plane: { refs, form: 'parallel-line' } } },

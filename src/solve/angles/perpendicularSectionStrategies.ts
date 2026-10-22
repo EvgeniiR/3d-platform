@@ -6,7 +6,6 @@ import { resolvePlane, resolvePoint } from '../claim/truth';
 import { vDot, vSub } from '../../math/vec3';
 import { radIsZero } from '../../math/rad';
 import { appendNativePlaneMembership } from '../planning/schoolConstructions';
-import { planeTriple } from '../claim/planes';
 import type { LineRef, Square } from '../claim/types';
 import { MetricSpine, metricLine as line, lengthDemand as length, orthogonalDemand as orthogonal } from '../planning/metricDemands';
 import { BOX_VERTEX_BITS } from '../planning/pointPlaneRecipes';
@@ -27,9 +26,8 @@ export function planPerpendicularSections(input: AngleStrategyInput): readonly A
   )
     return [];
   const { plane, line: requested } = input.question.target;
-  const triple = planeTriple(input.base, plane);
   const vertices = [...figure.bottom, ...figure.top];
-  if (![...requested, ...(triple ?? [])].every((point) => vertices.includes(point))) return [];
+  if (!requested.every((point) => vertices.includes(point))) return [];
   const targetPlane = resolvePlane(input.base, plane);
   if (!targetPlane) return [];
   const bits = (point: string) => BOX_VERTEX_BITS[vertices.indexOf(point)];
@@ -49,11 +47,7 @@ export function planPerpendicularSections(input: AngleStrategyInput): readonly A
     for (let shift = 0; shift < 4; shift++) {
       const [a, b, c, d] = [0, 1, 2, 3].map((i) => square[(i + shift) % 4]);
       const high = vertices.find((point) => bits(point).every((value, i) => value === (i === axis ? 1 - bits(c)[i] : bits(c)[i])))!;
-      if (
-        ![b, d, high].every((point) =>
-          triple ? triple.includes(point) : radIsZero(vDot(vSub(resolvePoint(input.base, point)!, targetPlane.point), targetPlane.normal)),
-        )
-      )
+      if (![b, d, high].every((point) => radIsZero(vDot(vSub(resolvePoint(input.base, point)!, targetPlane.point), targetPlane.normal))))
         continue;
       const plan = new MetricSpine(input.base),
         o = plan.addAux({ kind: 'midpoint', a, b: c }, 'O'),

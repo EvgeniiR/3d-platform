@@ -1,3 +1,4 @@
+import { observationEnabled, observePhase } from '../observation';
 /** Charged, deterministic discovery and evidence-frontier scheduling; no theorem admission. */
 import { factShape } from './factShape';
 import { compare, immutable, stableKey } from './identity';
@@ -86,6 +87,9 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
     notification: 0,
     legacy: 0,
   };
+  const captureStats = { hits: 0, misses: 0, copiedEntries: 0, identityHits: 0, identityMisses: 0 };
+  const combinationWorkByRule = new Map<string, Record<CombinationWorkPhase, number>>();
+  let combinationOwner: string | undefined;
   let head = 0,
     notificationProposalCharges = 0,
     unchangedVectors = 0;
@@ -100,6 +104,11 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
   function work(phase: CombinationWorkPhase): boolean {
     if (options.stopped() || !options.spend('combinations')) return false;
     combinationWork[phase]++;
+    if (combinationOwner) {
+      const counts = combinationWorkByRule.get(combinationOwner) ?? { queue: 0, frontier: 0, preparation: 0, leaf: 0 };
+      counts[phase]++;
+      combinationWorkByRule.set(combinationOwner, counts);
+    }
     return true;
   }
   function notification(phase: ProposalWorkPhase = 'notification'): boolean {
@@ -196,6 +205,7 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
     if (!nonempty(current)) return;
     const old: Set<string>[] = [];
     for (const choices of previous ?? []) {
+      captureStats.identityMisses++;
       const ids = new Set<string>();
       for (const item of choices) {
         if (!work('preparation')) return;
@@ -239,7 +249,17 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
       if (options.stopped()) return;
     }
   }
-  function combine(job: Combination<T>): void {
+  function combine(job: Combination<T>, queued = false): void {
+    const previous = combinationOwner;
+    combinationOwner = job.owner.rule.id;
+    try {
+      if (queued && !work('queue')) return;
+      combineOwned(job);
+    } finally {
+      combinationOwner = previous;
+    }
+  }
+  function combineOwned(job: Combination<T>): void {
     if (!job.batch) {
       const owner = job.owner;
       // Old proposals cannot start fresh work against a generation that has not confirmed them.
@@ -260,10 +280,12 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
       }
       const choices: (readonly T[])[] = [];
       for (const alternatives of observed) {
+        captureStats.misses++;
         const captured: T[] = [];
         for (const alternative of alternatives) {
           if (!work('preparation')) return;
           captured.push(alternative);
+          captureStats.copiedEntries++;
         }
         choices.push(captured);
       }
@@ -271,7 +293,7 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
       job.batch = { choices, revisions, iterator: delta(choices, job.completed) };
     }
     const batch = job.batch;
-    const next = batch.iterator.next();
+    const next = observationEnabled() ? observePhase('premise-combinations', () => batch.iterator.next()) : batch.iterator.next();
     if (options.stopped()) return;
     if (next.done) {
       job.completed = batch.choices;
@@ -296,7 +318,7 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
       job.session = { iterator: job.propose(view)[Symbol.iterator](), seen: new Set() };
     }
     job.counters.discoveryResumes++;
-    const next = job.session.iterator.next();
+    const next = observationEnabled() ? observePhase('theorem-proposal', () => job.session!.iterator.next()) : job.session.iterator.next();
     if (options.stopped()) return; // An interrupted generator is not a completed generation.
     if (next.done) {
       // Reconciliation is charged and staged: completion/removal is one atomic publication.
@@ -395,35 +417,49 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
         }
       }
     },
-    run(): void {
+    /** A dispatch includes one atomic proposer/tuple resume; its existing hard quotas still apply. */
+    run(maxDispatches = Number.POSITIVE_INFINITY): boolean {
+      if (maxDispatches !== Number.POSITIVE_INFINITY && (!Number.isSafeInteger(maxDispatches) || maxDispatches < 1))
+        throw Error('Invalid agenda slice');
+      let dispatched = 0;
       for (;;) {
         while (head < queue.length && !options.stopped()) {
+          if (dispatched >= maxDispatches) {
+            if (head >= 256) {
+              queue.splice(0, head);
+              head = 0;
+            }
+            return false;
+          }
+          dispatched++;
           const job = queue[head++];
           pending.delete(job);
           if (job.kind === 'discovery') {
-            if (!spend(job, 'queue')) return;
+            if (!spend(job, 'queue')) return true;
             discover(job);
           } else {
-            if (!work('queue')) return;
-            combine(job);
+            combine(job, true);
           }
         }
-        if (options.stopped()) return;
+        // Drop consumed queue references, including completed generations and evicted alternatives.
+        queue.splice(0, head);
+        head = 0;
+        if (options.stopped()) return true;
         if (lane.size) {
           // The replaced sweep's order: cyclic by rule id, so a rule sees what earlier rules admitted.
           const order = [...lane].sort((a, b) => compare(a.id, b.id));
           const next = order.find((job) => compare(job.id, laneCursor) > 0) ?? order[0];
-          if (!notification('queue')) return;
+          if (!notification('queue')) return true;
           lane.delete(next);
           laneCursor = next.id;
           enqueue(next);
           continue;
         }
-        if (!gated.size) return;
+        if (!gated.size) return true;
         // Nothing else can run: a demand whose shapes never all appear (it may be satisfied by
         // other premises) is released, paying for each job, so gating never narrows the search.
         for (const job of [...gated].sort((a, b) => compare(a.id, b.id))) {
-          if (!notification('queue')) return;
+          if (!notification('queue')) return true;
           job.gate = undefined;
           gated.delete(job);
           job.dirty = true;
@@ -432,10 +468,23 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
       }
     },
     diagnostics() {
+      const pendingRules = new Map<string, { rule: string; ready: number; deferred: number; gated: number }>();
+      const count = (job: Job, lane: 'ready' | 'deferred' | 'gated') => {
+        const rule = job.kind === 'discovery' ? job.rule.id : job.owner.rule.id;
+        const entry = pendingRules.get(rule) ?? { rule, ready: 0, deferred: 0, gated: 0 };
+        entry[lane]++;
+        pendingRules.set(rule, entry);
+      };
+      for (const job of pending) count(job, 'ready');
+      for (const job of lane) count(job, 'deferred');
+      for (const job of gated) count(job, 'gated');
       return {
+        pendingRules: [...pendingRules.values()].sort((a, b) => compare(a.rule, b.rule)),
         rules: [...countersByRule].map(([rule, counters]) => ({ rule: rule.id, ...counters })),
         proposalWork,
         combinationWork,
+        frontierCaptures: { ...captureStats, retainedFacts: 0 },
+        combinationWorkByRule: [...combinationWorkByRule].sort(([a], [b]) => compare(a, b)).map(([rule, work]) => ({ rule, work })),
         notificationProposalCharges,
         unchangedVectors,
       };

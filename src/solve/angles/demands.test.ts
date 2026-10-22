@@ -10,8 +10,11 @@ import { angleCosine, angleLines } from '../rules/angleMetric';
 import { metricAffineLength, metricDivisionLength } from '../rules/elementaryMetric';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { sourceAdmit } from '../rules/pilotSources';
-import { focusAngleRules } from './demands';
+import { focusRules } from '../planning/focus';
 import type { PreparedAnglePlan, RuleDemand } from './types';
+
+const focusAngleRules = (prepared: PreparedAnglePlan, registry: readonly RuleSpec[]) =>
+  focusRules(prepared.snapshot, prepared.recipe.demands, registry, prepared.recipe.ruleIds, { finiteOnly: true });
 
 function fixture(external = false) {
   const scene = templateScene('tetrahedron', { a: '3' });
@@ -117,11 +120,11 @@ describe('finite angle premise and binding requests', () => {
     const f = fixture();
     const [listedOnly] = focusAngleRules(f.prepare([], ['angle.cosine']), [angleCosine]);
     expect(proposals(listedOnly, f.snapshot, f.facts)).toEqual({ proposals: [], spent: 0 });
-    const [unlisted] = focusAngleRules(
-      f.prepare([{ binding: { kind: 'source.admit', source: Object.keys(f.snapshot.sources)[0] }, facts: [] }], []),
-      [sourceAdmit],
-    );
-    expect(proposals(unlisted, f.snapshot, [])).toEqual({ proposals: [], spent: 0 });
+    expect(() =>
+      focusAngleRules(f.prepare([{ binding: { kind: 'source.admit', source: Object.keys(f.snapshot.sources)[0] }, facts: [] }], []), [
+        sourceAdmit,
+      ]),
+    ).toThrow('disables a requested rule');
   });
   it('enumerates a declared native carrier before any metric evidence and independently replays its incidence', () => {
     const f = fixture();
@@ -136,7 +139,8 @@ describe('finite angle premise and binding requests', () => {
         (proposal) => proposal.binding.kind === 'incidence.definition' && proposal.binding.carrier.kind === 'line',
       ),
     ).toBe(false);
-    const [focused] = focusAngleRules(f.prepare([demand, ...extra]), [incidenceDefinition]);
+    expect(() => focusAngleRules(f.prepare([demand, ...extra]), [incidenceDefinition])).toThrow('unregistered rule');
+    const [focused] = focusAngleRules(f.prepare([demand]), [incidenceDefinition]);
     const found = proposals(focused, f.snapshot, []);
     expect(found.proposals).toEqual([{ binding, premises: [] }]);
     const [single] = focusAngleRules(f.prepare([demand]), [incidenceDefinition]);

@@ -1,6 +1,6 @@
 /** Existing theorem objects only; public activation belongs to the dispatcher owner. */
 import type { RuleRegistry } from '../claim/types';
-import { definitionRegularBase, pyramidHeightDirection } from '../rules/definitionRegular';
+import { recognizeRegularTetrahedron, definitionRegularBase, pyramidHeightDirection } from '../rules/definitionRegular';
 import { constructionMidpoint, squareDiagonalDirections, squareDiagonals } from '../rules/pilotSquarePyramid';
 import { regularCentre } from '../rules/regularMetric';
 import { regularDiameterIncidence } from '../rules/regularDiameter';
@@ -16,6 +16,7 @@ import {
   perpendicularPlaneDirection,
   perpendicularTwoDirections,
 } from '../rules/pilotIncidence';
+import { metricIsoscelesAltitude } from '../rules/elementaryMetric';
 import { sourceAdmit } from '../rules/pilotSources';
 
 export const PERPENDICULAR_RULES: RuleRegistry = Object.freeze([
@@ -24,6 +25,7 @@ export const PERPENDICULAR_RULES: RuleRegistry = Object.freeze([
   definitionPrism,
   parallelOnLine,
   perpendicularParallelNormal,
+  recognizeRegularTetrahedron,
   definitionRegularBase,
   constructionMidpoint,
   regularCentre,
@@ -39,4 +41,5 @@ export const PERPENDICULAR_RULES: RuleRegistry = Object.freeze([
   perpendicularPlaneDirection,
   parallelPerpendicularTransfer,
   perpendicularPlanes,
+  metricIsoscelesAltitude,
 ]);

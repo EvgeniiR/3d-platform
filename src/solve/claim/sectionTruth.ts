@@ -3,7 +3,20 @@ import { classifyPolygon } from '../../geometry/polygonKind';
 import { crossSection, polygonAreaVector, type Plane } from '../../geometry/section';
 import { radDiv, radFromInt, radEq, radIsZero, radSign } from '../../math/rad';
 import { vCross, vDot, vEq, vIsZero, vLenSq, vSub, type V3 } from '../../math/vec3';
-import type { Claim, Cycle, FigureSource, ProofSnapshot } from './types';
+import type { Claim, Cycle, FigureSource, ProofSnapshot, Tetra } from './types';
+
+/** The six native authored tetrahedron edge slots, independent of length equality. */
+export function tetrahedronEdges(vertices: Tetra) {
+  const [a, b, c, d] = vertices;
+  return [
+    [a, b],
+    [a, c],
+    [b, c],
+    [a, d],
+    [b, d],
+    [c, d],
+  ] as const;
+}
 
 /** Native semantic slots only; authored and auxiliary points are not solid vertices. */
 export function figureVertices(figure: FigureSource): Cycle {
@@ -19,6 +32,7 @@ export function figureVertices(figure: FigureSource): Cycle {
       return [...figure.base, figure.apex];
     case 'regular-octahedron':
       return [...figure.equator, ...figure.poles];
+    case 'six-edge-tetrahedron':
     case 'regular-tetrahedron':
       return figure.vertices;
   }
@@ -41,6 +55,7 @@ export function figureFaces(figure: FigureSource): readonly Cycle[] {
       const b = figure.base.cycle;
       return [b, ...b.map((p, i) => [figure.apex, p, b[(i + 1) % b.length]])];
     }
+    case 'six-edge-tetrahedron':
     case 'regular-tetrahedron':
       return figure.vertices.map((_, i) => figure.vertices.filter((__, j) => i !== j));
     case 'regular-octahedron':

@@ -1,3 +1,4 @@
+import { figureCapabilities } from '../rules/figureCapabilities';
 import { recipeAlternatives } from '../planning/recipeAlternatives';
 /** Finite native skew recipes declare theorem demands; admission and execution stay with the adapter. */
 import { planeTriple } from '../claim/planes';
@@ -61,7 +62,7 @@ function readCommon(plan: MetricSpine, first: LineRef, second: LineRef, p: strin
 }
 
 function boxRoles(base: ProofSnapshot, first: LineRef, second: LineRef) {
-  const figure = base.figure;
+  const figure = figureCapabilities(base.figure);
   if (figure?.kind !== 'box') return null;
   const vertices = [...figure.bottom, ...figure.top];
   if (![...first, ...second].every((id) => vertices.includes(id))) return null;
@@ -138,7 +139,7 @@ function boxPlane(base: ProofSnapshot, first: LineRef, second: LineRef): Distanc
 
 /** Shared axial witnesses avoid measuring three equal lateral edges independently. */
 function triangularAxis(base: ProofSnapshot, first: LineRef, second: LineRef) {
-  const figure = base.figure;
+  const figure = figureCapabilities(base.figure);
   if (figure?.kind !== 'regular-pyramid' || figure.base.length !== 3 || !first.every((id) => figure.base.includes(id))) return null;
   const c = figure.base.find((id) => !first.includes(id))!,
     s = figure.apex;
@@ -204,7 +205,7 @@ function triangularPyramid(base: ProofSnapshot, first: LineRef, second: LineRef)
 }
 
 function tetrahedron(base: ProofSnapshot, first: LineRef, second: LineRef): DistanceRecipe | null {
-  const figure = base.figure;
+  const figure = figureCapabilities(base.figure);
   if (figure?.kind !== 'regular-tetrahedron' || ![...first, ...second].every((id) => figure.vertices.includes(id))) return null;
   const plan = new MetricSpine(base),
     [a, b] = first,
@@ -283,7 +284,7 @@ function triangularVolume(base: ProofSnapshot, first: LineRef, second: LineRef):
   return readVolume(plan, first, second, 'skew.triangular-pyramid-volume');
 }
 function tetrahedronVolume(base: ProofSnapshot, first: LineRef, second: LineRef): DistanceRecipe | null {
-  const figure = base.figure;
+  const figure = figureCapabilities(base.figure);
   if (figure?.kind !== 'regular-tetrahedron' || ![...first, ...second].every((id) => figure.vertices.includes(id))) return null;
   const plan = new MetricSpine(base),
     [a, b] = first,
@@ -336,7 +337,7 @@ export function planSkew({ base, context, question, route }: SkewStrategyInput):
   if (
     !['synthetic', 'volume'].includes(context.method) ||
     route ||
-    !base.figure ||
+    !figureCapabilities(base.figure) ||
     !base.admission ||
     question.kind !== 'distance-skew-lines'
   )

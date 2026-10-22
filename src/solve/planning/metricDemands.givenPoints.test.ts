@@ -6,6 +6,26 @@ import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { MetricSpine } from './metricDemands';
 
 describe('metric auxiliary lookup among given-only definitions', () => {
+  it('terminates circular endpoint shares while retaining independent native face membership', () => {
+    for (const a of ['1/3', '4', 'sqrt(2)'])
+      for (const reversed of [false, true]) {
+        const base = createFigureSnapshot(
+          templateScene('cube', { a }),
+          [],
+          { base: { triple: ['A', 'B', 'C'] }, top: { triple: ['A1', 'B1', 'C1'] } },
+          {},
+        )!;
+        const spine = new MetricSpine(base);
+        const register = (point: string, other: string) =>
+          spine.registerDivision(point, reversed ? other : point, reversed ? point : other, parseExact(reversed ? '1' : '0'));
+        register('D', 'C');
+        register('D1', 'C1');
+        expect(spine.membership('D', { kind: 'plane', plane: 'base' })).toBe(true);
+        expect(spine.membership('D1', { kind: 'plane', plane: 'base' })).toBe(false);
+        expect(spine.membership('D1', { kind: 'plane', plane: 'top' })).toBe(true);
+        expect(spine.demands.some((d) => d.binding.kind === 'incidence.affine')).toBe(false);
+      }
+  });
   it('skips admitted triangular centroids while reusing an authored reversed half-division', () => {
     const scene = templateScene('tetrahedron', { a: 'sqrt(2)' });
     scene.points.push(

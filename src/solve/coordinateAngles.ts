@@ -261,18 +261,17 @@ export function solveAngleLinePlane(input: SolveInput): SolveOutcome {
       {
         id: 'parallel-direction-dot',
         title: tr('Скалярное произведение'),
-        lines: [
-          ...dotSubstitutionLines(`${vectorTex(a1, a2)} \\cdot \\vec{n}`, a, normal.normal, dot),
-          '\\sin\\varphi=0',
-          '\\varphi=0^\\circ',
-        ],
+        lines: [...dotSubstitutionLines(`${vectorTex(a1, a2)} \\cdot \\vec{n}`, a, normal.normal, dot), '\\sin\\varphi=0'],
         note: tr('Синус равен 0: направляющий вектор перпендикулярен нормали, поэтому угол равен 0°. '),
         cues: closing,
       },
       {
         id: 'line-position-to-plane',
         title: lies ? tr('Прямая лежит в плоскости') : tr('Прямая параллельна плоскости'),
-        lines: dotSubstitutionLines(`${vectorTex(p, a1)} \\cdot \\vec{n}`, offset, normal.normal, offsetDot),
+        lines: [
+          ...dotSubstitutionLines(`${vectorTex(p, a1)} \\cdot \\vec{n}`, offset, normal.normal, offsetDot),
+          '\\varphi = \\arcsin 0 = 0^\\circ',
+        ],
         note: lies
           ? tr(
               'Точка {{0}} прямой удовлетворяет уравнению плоскости (скалярное произведение равно нулю), а направление прямой перпендикулярно нормали, поэтому вся прямая лежит в плоскости. Угол равен 0°.',

@@ -1,9 +1,9 @@
+import { figureCapabilities } from '../rules/figureCapabilities';
 /** Closed native textbook paragraphs, partitioned by the actual theorem consumers. */
 import { tr } from '../../i18n/messages';
 import { exactValue, radToTex, rootValue, valueInContextTex } from '../../math/format';
 import { radEq, radFromInt, radSub } from '../../math/rad';
 import { canonicalLine, factKey, stableKey } from '../claim/identity';
-import { planeDependencies } from '../claim/planes';
 import type { Application, Claim, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { abbreviatedName, ratioSubstitutionTex, productSubstitutionTex, quotientSubstitutionTex, substitutedTerm } from '../helpers';
 import { createMathNames, type MathApplicationContext, type MathFragment } from '../templates/math';
@@ -22,7 +22,7 @@ const sameCycle = (first: readonly string[], second: readonly string[]) =>
  * Intermediate radius arithmetic may be composed only when no later consumer needs that radius.
  */
 function detectRegularApothemChain(snapshot: ProofSnapshot, proof: ReplayedProof) {
-  const figure = snapshot.figure,
+  const figure = figureCapabilities(snapshot.figure),
     archive = new Map(proof.applications.map((app) => [app.id, app])),
     root = archive.get(proof.root.app);
   const base = figure?.kind === 'regular-prism' ? figure.bottom : figure?.kind === 'regular-pyramid' ? figure.base : null;
@@ -82,8 +82,19 @@ function regularApothemChain(snapshot: ProofSnapshot, proof: ReplayedProof) {
   if (!proofs.has(proof)) proofs.set(proof, detectRegularApothemChain(snapshot, proof));
   return proofs.get(proof)!;
 }
+const SCHEMA_CACHE = new WeakMap<ProofSnapshot, WeakMap<ReplayedProof, NativeSchema | null>>();
+/** The schema depends only on the checked proof; the render policy asks for it once per candidate block. */
 function schema(snapshot: ProofSnapshot, proof: ReplayedProof): NativeSchema | null {
-  const f = snapshot.figure,
+  let proofs = SCHEMA_CACHE.get(snapshot);
+  if (!proofs) {
+    proofs = new WeakMap();
+    SCHEMA_CACHE.set(snapshot, proofs);
+  }
+  if (!proofs.has(proof)) proofs.set(proof, detectSchema(snapshot, proof));
+  return proofs.get(proof)!;
+}
+function detectSchema(snapshot: ProofSnapshot, proof: ReplayedProof): NativeSchema | null {
+  const f = figureCapabilities(snapshot.figure),
     root = proof.applications.find((app) => app.id === proof.root.app);
   if (!f || !root) return null;
   if (regularApothemChain(snapshot, proof))
@@ -190,6 +201,12 @@ export function nativeSolidGroups(snapshot: ProofSnapshot, proof: ReplayedProof)
   if (kind === 'box') anchors = [apps.filter((app) => app !== root), [root]];
   else if (kind === 'regular-base-volume' || kind === 'regular-prism-surface') {
     const chain = regularApothemChain(snapshot, proof)!;
+    const baseFaces = select('section.native-face').filter(
+      (app) =>
+        app.binding.kind === 'section.native-face' &&
+        chain.radius.binding.kind === 'regular.radius' &&
+        sameCycle(app.binding.cycle, chain.radius.binding.cycle),
+    );
     anchors =
       kind === 'regular-base-volume'
         ? [
@@ -200,12 +217,12 @@ export function nativeSolidGroups(snapshot: ProofSnapshot, proof: ReplayedProof)
               ...select('pyramid.stated-height'),
               ...select('pyramid.height-direction'),
             ],
-            [chain.radius],
+            [chain.radius, ...baseFaces],
             [root],
           ]
         : [
             [...select('source.admit'), chain.centre, chain.angle],
-            [chain.radius],
+            [chain.radius, ...baseFaces],
             [chain.fan, ...select('area.native-congruent-faces').filter((app) => app.premises.some((ref) => ref.app === chain.fan.id))],
             select('area.native-congruent-faces').filter((app) => !app.premises.some((ref) => ref.app === chain.fan.id)),
             [root],
@@ -251,6 +268,9 @@ export function nativeSolidGroups(snapshot: ProofSnapshot, proof: ReplayedProof)
   return assigned.size === apps.length ? groups : null;
 }
 
+const OCTAGON_ALTITUDE_NOTE =
+  '{{0}} ⟂ основанию, поэтому {{0}} ⟂ {{1}}; по Пифагору находим {{2}}. {{1}} — проекция {{2}} и {{1}} ⟂ {{3}}, поэтому по теореме о трёх перпендикулярах {{2}} ⟂ {{3}}.';
+const OCTAGON_HEIGHT_NOTE = 'Высота {{0}} перпендикулярна основанию, а {{1}} — её основание.';
 const BOX_NOTE =
   'Грани прямоугольного параллелепипеда — прямоугольники. Их площади равны произведениям смежных сторон; противоположные грани попарно равны.';
 const HEXAGON_AREA_NOTE =
@@ -265,15 +285,128 @@ const PYRAMID_VOLUME_NOTE =
   'Площадь основания и длина перпендикулярной ему высоты доказаны. Объём всей пирамиды равен трети их произведения.';
 const CENTRAL_ANGLE_NOTE = 'Равные центральные углы делят 360° на {{0}} частей; берём угол не более 180°.';
 
+/** Equal literal dimensions share one displayed equality chain. */
+function boxSourceFamilies(app: Application, apps: readonly Application[]) {
+  return app.outputs
+    .filter((claim): claim is Length => claim.kind === 'length-sq')
+    .flatMap((claim) => {
+      const sources = apps
+        .filter((member) => member.rule === 'source.admit')
+        .flatMap((member) =>
+          member.outputs.filter((output): output is Length => output.kind === 'length-sq').map((output) => ({ member, output })),
+        )
+        .filter(({ output }) => radEq(output.value, claim.value));
+      return sources[0]?.member === app ? [{ value: claim.value, segments: sources.map(({ output }) => output.segment) }] : [];
+    });
+}
+
+/** The compact rectangle paragraph prints each product once and shares its source reason. */
+export function nativeBoxFragmentProfile(app: Application, snapshot: ProofSnapshot, proof: ReplayedProof, apps: readonly Application[]) {
+  if (schema(snapshot, proof) !== 'box') return null;
+  const bound = Math.max(...(['ru', 'en'] as const).map((locale) => tr(BOX_NOTE, [], locale).length));
+  switch (app.binding.kind) {
+    case 'source.admit':
+      return { rows: boxSourceFamilies(app, apps).length, notes: 0 };
+    case 'definition.native-rectangle':
+      return { rows: 0, notes: apps.find((member) => member.rule === 'definition.native-rectangle') === app ? bound : 0 };
+    case 'section.area-rectangle':
+      return { rows: 2, notes: apps.some((member) => member.rule === 'definition.native-rectangle') ? 0 : bound };
+    case 'area.native-congruent-faces':
+      return { rows: 0, notes: 0 };
+    default:
+      return null;
+  }
+}
+
+/** Hexagon paragraphs own the shared source and central-triangle explanations they print. */
+export function nativeHexagonFragmentProfile(app: Application, snapshot: ProofSnapshot, proof: ReplayedProof) {
+  const kind = schema(snapshot, proof);
+  if (kind !== 'hexagon-volume' && kind !== 'hexagon-surface') return null;
+  const bound = (note: string) => Math.max(...(['ru', 'en'] as const).map((locale) => tr(note, [], locale).length));
+  if (app.rule === 'source.admit' || app.rule === 'definition.prism') return { notes: 0 };
+  if (kind === 'hexagon-surface' && app.rule === 'regular.radius') return { notes: 0 };
+  if (kind === 'hexagon-surface' && app.rule === 'area.equilateral') return { rows: 2, notes: bound(HEXAGON_AREA_NOTE) };
+  if (app.rule === 'solid.prism-volume') return { notes: bound(PRISM_VOLUME_NOTE) };
+  return null;
+}
+
+/** Both checked square half-diagonals share their identical arithmetic, with both named results. */
+export function nativeOctahedronFragmentProfile(
+  app: Application,
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+  apps: readonly Application[],
+) {
+  if (schema(snapshot, proof) !== 'octahedron' || app.rule !== 'regular.radius') return null;
+  const pair = equalOctahedronRadii(proof, apps);
+  return !pair ? null : pair.radii[0] === app ? { rows: 3 } : { rows: 0, notes: 0 };
+}
+
+/** Envelopes follow the same checked companions as the compact octagonal argument. */
+export function nativeOctagonFragmentProfile(
+  app: Application,
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+  apps: readonly Application[],
+) {
+  if (schema(snapshot, proof) !== 'octagon-surface') return null;
+  const b = app.binding,
+    hasPerpendicular = apps.some((member) => member.rule === 'perpendicular.three'),
+    hasMetric = apps.some((member) => member.rule === 'metric.pythagoras'),
+    hasFan = apps.some((member) => member.rule === 'area.regular-fan'),
+    point = (id: string) => 'x'.repeat(sectionPointLabelBound(snapshot, id)),
+    line = (a: string, c: string) => point(a) + point(c),
+    bound = (note: string, args: string[] = []) => Math.max(...(['ru', 'en'] as const).map((locale) => tr(note, args, locale).length));
+  switch (b.kind) {
+    case 'source.admit':
+      return { notes: 0 };
+    case 'regular.central-angle':
+      return { notes: bound(CENTRAL_ANGLE_NOTE, [String(b.cycle.length)]) };
+    case 'pyramid.height-direction':
+      return { notes: bound(OCTAGON_HEIGHT_NOTE, [line(b.apex, b.centre), point(b.centre)]) };
+    case 'projection.foot-plane':
+      return hasPerpendicular || apps.some((member) => member.rule === 'pyramid.height-direction') ? { rows: 0, notes: 0 } : null;
+    case 'regular.radius':
+      return { rows: 5, notes: bound(OCTAGON_RADIUS_NOTE) };
+    case 'metric.pythagoras':
+      return { rows: 3, ...(hasPerpendicular ? { notes: 0 } : {}) };
+    case 'perpendicular.plane-direction':
+    case 'projection.foot-line':
+      return hasPerpendicular ? { notes: 0 } : null;
+    case 'perpendicular.three':
+      return hasMetric
+        ? {
+            rows: 3,
+            notes: bound(OCTAGON_ALTITUDE_NOTE, [
+              line(b.point, b.projection),
+              line(b.projection, b.foot),
+              line(b.point, b.foot),
+              line(...b.line),
+            ]),
+          }
+        : null;
+    case 'area.base-altitude':
+      return hasFan ? { rows: 3, notes: bound(BASE_FAN_NOTE) } : null;
+    case 'area.regular-fan':
+      return apps.some((member) => member.rule === 'area.base-altitude' && app.premises.some((ref) => ref.app === member.id))
+        ? { notes: 0 }
+        : null;
+    default:
+      return null;
+  }
+}
+
 /** Whole-body identity keeps its producer's actual named height reasons, including renamed vertices. */
 export function nativeTetrahedronFragmentProfile(
   app: Application,
   snapshot: ProofSnapshot,
   proof: ReplayedProof,
 ): { rows?: number; notes?: number } | null {
+  // The figure decides first: every candidate block of every proof asks, and few figures are tetrahedra.
+  if (figureCapabilities(snapshot.figure)?.kind !== 'regular-tetrahedron') return null;
   const root = proof.applications.find((member) => member.id === proof.root.app),
     parent = root && proof.applications.find((member) => member.id === root.premises[0]?.app);
-  if (snapshot.figure?.kind !== 'regular-tetrahedron' || !root || !parent || !solidIdentityFold(root, proof, [parent, root])) return null;
+  if (!root || !parent || !solidIdentityFold(root, proof, [parent, root])) return null;
   const point = (id: string) => 'x'.repeat(sectionPointLabelBound(snapshot, id)),
     line = (ends: readonly string[]) => ends.map(point).join(''),
     bound = (source: string, args: string[]) => Math.max(...(['ru', 'en'] as const).map((locale) => tr(source, args, locale).length)),
@@ -281,23 +414,25 @@ export function nativeTetrahedronFragmentProfile(
   if (app === parent && b.kind === 'volume.base-height')
     return {
       notes: bound(
-        'К основанию {{0}} проведена доказанная высота {{1}}. Объём пирамиды равен трети произведения площади основания на эту высоту.',
+        'К плоскости основания {{0}} проведена доказанная высота {{1}}. Объём пирамиды равен трети произведения площади основания на эту высоту.',
         [line(b.base), line([b.apex, b.foot])],
       ),
     };
   if (b.kind === 'perpendicular.plane-direction')
     return {
-      notes: bound('{{0}} ⟂ ({{1}}), {{2}} ⊂ ({{1}}) ⇒ {{0}} ⟂ {{2}}.', [
-        line(b.normal),
-        line(planeDependencies(snapshot, b.plane)),
-        line(b.line),
-      ]),
+      // The shared mathematical template states the reason in this wording.
+      notes: bound('{{0}} ⟂ {{1}}: перпендикуляр к плоскости перпендикулярен её прямым.', [line(b.normal), line(b.line)]),
     };
   return null;
 }
 
 /** Bounds for the actual composed fragments, not a reduced count of their checked applications. */
-export function nativeApothemFragmentProfile(app: Application, snapshot: ProofSnapshot, proof: ReplayedProof) {
+export function nativeApothemFragmentProfile(
+  app: Application,
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+  apps: readonly Application[],
+) {
   const chain = regularApothemChain(snapshot, proof);
   if (!chain) return null;
   const bound = (source: string, args: string[] = []) =>
@@ -314,7 +449,7 @@ export function nativeApothemFragmentProfile(app: Application, snapshot: ProofSn
       // The substitution/result equality chain can occupy two physical rows.
       return app === chain.triangle ? { rows: 3, notes: bound(BASE_FAN_NOTE) } : null;
     case 'area.regular-fan':
-      return app === chain.fan ? { notes: 0 } : null;
+      return app === chain.fan && apps.includes(chain.triangle) ? { notes: 0 } : null;
     case 'solid.prism-volume':
       return { rows: 3, notes: bound(PRISM_VOLUME_NOTE) };
     case 'solid.pyramid-volume':
@@ -324,8 +459,8 @@ export function nativeApothemFragmentProfile(app: Application, snapshot: ProofSn
   }
 }
 
-function equalOctahedronRadii(proof: ReplayedProof, context: MathApplicationContext) {
-  const radii = context.block.applications.filter((member) => member.binding.kind === 'regular.radius');
+function equalOctahedronRadii(proof: ReplayedProof, apps: readonly Application[]) {
+  const radii = apps.filter((member) => member.binding.kind === 'regular.radius');
   if (radii.length !== 2) return null;
   const archive = new Map(proof.applications.map((member) => [member.id, member])),
     bindings = radii.map((member) => member.binding),
@@ -365,7 +500,7 @@ export function nativeMathPresentation(
   )
     return { establishedAltitude: true };
   if (kind === 'octahedron' && b.kind === 'regular.radius') {
-    const pair = equalOctahedronRadii(proof, context);
+    const pair = equalOctahedronRadii(proof, context.block.applications);
     if (pair?.radii[0] === app) return { equalRadiusSegments: pair.segments };
   }
   return undefined;
@@ -394,17 +529,7 @@ export function compactNativeFragment(
   if (b.kind === 'source.admit') {
     notes = [];
     if (kind === 'box') {
-      const lengths = app.outputs.filter((claim): claim is Length => claim.kind === 'length-sq');
-      lines = lengths.flatMap((claim) => {
-        const sources = apps
-          .filter((member) => member.rule === 'source.admit')
-          .flatMap((member) =>
-            member.outputs.filter((output): output is Length => output.kind === 'length-sq').map((output) => ({ member, output })),
-          )
-          .filter(({ output }) => radEq(output.value, claim.value));
-        if (sources[0]?.member !== app) return [];
-        return [`${sources.map(({ output }) => line(output.segment)).join('=')}=${rootValue(claim.value).tex}`];
-      });
+      lines = boxSourceFamilies(app, apps).map(({ value, segments }) => `${segments.map(line).join('=')}=${rootValue(value).tex}`);
     }
   }
   if (kind === 'box') {
@@ -421,7 +546,7 @@ export function compactNativeFragment(
         `${label}=${line(sides[0].segment)}\\cdot ${line(sides[1].segment)}`,
         `${label}=${productSubstitutionTex(sides.map((side) => rootValue(side.value)))}=${rootValue(area.value).tex}`,
       ];
-      notes = [];
+      notes = apps.some((member) => member.rule === 'definition.native-rectangle') ? [] : [tr(BOX_NOTE)];
     }
     if (b.kind === 'area.native-congruent-faces') {
       lines = [];
@@ -438,7 +563,7 @@ export function compactNativeFragment(
   }
   if (kind === 'octahedron' && b.kind === 'regular.radius') {
     title = tr('Высоты двух пирамид');
-    const pair = equalOctahedronRadii(proof, context);
+    const pair = equalOctahedronRadii(proof, context.block.applications);
     if (pair && pair.radii[0] !== app) {
       lines = [];
       notes = [];
@@ -462,7 +587,12 @@ export function compactNativeFragment(
     }
   }
   if (kind === 'octagon-surface' || kind === 'regular-base-volume' || kind === 'regular-prism-surface') {
-    if (kind === 'octagon-surface' && b.kind === 'projection.foot-plane') {
+    const sharedPerpendicular = apps.some((member) => member.rule === 'perpendicular.three');
+    if (
+      kind === 'octagon-surface' &&
+      b.kind === 'projection.foot-plane' &&
+      (sharedPerpendicular || apps.some((member) => member.rule === 'pyramid.height-direction'))
+    ) {
       lines = [];
       notes = [];
     }
@@ -471,7 +601,7 @@ export function compactNativeFragment(
       if (kind === 'regular-base-volume' || kind === 'regular-prism-surface') title = tr('Центр основания {{0}}', [plain(b.centre)]);
     }
     if (kind === 'octagon-surface' && b.kind === 'pyramid.height-direction')
-      notes = [tr('Высота {{0}} перпендикулярна основанию, а {{1}} — её основание.', [names.plainLine(b.apex, b.centre), plain(b.centre)])];
+      notes = [tr(OCTAGON_HEIGHT_NOTE, [names.plainLine(b.apex, b.centre), plain(b.centre)])];
     if (b.kind === 'regular.radius' && (kind === 'octagon-surface' || regularApothemChain(snapshot, proof)?.radius === app)) {
       if (kind === 'regular-base-volume' || kind === 'regular-prism-surface') title = tr('Радиус вписанной окружности основания');
       const side = inputs.find((claim): claim is Length => claim.kind === 'length-sq')!;
@@ -504,19 +634,20 @@ export function compactNativeFragment(
         `${label}=${rootValue(output.value).tex}`,
       ];
     }
-    if (kind === 'octagon-surface' && ['perpendicular.plane-direction', 'projection.foot-line', 'metric.pythagoras'].includes(b.kind))
+    if (
+      kind === 'octagon-surface' &&
+      sharedPerpendicular &&
+      ['perpendicular.plane-direction', 'projection.foot-line', 'metric.pythagoras'].includes(b.kind)
+    )
       notes = [];
-    if (kind === 'octagon-surface' && b.kind === 'perpendicular.three')
+    if (kind === 'octagon-surface' && b.kind === 'perpendicular.three' && apps.some((member) => member.rule === 'metric.pythagoras'))
       notes = [
-        tr(
-          '{{0}} ⟂ основанию, поэтому {{0}} ⟂ {{1}}; по Пифагору находим {{2}}. {{1}} — проекция {{2}} и {{1}} ⟂ {{3}}, поэтому по теореме о трёх перпендикулярах {{2}} ⟂ {{3}}.',
-          [
-            names.plainLine(b.point, b.projection),
-            names.plainLine(b.projection, b.foot),
-            names.plainLine(b.point, b.foot),
-            names.plainLine(...b.line),
-          ],
-        ),
+        tr(OCTAGON_ALTITUDE_NOTE, [
+          names.plainLine(b.point, b.projection),
+          names.plainLine(b.projection, b.foot),
+          names.plainLine(b.point, b.foot),
+          names.plainLine(...b.line),
+        ]),
       ];
     const hasFan = apps.some((member) => member.rule === 'area.regular-fan');
     if (
@@ -526,7 +657,12 @@ export function compactNativeFragment(
     ) {
       notes = [tr(BASE_FAN_NOTE)];
     }
-    if (hasFan && b.kind === 'area.regular-fan' && (kind === 'octagon-surface' || regularApothemChain(snapshot, proof)?.fan === app))
+    if (
+      hasFan &&
+      b.kind === 'area.regular-fan' &&
+      (kind === 'octagon-surface' || regularApothemChain(snapshot, proof)?.fan === app) &&
+      apps.some((member) => member.rule === 'area.base-altitude' && app.premises.some((ref) => ref.app === member.id))
+    )
       notes = [];
   }
   return { ...fragment, title, lines, notes, uses: [...fragment.uses, ...names.uses()] };

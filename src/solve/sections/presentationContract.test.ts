@@ -1,0 +1,60 @@
+import { v3int } from '../../math/vec3';
+import { describe, expect, it } from 'vitest';
+import { application, q, ref, world } from '../claim/core.testSupport';
+import { freezeSnapshot } from '../claim/identity';
+import type { RenderedProof, ReplayedProof, RuleBinding } from '../claim/types';
+import { assertSectionPresentation } from './presentationContract';
+
+function fixture(binding: RuleBinding, derivation: string) {
+  const snapshot = freezeSnapshot(world());
+  const app = application(snapshot, binding, [], [{ kind: 'division', point: 'P', a: 'A', b: 'B', t: q('1/3') }]);
+  const proof = {
+    snapshot: snapshot.id,
+    applications: [app],
+    root: ref(app),
+    points: { A: v3int(0, 0, 0), B: v3int(3, 0, 0), P: v3int(1, 0, 0) },
+  } as unknown as ReplayedProof;
+  const result = '\\dfrac{\\overline{AP}}{\\overline{AB}}=\\dfrac{1}{3}';
+  const rendered: RenderedProof = {
+    names: { A: 'A', B: 'B', P: 'P' },
+    diagnostics: { stage: [app.id] },
+    steps: [
+      {
+        id: 'stage',
+        title: 'Ratio',
+        note: 'A checked ratio.',
+        cues: Object.values(proof.points).map((at) => ({ kind: 'point' as const, at, color: 'a' as const })),
+        lines: [derivation, result],
+      },
+    ],
+  };
+  return { proof, rendered };
+}
+describe('substantive displayed ratio contract', () => {
+  it.each([
+    [{ kind: 'section.menelaus', triangle: ['A', 'B', 'C'], first: 'M', second: 'N', target: 'P' }, '-1:(u\\cdot v)'],
+    [
+      { kind: 'section.parallelogram-trace-division', cycle: ['A', 'B', 'C', 'D'], first: 'M', second: 'N', point: 'P', mode: 'adjacent' },
+      '\\dfrac{x}{q}=\\dfrac{p-1}{p}',
+    ],
+  ] as const)('rejects a missing conclusion and a missing law for $0.kind', (binding, law) => {
+    const { proof, rendered } = fixture(binding, law);
+    expect(() => assertSectionPresentation(proof, rendered)).not.toThrow();
+    for (const removed of [0, 1]) {
+      const changed = { ...rendered, steps: [{ ...rendered.steps[0], lines: rendered.steps[0].lines.filter((_, i) => i !== removed) }] };
+      expect(() => assertSectionPresentation(proof, changed)).toThrow(/substantive ratio/);
+    }
+    const empty = { ...rendered, steps: [{ ...rendered.steps[0], lines: [] }] };
+    expect(() => assertSectionPresentation(proof, empty)).toThrow('Empty');
+  });
+  it('rejects application coverage without an actual displayed stage and absent dependencies', () => {
+    const { proof, rendered } = fixture(
+      { kind: 'section.menelaus', triangle: ['A', 'B', 'C'], first: 'M', second: 'N', target: 'P' },
+      '-1:(u\\cdot v)',
+    );
+    expect(() => assertSectionPresentation(proof, { ...rendered, steps: [] })).toThrow('Missing theorem stage');
+    expect(() => assertSectionPresentation(proof, { ...rendered, steps: [{ ...rendered.steps[0], dependsOn: ['absent'] }] })).toThrow(
+      'dependency',
+    );
+  });
+});

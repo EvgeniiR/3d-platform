@@ -6,9 +6,23 @@ import type { SolutionStep } from './types';
  * keeps its lines, because its title and note still say something.
  */
 export function withoutRestatedLines<T extends Pick<SolutionStep, 'lines'>>(steps: readonly T[]): T[] {
-  const written = new Set<string>();
+  const written = new Set<string>(),
+    definitions = new Map<string, string>();
   return steps.map((step) => {
-    const fresh = step.lines.filter((line) => !written.has(line));
+    const fresh = step.lines.filter((line) => {
+      // Only formulas using a rebound scratch symbol change meaning; named incidences remain established.
+      const symbol = /^((?:\\[a-z]+|[A-Za-z])(?:_\{[^{}]+\})?)\s*=/.exec(line)?.[1];
+      if (symbol) {
+        const previous = definitions.get(symbol);
+        if (previous !== undefined && previous !== line)
+          for (const earlier of written)
+            if ((earlier.match(/\\[a-z]+|[A-Za-z](?:_\{[^{}]+\})?/g) ?? ([] as string[])).includes(symbol)) written.delete(earlier);
+        definitions.set(symbol, line);
+      }
+      const keep = !written.has(line);
+      written.add(line);
+      return keep;
+    });
     const lines = fresh.length > 0 ? fresh : step.lines;
     lines.forEach((line) => written.add(line));
     return lines.length === step.lines.length ? step : { ...step, lines };

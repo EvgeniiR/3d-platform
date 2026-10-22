@@ -1,13 +1,18 @@
 /** Finite authored-division and diagonal witnesses; coordinates do not authorize premises. */
 import { RAD_ONE, radEq, radIsZero, radSub } from '../../math/rad';
 import { canonicalLine, compare, stableKey } from '../claim/identity';
-import type { LineRef, Triple } from '../claim/types';
+import type { LineRef, Square, Triple } from '../claim/types';
 import type { ClaimDemand } from '../planning/demandTypes';
 import { MetricSpine } from '../planning/metricDemands';
+import { appendParallelDirections } from '../planning/schoolConstructions';
 import { sectionNativeFaces } from '../rules/sectionIncidence';
 import type { PositionPlannerInput, PositionRecipe } from './types';
 
 const key = (line: LineRef) => stableKey(canonicalLine(line));
+/** The same polygon up to rotation and reversal. */
+const sameCycle = (x: readonly string[], y: readonly string[]) =>
+  x.length === y.length &&
+  [x, [...x].reverse()].some((order) => order.some((_, shift) => order.every((point, i) => point === y[(i + shift) % y.length])));
 const nc = (triangle: Triple): ClaimDemand => ({ kind: 'noncollinear', triangle });
 const parallel = (first: LineRef, second: LineRef): ClaimDemand => ({ kind: 'parallel-directions', first, second });
 const on = (point: string, line: LineRef): ClaimDemand => ({ kind: 'on-line', point, line });
@@ -23,7 +28,7 @@ function nativeTriangle(spine: MetricSpine, vertices: readonly string[]): Triple
   spine.add({ kind: 'section.noncollinear', triangle, cycle }, [{ kind: 'convex-polygon', cycle }]);
   return triangle;
 }
-function collinear(spine: MetricSpine, first: LineRef, second: LineRef, carrier: LineRef): boolean {
+export function collinear(spine: MetricSpine, first: LineRef, second: LineRef, carrier: LineRef): boolean {
   carrier = canonicalLine(carrier);
   if (![...first, ...second].every((point) => spine.membership(point, { kind: 'line', line: carrier }))) return false;
   const pair = [canonicalLine(first), canonicalLine(second)].sort((a, b) => compare(key(a), key(b)));
@@ -36,7 +41,7 @@ function collinear(spine: MetricSpine, first: LineRef, second: LineRef, carrier:
   return true;
 }
 /** Both reference orientations are finite representations of the same already-proved triangle. */
-function transferTriangle(spine: MetricSpine, triangle: Triple, reference: Triple): void {
+export function transferTriangle(spine: MetricSpine, triangle: Triple, reference: Triple): void {
   for (const order of [
     [0, 1, 2],
     [0, 2, 1],
@@ -234,10 +239,24 @@ function crossingDiagonals({ base, question }: PositionPlannerInput): readonly P
         );
       };
       const equality = nativeEdges(a, b, d, c) || nativeEdges(b, a, c, d);
-      if (!equality) continue;
-      const spine = new MetricSpine(base),
-        cycle = [a, b, c, d] as const;
-      spine.add({ kind: 'section.parallelogram', cycle }, [{ kind: 'equal-directed-segments', first: [a, b], second: [d, c] }]);
+      const quadrilateral = [a, b, c, d] as const;
+      // A native face is a convex polygon by the figure and already carries its edge facts: the parallelogram property
+      // follows from its two parallel pairs, and the cycle keeps the figure's own order. A diagonal quadrilateral is
+      // closed by the directed equality instead.
+      const face = sectionNativeFaces(figure).find((native) => native.length === 4 && sameCycle(native, quadrilateral));
+      if (!equality && !face) continue;
+      const spine = new MetricSpine(base);
+      const cycle: Square = (face as Square | undefined) ?? quadrilateral;
+      if (face) {
+        const [p, q, r, s] = face;
+        if (!appendParallelDirections(spine, [p, q], [r, s]) || !appendParallelDirections(spine, [q, r], [s, p])) continue;
+        spine.add({ kind: 'section.native-face', cycle: face, plane: spine.carrier([p, q, r]) });
+        spine.add({ kind: 'section.shape', cycle, property: 'parallelogram' }, [
+          { kind: 'convex-polygon', cycle },
+          parallel([p, q], [r, s]),
+          parallel([q, r], [s, p]),
+        ]);
+      } else spine.add({ kind: 'section.parallelogram', cycle }, [{ kind: 'equal-directed-segments', first: [a, b], second: [d, c] }]);
       const triangle: Triple = [a, b, c];
       spine.add({ kind: 'section.noncollinear', triangle, cycle }, [{ kind: 'convex-polygon', cycle }]);
       const o = spine.addAux({ kind: 'midpoint', a: first[0], b: first[1] }, 'K');

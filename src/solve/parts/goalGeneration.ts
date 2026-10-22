@@ -79,7 +79,8 @@ export function generatePartGoals(
 ) {
   const candidates: (PartRecipe | null)[] = [],
     parent = partParentVertices(base.figure);
-  if (!parent) return boundConstructedPlans<PartRecipe>(candidates, limits);
+  // Selected-body surface areas are measured by their own shape recipes, never by a parent partition.
+  if (!parent || question.kind === 'solid-surface-area') return boundConstructedPlans<PartRecipe>(candidates, limits);
   const finish = (s: MetricSpine, argument: PartRecipe['argument']) => {
     const recipe = s.finish(`goal.parts.partition.${candidates.length}`);
     candidates.push(recipe ? { ...recipe, argument } : null);

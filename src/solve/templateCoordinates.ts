@@ -1,3 +1,5 @@
+import { replayedTetrahedronRegularity } from './figureProperties';
+import { tetrahedronEdges } from './claim/sectionTruth';
 /** Coordinate frames follow the template's construction, checked against the current scene. */
 import { tr } from '../i18n/messages';
 import { displayName, escapeName, radToPlain, radToTex, vecToTex } from '../math/format';
@@ -44,6 +46,9 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
   const supplied = nativeIds.map((id) => input.allPoints?.find((candidate) => candidate.id === id));
   if (supplied.some((point, index) => !point || !vEq(point.position, built.points[index].position))) return empty();
   const vertices = supplied as Pt[];
+  const regularity =
+    state.id === 'general-tetrahedron' && raw('baseMode') === 'six-edges' ? replayedTetrahedronRegularity(input.scene) : null;
+  const regularSixEdges = regularity !== null;
   if (!points.some((point) => vertices.some((vertex) => vertex.id === point.id))) return empty();
   const symbols = coordinateSymbols(input.scale);
   const triple = `(${symbols.join(';')})`;
@@ -155,13 +160,13 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
     }));
     return { steps: [frame, ...dimensionSteps.sides, ...listed], derivedIds: new Set(usedVertices.map((point) => point.id)) };
   }
-  if (state.id === 'prism' || state.id === 'pyramid' || state.id === 'tetrahedron') {
-    const n = state.id === 'tetrahedron' ? 3 : Number(raw('n'));
+  if (state.id === 'prism' || state.id === 'pyramid' || state.id === 'tetrahedron' || regularSixEdges) {
+    const n = state.id === 'tetrahedron' || regularSixEdges ? 3 : Number(raw('n'));
     const base = vertices.slice(0, n);
     const upper = vertices.slice(n);
     const isUsed = (point: Pt) => points.some((candidate) => candidate.id === point.id);
     const center = vCentroid(base.map((point) => point.position));
-    const shifted = state.id !== 'tetrahedron' && raw('origin') === 'center';
+    const shifted = !regularSixEdges && state.id !== 'tetrahedron' && raw('origin') === 'center';
     const offset = shifted ? { x: radNeg(base[0].position.x), y: radNeg(base[0].position.y), z: RAD_ZERO } : center;
     // The origin at the base centre is named by the scene's own point there, or by a fresh letter.
     const centrePoint = shifted ? input.allPoints?.find((point) => vEq(point.position, center)) : undefined;
@@ -252,7 +257,7 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
     const h = upper[0].position.z;
     const apexLines = (): string[] => {
       const apexName = escapeName(upper[0].name);
-      if (state.id === 'tetrahedron') {
+      if (state.id === 'tetrahedron' || regularSixEdges) {
         return [
           centreLine,
           'R=\\dfrac{\\ell}{\\sqrt3}',
@@ -290,7 +295,27 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
       cues: upper.map((point) => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' })),
     };
     return {
-      steps: [frame, ...dimensionSteps.sides, ...(hasBase ? [baseStep] : []), ...(hasUpper ? [...dimensionSteps.height, heightStep] : [])],
+      steps: [
+        ...(regularity
+          ? [
+              {
+                id: 'coordinate-regular-tetrahedron',
+                title: tr('Правильный тетраэдр {{0}}', [vertices.map((point) => displayName(point.name)).join('')]),
+                lines: [
+                  tetrahedronEdges(regularity.source.vertices)
+                    .map((edge) => edge.map((id) => escapeName(vertices.find((point) => point.id === id)!.name)).join(''))
+                    .join('=') + `=${value('a')}`,
+                ],
+                note: tr('Все шесть рёбер тетраэдра равны, поэтому тетраэдр правильный.'),
+                cues,
+              },
+            ]
+          : []),
+        frame,
+        ...dimensionSteps.sides,
+        ...(hasBase ? [baseStep] : []),
+        ...(hasUpper ? [...dimensionSteps.height, heightStep] : []),
+      ],
       derivedIds: new Set([
         ...base.map((point) => point.id),
         ...(hasUpper && state.id !== 'prism'
@@ -340,7 +365,7 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
     baseLines.push(`${last}=(u;v;0)=${vecToTex(base[n - 1].position)}`);
     if (parallelogram) baseLines.push(`${name(2)}=${name(1)}+${last}=${vecToTex(base[2].position)}`);
     const basePicture: Cue[] = [
-      ...cues,
+      ...base.map((point) => ({ kind: 'point' as const, at: point.position, label: displayName(point.name), color: 'aux' as const })),
       triangle(base[0].position, base[1].position, base[n - 1].position),
       segment(base[0].position, base[1].position, 'ℓ'),
       segment(base[0].position, base[n - 1].position, 'b', 'b'),

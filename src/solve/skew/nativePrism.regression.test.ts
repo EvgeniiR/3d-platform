@@ -30,7 +30,10 @@ function certify(scene: Scene, first: LineRef, second: LineRef, expected?: Rad, 
     prepared = prepareSkew(task);
   expect(prepared.status).toBe('ready');
   if (prepared.status !== 'ready') throw new Error(JSON.stringify(prepared));
-  expect(prepared.capability.recipeIds).toEqual(['skew.prism-base-chord-lateral-edge']);
+  // The declared recipe competes with goal-driven common-perpendicular alternatives.
+  expect(prepared.capability.recipeIds.filter((id) => !id.startsWith('goal.skew-common-perpendicular'))).toEqual([
+    'skew.prism-base-chord-lateral-edge',
+  ]);
   const result = solveSkew(task, { rules: SKEW_RULES });
   expect(result.status, result.status === 'render-error' ? result.error : result.status).toBe('proved');
   if (result.status !== 'proved') throw new Error(JSON.stringify(result));
@@ -225,14 +228,29 @@ describe('native right-prism chord and lateral-edge distances', () => {
         ['A', 'B1'],
         ['C', 'C1'],
       ],
-      [
-        ['A', 'B'],
-        ['D', 'E1'],
-      ],
     ] as const)
       expect(prepareSkew(input(scene, first, second))).toMatchObject({ status: 'outside-framework', reason: 'configuration' });
+    // A chord against a slanted edge and a chord ending at an authored midpoint have no native recipe; only the
+    // goal-driven common perpendicular serves them, and its answer is checked against the exact oracle.
     scene.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } });
-    expect(prepareSkew(input(scene, ['M', 'B'], ['D', 'D1']))).toMatchObject({ status: 'outside-framework', reason: 'configuration' });
+    for (const [first, second, steps] of [
+      [['A', 'B'], ['D', 'E1'], 5],
+      [['M', 'B'], ['D', 'D1'], 4],
+    ] as const) {
+      const task = input(scene, first, second),
+        prepared = prepareSkew(task);
+      expect(prepared.status).toBe('ready');
+      if (prepared.status !== 'ready') throw new Error(prepared.status);
+      expect(prepared.capability.recipeIds.every((id) => id.startsWith('goal.skew-common-perpendicular'))).toBe(true);
+      const result = solveSkew(task, { rules: SKEW_RULES });
+      if (result.status !== 'proved') throw new Error(result.status);
+      const [a, b, c, d] = [...task.slots.l1, ...task.slots.l2].map((point) => point.position),
+        normal = vCross(vSub(b, a), vSub(d, c));
+      expect(radEq(result.squared, radDiv(radSquare(vDot(vSub(c, a), normal)), vLenSq(normal))!)).toBe(true);
+      expect(renderSkewSolution(result.snapshot, result.proof, SKEW_RULES, prepared.question, result.renderPlan).solution.steps).toHaveLength(
+        steps,
+      );
+    }
     const native = input(scene, ['A', 'B'], ['D', 'D1']);
     expect(prepareSkew({ ...native, method: 'volume' })).toMatchObject({ status: 'outside-framework', reason: 'configuration' });
     expect(prepareSkew({ ...native, route: { kind: 'plane', points: ['A', 'B', 'C'] } })).toMatchObject({

@@ -28,6 +28,9 @@ vi.mock('./publicAdapter', async (original) => {
 });
 afterEach(() => setAppLocale('ru'));
 const references = SECTION_MIGRATION_REFERENCES.filter((r) => r.expected.quantity === 'polygon-kind');
+// Six angle transfers and the independent side/congruence work retain their complete paragraphs.
+const reviewedCeiling = (reference: (typeof references)[number]) =>
+  reference.task === 'supplement1-cube-kind-klm' ? 9 : reference.teacherSteps.length + 1;
 describe('retained section classifications through the enabled public boundary', () => {
   for (const reference of references)
     it(
@@ -45,7 +48,7 @@ describe('retained section classifications through the enabled public boundary',
           if (result.status !== 'proved') return;
           if (reference.expected.quantity !== 'polygon-kind') throw Error('Expected polygon kind');
           expect(result.sectionKind).toBe(reference.expected.kind);
-          expect(result.visibleSteps).toBeLessThanOrEqual(reference.teacherSteps.length + 1);
+          expect(result.visibleSteps).toBeLessThanOrEqual(reviewedCeiling(reference));
           const checked = replay(
             result.snapshot,
             result.candidate,
@@ -74,7 +77,7 @@ describe('retained section classifications through the enabled public boundary',
           expect(coordinate.ok).toBe(true);
           if (coordinate.ok) expect(answerKey(publicResult.solution)).toBe(answerKey(coordinate.solution));
           // The ceiling of the teacher's paragraphs plus the closing sentence; a closing stage that prints no formula joins the one before it.
-          expect(publicResult.solution.steps.length).toBeLessThanOrEqual(reference.teacherSteps.length + 1);
+          expect(publicResult.solution.steps.length).toBeLessThanOrEqual(reviewedCeiling(reference));
           expect(publicResult.diagnostics?.kind).toBe('semantic-proof');
           const root = result.store[result.proof.root.app],
             premises = root.premises.map((ref) => result.store[ref.app].outputs[ref.output]);
@@ -98,7 +101,7 @@ describe('retained section classifications through the enabled public boundary',
                   snapshot: result.snapshot.id,
                   value: result.sectionKind,
                   teacherParagraphs: reference.teacherSteps.length,
-                  ceiling: reference.teacherSteps.length + 1,
+                  ceiling: reviewedCeiling(reference),
                   visibleSteps: result.visibleSteps,
                   replay: checked.ok,
                   public: true,
@@ -157,7 +160,15 @@ function strongest(input: SolveInput, value: SectionKindValue, ceiling = 3) {
   ).toBe('proved');
   if (result.status !== 'proved') return;
   expect(result.sectionKind).toBe(value);
-  expect(result.visibleSteps).toBeLessThanOrEqual(ceiling);
+  expect(
+    result.visibleSteps,
+    JSON.stringify({
+      params: input.scene?.template?.params,
+      value,
+      divisions: input.scene?.points.filter((p) => p.def.kind === 'on-line').map((p) => p.def),
+      stages: result.solution.steps.map((step) => step.title),
+    }),
+  ).toBeLessThanOrEqual(ceiling);
   expect(result.solution.answerText).toContain('V');
 }
 describe('strongest section kinds at exact equality transitions and authored source symmetries', () => {
@@ -175,7 +186,7 @@ describe('strongest section kinds at exact equality transitions and authored sou
       strongest(
         { ...assembled, faces: [...assembled.faces!].reverse(), method: 'synthetic', chapter: 'polyhedra' },
         reference.expected.kind as SectionKindValue,
-        reference.teacherSteps.length + 1,
+        reviewedCeiling(reference),
       );
     }
   }, 120_000);

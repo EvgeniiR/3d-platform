@@ -27,6 +27,7 @@ import { vDot, vSub } from '../math/vec3';
 import { resolveScene } from '../model/resolveScene';
 import { sceneFromTemplate } from '../model/sceneTemplate';
 import { SUPPORTED_NGONS } from '../model/templates';
+import { DEEP } from '../test/deep.testSupport';
 import { radToNumber } from '../math/rad';
 import { radToTex } from '../math/format';
 import { getMethodOptions } from './methods';
@@ -175,7 +176,9 @@ describe('the solution is an argument, not a number with a title', () => {
       allPoints: toSolvePoints(geometry),
     });
     if (!result.ok) throw new Error(result.error);
-    expect(result.solution.steps.filter((step) => step.id.startsWith('polyhedron-face-areas'))).toHaveLength(4);
+    const vectors = result.solution.steps.filter((step) => step.id.startsWith('polyhedron-face-areas') && !step.id.endsWith('-value'));
+    expect(vectors).toHaveLength(4);
+    for (const vector of vectors) expect(result.solution.steps.some((step) => step.id === `${vector.id}-value`)).toBe(true);
   });
 });
 
@@ -313,18 +316,29 @@ describe('the method list follows the chosen object', () => {
 
 /* Coordinate measurement sweeps and geometric activation boundaries. */
 
+/**
+ * The (side, height) pairs of an n-gonal prism and pyramid: an integer, a fraction and both roots in
+ * four pairs in the default tier; `DEEP=1` takes the whole grid of nine.
+ */
+const NGON_SIZES: [string, string][] = DEEP
+  ? ['2', '5', '√2'].flatMap((a) => ['1/3', '4', '√3'].map((h): [string, string] => [a, h]))
+  : [
+      ['2', '4'],
+      ['√2', '1/3'],
+      ['5', '√3'],
+      ['2', '1/3'],
+    ];
+
 /** Every shape a template makes, over a grid of sizes rather than one lucky one. */
 const SWEEP: [string, Record<string, string>][] = [
   ...['1', '3', '7/2', '√2'].map((a): [string, Record<string, string>] => ['cube', { a }]),
   ...['1', '5'].flatMap((a) => ['2', '√3'].flatMap((b) => ['3', '1/2'].map((c): [string, Record<string, string>] => ['box', { a, b, c }]))),
   ...['1', '4', '√6'].map((a): [string, Record<string, string>] => ['tetrahedron', { a }]),
   ...SUPPORTED_NGONS.flatMap((n) =>
-    ['2', '5', '√2'].flatMap((a) =>
-      ['1/3', '4', '√3'].flatMap((h): [string, Record<string, string>][] => [
-        ['prism', { n: String(n), a, h }],
-        ['pyramid', { n: String(n), a, h }],
-      ]),
-    ),
+    NGON_SIZES.flatMap(([a, h]): [string, Record<string, string>][] => [
+      ['prism', { n: String(n), a, h }],
+      ['pyramid', { n: String(n), a, h }],
+    ]),
   ),
 ];
 

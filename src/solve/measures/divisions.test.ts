@@ -1,3 +1,4 @@
+import { finalizePresentation } from '../claim/presentationFinalize';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { deserialize, serialize } from 'node:v8';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -29,13 +30,18 @@ function bookOutcome(id: string, task: PreparedMeasureTask): MeasureOutcome {
   expect(stableKey(cached.task)).toBe(stableKey(task));
   const outcome = cached.outcome;
   if (outcome.status !== 'proved' && outcome.status !== 'render-error') return outcome;
-  const rendered = renderMeasureSolution(outcome.snapshot, outcome.proof, MEASURE_RULES, task.question);
+  const rendered = finalizePresentation(
+    renderMeasureSolution(outcome.snapshot, outcome.proof, MEASURE_RULES, task.question),
+    outcome.proof,
+    outcome.snapshot,
+  );
   return {
     ...outcome,
     status: 'proved',
     finish: 'semantic-proof',
     solution: rendered.solution,
     rendered: rendered.rendered,
+    derivation: rendered.derivation,
     renderPlan: rendered.plan,
     proofBlocks: rendered.plan.blocks.length,
     visibleSteps: rendered.solution.steps.length,
@@ -82,7 +88,8 @@ describe('authored division measure roots', () => {
       task = prepareMeasure(kind, input);
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') throw Error(task.reason);
-    expect(task.plans.length).toBeLessThanOrEqual(2);
+    expect(task.plans.length).toBeGreaterThan(0);
+    expect(task.plans.length).toBeLessThanOrEqual(8);
     expect(new Set(task.plans.map((plan) => stableKey(plan.recipe.demands))).size).toBe(task.plans.length);
     const outcome = bookOutcome(id, task);
     if (process.env.MEASURE_PROOF_CACHE)

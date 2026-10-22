@@ -69,6 +69,26 @@ describe('independent teacher reference corpus', () => {
       ).toBe(true);
   });
 
+  it('checks draft mathematics independently of the currently advertised methods', () => {
+    const reference = TEACHER_REFERENCES.find((item) => item.task === 'supplement1-prism-face-centres-triangle')!;
+    const source = sourceOf(reference);
+    expect(source.methods).not.toContain(reference.method);
+    const checks = validateReference(reference);
+    expect(checks.filter((check) => !check.holds)).toEqual([]);
+    const assertion = reference.evidence!.assertions.find((item) => 'value' in item)!;
+    if (!('value' in assertion)) throw Error('Missing independent metric witness');
+    const corrupted = {
+      ...reference,
+      evidence: {
+        ...reference.evidence!,
+        assertions: reference.evidence!.assertions.map((item) =>
+          item === assertion ? { ...assertion, value: radAdd(assertion.value, radFromInt(1)) } : item,
+        ),
+      },
+    };
+    expect(validateReference(corrupted).some((check) => !check.holds)).toBe(true);
+  });
+
   it('preserves the original twelve fixture identities and order', () => {
     expect(FOUNDATION_REFERENCES.slice(0, 12).map(({ task, method }) => `${task}/${method}`)).toEqual([
       'school-pyramid4-far-vertex-face-distance/synthetic',

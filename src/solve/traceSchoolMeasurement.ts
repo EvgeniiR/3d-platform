@@ -1,4 +1,3 @@
-import { withDistinctTitles } from './restatedLines';
 import { otherMethodsTail } from './methodSupport';
 import { noSearchDiagnostics, searchDiagnostics } from './searchDiagnostics';
 /** A complete replayed school argument owns its default; saved legacy constructions remain explicit alternatives. */
@@ -9,7 +8,6 @@ import { sectionNativeFaces } from './rules/sectionIncidence';
 import { prepareSection } from './sections/prepare';
 import { SECTION_AREA_PLANNERS, SECTION_KIND_PLANNERS } from './sections/registry';
 import { solvePreparedSection } from './sections/solve';
-import { presentSectionInTaskOrder } from './sections/taskOrderPresentation';
 import { sectionTraceCertificate } from './sections/traceCertificate';
 import type { SectionTraceEvent } from './sections/types';
 import type { ProofSnapshot } from './claim/types';
@@ -39,8 +37,10 @@ function proposedTraceRoute(snapshot: ProofSnapshot, events: readonly SectionTra
 }
 
 export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): MethodSolveOutcome | null {
-  if (input.method === 'synthetic' && (kind === 'segment-plane-ratio' || kind === 'segment-plane-length'))
+  if (input.method === 'synthetic' && (kind === 'segment-plane-ratio' || kind === 'segment-plane-length')) {
+    if (input.route && input.route.kind !== 'traces') return null;
     return solveSegmentPlaneByTraces(kind, input);
+  }
   if (input.method !== 'traces' || (kind !== 'section' && kind !== 'section-kind')) return null;
   // Saved route selection happens after admission/search. A route never becomes a source fact.
   const prepared = prepareSection({ ...input, route: undefined }, kind, kind === 'section' ? SECTION_AREA_PLANNERS : SECTION_KIND_PLANNERS);
@@ -68,7 +68,10 @@ export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): Metho
         },
       };
   }
-  const outcome = solvePreparedSection(prepared);
+  // The trace method publishes only a proof that carries a trace certificate: the competition picks among those.
+  const outcome = solvePreparedSection(prepared, {
+    admits: (snapshot, recipe, proof) => sectionTraceCertificate(snapshot, recipe, proof) !== null,
+  });
   const execution = searchDiagnostics('trace-section', outcome, prepared.context, prepared.capability.family);
   const refuse = (): MethodSolveOutcome => ({
     ok: false,
@@ -101,19 +104,20 @@ export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): Metho
   );
   if (!described) return continuation('trace-route');
   const { code } = described;
-  const presented = presentSectionInTaskOrder(input, prepared, outcome, certificate.cycle);
-  if (!presented) return continuation('presentation');
+  // The single candidate finalization already decided the task-order names; the trace method only
+  // accepts a proof whose corners carry them and never renders or names it a second time.
+  if (outcome.presentation !== 'task-order') return continuation('presentation');
   // The area is the trace method's own answer with its decimal companion; the classification is the shared one.
   const schoolSolution: Solution =
     outcome.kind === 'section'
-      ? { ...presented.solution, argument: 'school', answerTex: `S = ${lengthAnswer(rootValue(outcome.squaredArea))}` }
-      : { ...presented.solution, argument: 'school' };
+      ? { ...outcome.solution, answerTex: `S = ${lengthAnswer(rootValue(outcome.squaredArea))}` }
+      : outcome.solution;
   const semantic: MethodSolveOutcome = {
     ok: true,
     search: execution,
     finish: 'semantic-proof',
     solution: schoolSolution,
-    diagnostics: { kind: 'semantic-proof', proof: outcome.proof, blocks: presented.rendered.diagnostics },
+    diagnostics: { kind: 'semantic-proof', proof: outcome.proof, blocks: outcome.rendered.diagnostics },
   };
   // The replayed boundary is already checked against the exact cut by task-order
   // presentation. Re-running the legacy walk here adds no proof and can replace the
@@ -123,7 +127,6 @@ export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): Metho
     ok: true,
     solution: {
       ...schoolSolution,
-      steps: withDistinctTitles(schoolSolution.steps),
       route: code,
       ...(input.route && routeKey(input.route) !== routeKey(code) ? { routeFallback: true as const } : {}),
     },

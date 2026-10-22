@@ -83,8 +83,7 @@ export function matchPointPlaneStrategy(
       const t = top!;
       if (target === b[0] && sameSet(face, [b[1], b[3], t[0]])) matches.push({ id: 'box-intercepts', base: b, top: t });
       if (target === b[1] && sameSet(face, [b[0], b[3], t[2]])) matches.push({ id: 'box-diagonal', base: b, top: t });
-      if (source.edges.every((edge) => radEq(edge, source.edges[0])) && target === b[0] && sameSet(face, [b[1], b[3], t[2]]))
-        matches.push({ id: 'box-corner', base: b, top: t });
+      if (target === b[0] && sameSet(face, [b[1], b[3], t[2]])) matches.push({ id: 'box-corner', base: b, top: t });
     }
   } else if (source.kind === 'regular-prism') {
     for (const { base: b, top } of rings(source.bottom, source.top)) {
@@ -408,6 +407,11 @@ export function rulesForPointPlaneStrategy(
       : figure?.kind === 'regular-pyramid' && figure.mode !== 'side-height'
         ? ['metric.pythagoras-leg', 'regular.radius', ...(figure.mode === 'side-apothem' ? ['pyramid.stated-apothem' as const] : [])]
         : [];
-  const allowed = new Set<RuleId>([...INCIDENCE, ...selected, ...inverse]);
+  const allowed = new Set<RuleId>([
+    ...INCIDENCE,
+    ...selected,
+    ...inverse,
+    ...(figure?.kind === 'six-edge-tetrahedron' ? ['recognition.regular-tetrahedron' as const] : []),
+  ]);
   return registry.filter((rule) => allowed.has(rule.id));
 }

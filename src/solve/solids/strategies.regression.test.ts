@@ -19,14 +19,16 @@ function prepared(family: string, kind: SolidKind, n = 8) {
   expect(task.status).toBe('ready');
   if (task.status !== 'ready') throw Error(task.reason);
   expect(input).toEqual(before);
-  expect(task.plans.length).toBeLessThanOrEqual(2);
+  // Goal-driven constructions compete beside the declared native recipes and obey the same structural contracts.
+  const native = task.plans.filter(({ recipe }) => !recipe.id.startsWith('goal.'));
+  expect(native.length).toBeLessThanOrEqual(2);
   for (const { recipe, snapshot } of task.plans) {
     expect(recipe.ruleIds.every((id) => SOLID_RULES.some((rule) => rule.id === id))).toBe(true);
     expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
     expect(Object.keys(recipe.auxiliaries).length).toBeLessThanOrEqual(3);
     expect(recipe.demands.flatMap((demand) => demand.facts).some((fact) => 'value' in fact || 'terms' in fact)).toBe(false);
   }
-  return task;
+  return { ...task, plans: native };
 }
 
 describe('native solid quality recipe contracts', () => {

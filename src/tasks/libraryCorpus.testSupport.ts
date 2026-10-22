@@ -19,6 +19,7 @@ import type { Solution, SolutionMethod, SolveInput, SolveOutcome } from '../solv
 import { appLocale } from '../i18n/locale';
 import { LIBRARY, loadLibraryTask, type LibraryTask } from './library';
 import { assembleSolveInput, solveParts } from './taskSolveInput';
+import { DEEP } from '../test/deep.testSupport';
 
 export interface LibraryCase {
   task: LibraryTask;
@@ -158,21 +159,50 @@ export function librarySolutions(only?: ReadonlySet<string>): LibraryCase[] {
   const key = appLocale();
   const known = only ? undefined : solved.get(key);
   if (known) return known;
-  const cases = (only ? LIBRARY.filter((task) => only.has(task.id)) : LIBRARY).flatMap((task) => {
-    const prepared = libraryInput(task);
-    return (task.methods ?? ['coordinate' as const]).flatMap((method) => {
-      const outcome = solve(task.kind, { ...prepared.input, method });
-      if (retiredLibraryMethod(task, method)) {
-        if (outcome.ok) throw new Error(`${task.id} / ${method}: remove the obsolete retirement declaration`);
-        if (!outcome.error.trim()) throw new Error(`${task.id} / ${method}: refusal needs an explanation`);
-        return [];
-      }
-      if (!outcome.ok) throw new Error(`${task.id} / ${method}: ${outcome.error}`);
-      return [{ task, method, ...prepared, solution: outcome.solution }];
-    });
-  });
+  const cases = (only ? LIBRARY.filter((task) => only.has(task.id)) : LIBRARY).flatMap((task) =>
+    (task.methods ?? ['coordinate' as const]).flatMap((method) => solvedCase(task, method)),
+  );
   if (!only) solved.set(key, cases);
   return cases;
+}
+
+/** The solved case of one advertised pair; a recorded engine retirement yields none, an unexpected refusal throws. */
+function solvedCase(task: LibraryTask, method: SolutionMethod): LibraryCase[] {
+  const prepared = libraryInput(task);
+  const outcome = solve(task.kind, { ...prepared.input, method });
+  if (retiredLibraryMethod(task, method)) {
+    if (outcome.ok) throw new Error(`${task.id} / ${method}: remove the obsolete retirement declaration`);
+    if (!outcome.error.trim()) throw new Error(`${task.id} / ${method}: refusal needs an explanation`);
+    return [];
+  }
+  if (!outcome.ok) throw new Error(`${task.id} / ${method}: ${outcome.error}`);
+  return [{ task, method, ...prepared, solution: outcome.solution }];
+}
+
+/**
+ * The advertised pairs a default-tier sweep of the book solves; `DEEP=1` keeps every pair.
+ *
+ * The book holds a few hundred pairs and the search ones cost seconds each, so a sweep of the whole book is
+ * minutes. Every cell (task kind, method, body of the figure) keeps its first and its last entry in book order:
+ * all kinds, methods and bodies stay represented, and only the entries between them are left to the deep tier.
+ * `keep` names the entries a test addresses by id; they are always included.
+ */
+export function sampledLibraryPairs(keep: Iterable<string> = []): { task: LibraryTask; method: SolutionMethod }[] {
+  const named = new Set(keep);
+  const cells = new Map<string, { task: LibraryTask; method: SolutionMethod }[]>();
+  for (const task of LIBRARY)
+    for (const method of task.methods ?? ['coordinate' as const]) {
+      const cell = `${task.kind}/${method}/${task.template.id}`;
+      cells.set(cell, [...(cells.get(cell) ?? []), { task, method }]);
+    }
+  return [...cells.values()].flatMap((pairs) =>
+    pairs.filter(({ task }, at) => DEEP || at === 0 || at === pairs.length - 1 || named.has(task.id)),
+  );
+}
+
+/** `librarySolutions` over `sampledLibraryPairs`: the solutions a default-tier sweep of the book reads. */
+export function sampledLibrarySolutions(keep: Iterable<string> = []): LibraryCase[] {
+  return sampledLibraryPairs(keep).flatMap(({ task, method }) => solvedCase(task, method));
 }
 
 /** An angle is the same written from either arm: `\\angle ABC` and `\\angle CBA` are one claim, and the methods differ in which they print. */

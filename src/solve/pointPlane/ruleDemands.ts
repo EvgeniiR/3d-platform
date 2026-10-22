@@ -30,6 +30,7 @@ function buildPlan(prepared: PreparedPointPlane): Plan | null {
   } = prepared;
   const axialPyramid = ['pyramid-square-centre', 'pyramid-square-far', 'pyramid-triangle-vertex', 'pyramid-hexagon-centre'].includes(id);
   if (!(
+    id === 'box-corner' ||
     id === 'box-diagonal' ||
     axialPyramid ||
     id === 'prism-hexagon-side' ||
@@ -50,7 +51,24 @@ function buildPlan(prepared: PreparedPointPlane): Plan | null {
       return d.kind === 'foot-line' && d.point === point;
     });
   const base = planeId([b[0], b[1], b[2]]);
-  if (id === 'box-diagonal') {
+  if (id === 'box-corner') {
+    if (!t) return null;
+    plan.add({ kind: 'definition.box' });
+    const supporting: Triple = [b[0], b[1], b[3]],
+      supportingPlane = planeId([b[0], b[1], b[2]]);
+    plan.triangleAltitude(supporting, b[1], b[0]);
+    plan.heightVolume(t[2], supporting, supportingPlane, b[2]);
+    plan.pythagoras(b[0], b[1], b[3]);
+    plan.pythagoras(b[2], b[1], t[2]);
+    plan.pythagoras(t[3], b[3], t[2]);
+    const face = requirePlaneTriple(snapshot, targetPlane);
+    plan.add({ kind: 'area.equilateral', triangle: face }, [
+      length([face[0], face[1]]),
+      length([face[1], face[2]]),
+      length([face[2], face[0]]),
+    ]);
+    plan.distanceVolume(target, targetPlane);
+  } else if (id === 'box-diagonal') {
     if (!t) return null;
     plan.add({ kind: 'definition.box' });
     const supporting: Triple = [b[0], b[1], b[3]],
@@ -256,12 +274,16 @@ function buildPlan(prepared: PreparedPointPlane): Plan | null {
     const centre = Object.keys(snapshot.points).find((point) => {
       const d = snapshot.points[point].definition;
       const median = d.kind === 'division' ? snapshot.points[d.b]?.definition : undefined;
-      return d.kind === 'division' && radEq(d.t, radFromRat(rat(2, 3))) && median?.kind === 'midpoint';
+      return (
+        d.kind === 'division' &&
+        radEq(d.t, radFromRat(rat(2, 3))) &&
+        (median?.kind === 'midpoint' || (median?.kind === 'division' && radEq(median.t, radFromRat(rat(1, 2)))))
+      );
     });
     const d = centre && snapshot.points[centre].definition;
     if (!centre || !d || d.kind !== 'division') return null;
     const median = snapshot.points[d.b].definition;
-    if (median.kind !== 'midpoint') return null;
+    if (median.kind !== 'midpoint' && !(median.kind === 'division' && radEq(median.t, radFromRat(rat(1, 2))))) return null;
     const supporting = [d.a, median.a, median.b] as const;
     const apex = [...b, s].find((point) => !supporting.includes(point));
     if (!apex) return null;
@@ -459,7 +481,7 @@ export function focusPointPlaneRules(
         }
       }
       const entries = [...selected.values()].sort((a, b) => compare(a.key, b.key));
-      for (const proposal of rule.propose({ ...view, facts: entries })) {
+      for (const proposal of rule.propose({ ...view, facts: entries, byKey: undefined, byShape: undefined, factRevision: undefined })) {
         if (!view.spend()) return;
         const demand = bindings.get(bindingKey(proposal.binding as unknown as Record<string, unknown>, fields));
         if (!demand) continue;

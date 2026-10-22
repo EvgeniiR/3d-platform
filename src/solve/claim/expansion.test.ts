@@ -126,6 +126,28 @@ describe('expansion truth and semantic identities', () => {
 });
 
 describe('curriculum and method policy at independent replay', () => {
+  it('keeps inferred chapters soft and explicit allowed chapters mandatory in search and fresh replay', () => {
+    const snapshot = world();
+    const rule: RuleSpec = { ...graphRule(binding, [], [GOAL]), chapter: 'volumes' };
+    const app = application(snapshot, binding, [], [GOAL]);
+    const graph = candidate([app]);
+    expect(replay(snapshot, graph.candidate, graph.store, [rule], undefined, fixtureAuthority, { context }).ok).toBe(true);
+    const limited = { ...context, curriculum: { provenance: 'explicit' as const, chapters: ['foundations' as const] } };
+    expect(replay(snapshot, graph.candidate, graph.store, [rule], undefined, fixtureAuthority, { context: limited })).toMatchObject({
+      ok: false,
+      error: 'Rule outside explicit curriculum',
+    });
+    const result = search({
+      snapshot,
+      rules: [rule],
+      context: limited,
+      authority: fixtureAuthority,
+      goal: (claim) => factKey(claim) === factKey(GOAL),
+    });
+    expect(result.status).not.toBe('proved');
+    expect(result.stats.proposals).toBe(0);
+  });
+
   it('requires explicit context and freezes a replay session curriculum independently of caller mutation', () => {
     const snapshot = world();
     const rule: RuleSpec = { ...graphRule(binding, [], [GOAL]), chapter: 'volumes' };

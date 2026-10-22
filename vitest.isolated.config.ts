@@ -1,0 +1,19 @@
+import { defineConfig } from 'vitest/config';
+import { ISOLATED, ISOLATED_REGRESSION, workerCount } from './vitest.shared';
+
+/** The files that need a fresh module graph, each in its own process (see `vitest.shared.ts`). */
+export default defineConfig({
+  test: {
+    environment: 'node',
+    maxWorkers: workerCount(),
+    minWorkers: workerCount(),
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
+    pool: 'forks',
+    setupFiles: ['src/test/resetSharedState.ts', 'src/test/yieldBetweenTests.ts'],
+    projects: [
+      { extends: true, test: { name: 'unit-isolated', include: ISOLATED } },
+      { extends: true, test: { name: 'regression-isolated', include: ISOLATED_REGRESSION } },
+    ],
+  },
+});

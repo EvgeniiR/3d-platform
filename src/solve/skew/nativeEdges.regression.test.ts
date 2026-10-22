@@ -48,7 +48,7 @@ function certify(scene: Scene, first: LineRef, second: LineRef, squared: Rad, ma
   const result = solveSkew(taskInput, { rules: SKEW_RULES });
   expect(result.status, JSON.stringify(result.status === 'render-error' ? result.error : result.status)).toBe('proved');
   if (result.status !== 'proved') throw new Error(JSON.stringify(result));
-  expect(result.attempts).toHaveLength(1);
+  expect(result.attempts).toHaveLength(prepared.plans.length);
   expect(radEq(result.squared, squared)).toBe(true);
   const [a, b, c, d] = [...taskInput.slots.l1, ...taskInput.slots.l2].map((point) => point.position);
   const normal = vCross(vSub(b, a), vSub(d, c));
@@ -186,12 +186,15 @@ describe('native square-pyramid and box-axis skew references', () => {
         ['A', 'B'],
         ['C', 'D'],
       ],
-      [
-        ['A', 'C'],
-        ['B', 'S'],
-      ],
     ] as const)
       expect(prepareSkew(input(scene, pair[0], pair[1]))).toMatchObject({ status: 'outside-framework', reason: 'configuration' });
+    // The base diagonal and a lateral edge are served only by the goal-driven common perpendicular: AC is perpendicular
+    // to the plane SBD, so the distance is the altitude OH of the right triangle SOB, and OH² = 144/17 for a=6, h=4.
+    const diagonal = prepareSkew(input(scene, ['A', 'C'], ['B', 'S']));
+    expect(diagonal).toMatchObject({ status: 'ready' });
+    if (diagonal.status !== 'ready') throw new Error(diagonal.status);
+    expect(diagonal.plans.map((plan) => plan.recipe.id)).toEqual(['goal.skew-common-perpendicular']);
+    certify(scene, ['A', 'C'], ['B', 'S'], radFromRat(rat(144, 17)), 10);
     expect(prepareSkew({ ...input(scene, ['A', 'B'], ['C', 'S']), method: 'volume' })).toMatchObject({
       status: 'outside-framework',
       reason: 'configuration',

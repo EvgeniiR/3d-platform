@@ -49,21 +49,29 @@ describe('the order of the faces does not change a solution', () => {
     expect(new Set(shuffled).size).toBe(faces.length);
   });
 
-  it.each(permutations)(
-    '%s',
-    (_label, permute) => {
-      for (const task of SECTIONS) {
-        const { input } = libraryInput(task);
-        const methods = getMethodOptions(task.kind, input).map((option) => option.method);
-        const altered = { ...input, faces: permute(input.faces!) };
-        expect(canonicalFaces(altered).faces, task.id).toEqual(input.faces);
-        for (const method of methods) {
-          const same = printed({ ...input, method, scale: null }, task.kind);
-          const other = printed({ ...altered, method, scale: null }, task.kind);
-          expect(other, `${task.id}/${method}`).toEqual(same);
-        }
-      }
+  it.each(SECTIONS.flatMap((task) => permutations.map(([label, permute]) => [task.id, label, task, permute] as const)))(
+    '%s: %s',
+    (_id, _label, task, permute) => {
+      const { input } = libraryInput(task);
+      const altered = { ...input, faces: permute(input.faces!) };
+      // Equal complete inputs prove the invariant for every downstream argument, including
+      // provenance and source context. The public dispatch is exercised separately below.
+      expect(canonicalFaces(altered), task.id).toStrictEqual(input);
     },
     300_000,
   );
+
+  it('normalizes faces at both public solution and method-list boundaries', () => {
+    const task = SECTIONS.find((entry) => entry.id === 'cube-section-triangle')!;
+    const { input } = libraryInput(task);
+    const options = getMethodOptions(task.kind, input);
+    expect(options.some((option) => option.available)).toBe(true);
+    const originals = options.map(({ method }) => [method, printed({ ...input, method, scale: null }, task.kind)] as const);
+    for (const [label, permute] of permutations) {
+      const altered = { ...input, faces: permute(input.faces!) };
+      expect(getMethodOptions(task.kind, altered), label).toEqual(options);
+      for (const [method, same] of originals)
+        expect(printed({ ...altered, method, scale: null }, task.kind), `${label}/${method}`).toEqual(same);
+    }
+  });
 });

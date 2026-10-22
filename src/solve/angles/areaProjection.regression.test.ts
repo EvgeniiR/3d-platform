@@ -215,7 +215,7 @@ describe('triangle area projection angle source acceptance', () => {
       angleMethodPolicy(outcome.snapshot, prepared.question, 'geometry').accept(outcome.snapshot, {
         ...outcome.proof,
         applications: outcome.proof.applications.map((app) =>
-          app.rule === 'area.heron' ? { ...app, rule: 'section.area-projection' as const } : app,
+          app.rule === 'area.heron' || app.rule === 'area.right-triangle' ? { ...app, rule: 'section.area-projection' as const } : app,
         ),
       }),
     ).toBe(false);

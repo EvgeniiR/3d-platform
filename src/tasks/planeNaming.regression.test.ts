@@ -62,7 +62,12 @@ const cyclicVariants = (names: readonly string[]): string[] => {
 };
 
 describe('the names a task gives its faces and planes', () => {
-  const cases = librarySolutions();
+  const cases: ReturnType<typeof librarySolutions> = [];
+  it.each(LIBRARY.map((task) => task.id))('%s prepares its advertised plane spellings', (id) => {
+    const prepared = librarySolutions(new Set([id]));
+    expect(prepared.length, id).toBeGreaterThan(0);
+    cases.push(...prepared);
+  });
 
   // The sweep below ties every solution to the stored order of a token, so the statement must
   // print that same order: the face a teacher reads in the condition is the face the solution names.

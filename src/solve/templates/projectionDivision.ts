@@ -40,6 +40,6 @@ export function createProjectionDivisionTemplate(snapshot: ProofSnapshot, proof:
         'Ортогональная проекция сохраняет направленную долю точки на прямой, если прямая не проецируется в точку. Используем доказанные соответствия точек и их проекций.',
       ),
     );
-    return g.finish(context.title || tr('Деление отрезка при ортогональном проектировании'));
+    return g.finish(context.title || tr('Проекция деления отрезка {{0}}', [g.names.plainLine(b.a, b.b)]));
   };
 }

@@ -23,7 +23,7 @@ export function nativeBoxCornerTeachingModel(snapshot: ProofSnapshot, proof: Rep
   const root = proof.applications.find((a) => a.id === proof.root.app);
   if (root?.binding.kind !== 'section.area-goal' && root?.binding.kind !== 'section.kind-goal') return null;
   try {
-    const b = checkedTraceTeaching(snapshot, proof, ['area.equilateral', 'section.kind-goal'], 2),
+    const b = checkedTraceTeaching(snapshot, proof, ['area.equilateral', 'section.kind-goal', 'metric.congruent-right-triangles'], 2),
       { one, row, literal, length, inputLength } = b;
     const scalar = (value: Rad) => {
       if (value.terms.length > 2) throw Error('A native numeric row needs a checked scalar continuation');
@@ -45,13 +45,22 @@ export function nativeBoxCornerTeachingModel(snapshot: ProofSnapshot, proof: Rep
     if (cycle.length !== 3 || factKey({ kind: 'convex-polygon', cycle }) !== factKey({ kind: 'convex-polygon', cycle: cap.cycle }))
       throw Error('Foreign native triangle');
     const writtenCycle = planeWritingOrder(snapshot, root.binding.plane, [cycle[0], cycle[1], cycle[2]]);
-    const metrics = proof.applications.filter((a): a is AppOf<'metric.pythagoras'> => a.binding.kind === 'metric.pythagoras');
+    const metrics = proof.applications.filter(
+      (app): app is AppOf<'metric.pythagoras' | 'metric.equal-segment'> =>
+        app.binding.kind === 'metric.pythagoras' || app.binding.kind === 'metric.equal-segment',
+    );
+    const congruences = proof.applications.filter(
+      (app): app is AppOf<'metric.congruent-right-triangles'> => app.binding.kind === 'metric.congruent-right-triangles',
+    );
     if (
-      metrics.length !== 3 ||
-      metrics.some((a) => !cycle.includes(a.binding.a) || !cycle.includes(a.binding.b)) ||
-      cycle.some((point, i) => !metrics.some((a) => sameLine([a.binding.a, a.binding.b], [point, cycle[(i + 1) % 3]])))
+      cycle.some(
+        (point, i) =>
+          !metrics.some((app) =>
+            app.outputs.some((claim) => claim.kind === 'length-sq' && sameLine(claim.segment, [point, cycle[(i + 1) % 3]])),
+          ),
+      )
     )
-      throw Error('The native triangle needs three actual face-diagonal proofs');
+      throw Error('Each native diagonal needs its checked length producer');
     const separation = one('incidence.noncollinear-plane');
     b.stage(
       'native-triangle-boundary',
@@ -76,27 +85,36 @@ export function nativeBoxCornerTeachingModel(snapshot: ProofSnapshot, proof: Rep
     b.stage(
       'native-triangle-lengths',
       'Диагонали трёх граней',
-      'Каждая сторона сечения является диагональю прямоугольной грани. Рёбра при её вершине перпендикулярны, поэтому квадрат диагонали равен сумме квадратов двух рёбер по теореме Пифагора.',
-      230,
-      metrics,
-      metrics.flatMap((app) => {
-        const d = app.binding,
-          segment = [d.a, d.b] as const;
-        return [
-          row(app, (n) => `${n.line(segment)}^{2}=${n.line([d.at, d.a])}^{2}+${n.line([d.at, d.b])}^{2}`),
-          row(app, (n) => {
-            const first = inputLength(app, [d.at, d.a]),
-              second = inputLength(app, [d.at, d.b]);
-            // Equal checked squared edges make the substitution a product, preserving every radical term.
-            let sum: string;
-            if (first.terms.length > 1 || second.terms.length > 1) {
-              if (!radEq(first, second)) throw Error('Unequal radical sums need ordinary scalar continuation');
-              sum = `2\\cdot ${factor(first)}`;
-            } else sum = `${literal(first)}+${literal(second)}`;
-            return `${n.line(segment)}^{2}=${sum}=${scalar(length(app, segment))}`;
-          }),
-        ];
-      }),
+      congruences.length
+        ? 'Стороны сечения — диагонали прямоугольных граней. По теореме Пифагора находим нужные квадраты длин. Прямоугольные треугольники с попарно равными катетами равны, поэтому их гипотенузы равны; используем уже найденную длину.'
+        : 'Каждая сторона сечения является диагональю прямоугольной грани. Рёбра при её вершине перпендикулярны, поэтому квадрат диагонали равен сумме квадратов двух рёбер по теореме Пифагора.',
+      310,
+      [...metrics, ...congruences],
+      [
+        ...congruences.map((app) =>
+          row(app, (n) => `\\triangle ${app.binding.first.map(n.tex).join('')}\\cong\\triangle ${app.binding.second.map(n.tex).join('')}`),
+        ),
+        ...metrics.flatMap((app) => {
+          const d = app.binding;
+          if (d.kind === 'metric.equal-segment')
+            return [row(app, (n) => `${n.line(d.second)}^{2}=${n.line(d.first)}^{2}=${scalar(length(app, d.second))}`)];
+          const segment = [d.a, d.b] as const;
+          return [
+            row(app, (n) => `${n.line(segment)}^{2}=${n.line([d.at, d.a])}^{2}+${n.line([d.at, d.b])}^{2}`),
+            row(app, (n) => {
+              const first = inputLength(app, [d.at, d.a]),
+                second = inputLength(app, [d.at, d.b]);
+              // Equal checked squared edges make the substitution a product, preserving every radical term.
+              let sum: string;
+              if (first.terms.length > 1 || second.terms.length > 1) {
+                if (!radEq(first, second)) throw Error('Unequal radical sums need ordinary scalar continuation');
+                sum = `2\\cdot ${factor(first)}`;
+              } else sum = `${literal(first)}+${literal(second)}`;
+              return `${n.line(segment)}^{2}=${sum}=${scalar(length(app, segment))}`;
+            }),
+          ];
+        }),
+      ],
     );
     if (root.binding.kind === 'section.kind-goal') {
       if (root.binding.value !== 'equilateral-triangle') throw Error('Unreviewed native triangle classification');

@@ -30,7 +30,7 @@ function projection(s: ProofSnapshot, facts: readonly Claim[], point: string, fo
 }
 const unique = (claims: readonly Claim[]) => [...new Map(claims.map((c) => [factKey(c), c])).values()];
 const axisPremises = (plane: string, axis: LineRef): Claim[] => [member(axis[0], plane), { kind: 'not-in-plane', point: axis[1], plane }];
-export const constructionParallelPlaneIntersection = makeRule({
+const constructionParallelPlaneIntersection = makeRule({
   id: 'construction.parallel-plane-intersection',
   family: 'construction',
   chapter: 'parallelism',
@@ -144,7 +144,7 @@ export const projectionParallelSegment = makeRule({
       { kind: 'parallel-directions', first: b.second, second: b.reference },
     ),
 });
-export const incidenceReplaceCollinear = makeRule({
+const incidenceReplaceCollinear = makeRule({
   id: 'incidence.replace-collinear',
   family: 'definition',
   chapter: 'planimetry',

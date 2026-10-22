@@ -50,7 +50,7 @@ export function referenceCertificate(task: PreparedPerpendicularTask, plan: Prep
   const { snapshot, recipe } = plan,
     apps: Application[] = [];
   const facts = new Map<string, { claim: Claim; ref: EvidenceRef }>();
-  const focused = focusRules(snapshot, recipe.demands, PERPENDICULAR_RULES, recipe.ruleIds, { finiteOnly: true });
+  const focused = focusRules(snapshot, recipe.demands, PERPENDICULAR_RULES, recipe.ruleIds);
   let proposalWork = 0;
   function add(binding: RuleBinding, premises: readonly Claim[] = []) {
     const rule = PERPENDICULAR_RULES.find((r) => r.id === binding.kind)!;
@@ -77,7 +77,7 @@ export function referenceCertificate(task: PreparedPerpendicularTask, plan: Prep
       expect(rule.check(snapshot, binding, reduced)).toBeNull();
       const missing = new Set(reduced.map(factKey));
       const rejected = [
-        ...focusRules(snapshot, recipe.demands, PERPENDICULAR_RULES, recipe.ruleIds, { finiteOnly: true })
+        ...focusRules(snapshot, recipe.demands, PERPENDICULAR_RULES, recipe.ruleIds)
           .find((r) => r.id === binding.kind)!
           .propose({
             snapshot,

@@ -37,7 +37,7 @@ export function renderCosineLength(snapshot: ProofSnapshot, proof: ReplayedProof
         `u=${ab}^{2}=${radToTex(u.value)}`,
         `v=${ac}^{2}=${radToTex(v.value)}`,
         `\\cos\\theta=${signedCosine}`,
-        `S=u+v=${valueInContextTex(u.value, 'subtrahend')}+${valueInContextTex(v.value, 'subtrahend')}`,
+        `S=u+v=${valueInContextTex(u.value, 'subtrahend')}+${valueInContextTex(v.value, 'subtrahend')}=${radToTex(sum)}`,
         `P=2\\sqrt{uv}\\cos\\theta=${radToTex(product)}`,
         `${bc}^{2}=S-P`,
         `${bc}^{2}=${valueInContextTex(sum, 'subtrahend')}-${valueInContextTex(product, 'subtrahend')}`,

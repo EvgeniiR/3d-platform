@@ -98,10 +98,13 @@ verbatim; the audience remains secondary-school mathematics teachers.
 
 Browser-run mechanics, budgets and manual-check recipes: [automation.md](docs/testing/automation.md).
 
-- After changing logic, run `npm run typecheck` and the unit suite: iterate with
-  `npm run test:related -- <changed files>` or `npm run test:fast`, plus affected
-  `npm run test:regression -- <file filter>` or `npm run test:integration -- <file filter>`; run the full `npm test` once,
-  when the work is complete.
+- After changing logic, run `npm run typecheck` and `npm test` (local contracts and backend
+  integration). Iterate with `npm run test:related -- <changed files>` or `npm run test:fast`,
+  plus affected regression or integration files. Recheck failures and affected contracts after
+  fixes; do not repeat an entire successful verification sequence.
+- Broad grids and whole-taskbook checks are manual: `npm run test:deep` retains the complete
+  suite without thinning domains or weakening assertions. Do not run it automatically for
+  every change. Runtime sampling is also explicit, through `playwright.performance.config.ts`.
 - For Three.js, raycasting, touch, layout and user scenarios run the relevant specs with
   `npm exec -- playwright test e2e/x.spec.ts` (options go after the `--`; the cloud suite adds
   `-c playwright.cloud.config.ts`). Never `npm run test:e2e` or `npm run check` in an agent
@@ -115,6 +118,9 @@ Browser-run mechanics, budgets and manual-check recipes: [automation.md](docs/te
   first-open and after-reload state is checked as a whole in `e2e/board.spec.ts`.
 - After a noticeable interface or geometry change run the
   [teacher walkthrough](docs/testing/teacher-walkthrough.md).
-- A full regression run: `npm run typecheck`, `npm test`, `npm run build`,
-  `npm exec -- playwright test`, then the cloud suite.
+- The ordinary browser gate is `npm exec -- playwright test -c playwright.smoke.config.ts`,
+  plus specs for the affected workflows. Full browser and cloud suites run explicitly when
+  their scope is needed; cloud changes require the cloud suite. A browser run builds its own
+  production bundle after the required typecheck, so do not build the same offline bundle
+  separately just for verification.
 - Do not record test counts or local browser paths in documentation.

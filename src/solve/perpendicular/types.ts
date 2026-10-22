@@ -25,7 +25,7 @@ export interface PreparedPerpendicularTask {
     readonly generation?: import('../planning/goalConstructions').GoalConstructionDiagnostics;
     readonly partition: string;
     readonly recipeIds: readonly string[];
-    readonly sourceKind: 'box' | 'regular-prism' | 'regular-pyramid';
+    readonly sourceKind: import('../claim/types').FigureSource['kind'];
   };
 }
 export type PerpendicularPreparation =

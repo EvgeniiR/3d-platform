@@ -1,3 +1,6 @@
+import { createSectionIncidenceTemplate, sectionIncidenceProfile } from './sectionIncidence';
+import { createSectionShapesTemplate, sectionShapesProfile } from './sectionShapes';
+import { createSectionRatiosTemplate, sectionRatiosProfile } from './sectionRatios';
 import { createSimilarityDivisionTemplate } from './similarityDivision';
 import { rightTriangleAltitudeWitnesses } from './focusedWitnesses';
 import { witnessCues } from './witnesses';
@@ -26,6 +29,8 @@ import { withVolumeIdea } from './volumeIntro';
 import { NOTE_BUDGET, type Cue, type Solution } from '../types';
 import { createMathNames, createMathTemplate, consumedSlots, formulaProfile } from './math';
 import { compactCalculations, fittedRows, givenLengthLines, givenLengthRows, givenLengths, unstatedLengths } from './givenLengths';
+import { mergeCubeEdges } from './pointPlaneTeaching';
+import { cubeEdgesTitle } from './inverseDimensions';
 import { createElementaryMetricTemplate, elementaryMetricFormulaProfile } from './elementaryMetric';
 import { createRegularExtensionTemplate, regularExtensionProfile } from './regularExtension';
 import { createAngleMetricTemplate, angleMetricProfile } from './angleMetric';
@@ -50,6 +55,7 @@ const EXPLANATORY_RULES = new Set([
   'definition.box',
   'definition.prism',
   'definition.regular-base',
+  'recognition.regular-tetrahedron',
   'square.centre',
   'incidence.definition',
   'incidence.affine',
@@ -61,6 +67,7 @@ const EXPLANATORY_RULES = new Set([
 /** Independent spatial criteria and regular-polygon measurements carry their own explanations. */
 const SEMANTIC_CRITERIA = new Set([
   'square.diagonals',
+  'metric.congruent-right-triangles',
   'parallel.perpendicular-transfer',
   'perpendicular.two-directions',
   'perpendicular.planes',
@@ -79,6 +86,9 @@ const standaloneBoxGivens = (applications: readonly Application[]) =>
 /** Shared row envelopes; the given lengths a block states are counted by the block (`givenLengthRows`). */
 export function distanceFormulaProfile(app: Application, consumed: ReadonlyMap<string, ReadonlySet<number>>): number {
   const extension =
+    sectionIncidenceProfile(app, consumed) ??
+    sectionShapesProfile(app, consumed) ??
+    sectionRatiosProfile(app, consumed) ??
     sectionMetricDirectionProfile(app) ??
     parallelPropertiesProfile(app, consumed) ??
     distanceReadingsFormulaProfile(app, consumed) ??
@@ -197,7 +207,7 @@ export const DISTANCE_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>(
   group(blocks, proof) {
     if (pointLinePresentation(proof)?.kind === 'median-distance')
       return [blocks.flatMap((block) => block.applications.map((app) => app.id))];
-    return foldPremiseGroups(groupTextbookBlocks(blocks, proof), proof);
+    return mergeCubeEdges(foldPremiseGroups(groupTextbookBlocks(blocks, proof), proof), proof);
   },
   split(block, proof) {
     const presentation = pointLinePresentation(proof);
@@ -267,6 +277,9 @@ function createDistanceMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProo
         : `d(${names.tex(point)},(${names.plane(plane)}))`,
   });
   const extensions: readonly AngleFragmentRenderer[] = [
+    createSectionIncidenceTemplate(snapshot, proof, math),
+    createSectionShapesTemplate(snapshot, proof, math),
+    createSectionRatiosTemplate(snapshot, proof, math),
     createParallelPropertiesTemplate(snapshot, proof, math),
     createDistanceReadingsTemplate(snapshot, proof, math),
     createDivisionPairTemplate(snapshot, proof, math),
@@ -377,6 +390,7 @@ function createDistanceMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProo
       fragment.planes.forEach((plane) => planes.add(plane));
     }
     const names = createMathNames(naming, (point) => used.add(point));
+    title = cubeEdgesTitle(block.applications) ?? title;
     // The notes of the restated premises give way one tier at a time until the joined note fits.
     for (let tier = 0; tier < FOLDED_NOTE_TIERS.length && [...new Set(notes)].join(' ').length > NOTE_BUDGET; tier++) {
       const kept = notes.filter((note) => restated.get(note) !== tier);

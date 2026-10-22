@@ -100,14 +100,35 @@ export function describeTeachingMotifs(
 
 /** Two paragraphs share a mathematical purpose through a dependency or a common comparison. */
 export function relatedTeachingGroups(proof: ReplayedProof, first: readonly Application[], second: readonly Application[]): boolean {
+  const archive = new Map(proof.applications.map((app) => [app.id, app]));
+  const transparent = new Set([
+    'metric.equal-segment',
+    'section.equal-length',
+    'section.scale-as-division',
+    'section.division-scale',
+    'area.triangle-polygon',
+    'section.area-goal',
+  ]);
+  const frontier = (id: string, seen = new Set<string>()): Set<string> => {
+    if (seen.has(id)) return new Set();
+    seen.add(id);
+    const app = archive.get(id);
+    return new Set([id, ...(app && transparent.has(app.rule) ? app.premises.flatMap((ref) => [...frontier(ref.app, seen)]) : [])]);
+  };
+  const reads = (app: Application, owners: Set<string>) => app.premises.some((ref) => [...frontier(ref.app)].some((id) => owners.has(id)));
   const a = new Set(first.map((app) => app.id)),
     b = new Set(second.map((app) => app.id));
-  if (first.some((app) => app.premises.some((ref) => b.has(ref.app))) || second.some((app) => app.premises.some((ref) => a.has(ref.app))))
-    return true;
+  if (first.some((app) => reads(app, b)) || second.some((app) => reads(app, a))) return true;
   return proof.applications.some(
     (app) =>
       [
         'area.heron',
+        'section.area-rectangle',
+        'section.area-parallel-bases',
+        'section.area-perpendicular-diagonals',
+        'section.area-parallelogram',
+        'section.shape',
+        'section.rhombus-diagonals',
         'metric.pythagoras',
         'metric.pythagoras-leg',
         'metric.affine-length',
@@ -116,7 +137,7 @@ export function relatedTeachingGroups(proof: ReplayedProof, first: readonly Appl
         'volume.bipyramid-sum',
         'distance.from-volume',
       ].includes(app.rule) &&
-      app.premises.some((ref) => a.has(ref.app)) &&
-      app.premises.some((ref) => b.has(ref.app)),
+      reads(app, a) &&
+      reads(app, b),
   );
 }

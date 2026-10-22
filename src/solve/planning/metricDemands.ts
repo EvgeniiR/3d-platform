@@ -1,7 +1,8 @@
+import { tetrahedronRegularityPremises, figureCapabilities } from '../rules/figureCapabilities';
 import { appendNativeAltitude, appendNativeChord, appendDivisionRightTriangle } from './nativeMetric';
 import { appendGeneralNativeLength, appendGeneralOrthogonal } from './generalMetric';
 import { inverseBoxDemands } from './inverseDimensionDemands';
-import { figureFaces, figureVertices } from '../claim/sectionTruth';
+import { figureFaces, figureVertices, tetrahedronEdges } from '../claim/sectionTruth';
 import { directedScaleValue } from '../rules/sectionRatios';
 import { planeTriple } from '../claim/planes';
 /** Finite school metric spines shared by bounded theorem planners; this module never executes proof search. */
@@ -54,9 +55,17 @@ export class MetricSpine {
     readonly reuseMeasuredTriangles = false,
   ) {
     this.planes = { ...base.planes };
-    const f = base.figure;
+    if (base.figure?.kind === 'six-edge-tetrahedron' && figureCapabilities(base.figure)?.kind === 'regular-tetrahedron') {
+      this.add(
+        { kind: 'recognition.regular-tetrahedron', vertices: base.figure.vertices },
+        tetrahedronEdges(base.figure.vertices).map((segment) => ({ kind: 'length-sq', segment })),
+      );
+      for (const [source, record] of Object.entries(base.sources))
+        if (record.claim.kind === 'length-sq') this.add({ kind: 'source.admit', source });
+    }
+    const f = figureCapabilities(base.figure);
     this.native = new Set(f ? figureVertices(f) : []);
-    for (const { binding, facts } of inverseBoxDemands(f)) this.add(binding, facts);
+    for (const { binding, facts } of inverseBoxDemands(f ?? undefined)) this.add(binding, facts);
     if (f?.kind === 'box' && f.mode !== 'edges')
       for (const [source, record] of Object.entries(base.sources))
         if (record.claim.kind === 'length-sq') this.add({ kind: 'source.admit', source });
@@ -89,6 +98,12 @@ export class MetricSpine {
     this.demands.forEach((demand, at) => this.demandIndex.set(stableKey(demand.binding), at));
   }
   add(binding: RuleBinding, facts: readonly ClaimDemand[] = []): void {
+    if (
+      binding.kind === 'definition.regular-base' ||
+      binding.kind === 'pyramid.height-direction' ||
+      binding.kind === 'area.native-congruent-faces'
+    )
+      facts = [...facts, ...tetrahedronRegularityPremises(this.base)];
     // Existing planners reset the public demand list before merging their tail.
     // Rebuild only at that explicit boundary; ordinary additions use constant-time lookup.
     if (this.demands.length !== this.demandIndex.size) this.reindexDemands();
@@ -210,7 +225,7 @@ export class MetricSpine {
     return true;
   }
   private cycles(): readonly Cycle[] {
-    const f = this.base.figure;
+    const f = figureCapabilities(this.base.figure);
     return !f
       ? []
       : f.kind === 'regular-prism'
@@ -241,9 +256,11 @@ export class MetricSpine {
   registerMembership(point: string, carrier: Carrier): void {
     this.members.add(stableKey([point, carrier]));
   }
-  membership(point: string, carrier: Carrier): boolean {
+  membership(point: string, carrier: Carrier, active = new Set<string>()): boolean {
     const id = stableKey([point, carrier]);
     if (this.members.has(id)) return true;
+    if (active.has(id)) return false;
+    active.add(id);
     if (!this.construct(point)) return false;
     const source = Object.entries(this.base.sources).find(([, record]) =>
       carrier.kind === 'plane'
@@ -261,10 +278,16 @@ export class MetricSpine {
       if (!defining.every((parent) => this.construct(parent))) return false;
       this.add({ kind: 'incidence.definition', point, carrier }, this.evidence(defining));
     } else {
-      const d = this.division(point);
-      if (d) {
+      const d = this.division(point),
+        cycle = carrier.kind === 'plane' ? this.face(carrier.plane) : null;
+      // A registered endpoint share may refer back to the native point itself.
+      // Its face membership comes from the figure, never from that circular reading.
+      if (carrier.kind === 'plane' && cycle?.includes(point)) {
+        if (this.base.figure?.kind === 'general-prism' || this.base.figure?.kind === 'general-pyramid')
+          this.add({ kind: 'section.native-face', cycle, plane: carrier.plane });
+      } else if (d) {
         const parents = radIsZero(d.t) ? [d.a] : radEq(d.t, RAD_ONE) ? [d.b] : [d.a, d.b];
-        if (!parents.every((parent) => this.membership(parent, carrier))) return false;
+        if (!parents.every((parent) => this.membership(parent, carrier, new Set(active)))) return false;
         this.add({ kind: 'incidence.affine', point, carrier }, [
           d,
           // Both shapes also permit an already available legacy three-premise endpoint
@@ -275,12 +298,6 @@ export class MetricSpine {
               : { kind: 'in-plane', point: parent, plane: carrier.plane },
           ),
         ]);
-      } else if (carrier.kind === 'plane') {
-        const cycle = this.face(carrier.plane);
-        if (!cycle?.includes(point)) return false;
-        if (this.base.figure?.kind === 'general-prism' || this.base.figure?.kind === 'general-pyramid')
-          this.add({ kind: 'section.native-face', cycle, plane: carrier.plane });
-        // Native definition rules emit this fourth-vertex membership for the declared face.
       } else return false;
     }
     this.members.add(id);
@@ -288,7 +305,7 @@ export class MetricSpine {
   }
   private face(plane: string): Cycle | null {
     const triple = planeTriple(this, plane),
-      f = this.base.figure;
+      f = figureCapabilities(this.base.figure);
     if (!triple || !f) return null;
     const faces: readonly Cycle[] =
       f.kind === 'general-prism' || f.kind === 'general-pyramid'
@@ -331,7 +348,7 @@ export class MetricSpine {
   private orthogonalSpine(first: LineRef, second: LineRef): boolean {
     first = metricLine(...first);
     second = metricLine(...second);
-    const f = this.base.figure;
+    const f = figureCapabilities(this.base.figure);
     if (!f) return false;
     if (appendNativeAltitude(this, first, second)) return true;
     if (f.kind === 'general-prism' || f.kind === 'general-pyramid') {
@@ -447,7 +464,7 @@ export class MetricSpine {
     );
   }
   private boxBits(): Map<string, readonly number[]> {
-    const f = this.base.figure;
+    const f = figureCapabilities(this.base.figure);
     if (f?.kind !== 'box') return new Map();
     const ring = [
       [0, 0],
@@ -530,7 +547,7 @@ export class MetricSpine {
     ]);
   }
   private heightDirection(centre: string): void {
-    const f = this.base.figure;
+    const f = figureCapabilities(this.base.figure);
     if (f?.kind === 'regular-pyramid')
       this.add({ kind: 'pyramid.height-direction', apex: f.apex, centre, base: f.basePlane }, [
         { kind: 'polygon-centre', point: centre, cycle: f.base },
@@ -538,7 +555,7 @@ export class MetricSpine {
   }
   /** Derive an inverse height through the same ordinary metric claims used by downstream planners. */
   pyramidHeight(centre: string): boolean {
-    const f = this.base.figure;
+    const f = figureCapabilities(this.base.figure);
     if (f?.kind !== 'regular-pyramid') return false;
     this.heightDirection(centre);
     const facts: ClaimDemand[] = [{ kind: 'polygon-centre', point: centre, cycle: f.base }];
@@ -636,7 +653,7 @@ export class MetricSpine {
           y = actual.map((c) => directedScaleValue(c, binding.via, binding.second)).find((t) => !!t);
         if (x && y) relations.push({ kind: 'directed-scale', first: binding.first, second: binding.second, scale: radMul(x, y) });
       }
-      if (binding.kind === 'section.thales-converse') {
+      if (binding.kind === 'section.thales-converse' || binding.kind === 'section.thales') {
         const d = this.division(binding.second[0]);
         if (d && [d.a, d.b].includes(binding.apex) && (d.a === binding.apex ? d.b : d.a) === binding.first[0])
           relations.push({
@@ -788,7 +805,7 @@ export class MetricSpine {
       return true;
     }
     if (this.structuralLength(a, b)) return true;
-    const general = this.base.figure;
+    const general = figureCapabilities(this.base.figure);
     if (
       (general?.kind === 'general-prism' || general?.kind === 'general-pyramid') &&
       this.demands.some(({ binding }) => binding.kind === 'definition.general-height' && sameLine([a, b], [binding.apex, binding.foot]))
@@ -796,7 +813,7 @@ export class MetricSpine {
       return true;
     if ((general?.kind === 'general-prism' || general?.kind === 'general-pyramid') && this.native.has(a) && this.native.has(b))
       return appendGeneralNativeLength(this, a, b);
-    const nativePyramid = this.base.figure;
+    const nativePyramid = figureCapabilities(this.base.figure);
     if (
       nativePyramid?.kind === 'regular-pyramid' &&
       nativePyramid.mode !== 'side-height' &&
@@ -821,7 +838,7 @@ export class MetricSpine {
       }
     }
     // A native metric uses the solid's edges even if a trace also parameterizes a vertex.
-    const nativeBox = this.base.figure;
+    const nativeBox = figureCapabilities(this.base.figure);
     if (nativeBox?.kind === 'box' && this.native.has(a) && this.native.has(b)) {
       const bits = this.boxBits(),
         first = bits.get(a),
@@ -850,7 +867,8 @@ export class MetricSpine {
       ]);
       return true;
     }
-    const pyramid = this.base.figure?.kind === 'regular-pyramid' ? this.base.figure : null;
+    const sourceFigure = figureCapabilities(this.base.figure);
+    const pyramid = sourceFigure?.kind === 'regular-pyramid' ? sourceFigure : null;
     for (const [point, vertex] of [
       [a, b],
       [b, a],
@@ -883,7 +901,7 @@ export class MetricSpine {
       ]);
       return true;
     }
-    const f = this.base.figure;
+    const f = figureCapabilities(this.base.figure);
     if (!f) return false;
     if (f.kind === 'box') return false;
     if (f.kind === 'regular-prism') {

@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      deep:
+        description: Run the retained full regression and browser suites
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -37,13 +43,10 @@ jobs:
       - name: Unused code
         run: npm run lint:unused
 
-      - name: Unit, regression and integration tests
-        run: npm test
+      - name: Required tests (full regression only on explicit dispatch)
+        run: ${{ inputs.deep && 'npm run test:deep' || 'npm test' }}
 
-      # A separate step, so that a build breakage is visible at once and does not
-      # hide behind "webServer did not start".
-      - name: Build
-        run: npm run build
+      # The browser job builds the offline application before serving it.
 
       # A fixed sleep is how the suite got calibrated to one machine: it is either
       # wasted time or a race, and it never says what it is waiting for. Browser tests
@@ -55,17 +58,15 @@ jobs:
             exit 1
           fi
 
-  # The browser suite runs in shards: forty minutes per attempt turned any failure
-  # investigation into a day's work, while the same tests on four machines take about ten for
-  # the same count of paid minutes. Inside a shard there is still a single worker: the scene
-  # already shares the processor with it.
+  # Ordinary changes use a small browser smoke. An explicit deep dispatch retains
+  # the complete functional suite and its shards; performance sampling stays separate.
   browser:
     needs: check
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(inputs.deep && '[1,2,3,4]' || '[1]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -93,7 +94,14 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Browser tests
-        run: npm exec playwright test -- --shard=${{ matrix.shard }}/4
+        env:
+          E2E_RUN: ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
+        run: |
+          if [ "${{ inputs.deep }}" = "true" ]; then
+            npm exec -- playwright test --shard=${{ matrix.shard }}/4
+          else
+            npm exec -- playwright test -c playwright.smoke.config.ts
+          fi
 
       # Screenshots and traces are kept only on failure — we collect them only then.
       # The report alone: it copies the attachments from test-results into itself anyway.

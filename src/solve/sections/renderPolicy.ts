@@ -1,3 +1,4 @@
+import { sectionAreaIdentityFold } from '../templates/sectionAreas';
 import { sectionSemanticNoteEnvelope } from '../templates/sectionSemantic';
 import { genericSectionPartitions, genericSectionPriority } from './genericPresentation';
 import { parallelogramTraceNoteProfile } from '../templates/parallelogramTrace';
@@ -37,6 +38,7 @@ for (const id of [
   'source.admit',
   'definition.box',
   'definition.regular-base',
+  'recognition.regular-tetrahedron',
   'regular.hexagon-directions',
   'regular.hexagon-centre-directions',
   'incidence.definition',
@@ -173,6 +175,7 @@ const SHARED_NOTES: Readonly<Record<string, readonly [prose: number, pointSlots?
   'definition.box': [114],
   'definition.prism': [105],
   'definition.regular-base': [0],
+  'recognition.regular-tetrahedron': [100],
   'incidence.definition': [0],
   'incidence.affine': [0],
   'incidence.line-in-plane': [0],
@@ -293,6 +296,14 @@ function sharedNoteEnvelope(app: Application, snapshot: ProofSnapshot, proof: Re
     return 66 + 2 * [...b.line, ...b.first, ...b.second].reduce((n, p) => n + point(p), 0) + point(b.intersection) + 2 * plane(b.plane);
   if (b.kind === 'angle.planes') return 96 + plane(b.first) + plane(b.second);
   if (b.kind === 'section.area-projection') return 205 + plane(b.second);
+  if (b.kind.startsWith('relation.'))
+    return b.kind === 'relation.divided-chords-unequal' ? 190 : b.kind === 'relation.plane-nonorthogonal' ? 180 : 145;
+  if (
+    b.kind === 'section.kind-goal' &&
+    b.value === 'trapezoid' &&
+    app.premises.some((ref) => proof.applications.find((a) => a.id === ref.app)?.outputs[ref.output].kind === 'unequal-length')
+  )
+    return 135 + b.cycle.reduce((n, p) => n + point(p), 0);
   if (b.kind === 'section.kind-goal')
     return (
       (b.value === 'square' ? 24 : b.value === 'equilateral-triangle' ? 45 : b.value === 'isosceles-triangle' ? 170 : 220) +
@@ -340,9 +351,13 @@ function splitSectionBlock(
   for (let start = apps.length - 1; start >= 0; start--) {
     let rowCount = 0,
       noteCount = 0;
+    const preceding = new Set<string>();
     for (let end = start; end < apps.length; end++) {
-      rowCount += rows[end];
-      noteCount += notes[end] + (notes[end] && noteCount ? 1 : 0);
+      const folded = sectionAreaIdentityFold(apps[end], proof, preceding),
+        note = folded ? 0 : notes[end];
+      rowCount += folded ? 0 : rows[end];
+      noteCount += note + (note && noteCount ? 1 : 0);
+      preceding.add(apps[end].id);
       if (rowCount > 9 || noteCount > 340) break;
       if (!rowCount && rows.some(Boolean)) continue;
       const tail = partitions[end + 1];

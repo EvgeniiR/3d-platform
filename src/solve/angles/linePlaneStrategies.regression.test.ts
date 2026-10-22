@@ -197,7 +197,10 @@ function competeNative(task: AngleStrategyInput, expectedCaps: readonly string[]
   const goal = (claim: Claim) => claim.kind === 'angle' && targetKey(claim.target) === targetKey(task.question.target);
   const found = compete({
     plans: recipes.map((recipe) => {
-      expect(Object.keys(recipe.auxiliaries).length).toBeLessThanOrEqual(recipe.argument === 'volume' ? 1 : 0);
+      // The volume argument and the perpendicular section each construct one auxiliary point; the native projection none.
+      expect(Object.keys(recipe.auxiliaries).length).toBeLessThanOrEqual(
+        recipe.argument === 'volume' || recipe.id.startsWith('line-plane.perpendicular-section') ? 1 : 0,
+      );
       const snapshot = createFigureSnapshot(task.base.admission!.scene, task.base.admission!.selected, recipe.planes, recipe.auxiliaries)!;
       return {
         id: recipe.id,
@@ -228,7 +231,8 @@ function competeNative(task: AngleStrategyInput, expectedCaps: readonly string[]
 describe('A1 native box carried line-plane recipes', () => {
   it('derives the oblique cube angle from the actual parallel edge and independent lateral volume', () => {
     const task = input('cube', { a: '6' }, ['A', 'A1'], ['B', 'D', 'C1']);
-    const found = competeNative(task, ['alternatives']),
+    // The public volume method keeps the independent volume recipe alone (it needs about 6900 proposals).
+    const found = competeNative({ ...task, context: { ...context, method: 'volume' } }, ['alternatives']),
       root = found.root;
     expect(root.binding).toMatchObject({
       kind: 'angle.line-plane-distance',
@@ -267,6 +271,17 @@ describe('A1 native box carried line-plane recipes', () => {
       ).toBe(false);
     }
   });
+  it('prefers the perpendicular section to the lateral-volume proof when both are admitted', () => {
+    const found = competeNative(input('cube', { a: '6' }, ['A', 'A1'], ['B', 'D', 'C1']), ['alternatives', 'proposals']);
+    // Without the volume method the diagonal-section perpendicular costs 13, the volume proof 15 (two proved rivals).
+    expect(found.planId).toBe('line-plane.perpendicular-section.0');
+    expect(found.proof.cost).toBe(13);
+    expect(found.attempts.map((attempt) => [attempt.id, attempt.found.status === 'proved' ? attempt.found.proof.cost : null])).toEqual([
+      ['line-plane.box-lateral-volume', 15],
+      ['line-plane.perpendicular-section.0', 13],
+    ]);
+    expect(found.root.outputs[0].kind === 'angle' && found.root.outputs[0].value.cosSquared).toEqual(parseExact('2/3'));
+  });
   it('uses measured unequal face diagonals and Heron under the original public volume context', () => {
     const task = input('box', { a: '2', b: '3', c: '5' }, ['A', 'A1'], ['B', 'D', 'C1']);
     const found = competeNative({ ...task, context: { ...context, method: 'volume' } }, ['alternatives']);
@@ -282,7 +297,7 @@ describe('A1 native box carried line-plane recipes', () => {
     expect(planLinePlane({ ...task, context: { ...context, method: 'volume' } })).toEqual([]);
   });
   it('retains the cheaper native projection beside the independently allocated volume recipe', () => {
-    const found = competeNative(input(), ['alternatives']);
+    const found = competeNative(input(), ['alternatives', 'proposals']);
     expect(found.planId).toBe('line-plane.native-projection');
     expect(found.attempts).toHaveLength(2);
     for (const key of ['facts', 'applications', 'proposals', 'combinations', 'expansions', 'goals'] as const)

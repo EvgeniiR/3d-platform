@@ -1,6 +1,7 @@
 /** Reusable school constructions selected by exact geometry and proved by typed requests. */
-import { RAD_ONE, radEq, radSub } from '../../math/rad';
+import { RAD_ONE, RAD_ZERO, radEq, radSub } from '../../math/rad';
 import { planeAnchors, planeDependencies } from '../claim/planes';
+import { incidenceReplaceCarrier } from '../rules/parallelProjection';
 import { sectionParallelMembership } from '../rules/sectionIncidence';
 import { factKey, stableKey } from '../claim/identity';
 import type { Claim, Cycle, LineRef, RuleBinding } from '../claim/types';
@@ -10,9 +11,11 @@ import { definitionGeneralBase, definitionGeneralExtrusion } from '../rules/gene
 import { directedScaleValue } from '../rules/sectionRatios';
 import { sectionParallelogram } from '../rules/sectionShapes';
 import { regularParallelChords } from '../rules/parallelProperties';
+import { figureVertices } from '../claim/sectionTruth';
 import { MetricSpine, lengthDemand as length, metricLine as line, orthogonalDemand as orthogonal } from './metricDemands';
 
 export const parallelDemand = (first: LineRef, second: LineRef): ClaimDemand => ({ kind: 'parallel-directions', first, second });
+const onLine = (point: string, line: LineRef): Extract<Claim, { kind: 'on-line' }> => ({ kind: 'on-line', point, line });
 const key = (carrier: LineRef) => stableKey(line(...carrier));
 
 /** Equal directed edge divisions transport a chord and its length without another point. */
@@ -114,6 +117,32 @@ export function appendParallelDirections(s: MetricSpine, first: LineRef, second:
   return false;
 }
 
+/**
+ * Parallelism of `first` to a line named by two points of one native line (an authored point on an edge): the pair is a
+ * subcarrier of that line, and parallelism transfers along it.
+ */
+export function appendParallelToSubcarrier(s: MetricSpine, first: LineRef, second: LineRef): boolean {
+  if (appendParallelDirections(s, first, second)) return true;
+  const f = s.base.figure,
+    vertices = f ? figureVertices(f) : [];
+  for (let i = 0; i < vertices.length; i++)
+    for (let j = i + 1; j < vertices.length; j++) {
+      const support = line(vertices[i], vertices[j]);
+      if (key(support) === key(second) || key(support) === key(first)) continue;
+      const fork = s.fork();
+      if (!fork.parallelOnLine(second, support) || !appendParallelDirections(fork, first, support)) continue;
+      // The successful attempt is replayed on the real spine, so failed attempts leave no demands.
+      s.parallelOnLine(second, support);
+      appendParallelDirections(s, first, support);
+      s.add({ kind: 'parallel.transitive', first, via: support, second }, [
+        parallelDemand(first, support),
+        parallelDemand(support, second),
+      ]);
+      return true;
+    }
+  return false;
+}
+
 /** Compose native directed equalities, including the opposite sides of a proved native parallelogram. */
 export function appendNativeDirectedEquality(s: MetricSpine, first: LineRef, second: LineRef): ClaimDemand | null {
   const equalities: Extract<Claim, { kind: 'equal-directed-segments' }>[] = [];
@@ -134,7 +163,7 @@ export function appendNativeDirectedEquality(s: MetricSpine, first: LineRef, sec
   const existing = equalities.find((fact) => radEq(directedScaleValue(fact, first, second) ?? radSub(RAD_ONE, RAD_ONE), RAD_ONE));
   if (existing) return existing;
   // Translating a face diagonal along a native edge closes a diagonal parallelogram.
-  if (s.base.figure?.kind === 'box') {
+  if (s.base.figure?.kind === 'box' || s.base.figure?.kind === 'regular-prism') {
     const cycle = [first[0], second[0], second[1], first[1]] as const;
     const premise = equalities.find(
       (fact) =>
@@ -282,7 +311,54 @@ export function appendPerpendicularFromNativeProjection(s: MetricSpine, normal: 
 export function appendNativePlaneMembership(s: MetricSpine, point: string, plane: string): boolean {
   if (s.membership(point, { kind: 'plane', plane })) return true;
   const record = s.planes[plane];
-  if (!record || !('definition' in record)) return false;
+  if (!record) return false;
+  if ('triple' in record) {
+    for (const anchor of record.triple) {
+      const division = s.division(anchor);
+      if (!division || ![division.a, division.b].includes(point)) continue;
+      if ((point === division.a && radEq(division.t, RAD_ONE)) || (point === division.b && radEq(division.t, RAD_ZERO))) continue;
+      const other = point === division.a ? division.b : division.a;
+      if (!s.membership(other, { kind: 'plane', plane })) continue;
+      const carrier = line(division.a, division.b),
+        replacement = line(other, anchor);
+      // Two distinct authored points determine the whole line. Endpoint aliases
+      // cannot recover its missing endpoint; realization only rejects degeneracy.
+      if (!s.membership(anchor, { kind: 'line', line: carrier })) continue;
+      if (!s.contained(replacement, plane)) continue;
+      s.add({ kind: 'incidence.replace-carrier', point, line: replacement, carrier }, [onLine(anchor, carrier)]);
+      s.add({ kind: 'incidence.point-on-contained-line', point, line: replacement, plane }, [
+        onLine(point, replacement),
+        { kind: 'line-in-plane', line: replacement, plane },
+      ]);
+      s.registerMembership(point, { kind: 'plane', plane });
+      return true;
+    }
+    // Two distinct authored divisions can determine the whole carrier even
+    // when neither native endpoint is one of the plane's defining points.
+    for (const anchor of record.triple) {
+      const division = s.division(anchor);
+      if (!division || ![division.a, division.b].includes(point)) continue;
+      const carrier = line(division.a, division.b);
+      if (!s.membership(anchor, { kind: 'line', line: carrier })) continue;
+      for (const other of record.triple) {
+        if (other === anchor || !s.membership(other, { kind: 'line', line: carrier })) continue;
+        const replacement = line(anchor, other);
+        const binding = { kind: 'incidence.replace-carrier' as const, point, line: replacement, carrier };
+        const premises = [onLine(anchor, carrier), onLine(other, carrier)];
+        // Realization rejects coincident anchors; the two retained incidences
+        // supply the theorem grounds, never a coordinate plane comparison.
+        if (!incidenceReplaceCarrier.check(s.snapshot, binding, premises) || !s.contained(replacement, plane)) continue;
+        s.add(binding, premises);
+        s.add({ kind: 'incidence.point-on-contained-line', point, line: replacement, plane }, [
+          onLine(point, replacement),
+          { kind: 'line-in-plane', line: replacement, plane },
+        ]);
+        s.registerMembership(point, { kind: 'plane', plane });
+        return true;
+      }
+    }
+    return false;
+  }
   const dependencies = planeDependencies(s, plane);
   if (!dependencies.every((id) => s.construct(id))) return false;
   s.add({ kind: 'section.plane-definition', plane }, s.evidence(dependencies));

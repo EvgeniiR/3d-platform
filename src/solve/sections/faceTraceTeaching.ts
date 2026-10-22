@@ -127,7 +127,7 @@ export function faceTraceTeachingModel(snapshot: ProofSnapshot, proof: ReplayedP
         (app) =>
           !app.introduces.length &&
           !/^(metric|area|angle|position)\./.test(app.rule) &&
-          !/^section\.(division-|scale-|triangle-scale|thales)/.test(app.rule),
+          !/^section\.(division-|scale-|triangle-scale|thales|menelaus)/.test(app.rule),
       );
       const ids = apps.map((app) => app.id);
       if (ids.includes(boundary.id)) {

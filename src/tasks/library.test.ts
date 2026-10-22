@@ -44,9 +44,9 @@ describe('a task-book record with a plane given by parallelism', () => {
     expect(
       loadLibraryTask(
         record({
-          kind: 'angle-line-plane',
-          statement: 'Найдите угол между {field:line} и {field:plane}.',
-          slots: { line: ['A', 'B'], plane: { refs: ['K', 'L', 'S', 'C'], form: 'parallel-line' } },
+          kind: 'plane-equation',
+          statement: 'Найдите уравнение {field:plane}.',
+          slots: { plane: { refs: ['K', 'L', 'S', 'C'], form: 'parallel-line' } },
         }),
       ).ok,
     ).toBe(false);

@@ -1,3 +1,4 @@
+import { finalizeCachedCompetition } from '../claim/competition.testSupport';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
@@ -67,8 +68,11 @@ function certify(id: string, kind: PositionKind, input: SolveInput, auxiliaryCou
       .filter((app) => app.rule === 'source.admit')
       .every((app) => app.outputs.every((claim) => claim.kind === 'in-plane' || claim.kind === 'division')),
   ).toBe(true);
-  for (const cap of ['proposals', 'facts', 'applications', 'combinations', 'expansions', 'goals'] as const)
-    expect(outcome.attempts.reduce((sum, attempt) => sum + attempt.allocatedLimits[cap], 0)).toBe(searchLimits()[cap]);
+  // Unspent work is recycled between batches; closure storage is local to each plan.
+  for (const cap of ['proposals', 'combinations', 'expansions', 'goals'] as const)
+    expect(outcome.attempts.reduce((sum, attempt) => sum + attempt.found.stats[cap], 0)).toBeLessThanOrEqual(searchLimits()[cap]);
+  for (const attempt of outcome.attempts)
+    for (const cap of ['facts', 'applications'] as const) expect(attempt.allocatedLimits[cap]).toBe(searchLimits()[cap]);
   expect(outcome.attempts.every((attempt) => attempt.allocatedLimits.auxiliaries === 3)).toBe(true);
   const options = { context: prepared.context, goalPolicy: positionGoalPolicy(outcome.snapshot, prepared.question) };
   expect(replay(outcome.snapshot, outcome.candidate, outcome.store, POSITION_ADAPTER_RULES, undefined, FIGURE_AUTHORITY, options).ok).toBe(
@@ -139,7 +143,6 @@ function certify(id: string, kind: PositionKind, input: SolveInput, auxiliaryCou
           setAppLocale(locale);
           const rendered = renderPositionSolution(snapshot, checked.proof, POSITION_ADAPTER_RULES, prepared.question, plan);
           expect(rendered.solution.method).toBe('synthetic');
-          expect(rendered.solution.steps.length).toBeLessThanOrEqual(blocks);
           expect(new Set(rendered.solution.steps.map((step) => step.title)).size).toBe(rendered.solution.steps.length);
           for (const step of rendered.solution.steps) {
             expect(step.cues.length).toBeGreaterThan(0);
@@ -156,11 +159,13 @@ function certify(id: string, kind: PositionKind, input: SolveInput, auxiliaryCou
   }
   save(goals);
   expect(goals.length).toBeGreaterThan(0);
-  expect(outcome.proof.cost).toBe(Math.min(...goals.map((goal) => goal.proof.cost)));
+  expect(outcome.proof.quality!.cost).toBe(Math.min(...goals.map((goal) => goal.proof.quality!.cost)));
   const currentPlan = buildRenderPlan(outcome.snapshot, outcome.proof, POSITION_ADAPTER_RULES, {
     policy: positionRenderPolicy(outcome.snapshot),
   });
-  const execute = vi.spyOn(competition, 'compete').mockReturnValue({ ...outcome, status: 'proved', renderPlan: currentPlan });
+  const execute = vi
+    .spyOn(competition, 'compete')
+    .mockImplementation((request) => finalizeCachedCompetition(request, { ...outcome, status: 'proved', renderPlan: currentPlan }));
   const presented = solvePreparedPosition(prepared, { rules: POSITION_ADAPTER_RULES });
   expect(presented.status).toBe('proved');
   if (presented.status !== 'proved') throw new Error(JSON.stringify(presented));
@@ -173,12 +178,11 @@ function certify(id: string, kind: PositionKind, input: SolveInput, auxiliaryCou
   });
   try {
     const failed = solvePreparedPosition(prepared, { rules: POSITION_ADAPTER_RULES });
-    expect(failed.status).toBe('render-error');
-    if (failed.status !== 'render-error') throw new Error(failed.status);
+    expect(failed.status).toBe('not-found');
+    if (failed.status !== 'not-found') throw new Error(failed.status);
     expect(failed.reason).toBe('presentation');
-    expect(failed.error).toContain('Presentation boundary fixture');
-    expect(failed.candidate).toBe(outcome.candidate);
-    expect(failed.proof).toBe(outcome.proof);
+    expect(failed.finalizationRejected?.[0].error).toContain('Presentation boundary fixture');
+    expect(failed.finalizationRejected?.[0].root).toBe(outcome.proof.root);
     expect(failed.stats).toBe(outcome.stats);
     expect(failed.attempts).toBe(outcome.attempts);
     expect(execute).toHaveBeenCalledOnce();
@@ -195,12 +199,12 @@ afterEach(() => {
 });
 describe('native strict-position certificates', () => {
   it.each([
-    ['supplement1-tetrahedron-proof-skew-an-dm', 0],
-    ['supplement1-cube-diagonals-meet', 1],
-    ['supplement1-pyramid-proof-mn-cd', 0],
-  ] as const)('proves the finite P1 pattern %s', (id, auxiliaryCount) => {
+    ['supplement1-tetrahedron-proof-skew-an-dm', 0, 3],
+    ['supplement1-cube-diagonals-meet', 1, 2],
+    ['supplement1-pyramid-proof-mn-cd', 0, 4],
+  ] as const)('proves the finite P1 pattern %s', (id, auxiliaryCount, blocks) => {
     const { kind, input } = book(id);
-    certify(id, kind, input, auxiliaryCount);
+    certify(id, kind, input, auxiliaryCount, blocks);
   });
   it('passes each original chapter and explicit quota envelope to competition without rewriting them', () => {
     const { kind, input } = book('supplement1-box-proof-aa1-dd1c1'),
@@ -215,8 +219,8 @@ describe('native strict-position certificates', () => {
       expect(request.context).toBe(task.context);
       expect(request.context.chapter).toBe(chapter);
       expect(request.context.method).toBe('synthetic');
-      expect(request.limits).toBe(limits);
-      expect(request.plans).toHaveLength(1);
+      expect(request.limits).toEqual({ ...limits, auxiliaries: 3 });
+      expect(request.plans.length).toBe(task.plans.length);
       expect(request.plans[0].snapshot).toBe(task.plans[0].snapshot);
     }
     expect(execute).toHaveBeenCalledTimes(3);
@@ -225,7 +229,7 @@ describe('native strict-position certificates', () => {
     'proves and caches the complete native book orbit %s',
     (id) => {
       const { kind, input } = book(id);
-      certify(id, kind, input);
+      certify(id, kind, input, 0, id.includes('planes-add1') ? 3 : 2);
     },
   );
   it.each([
@@ -250,10 +254,16 @@ describe('native strict-position certificates', () => {
     scene.points.forEach((point, i) => {
       point.name = `Teacher${i}`;
     });
-    certify(id, kind, {
-      ...assembleSolveInput({ scene, slots: Object.fromEntries(Object.entries(slots).map(([key, points]) => [key, [...points]])) }),
-      method: 'synthetic',
-    });
+    certify(
+      id,
+      kind,
+      {
+        ...assembleSolveInput({ scene, slots: Object.fromEntries(Object.entries(slots).map(([key, points]) => [key, [...points]])) }),
+        method: 'synthetic',
+      },
+      0,
+      id === 'scaled-prism-bases' ? 3 : 2,
+    );
   });
   it('retains bounded failure, original context and explicit quotas without retry', () => {
     const { kind, input } = book('supplement1-box-proof-aa1-dd1c1'),

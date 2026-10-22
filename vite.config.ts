@@ -76,8 +76,11 @@ function runtimeChunk(id: string): string | undefined {
   // make exact and solve import each other during translated metadata initialization.
   if (/\/src\/(?:math|geometry|model)\//.test(id) || /\/src\/solve\/(?:types|answerDefinitions|givenPlane)\.ts$/.test(id)) return 'exact';
   // These proof primitives depend only on the exact model and translations, never on
-  // the feature adapters. Keep the dependency direction exact <- solve-proof <- solve.
-  if (/\/src\/solve\/(?:claim|rules|planning)\//.test(id)) return 'solve-proof';
+  // the feature adapters. Keep the dependency direction exact <- solve-proof <- solve-presentation <- solve.
+  if (/\/src\/solve\/(?:claim|rules|planning)\//.test(id) || /\/src\/solve\/observation\.ts$/.test(id)) return 'solve-proof';
+  // Shared mathematical presentation and its leaf helpers never import feature adapters.
+  if (/\/src\/solve\/templates\//.test(id) || /\/src\/solve\/(?:helpers|polygonStructure|stepViews)\.ts$/.test(id))
+    return 'solve-presentation';
   if (id.includes('/src/solve/')) return 'solve';
   if (id.includes('/src/i18n/')) return 'i18n';
 }
@@ -91,7 +94,7 @@ function runtimeChunk(id: string): string | undefined {
  * Googlebot reads only the first 2 MB of an HTML file and of each script or stylesheet it
  * loads, so every emitted file stays under about 1.9 MB. The heavy parts therefore have
  * chunks of their own: the 3D library, the formula typesetter, the exact model, the proof
- * primitives, the solver adapters and the translation table. A chunk assigned by name
+ * primitives, shared presentation, the solver adapters and the translation table. A chunk assigned by name
  * pulls in the dependencies nothing else claims, so the translation table must be named
  * too — otherwise it follows the solver
  * into a 2 MB chunk. The translations stay together with `locale.ts`, whose

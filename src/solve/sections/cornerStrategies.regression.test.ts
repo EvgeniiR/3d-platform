@@ -3,6 +3,7 @@ import { templateScene } from '../../test/scenes';
 import { parseExact as q } from '../../math/parse';
 import { radSub, RAD_ONE } from '../../math/rad';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
+import { DEEP, sweepSize } from '../../test/deep.testSupport';
 import { applicationCost } from '../claim/policy';
 import { sectionGoalPolicy } from './goalPolicy';
 import { sectionCapability } from '../rules/sectionSources';
@@ -219,72 +220,84 @@ describe('finite headline section corner recipes', () => {
     expect(recipe.ruleIds.some((id) => /^(metric|area)\./.test(id))).toBe(false);
     checkStructuralPremises(snapshot, proof.applications, store);
   });
-  it('keeps every native orbit finite and replays representatives with reversed source carriers and exact scales', () => {
-    const input = sectionInput(),
-      base = sectionBase(input),
-      figure = base.figure!;
-    if (figure.kind !== 'box') throw new Error('Expected cube');
-    const faces = sectionNativeFaces(figure);
-    const neighbors = (point: string) =>
-      new Set(faces.flatMap((f) => f.flatMap((p, i) => (p === point ? [f[(i + 1) % 4], f[(i + 3) % 4]] : []))));
-    let count = 0;
-    for (const face of faces)
-      for (let start = 0; start < 4; start++)
-        for (const step of [1, -1]) {
-          const [A, B, C] = [0, 1, 2].map((i) => face[(start + step * i + 4) % 4]);
-          const A1 = [...neighbors(A)].find((p) => !face.includes(p))!,
-            C1 = [...neighbors(C)].find((p) => !face.includes(p))!;
-          const scene = structuredClone(input.scene!);
-          scene.points.find((p) => p.id === 'K')!.def = { kind: 'on-line', a: A1, b: A, t: '2/3' };
-          const task = prepareSection(
-            {
-              ...assembleSolveInput({ scene, slots: { plane: { form: 'parallel-plane', refs: ['K', C1, B, A1] } } }),
-              method: 'traces',
-              chapter: 'polyhedra',
-            },
-            'section',
-            cubeParallelReferenceCorners,
-          );
-          expect(task.status).toBe('ready');
-          if (task.status !== 'ready') throw new Error(task.reason);
-          const { snapshot, recipe } = task.plans[0];
-          expect(Object.keys(recipe.auxiliaries)).toHaveLength(5);
-          expect(recipe.demands.length).toBeLessThan(110);
-          expect(recipe.ruleIds).not.toContain('construction.foot-line');
-          expect(SECTION_AUTHORITY.validate(snapshot)).toBe(true);
-          if (count % 8 === 0 || count === 47) {
-            const { proof } = replayRecipe(snapshot, recipe, task.context);
-            expect(sectionTraceCertificate(snapshot, recipe, proof)?.context.method).toBe('traces');
+  it(
+    'keeps every native orbit finite and replays representatives with reversed source carriers and exact scales',
+    () => {
+      const input = sectionInput(),
+        base = sectionBase(input),
+        figure = base.figure!;
+      if (figure.kind !== 'box') throw new Error('Expected cube');
+      const faces = sectionNativeFaces(figure);
+      const neighbors = (point: string) =>
+        new Set(faces.flatMap((f) => f.flatMap((p, i) => (p === point ? [f[(i + 1) % 4], f[(i + 3) % 4]] : []))));
+      // Every prepared task also pays for open generation (about 3 s), so the default tier samples the 48-member orbit
+      // structurally: each face twice, one member per walking direction, and every start corner on both directions across the
+      // six faces. DEEP runs all 48.
+      const sampled = (face: number, start: number, step: number) => DEEP || start === (face + (step === 1 ? 0 : 2)) % 4;
+      let count = 0,
+        checked = 0;
+      for (const [faceIndex, face] of faces.entries())
+        for (let start = 0; start < 4; start++)
+          for (const step of [1, -1]) {
+            const member = count++;
+            if (!sampled(faceIndex, start, step)) continue;
+            const [A, B, C] = [0, 1, 2].map((i) => face[(start + step * i + 4) % 4]);
+            const A1 = [...neighbors(A)].find((p) => !face.includes(p))!,
+              C1 = [...neighbors(C)].find((p) => !face.includes(p))!;
+            const scene = structuredClone(input.scene!);
+            scene.points.find((p) => p.id === 'K')!.def = { kind: 'on-line', a: A1, b: A, t: '2/3' };
+            const task = prepareSection(
+              {
+                ...assembleSolveInput({ scene, slots: { plane: { form: 'parallel-plane', refs: ['K', C1, B, A1] } } }),
+                method: 'traces',
+                chapter: 'polyhedra',
+              },
+              'section',
+              cubeParallelReferenceCorners,
+            );
+            expect(task.status).toBe('ready');
+            if (task.status !== 'ready') throw new Error(task.reason);
+            const { snapshot, recipe } = task.plans[0];
+            expect(Object.keys(recipe.auxiliaries)).toHaveLength(5);
+            expect(recipe.demands.length).toBeLessThan(110);
+            expect(recipe.ruleIds).not.toContain('construction.foot-line');
+            expect(SECTION_AUTHORITY.validate(snapshot)).toBe(true);
+            if (DEEP ? member % 8 === 0 || member === 47 : checked % 4 === 0) {
+              const { proof } = replayRecipe(snapshot, recipe, task.context);
+              expect(sectionTraceCertificate(snapshot, recipe, proof)?.context.method).toBe('traces');
+            }
+            checked++;
           }
-          count++;
+      expect(count).toBe(48);
+      expect(checked).toBe(sweepSize(12, 48));
+      for (const [t, size] of [
+        ['1/2', '1'],
+        ['3/4', 'sqrt(2)'],
+        ['sqrt(2)/2', '2'],
+      ]) {
+        const task = prepareSection({ ...sectionInput('cube', t, size), chapter: 'polyhedra' }, 'section', cubeParallelReferenceCorners);
+        if (task.status !== 'ready') throw new Error(task.reason);
+        const { snapshot, recipe } = task.plans[0],
+          cap = sectionCapability(snapshot)!;
+        if (cap.family !== 'cube-parallel-triangle') throw new Error('Expected cube capability');
+        const { proof } = replayRecipe(snapshot, recipe, task.context);
+        const claims = new Set(proof.applications.flatMap((a) => a.outputs.map(factKey)));
+        const r = cap.roles;
+        const expected = [
+          [r.A, r.B, q(t)],
+          [r.B, r.C, radSub(RAD_ONE, q(t))],
+          [r.C, r.C1, q(t)],
+          [r.D1, r.C1, q(t)],
+          [r.A1, r.D1, radSub(RAD_ONE, q(t))],
+        ] as const;
+        for (const [a, b, share] of expected) {
+          const point = recipe.goalCorners.find((p) => p.edge.includes(a) && p.edge.includes(b))!.point;
+          expect(claims.has(factKey({ kind: 'division', point, a, b, t: share }))).toBe(true);
         }
-    expect(count).toBe(48);
-    for (const [t, size] of [
-      ['1/2', '1'],
-      ['3/4', 'sqrt(2)'],
-      ['sqrt(2)/2', '2'],
-    ]) {
-      const task = prepareSection({ ...sectionInput('cube', t, size), chapter: 'polyhedra' }, 'section', cubeParallelReferenceCorners);
-      if (task.status !== 'ready') throw new Error(task.reason);
-      const { snapshot, recipe } = task.plans[0],
-        cap = sectionCapability(snapshot)!;
-      if (cap.family !== 'cube-parallel-triangle') throw new Error('Expected cube capability');
-      const { proof } = replayRecipe(snapshot, recipe, task.context);
-      const claims = new Set(proof.applications.flatMap((a) => a.outputs.map(factKey)));
-      const r = cap.roles;
-      const expected = [
-        [r.A, r.B, q(t)],
-        [r.B, r.C, radSub(RAD_ONE, q(t))],
-        [r.C, r.C1, q(t)],
-        [r.D1, r.C1, q(t)],
-        [r.A1, r.D1, radSub(RAD_ONE, q(t))],
-      ] as const;
-      for (const [a, b, share] of expected) {
-        const point = recipe.goalCorners.find((p) => p.edge.includes(a) && p.edge.includes(b))!.point;
-        expect(claims.has(factKey({ kind: 'division', point, a, b, t: share }))).toBe(true);
       }
-    }
-  });
+    },
+    sweepSize(120_000, 360_000),
+  );
   it('accepts a directly defined equal-edge box through the same theorem recipe', () => {
     const scene = templateScene('box', { a: '2', b: '2', c: '2' });
     scene.points.push({ id: 'K', name: 'K', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'A1', t: '1/3' } });
@@ -296,13 +309,16 @@ describe('finite headline section corner recipes', () => {
   it('declines unsupported families, contacts, unequal boxes and unmapped routes', () => {
     const unequal = templateScene('box', { a: '2', b: '3', c: '2' });
     unequal.points.push({ id: 'K', name: 'K', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'A1', t: '1/3' } });
-    expect(
-      prepareSection(
-        assembleSolveInput({ scene: unequal, slots: { plane: { form: 'parallel-plane', refs: ['K', 'A1', 'B', 'C1'] } } }),
-        'section',
-        cubeParallelReferenceCorners,
-      ).status,
-    ).not.toBe('ready');
+    // The cube recipe declines an unequal box. The task may still be ready: open generation builds its plans from the given
+    // face traces and needs no equal edges, so every plan it offers must come from that source and none from the cube recipe.
+    const unequalTask = prepareSection(
+      assembleSolveInput({ scene: unequal, slots: { plane: { form: 'parallel-plane', refs: ['K', 'A1', 'B', 'C1'] } } }),
+      'section',
+      cubeParallelReferenceCorners,
+    );
+    expect(unequalTask.status === 'ready' ? unequalTask.plans.filter((plan) => !plan.recipe.id.startsWith('section.source.')) : []).toEqual(
+      [],
+    );
     for (const t of ['-1', '0', '1', '2'])
       expect(prepareSection(sectionInput('cube', t), 'section', cubeParallelReferenceCorners).status).not.toBe('ready');
     expect(prepareSection(sectionInput('pyramid'), 'section', cubeParallelReferenceCorners).status).not.toBe('ready');

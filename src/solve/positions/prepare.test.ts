@@ -23,7 +23,9 @@ describe('native strict-position preparation', () => {
           expect(prepared.status).toBe('ready');
           if (prepared.status !== 'ready') throw new Error(prepared.status);
           expect(prepared.question).toMatchObject({ line: ['A1', 'A'] });
-          expect(prepared.plans).toHaveLength(1);
+          expect(prepared.plans.length).toBeGreaterThan(0);
+          expect(prepared.plans.length).toBeLessThanOrEqual(8);
+          expect(new Set(prepared.plans.map((plan) => plan.recipe.id)).size).toBe(prepared.plans.length);
           expect(prepared.plans[0].recipe.auxiliaries).toEqual({});
           expect(prepared.plans[0].recipe.ruleIds).toContain('position.native-outside');
         }
@@ -43,11 +45,11 @@ describe('native strict-position preparation', () => {
       ['prove-planes-parallel', { plane1: ['A', 'B1', 'D1'], plane2: ['C1', 'B', 'D'] }],
       ['lines-position', { l1: ['A', 'B'], l2: ['B', 'A'] }],
       ['lines-position', { l1: ['A', 'B'], l2: ['A', 'D'] }],
-      ['lines-position', { l1: ['A', 'B'], l2: ['C', 'C1'] }],
-      ['prove-lines-skew', { l1: ['A', 'B'], l2: ['C', 'C1'] }],
     ];
     for (const [kind, slots] of cases)
       expect(preparePosition(kind, input(slots))).toEqual({ status: 'outside-framework', reason: 'configuration' });
+    for (const kind of ['lines-position', 'prove-lines-skew'] as const)
+      expect(preparePosition(kind, input({ l1: ['A', 'B'], l2: ['C', 'C1'] })).status).toBe('ready');
     const authored = input({ l1: ['A', 'A1'], l2: ['B', 'B1'] });
     authored.scene!.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'B', b: 'B1' } });
     expect(

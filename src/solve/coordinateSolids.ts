@@ -9,7 +9,16 @@ import { RAD_ZERO } from '../math/rad';
 import { radToTex, rootValue, piAnswer, piValue, piValueTex, rootSumValue, type RootValue } from '../math/format';
 import { rat } from '../math/rational';
 import { productSubstitutionTex, signedSumTex, substitutedTerm } from './helpers';
-import { FIGURE_TARGET, isPolyhedronId, type Cue, type CueColor, type SolutionStep, type SolveInput, type SolveOutcome } from './types';
+import {
+  FIGURE_TARGET,
+  isPolyhedronId,
+  type Cue,
+  type CueColor,
+  type Pt,
+  type SolutionStep,
+  type SolveInput,
+  type SolveOutcome,
+} from './types';
 import { coordinateSteps } from './constructedPoints';
 import { solvePolyhedronMeasure } from './polyhedronMeasureSteps';
 import { namedPolyhedronKind, polyhedronPoints } from './polyhedronKind';
@@ -27,7 +36,14 @@ export function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surf
     // A polyhedron on chosen points is measured exactly as the figure is: the same argument over its own faces.
     const found = polyhedronOf(input, target);
     if (typeof found === 'string') return { ok: false, error: found };
-    return solvePolyhedronMeasure({ ...input, faces: found.faces, surfaceError: null }, requested);
+    const points = found.refs.map((id) => input.allPoints?.find((point) => point.id === id));
+    return solvePolyhedronMeasure(
+      { ...input, faces: found.faces, surfaceError: null },
+      requested,
+      undefined,
+      '',
+      points.every((p) => p) ? (points as Pt[]) : null,
+    );
   }
   const body = input.bodies?.find((candidate) => candidate.id === target);
   if (!body) return { ok: false, error: tr('Выбранное тело больше не существует или не вычисляется') };

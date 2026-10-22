@@ -1,7 +1,8 @@
 import { planeTriple, validPlaneRecord } from '../claim/planes';
+import { classifyCrossing } from './authoredCrossings';
 /** Semantic figure admission: coordinates reject stale declarations, never create givens. */
 import { parseExact } from '../../math/parse';
-import { radAdd, radDiv, radFromInt, radMul, radSign, radFromRat, type Rad } from '../../math/rad';
+import { radAdd, radDiv, radEq, radFromInt, radMul, radSign, radFromRat, type Rad } from '../../math/rad';
 import { vEq, type V3 } from '../../math/vec3';
 import { definitionRefs, parseRatioParts } from '../../model/definitions';
 import { resolveScene } from '../../model/resolveScene';
@@ -10,7 +11,7 @@ import { templateNativeSlots } from '../../model/templateNativeSlots';
 import { getTemplate, templateBuildContext, resolveTemplateDimensions } from '../../model/templates';
 import type { Scene } from '../../model/types';
 import { auxiliaryId, compare, freezeSnapshot, immutable, isImmutableData, planeId, stableKey } from '../claim/identity';
-import { figureFaces, figureVertices } from '../claim/sectionTruth';
+import { figureFaces, figureVertices, tetrahedronEdges } from '../claim/sectionTruth';
 import { faceCentrePosition, holds } from '../claim/truth';
 import type {
   Claim,
@@ -66,9 +67,10 @@ export function checkedFigureSource(input: Scene, planes: Readonly<Record<string
   const template = getTemplate(id)!;
   try {
     const context = templateBuildContext(template, scene.template!.params);
+    const sixEdges = id === 'general-tetrahedron' && context.choice('baseMode') === 'six-edges';
     let generalMode: 'sas' | 'sss' | undefined;
     let generalAngle: '60' | '90' | undefined;
-    if (GENERAL_TEMPLATES.some((candidate) => candidate === id)) {
+    if (!sixEdges && GENERAL_TEMPLATES.some((candidate) => candidate === id)) {
       // Mode selection uses authored parameters before any resolved dimensions.
       const mode = context.choice('baseMode');
       if (
@@ -115,7 +117,16 @@ export function checkedFigureSource(input: Scene, planes: Readonly<Record<string
       return value;
     };
     let source: FigureSource;
-    if (generalMode !== undefined) {
+    if (sixEdges) {
+      if (ids.length !== 4) return null;
+      source = {
+        kind: 'six-edge-tetrahedron',
+        templateId: 'general-tetrahedron',
+        mode: 'six-edges',
+        vertices: ids as unknown as Tetra,
+        edges: [positive('a'), positive('b'), positive('c'), positive('d'), positive('e'), positive('f')],
+      };
+    } else if (generalMode !== undefined) {
       const parallelogram = id === 'parallelogram-pyramid' || id === 'parallelepiped';
       const prism = id === 'parallelepiped' || id === 'general-prism';
       const count = parallelogram ? 4 : 3;
@@ -329,21 +340,39 @@ export function authoredFaceCentre(
   });
 }
 
-/** Only unshifted, uniquely resolvable authored line/plane intersections in the admitted tetrahedron family. */
-export function authoredIntersection(
+/** The ends of the segment of which an authored point is the midpoint, read from its definition. */
+function authoredHalf(scene: Scene, selected: ReadonlySet<string>, point: string): readonly [string, string] | null {
+  const division = authoredDivision(scene, selected, point);
+  return division && radEq(division.t, radDiv(radFromInt(1), radFromInt(2))!) ? [division.a, division.b] : null;
+}
+/**
+ * Only unshifted, uniquely resolvable authored line/plane intersections in the admitted tetrahedron family, and the crossings
+ * of two diagonals or two medians of a native face in any figure: those have a theorem that places the point.
+ */
+function authoredIntersection(
   scene: Scene,
   selected: ReadonlySet<string>,
   figure: FigureSource,
   point: string,
 ): Extract<PointDefinition, { kind: 'authored-intersection' }> | null {
-  if (figure.kind !== 'regular-tetrahedron' || !selected.has(point)) return null;
+  if (!selected.has(point)) return null;
   const definition = scene.points.find((entry) => entry.id === point)?.def;
   if (!definition || (definition.kind !== 'cross-lines' && definition.kind !== 'cross-plane')) return null;
+  if (!['regular-tetrahedron', 'six-edge-tetrahedron'].includes(figure.kind)) {
+    if (definition.kind !== 'cross-lines' || !definition.b || !definitionRefs(definition).every((id) => selected.has(id))) return null;
+    if (
+      !classifyCrossing(figure, { a: definition.a, b: definition.b, c: definition.c, d: definition.d }, (id) =>
+        authoredHalf(scene, selected, id),
+      )
+    )
+      return null;
+    return { kind: 'authored-intersection', definition: structuredClone(definition) };
+  }
   if (definition.kind === 'cross-plane' && definition.shift !== undefined) return null;
   if (!definitionRefs(definition).every((id) => selected.has(id))) return null;
   return { kind: 'authored-intersection', definition: structuredClone(definition) };
 }
-export function authoredIntersectionPlane(
+function authoredIntersectionPlane(
   definition: Extract<PointDefinition, { kind: 'authored-intersection' }>,
 ): { id: string; record: PlaneRecord } | null {
   const d = definition.definition;
@@ -379,7 +408,9 @@ function sourceTable(scene: Scene, selected: ReadonlySet<string>, figure: Figure
       origin: { kind: 'template', clause },
     };
   };
-  if (figure.kind === 'general-prism' || figure.kind === 'general-pyramid') {
+  if (figure.kind === 'six-edge-tetrahedron') {
+    tetrahedronEdges(figure.vertices).forEach(([a, b], at) => edge(a, b, figure.edges[at], 'stated-tetrahedron-edge'));
+  } else if (figure.kind === 'general-prism' || figure.kind === 'general-pyramid') {
     const { cycle, given } = figure.base;
     const [at, first] = cycle;
     const second = figure.base.kind === 'triangle' ? figure.base.cycle[2] : figure.base.cycle[3];

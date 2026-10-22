@@ -1,5 +1,6 @@
+import { repeatedProofLines } from './repeatedProofLines.testSupport';
 import { stepDefinedLabels } from './solutionLabels';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { plainName } from '../math/format';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { getMethodOptions } from './methods';
@@ -310,6 +311,7 @@ interface Swept {
   kind: string;
   steps: SolutionStep[];
   scene: ReadonlySet<string>;
+  summaries: ReadonlySet<string>;
 }
 let swept: Swept[] = [];
 let sweptTasks = 0;
@@ -317,43 +319,52 @@ let sweptSolutions = 0;
 let refusals = 0;
 
 /** Every task of the book by every method the list offers: the texts of the answers and the reasons of the refusals. */
-function sweep(): void {
-  texts = [];
-  swept = [];
-  for (const task of BOOK) {
-    const { input } = libraryInput(task);
-    const options = getMethodOptions(task.kind, input);
-    const answering = new Set(options.filter((option) => option.available).map((option) => option.method));
-    sweptTasks += 1;
-    for (const option of options) {
-      const where = `${task.id}/${option.method}`;
-      if (!option.available) {
-        refusals += 1;
-        texts.push({ tag: `${where}/refusal`, field: 'refusal', text: option.reason ?? '', answering });
-        continue;
-      }
-      const result = solve(task.kind, { ...input, method: option.method, scale: null });
-      if (!result.ok) throw new Error(`${where}: the list offers a method that refuses: ${result.error}`);
-      sweptSolutions += 1;
-      const { solution } = result;
-      swept.push({
-        tag: where,
-        id: task.id,
-        method: option.method,
-        kind: task.kind,
-        steps: solution.steps,
-        scene: new Set((input.allPoints ?? []).map((point) => plainName(point.name))),
-      });
-      texts.push({ tag: `${where}/question`, field: 'question', text: solution.question });
-      if (solution.answerText) texts.push({ tag: `${where}/answer`, field: 'answer', text: solution.answerText });
-      texts.push({ tag: `${where}/answer-tex`, field: 'line', text: solution.answerTex });
-      solution.steps.forEach((step, index) => {
-        const at = `${where}/step ${index + 1}`;
-        texts.push({ tag: `${at}/title`, field: 'title', text: step.title });
-        step.lines.forEach((line, i) => texts.push({ tag: `${at}/line ${i + 1}`, field: 'line', text: line }));
-        if (step.note) texts.push({ tag: `${at}/note`, field: 'note', text: step.note });
-      });
+function sweep(task: (typeof BOOK)[number]): void {
+  const { input } = libraryInput(task);
+  const options = getMethodOptions(task.kind, input);
+  const answering = new Set(options.filter((option) => option.available).map((option) => option.method));
+  sweptTasks += 1;
+  for (const option of options) {
+    const where = `${task.id}/${option.method}`;
+    if (!option.available) {
+      refusals += 1;
+      texts.push({ tag: `${where}/refusal`, field: 'refusal', text: option.reason ?? '', answering });
+      continue;
     }
+    const result = solve(task.kind, { ...input, method: option.method, scale: null });
+    if (!result.ok) throw new Error(`${where}: the list offers a method that refuses: ${result.error}`);
+    sweptSolutions += 1;
+    const { solution } = result;
+    const diagnostics = result.diagnostics?.kind === 'semantic-proof' ? result.diagnostics : undefined;
+    const archive = new Map(diagnostics?.proof.applications.map((app) => [app.id, app]) ?? []);
+    const summaries = Object.entries(diagnostics?.blocks ?? {})
+      .filter(
+        ([, ids]) =>
+          ids.length > 0 &&
+          ids.every((id) => {
+            const app = archive.get(id);
+            return app && ['section.boundary', 'section.shape', 'section.kind-goal'].includes(app.binding.kind);
+          }),
+      )
+      .map(([id]) => id);
+    swept.push({
+      tag: where,
+      id: task.id,
+      method: option.method,
+      kind: task.kind,
+      steps: solution.steps,
+      scene: new Set((input.allPoints ?? []).map((point) => plainName(point.name))),
+      summaries: new Set(['traces-close', 'section-kind', ...summaries]),
+    });
+    texts.push({ tag: `${where}/question`, field: 'question', text: solution.question });
+    if (solution.answerText) texts.push({ tag: `${where}/answer`, field: 'answer', text: solution.answerText });
+    texts.push({ tag: `${where}/answer-tex`, field: 'line', text: solution.answerTex });
+    solution.steps.forEach((step, index) => {
+      const at = `${where}/step ${index + 1}`;
+      texts.push({ tag: `${at}/title`, field: 'title', text: step.title });
+      step.lines.forEach((line, i) => texts.push({ tag: `${at}/line ${i + 1}`, field: 'line', text: line }));
+      if (step.note) texts.push({ tag: `${at}/note`, field: 'note', text: step.note });
+    });
   }
 }
 
@@ -366,7 +377,7 @@ function offenders(rule: Rule): Text[] {
 }
 
 describe('rigor lint over every solution and every refusal of the task book', () => {
-  beforeAll(sweep, 120_000);
+  it.each(BOOK)('$id contributes every available solution and refusal to rigor checks', sweep);
 
   it('sweeps the whole book', () => {
     expect(sweptTasks).toBe(BOOK.length);
@@ -463,25 +474,13 @@ describe('the steps of a section solution, read as a whole', () => {
     expectation.toBe(PAIRS_ALLOWED);
   });
 
-  /** A formula worth reading twice is a repeat when it stands on a line of two steps; the plane and the closing polygon are the frame of the argument. */
-  const REPEATABLE = /^\\alpha|^\\vec e|^[A-Z](?:_\{\d\})?=\(|\\subset\\alpha|\\parallel\s*\\alpha|^\\cos|^S|^p=|^h|^t=/;
-  const repeats = (): string[] => {
-    const found: string[] = [];
-    for (const entry of sections()) {
-      const at = new Map<string, number>();
-      entry.steps.forEach((step, index) => {
-        if (/^traces-close$|^section-kind$/.test(step.id)) return;
-        for (const line of step.lines) {
-          if (line.length < 14 || REPEATABLE.test(line) || !/[=\\]/.test(line)) continue;
-          const first = at.get(line);
-          if (first !== undefined && first !== index)
-            found.push(`${entry.tag}: ${line.slice(0, 60)} (steps ${first + 1} and ${index + 1})`);
-          else at.set(line, index);
-        }
-      });
-    }
-    return found;
-  };
+  /** A closing classification restates its proved criteria; local ratio symbols have their own definitions. */
+  const repeats = (): string[] =>
+    sections().flatMap((entry) =>
+      repeatedProofLines(entry.steps, entry.summaries).map(
+        ({ line, first, second }) => `${entry.tag}: ${line.slice(0, 60)} (steps ${first + 1} and ${second + 1})`,
+      ),
+    );
   it('prints no formula on the lines of two steps', () => {
     const found = repeats();
 

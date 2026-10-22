@@ -2,9 +2,10 @@
 import type { Cycle, LineRef, Placement, PlaneRecord, PointId, PointRecord, ProofContext, ProofSnapshot, RuleId } from '../claim/types';
 import type { RuleDemand } from '../planning/demandTypes';
 import type { RouteCode } from '../routes';
+import { SECTION_CONSTRUCTOR_LIMITS } from '../planning/constructorCatalogue';
 
 /** Default search resource allowance; mathematical source admission does not depend on it. */
-export const DEFAULT_SECTION_AUXILIARIES = 8;
+export const DEFAULT_SECTION_AUXILIARIES = SECTION_CONSTRUCTOR_LIMITS.auxiliaries;
 
 export interface SectionPlanRecipe {
   readonly id: string;

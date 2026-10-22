@@ -129,7 +129,12 @@ describe('“Construct section”: the answer is the section itself', () => {
       if (byTraces.ok) {
         traced += 1;
         expect(answerKey(byTraces.solution)).toBe(answerKey(outcome.solution));
-        expect(byTraces.solution.steps.at(-1)?.id).toBe('traces-vertices');
+        // The constructed contour and its vertices end the argument in one stage: merged into the closing step, or, when proved
+        // vertex lemmas follow the closing, the vertex list that follows them. It carries the section drawn.
+        const last = byTraces.solution.steps.at(-1)!;
+        expect(['traces-close', 'traces-vertices']).toContain(last.id);
+        expect(last.cues.some((cue) => cue.kind === 'polygon')).toBe(true);
+        if (last.id === 'traces-close') expect(last.lines.length).toBeGreaterThanOrEqual(2);
       }
     }
     expect(polygons).toBeGreaterThan(30);

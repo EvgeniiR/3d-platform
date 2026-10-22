@@ -8,7 +8,7 @@ import { makeRule, result, sameLine } from './pilotIncidence';
 const half = radDiv(RAD_ONE, radFromInt(2))!;
 const setKey = (ids: readonly string[]) => stableKey([...ids].sort());
 /** A native parallelogram diagonal midpoint is a centre by its definition, not by coordinate coincidence. */
-export function faceCentreEvidence(snapshot: ProofSnapshot, point: string, face: readonly string[]): Claim | null {
+function faceCentreEvidence(snapshot: ProofSnapshot, point: string, face: readonly string[]): Claim | null {
   if (!snapshot.admission || !snapshot.figure) return null;
   const { scene, selected } = snapshot.admission,
     closure = selectedDefinitionClosure(scene, selected);
@@ -105,7 +105,7 @@ export const boxCentreFrame = makeRule({
     );
   },
 });
-export const bipyramidPartition = makeRule({
+const bipyramidPartition = makeRule({
   id: 'volume.bipyramid-partition',
   family: 'stereometry',
   chapter: 'volumes',
@@ -139,7 +139,7 @@ export const bipyramidPartition = makeRule({
   // in one pyramid. Thus their union is the full hull, sharing only the base plane.
   conclude: (_snapshot, b) => result({ ...b, kind: 'bipyramid-partition' }),
 });
-export const bipyramidSum = makeRule({
+const bipyramidSum = makeRule({
   id: 'volume.bipyramid-sum',
   family: 'formula',
   chapter: 'volumes',

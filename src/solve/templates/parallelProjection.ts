@@ -85,6 +85,12 @@ export function renderParallelProjection(snapshot: ProofSnapshot, proof: Replaye
         );
         break;
       case 'incidence.replace-carrier':
+        title = tr('Прямые {{0}} и {{1}} совпадают', [g.names.plainLine(...b.line), g.names.plainLine(...b.carrier)]);
+        app.outputs.forEach((c) => g.claim(c));
+        g.notes.push(
+          tr('Две различные точки определяют прямую; замена точки на той же прямой сохраняет принадлежность и неколлинеарность.'),
+        );
+        break;
       case 'incidence.replace-collinear':
         app.outputs.forEach((c) => g.claim(c));
         g.notes.push(

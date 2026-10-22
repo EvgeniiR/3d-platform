@@ -1,3 +1,4 @@
+import { generalDefinitionsProfile, generalDefinitionsNoteProfile } from '../templates/generalDefinitions';
 /** Group checked direction evidence separately from the strict exclusion criterion. */
 import { concurrencyPresentation } from './concurrencyPresentation';
 import { factKey } from '../claim/identity';
@@ -89,6 +90,7 @@ function bounds(applications: readonly Application[], proof: ReplayedProof, snap
           : app.rule === 'section.noncollinear-transfer'
             ? 3
             : (thalesRows ??
+              (snapshot ? generalDefinitionsProfile(app, consumed) : null) ??
               concurrencyProfile(app, consumed) ??
               parallelPropertiesProfile(app, consumed, premises) ??
               sectionRatiosProfile(app, consumed) ??
@@ -107,7 +109,8 @@ function bounds(applications: readonly Application[], proof: ReplayedProof, snap
     const key = noteKey(app, proof);
     if (key) {
       // Native definitions have fixed, locale-independent prose and no substituted labels.
-      const nativeNote = app.rule === 'definition.box' ? 114 : app.rule === 'definition.prism' ? 105 : 0;
+      const generalNote = snapshot ? generalDefinitionsNoteProfile(app, snapshot) : null;
+      const nativeNote = generalNote ?? (app.rule === 'definition.box' ? 114 : app.rule === 'definition.prism' ? 105 : 0);
       const sectionNote =
         app.rule === 'section.native-face'
           ? 80
@@ -172,6 +175,14 @@ export function positionRenderPolicy(snapshot?: ProofSnapshot): RenderPolicy {
         diagonalPositionProof(proof) && introduction >= 0
           ? [block.applications.slice(0, introduction), block.applications.slice(introduction)]
           : [block.applications.filter((app) => !criterion(app)), block.applications.filter(criterion)];
+      // Definition-only ancestors have no displayed rows. Keep such a prelude with
+      // its following construction rather than emitting an empty teaching card.
+      for (let i = 0; i + 1 < phases.length; i++) {
+        if (phases[i].length && bounds(phases[i], proof, snapshot).rows === 0) {
+          phases[i + 1].unshift(...phases[i]);
+          phases[i] = [];
+        }
+      }
       return phases.flatMap((phase) => {
         const groups: string[][] = [];
         let current: Application[] = [];

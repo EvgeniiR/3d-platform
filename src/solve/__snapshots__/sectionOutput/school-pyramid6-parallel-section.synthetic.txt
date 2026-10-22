@@ -2,7 +2,7 @@ question: Сечение плоскостью MNK
 answer: S = 6\sqrt{3} \approx 10,3923
 warnings: none
 
-1. Сечение параллельно основанию  [proof-f3b992f55ab003ddcb943e4b564e7291]
+1. Сечение параллельно основанию  [proof-7df1348093ee8a2e0efb02b62287a076]
    P_{3}\in (DS),\quad KP_{3}\parallel CD
    \dfrac{\overline{SP_{3}}}{\overline{SD}}=\dfrac{1}{2}
    P_{2}\in (ES),\quad P_{3}P_{2}\parallel DE
@@ -19,7 +19,7 @@ warnings: none
    S_{\triangle}=\dfrac{1}{4}\cdot 16\cdot\sqrt3=4\sqrt{3}
    S_{0}=6\cdot S_{\triangle}=6\cdot 4\sqrt{3}=24\sqrt{3}
    note: Центр правильного шестиугольника — середина диагонали между противоположными вершинами. Его радиус равен стороне, поэтому треугольники, соединяющие центр с соседними вершинами, равносторонние. Их шесть, они не перекрываются и заполняют основание.
-3. Площадь подобного сечения  [proof-ec34d2172fa45be5450f17fd7c65491d]
+3. Площадь подобного сечения  [proof-fdac9a405c7b657ce67c49aa918ebe40]
    k=\dfrac{\overline{SM}}{\overline{SA}}=\dfrac{1}{2}
    S=k^{2}\cdot S_{0}=\left(\dfrac{1}{2}\right)^{2}\cdot 24\sqrt{3}=6\sqrt{3}
    S=6\sqrt{3}

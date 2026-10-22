@@ -1,9 +1,9 @@
 /** Skew presentation composes checked mathematical fragments for both distance families. */
 import { tr } from '../../i18n/messages';
-import { planeFromPoints } from '../../geometry/section';
+import { footOnPlane, planeFromPoints } from '../../geometry/section';
 import { displayName, lengthAnswer, rootValue } from '../../math/format';
-import { RAD_ZERO } from '../../math/rad';
-import { vEq } from '../../math/vec3';
+import { RAD_ZERO, radEq } from '../../math/rad';
+import { vEq, vLenSq, vSub } from '../../math/vec3';
 import { canonicalLine, stableKey, factKey } from '../claim/identity';
 import { buildRenderPlan, renderProof } from '../claim/render';
 import type {
@@ -41,6 +41,7 @@ import { squarePyramidTeaching } from './squarePyramidTeaching';
 import { isFaceDiagonalBlock } from './faceDiagonalTeaching';
 import { createTetrahedronTeachingTemplate, tetrahedronBlock } from './tetrahedronTeaching';
 import { createSectionIncidenceTemplate } from '../templates/sectionIncidence';
+import { createSectionRatiosTemplate } from '../templates/sectionRatios';
 import { equalPythagoreanCalculations } from '../angles/renderPolicy';
 import {
   SKEW_RENDER_POLICY,
@@ -57,6 +58,7 @@ export function createSkewTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
   const math = createMathTemplate(snapshot, proof);
   const extensions: readonly AngleFragmentRenderer[] = [
     createSectionIncidenceTemplate(snapshot, proof, math),
+    createSectionRatiosTemplate(snapshot, proof, math),
     createParallelPropertiesTemplate(snapshot, proof, math),
     createEqualSideCosineTemplate(snapshot, proof),
     createSkewDistanceTemplate(snapshot, proof, math),
@@ -250,6 +252,18 @@ export function createSkewTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
       if (!vEq(from.position, to.position))
         cues.push({ kind: 'segment', from: from.position, to: to.position, label: names.plainLine(...segment), color: 'a' });
     }
+    for (const app of block.applications) {
+      const b = app.binding;
+      if (b.kind !== 'distance.lines-plane') continue;
+      const points = naming.plane(b.plane),
+        plane = planeFromPoints(points[0].position, points[1].position, points[2].position),
+        from = naming.point(b.point).position,
+        to = plane && footOnPlane(from, plane),
+        distance = app.outputs.find((claim) => claim.kind === 'distance-between-lines-sq');
+      // This exact projection places the already proved distance on the drawing; it is not a premise.
+      if (to && distance?.kind === 'distance-between-lines-sq' && radEq(vLenSq(vSub(to, from)), distance.value) && !vEq(from, to))
+        cues.push({ kind: 'segment', from, to, color: 'result' });
+    }
     const angleKey = (target: AngleTarget) => factKey({ kind: 'angle', target, value: { cosSquared: RAD_ZERO, cosSign: 0 } });
     const shown = new Set<string>();
     for (const ray of rays) {
@@ -273,10 +287,11 @@ export function createSkewTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
       const value = naming.point(point);
       cues.push({ kind: 'point', at: value.position, label: displayName(value.name), color: question.first.includes(point) ? 'a' : 'aux' });
     }
-    if (lines.reduce((sum, line) => sum + line.split('\\\\').length, 0) > 9) throw new Error('Skew block exceeds nine physical rows');
+    const shownLines = [...new Set(lines)];
+    if (shownLines.reduce((sum, line) => sum + line.split('\\\\').length, 0) > 9) throw new Error('Skew block exceeds nine physical rows');
     return {
       title: title || tr('Свойства заданной фигуры'),
-      lines: [...new Set(lines)],
+      lines: shownLines,
       note: [...new Set(notes)].join(' ') || tr('Принадлежность точек и прямых следует из определений плоскостей и построенных точек.'),
       cues,
       uses: [...used],

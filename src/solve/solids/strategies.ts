@@ -1,3 +1,4 @@
+import { figureCapabilities } from '../rules/figureCapabilities';
 import { generalSolidRecipes } from './generalSource';
 /** Native base/height and face-orbit recipes; no nested solve or numerical oracle premises. */
 import { immutable } from '../claim/identity';
@@ -20,7 +21,7 @@ import {
 
 /** The source apothem and base inradius determine the altitude without an extra named side foot. */
 function appendPyramidHeight(plan: MetricSpine, centre: string): boolean {
-  const f = plan.base.figure;
+  const f = figureCapabilities(plan.base.figure);
   if (f?.kind !== 'regular-pyramid') return false;
   if (f.mode !== 'side-apothem' || ![3, 4, 6].includes(f.base.length)) return plan.pyramidHeight(centre);
   if (!plan.ensureLength(f.base[0], f.base[1])) return false;
@@ -37,7 +38,7 @@ function appendPyramidHeight(plan: MetricSpine, centre: string): boolean {
 }
 
 function baseHeightS0({ base, question }: SolidStrategyInput): readonly SolidRecipe[] {
-  const figure = base.figure;
+  const figure = figureCapabilities(base.figure);
   if (!figure || (figure.kind !== 'box' && !(figure.kind === 'regular-pyramid' && figure.base.length === 4))) return [];
   const plan = new MetricSpine(base),
     cycle = (figure.kind === 'box' ? figure.bottom : figure.base) as Square,
@@ -104,7 +105,7 @@ function surface(
   hexagon: 'apothem' | 'equilateral' = 'apothem',
   pyramidAltitude: 'slant-edges' | 'apothem' = 'slant-edges',
 ): readonly SolidRecipe[] {
-  const figure = base.figure;
+  const figure = figureCapabilities(base.figure);
   if (!figure) return [];
   const plan = new MetricSpine(base),
     faces = figureFaces(figure);
@@ -148,7 +149,7 @@ function surface(
 }
 
 function regularBaseVolume({ base, question }: SolidStrategyInput, hexagon: 'apothem' | 'equilateral' = 'apothem'): readonly SolidRecipe[] {
-  const figure = base.figure;
+  const figure = figureCapabilities(base.figure);
   if (figure?.kind !== 'regular-prism' && figure?.kind !== 'regular-pyramid') return [];
   const plan = new MetricSpine(base),
     cycle = figure.kind === 'regular-prism' ? figure.bottom : figure.base,
@@ -189,8 +190,9 @@ function regularBaseVolume({ base, question }: SolidStrategyInput, hexagon: 'apo
 
 function tetrahedron(input: SolidStrategyInput): readonly SolidRecipe[] {
   const { base } = input;
-  if (base.figure?.kind !== 'regular-tetrahedron') return [];
-  return regularTetrahedronVolume(base, base.figure.vertices).map((parent) => {
+  const figure = figureCapabilities(base.figure);
+  if (figure?.kind !== 'regular-tetrahedron') return [];
+  return regularTetrahedronVolume(base, figure.vertices).map((parent) => {
     const root = parent.demands.map((d) => d.binding).find((b) => b.kind === 'volume.base-height');
     if (!root || root.kind !== 'volume.base-height') throw Error('Native tetrahedron helper must supply its actual volume root');
     return immutable({
@@ -211,7 +213,7 @@ function tetrahedron(input: SolidStrategyInput): readonly SolidRecipe[] {
 
 /** Reuse the two checked pole-height spines on one shared equatorial midpoint. */
 function octahedron({ base, question, context }: SolidStrategyInput): readonly SolidRecipe[] {
-  const figure = base.figure;
+  const figure = figureCapabilities(base.figure);
   if (figure?.kind !== 'regular-octahedron') return [];
   const plan = new MetricSpine(base),
     triangle = figure.equator.slice(0, 3) as unknown as Triple,
@@ -252,7 +254,7 @@ function octahedron({ base, question, context }: SolidStrategyInput): readonly S
 
 /** The common diagonal lemma supplies both geometric heights; each pole metric remains separate. */
 function octahedronCentralAxes({ base, question }: SolidStrategyInput): readonly SolidRecipe[] {
-  const figure = base.figure;
+  const figure = figureCapabilities(base.figure);
   if (figure?.kind !== 'regular-octahedron') return [];
   const plan = new MetricSpine(base),
     [a, b, c, d] = figure.equator,
@@ -303,7 +305,7 @@ function octahedronCentralAxes({ base, question }: SolidStrategyInput): readonly
 }
 
 export function planSolid(input: SolidStrategyInput): readonly SolidRecipe[] {
-  const figure = input.base.figure;
+  const figure = figureCapabilities(input.base.figure);
   if (!figure) return [];
   if (figure.kind === 'general-prism' || figure.kind === 'general-pyramid') return generalSolidRecipes(input);
   const hexagon =

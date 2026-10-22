@@ -57,6 +57,18 @@ export function faceCentrePosition(
   }
   return null;
 }
+/** The normal of a planar polygon whose every vertex lies strictly on the inner side of every edge, else null. */
+function strictlyConvexPlanarNormal(points: readonly V3[]): V3 | null {
+  const n = points.length;
+  const normal = vCross(vSub(points[1], points[0]), vSub(points[2], points[0]));
+  if (vIsZero(normal) || points.some((p) => !radIsZero(vDot(vSub(p, points[0]), normal)))) return null;
+  for (let i = 0; i < n; i++) {
+    const edge = vSub(points[(i + 1) % n], points[i]);
+    for (let j = 0; j < n; j++)
+      if (j !== i && j !== (i + 1) % n && radSign(vDot(vCross(edge, vSub(points[j], points[i])), normal)) <= 0) return null;
+  }
+  return normal;
+}
 /** Exact hull certification only; these measurements never create theorem premises. */
 function convexSolidGeometry(vertices: readonly string[], point: (id: string) => V3) {
   if (vertices.length < 4 || vertices.length > 40 || new Set(vertices).size !== vertices.length) return null;
@@ -92,12 +104,34 @@ function convexSolidGeometry(vertices: readonly string[], point: (id: string) =>
   const measures = measuresOfPolyhedron(hull.faces.map((face) => face.map((id) => positions.get(id)!)));
   return measures && radSign(measures.volume) > 0 ? { faces: hull.faces, measures } : null;
 }
-/** Native totals still require the entire independently revalidated native vertex set. */
+const nativeMeasuresMemo = new WeakMap<ProofSnapshot, Map<string, ReturnType<typeof convexSolidGeometry>>>();
+/**
+ * Native totals still require the entire independently revalidated native vertex set.
+ *
+ * The exact hull of a regular prism with a dozen radical corners costs seconds, and every candidate proof of
+ * the same snapshot replays the same total; the answer depends only on the frozen snapshot and the vertex list.
+ */
 function nativeSolidMeasures(snapshot: ProofSnapshot, vertices: readonly string[], point: (id: string) => V3) {
   if (!snapshot.figure || vertices.length < 4 || vertices.length > 40) return null;
   const native = new Set(figureFaces(snapshot.figure).flat());
   if (new Set(vertices).size !== vertices.length || native.size !== vertices.length || vertices.some((id) => !native.has(id))) return null;
-  return convexSolidGeometry(vertices, point)?.measures ?? null;
+  const memo = nativeMeasuresMemo.get(snapshot) ?? new Map<string, ReturnType<typeof convexSolidGeometry>>();
+  nativeMeasuresMemo.set(snapshot, memo);
+  const key = vertices.join('\u0000');
+  if (!memo.has(key)) memo.set(key, convexSolidGeometry(vertices, point));
+  return memo.get(key)?.measures ?? null;
+}
+/** Measures of the exact hull of a vertex set the admitted problem selected; memoized with the native totals. */
+function hullMeasures(snapshot: ProofSnapshot, vertices: readonly string[], point: (id: string) => V3) {
+  if (vertices.length < 4 || vertices.length > 40 || new Set(vertices).size !== vertices.length) return null;
+  // Only the points an admitted problem selected can form a body; a name added to the point table is an alias.
+  const selected = snapshot.admission?.selected;
+  if (!selected || vertices.some((id) => !selected.includes(id))) return null;
+  const memo = nativeMeasuresMemo.get(snapshot) ?? new Map<string, ReturnType<typeof convexSolidGeometry>>();
+  nativeMeasuresMemo.set(snapshot, memo);
+  const key = `hull\u0000${[...vertices].sort().join('\u0000')}`;
+  if (!memo.has(key)) memo.set(key, convexSolidGeometry(vertices, point));
+  return memo.get(key)?.measures ?? null;
 }
 function inOpenSegment(p: V3, a: V3, b: V3): boolean {
   const edge = vSub(b, a),
@@ -242,10 +276,15 @@ export function claimPoints(snapshot: ProofSnapshot, claim: Claim): readonly str
   switch (claim.kind) {
     case 'bipyramid-partition':
       return [...claim.equator, ...claim.poles, claim.centre, ...plane(claim.plane)];
+    case 'prism-body':
+      return [...claim.base, ...claim.top];
+    case 'pyramid-body':
+      return [...claim.base, claim.apex];
     case 'bipyramid-poles':
       return [...claim.equator, ...claim.poles, claim.centre];
     case 'square-bipyramid-boundary':
       return [...claim.equator, ...claim.poles, ...claim.faces.flat()];
+    case 'regular-tetrahedron':
     case 'polyhedron-kind':
       return claim.vertices;
     case 'segments-concurrent':
@@ -326,6 +365,9 @@ export function claimPoints(snapshot: ProofSnapshot, claim: Claim): readonly str
     case 'parallel-triangles':
     case 'directed-scale':
     case 'not-parallel-directions':
+    case 'length-less':
+    case 'unequal-length':
+    case 'not-orthogonal-directions':
     case 'equal-length':
     case 'parallel-directions':
     case 'equal-directed-segments':
@@ -366,6 +408,16 @@ export function holds(snapshot: ProofSnapshot, claim: Claim): boolean {
       return radDiv(radSquare(vDot(vSub(point(id), carrier.point), carrier.normal)), vLenSq(carrier.normal));
     };
     switch (claim.kind) {
+      case 'regular-tetrahedron': {
+        if (claim.vertices.length !== 4 || new Set(claim.vertices).size !== 4) return false;
+        const [a, b, c, d] = claim.vertices.map(point);
+        const edges = [vSub(a, b), vSub(a, c), vSub(a, d), vSub(b, c), vSub(b, d), vSub(c, d)].map(vLenSq);
+        return (
+          radSign(edges[0]) > 0 &&
+          edges.every((value) => radEq(value, edges[0])) &&
+          !radIsZero(vDot(vSub(d, a), vCross(vSub(b, a), vSub(c, a))))
+        );
+      }
       case 'bipyramid-partition': {
         if (new Set([...claim.equator, ...claim.poles, claim.centre]).size !== 7) return false;
         const eq = claim.equator.map(point),
@@ -385,6 +437,22 @@ export function holds(snapshot: ProofSnapshot, claim: Claim): boolean {
           supportingSquareFans(eq, claim.poles.map(point))
         );
       }
+      case 'prism-body': {
+        const n = claim.base.length;
+        if (n < 3 || n > 20 || claim.top.length !== n || new Set([...claim.base, ...claim.top]).size !== 2 * n) return false;
+        const base = claim.base.map(point),
+          normal = strictlyConvexPlanarNormal(base);
+        if (!normal) return false;
+        const lift = vSub(point(claim.top[0]), base[0]);
+        return !vIsZero(lift) && vIsZero(vCross(lift, normal)) && claim.top.every((id, i) => vEq(vSub(point(id), base[i]), lift));
+      }
+      case 'pyramid-body': {
+        if (claim.base.length < 3 || claim.base.length > 39 || new Set([...claim.base, claim.apex]).size !== claim.base.length + 1)
+          return false;
+        const base = claim.base.map(point),
+          normal = strictlyConvexPlanarNormal(base);
+        return !!normal && !radIsZero(vDot(vSub(point(claim.apex), base[0]), normal));
+      }
       case 'bipyramid-poles':
         return (
           new Set([...claim.equator, ...claim.poles, claim.centre]).size === 7 &&
@@ -403,6 +471,14 @@ export function holds(snapshot: ProofSnapshot, claim: Claim): boolean {
         );
       }
       case 'polyhedron-kind': {
+        if (claim.value === 'regular-tetrahedron') {
+          // Six equal positive distances among four points: no three are collinear and the four are not coplanar,
+          // because a plane holds at most three mutually equidistant points.
+          if (claim.vertices.length !== 4 || new Set(claim.vertices).size !== 4) return false;
+          const at = claim.vertices.map(point),
+            lengths = at.flatMap((a, i) => at.slice(i + 1).map((b) => vLenSq(vSub(a, b))));
+          return lengths.every((length) => radSign(length) > 0 && radEq(length, lengths[0]));
+        }
         if (claim.value !== 'regular-octahedron' || claim.vertices.length !== 6 || new Set(claim.vertices).size !== 6) return false;
         // Independent exact verification enumerates polar pairs; the theorem still requires
         // its boundary and all twelve metric premises during replay.
@@ -494,6 +570,12 @@ export function holds(snapshot: ProofSnapshot, claim: Claim): boolean {
       }
       case 'noncollinear':
         return claim.triangle.length === 3 && !!planeFromPoints(...(claim.triangle.map(point) as [V3, V3, V3]));
+      case 'length-less':
+        return radSign(radSub(vLenSq(direction(claim.second)), vLenSq(direction(claim.first)))) > 0;
+      case 'unequal-length':
+        return !radEq(vLenSq(direction(claim.first)), vLenSq(direction(claim.second)));
+      case 'not-orthogonal-directions':
+        return !radIsZero(vDot(direction(claim.first), direction(claim.second)));
       case 'not-parallel-directions':
         return !vParallel(direction(claim.first), direction(claim.second));
       case 'direction-in-plane':
@@ -640,7 +722,8 @@ export function holds(snapshot: ProofSnapshot, claim: Claim): boolean {
       case 'solid-surface-area': {
         const terms = canonicalSurfaceTerms(claim.terms);
         if (!terms?.length) return false;
-        const measures = nativeSolidMeasures(snapshot, claim.vertices, point);
+        // A native total, or any strictly convex vertex set of the figure: the hull is exterior faces only.
+        const measures = nativeSolidMeasures(snapshot, claim.vertices, point) ?? hullMeasures(snapshot, claim.vertices, point);
         return !!measures && stableKey(terms) === stableKey(canonicalSurfaceTerms(measures.surfaceTerms));
       }
       case 'tetra-volume-sq': {

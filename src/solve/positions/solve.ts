@@ -1,5 +1,5 @@
 /** One common bounded competition; presentation failure retains the independently checked certificate. */
-import { compete, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { compete, ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
 import { factKey, immutable, stableKey } from '../claim/identity';
 import type { GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
 import { focusRules } from '../planning/focus';
@@ -72,6 +72,7 @@ export function solvePreparedPosition(task: PreparedPositionTask, options: Posit
       goal: (claim) => requestedPosition(task.question, claim) !== null,
       goalPolicy: positionGoalPolicy(snapshot, task.question),
     })),
+    teaching: { domain: 'position' },
     candidateBudget: options.candidateBudget,
     context: task.context,
     authority: FIGURE_AUTHORITY,
@@ -80,6 +81,8 @@ export function solvePreparedPosition(task: PreparedPositionTask, options: Posit
     limits: { ...options.limits, auxiliaries: Math.min(options.limits?.auxiliaries ?? 3, 3) },
     readValue: (_plan, claim) => requestedPosition(task.question, claim),
     equalValues: (a, b) => factKey(a) === factKey(b),
+    finalize: (plan, proof, renderPlan) =>
+      renderPositionSolution(plan.snapshot, proof, options.rules, task.question, ordinaryRenderPlan(renderPlan)),
   });
   const result = {
     ...searched,
@@ -88,13 +91,7 @@ export function solvePreparedPosition(task: PreparedPositionTask, options: Posit
   };
   if (result.status !== 'proved') return result;
   try {
-    const { solution, plan, rendered } = renderPositionSolution(
-      result.snapshot,
-      result.proof,
-      options.rules,
-      task.question,
-      result.renderPlan,
-    );
+    const { solution, plan, rendered } = result.finalized as ReturnType<typeof renderPositionSolution>;
     return {
       ...result,
       finish: 'semantic-proof',

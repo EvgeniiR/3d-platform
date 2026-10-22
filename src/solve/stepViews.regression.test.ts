@@ -20,7 +20,12 @@ const normalOf = (points: readonly Pt[]): V3 =>
   vCross(vSub(points[1].position, points[0].position), vSub(points[2].position, points[0].position));
 const direction = (points: readonly Pt[]): V3 => vSub(points[1].position, points[0].position);
 
-const CASES = librarySolutions();
+const CASES: ReturnType<typeof librarySolutions> = [];
+it.each(LIBRARY.map((task) => task.id))('%s prepares every advertised view case', (id) => {
+  const cases = librarySolutions(new Set([id]));
+  expect(cases.length, id).toBeGreaterThan(0);
+  CASES.push(...cases);
+});
 
 /**
  * A step that draws a planar figure — a lemma of the planar ratio engine, the textbook's

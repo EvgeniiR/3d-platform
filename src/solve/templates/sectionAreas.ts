@@ -2,7 +2,7 @@
 import { tr } from '../../i18n/messages';
 import { exactValue, radToTex, rootValue } from '../../math/format';
 import { RAD_ZERO, radAdd, radFromInt, radSqrt } from '../../math/rad';
-import type { Claim, Cycle, LineRef, ProofSnapshot, ReplayedProof } from '../claim/types';
+import type { Application, Claim, Cycle, LineRef, ProofSnapshot, ReplayedProof } from '../claim/types';
 import {
   abbreviatedLabel,
   abbreviatedName,
@@ -15,6 +15,16 @@ import {
 } from '../helpers';
 import type { AngleFragmentProfile, AngleFragmentRenderer, AngleMathFragment, MathRuntime } from './angleTypes';
 import { createMathNames } from './math';
+import { areaIdentityParent } from '../claim/teachingMotifs';
+
+/** Only an earlier producer in this block can supply an identity's already printed area. */
+export function sectionAreaIdentityFold(app: Application, proof: ReplayedProof, preceding: ReadonlySet<string>): boolean {
+  const b = app.binding;
+  if ((b.kind !== 'section.area-goal' && !(b.kind === 'section.area-fan' && b.triangles.length === 1)) || !app.premises.length)
+    return false;
+  const parent = areaIdentityParent(proof, app);
+  return !!parent && preceding.has(parent.app);
+}
 
 /** Includes every symbolic/substitution row; wide partitions remain honestly over budget. */
 export const sectionAreaProfile: AngleFragmentProfile = (app) => {
@@ -24,14 +34,14 @@ export const sectionAreaProfile: AngleFragmentProfile = (app) => {
     case 'section.area-perpendicular-diagonals':
       return 6;
     case 'section.area-fan':
-      if (app.binding.triangles.length === 1) return 0;
+      if (app.binding.triangles.length === 1) return 1;
       return 2 * Math.ceil(app.binding.triangles.length / 2) + 3;
     case 'section.area-corner-cuts':
       return 2 * Math.ceil((app.binding.cuts.length + 1) / 2) + 3;
     case 'section.area-projection':
       return 9;
     case 'section.area-goal':
-      return 0;
+      return 1;
     default:
       return null;
   }
@@ -50,6 +60,12 @@ export function createSectionAreaTemplate(snapshot: ProofSnapshot, proof: Replay
       planes: string[] = [];
     const inputs = math.premises(app),
       binding = app.binding;
+    const identityFolded = () =>
+      sectionAreaIdentityFold(
+        app,
+        proof,
+        new Set(context.block.applications.slice(0, context.block.applications.indexOf(app)).map((entry) => entry.id)),
+      );
     let title = context.title ?? '';
     const label = (cycle: Cycle) => abbreviatedName(cycle.map(tex));
     const plainLabel = (cycle: Cycle) => abbreviatedLabel(cycle.map(plain));
@@ -128,7 +144,10 @@ export function createSectionAreaTemplate(snapshot: ProofSnapshot, proof: Replay
         const lhs = area(binding.cycle),
           out = outputArea();
         if (binding.triangles.length === 1) {
-          // The complete teaching partition keeps this identity beside its area producer.
+          if (!identityFolded()) {
+            lines.push(`${lhs}=${rootValue(out.value).tex}`);
+            notes.push(tr('Контур является этим треугольником; его площадь уже доказана.'));
+          }
           cue(binding.cycle);
           break;
         }
@@ -225,8 +244,11 @@ export function createSectionAreaTemplate(snapshot: ProofSnapshot, proof: Replay
       }
       case 'section.area-goal': {
         title ||= tr('Площадь сечения {{0}}', [plainLabel(binding.cycle)]);
-        // A checked identity reading adds no arithmetic or separate teaching stage.
-        outputArea();
+        const out = outputArea();
+        if (!identityFolded()) {
+          lines.push(`${area(binding.cycle)}=${rootValue(out.value).tex}`);
+          notes.push(tr('Доказанный замкнутый контур является полным сечением; найденная площадь многоугольника даёт площадь сечения.'));
+        }
         cue(binding.cycle);
         planes.push(binding.plane);
         plane(binding.plane);

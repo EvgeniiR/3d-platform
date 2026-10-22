@@ -1,9 +1,10 @@
 /** The trace method on the parallels a figure states: planes through an edge and a point, through two points of a face and one of the parallel face. */
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FIGURES, Outcomes, checkCell, figureLabel, fixture, parallelTriples } from './traces.testSupport';
-import { tracePublicOutcomes } from './traces.testSupport';
+import { expectTracePublicOutcomes, resetTracePublicOutcomes } from './traces.testSupport';
 
 describe('the trace method with the parallels a figure states', () => {
+  beforeAll(resetTracePublicOutcomes);
   const outcomes: Outcomes = { built: 0, noStart: 0, stuck: 0, contact: 0 };
   const refusedOn = new Map<string, number>();
 
@@ -48,4 +49,4 @@ describe('the trace method with the parallels a figure states', () => {
 });
 
 // Exact construction coverage remains separate from admitted metric explanations.
-afterAll(() => expect(tracePublicOutcomes).toEqual({ answered: 2410, unsupportedVertex: 221 }));
+afterAll(() => expectTracePublicOutcomes({ answered: 2410, unsupportedVertex: 221 }));

@@ -11,7 +11,7 @@ import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { preparePointPlane } from './pointPlane/prepare';
 
 /**
- * The distance from a point of an edge to the base as a share of the height (`distanceByHeightShare`).
+ * The distance from a point of an edge to the base as a share of the height.
  *
  * Swept over the figures with an apex over a base, the lateral edge the point lies on, which end
  * of the edge the ratio counts from, and the share: the line through the point parallel to the
@@ -87,95 +87,74 @@ function expectArguedInOrder(steps: { title: string; lines: string[]; note?: str
   ).toEqual(order);
 }
 
+const interiorCases = FIGURES.flatMap(([label, id, params, base, [apex]]) =>
+  runs(base).flatMap((plane) =>
+    base.flatMap((vertex) =>
+      [
+        [apex, vertex],
+        [vertex, apex],
+      ].flatMap(([from, to]) => SHARES.map(([m, n]) => ({ label, id, params, plane, apex, from, to, m, n }))),
+    ),
+  ),
+);
+const exteriorCases = FIGURES.flatMap(([label, id, params, base, [apex]]) =>
+  base.flatMap((vertex) =>
+    [
+      [apex, vertex],
+      [vertex, apex],
+    ].flatMap(([from, to]) => ['-1/2', '3/2', '2'].map((t) => ({ label, id, params, plane: runs(base)[0], apex, from, to, t }))),
+  ),
+);
+
+function expectRefusal(error: string): void {
+  expect(error).toContain('перпендикуляр');
+  expect(error).toContain('координатно-векторный');
+}
+
 describe('a point of a lateral edge and the base plane', () => {
-  it.each(FIGURES)(
-    'is at a share of the height of the apex: %s',
-    (_label, id, params, base, apex) => {
-      let checked = 0;
+  it.each(interiorCases)('$label: $from → $to at $m:$n above $plane', ({ id, params, plane, apex, from, to, m, n }) => {
+    const { scene, data } = build(id, params, from, to, { kind: 'ratio', m, n });
+    const slots = slotsToPoints({ point: ['M'], plane }, data.allPoints ?? []).slots;
+    const where = `${from}${to} ${m}:${n} → (${plane.join('')})`;
+    const input = { ...data, scene, slots, method: 'synthetic' as const };
+    const school = solve('distance-point-plane', input);
+    const reference = solve('distance-point-plane', { ...input, method: 'coordinate' });
+    expect(reference.ok, where).toBe(true);
+    const share = from === apex ? `${n}/(${m}+${n})` : `${m}/(${m}+${n})`;
+    const expected = `d = ${lengthAnswer(rootValue(parseExact(`${id === 'tetrahedron' ? '24' : `(${params.h})^2`}*(${share})^2`)))}`;
+    if (reference.ok) expect(reference.solution.answerTex, where).toBe(expected);
+    if (id === 'tetrahedron') {
+      expect(school.ok, where).toBe(preparePointPlane(input).status === 'ready');
+      if (!school.ok) expectRefusal(school.error);
+    } else expect(school.ok, `${where}: ${school.ok ? '' : school.error}`).toBe(true);
+    if (!school.ok) return;
+    expect(school.solution.answerTex, where).toBe(expected);
+    if (id !== 'tetrahedron') expectArguedInOrder(school.solution.steps, where);
+    for (const step of school.solution.steps) expect((step.note ?? '').length, `${where}: ${step.title}`).toBeLessThanOrEqual(NOTE_BUDGET);
+  });
 
-      for (const plane of runs(base))
-        for (const vertex of base)
-          for (const [from, to] of [
-            [apex[0], vertex],
-            [vertex, apex[0]],
-          ])
-            for (const [m, n] of SHARES) {
-              const { scene, data } = build(id, params, from, to, { kind: 'ratio', m, n });
-              const slots = slotsToPoints({ point: ['M'], plane }, data.allPoints ?? []).slots;
-              const where = `${from}${to} ${m}:${n} → (${plane.join('')})`;
-              const school = solve('distance-point-plane', { ...data, scene, slots, method: 'synthetic' });
-              const reference = solve('distance-point-plane', { ...data, scene, slots, method: 'coordinate' });
-              if (id === 'tetrahedron') {
-                expect(school.ok, where).toBe(preparePointPlane({ ...data, scene, slots, method: 'synthetic' }).status === 'ready');
-                if (!school.ok) expect(school.error).toContain('пока не поддерживает полное доказательство');
-                expect(reference.ok, where).toBe(true);
-                const share = from === apex[0] ? `${n}/(${m}+${n})` : `${m}/(${m}+${n})`;
-                if (reference.ok)
-                  expect(reference.solution.answerTex, where).toBe(`d = ${lengthAnswer(rootValue(parseExact(`24*(${share})^2`)))}`);
-                if (school.ok && reference.ok) expect(school.solution.answerTex, where).toBe(reference.solution.answerTex);
-                checked += 1;
-                continue;
-              }
-              expect(school.ok, `${where}: ${school.ok ? '' : school.error}`).toBe(true);
-              expect(reference.ok, where).toBe(true);
-              if (!school.ok || !reference.ok) continue;
-              expect(school.solution.answerTex, where).toBe(reference.solution.answerTex);
-              // The point is on the segment strictly between the end in the plane and the apex: the share of the height, argued in order.
-              if (Number(m) > 0 && Number(n) > 0) expectArguedInOrder(school.solution.steps, where);
-              for (const step of school.solution.steps)
-                expect((step.note ?? '').length, `${where}: ${step.title}`).toBeLessThanOrEqual(NOTE_BUDGET);
-              checked += 1;
-            }
-      const cells = runs(base).length * base.length * 2 * SHARES.length;
-      expect(checked).toBe(cells);
-    },
-    240_000,
-  );
-
-  it.each(FIGURES)(
-    'beyond the segment the same argument holds, with the angle at the plane named: %s',
-    (label, id, params, base, apex) => {
-      let checked = 0;
-
-      for (const vertex of base)
-        for (const [from, to] of [
-          [apex[0], vertex],
-          [vertex, apex[0]],
-        ])
-          for (const t of ['-1/2', '3/2', '2']) {
-            const plane = runs(base)[0];
-            const { scene, data } = build(id, params, from, to, { kind: 'on-line', t });
-            const slots = slotsToPoints({ point: ['M'], plane }, data.allPoints ?? []).slots;
-            const where = `${from}${to} t=${t} → (${plane.join('')})`;
-            const school = solve('distance-point-plane', { ...data, scene, slots, method: 'synthetic' });
-            const reference = solve('distance-point-plane', { ...data, scene, slots, method: 'coordinate' });
-            if (id === 'tetrahedron') {
-              expect(school.ok, where).toBe(preparePointPlane({ ...data, scene, slots, method: 'synthetic' }).status === 'ready');
-              if (!school.ok) expect(school.error).toContain('пока не поддерживает полное доказательство');
-              expect(reference.ok, where).toBe(true);
-              const share = from === apex[0] ? `1-(${t})` : t;
-              if (reference.ok)
-                expect(reference.solution.answerTex, where).toBe(`d = ${lengthAnswer(rootValue(parseExact(`24*(${share})^2`)))}`);
-              if (school.ok && reference.ok) expect(school.solution.answerTex, where).toBe(reference.solution.answerTex);
-              checked += 1;
-              continue;
-            }
-            if (!school.ok || !reference.ok) continue;
-            expect(school.solution.answerTex, where).toBe(reference.solution.answerTex);
-            const share = school.solution.steps.find((step) => step.title === TITLE);
-            // The plane of a tetrahedron face is no simple plane of a template: its perpendicular section is tried before the division, and its own longer proof prints there.
-            if (label !== 'tetrahedron')
-              expect(share, `${where}: ${school.solution.steps.map((step) => step.title).join(' | ')}`).toBeDefined();
-            if (share) {
-              expectArguedInOrder(school.solution.steps, where);
-              // Vertical angles where the point is beyond the end in the plane, the common angle where it is beyond the apex.
-              const beyondPlane = apex.includes(from) ? t !== '-1/2' : t === '-1/2';
-              expect(share.note, where).toMatch(beyondPlane ? /по вертикальным углам/ : /по общему углу/);
-            }
-            checked += 1;
-          }
-      expect(checked).toBeGreaterThan(0);
-    },
-    120_000,
-  );
+  it.each(exteriorCases)('$label: $from → $to at signed share $t above $plane', ({ id, params, plane, apex, from, to, t }) => {
+    const { scene, data } = build(id, params, from, to, { kind: 'on-line', t });
+    const slots = slotsToPoints({ point: ['M'], plane }, data.allPoints ?? []).slots;
+    const where = `${from}${to} t=${t} → (${plane.join('')})`;
+    const input = { ...data, scene, slots, method: 'synthetic' as const };
+    const school = solve('distance-point-plane', input);
+    const reference = solve('distance-point-plane', { ...input, method: 'coordinate' });
+    expect(reference.ok, where).toBe(true);
+    const share = from === apex ? `1-(${t})` : t;
+    const expected = `d = ${lengthAnswer(rootValue(parseExact(`${id === 'tetrahedron' ? '24' : `(${params.h})^2`}*(${share})^2`)))}`;
+    if (reference.ok) expect(reference.solution.answerTex, where).toBe(expected);
+    if (id === 'tetrahedron') {
+      expect(school.ok, where).toBe(preparePointPlane(input).status === 'ready');
+      if (!school.ok) expectRefusal(school.error);
+    } else expect(school.ok, `${where}: ${school.ok ? '' : school.error}`).toBe(true);
+    if (!school.ok) return;
+    expect(school.solution.answerTex, where).toBe(expected);
+    if (id !== 'tetrahedron') {
+      expectArguedInOrder(school.solution.steps, where);
+      const step = school.solution.steps.find((one) => one.title === TITLE)!;
+      const beyondPlane = from === apex ? t !== '-1/2' : t === '-1/2';
+      expect(step.note, where).toMatch(beyondPlane ? /по вертикальным углам/ : /по общему углу/);
+    }
+  });
 });

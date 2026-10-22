@@ -3,6 +3,7 @@ import { appendFileSync } from 'node:fs';
 import katex from 'katex';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
+import { DEEP } from '../../test/deep.testSupport';
 import { SYMBOL_SCALE } from '../../math/dimension';
 import { plainName, radToPlain, rootValue } from '../../math/format';
 import { parseExact } from '../../math/parse';
@@ -34,7 +35,10 @@ afterEach(() => {
 });
 
 const cases = ['school-prism8-volume', 'school-prism12-volume'].flatMap((task) =>
-  ['1', '1/3', 'sqrt(2)', '7/2'].map((scale, at) => ({ task, scale, renamed: at > 0, reordered: at % 2 === 1 })),
+  ['1', '1/3', 'sqrt(2)', '7/2']
+    .map((scale, at) => ({ task, scale, renamed: at > 0, reordered: at % 2 === 1 }))
+    // The default tier drops the scale 1/3; `DEEP=1` keeps all four.
+    .filter(({ scale }) => DEEP || scale !== '1/3'),
 );
 describe('regular-prism original-source volume teaching', () => {
   it.each(cases)(
@@ -81,7 +85,8 @@ describe('regular-prism original-source volume teaching', () => {
         prepared = prepareSolid('solid-volume', request);
       if (prepared.status !== 'ready') throw Error(prepared.status);
       const actualCompetition = vi.spyOn(competition, 'compete');
-      for (const locale of ['ru', 'en'] as const) {
+      // The English text is checked at the scale 1 only in the default tier; `DEEP=1` checks it at every scale.
+      for (const locale of DEEP || scale === '1' ? (['ru', 'en'] as const) : (['ru'] as const)) {
         setAppLocale(locale);
         actualCompetition.mockClear();
         const outcome = solidOutcome('solid-volume', request, true);

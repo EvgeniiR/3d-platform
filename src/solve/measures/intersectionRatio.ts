@@ -1,3 +1,4 @@
+import { figureCapabilities } from '../rules/figureCapabilities';
 /** A finite parallel-projection argument for two tetrahedron medians and a third face median. */
 import { RAD_ONE, radDiv, radEq, radFromInt, radSub } from '../../math/rad';
 import type { Claim, DivisionRef, LineRef, ProofSnapshot, Triple } from '../claim/types';
@@ -24,9 +25,10 @@ const scale = (first: LineRef, second: LineRef, k = half): Extract<Claim, { kind
 });
 
 export function intersectionRatioRecipes(base: ProofSnapshot, numerator: LineRef, denominator: LineRef): readonly MeasureRecipe[] {
-  if (base.figure?.kind !== 'regular-tetrahedron') return [];
+  const figure = figureCapabilities(base.figure);
+  if (figure?.kind !== 'regular-tetrahedron') return [];
   const inspect = new MetricSpine(base),
-    native = new Set(base.figure.vertices);
+    native = new Set(figure.vertices);
   for (const [pq, cm] of [
     [numerator, denominator],
     [denominator, numerator],
@@ -75,7 +77,7 @@ export function intersectionRatioRecipes(base: ProofSnapshot, numerator: LineRef
       const plan = new MetricSpine(base),
         plane = plan.carrier([A, B, C]);
       // Native-face orientation follows the source; labels and authored array order do not select the proof.
-      const face = figureFaces(base.figure).find((f) => [A, B, C].every((id) => f.includes(id)))!;
+      const face = figureFaces(figure).find((f) => [A, B, C].every((id) => f.includes(id)))!;
       plan.add({ kind: 'section.native-face', cycle: face, plane });
       plan.add({ kind: 'section.noncollinear', cycle: face, triangle: [A, B, C] }, [{ kind: 'convex-polygon', cycle: face }]);
       plan.add({ kind: 'position.native-outside', point: D, plane, face });

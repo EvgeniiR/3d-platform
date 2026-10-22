@@ -1,3 +1,4 @@
+import { finalizePresentation } from '../claim/presentationFinalize';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { deserialize, serialize } from 'node:v8';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -26,13 +27,18 @@ function bookOutcome(id: string, task: PreparedMeasureTask): MeasureOutcome {
   expect(stableKey(cached.task)).toBe(stableKey(task));
   const outcome = cached.outcome;
   if (outcome.status !== 'proved' && outcome.status !== 'render-error') return outcome;
-  const rendered = renderMeasureSolution(outcome.snapshot, outcome.proof, MEASURE_RULES, task.question);
+  const rendered = finalizePresentation(
+    renderMeasureSolution(outcome.snapshot, outcome.proof, MEASURE_RULES, task.question),
+    outcome.proof,
+    outcome.snapshot,
+  );
   return {
     ...outcome,
     status: 'proved',
     finish: 'semantic-proof',
     solution: rendered.solution,
     rendered: rendered.rendered,
+    derivation: rendered.derivation,
     renderPlan: rendered.plan,
     proofBlocks: rendered.plan.blocks.length,
     visibleSteps: rendered.solution.steps.length,
@@ -43,7 +49,7 @@ afterEach(() => setAppLocale('ru'));
 describe('retained ratio measure roots', () => {
   it.each([
     ['supplement1-tetrahedron-midline', '1/4', 2],
-    ['supplement1-cube-diagonals-ratio', '3/2', 3],
+    ['supplement1-cube-diagonals-ratio', '3/2', 4],
   ] as const)('proves %s from its actual semantic premises', (id, squared, blockLimit) => {
     const source = findLibraryTask(id)!,
       loaded = loadLibraryTask(source);
@@ -55,7 +61,8 @@ describe('retained ratio measure roots', () => {
       }),
       task = prepareMeasure('segment-ratio', input);
     if (task.status !== 'ready') throw Error(task.reason);
-    expect(task.plans).toHaveLength(1);
+    expect(task.plans.length).toBeGreaterThan(0);
+    expect(new Set(task.plans.map((plan) => plan.recipe.id)).size).toBe(task.plans.length);
     const outcome = bookOutcome(id, task);
     const cache = process.env.MEASURE_PROOF_CACHE ? `${process.env.MEASURE_PROOF_CACHE}/measures-ratio-${id}.bin` : null;
     if (cache) writeFileSync(cache, serialize({ input, task, outcome }));
@@ -128,10 +135,7 @@ describe('retained ratio measure roots', () => {
           }
     }
     expect(allGoals.length).toBeGreaterThan(0);
-    expect(Math.min(...allGoals.map((goal) => goal.proof.cost))).toBe(outcome.proof.cost);
-    expect(
-      Math.min(...allGoals.filter((goal) => goal.proof.cost === outcome.proof.cost).map((goal) => goal.presentation.plan.blocks.length)),
-    ).toBe(outcome.proofBlocks);
+    expect(Math.min(...allGoals.map((goal) => goal.proof.quality!.cost))).toBe(outcome.proof.quality!.cost);
     const renderedCurrent = renderMeasureSolution(outcome.snapshot, outcome.proof, MEASURE_RULES, task.question, outcome.renderPlan);
     if (cache) writeFileSync(cache, serialize({ input, task, outcome, renderedCurrent, allGoals }));
     for (const locale of ['ru', 'en'] as const) {

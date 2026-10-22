@@ -4,6 +4,7 @@
  * solutions of every entry by every method it declares.
  */
 import { describe, expect, it } from 'vitest';
+import { LIBRARY } from '../tasks/library';
 import { librarySolutions } from '../tasks/libraryCorpus.testSupport';
 import { fitNote, NOTE_BUDGET } from './types';
 
@@ -20,15 +21,12 @@ describe('fitNote', () => {
 });
 
 describe('the notes of the task book', () => {
-  const steps = librarySolutions().flatMap(({ task, method, solution }) =>
-    solution.steps.map((step) => ({ where: `${task.id} / ${method}: ${step.title}`, note: step.note ?? '' })),
-  );
-
-  it('never end in an ellipsis', () => {
-    expect(steps.filter(({ note }) => note.endsWith('…')).map(({ where }) => where)).toEqual([]);
-  });
-
-  it('fit the reading budget', () => {
-    expect(steps.filter(({ note }) => note.length > NOTE_BUDGET).map(({ where }) => where)).toEqual([]);
+  it.each(LIBRARY.map((task) => task.id))('%s prints whole notes within the reading budget', (id) => {
+    for (const { task, method, solution } of librarySolutions(new Set([id])))
+      for (const step of solution.steps) {
+        const where = `${task.id}/${method}: ${step.title}`;
+        expect(step.note?.endsWith('…'), where).not.toBe(true);
+        expect((step.note ?? '').length, where).toBeLessThanOrEqual(NOTE_BUDGET);
+      }
   });
 });

@@ -2,14 +2,14 @@ import { ratioAnswerTex } from './helpers';
 /** Complete dependency partitions for two successive retained planar trace intersections. */
 import { tr } from '../i18n/messages';
 import { lengthAnswer, radToTex, rootValue } from '../math/format';
-import { RAD_ONE, radAbs, radDiv, radSign, radSub } from '../math/rad';
+import { RAD_ONE, radAbs, radDiv, radMul, radNeg, radSign, radSub } from '../math/rad';
 import { factKey } from './claim/identity';
 import type { Application, Claim, LineRef, ProofSnapshot, RenderPolicy, ReplayedProof } from './claim/types';
 import type { MathApplicationContext } from './templates/math';
 import { createSectionGeometry } from './templates/sectionIncidence';
 const division = (apps: readonly Application[], point: string) =>
   apps.flatMap((a) => a.outputs).find((c): c is Extract<Claim, { kind: 'division' }> => c.kind === 'division' && c.point === point);
-export function traceMeasureAssembly(proof: ReplayedProof) {
+function traceMeasureAssembly(proof: ReplayedProof) {
   const apps = proof.applications,
     root = apps.find((a) => a.id === proof.root.app);
   if (root?.binding.kind !== 'measure.trace-meeting') return null;
@@ -122,7 +122,7 @@ export function renderTraceMeasureStage(snapshot: ProofSnapshot, proof: Replayed
       break;
     }
     case 1: {
-      title = tr('Подобие треугольников');
+      title = tr('Доля точки {{0}} из подобия', [g.names.plain(a.X)]);
       const parallel = a.similar.outputs.find((c) => c.kind === 'parallel-triangles');
       if (parallel) g.claim(parallel);
       g.claim(a.dx);
@@ -131,10 +131,10 @@ export function renderTraceMeasureStage(snapshot: ProofSnapshot, proof: Replayed
         g.add(`${seg([a.dx.a, a.X])}:${seg([a.X, a.dx.b])}=${radToTex(radAbs(radDiv(a.dx.t, rest)!))}:1`);
       else if (radSign(rest) < 0) {
         const extra = radSub(a.dx.t, RAD_ONE);
-        g.add(`${p(a.dx.b)}\\in ${seg([a.dx.a, a.X])}`);
+        g.add(`${p(a.X)}\\in\\overleftrightarrow{${seg([a.dx.a, a.dx.b])}}`);
         g.add(`${seg([a.dx.b, a.X])}=${radToTex(extra)}\\,${seg([a.dx.a, a.dx.b])}`);
       } else if (radSign(a.dx.t) < 0) {
-        g.add(`${p(a.dx.a)}\\in ${seg([a.X, a.dx.b])}`);
+        g.add(`${p(a.X)}\\in\\overleftrightarrow{${seg([a.dx.a, a.dx.b])}}`);
         g.add(`${seg([a.dx.a, a.X])}=${radToTex(radAbs(a.dx.t))}\\,${seg([a.dx.a, a.dx.b])}`);
       }
       g.notes.push(
@@ -164,16 +164,19 @@ export function renderTraceMeasureStage(snapshot: ProofSnapshot, proof: Replayed
           n = second.a === v ? second.t : radSub(RAD_ONE, second.t);
         const ratio = (l: LineRef, r: LineRef) => `\\dfrac{\\overline{${seg(l)}}}{\\overline{${seg(r)}}}`;
         g.add(
-          `${ratio([u, b.first], [b.first, v])}\\cdot${ratio([v, b.second], [b.second, w])}\\cdot${ratio([w, b.target], [b.target, u])}=-1`,
+          `${ratio([u, b.first], [b.first, v])}\\cdot ${ratio([v, b.second], [b.second, w])}\\cdot ${ratio([w, b.target], [b.target, u])}=-1`,
         );
-        g.add(
-          `${radToTex(radDiv(m, radSub(RAD_ONE, m))!)}\\cdot\\left(${radToTex(radDiv(n, radSub(RAD_ONE, n))!)}\\right)\\cdot${ratio([w, b.target], [b.target, u])}=-1`,
-        );
+        const known = [radDiv(m, radSub(RAD_ONE, m))!, radDiv(n, radSub(RAD_ONE, n))!];
+        const sought = ratio([w, b.target], [b.target, u]);
+        g.add(`${radToTex(known[0])}\\cdot\\left(${radToTex(known[1])}\\right)\\cdot ${sought}=-1`);
+        // The unknown ratio is solved on its own row, so the share printed below follows from a visible division.
+        const solved = radDiv(radNeg(RAD_ONE), radMul(known[0], known[1]));
+        if (solved) g.add(`${sought}=\\dfrac{-1}{${radToTex(known[0])}\\cdot\\left(${radToTex(known[1])}\\right)}=${radToTex(solved)}`);
         g.claim(a.dk);
         g.contour(b.triangle);
         g.contour([b.first, b.second, b.target]);
       } else if (b.kind === 'section.division-solve' || b.kind === 'section.scale-as-division') {
-        title = tr('Подобие треугольников');
+        title = tr('Доля точки {{0}} из подобия', [g.names.plain(a.K)]);
         for (const app of a.stages[3]) for (const claim of app.outputs) if (claim.kind === 'parallel-triangles') g.claim(claim);
         if (b.kind === 'section.division-solve') {
           const equations = b.equations.map((ref) => division(proof.applications, ref.point)).filter((d) => !!d);
@@ -214,14 +217,17 @@ export function renderTraceMeasureStage(snapshot: ProofSnapshot, proof: Replayed
               factKey({ ...c, value: RAD_ONE }) === factKey({ kind: 'length-sq', segment: [b.a, b.b], value: RAD_ONE }),
           );
         if (length?.kind !== 'length-sq') return null;
-        g.add(`${seg([b.a, b.b])}=${lengthAnswer(rootValue(length.value))}`);
-        g.add(`${seg([b.a, b.point])}=\\left|${radToTex(t)}\\right|\\cdot${seg([b.a, b.b])}=${lengthAnswer(rootValue(output.value))}`);
+        const whole = lengthAnswer(rootValue(length.value));
+        g.add(`${seg([b.a, b.b])}=${whole}`);
+        g.add(
+          `${seg([b.a, b.point])}=\\left|${radToTex(t)}\\right|\\cdot ${seg([b.a, b.b])}=\\left|${radToTex(t)}\\right|\\cdot ${whole}=${lengthAnswer(rootValue(output.value))}`,
+        );
       }
       if (output.kind === 'length-ratio-sq') g.add(ratioAnswerTex(seg([b.a, b.point]), seg([b.point, b.b]), rootValue(output.value)));
       g.contour([b.a, b.point, b.b]);
       g.notes.push(
         tr(
-          'Построенная точка лежит в секущей плоскости и на прямой ребра. Доказанную направленную долю читаем как отношение частей или длину отрезка.',
+          'Построенная точка лежит в секущей плоскости и на прямой заданного отрезка. Доказанную направленную долю читаем как отношение частей или длину отрезка.',
         ),
       );
     }

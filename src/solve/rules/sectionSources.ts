@@ -1,3 +1,4 @@
+import { figureCapabilities } from './figureCapabilities';
 import { sectionBoundaryInventory, type SectionBoundaryInventory } from './sectionBoundaryInventory';
 import { vEq } from '../../math/vec3';
 import { resolvePoint } from '../claim/truth';
@@ -187,7 +188,7 @@ function authoredShare(snapshot: ProofSnapshot, point: string, a: string, b: str
   return t && radSign(t) > 0 && radSign(radSub(RAD_ONE, t)) > 0 ? t : null;
 }
 function midpointCapability(snapshot: ProofSnapshot, anchors: Triple): MidpointSectionCapability | null {
-  const figure = snapshot.figure;
+  const figure = figureCapabilities(snapshot.figure);
   if (!figure || new Set(anchors).size !== 3) return null;
   const half = radDiv(RAD_ONE, radFromInt(2))!;
   const midpoint = (a: string, b: string) =>
@@ -279,7 +280,7 @@ export function midpointSectionCycle(capability: MidpointSectionCapability, goal
 }
 
 function parallelFaceCapability(snapshot: ProofSnapshot, anchors: Triple): ParallelFaceSectionCapability | null {
-  const figure = snapshot.figure;
+  const figure = figureCapabilities(snapshot.figure);
   if (!figure || new Set(anchors).size !== 3) return null;
   const candidates: ParallelFaceSectionCapability[] = [];
   const common = { family: 'parallel-face-section' as const, anchors, auxiliaries: 3 as const };
@@ -420,7 +421,7 @@ export function traceSectionCycle(capability: TraceSectionCapability, goals: rea
 }
 
 function homotheticCapability(snapshot: ProofSnapshot, record: PlaneRecord): HomotheticSectionCapability | null {
-  const figure = snapshot.figure;
+  const figure = figureCapabilities(snapshot.figure);
   if (snapshot.section?.kind !== 'section' || figure?.kind !== 'regular-pyramid') return null;
   const base = figure.base,
     S = figure.apex;

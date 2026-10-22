@@ -199,7 +199,10 @@ function figureSectionHead(
   input: SolveInput,
   given: GivenPlane,
   /** How the plane step is named, and whether the coordinates open the solution (the second plane of a pair adds none). */
-  look?: { step: { id: string; title: string; pointsNote: string; normal?: 'n' | 'n_1' | 'n_2' }; coordinates: boolean },
+  look?: {
+    step: { id: string; title: string; pointsNote: string; normal?: 'n' | 'n_1' | 'n_2'; crossStep?: string };
+    coordinates: boolean;
+  },
   operations?: CoordinateOperations,
 ): FigureSectionHead {
   const plane = given.plane;
@@ -332,9 +335,16 @@ export function solveConstructParallelSections(input: SolveInput): SolveOutcome 
   const pair = parallelSectionsGate(input);
   if (typeof pair === 'string') return { ok: false, error: pair };
   const { alpha, beta, alphaPolygon, betaPolygon } = pair;
-  const first = figureSectionHead(input, alpha, { step: pairPlaneStep(alpha, false), coordinates: true });
+  // The planes are cut by the same two directions, so the second normal is the first one's cross product read the other way round.
+  const operations = new CoordinateOperations(input);
+  const first = figureSectionHead(input, alpha, { step: pairPlaneStep(alpha, false), coordinates: true }, operations);
   if (!first.ok) return first;
-  const second = figureSectionHead(input, beta, { step: pairPlaneStep(beta, true), coordinates: false });
+  const second = figureSectionHead(
+    input,
+    beta,
+    { step: { ...pairPlaneStep(beta, true), crossStep: 'beta-cutting-plane' }, coordinates: false },
+    operations,
+  );
   if (!second.ok) return second;
   if (!first.cutting || !second.cutting || first.section.kind !== 'polygon' || second.section.kind !== 'polygon') {
     return { ok: false, error: tr('Сечения-многоугольника нет.') };
@@ -385,6 +395,7 @@ export function solveConstructParallelSections(input: SolveInput): SolveOutcome 
   return {
     ok: true,
     solution: {
+      coordinateOperations: operations.evidence(),
       question: getTaskSpec('construct-parallel-sections').title,
       steps,
       ...constructedPair(labels.alpha, labels.beta),

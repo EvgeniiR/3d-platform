@@ -25,8 +25,9 @@
     "e2e",
     "vite.config.ts",
     "vitest.config.ts",
-    "playwright.config.ts",
-    "playwright.cloud.config.ts",
+    "vitest.isolated.config.ts",
+    "vitest.shared.ts",
+    "playwright*.config.ts",
     "tsup.config.ts",
     "scripts"
   ]

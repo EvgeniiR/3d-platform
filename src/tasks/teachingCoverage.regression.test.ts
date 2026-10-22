@@ -5,6 +5,7 @@ import { SUPPORTED_NGONS, TEMPLATES } from '../model/templates';
 import { kindsAwaitingActivation } from '../solve/kindActivation';
 import { solve } from '../solve/solvers';
 import { TASK_SPECS } from '../solve/types';
+import { DEEP } from '../test/deep.testSupport';
 import { LIBRARY, type LibraryTask } from './library';
 import { libraryInput, supportedLibraryMethods } from './libraryCorpus.testSupport';
 
@@ -55,21 +56,23 @@ describe('the teaching corpus covers supported questions and figures', () => {
       }
   });
 
-  it('places every explicit school-proof prerequisite before its use throughout the library', () => {
-    for (const task of LIBRARY)
-      for (const method of supportedLibraryMethods(task)) {
-        if (method !== 'synthetic' && method !== 'volume') continue;
-        const { input } = libraryInput(task);
-        const result = solve(task.kind, { ...input, method });
-        expect(result.ok, `${task.id}/${method}`).toBe(true);
-        if (!result.ok) continue;
-        const positions = new Map(result.solution.steps.map((step, index) => [step.id, index]));
-        for (const [index, step] of result.solution.steps.entries())
-          for (const prerequisite of step.dependsOn ?? []) {
-            const context = `${task.id}/${method}: ${step.id} needs ${prerequisite}`;
-            expect(positions.has(prerequisite), context).toBe(true);
-            expect(positions.get(prerequisite), context).toBeLessThan(index);
-          }
+  it.each(
+    LIBRARY.flatMap((task) =>
+      supportedLibraryMethods(task)
+        .filter((method) => method === 'synthetic' || method === 'volume')
+        .map((method) => [task.id, method, task] as const),
+    ),
+  )('%s/%s places every prerequisite before its use', (_id, method, task) => {
+    const { input } = libraryInput(task);
+    const result = solve(task.kind, { ...input, method });
+    expect(result.ok, `${task.id}/${method}`).toBe(true);
+    if (!result.ok) return;
+    const positions = new Map(result.solution.steps.map((step, index) => [step.id, index]));
+    for (const [index, step] of result.solution.steps.entries())
+      for (const prerequisite of step.dependsOn ?? []) {
+        const context = `${task.id}/${method}: ${step.id} needs ${prerequisite}`;
+        expect(positions.has(prerequisite), context).toBe(true);
+        expect(positions.get(prerequisite), context).toBeLessThan(index);
       }
   });
 });
@@ -87,33 +90,36 @@ const baseFactor: Record<number, string> = {
 describe('regular-solid explanations across the supported base sizes', () => {
   for (const figure of ['prism', 'pyramid'] as const)
     for (const n of SUPPORTED_NGONS) {
-      it(`${figure} with ${n} base sides derives its volume across side lengths, heights and origins`, () => {
-        for (const a of ['3/2', '3'])
-          for (const h of ['2', '5'])
-            for (const origin of ['vertex', 'center']) {
-              const task: LibraryTask = {
-                id: 'regular-volume-grid',
-                title: 'Regular solid',
-                statement: 'Find the volume.',
-                template: { id: figure, params: { n: String(n), a, h, origin } },
-                kind: 'solid-volume',
-                slots: {},
-              };
-              const expected = lengthAnswer(exactValue(parseExact(`(${baseFactor[n]})*(${a})^2*${h}/${figure === 'pyramid' ? 3 : 1}`)));
-              const { input } = libraryInput(task);
-              for (const method of ['coordinate', 'synthetic'] as const) {
-                const result = solve(task.kind, { ...input, method });
-                expect(result.ok, `${method}/${a}/${h}/${origin}: ${result.ok ? '' : result.error}`).toBe(true);
-                if (!result.ok) continue;
-                expect(result.solution.answerTex).toBe(`V = ${expected}`);
-                expect(result.solution.warnings).toEqual([]);
-                expect(new Set(result.solution.steps.map((step) => step.id)).size).toBe(result.solution.steps.length);
-                for (const step of result.solution.steps) {
-                  expect(step.note?.trim(), step.title).toBeTruthy();
-                  expect(step.cues.length, step.title).toBeGreaterThan(0);
-                }
-              }
-            }
+      it.each(
+        ['3/2', '3'].flatMap((a, ai) =>
+          ['2', '5'].flatMap((h, hi) =>
+            ['vertex', 'center']
+              // The default tier pairs each origin with half of the (side, height) pairs; `DEEP=1` takes all sixteen combinations.
+              .filter((_, oi) => DEEP || (ai + hi) % 2 === oi)
+              .flatMap((origin) => (['coordinate', 'synthetic'] as const).map((method) => [a, h, origin, method] as const)),
+          ),
+        ),
+      )(`${figure} with ${n} base sides derives volume for side %s, height %s, origin %s, %s`, (a, h, origin, method) => {
+        const task: LibraryTask = {
+          id: 'regular-volume-grid',
+          title: 'Regular solid',
+          statement: 'Find the volume.',
+          template: { id: figure, params: { n: String(n), a, h, origin } },
+          kind: 'solid-volume',
+          slots: {},
+        };
+        const expected = lengthAnswer(exactValue(parseExact(`(${baseFactor[n]})*(${a})^2*${h}/${figure === 'pyramid' ? 3 : 1}`)));
+        const { input } = libraryInput(task);
+        const result = solve(task.kind, { ...input, method });
+        expect(result.ok, `${method}/${a}/${h}/${origin}: ${result.ok ? '' : result.error}`).toBe(true);
+        if (!result.ok) return;
+        expect(result.solution.answerTex).toBe(`V = ${expected}`);
+        expect(result.solution.warnings).toEqual([]);
+        expect(new Set(result.solution.steps.map((step) => step.id)).size).toBe(result.solution.steps.length);
+        for (const step of result.solution.steps) {
+          expect(step.note?.trim(), step.title).toBeTruthy();
+          expect(step.cues.length, step.title).toBeGreaterThan(0);
+        }
       });
     }
 });

@@ -1,3 +1,4 @@
+import { figureCapabilities } from '../rules/figureCapabilities';
 import { boundConstructedPlans } from '../planning/sourceGoalGeneration';
 import { definitionOctahedron } from '../rules/definitionOctahedron';
 /** Native topology selects school formula carriers; metrics come only from admitted theorem premises. */
@@ -62,7 +63,7 @@ function appendGoalFaceArea(s: MetricSpine, cycle: Cycle): boolean {
   return true;
 }
 function heightCandidates(s: MetricSpine, cycle: Cycle): readonly { apex: string; foot: string; plane: string }[] {
-  const f = s.base.figure!,
+  const f = figureCapabilities(s.base.figure)!,
     plane = s.carrier(cycle.slice(0, 3) as unknown as Triple),
     candidates: { apex: string; foot: string; plane: string }[] = [];
   if (f.kind === 'general-prism' || f.kind === 'general-pyramid') {
@@ -100,7 +101,7 @@ function heightCandidates(s: MetricSpine, cycle: Cycle): readonly { apex: string
 }
 export function generateSolidGoals(input: SolidStrategyInput, limits = { candidates: 8, auxiliaries: 3 }) {
   const { base, question } = input,
-    f = base.figure,
+    f = figureCapabilities(base.figure),
     candidates: (SolidRecipe | null)[] = [];
   if (!f) return boundConstructedPlans<SolidRecipe>(candidates, limits);
   const faces = figureFaces(f);

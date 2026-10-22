@@ -1,3 +1,4 @@
+import { figureCapabilities } from '../rules/figureCapabilities';
 /** Bounded native centroid and triangle arguments; every derived division has a demanded producer. */
 import { RAD_ONE, radDiv, radEq, radFromInt } from '../../math/rad';
 import { canonicalLine, stableKey } from '../claim/identity';
@@ -22,7 +23,7 @@ export function centroidRatioRecipes(
   denominator: LineRef,
   _context: ProofContext,
 ): readonly MeasureRecipe[] {
-  const f = base.figure;
+  const f = figureCapabilities(base.figure);
   if (!base.admission || f?.kind !== 'regular-tetrahedron') return [];
   for (const [inner, outer] of [
     [numerator, denominator],
@@ -106,7 +107,7 @@ function isosceles(plan: MetricSpine, vertex: string, a: string, b: string, midp
 }
 
 export function residualTriangleRecipes(base: ProofSnapshot, requested: Triple, _context: ProofContext): readonly MeasureRecipe[] {
-  const f = base.figure;
+  const f = figureCapabilities(base.figure);
   if (!base.admission || !f) return [];
   const probe = new MetricSpine(base);
   const triangle =

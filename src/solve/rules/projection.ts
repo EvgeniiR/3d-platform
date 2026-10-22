@@ -1,6 +1,7 @@
+import { rat } from '../../math/rational';
 import { factKey, stableKey } from '../claim/identity';
 import type { Claim, LineRef } from '../claim/types';
-import { radSign } from '../../math/rad';
+import { radSign, radEq, radFromRat } from '../../math/rad';
 import { boundPremises, direction, findClaim, line, makeRule, planeNormal, result, sameLine } from './pilotIncidence';
 import { parallelRelation } from './parallelTransport';
 
@@ -168,4 +169,35 @@ export const distanceFromFoot = makeRule({
     const metric = premises[1];
     return metric.kind === 'length-sq' ? result({ kind: 'distance-sq', point, plane, value: metric.value }) : null;
   },
+});
+
+/** Reflection about a point of a plane preserves that plane and unsigned distances to it. */
+export const distanceCentralSymmetry = makeRule({
+  id: 'distance.central-symmetry',
+  family: 'stereometry',
+  chapter: 'parallelism',
+  cost: 1,
+  print: 'step',
+  *bindings(view) {
+    for (const { claim } of view.facts) {
+      if (!view.spend()) return;
+      if (claim.kind !== 'division' || !radEq(claim.t, radFromRat(rat(1, 2)))) continue;
+      for (const { claim: member } of view.facts) {
+        if (!view.spend()) return;
+        if (member.kind === 'in-plane' && member.point === claim.point)
+          yield { kind: 'distance.central-symmetry', first: claim.a, second: claim.b, centre: claim.point, plane: member.plane };
+      }
+    }
+  },
+  hypotheses(snapshot, { first, second, centre, plane }, facts) {
+    const midpoint = findClaim(
+      facts,
+      'division',
+      (claim) => claim.point === centre && sameLine([claim.a, claim.b], [first, second]) && radEq(claim.t, radFromRat(rat(1, 2))),
+    );
+    return first !== centre && second !== centre && direction(snapshot, [first, second]) && planeNormal(snapshot, plane) && midpoint
+      ? [midpoint, { kind: 'in-plane', point: centre, plane }]
+      : null;
+  },
+  conclude: (_snapshot, { first, second, plane }) => result({ kind: 'equal-plane-distances', first, second, plane }),
 });

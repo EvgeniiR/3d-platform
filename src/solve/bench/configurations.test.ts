@@ -53,6 +53,11 @@ describe('finite independent configuration enumeration', () => {
     }
   });
 
+  it('loads every enumerated configuration of every task kind, so a recipe never reaches the sweep as a load error', () => {
+    for (const task of enumerateConfigurations({ ratios: [[1, 2]], dimensions: ['baseline'] }))
+      expect(loadLibraryTask(task), task.id).toMatchObject({ ok: true });
+  });
+
   it('rejects empty, repeated or undeclared domain selections rather than silently shrinking a sweep', () => {
     for (const selection of [
       { figures: [] },

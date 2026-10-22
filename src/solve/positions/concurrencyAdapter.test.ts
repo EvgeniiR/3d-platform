@@ -266,27 +266,40 @@ describe('private concurrency adapter with explicit retained certificates', () =
       stats,
       search: 'exhausted' as const,
     };
-    execute.mockReturnValue(result);
+    execute.mockImplementation((request) => ({
+      ...result,
+      finalized: request.finalize!(request.plans[0], c.proof, renderPlan),
+    }));
     const limits = { proposals: 37, combinations: 11 };
     const presented = solvePreparedPosition(c.prepared, { rules: POSITION_ADAPTER_RULES, limits });
     expect(presented.status).toBe('proved');
     expect(execute).toHaveBeenCalledOnce();
     const request = execute.mock.calls[0][0];
     expect(request.context).toBe(c.prepared.context);
-    expect(request.limits).toBe(limits);
-    expect(request.plans).toHaveLength(1);
+    expect(request.limits).toEqual({ ...limits, auxiliaries: 3 });
+    expect(request.plans).toHaveLength(c.prepared.plans.length);
     expect(request.plans[0].auxiliaryAllowance).toBeUndefined();
     expect(request.authority).toBe(FIGURE_AUTHORITY);
     expect(request.plans[0].goal(c.root.outputs[0])).toBe(true);
     const render = vi.spyOn(templates, 'renderPositionSolution').mockImplementation(() => {
       throw new Error('Cached presentation fixture');
     });
+    expect(() => request.finalize!(request.plans[0], c.proof, renderPlan)).toThrow('Cached presentation fixture');
+    const rejection = {
+      status: 'not-found' as const,
+      reason: 'presentation' as const,
+      attempts: [],
+      stats,
+      finalizationRejected: [{ plan: c.recipe.id, root: c.proof.root, error: 'Cached presentation fixture' }],
+    };
+    execute.mockReturnValue(rejection);
     const failed = solvePreparedPosition(c.prepared, { rules: POSITION_ADAPTER_RULES });
-    expect(failed.status).toBe('render-error');
-    if (failed.status !== 'render-error') throw new Error(failed.status);
-    expect(failed.proof).toBe(c.proof);
-    expect(failed.candidate).toBe(c.candidate);
-    expect(failed.error).toContain('Cached presentation fixture');
+    expect(failed.status).toBe('not-found');
+    if (failed.status !== 'not-found') throw new Error(failed.status);
+    expect(failed.reason).toBe('presentation');
+    expect(failed.finalizationRejected).toBe(rejection.finalizationRejected);
+    expect(failed.finalizationRejected?.[0].root).toBe(c.proof.root);
+    expect(failed.finalizationRejected?.[0].error).toContain('Cached presentation fixture');
     render.mockRestore();
     execute.mockReturnValue({ status: 'not-found', reason: 'budget', attempts: [], stats: { ...stats, caps: ['proposals'] } });
     expect(solvePreparedPosition(c.prepared, { rules: POSITION_ADAPTER_RULES })).toMatchObject({ status: 'not-found', reason: 'budget' });

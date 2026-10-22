@@ -1,0 +1,162 @@
+import { preparePosition } from './prepare';
+import { positionGoalPolicy } from './solve';
+import { candidate } from '../claim/core.testSupport';
+import { replay } from '../claim/replay';
+import { freezeSnapshot } from '../claim/identity';
+import { FIGURE_AUTHORITY } from '../rules/figureSources';
+import { solvePosition } from './solve';
+import { POSITION_ADAPTER_RULES } from './registry';
+import { expect, it } from 'vitest';
+import { templateScene } from '../../test/scenes';
+import { assembleSolveInput } from '../../tasks/taskSolveInput';
+import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
+import { findLibraryTask } from '../../tasks/library';
+import { solve } from '../solvers';
+import type { PositionKind } from './types';
+
+it('activates complete public qualitative proofs with retained semantic diagnostics', () => {
+  const scene = templateScene('box', { a: '2', b: '3', c: '5' });
+  const cases: readonly [PositionKind, Record<string, string[]>][] = [
+    ['prove-lines-parallel', { l1: ['A', 'B'], l2: ['D', 'C'] }],
+    ['lines-position', { l1: ['A', 'B'], l2: ['D', 'C'] }],
+    ['prove-lines-skew', { l1: ['A', 'B'], l2: ['C', 'C1'] }],
+    ['prove-line-plane-parallel', { line: ['A1', 'B1'], plane: ['A', 'B', 'C'] }],
+    ['prove-planes-parallel', { plane1: ['A', 'B', 'C'], plane2: ['A1', 'B1', 'C1'] }],
+  ];
+  for (const [kind, fields] of cases) {
+    const input = assembleSolveInput({ scene, slots: fields });
+    const result = solve(kind, { ...input, method: 'synthetic', chapter: 'parallelism' });
+    expect(result.ok, result.ok ? '' : kind + ':' + JSON.stringify(result)).toBe(true);
+    if (!result.ok) continue;
+    expect(result.diagnostics?.kind).toBe('semantic-proof');
+    expect(result.search?.family).toBe('positions');
+    expect(result.solution.steps.every((s) => !!s.note && s.cues.length > 0)).toBe(true);
+  }
+});
+it('retains all three public bimedian identities', () => {
+  const task = findLibraryTask('supplement1-tetrahedron-proof-bimedians')!;
+  const result = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
+  expect(result.ok, result.ok ? '' : result.error).toBe(true);
+});
+
+it('uses source topology for unequal tetrahedron bimedians and general prism parallelism', () => {
+  const scenes = [
+    templateScene('general-tetrahedron', { baseMode: 'six-edges', a: '3', b: '4', c: '5', d: '2', e: 'sqrt(13)', f: '2sqrt(5)' }),
+    templateScene('general-tetrahedron', { baseMode: 'six-edges', a: '2', b: '2', c: '2', d: '2', e: '2', f: '2' }),
+  ];
+  for (const scene of scenes) {
+    const pairs = [
+      ['A', 'B'],
+      ['C', 'D'],
+      ['A', 'C'],
+      ['B', 'D'],
+      ['A', 'D'],
+      ['B', 'C'],
+    ];
+    pairs.forEach(([a, b], i) =>
+      scene.points.push({ id: `M${i}`, name: `Teacher${i}`, role: 'aux', def: { kind: 'on-line', a, b, t: '1/2' } }),
+    );
+    const input = {
+      ...assembleSolveInput({ scene, slots: { s1: ['M0', 'M1'], s2: ['M2', 'M3'], s3: ['M4', 'M5'] } }),
+      method: 'synthetic' as const,
+      chapter: 'parallelism' as const,
+    };
+    const result = solve('prove-segments-concurrent', input);
+    expect(result.ok, result.ok ? '' : JSON.stringify(result)).toBe(true);
+    if (result.ok && result.diagnostics?.kind === 'semantic-proof')
+      expect(result.diagnostics.proof.applications.some((a) => a.rule === 'recognition.regular-tetrahedron')).toBe(false);
+  }
+  for (const dimensions of [
+    { a: '5', b: '7', c: '8', h: '3', angle: '60', baseMode: 'sas' },
+    { a: '2/3', b: '7/3', c: '8/3', h: '5/2', angle: '90', baseMode: 'sas' },
+  ]) {
+    const scene = templateScene('general-prism', { ...dimensions, foot: 'A', verticalMode: 'height' });
+    const result = solve('prove-planes-parallel', {
+      ...assembleSolveInput({ scene, slots: { plane1: ['A', 'B', 'C'], plane2: ['A1', 'B1', 'C1'] } }),
+      method: 'synthetic',
+      chapter: 'parallelism',
+    });
+    if (!result.ok) {
+      const d = solvePosition(
+        'prove-planes-parallel',
+        {
+          ...assembleSolveInput({ scene, slots: { plane1: ['A', 'B', 'C'], plane2: ['A1', 'B1', 'C1'] } }),
+          method: 'synthetic',
+          chapter: 'parallelism',
+        },
+        { rules: POSITION_ADAPTER_RULES },
+      );
+      throw Error(d.status + ('error' in d ? d.error : 'reason' in d ? d.reason : ''));
+    }
+    expect(result.ok).toBe(true);
+  }
+});
+
+it('preserves strict distinctions, native labels and source-bound replay under independent dimensions', () => {
+  for (const dimensions of [
+    { a: '2/3', b: '7/3', c: '5/2' },
+    { a: '5', b: '2', c: '9' },
+  ]) {
+    const scene = templateScene('box', dimensions),
+      ids: Record<string, string> = {};
+    scene.points.forEach((p, i) => {
+      ids[p.id] = `native-${i}`;
+      p.id = ids[p.id];
+      p.name = `Q${i + 1}`;
+    });
+    scene.points.reverse();
+    const slots = { l1: [ids.B, ids.A], l2: [ids.C1, ids.C] },
+      input = { ...assembleSolveInput({ scene, slots }), method: 'synthetic' as const, chapter: 'parallelism' as const };
+    const p = preparePosition('prove-lines-skew', input);
+    expect(p.status).toBe('ready');
+    if (p.status !== 'ready') throw Error(p.reason);
+    const result = solve('prove-lines-skew', input);
+    expect(result.ok, result.ok ? '' : result.error).toBe(true);
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('no certificate');
+    const proof = result.diagnostics.proof,
+      selected = p.plans.find((p) => p.snapshot.id === proof.snapshot)!;
+    const graph = candidate(proof.applications),
+      options = { context: p.context, goalPolicy: positionGoalPolicy(selected.snapshot, p.question) };
+    expect(replay(selected.snapshot, graph.candidate, graph.store, POSITION_ADAPTER_RULES, undefined, FIGURE_AUTHORITY, options).ok).toBe(
+      true,
+    );
+    expect(proof.applications.find((a) => a.id === proof.root.app)!.outputs[proof.root.output]).toMatchObject({
+      kind: 'line-position',
+      value: 'skew',
+    });
+    const stale = freezeSnapshot({
+      ...selected.snapshot,
+      admission: {
+        ...selected.snapshot.admission!,
+        scene: { ...scene, template: { ...scene.template!, params: { ...scene.template!.params, a: '13' } } },
+      },
+    });
+    expect(replay(stale, graph.candidate, graph.store, POSITION_ADAPTER_RULES, undefined, FIGURE_AUTHORITY, options).ok).toBe(false);
+    const missing = { ...graph.store };
+    delete missing[proof.root.app];
+    expect(replay(selected.snapshot, graph.candidate, missing, POSITION_ADAPTER_RULES, undefined, FIGURE_AUTHORITY, options).ok).toBe(
+      false,
+    );
+  }
+  const scene = templateScene('box', { a: '2', b: '3', c: '5' });
+  for (const [kind, slots] of [
+    ['prove-lines-parallel', { l1: ['A', 'B'], l2: ['A', 'D'] }],
+    ['prove-lines-parallel', { l1: ['A', 'B'], l2: ['B', 'A'] }],
+    ['prove-lines-skew', { l1: ['A', 'B'], l2: ['A', 'A1'] }],
+    ['prove-line-plane-parallel', { line: ['A', 'B'], plane: ['A', 'B', 'C'] }],
+    ['prove-planes-parallel', { plane1: ['A', 'B', 'C'], plane2: ['C', 'B', 'A'] }],
+    ['prove-segments-concurrent', { s1: ['A', 'B'], s2: ['B', 'C'], s3: ['C', 'A'] }],
+  ] as const)
+    expect(
+      solve(kind, {
+        ...assembleSolveInput({ scene, slots: Object.fromEntries(Object.entries(slots).map(([k, v]) => [k, [...v]])) }),
+        method: 'synthetic',
+      }).ok,
+    ).toBe(false);
+  const original = { ...assembleSolveInput({ scene, slots: { l1: ['A', 'B'], l2: ['D', 'C'] } }), method: 'synthetic' as const };
+  const poisoned = {
+    ...original,
+    slots: { ...original.slots, l1: original.slots.l1.map((p, i) => (i ? { ...p, position: original.slots.l2[0].position } : p)) },
+  };
+  expect(preparePosition('prove-lines-parallel', poisoned)).toMatchObject({ status: 'invalid-input', reason: 'point-mismatch' });
+});

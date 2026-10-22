@@ -7,6 +7,22 @@ import { boxAxes, inverseBoxInputs } from '../rules/inverseDimensions';
 import type { createMathNames, MathFragment } from './math';
 
 type Names = ReturnType<typeof createMathNames>;
+
+/**
+ * Physical rows of one edge derivation, from the number of its premises (three orthogonality facts, then the stated lengths):
+ * a cube states one length and prints two formulas; the other sources print up to four formulas.
+ */
+export function inverseBoxRows(app: Application): number {
+  return app.premises.length === 4 ? 2 : 5;
+}
+
+/** A cube states one length: an edge derived from it is a cube edge, and several of them in a step are the cube's edges. */
+export const isCubeEdge = (app: Application): boolean => app.rule === 'inverse.box-edge' && app.premises.length === 4;
+
+/** The title of a step that derives several edges of a cube from its stated diagonal. */
+export function cubeEdgesTitle(applications: readonly Application[]): string | null {
+  return applications.filter(isCubeEdge).length > 1 ? tr('Рёбра куба') : null;
+}
 export function inverseBoxFragment(
   snapshot: ProofSnapshot,
   app: Application,
@@ -34,8 +50,7 @@ export function inverseBoxFragment(
         factor = face ? 2 : 3;
       formulas = [
         `${labels[0]}^2=${factor}\\cdot ${label}^2`,
-        `${label}^2=${quotientSubstitutionTex([{ tex: values[0] }], [String(factor)])}=${square}`,
-        `${label}=${length}`,
+        `${label}^2=${quotientSubstitutionTex([{ tex: values[0] }], [String(factor)])}=${square},\\quad ${label}=${length}`,
       ];
       note = face
         ? tr('Все рёбра куба равны. По теореме Пифагора квадрат диагонали грани равен удвоенному квадрату ребра.')

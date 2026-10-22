@@ -1,5 +1,5 @@
 import { devices, type PlaywrightTestConfig } from '@playwright/test';
-import { executablePath, glArgs, noteDrawing } from './playwright.drawing';
+import { executablePath, glArgs } from './playwright.drawing';
 import { runPaths } from './playwright.run';
 
 /*
@@ -14,13 +14,13 @@ import { runPaths } from './playwright.run';
  */
 export function suiteBase(suffix: string, defaultPort: string, browsers: number) {
   const { port, buildDir, outputDir } = runPaths(suffix, defaultPort);
-  noteDrawing(browsers);
   // A shared processor makes a slower machine: CI, or several browsers at once, get the runner's budgets.
   const loaded = !!process.env.CI || browsers > 1;
   // The explicit IPv4 loopback also works in an isolated environment; `localhost` could resolve to ::1.
   const baseURL = `http://127.0.0.1:${port}`;
   const config = {
     testDir: 'e2e',
+    globalSetup: './playwright.drawing.ts',
     reporter: process.env.CI ? [['line'], ['html', { open: 'never' }]] : 'line',
     forbidOnly: !!process.env.CI,
     retries: process.env.CI ? 1 : 0,

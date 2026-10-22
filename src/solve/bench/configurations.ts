@@ -101,7 +101,7 @@ export function enumerateConfigurations(selection: ConfigurationSelection = {}):
         add('solid-volume', { body: ['polyhedron-2'] }, 'face-centre-volume');
         add('solid-surface-area', { body: ['polyhedron-1'] });
         add('polyhedron-kind', { body: ['polyhedron-1'] });
-        add('volume-ratio', { numerator: ['polyhedron-1'], denominator: ['figure'] });
+        add('volume-ratio', { numerator: ['polyhedron-1'] });
       }
   return tasks;
 }

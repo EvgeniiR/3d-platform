@@ -37,15 +37,25 @@ export interface PolyhedronKind {
   apex: number | null;
 }
 
-const ADJECTIVES: Record<number, string> = {
-  3: tr('треугольная'),
-  4: tr('четырёхугольная'),
-  5: tr('пятиугольная'),
-  6: tr('шестиугольная'),
-  7: tr('семиугольная'),
-  8: tr('восьмиугольная'),
-};
-const adjective = (n: number): string => ADJECTIVES[n] ?? tr('{{0}}-угольная', [n]);
+/** Evaluated at the call, so that the label follows the interface language. */
+function adjective(n: number): string {
+  switch (n) {
+    case 3:
+      return tr('треугольная');
+    case 4:
+      return tr('четырёхугольная');
+    case 5:
+      return tr('пятиугольная');
+    case 6:
+      return tr('шестиугольная');
+    case 7:
+      return tr('семиугольная');
+    case 8:
+      return tr('восьмиугольная');
+    default:
+      return tr('{{0}}-угольная', [n]);
+  }
+}
 
 /** Nominative Russian name of the kind, e.g. «правильная четырёхугольная пирамида». */
 export function polyhedronKindLabel(kind: PolyhedronKind): string {

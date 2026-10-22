@@ -1,3 +1,4 @@
+import { observePhase } from '../observation';
 /** Goal-directed school area proposals; construction snapshots stay independent between alternatives. */
 import { radEq, radIsZero } from '../../math/rad';
 import { vCross, vDot, vIsZero, vLenSq, vSub } from '../../math/vec3';
@@ -18,6 +19,7 @@ import {
 import { trapezoidStripLayouts } from '../rules/trapezoidStrip';
 import { appendPolygonShapeDemands } from '../planning/polygonShapeDemands';
 import { readsByTangent } from '../rules/angleMetric';
+import { TriangleCandidateGeometryMemo } from './triangleCandidateGeometry';
 import { DEFAULT_SECTION_AUXILIARIES, type SectionPlanRecipe } from './types';
 
 const convex = (cycle: Cycle): ClaimDemand => ({ kind: 'convex-polygon', cycle });
@@ -120,11 +122,16 @@ function finish(s: MetricSpine, recipe: SectionPlanRecipe, suffix: string, allow
 }
 
 /** Every method owns its length attempts and auxiliary points, including unsuccessful attempts. */
-function* triangleMethods(seed: MetricSpine, t: Triple, spend: GenerationAllowance): Iterable<MetricSpine> {
+function* triangleMethods(
+  seed: MetricSpine,
+  t: Triple,
+  spend: GenerationAllowance,
+  geometry: TriangleCandidateGeometryMemo,
+): Iterable<MetricSpine> {
+  const candidates = geometry.triangle(() => seed.snapshot, t);
   for (const vertex of t) {
     const [a, b] = t.filter((p) => p !== vertex);
-    const [v, u, w] = [vertex, a, b].map((id) => resolvePoint(seed.snapshot, id));
-    if (!v || !u || !w || !radIsZero(vDot(vSub(u, v), vSub(w, v)))) continue;
+    if (!candidates.right(vertex)) continue;
     if (!spend()) return;
     const s = seed.fork();
     if (!s.orthogonal([vertex, a], [vertex, b]) || !s.ensureLength(vertex, a) || !s.ensureLength(vertex, b)) continue;
@@ -137,10 +144,9 @@ function* triangleMethods(seed: MetricSpine, t: Triple, spend: GenerationAllowan
   }
   for (const vertex of t) {
     const [a, b] = t.filter((p) => p !== vertex);
-    for (const foot of Object.keys(seed.snapshot.points)) {
+    for (const foot of candidates.pointIds()) {
       if (foot === vertex) continue;
-      const [p, q, r, h] = [a, b, vertex, foot].map((id) => resolvePoint(seed.snapshot, id));
-      if (!p || !q || !r || !h || !vIsZero(vCross(vSub(h, p), vSub(q, p))) || !radIsZero(vDot(vSub(r, h), vSub(q, p)))) continue;
+      if (!candidates.altitude(vertex, foot)) continue;
       if (!spend()) return;
       const s = seed.fork();
       if (
@@ -159,10 +165,9 @@ function* triangleMethods(seed: MetricSpine, t: Triple, spend: GenerationAllowan
       yield s;
     }
   }
-  const p = t.map((id) => resolvePoint(seed.snapshot, id));
-  const sideSquares = p.every(Boolean) ? p.map((point, i) => vLenSq(vSub(point!, p[(i + 1) % 3]!))) : [];
+  const equilateral = candidates.equilateral();
   for (const kind of ['area.equilateral', 'area.heron'] as const) {
-    if (kind === 'area.equilateral' && (sideSquares.length !== 3 || !sideSquares.every((value) => radEq(value, sideSquares[0])))) continue;
+    if (kind === 'area.equilateral' && !equilateral) continue;
     if (!spend()) return;
     const s = seed.fork();
     if (!t.every((point, i) => s.ensureLength(point, t[(i + 1) % 3]))) continue;
@@ -196,25 +201,35 @@ function* interleave<T>(branches: Iterable<Iterable<T>>): Iterable<T> {
   }
 }
 
-function* triangleCombinations(seed: MetricSpine, triangles: readonly Triple[], spend: GenerationAllowance): Iterable<MetricSpine> {
+function* triangleCombinations(
+  seed: MetricSpine,
+  triangles: readonly Triple[],
+  spend: GenerationAllowance,
+  geometry: TriangleCandidateGeometryMemo,
+): Iterable<MetricSpine> {
   function* visit(at: number, s: MetricSpine): Iterable<MetricSpine> {
     if (at === triangles.length) {
       yield s;
       return;
     }
     function* branches(): Iterable<Iterable<MetricSpine>> {
-      for (const next of triangleMethods(s, triangles[at], spend)) yield visit(at + 1, next);
+      for (const next of triangleMethods(s, triangles[at], spend, geometry)) yield visit(at + 1, next);
     }
     yield* interleave(branches());
   }
   yield* visit(0, seed);
 }
 
-function* measuredFans(seed: MetricSpine, cycle: Cycle, spend: GenerationAllowance): Iterable<MetricSpine> {
+function* measuredFans(
+  seed: MetricSpine,
+  cycle: Cycle,
+  spend: GenerationAllowance,
+  geometry: TriangleCandidateGeometryMemo,
+): Iterable<MetricSpine> {
   function* branches(): Iterable<Iterable<MetricSpine>> {
     for (const triangles of polygonFans(cycle, spend)) {
       function* measured(): Iterable<MetricSpine> {
-        for (const s of triangleCombinations(seed, triangles, spend)) {
+        for (const s of triangleCombinations(seed, triangles, spend, geometry)) {
           s.add({ kind: 'section.area-fan', cycle, triangles }, [
             convex(cycle),
             ...triangles.map((t): ClaimDemand => ({ kind: 'triangle-area-sq', triangle: t })),
@@ -302,10 +317,15 @@ function* shapePlans(base: ProofSnapshot, recipe: SectionPlanRecipe, spend: Gene
 }
 
 /** Every vertex-rooted fan is available to a child polygon, without a size-specific formula gate. */
-function* polygonMetrics(seed: MetricSpine, cycle: Cycle, spend: GenerationAllowance): Iterable<MetricSpine> {
+function* polygonMetrics(
+  seed: MetricSpine,
+  cycle: Cycle,
+  spend: GenerationAllowance,
+  geometry: TriangleCandidateGeometryMemo,
+): Iterable<MetricSpine> {
   if (!spend()) return;
   if (cycle.length === 3) {
-    yield* triangleMethods(seed, cycle as Triple, spend);
+    yield* triangleMethods(seed, cycle as Triple, spend, geometry);
     return;
   }
   if (cycle.length === 4) {
@@ -314,7 +334,7 @@ function* polygonMetrics(seed: MetricSpine, cycle: Cycle, spend: GenerationAllow
     yield* perpendicularDiagonals(seed, cycle as Square, spend);
     yield* quadrilaterals(seed, cycle as Square, spend);
   }
-  yield* measuredFans(seed, cycle, spend);
+  yield* measuredFans(seed, cycle, spend, geometry);
 }
 
 /** A complete quadrilateral has two possible base pairs and four possible altitude vertices. */
@@ -383,11 +403,17 @@ function* quadrilaterals(seed: MetricSpine, cycle: Square, spend: GenerationAllo
   }
 }
 
-function* fanPlans(base: ProofSnapshot, recipe: SectionPlanRecipe, spend: GenerationAllowance): Iterable<SectionPlanRecipe> {
+function* fanPlans(
+  base: ProofSnapshot,
+  recipe: SectionPlanRecipe,
+  spend: GenerationAllowance,
+  geometry: TriangleCandidateGeometryMemo,
+): Iterable<SectionPlanRecipe> {
   const seed = sectionConstructionSpine(base, recipe);
-  const alternatives = [measuredFans(seed, recipe.cycle, spend), measuredFans(seed.fork(true), recipe.cycle, spend)].map((branch) =>
-    branch[Symbol.iterator](),
-  );
+  const alternatives = [
+    measuredFans(seed, recipe.cycle, spend, geometry),
+    measuredFans(seed.fork(true), recipe.cycle, spend, geometry),
+  ].map((branch) => branch[Symbol.iterator]());
   const done = [false, false],
     variants = [0, 0];
   while (done.some((value) => !value))
@@ -403,7 +429,12 @@ function* fanPlans(base: ProofSnapshot, recipe: SectionPlanRecipe, spend: Genera
     }
 }
 
-function* partitionPlans(base: ProofSnapshot, recipe: SectionPlanRecipe, spend: GenerationAllowance): Iterable<SectionPlanRecipe> {
+function* partitionPlans(
+  base: ProofSnapshot,
+  recipe: SectionPlanRecipe,
+  spend: GenerationAllowance,
+  geometry: TriangleCandidateGeometryMemo,
+): Iterable<SectionPlanRecipe> {
   function* chord(
     partition: { readonly cycle: Cycle; readonly parts: readonly [Cycle, Cycle] },
     current: number,
@@ -418,7 +449,7 @@ function* partitionPlans(base: ProofSnapshot, recipe: SectionPlanRecipe, spend: 
         return;
       }
       function* branches(): Iterable<Iterable<MetricSpine>> {
-        for (const next of polygonMetrics(s, partition.parts[at], spend)) yield visit(at + 1, next);
+        for (const next of polygonMetrics(s, partition.parts[at], spend, geometry)) yield visit(at + 1, next);
       }
       yield* interleave(branches());
     }
@@ -548,7 +579,12 @@ function* inclinationMethods(
     }
 }
 
-function* projectionPlans(base: ProofSnapshot, recipe: SectionPlanRecipe, spend: GenerationAllowance): Iterable<SectionPlanRecipe> {
+function* projectionPlans(
+  base: ProofSnapshot,
+  recipe: SectionPlanRecipe,
+  spend: GenerationAllowance,
+  geometry: TriangleCandidateGeometryMemo,
+): Iterable<SectionPlanRecipe> {
   const f = base.figure;
   if (f?.kind !== 'regular-prism' && f?.kind !== 'box') return;
   for (const [index, target] of [f.bottom, f.top].entries()) {
@@ -573,7 +609,7 @@ function* projectionPlans(base: ProofSnapshot, recipe: SectionPlanRecipe, spend:
       if (!wholeFace) {
         s.add({ kind: 'polygon.projection-convex', cycle: recipe.cycle, projected: cycle, first: alpha, second: plane }, correspondences);
         let variant = 0;
-        for (const measured of polygonMetrics(s, cycle, spend)) {
+        for (const measured of polygonMetrics(s, cycle, spend, geometry)) {
           measured.add({ kind: 'section.area-projection', cycle: recipe.cycle, projected: cycle, first: alpha, second: plane }, [
             ...correspondences,
             convex(cycle),
@@ -591,7 +627,7 @@ function* projectionPlans(base: ProofSnapshot, recipe: SectionPlanRecipe, spend:
           s.radius(target, target[0]);
           s.radius(target, target[1]);
           const t: Triple = [centre, target[0], target[1]];
-          for (const measured of triangleMethods(s, t, spend)) {
+          for (const measured of triangleMethods(s, t, spend, geometry)) {
             measured.add({ kind: 'area.regular-fan', cycle: target, centre }, [
               { kind: 'regular-polygon', cycle: target },
               { kind: 'polygon-centre', point: centre, cycle: target },
@@ -646,66 +682,74 @@ export function generateSectionAreaProposals(
   recipe: SectionPlanRecipe,
   options: { readonly plans?: number; readonly constructionsPerFamily?: number } = {},
 ): SectionGeneration {
-  const planBudget = options.plans ?? 96,
-    constructionBudgetPerFamily = options.constructionsPerFamily ?? 256;
-  if (!Number.isInteger(planBudget) || planBudget < 1 || !Number.isInteger(constructionBudgetPerFamily) || constructionBudgetPerFamily < 1)
-    throw Error('Section generation budgets must be positive integers');
-  if (recipe.question.kind !== 'section')
-    return { plans: [recipe], generation: { generated: 1, examined: 0, planBudget, constructionBudgetPerFamily, capHit: false } };
-  let auxiliaryCapHit = false;
-  const work = [0, 0, 0, 0, 0],
-    exhausted = [false, false, false, false, false];
-  const spend = (family: number): GenerationAllowance =>
-    Object.assign(
-      () => {
-        if (work[family] >= constructionBudgetPerFamily) {
-          exhausted[family] = true;
-          return false;
-        }
-        work[family]++;
-        return true;
-      },
-      {
-        auxiliaryOmitted: () => {
-          auxiliaryCapHit = true;
+  return observePhase('construction-generation', () => {
+    const planBudget = options.plans ?? 96,
+      constructionBudgetPerFamily = options.constructionsPerFamily ?? 256;
+    if (
+      !Number.isInteger(planBudget) ||
+      planBudget < 1 ||
+      !Number.isInteger(constructionBudgetPerFamily) ||
+      constructionBudgetPerFamily < 1
+    )
+      throw Error('Section generation budgets must be positive integers');
+    if (recipe.question.kind !== 'section')
+      return { plans: [recipe], generation: { generated: 1, examined: 0, planBudget, constructionBudgetPerFamily, capHit: false } };
+    let auxiliaryCapHit = false;
+    const work = [0, 0, 0, 0, 0],
+      exhausted = [false, false, false, false, false];
+    const spend = (family: number): GenerationAllowance =>
+      Object.assign(
+        () => {
+          if (work[family] >= constructionBudgetPerFamily) {
+            exhausted[family] = true;
+            return false;
+          }
+          work[family]++;
+          return true;
         },
-      },
-    );
+        {
+          auxiliaryOmitted: () => {
+            auxiliaryCapHit = true;
+          },
+        },
+      );
 
-  const groups = [
-    stripPlans(base, recipe, spend(0)),
-    shapePlans(base, recipe, spend(1)),
-    partitionPlans(base, recipe, spend(2)),
-    projectionPlans(base, recipe, spend(3)),
-    fanPlans(base, recipe, spend(4)),
-  ].map((plans) => plans[Symbol.iterator]());
-  const done = [false, false, false, false, false],
-    plans: SectionPlanRecipe[] = [],
-    signatures = new Set<string>();
-  while (plans.length < planBudget && done.some((finished) => !finished)) {
-    for (let family = 0; family < groups.length && plans.length < planBudget; family++) {
-      if (done[family]) continue;
-      const next = groups[family].next();
-      if (next.done) {
-        done[family] = true;
-        continue;
+    const geometry = new TriangleCandidateGeometryMemo(base, constructionBudgetPerFamily);
+    const groups = [
+      stripPlans(base, recipe, spend(0)),
+      shapePlans(base, recipe, spend(1)),
+      partitionPlans(base, recipe, spend(2), geometry),
+      projectionPlans(base, recipe, spend(3), geometry),
+      fanPlans(base, recipe, spend(4), geometry),
+    ].map((plans) => plans[Symbol.iterator]());
+    const done = [false, false, false, false, false],
+      plans: SectionPlanRecipe[] = [],
+      signatures = new Set<string>();
+    while (plans.length < planBudget && done.some((finished) => !finished)) {
+      for (let family = 0; family < groups.length && plans.length < planBudget; family++) {
+        if (done[family]) continue;
+        const next = groups[family].next();
+        if (next.done) {
+          done[family] = true;
+          continue;
+        }
+        const signature = stableKey([next.value.auxiliaries, next.value.demands]);
+        if (signatures.has(signature)) continue;
+        signatures.add(signature);
+        plans.push(next.value);
       }
-      const signature = stableKey([next.value.auxiliaries, next.value.demands]);
-      if (signatures.has(signature)) continue;
-      signatures.add(signature);
-      plans.push(next.value);
     }
-  }
-  return immutable({
-    plans,
-    generation: {
-      generated: plans.length,
-      examined: work.reduce((a, b) => a + b, 0),
-      planBudget,
-      constructionBudgetPerFamily,
-      capHit: auxiliaryCapHit || exhausted.some(Boolean) || done.some((finished) => !finished),
-      auxiliaryBudget: DEFAULT_SECTION_AUXILIARIES,
-      auxiliaryCapHit,
-    },
+    return immutable({
+      plans,
+      generation: {
+        generated: plans.length,
+        examined: work.reduce((a, b) => a + b, 0),
+        planBudget,
+        constructionBudgetPerFamily,
+        capHit: auxiliaryCapHit || exhausted.some(Boolean) || done.some((finished) => !finished),
+        auxiliaryBudget: DEFAULT_SECTION_AUXILIARIES,
+        auxiliaryCapHit,
+      },
+    });
   });
 }

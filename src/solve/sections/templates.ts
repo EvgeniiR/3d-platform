@@ -1,3 +1,11 @@
+import {
+  nativeBoxSectionExplanationModel,
+  NATIVE_BOX_SECTION_PROFILE,
+  type SectionExplanationProfile,
+} from './nativeBoxSectionExplanation';
+import { checkPrintedProof } from '../claim/presentationFinalize';
+import { SECTION_EXTENSIONS } from './presentationContract';
+import { withoutRestatedLines } from '../restatedLines';
 import { faceTraceTeachingModel } from './faceTraceTeaching';
 import { regularityWitnesses } from '../templates/focusedWitnesses';
 import { witnessCues } from '../templates/witnesses';
@@ -409,6 +417,7 @@ export function renderSectionSolution(
   policy: RenderPolicy,
   suppliedPlan?: RenderPlan,
   fixedNames: Readonly<Record<string, string>> = {},
+  explanationProfile?: SectionExplanationProfile,
 ) {
   const root = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
   if (
@@ -420,8 +429,27 @@ export function renderSectionSolution(
       factKey({ kind: 'section-boundary', plane: recipe.question.plane, cycle: recipe.cycle })
   )
     throw new Error('Section template root does not match its requested plane and cycle');
-  const plan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy });
-  const rendered = renderProof(snapshot, proof, plan, createSectionMathTemplate(snapshot, proof), fixedNames);
+  if (explanationProfile !== undefined && explanationProfile !== NATIVE_BOX_SECTION_PROFILE)
+    throw Error('Unknown section explanation profile');
+  const strictModel = explanationProfile ? nativeBoxSectionExplanationModel(snapshot, proof) : null;
+  const plan = strictModel
+    ? buildRenderPlan(snapshot, proof, rules, {
+        policy: {
+          id: NATIVE_BOX_SECTION_PROFILE,
+          priority: (apps) => strictModel.stageOf.get(apps[0].id)!,
+          partition: () => strictModel.stages.map((stage) => stage.applications),
+          split: (block) => [block.applications.map((app) => app.id)],
+        },
+      })
+    : (suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy }));
+  const complete = renderProof(
+    snapshot,
+    proof,
+    plan,
+    strictModel ? createTeachingTemplate(snapshot, proof, strictModel) : createSectionMathTemplate(snapshot, proof),
+    fixedNames,
+  );
+  const rendered = { ...complete, steps: withoutRestatedLines(complete.steps) };
   const solution: Solution = {
     method: proof.context.method,
     question: root.kind === 'section-area-sq' ? tr('Площадь сечения') : tr('Вид сечения'),
@@ -438,5 +466,6 @@ export function renderSectionSolution(
     cues: [...rendered.steps.at(-1)!.cues],
     warnings: [],
   };
-  return { solution, plan, rendered };
+  const presentation = checkPrintedProof(proof, { solution, rendered }, snapshot, SECTION_EXTENSIONS);
+  return { solution, plan, rendered, gaps: presentation.gaps, derivation: presentation };
 }

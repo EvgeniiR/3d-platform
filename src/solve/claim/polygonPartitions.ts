@@ -2,6 +2,7 @@
 import type { Cycle, LineRef } from './types';
 import { stableKey } from './identity';
 import { validFanCycle } from './polygonFans';
+import { drainInspectionCursor, INSPECTED, inspectionCursor, type InspectionCursor, type InspectionSequence } from './inspectionCursor';
 
 // Vertices are distinct, so the lexicographically least vertex fixes each orientation's root.
 const key = (cycle: Cycle) => {
@@ -55,16 +56,23 @@ export function certifiesPolygonPartition(cycle: Cycle, parts: readonly Cycle[])
   return cells.length === proposed.size && cells.every((cell) => proposed.has(key(cell)));
 }
 
-/** All one-chord partitions, rather than only fans rooted at a particular vertex. */
-export function* polygonChordPartitions(
-  cycle: Cycle,
-  spend: () => boolean = () => true,
-): Iterable<{ readonly cycle: Cycle; readonly parts: readonly [Cycle, Cycle] }> {
+export interface PolygonChordPartition {
+  readonly cycle: Cycle;
+  readonly parts: readonly [Cycle, Cycle];
+}
+function* chordSteps(cycle: Cycle): InspectionSequence<PolygonChordPartition> {
   if (!validFanCycle(cycle)) return;
   for (let i = 0; i < cycle.length; i++)
     for (let j = i + 2; j < cycle.length; j++) {
-      if (!spend()) return;
+      yield INSPECTED;
       const parts = split(cycle, cycle[i], cycle[j]);
-      if (parts) yield { cycle, parts };
+      if (parts) yield { kind: 'value', value: { cycle, parts } };
     }
+}
+export function polygonChordPartitionsCursor(cycle: Cycle): InspectionCursor<PolygonChordPartition> {
+  return inspectionCursor(chordSteps(cycle));
+}
+/** All one-chord partitions, preserving the original pair order and rejected adjacency inspection. */
+export function* polygonChordPartitions(cycle: Cycle, spend: () => boolean = () => true): Iterable<PolygonChordPartition> {
+  yield* drainInspectionCursor(polygonChordPartitionsCursor(cycle), spend);
 }

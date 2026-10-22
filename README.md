@@ -314,21 +314,25 @@ running it.
 
 ## Verify a change
 
-The full local regression sequence is:
+The ordinary verification sequence is:
 
 ```bash
 npm run typecheck
 npm test
-npm run build
-npm exec playwright test
+npm exec -- playwright test -c playwright.smoke.config.ts
 ```
 
-`npm run test:fast` runs the unit suite with its heavy sweeps thinned, for everyday work; `npm test` is the full suite.
+`npm test` runs local contracts and backend integration; `npm run test:fast` selects only local unit checks.
+The browser smoke builds the production application itself. Run the relevant specs for changed workflows;
+`npm run test:deep` retains the complete mathematical grids and task-book sweeps, and
+`npm exec -- playwright test` selects the full functional browser suite. These broad runs are explicit,
+not repeated after every local correction. Repeated runtime measurements use
+`npm exec -- playwright test -c playwright.performance.config.ts` separately, without competing work.
 
 Cloud UI scenarios use their own deterministic configuration:
 
 ```bash
-npm run test:e2e:cloud
+npm exec -- playwright test -c playwright.cloud.config.ts
 ```
 
 The [testing guide](docs/testing/automation.md) explains the browser-test and

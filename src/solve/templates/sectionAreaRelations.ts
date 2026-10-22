@@ -81,7 +81,9 @@ export function createSectionAreaRelationsTemplate(
         height = g.segment([b.vertex, b.foot]);
       g.add(`\\overrightarrow{${first}}\\parallel\\overrightarrow{${second}}`);
       g.claim(inputs[2]);
-      g.add(`${height}\\perp ${first}`);
+      const heightOwner = archive.get(app.premises[3].app);
+      // A retained foot construction already prints this perpendicular before the area reading.
+      if (heightOwner?.rule !== 'construction.foot-line' && heightOwner?.rule !== 'projection.foot-line') g.add(`${height}\\perp ${first}`);
       [u, v, h].forEach((claim) => g.claim(claim));
       g.add(`${lhs}=\\dfrac{(${first}+${second})\\cdot ${height}}{2}`);
       g.add(`${lhs}=${parallelBasesAreaSubstitution(u.value, v.value, h.value)}`);

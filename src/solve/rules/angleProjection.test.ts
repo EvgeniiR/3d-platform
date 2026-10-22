@@ -8,6 +8,8 @@ import {
   ANGLE_PROJECTION_RULES,
   angleLinePlaneDistance,
   angleLinePlaneNormal,
+  angleLinePlaneParallel,
+  angleLinePlaneParallelPlane,
   angleLinePlaneProjection,
   perpendicularPlanes,
   perpendicularPlaneSection,
@@ -30,8 +32,9 @@ function fixture(x = '3', height = '4') {
       Z: fixed(x, '2', height),
       N: fixed('0', '0', height),
       X: fixed('0', '0', '0'),
+      R: fixed('0', '4', height),
     },
-    planes: { base: { triple: ['A', 'B', 'C'] }, section: { triple: ['A', 'B', 'P'] } },
+    planes: { base: { triple: ['A', 'B', 'C'] }, section: { triple: ['A', 'B', 'P'] }, raised: { triple: ['N', 'P', 'R'] } },
     sources: {},
     reservedNames: [],
   });
@@ -283,6 +286,8 @@ describe('elementary line-plane angle and projection rules', () => {
       { kind: 'line-in-plane', line: ['A', 'B'], plane: 'base' },
       { kind: 'line-in-plane', line: ['A', 'B'], plane: 'section' },
       { kind: 'line-in-plane', line: ['B', 'P'], plane: 'section' },
+      { kind: 'line-in-plane', line: ['A', 'P'], plane: 'section' },
+      { kind: 'parallel-directions', first: ['N', 'P'], second: ['A', 'B'] },
       normal,
       right,
       foot,
@@ -293,14 +298,25 @@ describe('elementary line-plane angle and projection rules', () => {
       { kind: 'angle', target: { kind: 'lines', first: ['A', 'P'], second: ['B', 'P'] }, value: { cosSquared: n('16/25'), cosSign: 1 } },
       { kind: 'distance-sq', point: 'P', plane: 'base', value: n('16') },
       { kind: 'length-sq', segment: ['A', 'P'], value: n('25') },
+      { kind: 'parallel-plane-directions', first: 'raised', second: 'base' },
+      { kind: 'angle', target: { kind: 'line-plane', line: ['A', 'P'], plane: 'base' }, value: { cosSquared: n('9/25'), cosSign: 1 } },
     ];
     const entries = facts.map((claim) => ({ claim, key: factKey(claim) }));
     for (const rule of ANGLE_PROJECTION_RULES) {
+      const requestedBindings: readonly RuleBinding[] | undefined =
+        rule.id === 'angle.line-plane-section'
+          ? [{ kind: 'angle.line-plane-section', line: ['A', 'P'], plane: 'base', section: 'section', at: 'A', far: 'P', along: 'B' }]
+          : rule.id === 'angle.line-plane-parallel'
+            ? [{ kind: 'angle.line-plane-parallel', line: ['N', 'P'], plane: 'base', parallel: ['A', 'B'] }]
+            : rule.id === 'angle.line-plane-parallel-plane'
+              ? [{ kind: 'angle.line-plane-parallel-plane', line: ['A', 'P'], plane: 'raised', reference: 'base' }]
+              : undefined;
       let spent = 0;
       const proposals = [
         ...rule.propose({
           snapshot,
           facts: entries,
+          requestedBindings,
           spend: () => {
             spent++;
             return true;
@@ -308,7 +324,7 @@ describe('elementary line-plane angle and projection rules', () => {
         }),
       ];
       expect(proposals.length, rule.id).toBeGreaterThan(0);
-      expect(spent).toBeGreaterThan(facts.length);
+      expect(spent).toBeGreaterThan(requestedBindings ? 1 : facts.length);
       for (const proposal of proposals)
         expect(
           rule.check(
@@ -317,11 +333,70 @@ describe('elementary line-plane angle and projection rules', () => {
             proposal.premises.map((key) => facts.find((claim) => factKey(claim) === key)!),
           ),
         ).not.toBeNull();
-      for (const cap of [0, 1, facts.length]) {
+      for (const cap of requestedBindings ? [0, 1] : [0, 1, facts.length]) {
         let used = 0;
-        expect([...rule.propose({ snapshot, facts: entries, spend: () => ++used <= cap })]).toEqual([]);
+        expect([...rule.propose({ snapshot, facts: entries, requestedBindings, spend: () => ++used <= cap })]).toEqual([]);
         expect(used).toBe(cap + 1);
       }
     }
+  });
+  it('carries the angle with a plane to a plane of the same directions, and only with both premises', () => {
+    const snapshot = fixture();
+    const same: Claim = { kind: 'parallel-plane-directions', first: 'raised', second: 'base' };
+    const measured: Claim = {
+      kind: 'angle',
+      target: { kind: 'line-plane', line: ['A', 'P'], plane: 'base' },
+      value: { cosSquared: n('9/25'), cosSign: 1 },
+    };
+    const binding = { kind: 'angle.line-plane-parallel-plane', line: ['A', 'P'], plane: 'raised', reference: 'base' } as const;
+    const [answer] = checked(angleLinePlaneParallelPlane, snapshot, binding, [same, measured]);
+    expect(answer).toMatchObject({ kind: 'angle', target: { kind: 'line-plane', plane: 'raised' }, value: { cosSign: 1 } });
+    if (answer.kind === 'angle') expect(radEq(answer.value.cosSquared, n('9/25'))).toBe(true);
+    // A plane that is not parallel to the reference, a measure of another line, or the same plane carry nothing.
+    const crossing: Claim = { kind: 'parallel-plane-directions', first: 'section', second: 'base' };
+    expect(angleLinePlaneParallelPlane.check(snapshot, { ...binding, plane: 'section' }, [crossing, measured])).toBeNull();
+    const other: Claim = { ...measured, target: { kind: 'line-plane', line: ['A', 'B'], plane: 'base' } } as Claim;
+    expect(angleLinePlaneParallelPlane.check(snapshot, binding, [same, other])).toBeNull();
+    expect(angleLinePlaneParallelPlane.check(snapshot, { ...binding, plane: 'base' }, [same, measured])).toBeNull();
+  });
+  it('reads zero for a line parallel to a line of the plane, or equal to it, and for nothing else', () => {
+    const snapshot = fixture();
+    const inBase: Claim = { kind: 'line-in-plane', line: ['A', 'B'], plane: 'base' };
+    const parallel: Claim = { kind: 'parallel-directions', first: ['N', 'P'], second: ['A', 'B'] };
+    const [answer] = checked(
+      angleLinePlaneParallel,
+      snapshot,
+      { kind: 'angle.line-plane-parallel', line: ['N', 'P'], plane: 'base', parallel: ['A', 'B'] },
+      [parallel, inBase],
+    );
+    expect(answer).toMatchObject({ kind: 'angle', target: { kind: 'line-plane' }, value: { cosSign: 1 } });
+    if (answer.kind === 'angle') expect(radEq(answer.value.cosSquared, n('1'))).toBe(true);
+    checked(
+      angleLinePlaneParallel,
+      snapshot,
+      { kind: 'angle.line-plane-parallel', line: ['A', 'B'], plane: 'base', parallel: ['A', 'B'] },
+      [inBase],
+    );
+    // A line of another direction, a line outside the plane and a stated relation of other lines are not enough.
+    const section: Claim = { kind: 'line-in-plane', line: ['A', 'B'], plane: 'section' };
+    expect(
+      angleLinePlaneParallel.check(snapshot, { kind: 'angle.line-plane-parallel', line: ['N', 'P'], plane: 'base', parallel: ['A', 'C'] }, [
+        parallel,
+        inBase,
+      ]),
+    ).toBeNull();
+    expect(
+      angleLinePlaneParallel.check(snapshot, { kind: 'angle.line-plane-parallel', line: ['N', 'P'], plane: 'base', parallel: ['A', 'B'] }, [
+        parallel,
+        section,
+      ]),
+    ).toBeNull();
+    expect(
+      angleLinePlaneParallel.check(
+        snapshot,
+        { kind: 'angle.line-plane-parallel', line: ['N', 'P'], plane: 'missing', parallel: ['A', 'B'] },
+        [parallel, inBase],
+      ),
+    ).toBeNull();
   });
 });

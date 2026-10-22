@@ -1,3 +1,4 @@
+import { vEq } from '../../math/vec3';
 /** Independent abc/6 acceptance across authored forms and held-out rational dimensions. */
 import { afterEach, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
@@ -88,6 +89,26 @@ it('renders the common base and both heights in Russian and English', () => {
     const r = solve(task.kind, { ...input, method: 'synthetic' });
     if (!r.ok) throw Error(r.error);
     expect(r.solution.steps.every((s) => s.cues.length > 0)).toBe(true);
+    if (r.diagnostics?.kind !== 'semantic-proof') throw Error('Expected bipyramid certificate');
+    const { proof, blocks } = r.diagnostics;
+    const partition = proof.applications.find((app) => app.binding.kind === 'volume.bipyramid-partition')!;
+    if (partition.binding.kind !== 'volume.bipyramid-partition') throw Error('Missing partition');
+    const b = partition.binding;
+    const step = r.solution.steps.find((step) => blocks[step.id]?.includes(partition.id))!;
+    expect(step.cues.filter((cue) => cue.kind === 'point')).toHaveLength(7);
+    const labelled = step.cues.filter((cue) => cue.kind === 'segment' && cue.label);
+    expect(labelled).toHaveLength(2);
+    for (const pole of b.poles)
+      expect(
+        labelled.some(
+          (cue) =>
+            cue.kind === 'segment' &&
+            ((vEq(cue.from, proof.points[pole]) && vEq(cue.to, proof.points[b.centre])) ||
+              (vEq(cue.to, proof.points[pole]) && vEq(cue.from, proof.points[b.centre]))),
+        ),
+      ).toBe(true);
+    expect(step.cues.some((cue) => cue.kind === 'polygon' && cue.points.length === b.equator.length)).toBe(true);
+
     if (locale === 'en') expect(r.solution.steps.every((s) => !/[А-Яа-я]/.test(s.title + s.note))).toBe(true);
   }
 });

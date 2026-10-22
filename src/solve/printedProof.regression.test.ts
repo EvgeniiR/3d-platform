@@ -1,6 +1,6 @@
 /** Check the meaning of emitted arithmetic, independently of a solution's final answer. */
 import { libraryInput, retiredLibraryMethod, supportedLibraryMethods } from '../tasks/libraryCorpus.testSupport';
-import { expect, it } from 'vitest';
+import { afterAll, expect, it } from 'vitest';
 import katex from 'katex';
 import { printedArithmetic } from '../math/printedArithmetic.testSupport';
 import { parseExact } from '../math/parse';
@@ -43,18 +43,20 @@ function checkArithmetic(label: string, lines: string[]): number {
   }
   return checked;
 }
-it('every purely arithmetic adjacent equality in the advertised corpus denotes the same value', () => {
-  let checked = 0;
-  for (const task of BOOK)
+let checkedCorpusArithmetic = 0;
+afterAll(() => expect(checkedCorpusArithmetic).toBeGreaterThan(200));
+it.each(BOOK.map((task) => [task.id, task] as const))(
+  '%s prints true adjacent arithmetic equalities in every advertised method',
+  (_id, task) => {
     for (const method of supportedLibraryMethods(task)) {
       const result = solution(task, method);
-      checked += checkArithmetic(
+      checkedCorpusArithmetic += checkArithmetic(
         `${task.id}/${method}`,
         result.steps.flatMap((step) => step.lines),
       );
     }
-  expect(checked).toBeGreaterThan(200);
-});
+  },
+);
 /*
  * In the walkthrough the title is the class's only navigation: the counter says «шаг 10
  * из 14» and the title says what that step is. Two steps of one solution under one title

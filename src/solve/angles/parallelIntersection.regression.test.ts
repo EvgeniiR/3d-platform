@@ -6,6 +6,7 @@ import { setAppLocale } from '../../i18n/locale';
 import { SYMBOL_SCALE } from '../../math/dimension';
 import { parseExact } from '../../math/parse';
 import { radAdd, radDiv, radEq, radMul } from '../../math/rad';
+import { DEEP } from '../../test/deep.testSupport';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { replay } from '../claim/replay';
@@ -193,9 +194,12 @@ function assertSource(source: ReturnType<typeof input>, width: string, height: s
 describe('parallel intersection semantic orbit and exclusions', () => {
   it('sweeps six faces, four edge directions, both common endpoints, plane orders and source orders', () => {
     const dimensions = { a: '2', b: '3', c: '5' };
-    for (const frame of frames)
+    // The default tier takes two of the four edge directions per face (each direction once on two faces, native and
+    // renamed spellings in each face, both plane orders); DEEP=1 runs all 48 combinations.
+    for (const [frameAt, frame] of frames.entries())
       for (let at = 0; at < 4; at++)
         for (const offset of [2, 3]) {
+          if (!DEEP && (frameAt + Math.floor(at / 2)) % 2 !== 0) continue;
           const scene = templateScene('box', dimensions);
           const rename = at % 2 === 1;
           const id = (p: string) => (rename ? `native-${p}` : p);
@@ -216,8 +220,11 @@ describe('parallel intersection semantic orbit and exclusions', () => {
       [c, a, b],
       [c, b, a],
     ];
-    for (const base of permutations(['A', 'B', 'C']))
-      for (const tilted of permutations(['A1', 'B1', 'D'])) {
+    // The default tier takes the permutation pairs on three residue classes of the index sum: every spelling of
+    // each defining triple still occurs twice, in both plane orders; DEEP=1 runs all 36 pairs.
+    for (const [baseAt, base] of permutations(['A', 'B', 'C']).entries())
+      for (const [tiltedAt, tilted] of permutations(['A1', 'B1', 'D']).entries()) {
+        if (!DEEP && (baseAt + tiltedAt) % 3 !== 0) continue;
         const scene = templateScene('box', { a: '3', b: '4', c: '5' });
         for (const swap of [false, true]) assertSource(input(scene, swap ? tilted : base, swap ? base : tilted), '4', '5');
       }

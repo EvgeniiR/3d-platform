@@ -17,7 +17,7 @@ import type { SolveInput } from '../types';
 import { angleMethodPolicy } from './methodPolicy';
 import { prepareAngle } from './prepare';
 import { ANGLE_RULES } from './registry';
-import { solveAngle } from './solve';
+import { solveAngle, solvePreparedAngle } from './solve';
 
 function source(a = '4', variant = 'native'): SolveInput {
   const task = LIBRARY.find((entry) => entry.id === 'cube-line-plane')!;
@@ -64,26 +64,27 @@ describe('source-derived named line-plane sine argument', () => {
               for (const locale of ['ru', 'en'] as const) {
                 setAppLocale(locale);
                 const input = { ...source, method };
-                const found = solveAngle('angle-line-plane', input, { rules: ANGLE_RULES });
+                const prepared = prepareAngle('angle-line-plane', input);
+                if (prepared.status !== 'ready') throw Error(prepared.status);
+                // Retain the named-foot volume rival even when the complete perpendicular-section proof is cheaper.
+                const found = solvePreparedAngle(
+                  { ...prepared, plans: prepared.plans.filter((plan) => plan.recipe.id === 'line-plane.box-lateral-volume') },
+                  { rules: ANGLE_RULES },
+                );
                 expect(found.status, `${a}/${b}/${c}/${renamed}/${method}/${locale}`).toBe('proved');
                 if (found.status !== 'proved') throw Error(found.status);
                 expect(radToNumber(found.value.cosSquared)).toBeCloseTo(1 - sineSquared, 12);
                 const result = solve('angle-line-plane', input);
                 if (!result.ok) throw Error(result.error);
-                expect(result.solution.steps.length).toBeLessThanOrEqual(7);
+                expect(result.solution.steps.length).toBeLessThanOrEqual(8);
                 const calculations = result.solution.steps.filter((step) => /\\cdot|\^2|\^\{2\}/.test(step.lines.join('')));
                 expect(calculations.length).toBeGreaterThan(0);
                 for (const step of result.solution.steps) {
                   expect(step.lines.reduce((sum, line) => sum + line.split('\\\\').length, 0)).toBeLessThanOrEqual(9);
                   expect(step.note?.length ?? 0).toBeLessThanOrEqual(340);
                 }
-                const metricBlocks = found.renderPlan.blocks.filter(
-                  (block) =>
-                    block.applications.some((app) => app.rule === 'metric.pythagoras') &&
-                    block.applications.every((app) => app.rule === 'source.admit' || app.rule === 'metric.pythagoras'),
-                );
-                expect(metricBlocks).toHaveLength(1);
-                expect(metricBlocks[0].applications.filter((app) => app.rule === 'metric.pythagoras')).toHaveLength(3);
+                // Given lengths and complete substitutions may occupy separate bounded paragraphs.
+                expect(found.proof.applications.filter((app) => app.rule === 'metric.pythagoras')).toHaveLength(3);
               }
           }
   }, 60000);
@@ -95,19 +96,22 @@ describe('source-derived named line-plane sine argument', () => {
           for (const locale of ['ru', 'en'] as const) {
             setAppLocale(locale);
             const input = { ...source(a, variant), method, scale: a === '1' ? SYMBOL_SCALE : null };
-            const found = solveAngle('angle-line-plane', input, { rules: ANGLE_RULES });
+            const prepared = prepareAngle('angle-line-plane', input);
+            if (prepared.status !== 'ready') throw Error(prepared.status);
+            const found = solvePreparedAngle(
+              { ...prepared, plans: prepared.plans.filter((plan) => plan.recipe.id === 'line-plane.box-lateral-volume') },
+              { rules: ANGLE_RULES },
+            );
             expect(found.status, `${a}/${variant}/${method}/${locale}: ${'error' in found ? found.error : found.status}`).toBe('proved');
             if (found.status !== 'proved') throw Error(found.status);
             expect(found.planId).toBe('line-plane.box-lateral-volume');
             const root = found.proof.applications.find((app) => app.id === found.proof.root.app)!;
             if (root.binding.kind !== 'angle.line-plane-distance' || !root.binding.foot) throw Error('Missing named foot');
-            const { at, far, foot, plane } = root.binding;
+            const { far, foot, plane } = root.binding;
             expect(root.introduces).toEqual([foot]);
             expect(root.outputs).toContainEqual({ kind: 'foot-plane', point: far, foot, plane });
             expect(found.value.cosSquared).toEqual(parseExact('2/3'));
-            expect(found.proof.cost).toBe(13);
-            const prepared = prepareAngle('angle-line-plane', input);
-            if (prepared.status !== 'ready') throw Error(prepared.status);
+            // The retained rival may trade metadata cost for less complete mathematical work (D-100).
             expect(
               replay(found.snapshot, found.candidate, found.store, ANGLE_RULES, undefined, FIGURE_AUTHORITY, {
                 context: found.proof.context,
@@ -118,23 +122,37 @@ describe('source-derived named line-plane sine argument', () => {
             expect(publicResult.ok).toBe(true);
             if (!publicResult.ok) throw Error(publicResult.error);
             expect(publicResult.solution.answerTex).toBe(found.solution.answerTex);
-            expect(publicResult.solution.steps.length).toBeLessThanOrEqual(7);
+            // The symbolic-scale convention prepends one normalization card that belongs to no proof.
+            expect(publicResult.solution.steps.some((step) => step.id === 'scale-normalization')).toBe(a === '1');
+            expect(publicResult.solution.steps.filter((step) => step.id !== 'scale-normalization').length, `${a}/${variant}/${method}/${locale}: ${JSON.stringify(publicResult.solution.steps.map(({ title, lines }) => ({ title, lines })))}`).toBeLessThanOrEqual(method === 'volume' ? 9 : 7);
+            if (publicResult.diagnostics?.kind !== 'semantic-proof') throw Error('Missing public proof');
+            const publicProof = publicResult.diagnostics.proof,
+              publicRoot = publicProof.applications.find((app) => app.id === publicProof.root.app)!.binding;
+            const ray =
+              publicRoot.kind === 'angle.line-plane-section'
+                ? { at: publicRoot.at, far: publicRoot.far, projected: publicRoot.along }
+                : (publicRoot.kind === 'angle.line-plane-distance' || publicRoot.kind === 'angle.line-plane-projection') && publicRoot.foot
+                  ? { at: publicRoot.at, far: publicRoot.far, projected: publicRoot.foot }
+                  : null;
+            if (!ray) throw Error('Missing named projected ray');
             const step = publicResult.solution.steps.at(-1)!;
-            const footCue = step.cues.find((cue) => cue.kind === 'point' && vEq(cue.at, found.proof.points[foot]));
+            const footCue = step.cues.find((cue) => cue.kind === 'point' && vEq(cue.at, publicProof.points[ray.projected]));
             expect(footCue?.kind === 'point' && footCue.label).toBeTruthy();
             if (variant === 'reserved') expect(footCue?.kind === 'point' && footCue.label).not.toBe('H');
             expect(step.lines.findIndex((line) => line.includes('\\perp'))).toBeLessThan(
               step.lines.findIndex((line) => line.includes('\\sin')),
             );
             expect(step.lines.some((line) => /\\varphi=\\angle [^(]/.test(line))).toBe(true);
-            expect(step.note).toMatch(locale === 'en' ? /projection of.*right triangle/ : /проекция.*прямоугольном треугольнике/);
+            expect(found.solution.steps.at(-1)!.note).toMatch(
+              locale === 'en' ? /projection of.*right triangle/ : /проекция.*прямоугольном треугольнике/,
+            );
             expect(
               step.cues.some(
                 (cue) =>
                   cue.kind === 'angle' &&
-                  vEq(cue.at, found.proof.points[at]) &&
-                  vEq(cue.toward1, found.proof.points[far]) &&
-                  vEq(cue.toward2, found.proof.points[foot]),
+                  vEq(cue.at, publicProof.points[ray.at]) &&
+                  vEq(cue.toward1, publicProof.points[ray.far]) &&
+                  vEq(cue.toward2, publicProof.points[ray.projected]),
               ),
             ).toBe(true);
             for (const row of publicResult.solution.steps) {

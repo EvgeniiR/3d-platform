@@ -1274,7 +1274,7 @@ async function search(
         if (secondSolves >= SECOND_SWEEP_SOLVES) break;
         secondSolves += 1;
       }
-      // Every method of the board prints the same answer word for word (coreMethods.test.ts), so the cheap method
+      // Every method of the board prints the same answer word for word (coreMethods.regression.test.ts), so the cheap method
       // already tells whether the answer is taken. The primary solve can cost a hundred times the cheap one, and a
       // figure whose answer depends on fewer lengths than it has repeats answers in most of its candidates: they
       // are turned away here, before it. The same check after the primary solve stays, it is the only one when the

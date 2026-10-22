@@ -26,6 +26,8 @@ import type { createMathNames } from '../templates/math';
 type Names = ReturnType<typeof createMathNames>;
 const quotient = (numerator: string, denominator: string) => quotientSubstitutionTex([{ tex: numerator }], [denominator]);
 export interface TeachingRow {
+  /** Exact consumed conclusions explained by this row; multi-output stages declare them explicitly. */
+  readonly conclusions?: readonly Claim[];
   readonly app: string;
   readonly emit: (names: Names) => string;
   /** A result the stage's note states in words (the name of a figure): it prints no line and takes no row of the stage. */
@@ -482,7 +484,11 @@ function cube(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingMod
       ),
       intro(meet(P)),
       row(tp, (n) => b.share(n, pDivision)),
-      row(mp, (n) => `${n.line([A, P])}=${simple(pDivision.t)}\\cdot ${literalLength(mp, [A, B])}=${root(length(mp, [A, P]))}`),
+      row(
+        mp,
+        (n) =>
+          `${n.line([A, P])}=${simple(pDivision.t)}\\cdot ${literalLength(mp, [A, B])}=${root(length(mp, [A, P]))},\\quad ${n.line([B, P])}=${simple(radSub(RAD_ONE, pDivision.t))}\\cdot ${literalLength(mp, [A, B])}=${root(length(mp, [B, P]))}`,
+      ),
       row(mk, (n) => {
         const c = b.inputs(mk).find((c): c is Of<'division'> => c.kind === 'division')!;
         const t = c.a === A ? c.t : radSub(RAD_ONE, c.t);

@@ -15,7 +15,7 @@ import {
   type CoordinateSymbols,
 } from '../../math/format';
 import { RAD_ONE, radAbs, radAsRat, radDiv, radEq, radFromInt, radIsZero, radMul, radSign, radToNumber, type Rad } from '../../math/rad';
-import type { V3 } from '../../math/vec3';
+import { vEq, vNeg, type V3 } from '../../math/vec3';
 import { normalPlaneCues } from '../coordinateCueGeometry';
 import type { CoordinatePointAlias } from './pointAliases';
 import type { GraphBlockTemplate, GraphNamingContext } from '../claim/renderGraphTypes';
@@ -46,6 +46,48 @@ function reductionFactor(output: Extract<CoordinateOutput, { kind: 'vector' }>):
   const cross = output.cross!;
   const axis = (['x', 'y', 'z'] as const).find((key) => !radIsZero(cross[key]))!;
   return radDiv(output.value[axis], cross[axis])!;
+}
+
+/**
+ * A fan side whose two points are the ends of a plane direction already computed is that vector, read the same
+ * way or the other way round; point identity decides, never an equal value.
+ */
+function fanSideReuse(proof: CheckedCoordinateProof, from: string, to: string): { app: CoordinateApplication; sign: 1 | -1 } | null {
+  for (const app of proof.applications) {
+    if (app.binding.kind !== 'vector.difference') continue;
+    if (app.binding.from === from && app.binding.to === to) return { app, sign: 1 };
+    if (app.binding.from === to && app.binding.to === from) return { app, sign: -1 };
+  }
+  return null;
+}
+export interface FanReuse {
+  /** The earlier vector each of the two sides is, when it is one. */
+  readonly sides: readonly [ReturnType<typeof fanSideReuse>, ReturnType<typeof fanSideReuse>];
+  /** The raw cross product of the plane directions that the whole fan triangle is, with its sign. */
+  readonly cross: { readonly normal: CoordinateApplication; readonly sign: 1 | -1 } | null;
+}
+/** What a fan triangle takes from the plane's own directions; the sides and the cross product are checked against the values. */
+export function fanReuse(
+  proof: CheckedCoordinateProof,
+  app: CoordinateApplication,
+  boundary: Extract<CoordinateOutput, { kind: 'boundary' }>,
+): FanReuse {
+  if (app.binding.kind !== 'area.fan-cross' || app.output.kind !== 'vector') throw new Error('Foreign fan operation');
+  const [p, q, r] = coordinateFanIndices(app.binding, boundary.cycle.length).map((index) => boundary.cycle[index].point);
+  const sides = [fanSideReuse(proof, p, q), fanSideReuse(proof, p, r)] as const;
+  const [first, second] = sides;
+  const normal = proof.applications.find((candidate) => candidate.binding.kind === 'plane.normal');
+  if (!first || !second || !normal || normal.output.kind !== 'vector' || first.app === second.app) return { sides, cross: null };
+  const [u, v] = normal.premises.map((ref) => ref.app);
+  if (!((first.app.id === u && second.app.id === v) || (first.app.id === v && second.app.id === u))) return { sides, cross: null };
+  const raw = normal.output.cross ?? normal.output.value;
+  const sign = (first.sign * second.sign * (first.app.id === u ? 1 : -1)) as 1 | -1;
+  return { sides, cross: vEq(app.output.value, sign === 1 ? raw : vNeg(raw)) ? { normal, sign } : null };
+}
+/** Rows a fan triangle prints: the sides it computes itself (the first side of a later triangle is the previous triangle's second) and the product. */
+function fanPrintedRows(reuse: FanReuse, firstTriangle: boolean): number {
+  if (reuse.cross) return 1;
+  return 1 + (firstTriangle && !reuse.sides[0] ? 1 : 0) + (reuse.sides[1] ? 0 : 1);
 }
 
 /** Count matrix and aligned rows, not entries in a formula array. */
@@ -146,6 +188,11 @@ function equationLines(
   lines.push(`\\alpha:\ ${flat ? chain(terms) : `f(${variables.join(',')})`}=d=${radToTex(output.offset)}`);
   return lines;
 }
+const boundaryOf = (proof: CheckedCoordinateProof): Extract<CoordinateOutput, { kind: 'boundary' }> => {
+  const output = proof.applications.find((app) => app.output.kind === 'boundary')?.output;
+  if (output?.kind !== 'boundary') throw new Error('Coordinate template requires a checked section boundary');
+  return output;
+};
 /** Structural envelopes include collective classification, with every application retained. */
 function wholeBlockRows(proof: CheckedCoordinateProof, apps: readonly CoordinateApplication[], c2 = false): number {
   let rows = 0;
@@ -179,8 +226,8 @@ function wholeBlockRows(proof: CheckedCoordinateProof, apps: readonly Coordinate
               ? 2
               : app.binding.kind === 'area.parallelogram-cross' || app.binding.kind === 'vector.sum'
                 ? 1
-                : app.binding.kind === 'area.fan-cross' && app.output.kind === 'vector' && app.output.triangles![0] > 1
-                  ? bases.length - 1
+                : app.binding.kind === 'area.fan-cross' && app.output.kind === 'vector'
+                  ? fanPrintedRows(fanReuse(proof, app, boundaryOf(proof)), app.output.triangles![0] === 1)
                   : bases.length;
     }
     rows += Math.ceil(apps.filter((app) => app.binding.kind === 'edge.meet-authored').length / 3);
@@ -572,19 +619,36 @@ export function createCoordinateTemplate(
               })
               .join('&');
           if (c2) {
-            for (const [side, end] of [
-              [1, q],
-              [2, r],
-            ] as const) {
-              // Consecutive fan triangles share this directed side, already calculated
-              // as the second side of the previous triangle from the same first vertex.
-              if (side === 1 && i > 1) continue;
-              const delta = axes.map((axis): CoordinateScalarSlot => ({ owner: app.id, kind: 'fan-side-component', side, axis }));
-              lines.push(`\\overrightarrow{${edge([p.point, end.point])}}=${tex(end.point)}-${tex(p.point)}=${tuple(delta)}`);
+            const reuse = fanReuse(proof, app, boundary);
+            if (reuse.cross) {
+              // The triangle is the plane's own: its product is the one already computed, with its sign.
+              const raw = reuse.cross.normal.output;
+              if (raw.kind !== 'vector') throw new Error('Foreign plane normal');
+              lines.push(
+                `${name}=${reuse.cross.sign === -1 ? '-' : ''}${raw.cross ? CROSS_SYMBOL : symbol(raw.symbol)}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`,
+              );
+            } else {
+              for (const [side, end] of [
+                [1, q],
+                [2, r],
+              ] as const) {
+                // Consecutive fan triangles share this directed side, already calculated
+                // as the second side of the previous triangle from the same first vertex;
+                // a side that is a plane direction is that vector, not a second subtraction.
+                if ((side === 1 && i > 1) || reuse.sides[side - 1]) continue;
+                const delta = axes.map((axis): CoordinateScalarSlot => ({ owner: app.id, kind: 'fan-side-component', side, axis }));
+                lines.push(`\\overrightarrow{${edge([p.point, end.point])}}=${tex(end.point)}-${tex(p.point)}=${tuple(delta)}`);
+              }
+              const operand = (side: 0 | 1, end: string) => {
+                const reused = reuse.sides[side];
+                if (!reused || reused.app.output.kind !== 'vector') return `\\overrightarrow{${edge([p.point, end])}}`;
+                const vector = symbol(reused.app.output.symbol);
+                return reused.sign === -1 ? `\\left(-${vector}\\right)` : vector;
+              };
+              lines.push(
+                `${name}=${operand(0, q.point)}\\times${operand(1, r.point)}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`,
+              );
             }
-            lines.push(
-              `${name}=\\overrightarrow{${edge([p.point, q.point])}}\\times\\overrightarrow{${edge([p.point, r.point])}}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`,
-            );
           } else
             lines.push(
               `${name}=\\overrightarrow{${edge([p.point, q.point])}}\\times\\overrightarrow{${edge([p.point, r.point])}}`,
@@ -1318,7 +1382,7 @@ export function createCoordinateTemplate(
         name =
           output.origin && output.ends ? [output.origin, output.ends[slot.index]].map(pointName).join('') : slot.index === 2 ? 'h' : 'ℓ';
       else if (slot.kind === 'normal.cross') name = 'm';
-      else if (slot.kind === 'plane.normal') name = 'n';
+      else if (slot.kind === 'plane.normal') name = 'n (α)';
       else if (slot.kind === 'plane.offset') name = 'd';
       else if (slot.kind === 'root.exact') name = 'S';
       else if (slot.kind === 'area.squared') name = 'S²';

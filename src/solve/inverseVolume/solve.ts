@@ -1,9 +1,9 @@
 /** One original inverse question, one bounded algebra proof, and a fresh replay before presentation. */
 import { tr } from '../../i18n/messages';
 import { displayName, escapeName, lengthAnswer, radToTex, rootValue } from '../../math/format';
-import { radEq, RAD_ZERO } from '../../math/rad';
+import { radEq, RAD_ZERO, type Rad } from '../../math/rad';
 import { vEq } from '../../math/vec3';
-import { compete } from '../claim/competition';
+import { compete, ordinaryRenderPlan } from '../claim/competition';
 import { factKey, immutable } from '../claim/identity';
 import { proofContext } from '../claim/policy';
 import { claimPoints, resolvePoint } from '../claim/truth';
@@ -41,7 +41,12 @@ export function prepareInverseVolume(input: SolveInput) {
   return immutable({
     status: 'ready' as const,
     ...prepared,
-    context: proofContext({ chapter: input.chapter ?? 'volumes', method: 'synthetic', allowBeyondSyllabus: false }),
+    context: proofContext({
+      ...(input.curriculum ? { curriculum: input.curriculum } : {}),
+      chapter: input.chapter ?? 'volumes',
+      method: 'synthetic',
+      allowBeyondSyllabus: false,
+    }),
   });
 }
 export function inverseVolumeGoalPolicy(snapshot: ProofSnapshot): GoalProofPolicy {
@@ -73,36 +78,17 @@ export function solveInverseVolume(input: SolveInput, limits?: Partial<SearchLim
   const goal = (claim: Claim) =>
     claim.kind === 'length-sq' &&
     factKey({ ...claim, value: RAD_ZERO }) === factKey({ kind: 'length-sq', segment: task.source.segment, value: RAD_ZERO });
-  const outcome = compete({
-    plans: [
-      {
-        id: 'inverse-volume-canonical-length',
-        snapshot: task.snapshot,
-        rules: INVERSE_VOLUME_RULES,
-        goal,
-        goalPolicy: inverseVolumeGoalPolicy(task.snapshot),
-      },
-    ],
-    registry: INVERSE_VOLUME_RULES,
-    authority: INVERSE_VOLUME_AUTHORITY,
-    context: task.context,
-    renderPolicy: INVERSE_VOLUME_RENDER_POLICY,
-    limits,
-    readValue: (_plan, claim) => (claim.kind === 'length-sq' && goal(claim) ? claim.value : null),
-    equalValues: radEq,
-  });
-  if (outcome.status !== 'proved') return outcome;
-  try {
+  const finalize = (proof: Parameters<typeof renderProof>[1], plan: Parameters<typeof renderProof>[2], value: Rad) => {
     const recovered = recoveredInverseLength(task.source)!;
     const volumeSymbol = input.scale?.kind === 'symbol' ? 'V_0' : 'V';
-    const rendered = renderProof(task.snapshot, outcome.proof, outcome.renderPlan, (block, naming) => {
+    const rendered = renderProof(task.snapshot, proof, plan, (block, naming) => {
       const uses = new Set<string>();
       if (block.grouped)
         for (const app of block.applications) {
           const local = naming.forApplication(app.id);
           for (const claim of [
             ...app.outputs,
-            ...app.premises.map((ref) => outcome.proof.applications.find((parent) => parent.id === ref.app)!.outputs[ref.output]),
+            ...app.premises.map((ref) => proof.applications.find((parent) => parent.id === ref.app)!.outputs[ref.output]),
           ])
             for (const id of claimPoints(task.snapshot, claim)) local.point(id);
         }
@@ -183,12 +169,37 @@ export function solveInverseVolume(input: SolveInput, limits?: Partial<SearchLim
       method: 'synthetic',
       question: tr('Длина отрезка'),
       steps: [...rendered.steps],
-      answerTex: `${target}=${lengthAnswer(rootValue(outcome.value))}`,
+      answerTex: `${target}=${lengthAnswer(rootValue(value))}`,
       cues: [...rendered.steps.at(-1)!.cues],
       warnings: [],
     };
-    return { ...outcome, solution, rendered, status: 'proved' as const };
-  } catch (error) {
-    return { ...outcome, status: 'render-error' as const, error: String(error) };
-  }
+    return { solution, rendered };
+  };
+  const outcome = compete({
+    plans: [
+      {
+        id: 'inverse-volume-canonical-length',
+        requiredChapters: ['volumes'],
+        snapshot: task.snapshot,
+        rules: INVERSE_VOLUME_RULES,
+        goal,
+        goalPolicy: inverseVolumeGoalPolicy(task.snapshot),
+      },
+    ],
+    teaching: { domain: 'inverse-volume' },
+    registry: INVERSE_VOLUME_RULES,
+    authority: INVERSE_VOLUME_AUTHORITY,
+    context: task.context,
+    renderPolicy: INVERSE_VOLUME_RENDER_POLICY,
+    limits,
+    readValue: (_plan, claim) => (claim.kind === 'length-sq' && goal(claim) ? claim.value : null),
+    equalValues: radEq,
+    finalize: (_plan, proof, renderPlan) => {
+      const root = proof.applications.find((app) => app.id === proof.root.app)!.outputs[proof.root.output];
+      if (root.kind !== 'length-sq') throw Error('Wrong inverse length target');
+      return finalize(proof, ordinaryRenderPlan(renderPlan), root.value);
+    },
+  });
+  if (outcome.status !== 'proved') return outcome;
+  return { ...outcome, ...(outcome.finalized as ReturnType<typeof finalize>), status: 'proved' as const };
 }

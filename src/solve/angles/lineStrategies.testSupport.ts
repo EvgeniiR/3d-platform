@@ -50,8 +50,7 @@ export function proveLines(scene: Scene, first: LineRef, second: LineRef, select
   const targetKey = factKey({ kind: 'angle', target, value: { cosSquared: { terms: [] }, cosSign: 0 } });
   const recipes = planLines({ base, question: { kind: 'angle-lines', target }, context: LINE_TEST_CONTEXT });
   const limits = { ...searchLimits() };
-  for (const cap of ['facts', 'applications', 'proposals', 'combinations', 'expansions', 'goals'] as const)
-    limits[cap] = Math.floor(limits[cap] / Math.max(1, recipes.length));
+  // Each fixture certifies its recipe independently under ordinary limits; production shares work in solvePreparedAngle.
   const attempts = recipes.map((recipe) => {
     const snapshot = createFigureSnapshot(scene, selected, recipe.planes, recipe.auxiliaries);
     if (!snapshot) throw new Error('Invalid recipe snapshot');

@@ -17,7 +17,7 @@ built into its own folder of the run (`.runs/<name>/dist-cloud`). The two browse
 because `hasTouch` does not match `(pointer: coarse)` and `isMobile` distorts layout). Shared geometric rules
 need both a unit test and a browser scenario; a deterministic run does not replace a live smoke test of the
 deployed API before a release. Properties are swept, not exemplified: `src/geometry/invariants.regression.test.ts`
-(viewing directions, surface points), `src/solve/printedAnswers.regression.test.ts` (methods agree on one configuration and
+(viewing directions, surface points), `src/solve/printedAnswers.*.regression.test.ts` (methods agree on one configuration and
 match plain float vector algebra, with the answer read back out of `answerTex`; the cap is spread by a fixed
 seed over the whole space), and `e2e/board.spec.ts` for the state a user sees on first open and after reload.
 
@@ -112,10 +112,18 @@ busy» stops appearing in the failure list at all.
 
 ## Running the browser suite
 
-The suite builds the whole application and drives a real Chromium, so it is the expensive
-check: iterate on typecheck and the unit tier, write the spec beside the change, and run it
-once when the change is complete. Two runs on one machine slow each other until tests time out
-for no fault of their own.
+The ordinary browser gate is `npm exec -- playwright test -c playwright.smoke.config.ts`:
+it selects existing startup, reload, touch, disclosure, method and native-worker journeys before
+collection. Run affected specs as well. `npm exec -- playwright test` retains the complete
+functional suite for an explicit broad check; the CI workflow's manual deep dispatch selects it.
+Repeated native-worker latency sampling uses `npm exec -- playwright test -c playwright.performance.config.ts`
+separately, without competing work. The cloud build remains separate because it checks another bundle.
+
+A browser run bundles the production assets before serving them; run `npm run typecheck` once
+before the selected browser scope. `npm run build` combines that check with `build:assets` for
+standalone production builds. A separate build of the same offline bundle is unnecessary. Iterate on typecheck and local contracts, then run the
+selected browser scope once when the change is complete. Two runs on one machine slow each
+other until tests time out for no fault of their own.
 
 - Run specs with `npm exec -- playwright test e2e/x.spec.ts [--workers 1]`. Playwright's own
   options reach it only after the `--`; without it npm consumes them silently and the run
@@ -124,7 +132,7 @@ for no fault of their own.
   extra permission request, which the direct `npm exec` prefix does not.
 - The cloud suite (`e2e/cloud.spec.ts`, `e2e/tasks.spec.ts`) has its own configuration:
   `npm exec -- playwright test -c playwright.cloud.config.ts`. The ordinary run ignores
-  these two specs, and CI runs only the ordinary suite, so run the cloud one after changing the
+  these two specs, and ordinary CI uses the browser smoke, so run the cloud one after changing the
   account, sharing or taskbook interface.
 - The first line of a run says whether a graphics card or the processor draws the scene and
   how many browsers run at once (see below).
@@ -188,29 +196,38 @@ A mixed file keeps its local checks in the unit project and its sweeps in a regr
 | `npm run test:unit` or `npm run test:fast` | Local unit checks, including the file that requires module isolation |
 | `npm run test:related -- <changed source files>` | Unit files that import the changed sources |
 | `npm run test:watch` | Unit checks in watch mode |
-| `npm run test:regression -- [file filter]` | Complete grids and corpus checks, with their full bounds |
+| `npm run test:regression -- [file filter]` | Grids and corpus checks at the size a pull request can afford |
 | `npm run test:integration -- [file filter]` | Database, API and password checks |
-| `npm test` | All three projects; also the CI and deployment gate |
+| `npm test` | Local unit and backend integration contracts; the ordinary CI and deployment gate |
+| `npm run test:deep` | All projects with `DEEP=1`: every sampled-down regression sweep at its full size; explicit manual verification |
 
-Iterate on related unit files and the affected regression or integration files, then run
-`npm test` once when the work is complete. Selecting the unit project excludes the expensive
+Iterate on related unit files and affected regression or integration files, then run the ordinary
+`npm test` gate when the work is complete. After a correction, recheck failures and affected
+contracts; do not repeat a whole successful sequence. Broad sweeps remain available through
+`test:deep` and the CI workflow's manual deep dispatch. Selecting projects excludes expensive
 files before collection; it does not thin a sweep or weaken an assertion. Every test and hook
 has a 60 s budget (`vitest.config.ts`); a longer sweep states its own timeout. The default pool
 uses at most eight workers to bound duplicate solver caches and database memory; Vitest's
 `--maxWorkers` overrides it for a dedicated run.
 
+A regression sweep that samples a larger domain in the default tier states its reduction beside its
+constants and takes the full size from `DEEP` (`src/test/deep.testSupport.ts`); every cell the default
+tier skips is checked with `DEEP=1`.
+
 Expensive grids run in setup hooks only when their suite is selected, and yield with
 `yieldSweep` (`src/test/sweep.ts`) between cells so the worker can deliver RPC messages;
 large domains use separate test parts that retain every cell.
 
-`e2e/solver-runtime.spec.ts` fixes representative and independently assigned held-out public tasks, checks live camera rendering during native worker execution, and attaches raw cold/warm latency observations with context, per-method effective budgets, cap hits and explicit pre-search refusals; it establishes no machine-independent solve-time SLA.
+The explicit performance configuration runs `e2e/solver-runtime.spec.ts`, which fixes representative and independently assigned held-out public tasks, checks live camera rendering during native worker execution, and attaches raw cold/warm latency observations with context, per-method effective budgets, cap hits and explicit pre-search refusals; it establishes no machine-independent solve-time SLA. The runtime CLI exposes its fixed development corpus with `--manifest`, measures a small baseline with `--focused`, and enables nested inclusive/exclusive phase observations with `--profile on`; unexecuted phases remain explicitly unavailable; internal checked-goal, actually formatted proof and final selection milestones are scoped separately to the selected method and alternatives, while worker/UI delivery remains unmeasured.
 
 `npm run --silent solve:dump` collects deterministic printed solver records (or historical tuples with `-- --format tuples`), `npm run --silent solve:stats -- <dump.json>` summarizes either format, and `npm run solve:bench` checks the reference benchmark; `npm run --silent solve:coverage -- --help` describes source-labelled task and task–method coverage maps with explicit unmeasured cases, mathematical refusal boundaries and school-proof evidence, while `--source configurations --manifest` enumerates its declared finite domain without solving.
 
-Within each project, a worker reuses modules between files because importing the solver
-graph for every file costs more than many of the tests. A file that changes the interface language must not leave it changed (the first setup
-file resets it), and a file that needs a fresh module graph is listed in `vitest.config.ts`
-with the reason. The task book solved for the corpus tests is kept per worker and language
+A worker reuses modules between files because importing the solver graph for every file costs
+more than many of the tests (Vitest takes the isolation from the root configuration, so
+`vitest.config.ts` shares modules and `vitest.isolated.config.ts` runs each file in a fresh
+process; `scripts/vitest.mjs`, behind the npm scripts, runs both). A file that changes the
+interface language must not leave it changed (the first setup file resets it), and a file that
+mocks a module or needs a fresh module graph is listed in `vitest.shared.ts` with the reason. The task book solved for the corpus tests is kept per worker and language
 (`librarySolutions`), so a test reads it and does not change it. One library entry solved by
 one method is `librarySolve` (`src/tasks/libraryCorpus.testSupport.ts`): it solves the entry's
 shared input, which the solver keeps per method, chapter, scale kind and language, so a sweep

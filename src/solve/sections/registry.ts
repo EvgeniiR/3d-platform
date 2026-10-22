@@ -1,3 +1,4 @@
+import { QUALITATIVE_RELATION_RULES } from '../rules/qualitativeRelations';
 import { regularMidpointSectionAreaPlanner } from './regularSectionAreaStrategies';
 import { SECTION_PARALLELOGRAM_TRACE_RULES } from '../rules/sectionParallelogramTrace';
 import { POLYGON_PARTITION_RULES } from '../rules/polygonPartitions';
@@ -69,6 +70,7 @@ export function composeSectionRules(...families: readonly RuleRegistry[]): RuleR
   return Object.freeze([...unique.values()]);
 }
 export const SECTION_RULES = composeSectionRules(
+  QUALITATIVE_RELATION_RULES,
   POINT_PLANE_RULES,
   ELEMENTARY_METRIC_RULES,
   ANGLE_METRIC_RULES,

@@ -16,11 +16,23 @@ import { givenPlane, planeOfSlot } from './givenPlane';
 import { getMethodOptions } from './methods';
 import { solve } from './solvers';
 import { withVertexProofs } from './sectionVertexRatios';
-import { traceConstruction, traceOnPlane } from './traces';
+import { measureTraceSection, proveTraceVertices } from './traceMeasurement';
+import { presentPublicSolution } from './publicPresentation';
+import { solveTraces, traceConstruction, traceOnPlane } from './traces';
 import { TRACE_NO_START, TRACE_STUCK, TRACE_VERTEX_UNSUPPORTED } from './traceTypes';
-import { NOTE_BUDGET, type Pt, type SolveInput } from './types';
+import { NOTE_BUDGET, type Pt, type Solution, type SolveInput, type TaskKind } from './types';
 import { routeCost } from './routes';
 import { checkHow, constructionSteps, fixture, statedInput } from './traces.testSupport';
+
+/**
+ * The face-by-face construction engine behind the trace method. Public dispatch reaches it for inputs the school framework does
+ * not take and for a saved route; for a task the school framework proves, the public trace method prints that proof instead,
+ * so the case-by-case checks of the construction itself call the engine here.
+ */
+function legacyTraces(kind: TaskKind, input: SolveInput): { ok: true; solution: Solution } | { ok: false; error: string } {
+  const outcome = solveTraces(kind, { ...input, method: 'traces' }, measureTraceSection, proveTraceVertices);
+  return outcome.ok ? { ok: true, solution: presentPublicSolution(kind, input, outcome.solution, false) } : outcome;
+}
 
 describe('the parallel traces of the textbook sections', () => {
   const at = (data: SolveInput, name: string): V3 => data.allPoints!.find((point) => point.name === name)!.position;
@@ -34,7 +46,7 @@ describe('the parallel traces of the textbook sections', () => {
     return data;
   }
   function traced(data: SolveInput, area: string): string[] {
-    const result = solve('section', { ...data, method: 'traces' });
+    const result = legacyTraces('section', data);
     const coordinate = solve('section', { ...data, method: 'coordinate' });
     expect(result.ok, result.ok ? '' : result.error).toBe(true);
     expect(coordinate.ok).toBe(true);
@@ -100,13 +112,15 @@ describe('the parallel traces of the textbook sections', () => {
     }
   });
 
-  it('draws the trace on BB₁C₁C through K parallel to an edge, since the plane A₁D₁K holds A₁D₁', () => {
+  it('draws one trace parallel to the trace on the opposite face, since the plane A₁D₁K meets CC₁D₁D in D₁K', () => {
     const data = section('cube', { a: '4' }, [['K', (d) => vMid(at(d, 'C'), at(d, 'C1'))]], ['A1', 'D1', 'K']);
+    // The walk through BB₁C₁C parallel to B₁C₁ (the given edge A₁D₁ lies in the plane) costs the same; the construction
+    // provenance orders equal-cost walks (D-100), and the walk chosen draws AA₁B₁B parallel to D₁K.
     expect(traced(data, '8\\sqrt{5}')).toEqual([
       'След на грани AA₁D₁D',
       'След на грани CC₁D₁D',
-      'След на грани BB₁C₁C параллелен B₁C₁',
-      'След на грани AA₁B₁B',
+      'След на грани AA₁B₁B параллелен D₁K',
+      'След на грани BB₁C₁C',
     ]);
   });
 
@@ -236,7 +250,7 @@ describe('the trace method from the parallels of a plane given by parallelism', 
     return { ...data, slots: { plane: plane.through }, planes: { plane } };
   }
   function traced(data: SolveInput): { titles: string[]; steps: import('./types').SolutionStep[] } {
-    const result = solve('section', { ...data, method: 'traces' });
+    const result = legacyTraces('section', data);
     const coordinate = solve('section', { ...data, method: 'coordinate' });
     expect(result.ok, result.ok ? '' : result.error).toBe(true);
     expect(coordinate.ok).toBe(true);
@@ -293,18 +307,21 @@ describe('the trace method from the parallels of a plane given by parallelism', 
     const a = traced(
       field('cube', { a: '6' }, [['M', (d) => between(at(d, 'A'), at(d, 'A1'), 1n, 2n)]], ['M', 'A', 'B', 'C', 'D'], 'parallel-plane'),
     );
+    // Going round the base either way costs the same (three parallels and one trace by two known points); the construction
+    // provenance orders equal-cost walks (D-100), and the walk chosen goes AB, BC, CD.
     expect(a.titles).toEqual([
       'След на грани AA₁B₁B параллелен AB',
-      'След на грани AA₁D₁D параллелен AD',
+      'След на грани BB₁C₁C параллелен BC',
       'След на грани CC₁D₁D параллелен CD',
-      'След на грани BB₁C₁C',
+      'След на грани AA₁D₁D',
     ]);
     expect(a.steps[0].note).toContain(
       'Плоскости α и (ABCD) параллельны по условию, а плоскость грани AA₁B₁B пересекает (ABCD) по прямой AB',
     );
     // б: parallel to A₁BD — its lines lie in the faces opposite the ones through M.
     const b = traced(field('cube', { a: '6' }, [['M', (d) => vMid(at(d, 'C'), at(d, 'C1'))]], ['M', 'A1', 'B', 'D'], 'parallel-plane'));
-    expect(b.titles).toEqual(['След на грани BB₁C₁C параллелен A₁D', 'След на грани A₁B₁C₁D₁ параллелен BD', 'След на грани CC₁D₁D']);
+    // The mirror walk (A₁D, then A₁B) costs the same as the one through BD; the equal-cost tie goes to the construction provenance.
+    expect(b.titles).toEqual(['След на грани BB₁C₁C параллелен A₁D', 'След на грани CC₁D₁D параллелен A₁B', 'След на грани A₁B₁C₁D₁']);
     // The line lies in the plane α is parallel to and in a face parallel to the one drawn on: a line parallel to two intersecting planes is parallel to their intersection.
     expect(b.steps[0].note).toContain(
       'Прямая A₁D лежит в плоскости (A₁BD), параллельной α, и в грани AA₁D₁D, параллельной грани BB₁C₁C (противоположные грани куба), поэтому она параллельна обеим плоскостям.',
@@ -348,7 +365,7 @@ describe('the trace method from the parallels of a plane given by parallelism', 
       traced(
         field('tetrahedron', { a: '6' }, [['M', (data) => vMid(at(data, 'D'), at(data, 'A'))]], ['M', 'A', 'B', 'C'], 'parallel-plane'),
       ).titles,
-    ).toEqual(['След на грани ABD параллелен AB', 'След на грани ACD параллелен AC', 'След на грани BCD']);
+    ).toEqual(['След на грани ABD параллелен AB', 'След на грани BCD параллелен BC', 'След на грани ACD']);
     // е: a box through M on B₁C₁ parallel to ACD₁.
     expect(
       traced(
@@ -360,7 +377,7 @@ describe('the trace method from the parallels of a plane given by parallelism', 
           'parallel-plane',
         ),
       ).titles,
-    ).toEqual(['След на грани A₁B₁C₁D₁ параллелен AC', 'След на грани BB₁C₁C параллелен AD₁', 'След на грани AA₁B₁B']);
+    ).toEqual(['След на грани A₁B₁C₁D₁ параллелен AC', 'След на грани AA₁B₁B параллелен CD₁', 'След на грани BB₁C₁C']);
   });
 
   it('draws a plane through one point and two parallels from both of them', () => {
@@ -420,7 +437,7 @@ describe('the trace method from the parallels of a plane given by parallelism', 
 
   it('a plane through a vertex parallel to the opposite base is that base, and says why', () => {
     const data = field('prism', { n: '3', a: '6', h: '4' }, [], ['A1', 'A', 'B', 'C'], 'parallel-plane');
-    const result = solve('section', { ...data, method: 'traces' });
+    const result = legacyTraces('section', data);
     expect(result.ok, result.ok ? '' : result.error).toBe(true);
     if (!result.ok) return;
     const step = result.solution.steps[0];
@@ -500,30 +517,31 @@ describe('the trace method on the task book', () => {
   }
 
   it('walks the hexagonal section of a cube face by face, continuing an edge only where no parallel serves', () => {
-    const result = solve('section', { ...taskInput('cube-section-hexagon'), method: 'traces' });
+    const result = legacyTraces('section', taskInput('cube-section-hexagon'));
     expect(result.ok, result.ok ? '' : result.error).toBe(true);
     if (!result.ok) return;
     const titles = result.solution.steps.map((step) => step.title);
     expect(titles[0]).toBe('След на грани ABCD');
     expect(result.solution.steps[0].lines[0]).toBe('\\alpha=(MNK)');
-    // The edge CD is continued to the trace MN in the step that draws MN, as the board marks
-    // it: six traces and no step of its own (it was seven steps before continuations were marked).
+    // The edge BB₁ is continued to the trace NK in the step that draws NK, as the board marks it, and the next step uses the
+    // point: six traces and no step of its own (it was seven steps before continuations were marked).
     expect(titles.filter((title) => title.startsWith('Продолжаем ребро'))).toEqual([]);
     expect(titles.filter((title) => title.startsWith('След на грани'))).toHaveLength(6);
     expect(constructionSteps(result.solution.steps)).toHaveLength(6);
     // The opposite faces of the cube carry the traces MN and NK across.
     expect(titles).toContain('След на грани A₁B₁C₁D₁ параллелен MN');
     expect(titles).toContain('След на грани AA₁D₁D параллелен NK');
-    const base = result.solution.steps[0];
-    expect(base.lines).toContain('MN\\cap CD=X');
-    expect(base.note).toContain('Продолжим CD до пересечения со следом — точка X.');
+    const base = result.solution.steps[1];
+    expect(titles[1]).toBe('След на грани BB₁C₁C');
+    expect(base.lines).toContain('NK\\cap BB_{1}=X');
+    expect(base.note).toContain('Продолжим BB₁ до пересечения со следом — точка X.');
     expect(base.cues.filter((cue) => cue.kind === 'segment' && cue.dashed).length).toBeGreaterThanOrEqual(2);
-    expect(base.cues.some((cue) => cue.kind === 'segment' && cue.dashed && cue.label === 'CX')).toBe(true);
+    expect(base.cues.some((cue) => cue.kind === 'segment' && cue.dashed && cue.label === 'BX')).toBe(true);
     expect(base.cues.some((cue) => cue.kind === 'point' && cue.label === 'X')).toBe(true);
     // The step declares what it built itself; X is marked where it is first shown.
     expect(base.defines).toBeUndefined();
-    expect(result.solution.steps.find((step) => step.title === 'След на грани CC₁D₁D')!.lines).toContain(
-      'X\\in\\overleftrightarrow{CD}\\subset(CC_{1}D_{1}D)',
+    expect(result.solution.steps.find((step) => step.title === 'След на грани AA₁B₁B')!.lines).toContain(
+      'X\\in\\overleftrightarrow{BB_{1}}\\subset(AA_{1}B_{1}B)',
     );
     const close = result.solution.steps.findIndex((step) => step.id === 'traces-close');
     expect(titles[close]).toBe('Замыкаем многоугольник сечения');
@@ -531,9 +549,9 @@ describe('the trace method on the task book', () => {
     const lemmas = result.solution.steps.filter((step) => step.id.startsWith('trace-similarity-'));
     expect(lemmas.map((step) => step.id)).toEqual([
       'trace-similarity-X',
-      'trace-similarity-P3',
-      'trace-similarity-P2',
       'trace-similarity-P1',
+      'trace-similarity-P2',
+      'trace-similarity-P3',
     ]);
     expect(result.solution.steps.findIndex((step) => step === lemmas[0])).toBeGreaterThan(close);
     expect(titles.filter((title) => title.startsWith('Пересечение с ребром'))).toEqual([]);
@@ -557,7 +575,7 @@ describe('the trace method on the task book', () => {
   });
 
   it('§9, example 3: the parallel through M marks its meeting with DD₁ in the step that draws it', () => {
-    const result = solve('section', { ...taskInput('supplement1-cube-hexagon'), method: 'traces' });
+    const result = legacyTraces('section', taskInput('supplement1-cube-hexagon'));
     expect(result.ok, result.ok ? '' : result.error).toBe(true);
     if (!result.ok) return;
     const construction = constructionSteps(result.solution.steps);
@@ -607,19 +625,24 @@ describe('the trace method on the task book', () => {
   });
 
   it('builds the diagonal section of a box through a parallel, and refuses a parallel it would have to prove', () => {
-    const box = solve('section', { ...taskInput('school-box-diagonal-section'), method: 'traces' });
+    const box = legacyTraces('section', taskInput('school-box-diagonal-section'));
     expect(box.ok, box.ok ? '' : box.error).toBe(true);
     if (box.ok) expect(box.solution.steps.map((step) => step.title)).toContain('След на грани A₁B₁C₁D₁ параллелен AC');
     // The plane through the midpoints of SA, SB, SC is parallel to the base: its trace on a
     // side face needs MN ∥ AB, which the midline theorem gives and the figure does not.
+    // The construction by faces alone still refuses it, with its reason; the public trace method proves the midline
+    // parallel in the school argument and offers the section.
+    const stuck = traceConstruction(taskInput('school-pyramid4-parallel-midsection'));
+    expect(stuck.ok).toBe(false);
+    if (!stuck.ok) {
+      expect(stuck.error.startsWith(TRACE_STUCK)).toBe(true);
+      expect(stuck.error).toContain('только одна точка секущей плоскости — M');
+      expect(stuck.error).toContain('нужно отдельно доказать новое направление или добавить вспомогательное построение');
+    }
     const pyramid = getMethodOptions('section', taskInput('school-pyramid4-parallel-midsection')).find(
       (option) => option.method === 'traces',
     )!;
-    expect(pyramid.available).toBe(false);
-    expect(pyramid.reason!.startsWith(TRACE_STUCK)).toBe(true);
-    expect(pyramid.reason).toContain('только одна точка секущей плоскости — M');
-    expect(pyramid.reason).toContain('вспомогательной плоскостью');
-    expect(pyramid.reason).toContain('координатно-векторный');
+    expect(pyramid.available).toBe(true);
   });
 
   it('refuses a start when no pair of the points shares a face, and refuses contacts and round bodies', () => {
@@ -780,7 +803,13 @@ describe('the routes of the task book', () => {
     if (!solved.ok) return;
     if (solved.diagnostics?.kind === 'semantic-proof') {
       // A theorem-complete school trace may supply an additional diagonal route.
-      expect(solved.solution.route).toEqual(solved.solution.routes?.[0].code ?? construction.code);
+      if (solved.solution.routes) expect(solved.solution.route).toEqual(solved.solution.routes[0].code);
+      else {
+        // The single offered route is the one of the school proof: the faces alone, or the diagonal planes it draws by name.
+        expect(solved.solution.route).toMatchObject({ kind: 'traces' });
+        const route = solved.solution.route;
+        if (route?.kind === 'traces') for (const section of route.sections) expect(section.length).toBeGreaterThanOrEqual(3);
+      }
       if (!solved.solution.routes) return;
     } else {
       if (construction.routes.length < 2) {
@@ -1004,14 +1033,15 @@ describe('the plane and a segment on an edge, by traces', () => {
     ).toBe(true);
   });
 
-  it('does not solve for a meeting point the statement gives: the share of the given midpoint is the ratio, in two steps', () => {
+  it('does not solve for a meeting point the statement gives: the share of the given midpoint is the ratio', () => {
     const data = statedInput('pyramid', { n: '3', a: '6', h: '6' }, [['M', 'A', 'B']], { plane: ['C', 'S', 'M'], from: ['A'], to: ['B'] });
     for (const method of ['traces', 'coordinate'] as const) {
       const result = solve('segment-plane-ratio', { ...data, method });
       expect(result.ok, result.ok ? '' : result.error).toBe(true);
       if (!result.ok) continue;
       expect(result.solution.answerTex, method).toBe('AM:MB = 1:1');
-      expect(result.solution.steps, method).toHaveLength(2);
+      // The trace method argues from the point's own definition in one school step; the coordinate method keeps two.
+      expect(result.solution.steps, method).toHaveLength(method === 'traces' ? 1 : 2);
       // No step builds M: it is the statement's point, and a step that «finds» it would name one letter twice.
       expect(
         result.solution.steps.some((step) => step.defines === 'M'),
@@ -1074,7 +1104,7 @@ describe('the plane and a segment on an edge, by traces', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error).toContain(
-        'Метод следов не находит, где плоскость пересекает отрезок BD₁: он умеет это только для отрезка на ребре фигуры.',
+        'Для отрезка BD₁ платформа пока не получает полного школьного построения точки пересечения с плоскостью.',
       );
       expect(result.error.endsWith('Выберите координатно-векторный метод.')).toBe(true);
     }

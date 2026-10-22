@@ -1,4 +1,8 @@
-/** Native solids or a checked selected-body partition authorize each complete pyramid formula. */
+/**
+ * Native solids, a checked selected-body partition or a certified selected prism or pyramid authorize each
+ * complete volume formula. A selected prism is the hull of a convex base and its translate along a normal;
+ * a selected pyramid is the hull of a convex base and an apex above its plane.
+ */
 import { radDiv, radFromInt, radMul, radSign } from '../../math/rad';
 import { compare, factKey } from '../claim/identity';
 import type { Claim, Cycle, FigureSource, RuleBinding, RuleRegistry, RuleView } from '../claim/types';
@@ -13,6 +17,27 @@ const nativeVertices = (figure: FigureSource) => [...new Set(sectionNativeFaces(
 const sameVertices = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && new Set(a).size === a.length && a.every((point) => b.includes(point));
 
+const setOf = (points: readonly string[]) => new Set(points);
+const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every((point) => b.has(point));
+
+/**
+ * The vertex set of a selected body is exactly its base and either the translate of that base or one apex;
+ * the premises below make the remaining hull-shape claim, never a coordinate coincidence.
+ */
+const topOf = (binding: SolidBinding): Cycle | undefined => (binding.kind === 'solid.prism-volume' ? binding.top : undefined);
+function selectedShape(binding: SolidBinding): 'prism' | 'pyramid' | null {
+  const base = setOf(binding.base);
+  if (base.size < 3 || base.size !== binding.base.length || base.has(binding.apex) || binding.apex === binding.foot) return null;
+  const vertices = setOf(binding.vertices);
+  if (binding.kind === 'solid.pyramid-volume')
+    return vertices.size === base.size + 1 && vertices.has(binding.apex) && [...base].every((point) => vertices.has(point))
+      ? 'pyramid'
+      : null;
+  const top = topOf(binding);
+  if (!top || top.length !== binding.base.length || top[0] !== binding.apex || binding.base[0] !== binding.foot) return null;
+  const all = setOf([...binding.base, ...top]);
+  return all.size === 2 * base.size && sameSet(all, vertices) ? 'prism' : null;
+}
 /** The complete vertex set and the actual native base exclude selected hulls and diagonal sections. */
 function nativeShape(figure: FigureSource, binding: SolidBinding): boolean {
   const vertices = nativeVertices(figure);
@@ -28,10 +53,16 @@ function nativeShape(figure: FigureSource, binding: SolidBinding): boolean {
   if (figure.kind === 'general-pyramid') return binding.apex === figure.apex && key === cycleKey(figure.base.cycle);
   if (figure.kind === 'regular-pyramid') return binding.apex === figure.apex && key === cycleKey(figure.base);
   return (
-    figure.kind === 'regular-tetrahedron' &&
+    (figure.kind === 'regular-tetrahedron' || figure.kind === 'six-edge-tetrahedron') &&
     figure.vertices.includes(binding.apex) &&
     sectionNativeFaces(figure).some((base) => !base.includes(binding.apex) && cycleKey(base) === key)
   );
+}
+
+/** True when the binding names a native solid; a selected prism or pyramid is a different, premise-certified shape. */
+export function isNativeSolidShape(snapshot: Parameters<typeof validateFigureSource>[0], binding: SolidBinding): boolean {
+  const figure = validateFigureSource(snapshot);
+  return !!figure && nativeShape(figure, binding);
 }
 
 function* bindings(kind: SolidId, view: RuleView): Iterable<SolidBinding> {
@@ -72,7 +103,8 @@ function hypotheses(snapshot: RuleView['snapshot'], binding: SolidBinding, facts
         c.plane === binding.basePlane &&
         sameVertices(binding.vertices, [binding.apex, ...binding.base]),
     );
-  if (!figure || (!nativeShape(figure, binding) && !partition) || binding.apex === binding.foot) return null;
+  const selected = figure && !partition && !nativeShape(figure, binding) ? selectedShape(binding) : null;
+  if (!figure || (!nativeShape(figure, binding) && !partition && !selected) || binding.apex === binding.foot) return null;
   const area = findClaim(facts, 'polygon-area-sq', (claim) => cycleKey(claim.cycle) === cycleKey(binding.base) && radSign(claim.value) > 0);
   const height = findClaim(
     facts,
@@ -80,9 +112,18 @@ function hypotheses(snapshot: RuleView['snapshot'], binding: SolidBinding, facts
     (claim) => sameLine(claim.segment, [binding.apex, binding.foot]) && radSign(claim.value) > 0,
   );
   if (!area || !height) return null;
+  const expected: Claim | null =
+    selected === 'prism'
+      ? { kind: 'prism-body', base: binding.base, top: topOf(binding)! }
+      : selected === 'pyramid'
+        ? { kind: 'pyramid-body', base: binding.base, apex: binding.apex }
+        : null;
+  const body = expected ? facts.find((fact) => factKey(fact) === factKey(expected)) : undefined;
+  if (selected && !body) return null;
   return [
     area,
     ...(partition ? [partition] : []),
+    ...(body ? [body] : []),
     ...[...new Set([...binding.base, binding.foot])].map((point): Claim => ({ kind: 'in-plane', point, plane: binding.basePlane })),
     { kind: 'line-perp-plane', line: line(binding.apex, binding.foot), plane: binding.basePlane },
     height,
@@ -97,14 +138,18 @@ function formula(kind: SolidId) {
     print: 'step',
     bindings: (view) => bindings(kind, view),
     hypotheses,
-    conclude(_snapshot, binding, premises) {
+    conclude(snapshot, binding, premises) {
+      const figure = validateFigureSource(snapshot);
       const area = premises[0],
         height = premises.at(-1)!;
       if (area.kind !== 'polygon-area-sq' || height.kind !== 'length-sq') return null;
       const product = radMul(area.value, height.value);
       const value = kind === 'solid.prism-volume' ? product : radDiv(product, radFromInt(9))!;
       return result({
-        kind: premises.some((c) => c.kind === 'bipyramid-partition') ? 'polyhedron-volume-sq' : 'solid-volume-sq',
+        kind:
+          premises.some((c) => c.kind === 'bipyramid-partition') || !figure || !nativeShape(figure, binding)
+            ? 'polyhedron-volume-sq'
+            : 'solid-volume-sq',
         vertices: binding.vertices,
         value,
       });
