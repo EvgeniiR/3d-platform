@@ -169,6 +169,7 @@ describe('the precedence of the strip', () => {
       mode: null,
       message: 'Подготавливаем решение…',
       kind: 'default',
+      taskFallback: true,
     });
   });
 
@@ -183,6 +184,21 @@ describe('the precedence of the strip', () => {
     expect(stripStatus({ ...resting(), task: ready }).message).toBe('hint:«Разбор решения»');
     expect(stripStatus(resting()).message).toContain('фигуру слева или задачу справа');
     expect(stripStatus({ ...resting(), bothColumnsOpen: false }).message).toBe('Выберите задачу или построение');
+  });
+
+  it('marks ordinary task guidance without marking warnings, tools or selection instructions', () => {
+    const task = { ready: true, methodUnavailable: false, solutionReadable: true };
+    expect(stripStatus({ ...resting(), task }).taskFallback).toBe(true);
+    expect(stripStatus({ ...resting(), task: { ...task, solutionReadable: false } }).taskFallback).toBe(true);
+    for (const changes of [
+      { task: { ...task, methodUnavailable: true } },
+      { templateError: 'Invalid source' },
+      { mode: 'points' as const },
+      { mode: 'draw' as const, pendingSegmentStart: 'a' },
+      { selectionStatus: () => ({ mode: 'Selection', message: 'Selected point' }) },
+    ]) {
+      expect(stripStatus({ ...resting(), task, ...changes }).taskFallback).toBeUndefined();
+    }
   });
 });
 

@@ -282,7 +282,7 @@ export const EXACT_EXTRACTION_LIMITS: ExactExtractionLimits = Object.freeze({
   records: 65_536,
   bytes: 8 * 1024 * 1024,
 });
-export interface ExactExtractionStats extends ExactExtractionLimits {
+interface ExactExtractionStats extends ExactExtractionLimits {
   readonly rawSupports: number;
   readonly cycles: number;
   readonly depthExcluded: number;

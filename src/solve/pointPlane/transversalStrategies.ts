@@ -43,7 +43,7 @@ function diagonalMidpointIncidence(plan: DistanceComposition, cycle: Square, cen
 }
 
 /** Central reflection followed by a perpendicular section, applicable to a parallelogram and a normal at its opposite vertex. */
-export function reflectedSectionDistance(base: ProofSnapshot, cycle: Square, apex: string, plane: string): DistanceRecipe | null {
+function reflectedSectionDistance(base: ProofSnapshot, cycle: Square, apex: string, plane: string): DistanceRecipe | null {
   const plan = new DistanceComposition(base),
     m = plan.metric,
     [a, b, c, d] = cycle,
@@ -90,7 +90,7 @@ export function reflectedSectionDistance(base: ProofSnapshot, cycle: Square, ape
 }
 
 /** Tetrahedron volume from an independent supporting triangle and normal, followed by the area of the requested base. */
-export function independentBaseHeightDistance(
+function independentBaseHeightDistance(
   base: ProofSnapshot,
   point: string,
   plane: string,

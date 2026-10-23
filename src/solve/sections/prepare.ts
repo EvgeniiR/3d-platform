@@ -1,6 +1,6 @@
 import { observePhase } from '../observation';
 import { freezeConstructorCatalogue, SECTION_CONSTRUCTOR_LIMITS } from '../planning/constructorCatalogue';
-import { generateSectionAreaProposals, sectionConstructionKey } from './goalGeneration';
+import { generateSectionAreaProposals, normalizeSectionBoundaryObligations, sectionConstructionKey } from './goalGeneration';
 import { generateSectionKindProposals } from './kindGoalGeneration';
 import { sourceTraceSectionBoundaries } from './sourceTraceSectionStrategies';
 import { sectionBoundaryInventory } from '../rules/sectionBoundaryInventory';
@@ -10,6 +10,7 @@ import { vCross, vDot, vEq, vIsZero, vSub } from '../../math/vec3';
 import { resolveScene } from '../../model/resolveScene';
 import { freezeSnapshot, immutable, semanticPlaneId, stableKey } from '../claim/identity';
 import { proofContext } from '../claim/policy';
+import { finiteMetadataEnvelope } from '../claim/finitePlanCatalogue';
 import { figureVertices } from '../claim/sectionTruth';
 import { resolvePlane } from '../claim/truth';
 import type { ProofContext, ProofSnapshot, Triple } from '../claim/types';
@@ -151,6 +152,143 @@ export function prepareSectionSource(
   return { status: 'ready' as const, base, context, question, capability, inventory, scene, selected };
 }
 
+export type PreparedSectionSource = Extract<ReturnType<typeof prepareSectionSource>, { status: 'ready' }>;
+
+/** Structural/UTF-16 input accounting; this is separate from factor bytes and process heap memory. */
+export const SECTION_RETAINED_WORLD_BYTES = 64 * 1024 * 1024;
+export class SectionWorldCacheCapacity extends Error {
+  constructor(
+    readonly requiredBytes: number,
+    readonly ceilingBytes: number,
+  ) {
+    super('Section retained world cache capacity');
+  }
+}
+/** One admitted source interns full construction worlds; equal point vectors never merge different plane declarations. */
+export function createSectionWorldInterner(source: PreparedSectionSource, cache?: { readonly retainedBytes: number }) {
+  if (
+    cache &&
+    (!Number.isSafeInteger(cache.retainedBytes) || cache.retainedBytes < 0 || cache.retainedBytes > SECTION_RETAINED_WORLD_BYTES)
+  )
+    throw Error('Invalid retained world cache ceiling');
+  const estimateCacheBytes = !!cache;
+  const { base, question, inventory, scene, selected } = source;
+  const audits = new Map<string, ReturnType<typeof freezeConstructorCatalogue>>();
+  const snapshots = new Map<string, ProofSnapshot>();
+  let requests = 0,
+    reused = 0,
+    examined = 0,
+    snapshotBytesEstimate = 0,
+    auditBytesEstimate = 0,
+    snapshotPeakBytesEstimate = 0,
+    auditPeakBytesEstimate = 0,
+    retainedBytes = 0,
+    retainedPeakBytes = 0;
+  let retainedObjects = new WeakSet<object>();
+  // These are checked-input structural/UTF-16 estimates, not JavaScript heap measurements.
+  // The new acquisition admits <=512 distinct worlds; each estimated object has the ordinary 16 MiB data envelope.
+  const estimate = (value: unknown) => (estimateCacheBytes ? finiteMetadataEnvelope(value).borrowedBytes : 0);
+  const shareRecord = <T>(record: Readonly<Record<string, T>>, common: Readonly<Record<string, T>>) =>
+    Object.fromEntries(
+      Object.entries(record).map(([key, value]) => [
+        key,
+        Object.hasOwn(common, key) && stableKey(common[key]) === stableKey(value) ? common[key] : value,
+      ]),
+    );
+  const reserve = (key: string, value: unknown) => {
+    if (!cache) return;
+    const added = new Set<object>();
+    // Match the admitted input metric, sharing only actual object identities across retained worlds.
+    // Map entry/key estimates are additional logical accounting; none of these numbers measure heap use.
+    const walk = (item: unknown): number => {
+      if (typeof item === 'string') return 2 * item.length;
+      if (typeof item === 'bigint') return 2 * item.toString().length;
+      if (!item || typeof item !== 'object' || retainedObjects.has(item) || added.has(item)) return 0;
+      added.add(item);
+      const keys = Object.getOwnPropertyNames(item);
+      return 24 + 16 * keys.length + keys.reduce((sum, name) => sum + 2 * name.length + walk(Reflect.get(item, name)), 0);
+    };
+    const bytes = 48 + 2 * key.length + walk(value),
+      required = retainedBytes + bytes;
+    if (required > cache.retainedBytes) throw new SectionWorldCacheCapacity(required, cache.retainedBytes);
+    for (const object of added) retainedObjects.add(object);
+    retainedBytes = required;
+    retainedPeakBytes = Math.max(retainedPeakBytes, retainedBytes);
+  };
+  const keyOf = (recipe: SectionPlanRecipe) => stableKey([recipe.auxiliaries, recipe.planes, recipe.goalCorners]);
+  const audit = (recipe: SectionPlanRecipe) => {
+    validateSectionRecipeInventory(source, recipe);
+    requests++;
+    const key = keyOf(recipe),
+      known = audits.get(key);
+    if (known) {
+      reused++;
+      return { ...known, examined: 0 };
+    }
+    const result = immutable(freezeConstructorCatalogue(base, recipe.auxiliaries, recipe.goalCorners));
+    examined += result.examined;
+    const bytes = estimate(result);
+    reserve(key, result);
+    audits.set(key, result);
+    auditBytesEstimate += bytes;
+    auditPeakBytesEstimate = Math.max(auditPeakBytesEstimate, auditBytesEstimate);
+    return result;
+  };
+  return Object.freeze({
+    audit,
+    plan(recipe: SectionPlanRecipe): PreparedSectionPlan {
+      const checked = audit(recipe);
+      if (!checked.ok) throw Error(`Unsupported section construction: ${checked.reason}`);
+      const key = keyOf(recipe);
+      let snapshot = snapshots.get(key);
+      if (!snapshot) {
+        const assembled = createFigureSnapshot(scene, selected, { ...recipe.planes, ...base.planes }, recipe.auxiliaries);
+        if (!assembled) throw Error('Invalid section recipe definitions');
+        const { id: _id, ...data } = assembled;
+        snapshot = freezeSnapshot({
+          ...data,
+          // Reuse only byte-identical common declarations; the full plane world and snapshot remain distinct.
+          points: shareRecord(data.points, base.points),
+          sources: data.sources && base.sources ? shareRecord(data.sources, base.sources) : data.sources,
+          figure: stableKey(data.figure) === stableKey(base.figure) ? base.figure : data.figure,
+          admission: base.admission,
+          section: { ...question, goalCorners: recipe.goalCorners },
+          constructors: checked.catalogue,
+        });
+        if (!SECTION_AUTHORITY.validate(snapshot)) throw Error('Invalid section recipe authority');
+        const bytes = estimate(snapshot);
+        reserve(key, snapshot);
+        snapshots.set(key, snapshot);
+        snapshotBytesEstimate += bytes;
+        snapshotPeakBytesEstimate = Math.max(snapshotPeakBytesEstimate, snapshotBytesEstimate);
+      }
+      return { recipe, snapshot, limits: { goalCorners: inventory.goalCorners, auxiliaries: DEFAULT_SECTION_AUXILIARIES } };
+    },
+    accounting: () =>
+      Object.freeze({
+        requests,
+        reused,
+        examined,
+        worlds: snapshots.size,
+        constructorWorlds: audits.size,
+        cacheEstimate: estimateCacheBytes ? ('checked-input-structural' as const) : ('not-requested' as const),
+        snapshotBytesEstimate,
+        auditBytesEstimate,
+        snapshotPeakBytesEstimate,
+        auditPeakBytesEstimate,
+        ...(cache ? { retainedBytes, retainedPeakBytes, retainedByteCeiling: cache.retainedBytes } : {}),
+      }),
+    release() {
+      audits.clear();
+      snapshots.clear();
+      snapshotBytesEstimate = 0;
+      auditBytesEstimate = 0;
+      retainedBytes = 0;
+      retainedObjects = new WeakSet();
+    },
+  });
+}
+
 export function prepareSection(
   input: SolveInput,
   kind: SectionPlanRecipe['question']['kind'],
@@ -159,8 +297,8 @@ export function prepareSection(
   return observePhase('preparation', () => {
     const admitted = prepareSectionSource(input, kind);
     if (admitted.status !== 'ready') return admitted;
-    const { base, context, question, capability, inventory, scene, selected } = admitted;
-    const validateRecipe = (recipe: SectionPlanRecipe) => validateSectionRecipeInventory({ base, question, inventory }, recipe);
+    const { base, context, question, capability } = admitted;
+    const validateRecipe = (recipe: SectionPlanRecipe) => validateSectionRecipeInventory(admitted, recipe);
     const planningInput = immutable({ base, context, question, route: input.route });
     const accelerated = (typeof planners === 'function' ? [planners] : planners).flatMap((planner) => planner(planningInput));
     if (new Set(accelerated.map((recipe) => recipe.id)).size !== accelerated.length)
@@ -210,20 +348,7 @@ export function prepareSection(
       signatures.add(key);
       return true;
     });
-    recipes = recipes.map((recipe) => ({
-      ...recipe,
-      demands: recipe.demands.map((demand) =>
-        demand.binding.kind === 'section.boundary'
-          ? {
-              ...demand,
-              facts: [
-                ...demand.facts,
-                ...recipe.goalCorners.map((goal) => ({ kind: 'on-line' as const, point: goal.point, line: goal.edge })),
-              ],
-            }
-          : demand,
-      ),
-    }));
+    recipes = recipes.map(normalizeSectionBoundaryObligations);
     if (input.route) recipes = recipes.filter((recipe) => recipe.route && routeKey(recipe.route) === routeKey(input.route!));
     if (!recipes.length)
       return {
@@ -235,15 +360,14 @@ export function prepareSection(
       throw new Error('Section proposals must have unique semantic identities');
     let constructorExamined = 0;
     const rejected: Record<string, number> = {};
-    const catalogues = new Map<string, NonNullable<ProofSnapshot['constructors']>>();
+    const worlds = createSectionWorldInterner(admitted);
     recipes = recipes.filter((recipe) => {
-      const audit = freezeConstructorCatalogue(base, recipe.auxiliaries, recipe.goalCorners);
+      const audit = worlds.audit(recipe);
       constructorExamined += audit.examined;
       if (!audit.ok) {
         rejected[audit.reason] = (rejected[audit.reason] ?? 0) + 1;
         return false;
       }
-      catalogues.set(recipe.id, audit.catalogue);
       return true;
     });
     generation.push({
@@ -260,26 +384,7 @@ export function prepareSection(
         reason: generation.some((stage) => stage.capHit) ? 'generation-budget' : 'configuration',
         generation,
       };
-    const snapshots = new Map<string, ProofSnapshot>();
-    const plans: PreparedSectionPlan[] = recipes.map((recipe) => {
-      validateRecipe(recipe);
-      const snapshotKey = stableKey([recipe.auxiliaries, recipe.planes, recipe.goalCorners]);
-      const retained = snapshots.get(snapshotKey);
-      if (retained)
-        return { recipe, snapshot: retained, limits: { goalCorners: inventory.goalCorners, auxiliaries: DEFAULT_SECTION_AUXILIARIES } };
-      const assembled = createFigureSnapshot(scene, selected, { ...recipe.planes, ...base.planes }, recipe.auxiliaries);
-      if (!assembled) throw new Error('Invalid section recipe definitions');
-      const { id: _planId, ...planData } = assembled;
-      const snapshot = freezeSnapshot({
-        ...planData,
-        admission: base.admission,
-        section: { ...question, goalCorners: recipe.goalCorners },
-        constructors: catalogues.get(recipe.id),
-      });
-      if (!SECTION_AUTHORITY.validate(snapshot)) throw new Error('Invalid section recipe authority');
-      snapshots.set(snapshotKey, snapshot);
-      return { recipe, snapshot, limits: { goalCorners: inventory.goalCorners, auxiliaries: DEFAULT_SECTION_AUXILIARIES } };
-    });
+    const plans = recipes.map((recipe) => worlds.plan(recipe));
     return immutable({ status: 'ready', input, question, context, capability, plans, generation });
   });
 }

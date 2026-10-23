@@ -1,3 +1,5 @@
+import { parseArgumentIntent, argumentSelectionKey } from '../solve/argumentSelection/codec';
+import { createArgumentOperation, reconstructArgument, recheckArgument } from '../solve/argumentSelection';
 import { observePhase } from '../solve/observation';
 import { getMethodOptions } from '../solve/methods';
 import { solve, solveAmong } from '../solve/solvers';
@@ -47,6 +49,44 @@ export function executeSolverCommand(command: SolverCommand, publish: (response:
     id,
     request: { key, kind, input },
   } = command;
+  const selection = command.request.selection;
+  if (selection && selection.kind !== 'argument' && selection.kind !== 'ordinary') {
+    publish({ id, key, type: 'error', error: 'Unknown solution selection' });
+    return;
+  }
+  if (selection?.kind === 'argument') {
+    if (selection.check !== 'restore' && selection.check !== 'recheck') {
+      publish({ id, key, type: 'argument-refused', argument: { status: 'invalid', selectionKey: '', reason: 'check' } });
+      return;
+    }
+    const operation = createArgumentOperation();
+    const decoded = parseArgumentIntent(selection.argument);
+    if (decoded.status !== 'ready') {
+      publish({ id, key, type: 'argument-refused', argument: { status: decoded.status, selectionKey: '', reason: 'intent' } });
+      return;
+    }
+    operation.charge('selectorBytes', decoded.bytes);
+    const selectionKey = argumentSelectionKey(decoded.intent);
+    if (kind !== decoded.intent.kind || input.method !== decoded.intent.context.method || input.route != null) {
+      publish({ id, key, type: 'argument-refused', argument: { status: 'stale', selectionKey, reason: 'request-binding' } });
+      return;
+    }
+    const restored = observePhase('selected-method', () =>
+      (selection.check === 'recheck' ? recheckArgument : reconstructArgument)(kind, input, decoded.intent, operation),
+    );
+    if (restored.status !== 'published') {
+      publish({ id, key, type: 'argument-refused', argument: { status: restored.status, reason: restored.reason, selectionKey } });
+      return;
+    }
+    const outcome = { ok: true as const, solution: restored.solution, diagnostics: restored.diagnostics };
+    publish({ id, key, type: 'selected', outcome, argument: { status: 'published', selectionKey, intent: restored.intent } });
+    // The checked selected witness supplies primary availability, never an optimizer cache.
+    const methods = observePhase('alternative-methods', () =>
+      getMethodOptions(kind, { ...input, route: undefined }, { method: decoded.intent.context.method, outcome }),
+    );
+    publish({ id, key, type: 'methods', methods });
+    return;
+  }
   const outcome = observePhase('selected-method', () => solve(kind, input));
   publish({ id, key, type: 'selected', outcome });
   // Switching method clears the saved route, so discovery asks about each default

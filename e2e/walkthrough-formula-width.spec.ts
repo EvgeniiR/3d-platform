@@ -17,7 +17,9 @@ import { forEachStep, openDocumentState, openWalkthrough, showAllSteps, waitForS
  * - the whole library: the lines of every task under every method it offers are computed here,
  *   rendered by KaTeX in the real card of one open walkthrough at the smallest size the fit
  *   allows, broken as the card breaks a line that is too long even then, and measured in one page —
- *   a line that still overflows (one piece wider than the card) would scroll at any size;
+ *   a line that still overflows (one piece wider than the card) would scroll at any size. Solving the
+ *   whole library takes minutes, so it is swept in `LIBRARY_SLICES` separately parameterized tests,
+ *   each solving every n-th task, and a slice is solved once per worker for both sizes;
  * - the real card: every step of the tasks with the widest lines is put in focus in turn, and no
  *   line of the card scrolls.
  */
@@ -25,6 +27,7 @@ const SIZES = [
   { width: 1920, height: 1080 },
   { width: 1366, height: 768 },
 ];
+const LIBRARY_SLICES = 24;
 const WIDE_TASKS = ['school-prism3-skew-diagonals-angle', 'cube-midpoint-angle'];
 
 /**
@@ -47,10 +50,14 @@ async function openProblemDrawer(page: Page): Promise<void> {
   if ((await tab.isVisible()) && (await tab.getAttribute('aria-expanded')) !== 'true') await tab.click();
 }
 
-/** The distinct lines of every library task under every method it offers, with where each came from. */
-function libraryLines(): Map<string, string> {
+const sliceLines = new Map<number, Map<string, string>>();
+
+/** The distinct lines of the slice's library tasks under every method each offers, with where each came from. */
+function libraryLines(slice: number): Map<string, string> {
+  const known = sliceLines.get(slice);
+  if (known) return known;
   const lines = new Map<string, string>();
-  for (const task of LIBRARY) {
+  for (const task of LIBRARY.filter((_, index) => index % LIBRARY_SLICES === slice)) {
     for (const method of task.methods ?? (['coordinate'] as SolutionMethod[])) {
       let state = reducer(createInitialState(), { type: 'load-library-task', task });
       state = reducer(state, { type: 'set-solution-method', method });
@@ -65,6 +72,7 @@ function libraryLines(): Map<string, string> {
         for (const line of step.lines) if (!lines.has(line)) lines.set(line, `${task.id}/${method}: ${step.id}`);
     }
   }
+  sliceLines.set(slice, lines);
   return lines;
 }
 
@@ -76,41 +84,45 @@ for (const size of SIZES) {
       await waitForScene(page);
     });
 
-    test('every formula of the library fits the card at its smallest fitted size', async ({ page }) => {
-      const lines = libraryLines();
-      expect(lines.size, 'the library gave formulas').toBeGreaterThan(100);
-      await openDocumentState(page, loaded(WIDE_TASKS[0]));
-      await openProblemDrawer(page);
-      await openWalkthrough(page);
-      await showAllSteps(page);
-      await page.evaluate(async () => {
-        await document.fonts.ready;
+    for (let slice = 0; slice < LIBRARY_SLICES; slice += 1) {
+      test(`every formula of the library fits the card at its smallest fitted size — slice ${slice + 1} of ${LIBRARY_SLICES}`, async ({
+        page,
+      }) => {
+        const lines = libraryLines(slice);
+        expect(lines.size, 'the slice of the library gave formulas').toBeGreaterThan(10);
+        await openDocumentState(page, loaded(WIDE_TASKS[0]));
+        await openProblemDrawer(page);
+        await openWalkthrough(page);
+        await showAllSteps(page);
+        await page.evaluate(async () => {
+          await document.fonts.ready;
+        });
+        const html = [...lines.entries()].map(([tex, origin]) => ({
+          origin,
+          tex,
+          html: katex.renderToString(tex, { throwOnError: false, displayMode: true, strict: false }),
+        }));
+        const tooWide = await page.evaluate(
+          ({ rendered, fit }) => {
+            const lines = document.querySelector('[data-testid="walkthrough"] .walkthrough__lines');
+            if (!lines) throw new Error('no step is open on the card');
+            const host = lines.cloneNode(false) as HTMLElement;
+            lines.after(host);
+            const found: string[] = [];
+            for (const item of rendered) {
+              host.innerHTML = `<span class="formula formula--block" style="--formula-fit:${fit}" data-wrap>${item.html}</span>`;
+              const node = host.firstElementChild as HTMLElement;
+              if (node.scrollWidth > node.clientWidth + 1)
+                found.push(`${item.origin}: ${item.tex} (${node.scrollWidth} > ${node.clientWidth})`);
+            }
+            host.remove();
+            return found;
+          },
+          { rendered: html, fit: FORMULA_FIT_LEAST },
+        );
+        expect(tooWide).toEqual([]);
       });
-      const html = [...lines.entries()].map(([tex, origin]) => ({
-        origin,
-        tex,
-        html: katex.renderToString(tex, { throwOnError: false, displayMode: true, strict: false }),
-      }));
-      const tooWide = await page.evaluate(
-        ({ rendered, fit }) => {
-          const lines = document.querySelector('[data-testid="walkthrough"] .walkthrough__lines');
-          if (!lines) throw new Error('no step is open on the card');
-          const host = lines.cloneNode(false) as HTMLElement;
-          lines.after(host);
-          const found: string[] = [];
-          for (const item of rendered) {
-            host.innerHTML = `<span class="formula formula--block" style="--formula-fit:${fit}" data-wrap>${item.html}</span>`;
-            const node = host.firstElementChild as HTMLElement;
-            if (node.scrollWidth > node.clientWidth + 1)
-              found.push(`${item.origin}: ${item.tex} (${node.scrollWidth} > ${node.clientWidth})`);
-          }
-          host.remove();
-          return found;
-        },
-        { rendered: html, fit: FORMULA_FIT_LEAST },
-      );
-      expect(tooWide).toEqual([]);
-    });
+    }
 
     test('no line of the steps with the widest formulas scrolls on the card', async ({ page }) => {
       for (const id of WIDE_TASKS) {

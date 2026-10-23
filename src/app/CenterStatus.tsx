@@ -37,6 +37,8 @@ export function CenterStatus({
   collectedCount,
   onFinishCollecting,
   onStopCapture,
+  explanationHint,
+  explanationRemote,
 }: {
   state: AppState;
   dispatch: Dispatch<Action>;
@@ -55,6 +57,9 @@ export function CenterStatus({
   collectedCount: number;
   onFinishCollecting: () => void;
   onStopCapture: () => void;
+  /** Replaces task guidance without hiding scene, selection, or construction instructions. */
+  explanationHint?: { mode: string; message: string };
+  explanationRemote?: ReactNode;
 }): ReactNode {
   const cardShown = state.walkthrough === 'card';
   const stepRemoteShown = state.walkthrough === 'collapsed';
@@ -85,7 +90,10 @@ export function CenterStatus({
       tr('Решение готово — шаги и ответ в «Разборе решения»')
     );
 
-  const statusLine: ReactNode = sceneStatus(strip.mode, typeof strip.message === 'string' ? strip.message : solvedStatus, strip.kind);
+  const statusLine: ReactNode =
+    strip.taskFallback && explanationHint
+      ? sceneStatus(explanationHint.mode, explanationHint.message)
+      : sceneStatus(strip.mode, typeof strip.message === 'string' ? strip.message : solvedStatus, strip.kind);
   return (
     <div className="center-status">
       {captureRequest && !practice ? (
@@ -179,6 +187,7 @@ export function CenterStatus({
         </span>
       ) : null}
 
+      {explanationRemote}
       {stepRemoteShown ? (
         <StepRemote
           state={state}

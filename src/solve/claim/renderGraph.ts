@@ -46,9 +46,17 @@ export function renderTopologicalOrder<T>(
     }
   }
   const ready = nodes.filter((node) => pending.get(node) === 0);
+  // A quotient's structural key is constant during this order. Sorting the ready
+  // frontier must not rebuild the same group signature for every comparison.
+  const keys = new Map<T, string>();
+  const orderKey = (node: T) => {
+    let found = keys.get(node);
+    if (found === undefined) keys.set(node, (found = key(node)));
+    return found;
+  };
   const result: T[] = [];
   while (ready.length) {
-    ready.sort((a, b) => compare(key(a), key(b)));
+    ready.sort((a, b) => compare(orderKey(a), orderKey(b)));
     const node = ready.shift()!;
     result.push(node);
     for (const child of children.get(node) ?? []) {
@@ -302,15 +310,12 @@ export function validateGraphRenderPlan<A extends RenderApplication>(graph: Rend
   requireRender(seenApps.size === graph.applications.size, 'plan omits applications');
 }
 
-/** One emission boundary for method-owned templates; never repairs mathematical evidence. */
-export function renderGraphProof<A extends RenderApplication>(
-  graph: RenderGraph<A>,
+/** One validated alias snapshot serves both label allocation and definition display. */
+function allocateRenderState<A extends RenderApplication>(
+  graph: Pick<RenderGraph<A>, 'applications' | 'introductions' | 'order'>,
   scene: RenderScene,
-  plan: GraphRenderPlan<A>,
-  template: GraphBlockTemplate<A>,
   fixedNames: Readonly<Record<string, string>> = {},
-): GraphRenderedProof {
-  validateGraphRenderPlan(graph, plan);
+): { readonly names: Readonly<Record<string, string>>; readonly pointAliases: ReadonlySet<string> } {
   const names: Record<string, string> = Object.create(null);
   const reserved = new Set(scene.reservedNames.map(plainName));
   for (const [id, point] of Object.entries(scene.points)) {
@@ -369,7 +374,28 @@ export function renderGraphProof<A extends RenderApplication>(
     reserved.add(chosen);
     names[defined] = chosen;
   }
-  Object.freeze(names);
+  return { names: Object.freeze(names), pointAliases };
+}
+
+/** Allocate semantic labels once, independently of display packing. This grants no proof authority. */
+export function allocateRenderNames<A extends RenderApplication>(
+  graph: Pick<RenderGraph<A>, 'applications' | 'introductions' | 'order'>,
+  scene: RenderScene,
+  fixedNames: Readonly<Record<string, string>> = {},
+): Readonly<Record<string, string>> {
+  return allocateRenderState(graph, scene, fixedNames).names;
+}
+
+/** One emission boundary for method-owned templates; never repairs mathematical evidence. */
+export function renderGraphProof<A extends RenderApplication>(
+  graph: RenderGraph<A>,
+  scene: RenderScene,
+  plan: GraphRenderPlan<A>,
+  template: GraphBlockTemplate<A>,
+  fixedNames: Readonly<Record<string, string>> = {},
+): GraphRenderedProof {
+  validateGraphRenderPlan(graph, plan);
+  const { names, pointAliases } = allocateRenderState(graph, scene, fixedNames);
   const points = new Map<string, Pt>();
   for (const [id, position] of Object.entries(scene.positions)) {
     if (names[id] !== undefined) points.set(id, Object.freeze({ id, name: names[id], position }));

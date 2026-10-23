@@ -5,8 +5,7 @@ import { EXACT_EXTRACTION_LIMITS, type ExactExtractionLimits, type ExactExtracti
 import type { InferenceWorkspace } from './inferenceWorkspace';
 import type { SchoolContinuationPolicy, SchoolRenderPlan } from './schoolRenderPlanTypes';
 import { createExactInferenceJob, type ExactInferenceCompletion } from './exactInferenceSearch';
-import { objectiveRejection } from './ranking';
-import { buildSchoolRenderPlan } from './render';
+import { retainFiniteCandidate, type FiniteCandidateRetentionState } from './finiteCandidateAccumulator';
 import { searchLimits } from './replay';
 import { TEACHING_WEIGHTS, type TeachingWeights } from './teachingQuality';
 import type { CompleteProofObjective, CompletedGoal, SearchLimits, SearchResult, SearchStats } from './types';
@@ -31,11 +30,16 @@ export interface FiniteCompetitionLimits {
   /** Retained candidate/store UTF-16 canonical content; excludes JS overhead and callback internals. */
   readonly encodedBytes: number;
 }
-export const FINITE_COMPETITION_LIMITS: Readonly<FiniteCompetitionLimits> = Object.freeze({
+const FINITE_COMPETITION_LIMITS: Readonly<FiniteCompetitionLimits> = Object.freeze({
   plans: 24,
   evaluations: 256,
   retained: 256,
   encodedBytes: 16 * 1024 * 1024,
+});
+/** Canonical retention maxima only; reading them creates no ledger or inference allowance. */
+export const FINITE_CANDIDATE_RETENTION_LIMITS: Readonly<Pick<FiniteCompetitionLimits, 'retained' | 'encodedBytes'>> = Object.freeze({
+  retained: FINITE_COMPETITION_LIMITS.retained,
+  encodedBytes: FINITE_COMPETITION_LIMITS.encodedBytes,
 });
 export interface FiniteCompetitionManifest {
   readonly id: string;
@@ -49,7 +53,7 @@ export interface FiniteCompetitionManifest {
   readonly callbacks?: { readonly id: string; readonly deterministic: true };
   readonly cancelled?: () => boolean;
 }
-export type FiniteCoverageStatus = 'complete' | 'incomplete' | 'unsupported';
+type FiniteCoverageStatus = 'complete' | 'incomplete' | 'unsupported';
 export interface FiniteCompetitionCompletion {
   readonly manifest: 'finite-plan-current-policy-v1';
   readonly domain: string;
@@ -90,12 +94,88 @@ export interface FiniteCompetitionCompletion {
   readonly stops: readonly string[];
 }
 
-export function finiteCompetitionLimits(input: Partial<FiniteCompetitionLimits> = {}): Readonly<FiniteCompetitionLimits> {
+function finiteCompetitionLimits(input: Partial<FiniteCompetitionLimits> = {}): Readonly<FiniteCompetitionLimits> {
   const limits = { ...FINITE_COMPETITION_LIMITS, ...input };
   for (const key of Object.keys(FINITE_COMPETITION_LIMITS) as (keyof FiniteCompetitionLimits)[])
     if (!Number.isSafeInteger(limits[key]) || limits[key] < 0 || limits[key] > FINITE_COMPETITION_LIMITS[key])
       throw Error(`Invalid finite competition ${key} limit`);
   return Object.freeze(limits);
+}
+
+declare const retentionLedgerBrand: unique symbol;
+/** Issued budget accounting only; this handle grants no mathematical or publication authority. */
+export interface FiniteCandidateRetentionLedger extends FiniteCandidateRetentionState {
+  readonly [retentionLedgerBrand]: true;
+}
+export interface FiniteCandidateRetentionLedgerView {
+  readonly limits: Readonly<Pick<FiniteCompetitionLimits, 'retained' | 'encodedBytes'>>;
+  readonly retained: number;
+  readonly encodedBytes: number;
+  readonly counters: 'cumulative-monotone';
+}
+interface RetentionRecord {
+  readonly limits: FiniteCandidateRetentionLedgerView['limits'];
+  retained: number;
+  encodedBytes: number;
+}
+const retentionLedgers = new WeakMap<FiniteCandidateRetentionState, RetentionRecord>();
+function makeRetentionLedger<Limits extends FiniteCandidateRetentionState['limits']>(assertUnchanged: () => void, limits: Limits) {
+  const fixedLimits = Object.freeze({ ...limits });
+  finiteCompetitionLimits({ retained: fixedLimits.retained, encodedBytes: fixedLimits.encodedBytes });
+  const record: RetentionRecord = {
+    limits: Object.freeze({ retained: fixedLimits.retained, encodedBytes: fixedLimits.encodedBytes }),
+    retained: 0,
+    encodedBytes: 0,
+  };
+  const ledger = { assertUnchanged } as FiniteCandidateRetentionLedger & { readonly limits: Readonly<Limits> };
+  Object.defineProperty(ledger, 'limits', { value: fixedLimits, enumerable: true, configurable: false, writable: false });
+  for (const key of ['retained', 'encodedBytes'] as const)
+    Object.defineProperty(ledger, key, {
+      enumerable: true,
+      configurable: false,
+      get: () => record[key],
+      set: (value: number) => {
+        if (!Number.isSafeInteger(value) || value < record[key] || value > record.limits[key])
+          throw Error('Invalid monotone finite retention counter update');
+        record[key] = value;
+      },
+    });
+  retentionLedgers.set(ledger, record);
+  return ledger;
+}
+/** Authenticate issuance before reading private counters; supplied fields/methods and copied views are never trusted. */
+export function finiteCandidateRetentionLedgerView(ledger: FiniteCandidateRetentionState): FiniteCandidateRetentionLedgerView | undefined {
+  const record = retentionLedgers.get(ledger);
+  return (
+    record &&
+    Object.freeze({ limits: record.limits, retained: record.retained, encodedBytes: record.encodedBytes, counters: 'cumulative-monotone' })
+  );
+}
+
+/** The canonical retention ledger is shared by admitted legacy graphs and checked native-event collectors. */
+export function createFiniteCandidateRetentionLedger(
+  assertUnchanged: () => void,
+  input: Partial<Pick<FiniteCompetitionLimits, 'retained' | 'encodedBytes'>> = {},
+): FiniteCandidateRetentionLedger {
+  if (
+    typeof assertUnchanged !== 'function' ||
+    !input ||
+    typeof input !== 'object' ||
+    Array.isArray(input) ||
+    ![Object.prototype, null].includes(Object.getPrototypeOf(input))
+  )
+    throw Error('Expected finite retention guard and plain limits');
+  const keys = Reflect.ownKeys(input);
+  if (keys.length > 2) throw Error('Unknown finite retention limit');
+  const supplied: { retained?: number; encodedBytes?: number } = {};
+  for (const key of keys) {
+    if (key !== 'retained' && key !== 'encodedBytes') throw Error('Unknown finite retention limit');
+    const descriptor = Object.getOwnPropertyDescriptor(input, key)!;
+    if (!('value' in descriptor)) throw Error('Finite retention limits cannot execute getters');
+    supplied[key] = descriptor.value as number;
+  }
+  const limits = finiteCompetitionLimits(supplied);
+  return makeRetentionLedger(assertUnchanged, Object.freeze({ retained: limits.retained, encodedBytes: limits.encodedBytes }));
 }
 
 /** Only known resource/cancellation signals are unknown; ordinary formatter throws retain current refusal semantics. */
@@ -238,7 +318,7 @@ export function sealFinitePlans(
   };
 }
 
-export interface FiniteCompetitionState {
+export interface FiniteCompetitionState extends FiniteCandidateRetentionState {
   readonly manifest: FiniteCompetitionManifest;
   readonly limits: Readonly<FiniteCompetitionLimits>;
   readonly plans: Map<string, { structural: string; checked: string; completion?: ExactInferenceCompletion }>;
@@ -292,6 +372,15 @@ export function createFiniteCompetitionState(
     ...(input.callbacks ? { callbacks: Object.freeze({ ...input.callbacks }) } : {}),
   });
   const limits = finiteCompetitionLimits(manifest.limits);
+  return createFiniteCompetitionAccounting(request, manifest, limits);
+}
+
+/** Internal accounting shared by already admitted legacy manifests and opaque outer catalogues. */
+export function createFiniteCompetitionAccounting(
+  request: CompetitionRequest<unknown, SchoolContinuationPolicy | undefined>,
+  manifest: FiniteCompetitionManifest,
+  limits: Readonly<FiniteCompetitionLimits>,
+): FiniteCompetitionState {
   const captured = new Map(
     manifest.plans.map(({ id, workspace }) => [
       id,
@@ -303,98 +392,97 @@ export function createFiniteCompetitionState(
       }),
     ]),
   );
-  const state: FiniteCompetitionState = {
-    manifest,
-    limits,
-    plans: new Map(),
-    stops: new Set(),
-    evaluated: 0,
-    retained: 0,
-    encodedBytes: 0,
-    objectiveAuthority: 'base',
-    assertUnchanged: () => {},
-    finish(result) {
-      try {
-        state.assertUnchanged();
-      } catch (error) {
-        state.stops.add(String(error));
-      }
-      const entries = manifest.plans.map((entry) => ({
-        id: entry.id,
-        opened: state.plans.has(entry.id) && state.plans.get(entry.id)?.checked !== 'curriculum-excluded',
-        depth: entry.depth,
-        roots: entry.roots,
-        ...captured.get(entry.id)!,
-        ...(state.plans.get(entry.id)?.completion ? { completion: state.plans.get(entry.id)!.completion } : {}),
-        graph: entry.graph,
-        generation: entry.generation,
-        structural: state.plans.get(entry.id)?.structural ?? 'unopened',
-        checked: state.plans.get(entry.id)?.checked ?? 'unopened',
-      }));
-      const completed = (status: string) => status === 'complete' || status === 'exhausted' || status === 'curriculum-excluded';
-      const extraction = entries.some(({ structural }) => structural === 'unsupported')
-        ? 'unsupported'
-        : entries.every(({ structural }) => completed(structural))
-          ? 'complete'
-          : 'incomplete';
-      const checking = entries.some(({ checked }) => checked === 'unsupported')
-        ? 'unsupported'
-        : entries.every(({ checked }) => completed(checked))
-          ? 'complete'
-          : 'incomplete';
-      const grammar = entries.every(({ graph }) => graph === 'declared-complete') ? 'complete' : 'incomplete';
-      const generation = entries.every(({ generation }) => generation === 'complete') ? 'complete' : 'incomplete';
-      const custom = state.objectiveAuthority === 'declared-callback';
-      const policyAuthority = state.objectiveAuthority;
-      const authenticated = !custom || (manifest.callbacks?.deterministic === true && !!manifest.callbacks.id.trim());
-      const policy = !authenticated ? 'unsupported' : checking === 'complete' && state.stops.size === 0 ? 'complete' : 'incomplete';
-      const publication = !request.finalize
-        ? 'not-requested'
-        : state.stops.size || checking !== 'complete' || extraction !== 'complete' || result.status === 'invalid-input'
-          ? 'incomplete'
-          : 'complete';
-      const exact =
-        grammar === 'complete' &&
-        generation === 'complete' &&
-        extraction === 'complete' &&
-        checking === 'complete' &&
-        policy === 'complete' &&
-        publication === 'complete' &&
-        state.stops.size === 0;
-      // Custom callbacks are complete only for their explicitly declared policy, never authenticated as current product policy.
-      const currentPolicyExact = exact && !custom;
-      return {
-        manifest: 'finite-plan-current-policy-v1',
-        domain: manifest.id,
-        limits,
-        extractionLimits: Object.freeze({ ...EXACT_EXTRACTION_LIMITS, ...manifest.extractionLimits }),
-        verdict: currentPolicyExact
-          ? result.status === 'proved'
-            ? 'exact-optimum-in-domain'
-            : 'exhausted-no-admissible-proof-in-domain'
-          : result.status === 'proved'
-            ? 'bounded-best-found'
-            : 'inconclusive',
-        grammar,
-        generation,
-        extraction,
-        checking,
-        policy: {
-          status: policy,
-          authority: policyAuthority,
-          ...(state.objectiveId ? { objective: state.objectiveId } : {}),
-          ...(state.weights ? { weights: state.weights } : {}),
-          ...(manifest.callbacks ? { callback: manifest.callbacks.id } : {}),
-        },
-        publication,
-        plans: entries,
-        evaluated: state.evaluated,
-        retained: state.retained,
-        encodedBytes: state.encodedBytes,
-        stops: [...state.stops],
-      };
+  const state: FiniteCompetitionState = Object.assign(
+    makeRetentionLedger(() => {}, limits),
+    {
+      manifest,
+      plans: new Map(),
+      stops: new Set<string>(),
+      evaluated: 0,
+      objectiveAuthority: 'base' as const,
+      finish<Value>(result: CompetitionResult<Value, SchoolRenderPlan>): FiniteCompetitionCompletion {
+        try {
+          state.assertUnchanged();
+        } catch (error) {
+          state.stops.add(String(error));
+        }
+        const entries = manifest.plans.map((entry) => ({
+          id: entry.id,
+          opened: state.plans.has(entry.id) && state.plans.get(entry.id)?.checked !== 'curriculum-excluded',
+          depth: entry.depth,
+          roots: entry.roots,
+          ...captured.get(entry.id)!,
+          ...(state.plans.get(entry.id)?.completion ? { completion: state.plans.get(entry.id)!.completion } : {}),
+          graph: entry.graph,
+          generation: entry.generation,
+          structural: state.plans.get(entry.id)?.structural ?? 'unopened',
+          checked: state.plans.get(entry.id)?.checked ?? 'unopened',
+        }));
+        const completed = (status: string) => status === 'complete' || status === 'exhausted' || status === 'curriculum-excluded';
+        const extraction = entries.some(({ structural }) => structural === 'unsupported')
+          ? 'unsupported'
+          : entries.every(({ structural }) => completed(structural))
+            ? 'complete'
+            : 'incomplete';
+        const checking = entries.some(({ checked }) => checked === 'unsupported')
+          ? 'unsupported'
+          : entries.every(({ checked }) => completed(checked))
+            ? 'complete'
+            : 'incomplete';
+        const grammar = entries.every(({ graph }) => graph === 'declared-complete') ? 'complete' : 'incomplete';
+        const generation = entries.every(({ generation }) => generation === 'complete') ? 'complete' : 'incomplete';
+        const custom = state.objectiveAuthority === 'declared-callback';
+        const policyAuthority = state.objectiveAuthority;
+        const authenticated = !custom || (manifest.callbacks?.deterministic === true && !!manifest.callbacks.id.trim());
+        const policy = !authenticated ? 'unsupported' : checking === 'complete' && state.stops.size === 0 ? 'complete' : 'incomplete';
+        const publication = !request.finalize
+          ? 'not-requested'
+          : state.stops.size || checking !== 'complete' || extraction !== 'complete' || result.status === 'invalid-input'
+            ? 'incomplete'
+            : 'complete';
+        const exact =
+          grammar === 'complete' &&
+          generation === 'complete' &&
+          extraction === 'complete' &&
+          checking === 'complete' &&
+          policy === 'complete' &&
+          publication === 'complete' &&
+          state.stops.size === 0;
+        // Custom callbacks are complete only for their explicitly declared policy, never authenticated as current product policy.
+        const currentPolicyExact = exact && !custom;
+        return {
+          manifest: 'finite-plan-current-policy-v1',
+          domain: manifest.id,
+          limits,
+          extractionLimits: Object.freeze({ ...EXACT_EXTRACTION_LIMITS, ...manifest.extractionLimits }),
+          verdict: currentPolicyExact
+            ? result.status === 'proved'
+              ? 'exact-optimum-in-domain'
+              : 'exhausted-no-admissible-proof-in-domain'
+            : result.status === 'proved'
+              ? 'bounded-best-found'
+              : 'inconclusive',
+          grammar,
+          generation,
+          extraction,
+          checking,
+          policy: {
+            status: policy,
+            authority: policyAuthority,
+            ...(state.objectiveId ? { objective: state.objectiveId } : {}),
+            ...(state.weights ? { weights: state.weights } : {}),
+            ...(manifest.callbacks ? { callback: manifest.callbacks.id } : {}),
+          },
+          publication,
+          plans: entries,
+          evaluated: state.evaluated,
+          retained: state.retained,
+          encodedBytes: state.encodedBytes,
+          stops: [...state.stops],
+        };
+      },
     },
-  };
+  );
   return state;
 }
 
@@ -404,99 +492,59 @@ export interface FiniteCompetitionAttempt {
   readonly found: SearchResult<SchoolRenderPlan>;
 }
 
-/** Admission only: shared competition owns every objective comparison and publication decision. */
-export function collectFiniteCompetition(
+export interface FiniteCollector {
+  readonly attempts: readonly FiniteCompetitionAttempt[];
+  readonly extraction: Readonly<ExactExtractionLimits>;
+  readonly opened: number;
+  readonly done: boolean;
+  /** Advances the same active child; supply is scheduling, never a new allowance. */
+  advance(supply: number): void;
+  cancel(reason?: string): void;
+}
+
+/** One exact event collector for legacy draining and outer-session slicing; policy stays in competitionPolicy. */
+export function createFiniteCollector(
   request: CompetitionRequest<unknown, SchoolContinuationPolicy | undefined>,
   scheduled: readonly CompetitionPlan[],
   replayLimits: SearchLimits,
   objective: CompleteProofObjective | undefined,
   state: FiniteCompetitionState,
-): readonly FiniteCompetitionAttempt[] {
+  aggregateLimits?: Readonly<ExactExtractionLimits>,
+): FiniteCollector {
   const attempts: FiniteCompetitionAttempt[] = [];
-  const supply = state.manifest.supply ?? 64;
-  if (!Number.isSafeInteger(supply) || supply <= 0 || supply > 1_000_000) throw Error('Invalid finite scheduling supply');
-  for (const plan of scheduled) {
-    if (attempts.length >= state.limits.plans || state.manifest.cancelled?.()) {
-      state.stops.add(attempts.length >= state.limits.plans ? 'plans' : 'cancelled');
-      break;
-    }
-    const entry = state.manifest.plans.find(({ id }) => id === plan.id)!;
-    const allocatedLimits = Object.freeze(searchLimits(replayLimits, plan.snapshot));
-    const job = createExactInferenceJob({
-      workspace: entry.workspace,
-      authority: request.authority,
-      roots: entry.roots,
-      depth: entry.depth,
-      limits: state.manifest.extractionLimits,
-      replayLimits: allocatedLimits,
-      evaluations: state.limits.evaluations - state.evaluated,
-      goal: plan.goal,
-      goalPolicy: plan.goalPolicy,
-    });
-    const completed: (CompletedGoal<SchoolRenderPlan> & { readonly store: import('./types').ApplicationStore })[] = [];
-    let localApplications = 0;
-    const beforeEvaluations = state.evaluated;
-    let discarded = 0;
-    for (;;) {
-      if (state.manifest.cancelled?.()) {
-        state.stops.add('cancelled');
-        job.cancel();
-        break;
+  const extraction = { work: 0, choices: 0, states: 0, emissions: 0, records: 0, bytes: 0 };
+  const dimensions = Object.keys(EXACT_EXTRACTION_LIMITS) as (keyof ExactExtractionLimits)[];
+  type Completed = CompletedGoal<SchoolRenderPlan> & { readonly store: import('./types').ApplicationStore };
+  let opened = 0;
+  let terminal = false;
+  let active:
+    | {
+        readonly plan: CompetitionPlan;
+        readonly entry: FiniteCompetitionPlan;
+        readonly allocatedLimits: SearchLimits;
+        readonly job: ReturnType<typeof createExactInferenceJob>;
+        readonly completed: Completed[];
+        previous: ExactInferenceCompletion;
+        applications: number;
+        discarded: number;
       }
-      let next: ReturnType<typeof job.advance>;
-      try {
-        state.assertUnchanged();
-        next = job.advance(supply);
-      } catch (error) {
-        if (!finiteInterruption(error)) throw error;
-        state.stops.add(String(error));
-        job.cancel();
-        break;
-      }
-      state.evaluated = beforeEvaluations + next.completion.evaluated;
-      const event = next.event;
-      if (event?.kind === 'checked') {
-        let rating;
-        try {
-          // Preserve the existing objective's own ledger, including its pre-render pool effects.
-          rating = objective?.rank(plan, event.proof, request.registry);
-          state.assertUnchanged();
-        } catch (error) {
-          state.stops.add(`objective: ${String(error)}`);
-          job.cancel();
-          break;
-        }
-        if (objectiveRejection(rating)) {
-          discarded++;
-        } else
-          try {
-            const renderPlan = buildSchoolRenderPlan(plan.snapshot, event.proof, request.registry, {
-              policy: plan.renderPolicy ?? request.renderPolicy,
-              schoolPresentation: request.schoolPresentation,
-            });
-            state.assertUnchanged();
-            const bytes = 2 * stableKey([event.candidate, event.store]).length;
-            if (state.retained >= state.limits.retained || state.encodedBytes + bytes > state.limits.encodedBytes) {
-              state.stops.add(state.retained >= state.limits.retained ? 'retained' : 'encodedBytes');
-              job.cancel();
-              break;
-            }
-            state.retained++;
-            state.encodedBytes += bytes;
-            localApplications += event.candidate.applications.length;
-            completed.push(Object.freeze({ candidate: event.candidate, store: event.store, proof: event.proof, renderPlan }));
-          } catch (error) {
-            if (finiteInterruption(error)) {
-              state.stops.add(String(error));
-              job.cancel();
-              break;
-            }
-            // The existing renderer's ordinary exception is a permanent presentation refusal.
-            discarded++;
-          }
-      } else if (event?.kind === 'rejected') discarded++;
-      if (next.completion.status !== 'running') break;
+    | undefined;
+  const account = () => {
+    if (!active) return;
+    const current = active.job.completion();
+    state.evaluated += current.evaluated - active.previous.evaluated;
+    for (const key of dimensions) {
+      const delta = current.extraction.stats[key] - active.previous.extraction.stats[key];
+      if (delta < 0) throw Error('Nonmonotone finite extraction accounting');
+      extraction[key] += delta;
+      if (aggregateLimits && extraction[key] > aggregateLimits[key]) throw Error('Finite aggregate extraction exceeded');
     }
+    active.previous = current;
+  };
+  const close = () => {
+    if (!active) return;
+    account();
+    const { plan, entry, job, allocatedLimits, completed } = active;
     const completion = job.completion();
     state.plans.set(plan.id, { structural: completion.extraction.status, checked: completion.status, completion: immutable(completion) });
     if (completion.status === 'unsupported' || completion.status === 'inconclusive')
@@ -506,9 +554,9 @@ export function collectFiniteCompetition(
       combinations: completion.extraction.stats.choices,
       expansions: completion.extraction.stats.work,
       goals: completion.evaluated,
-      applications: localApplications,
+      applications: active.applications,
       facts: entry.workspace.facts.length,
-      discarded,
+      discarded: active.discarded,
       caps: [],
       pruned: [],
     };
@@ -518,16 +566,137 @@ export function collectFiniteCompetition(
           status: 'proved',
           ...first,
           stats,
-          // Every root keeps its own isolated original archive; the shared selection expands these before publication.
           completedGoals: completed,
           goalCollection: { retained: completed.length, omitted: 0 },
           search: completion.status === 'complete' || completion.status === 'exhausted' ? 'exhausted' : 'bounded',
         }
-      : { status: 'not-found', reason: state.stops.size ? 'budget' : discarded ? 'presentation' : 'closure-exhausted', store: {}, stats };
+      : {
+          status: 'not-found',
+          reason: state.stops.size ? 'budget' : active.discarded ? 'presentation' : 'closure-exhausted',
+          store: {},
+          stats,
+        };
     attempts.push({ id: plan.id, allocatedLimits, found });
-    if (state.stops.size) break;
-  }
-  return attempts;
+    active = undefined;
+    if (state.stops.size) terminal = true;
+  };
+  const cancel = (reason = 'cancelled') => {
+    state.stops.add(reason);
+    if (active) {
+      active.job.cancel();
+      close();
+    }
+    terminal = true;
+  };
+  return {
+    get attempts() {
+      return attempts;
+    },
+    get extraction() {
+      return Object.freeze({ ...extraction });
+    },
+    get opened() {
+      return opened;
+    },
+    get done() {
+      return terminal || (!active && attempts.length === scheduled.length);
+    },
+    cancel,
+    advance(supply) {
+      if (!Number.isSafeInteger(supply) || supply <= 0 || supply > 1_000_000) throw Error('Invalid finite scheduling supply');
+      if (terminal || (!active && attempts.length === scheduled.length)) return;
+      try {
+        if (state.manifest.cancelled?.()) {
+          cancel();
+          return;
+        }
+        state.assertUnchanged();
+        if (!active) {
+          if (opened >= state.limits.plans) {
+            cancel('plans');
+            return;
+          }
+          const plan = scheduled[attempts.length];
+          const entry = state.manifest.plans.find(({ id }) => id === plan.id)!;
+          const allocatedLimits = Object.freeze(searchLimits(replayLimits, plan.snapshot));
+          const limits = { ...EXACT_EXTRACTION_LIMITS, ...state.manifest.extractionLimits };
+          if (aggregateLimits) for (const key of dimensions) limits[key] = Math.min(limits[key], aggregateLimits[key] - extraction[key]);
+          // Opening is charged before the original job forks/allocates its private state.
+          opened++;
+          const job = createExactInferenceJob({
+            workspace: entry.workspace,
+            authority: request.authority,
+            roots: entry.roots,
+            depth: entry.depth,
+            limits,
+            replayLimits: allocatedLimits,
+            evaluations: state.limits.evaluations - state.evaluated,
+            goal: plan.goal,
+            goalPolicy: plan.goalPolicy,
+          });
+          const initial = job.completion();
+          active = {
+            plan,
+            entry,
+            allocatedLimits,
+            job,
+            completed: [],
+            applications: 0,
+            discarded: 0,
+            previous: {
+              ...initial,
+              evaluated: 0,
+              extraction: {
+                ...initial.extraction,
+                stats: { ...initial.extraction.stats, work: 0, choices: 0, states: 0, emissions: 0, records: 0, bytes: 0 },
+              },
+            },
+          };
+          account();
+        }
+        const next = active.job.advance(supply);
+        account();
+        const event = next.event;
+        if (event?.kind === 'checked') {
+          const retained = retainFiniteCandidate({ request, plan: active.plan, event, objective, state });
+          if (retained.status === 'stopped') {
+            cancel(retained.reason);
+            return;
+          }
+          if (retained.status === 'rejected') active.discarded++;
+          else if (retained.status === 'render-error') {
+            if (finiteInterruption(retained.error)) {
+              cancel(String(retained.error));
+              return;
+            }
+            active.discarded++;
+          } else {
+            active.applications += event.candidate.applications.length;
+            active.completed.push(retained.completedGoal);
+          }
+        } else if (event?.kind === 'rejected') active.discarded++;
+        if (next.completion.status !== 'running') close();
+      } catch (error) {
+        if (!finiteInterruption(error)) throw error;
+        cancel(String(error));
+      }
+    },
+  };
+}
+
+/** Legacy finite-v1 retains its admission and caps; it simply drains the same resumable collector. */
+export function collectFiniteCompetition(
+  request: CompetitionRequest<unknown, SchoolContinuationPolicy | undefined>,
+  scheduled: readonly CompetitionPlan[],
+  replayLimits: SearchLimits,
+  objective: CompleteProofObjective | undefined,
+  state: FiniteCompetitionState,
+): readonly FiniteCompetitionAttempt[] {
+  const supply = state.manifest.supply ?? 64;
+  if (!Number.isSafeInteger(supply) || supply <= 0 || supply > 1_000_000) throw Error('Invalid finite scheduling supply');
+  const collector = createFiniteCollector(request, scheduled, replayLimits, objective, state);
+  while (!collector.done) collector.advance(supply);
+  return collector.attempts;
 }
 
 /** One actual rating per original certificate; selection reuses the exact pre-render ledger effect. */

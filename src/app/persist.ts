@@ -1,3 +1,4 @@
+import { parseStoredClassVariants } from './classVariantsCodec';
 import { tr } from '../i18n/messages';
 /**
  * The document boundary: parsing, validation and writing.
@@ -75,9 +76,7 @@ import {
 import {
   DEFAULT_PRESENTATION,
   DOCUMENT_FORMAT,
-  CLASS_VARIANTS_LIMITS,
   DOCUMENT_VERSION,
-  VARIANTS_COUNT,
   STEP_REVEALS,
   createDocumentId,
   envelopeDocument,
@@ -94,6 +93,7 @@ import {
 import { compileStatementTemplate } from './statementSource';
 import { findLibraryTask } from '../tasks/library';
 import { parseSketch } from './sketchParser';
+import { parseSolutionProgress } from './solutionProgressCodec';
 import { isOneOf, isRecord, isString, Issues, optionalString, type DocumentIssue } from './persistValidation';
 
 export { describeIssues, type DocumentIssue } from './persistValidation';
@@ -1682,6 +1682,11 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   23: (raw) => ({ ...raw, version: 24 }),
   // v25 protects inverse volume givens under existing template ids from older readers (D-076).
   24: (raw) => ({ ...raw, version: 25 }),
+  // v26 carries bounded solution intent and disclosure; older lessons have no saved progress.
+  25: (raw) => ({ ...raw, version: 26 }),
+  // v27 protects closed native exploration intent from older APQ-only progress readers (D-076).
+  26: (raw) => ({ ...raw, version: 27 }),
+  27: (raw) => ({ ...raw, version: 28 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
@@ -1776,6 +1781,7 @@ export function parseDocument(input: unknown): ParseOutcome {
   }
   const presentation = parsePresentation(raw.presentation, 'presentation', issues);
   const classVariants = parseClassVariants(raw.classVariants, 'classVariants', issues);
+  const solutionProgress = parseSolutionProgress(raw.solutionProgress, 'solutionProgress', ids, issues);
 
   if (issues.failed || !slots || !statement || !scale) return { ok: false, errors: issues.errors };
 
@@ -1798,6 +1804,7 @@ export function parseDocument(input: unknown): ParseOutcome {
       figureEdited: raw.figureEdited === true,
       presentation,
       ...(classVariants ? { classVariants } : {}),
+      ...(solutionProgress ? { solutionProgress } : {}),
     },
   };
 }
@@ -1808,60 +1815,14 @@ export function parseDocument(input: unknown): ParseOutcome {
  * lesson is the task, and the set only a printing of it. Absent and `null` both mean none.
  */
 function parseClassVariants(value: unknown, path: string, issues: Issues): ClassVariantsSet | undefined {
-  if (value === undefined || value === null) return undefined;
-  const dropped = (message: string): undefined => {
-    issues.warn(path, tr('набор вариантов задачи не прочитан и не сохранён: {{0}}', [message]));
-    return undefined;
-  };
-  if (!isRecord(value)) return dropped(tr('нужен объект'));
-  const limits = CLASS_VARIANTS_LIMITS;
-  const paramsOf = (item: unknown): Record<string, string> | null => {
-    if (!isRecord(item)) return null;
-    const entries = Object.entries(item);
-    if (entries.length > limits.params) return null;
-    const params: Record<string, string> = {};
-    for (const [key, text] of entries) {
-      if (
-        !/^[A-Za-z0-9_]+$/.test(key) ||
-        key.length > limits.keyLength ||
-        !isString(text) ||
-        text.length < 1 ||
-        text.length > limits.valueLength ||
-        /[\u0000-\u001f\u007f]/.test(text)
-      )
-        return null;
-      params[key] = text;
-    }
-    return params;
-  };
-  const { basis, count, perPage, drawing, repeat, print, variants, excluded } = value;
-  // A set stored without an explicit name-line preference keeps the line.
-  const nameLine = value.nameLine ?? true;
-  if (!isString(basis) || basis.length < 1 || basis.length > 100) return dropped(tr('не распознана основа набора'));
-  if (typeof count !== 'number' || !Number.isInteger(count) || count < VARIANTS_COUNT.min || count > VARIANTS_COUNT.max)
-    return dropped(tr('число вариантов вне допустимых пределов'));
-  if (perPage !== 2 && perPage !== 4) return dropped(tr('карточек на листе может быть 2 или 4'));
-  if (typeof drawing !== 'boolean' || typeof repeat !== 'boolean' || typeof nameLine !== 'boolean')
-    return dropped(tr('нужно true или false'));
-  if (print !== 'both' && print !== 'cards' && print !== 'answers') return dropped(tr('не распознано, что печатать'));
-  if (!Array.isArray(variants) || variants.length > limits.variants) return dropped(tr('слишком много вариантов или список повреждён'));
-  if (!Array.isArray(excluded) || excluded.length > limits.excluded)
-    return dropped(tr('слишком много исключённых вариантов или список повреждён'));
-  const stored: ClassVariantsSet['variants'] = [];
-  for (const item of variants) {
-    const params = isRecord(item) ? paramsOf(item.params) : null;
-    if (!params || !isRecord(item) || (item.source !== 'generated' && item.source !== 'teacher'))
-      return dropped(tr('вариант записан неверно'));
-    stored.push({ params, source: item.source });
+  const parsed = parseStoredClassVariants(value);
+  if (parsed.status === 'ready') return parsed.set;
+  if (parsed.status === 'invalid') {
+    const message = tr('набор вариантов задачи не прочитан и не сохранён: {{0}}', [parsed.reason]);
+    if (parsed.argumentBearing) issues.error(path, message);
+    else issues.warn(path, message);
   }
-  const left: ClassVariantsSet['excluded'] = [];
-  for (const item of excluded) {
-    const params = paramsOf(item);
-    if (!params) return dropped(tr('исключённый вариант записан неверно'));
-    left.push(params);
-  }
-  // Every variant of the list is printed, so the count is never below their number.
-  return { basis, count: Math.max(count, stored.length), perPage, drawing, nameLine, repeat, print, variants: stored, excluded: left };
+  return undefined;
 }
 
 /**
@@ -1936,6 +1897,11 @@ export function validateDocumentState(value: unknown): DocumentState | null {
  * unacceptable. At the document boundary the choice of input language no longer matters.
  */
 export function canonicalDocument(document: DocumentState): DocumentState {
+  return { ...document, scene: canonicalScene(document.scene) };
+}
+
+/** The exact same expression spelling serves document writing and durable question identity. */
+export function canonicalScene(scene: Scene): Scene {
   const point = (item: ScenePoint): ScenePoint => {
     const def = item.def;
     switch (def.kind) {
@@ -1988,27 +1954,24 @@ export function canonicalDocument(document: DocumentState): DocumentState {
         return item;
     }
   };
-  const template = document.scene.template;
+  const template = scene.template;
   const definition = template ? getTemplate(template.id) : undefined;
   return {
-    ...document,
-    scene: {
-      ...document.scene,
-      title: document.scene.title.trim(),
-      points: document.scene.points.map(point),
-      template:
-        template && definition
-          ? {
-              id: template.id,
-              params: Object.fromEntries(
-                Object.entries(template.params).map(([key, value]) => [
-                  key,
-                  definition.params.find((spec) => spec.key === key)?.kind === 'expr' ? canonicalExpression(value) : value,
-                ]),
-              ),
-            }
-          : template,
-    },
+    ...scene,
+    title: scene.title.trim(),
+    points: scene.points.map(point),
+    template:
+      template && definition
+        ? {
+            id: template.id,
+            params: Object.fromEntries(
+              Object.entries(template.params).map(([key, value]) => [
+                key,
+                definition.params.find((spec) => spec.key === key)?.kind === 'expr' ? canonicalExpression(value) : value,
+              ]),
+            ),
+          }
+        : template,
   };
 }
 

@@ -146,6 +146,7 @@ export function chooseRoute(options: readonly RouteOption[], requested?: RouteCo
   return {
     ...chosen.solution,
     route: chosen.code,
+    routeLabel: chosen.label,
     ...(requested && !found ? { routeFallback: true as const } : {}),
     ...(options.length >= 2 ? { routes: sorted.map(({ code, label, cost }) => ({ code, label, cost })) } : {}),
   };

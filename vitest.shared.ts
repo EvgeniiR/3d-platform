@@ -7,6 +7,8 @@ import { availableParallelism } from 'node:os';
  * fresh process) and the rest through `vitest.config.ts` (root `isolate: false`).
  */
 export const ISOLATED = [
+  // Proxies real WASM factories for initialization, proof-corruption and trap controls.
+  'src/solve/runtime/browserSatModule.test.ts',
   // Sets the interface language to English before importing, to check what module-level `tr()`
   // constants evaluate to; a graph already loaded in Russian would answer for the wrong language.
   'src/i18n/builtins.test.ts',
@@ -17,6 +19,9 @@ export const ISOLATED = [
   'src/solve/coordinates/publicAdapter.test.ts',
   'src/solve/solvers.measureSkewActivation.test.ts',
   'src/solve/solvers.activationGate.test.ts',
+  'src/solve/solvers.activation.test.ts',
+  'src/solve/sections/publicAdapter.test.ts',
+  'src/solve/sections/finiteProgramCompetition.test.ts',
   'src/solve/solvers.angleDistanceActivation.test.ts',
   'src/solve/partsPublic.test.ts',
   'src/solve/perpendicularPublic.test.ts',

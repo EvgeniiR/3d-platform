@@ -74,7 +74,7 @@ test('a line parallel to a plane: the claim is proved, the answer stays hidden u
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText('Прямая AA₁ параллельна плоскости DD₁C₁');
   await expect(page.locator('.answer__value annotation')).toHaveText(
-    /^\\vec\{n\}\\cdot\\overrightarrow\{AA_\{1\}\}=0,\\ A\\notin DD_\{1\}C_\{1\}/,
+    /^\\overrightarrow\{AA_\{1\}\}=1\\cdot \\overrightarrow\{DD_\{1\}\}\+0\\cdot \\overrightarrow\{DC_\{1\}\},\\ A\\notin DD_\{1\}C_\{1\}/,
   );
 
   // The board after a reload: the kind and both fields are there, and the answer is not.
@@ -134,13 +134,14 @@ test('a false claim is refused in words as soon as the fields are filled, and no
 
 test('three concurrent segments: the task-book entry opens with the coordinate proof', async ({ page }) => {
   await openTaskbookEntry(page, 'Тетраэдр: отрезки из вершин в центры противоположных граней');
-  // The geometric argument does not answer this kind; the coordinate one is the entry's only method.
+  // The geometric argument does not answer this kind; the coordinate one is the entry's only method,
+  // and the claim is affine, so it is proved in the affine basis AB, AC, AD without any length.
   await expectMethodAvailable(page, 'synthetic', false);
   await chooseMethod(page, 'coordinate');
   await expectMethod(page, 'coordinate');
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  await expect(page.locator('.step__title').first()).toHaveText('Система координат');
+  await expect(page.locator('.step__title').first()).toHaveText('Аффинный базис');
   await expect(page.locator('.step__title').last()).toHaveText('В каком отношении K делит отрезки');
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText(

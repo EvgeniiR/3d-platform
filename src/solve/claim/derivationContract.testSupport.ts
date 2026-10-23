@@ -16,7 +16,7 @@ import { scalarValue } from './arithmeticWork';
 import { isScalarReading } from './compoundWork';
 
 const RATIO = new Set(['division', 'directed-scale', 'parallel-triangles']);
-export type SemanticDiagnostics = Extract<SolveProofDiagnostics, { kind: 'semantic-proof' }>;
+type SemanticDiagnostics = Extract<SolveProofDiagnostics, { kind: 'semantic-proof' }>;
 export interface Published {
   readonly task: string;
   readonly family: string;
@@ -96,15 +96,6 @@ export const displayed = (certificate: Published, point: string): string => {
   const name = certificate.diagnostics.names?.[point];
   if (!name) throw Error(`No displayed name for ${point}`);
   return escapeName(name);
-};
-
-/** The stage that proves the conclusion of the whole argument. */
-export const rootStage = (certificate: Published): string => {
-  const { proof } = certificate.diagnostics;
-  return stageOf(
-    certificate,
-    proof.applications.find((app) => app.id === proof.root.app)!,
-  );
 };
 
 /** The stage of the first computed (not merely re-read) scalar the argument consumes, of any quantity kind. */

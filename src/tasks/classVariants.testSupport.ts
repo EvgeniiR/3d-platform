@@ -12,7 +12,6 @@ import { type SolutionMethod, type TaskKind } from '../solve/types';
 import {
   classVariantsEligibility,
   generateClassVariants as generateVariants,
-  STRICT_ONLY_FROM,
   nextClassVariants as nextVariants,
   type ClassVariantsRefusal,
   type ClassVariantsTask,
@@ -24,16 +23,22 @@ import { assembleSolveInput, solveParts } from './taskSolveInput';
 // A timed-out test must not leave an asynchronous search consuming the next test's worker.
 let testSearch = new AbortController();
 export function generateClassVariants(...[task, options]: Parameters<typeof generateVariants>) {
-  return generateVariants(task, {
-    ...options,
-    signal: options.signal ? AbortSignal.any([options.signal, testSearch.signal]) : testSearch.signal,
-  });
+  return generateVariants(
+    { ...task, legacyVariants: true },
+    {
+      ...options,
+      signal: options.signal ? AbortSignal.any([options.signal, testSearch.signal]) : testSearch.signal,
+    },
+  );
 }
 export function nextClassVariants(...[task, options]: Parameters<typeof nextVariants>) {
-  return nextVariants(task, {
-    ...options,
-    signal: options.signal ? AbortSignal.any([options.signal, testSearch.signal]) : testSearch.signal,
-  });
+  return nextVariants(
+    { ...task, legacyVariants: true },
+    {
+      ...options,
+      signal: options.signal ? AbortSignal.any([options.signal, testSearch.signal]) : testSearch.signal,
+    },
+  );
 }
 
 afterEach(() => {
@@ -44,9 +49,9 @@ afterEach(() => {
   forced.refuse = null;
 });
 
-/** The task as the board holds it after the teacher opens it from the task book. */
-export function authoredBoardTask(task: LibraryTask): AppState {
-  return reducer(createInitialState(), { type: 'load-library-task', task });
+/** Existing automatic-series mechanics stay explicitly covered as the legacy stored-set policy. */
+export function authoredBoardTask(task: LibraryTask): AppState & { legacyVariants: true } {
+  return { ...reducer(createInitialState(), { type: 'load-library-task', task }), legacyVariants: true };
 }
 
 /** Generator mechanics use an explicitly selected active coordinate argument for retired openers. */
@@ -266,8 +271,8 @@ export const REFUSED_BY_KIND: Partial<Record<TaskKind, string>> = {
     'the answer names the polygon built, and a length parameter is an affine map of the figure: the number of its corners does not change',
 };
 
-/** The number of variants most tests ask for: the bar of the strict-only rule, and a size the sweeps over the task book can afford. */
-export const SAMPLE_COUNT = STRICT_ONLY_FROM;
+/** A small deterministic sample the sweeps over the task book can afford. */
+export const SAMPLE_COUNT = 4;
 
 /** The code a task is refused by, from the cheap checks and then from the search; `null` for a task that has variants. */
 export async function refusalOf(state: AppState, count = SAMPLE_COUNT): Promise<ClassVariantsRefusal | null> {
@@ -363,7 +368,7 @@ export function expectWholeValuesStayRational(
 }
 
 /** A box 3 × 4 × `c` (6 unless told) and the length of its space diagonal, built from the board's own actions. */
-export function ownTask(c = '6'): AppState {
+export function ownTask(c = '6'): AppState & { legacyVariants: true } {
   let state = run(
     createInitialState(),
     { type: 'set-template', id: 'box' },
@@ -378,5 +383,5 @@ export function ownTask(c = '6'): AppState {
     { type: 'slot-add-point', key: 'segment', id: named('A') },
     { type: 'slot-add-point', key: 'segment', id: named('C1') },
   );
-  return state;
+  return { ...state, legacyVariants: true };
 }

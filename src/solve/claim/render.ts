@@ -221,6 +221,15 @@ function presentationGraph(snapshot: ProofSnapshot, proof: ReplayedProof, graph:
   };
 }
 
+/** Presentation structure and naming data only; an arbitrary proof record grants no mathematical authority. */
+export function proofRenderSource(
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+): { readonly graph: RenderGraph<Application>; readonly scene: RenderScene } {
+  const graph = proofGraph(snapshot, proof);
+  return { graph: presentationGraph(snapshot, proof, graph), scene: renderScene(snapshot, proof) };
+}
+
 /** Templates own all mathematical wording; school validation stays outside the presentation kernel. */
 export function renderProof(
   snapshot: ProofSnapshot,
@@ -229,8 +238,8 @@ export function renderProof(
   template: BlockTemplate,
   fixedNames: Readonly<Record<string, string>> = {},
 ): RenderedProof {
-  const graph = proofGraph(snapshot, proof);
-  return renderGraphProof(presentationGraph(snapshot, proof, graph), renderScene(snapshot, proof), plan, template, fixedNames);
+  const { graph, scene } = proofRenderSource(snapshot, proof);
+  return renderGraphProof(graph, scene, plan, template, fixedNames);
 }
 
 function renderScene(snapshot: ProofSnapshot, proof: ReplayedProof): RenderScene {

@@ -5,7 +5,7 @@ import type { Solution } from '../src/solve/types';
 interface HeldMessage {
   id: number;
   key: string;
-  type: 'selected' | 'methods' | 'error';
+  type: SolverResponse['type'];
   methodLabels?: string[];
   solution?: Solution;
 }

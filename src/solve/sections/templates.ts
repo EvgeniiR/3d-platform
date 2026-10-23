@@ -1,10 +1,10 @@
-import {
-  nativeBoxSectionExplanationModel,
-  NATIVE_BOX_SECTION_PROFILE,
-  type SectionExplanationProfile,
-} from './nativeBoxSectionExplanation';
-import { checkPrintedProof } from '../claim/presentationFinalize';
-import { SECTION_EXTENSIONS } from './presentationContract';
+import { isSectionExplanationProfile, type SectionExplanationProfile } from './sectionPublicationTypes';
+import { sectionRenderRoot, sectionRenderingFromProof } from './sectionRendering';
+import { NATIVE_SECTION_RULE_PROFILE } from './nativeSectionRuleObligations';
+import type { NativeSectionPublicationMeter } from './nativeSectionPublicationBudget';
+import type { NativeSectionRuleSourceContext } from './nativeSectionRuleSource';
+import { renderNativeSectionRules, type NativeSectionRulePlan } from './nativeSectionRuleRender';
+import type { PresentationRecord } from '../claim/presentationFinalize';
 import { withoutRestatedLines } from '../restatedLines';
 import { faceTraceTeachingModel } from './faceTraceTeaching';
 import { regularityWitnesses } from '../templates/focusedWitnesses';
@@ -39,6 +39,7 @@ import type {
   ProofSnapshot,
   RenderPlan,
   RenderPolicy,
+  RenderedProof,
   ReplayedProof,
   RuleRegistry,
 } from '../claim/types';
@@ -56,7 +57,7 @@ import { createBoxCornersVolumeTemplate } from '../templates/boxCornersVolume';
 import { createLinearAngleTemplate, linearAngleProfile } from '../templates/linearAngle';
 import { createRegularDiameterTemplate, regularDiameterProfile } from '../templates/regularDiameter';
 import { createSectionCongruenceTemplate, sectionCongruenceProfile } from '../templates/sectionCongruence';
-import { createSectionShapesTemplate, sectionKindLabel, sectionShapesProfile } from '../templates/sectionShapes';
+import { createSectionShapesTemplate, sectionShapesProfile } from '../templates/sectionShapes';
 import { createSectionAreaTemplate, sectionAreaProfile } from '../templates/sectionAreas';
 import { createSectionIncidenceTemplate, sectionIncidenceProfile } from '../templates/sectionIncidence';
 import { createSectionRatiosTemplate, sectionRatiosProfile } from '../templates/sectionRatios';
@@ -65,6 +66,7 @@ import { createProjectionDivisionTemplate, projectionDivisionProfile } from '../
 import { createPositionTemplate, positionProfile } from '../templates/positions';
 import { createSolidMeasuresTemplate, solidMeasuresProfile } from '../templates/solidMeasures';
 import { createSectionAreaRelationsTemplate, sectionAreaRelationsProfile } from '../templates/sectionAreaRelations';
+import { createAreaCarrierTemplate, areaCarrierProfile } from '../templates/areaCarrier';
 import { renderGeneralDefinitions, generalDefinitionsProfile } from '../templates/generalDefinitions';
 import { createSectionParallelogramAreaTemplate, sectionParallelogramAreaProfile } from '../templates/sectionParallelogramArea';
 import { createParallelPropertiesTemplate, parallelPropertiesProfile } from '../templates/parallelProperties';
@@ -81,6 +83,7 @@ export function sectionFormulaProfile(app: Application, consumed: ReadonlyMap<st
   const root = proof && proof.applications.find((parent) => parent.id === proof.root.app)?.outputs[proof.root.output];
   const classification = root?.kind === 'section-kind' ? proof : undefined;
   return (
+    areaCarrierProfile(app, consumed) ??
     (proof ? sectionSemanticProfile(app, proof) : null) ??
     trapezoidStripProfile(app, consumed) ??
     polygonPartitionProfile(app, consumed) ??
@@ -114,6 +117,60 @@ export function sectionFormulaProfile(app: Application, consumed: ReadonlyMap<st
     distanceFormulaProfile(app, consumed)
   );
 }
+const SECTION_RULE_TEMPLATE_FACTORIES = [
+  createTrapezoidStripTemplate,
+  createPolygonPartitionTemplate,
+  createPolygonProjectionTemplate,
+  createRegularTransversalTemplate,
+  createPerpendicularOffsetLengthTemplate,
+  createRightTriangleOffsetAltitudeTemplate,
+  createSectionMetricDirectionTemplate,
+  createParallelPropertiesTemplate,
+  createSectionParallelogramAreaTemplate,
+  createSectionCongruenceTemplate,
+  renderGeneralDefinitions,
+  renderGeneralSourceCosine,
+  createAreaCarrierTemplate,
+  createSectionAreaRelationsTemplate,
+  createSolidMeasuresTemplate,
+  createIncidenceSeparationTemplate,
+  createProjectionDivisionTemplate,
+  createPositionTemplate,
+  createSectionIncidenceTemplate,
+  createSectionRatiosTemplate,
+  createSectionShapesTemplate,
+  createSectionAreaTemplate,
+  createLinearAngleTemplate,
+  createRegularDiameterTemplate,
+  createRegularHexagonTemplate,
+  createParallelogramTraceTemplate,
+  createElementaryMetricTemplate,
+  createRegularExtensionTemplate,
+  createAngleProjectionTemplate,
+  createAngleMetricTemplate,
+  createDistanceReadingsTemplate,
+  createDivisionPairTemplate,
+  createBoxCornersVolumeTemplate,
+];
+
+/** Pure registered per-application fragments; whole-proof teaching contractions stay with their callers. */
+export function createSectionRuleFragment(snapshot: ProofSnapshot, proof: ReplayedProof): AngleFragmentRenderer {
+  const math = createMathTemplate(snapshot, proof);
+  const fragments = SECTION_RULE_TEMPLATE_FACTORIES.map((factory) => factory(snapshot, proof, math));
+  const semantic = createSectionSemanticTemplate(snapshot, proof, math);
+  return (app, context) => {
+    if (app.rule === 'parallel.on-line') {
+      const fragment = semantic(app, context);
+      if (fragment) return fragment;
+    }
+    for (const render of fragments) {
+      const fragment = render(app, context);
+      if (fragment) return fragment;
+    }
+    return math.renderApplication(app, context);
+  };
+}
+
 export function createSectionMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof): BlockTemplate {
   const teaching = midpointSectionTeachingModel(snapshot, proof) ?? sectionTeachingModel(snapshot, proof);
   const compact = teaching && createTeachingTemplate(snapshot, proof, teaching);
@@ -121,43 +178,9 @@ export function createSectionMathTemplate(snapshot: ProofSnapshot, proof: Replay
   const eventTemplate = events && createTeachingTemplate(snapshot, proof, events);
   const math = createMathTemplate(snapshot, proof);
   const consumed = consumedSlots(proof);
-  const factories = [
-    createTrapezoidStripTemplate,
-    createPolygonPartitionTemplate,
-    createPolygonProjectionTemplate,
-    createRegularTransversalTemplate,
-    createPerpendicularOffsetLengthTemplate,
-    createRightTriangleOffsetAltitudeTemplate,
-    createSectionMetricDirectionTemplate,
-    createParallelPropertiesTemplate,
-    createSectionParallelogramAreaTemplate,
-    createSectionCongruenceTemplate,
-    renderGeneralDefinitions,
-    renderGeneralSourceCosine,
-    createSectionAreaRelationsTemplate,
-    createSolidMeasuresTemplate,
-    createIncidenceSeparationTemplate,
-    createProjectionDivisionTemplate,
-    createPositionTemplate,
-    createSectionIncidenceTemplate,
-    createSectionRatiosTemplate,
-    createSectionShapesTemplate,
-    createSectionAreaTemplate,
-    createLinearAngleTemplate,
-    createRegularDiameterTemplate,
-    createRegularHexagonTemplate,
-    createParallelogramTraceTemplate,
-    createElementaryMetricTemplate,
-    createRegularExtensionTemplate,
-    createAngleProjectionTemplate,
-    createAngleMetricTemplate,
-    createDistanceReadingsTemplate,
-    createDivisionPairTemplate,
-    createBoxCornersVolumeTemplate,
-  ];
   const extensions: readonly AngleFragmentRenderer[] = [
     ...(!teaching ? [createSectionSemanticTemplate(snapshot, proof, math)] : []),
-    ...factories.map((factory) => factory(snapshot, proof, math)),
+    ...SECTION_RULE_TEMPLATE_FACTORIES.map((factory) => factory(snapshot, proof, math)),
   ];
   return (block, naming) => {
     if (
@@ -408,64 +431,51 @@ export function createSectionMathTemplate(snapshot: ProofSnapshot, proof: Replay
   };
 }
 
+export interface SectionRendering<P extends SectionExplanationProfile | undefined = undefined> {
+  readonly solution: Solution;
+  readonly plan: P extends typeof NATIVE_SECTION_RULE_PROFILE ? NativeSectionRulePlan : RenderPlan;
+  readonly rendered: RenderedProof;
+  readonly gaps: readonly string[];
+  readonly derivation: PresentationRecord;
+}
+
 /** Unscaled semantic output. No views, public question decoration or production activation here. */
-export function renderSectionSolution(
+export function renderSectionSolution<P extends SectionExplanationProfile | undefined = undefined>(
   snapshot: ProofSnapshot,
   proof: ReplayedProof,
   rules: RuleRegistry,
   recipe: Pick<SectionPlanRecipe, 'question' | 'cycle'>,
   policy: RenderPolicy,
-  suppliedPlan?: RenderPlan,
+  suppliedPlan?: RenderPlan | NativeSectionRulePlan,
   fixedNames: Readonly<Record<string, string>> = {},
-  explanationProfile?: SectionExplanationProfile,
-) {
-  const root = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
-  if (
-    !root ||
-    (recipe.question.kind === 'section' ? root.kind !== 'section-area-sq' : root.kind !== 'section-kind') ||
-    (root.kind !== 'section-area-sq' && root.kind !== 'section-kind') ||
-    root.plane !== recipe.question.plane ||
-    factKey({ kind: 'section-boundary', plane: root.plane, cycle: root.cycle }) !==
-      factKey({ kind: 'section-boundary', plane: recipe.question.plane, cycle: recipe.cycle })
-  )
-    throw new Error('Section template root does not match its requested plane and cycle');
-  if (explanationProfile !== undefined && explanationProfile !== NATIVE_BOX_SECTION_PROFILE)
+  explanationProfile?: P,
+  meter?: NativeSectionPublicationMeter,
+  sourceContext?: NativeSectionRuleSourceContext,
+): SectionRendering<P> {
+  sectionRenderRoot(proof, recipe);
+  if (explanationProfile !== undefined && !isSectionExplanationProfile(explanationProfile))
     throw Error('Unknown section explanation profile');
-  const strictModel = explanationProfile ? nativeBoxSectionExplanationModel(snapshot, proof) : null;
-  const plan = strictModel
-    ? buildRenderPlan(snapshot, proof, rules, {
-        policy: {
-          id: NATIVE_BOX_SECTION_PROFILE,
-          priority: (apps) => strictModel.stageOf.get(apps[0].id)!,
-          partition: () => strictModel.stages.map((stage) => stage.applications),
-          split: (block) => [block.applications.map((app) => app.id)],
-        },
-      })
-    : (suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy }));
-  const complete = renderProof(
-    snapshot,
-    proof,
-    plan,
-    strictModel ? createTeachingTemplate(snapshot, proof, strictModel) : createSectionMathTemplate(snapshot, proof),
-    fixedNames,
-  );
-  const rendered = { ...complete, steps: withoutRestatedLines(complete.steps) };
-  const solution: Solution = {
-    method: proof.context.method,
-    question: root.kind === 'section-area-sq' ? tr('Площадь сечения') : tr('Вид сечения'),
-    steps: [...rendered.steps],
-    ...(root.kind === 'section-area-sq'
-      ? { answerTex: `S = ${rootValue(root.value).tex}` }
-      : {
-          answerTex: rendered.steps.at(-1)!.lines.join(',\\quad '),
-          answerText: tr('{{0}} — {{1}}.', [
-            root.cycle.map((p) => displayName(rendered.names[p])).join(''),
-            sectionKindLabel(root.value, root.cycle.length),
-          ]),
-        }),
-    cues: [...rendered.steps.at(-1)!.cues],
-    warnings: [],
-  };
-  const presentation = checkPrintedProof(proof, { solution, rendered }, snapshot, SECTION_EXTENSIONS);
-  return { solution, plan, rendered, gaps: presentation.gaps, derivation: presentation };
+  const structural = isSectionExplanationProfile(explanationProfile);
+  let plan: RenderPlan | NativeSectionRulePlan;
+  let complete: RenderedProof;
+  if (structural) {
+    const active = renderNativeSectionRules(
+      snapshot,
+      proof,
+      createSectionRuleFragment(snapshot, proof),
+      fixedNames,
+      meter,
+      [],
+      sourceContext,
+    );
+    plan = active.plan;
+    complete = active.rendered;
+  } else {
+    if (suppliedPlan && 'kind' in suppliedPlan && suppliedPlan.kind === 'native-section-rule-plan')
+      throw Error('A native rule display plan cannot be used as an ordinary application plan');
+    plan = (suppliedPlan as RenderPlan | undefined) ?? buildRenderPlan(snapshot, proof, rules, { policy });
+    complete = renderProof(snapshot, proof, plan, createSectionMathTemplate(snapshot, proof), fixedNames);
+  }
+  const rendered = structural ? complete : { ...complete, steps: withoutRestatedLines(complete.steps) };
+  return sectionRenderingFromProof(snapshot, proof, recipe, plan, rendered) as SectionRendering<P>;
 }

@@ -1,3 +1,5 @@
+import { argumentSelectionKey } from '../../solve/argumentSelection/codec';
+import { solutionSourceFingerprint } from '../solutionProgress';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { tr } from '../../i18n/messages';
 import { plainName } from '../../math/format';
@@ -8,10 +10,10 @@ import { appLocale } from '../../i18n/locale';
 import type { SolutionMethodOption } from '../../solve/methods';
 import { getSolutionMethodSpec, SOLUTION_METHODS } from '../../solve/solutionMethodSpecs';
 import { solutionPointLabels } from '../../solve/solutionLabels';
-import type { SolveInput } from '../../solve/types';
+import type { Solution, SolveInput, SolveOutcome, SolveProofDiagnostics } from '../../solve/types';
 import { reconcileProgress } from '../../solve/steps';
 import type { Cue, Pt } from '../../solve/types';
-import type { ResolvedScene } from '../../model/types';
+import type { ResolvedScene, Scene } from '../../model/types';
 import { describeLessonChanges, type LessonChanges } from '../lessonChanges';
 import { questionScene } from '../questionScene';
 import { buildSolveInput } from '../solveInput';
@@ -38,12 +40,17 @@ export function useSolution(
     bodies: ResolvedBody[];
     polyhedra: ResolvedPolyhedron[];
   },
+  selected: { readonly key: string; readonly solution: Solution; readonly evidence?: SolveProofDiagnostics } | null = null,
+  suspendComputation = false,
+  sourceScene?: Scene,
+  sourceEpoch = 0,
+  argumentRecheck?: { source: string; selection: string; attempt: number },
 ) {
   const { resolved, geometry, points, bodies, polyhedra } = model;
   // Scene definitions supply the provenance needed for school-theorem proofs, and the naming
   // sources are part of the task: editing a face token in the statement renames the face in the solution.
   const solveInput = useMemo<SolveInput>(
-    () => buildSolveInput(state, { resolved, geometry, points, bodies, polyhedra }),
+    () => buildSolveInput(state, { resolved, geometry, points, bodies, polyhedra }, sourceScene),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the fields of `state` that the input reads
     [
       state.slots,
@@ -58,6 +65,7 @@ export function useSolution(
       points,
       bodies,
       polyhedra,
+      sourceScene,
     ],
   );
   // Solver identity follows exact premises, not scene object identity. Styling,
@@ -74,8 +82,9 @@ export function useSolution(
     [state.taskKind, state.slots, solveInput],
   );
   const locale = appLocale();
-  const explanationKey = JSON.stringify([
+  const explorationKey = JSON.stringify([
     state.documentId,
+    sourceEpoch,
     taskKey,
     state.solutionMethod,
     state.solutionRoute ?? null,
@@ -83,23 +92,52 @@ export function useSolution(
     locale,
     (solveInput.bodies ?? []).map((body) => body.label),
   ]);
+  const savedSelection = state.solutionProgress?.walkthrough?.selection;
+  const argument = savedSelection?.kind === 'argument' ? savedSelection.argument : undefined;
+  const selectionKey = argument ? argumentSelectionKey(argument) : null;
+  const recheck = Boolean(
+    argumentRecheck &&
+    selectionKey === argumentRecheck.selection &&
+    argumentRecheck.source === solutionSourceFingerprint(state, sourceScene),
+  );
+  const explanationKey = argument
+    ? JSON.stringify([explorationKey, selectionKey, recheck ? argumentRecheck!.attempt : null])
+    : explorationKey;
   const taskReady = taskIsReady(state);
+  // One authority feeds the card, answer, cues, projection, names and reveal reconciliation.
+  // A selected checked argument is usable only for its exact current source and locale.
+  const selectedSolution = selected?.key === explanationKey ? selected.solution : null;
+  const selectedInvalid = selected !== null && selected.key !== explanationKey;
+  const solverRequest = taskReady
+    ? {
+        key: explanationKey,
+        kind: state.taskKind,
+        input: { ...solveInput, method: state.solutionMethod, route: state.solutionRoute, scale: state.scale },
+        locale,
+        ...(argument
+          ? { selection: { kind: 'argument' as const, argument, check: recheck ? ('recheck' as const) : ('restore' as const) } }
+          : {}),
+      }
+    : null;
   const computation = useTaskComputation(
-    taskReady
-      ? {
-          key: explanationKey,
-          kind: state.taskKind,
-          input: { ...solveInput, method: state.solutionMethod, route: state.solutionRoute, scale: state.scale },
-          locale,
-        }
-      : null,
+    suspendComputation ? null : solverRequest,
     state.dragging && !state.exploring,
     state.exploring && state.dragging,
   );
   // A refusal may recommend alternatives only after their availability is known.
-  const currentOutcome = computation.outcome?.ok === false && computation.methods === null ? null : computation.outcome;
+  const workerOutcome = computation.outcome;
+  const currentOutcome: SolveOutcome | null =
+    selectedInvalid || (argument && !selectedSolution)
+      ? null
+      : selectedSolution
+        ? { ok: true, solution: selectedSolution, diagnostics: selected?.evidence }
+        : computation.outcome?.ok === false && computation.methods === null
+          ? null
+          : computation.outcome;
   const computationPending =
-    computation.pending || (!computation.error && computation.outcome?.ok === false && computation.methods === null);
+    !selectedSolution &&
+    !suspendComputation &&
+    (computation.pending || (!computation.error && computation.outcome?.ok === false && computation.methods === null));
   const [openingKey, setOpeningKey] = useState<string | null>(null);
   const opening = openingKey === explanationKey;
   // An opening request belongs to the exact task that was pressed, including its method.
@@ -121,12 +159,18 @@ export function useSolution(
   // own result, including while discovery is pending or a saved legacy route is followed.
   const methodOptions = discoveredMethods.map((option) =>
     option.method === state.solutionMethod
-      ? { ...option, argument: currentOutcome?.ok ? currentOutcome.solution.argument : undefined }
+      ? {
+          ...option,
+          ...(selectedSolution || (argument && workerOutcome?.ok) ? { available: true, reason: undefined } : {}),
+          argument: currentOutcome?.ok ? currentOutcome.solution.argument : undefined,
+        }
       : option,
   );
-  const methodsPending = taskReady && computation.methods === null;
+  const methodsPending = taskReady && computation.methods === null && !computation.argument;
   const selectedMethodUnavailable =
-    taskReady && computation.methods?.some((option) => option.method === state.solutionMethod && !option.available) === true;
+    !selectedSolution &&
+    taskReady &&
+    computation.methods?.some((option) => option.method === state.solutionMethod && !option.available) === true;
   const outcome = state.solved || opening ? currentOutcome : null;
   const incomingSolution = currentOutcome?.ok ? currentOutcome.solution : null;
   const incomingLabels = useMemo(() => [...solutionPointLabels(incomingSolution)].sort(), [incomingSolution]);
@@ -237,6 +281,17 @@ export function useSolution(
   }, [solution]);
 
   return {
+    solverRequest,
+    explorationRequest: solverRequest ? { ...solverRequest, key: explorationKey, selection: undefined } : null,
+    computedSolution: argument ? (workerOutcome?.ok ? workerOutcome.solution : null) : incomingSolution,
+    computedDiagnostics: argument
+      ? workerOutcome?.ok
+        ? workerOutcome.diagnostics
+        : undefined
+      : currentOutcome?.ok
+        ? currentOutcome.diagnostics
+        : undefined,
+    argumentResult: computation.argument,
     outcome,
     methodOptions,
     taskReady,

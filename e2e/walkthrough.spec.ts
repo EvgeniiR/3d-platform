@@ -320,9 +320,10 @@ test.describe('a long step', () => {
     // Fitted for the new canvas on entering: the whole figure stands inside it.
     await inside();
 
-    // Stepping and going back move the drawing's camera by nothing at all.
+    // Stepping and going back between steps that name no viewpoint move the drawing's camera by nothing at all.
+    // The third step draws the cutting plane and is read face on (D-060), which is a flight of its own.
     const settled = await pointLabelAnchors(page);
-    for (let press = 0; press < 3; press += 1) await next(page).click();
+    for (let press = 0; press < 2; press += 1) await next(page).click();
     await back(page).click();
     await nextFrames(page, 10);
     const after = await pointLabelAnchors(page);

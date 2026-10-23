@@ -2,8 +2,8 @@
 import { radEq } from '../../math/rad';
 import type { LineRef, ProofSnapshot, ReplayedProof, RuleBinding } from '../claim/types';
 import { SECTION_AUTHORITY, sectionCapability } from '../rules/sectionSources';
-import { checkedTraceTeaching, type AppOf } from './retainedTraceTeachingCore';
-import type { SectionTeachingModel } from './teachingModel';
+import { checkedTraceTeaching, sameLine, type AppOf } from './retainedTraceTeachingCore';
+import type { SectionTeachingModel, TeachingRow } from './teachingModel';
 
 const REVIEWED: readonly RuleBinding['kind'][] = [
   'metric.congruent-right-triangles',
@@ -27,13 +27,69 @@ export function nativeSectionTeachingModel(snapshot: ProofSnapshot, proof: Repla
       boundary = one('section.boundary'),
       goal = one('section.area-goal'),
       cycle = boundary.binding.cycle;
+    const planeRows: TeachingRow[] = [],
+      transportLines: LineRef[] = [];
+    if (cap.orbit === 'box-diagonal-rectangle')
+      for (const point of cycle.filter((id) => !cap.anchors.includes(id))) {
+        const matches = boundary.premises.filter((reference) => {
+          const claim = b.output(reference);
+          return claim.kind === 'in-plane' && claim.point === point && claim.plane === boundary.binding.plane;
+        });
+        if (matches.length !== 1) return null;
+        const membership = b.archive.get(matches[0].app)!;
+        if (membership.binding.kind !== 'section.parallel-membership' || membership.premises.length !== 3) return null;
+        const d = membership.binding,
+          [through, parallel, direction] = b.inputs(membership);
+        const target: LineRef = [d.through, d.point];
+        if (
+          d.point !== point ||
+          d.plane !== boundary.binding.plane ||
+          through.kind !== 'in-plane' ||
+          through.point !== d.through ||
+          through.plane !== d.plane ||
+          parallel.kind !== 'parallel-directions' ||
+          !(
+            (sameLine(parallel.first, target) && sameLine(parallel.second, d.direction)) ||
+            (sameLine(parallel.second, target) && sameLine(parallel.first, d.direction))
+          ) ||
+          direction.kind !== 'direction-in-plane' ||
+          direction.plane !== d.plane ||
+          !sameLine(direction.line, d.direction)
+        )
+          return null;
+        const directionProducer = b.archive.get(membership.premises[2].app)!;
+        if (directionProducer.binding.kind !== 'section.direction-contained' || directionProducer.premises.length !== 1) return null;
+        const contained = b.output(directionProducer.premises[0]);
+        if (
+          directionProducer.binding.plane !== d.plane ||
+          !sameLine(directionProducer.binding.line, d.direction) ||
+          contained.kind !== 'line-in-plane' ||
+          contained.plane !== d.plane ||
+          !sameLine(contained.line, d.direction)
+        )
+          return null;
+        const throughProducer = b.archive.get(membership.premises[0].app)!,
+          parallelProducer = b.archive.get(membership.premises[1].app)!,
+          containedProducer = b.archive.get(directionProducer.premises[0].app)!;
+        // Each clause owns its actual consumed producer/output, including multi-output native declarations.
+        planeRows.push(
+          row(throughProducer, (n) => `${n.tex(through.point)}\\in (${n.plane(through.plane)})`, [through]),
+          row(containedProducer, (n) => `${n.line(contained.line)}\\subset (${n.plane(contained.plane)})`, [contained]),
+          row(parallelProducer, (n) => `${n.line(target)}\\parallel ${n.line(d.direction)}`, [parallel]),
+          row(membership, (n) => `${n.tex(point)}\\in (${n.plane(d.plane)})`, [b.output(matches[0])]),
+        );
+        transportLines.push(target, contained.line);
+      }
     b.stage(
       'native-contour',
       'Полный контур сечения',
-      'Определяющие точки задают секущую плоскость. На каждой пересечённой грани получаем полный отрезок пересечения. Неколлинеарность вершин и замыкание этих отрезков доказывают, что указанный контур является всем сечением выпуклого многогранника.',
+      planeRows.length
+        ? 'Прямая через точку секущей плоскости, параллельная прямой этой плоскости, также лежит в ней. Поэтому указанная вершина принадлежит плоскости. Полные отрезки пересечения граней замыкают контур всего сечения выпуклого многогранника.'
+        : 'Определяющие точки задают секущую плоскость. На каждой пересечённой грани получаем полный отрезок пересечения. Неколлинеарность вершин и замыкание этих отрезков доказывают, что указанный контур является всем сечением выпуклого многогранника.',
       300,
       [boundary],
       [
+        ...planeRows,
         ...cycle.map((p, i) =>
           row(
             boundary,
@@ -133,7 +189,7 @@ export function nativeSectionTeachingModel(snapshot: ProofSnapshot, proof: Repla
         'native-lengths',
         'Длины сторон сечения',
         metrics.some((app) => app.rule === 'metric.congruent-right-triangles')
-          ? 'В прямоугольных треугольниках граней применяем теорему Пифагора. Треугольники с равными соответствующими катетами равны по двум сторонам и прямому углу; равенство гипотенуз переносит вычисленную длину на остальные стороны.'
+          ? 'В прямоугольных треугольниках граней применяем теорему Пифагора. Треугольники с равными соответствующими катетами равны по двум сторонам и прямому углу; их соответствующие гипотенузы равны.'
           : 'При доказанном прямом угле применяем теорему Пифагора.',
         290,
         metrics,
@@ -196,6 +252,11 @@ export function nativeSectionTeachingModel(snapshot: ProofSnapshot, proof: Repla
       } else if (d.kind === 'section.area-rectangle') {
         const shape = one('section.shape', (a) => a.binding.property === 'rectangle');
         const [a, c, e, f] = d.cycle;
+        const rightAngles = shape.premises.flatMap((reference) => {
+          const claim = b.output(reference);
+          return claim.kind === 'orthogonal-directions' ? [{ reference, claim }] : [];
+        });
+        const rightAngle = rightAngles.length === 1 ? rightAngles[0] : undefined;
         const lengths = b.inputs(area).filter((c) => c.kind === 'length-sq');
         if (lengths.length !== 2) return null;
         b.stage(
@@ -206,7 +267,13 @@ export function nativeSectionTeachingModel(snapshot: ProofSnapshot, proof: Repla
           [goal],
           [
             row(shape, (n) => `${n.line([a, c])}\\parallel ${n.line([e, f])},\\quad ${n.line([c, e])}\\parallel ${n.line([f, a])}`),
-            row(shape, (n) => `${n.line([a, c])}\\perp ${n.line([c, e])}`),
+            rightAngle
+              ? row(
+                  b.archive.get(rightAngle.reference.app)!,
+                  (n) => `${n.line(rightAngle.claim.first)}\\perp ${n.line(rightAngle.claim.second)}`,
+                  [rightAngle.claim],
+                )
+              : row(shape, (n) => `${n.line([a, c])}\\perp ${n.line([c, e])}`),
             row(area, (n) => `S=${n.line(lengths[0].segment)}\\cdot ${n.line(lengths[1].segment)}`),
             row(area, () => `S=${root(lengths[0].value)}\\cdot ${root(lengths[1].value)}=${root(b.claim(area, 'polygon-area-sq').value)}`),
           ],
@@ -254,6 +321,7 @@ export function nativeSectionTeachingModel(snapshot: ProofSnapshot, proof: Repla
           ...stage,
           witnesses: {
             polygons: [{ cycle, color: 'result', filled: true }],
+            ...(stage.id === 'native-contour' && transportLines.length ? { segments: transportLines.map((line) => segment(line)) } : {}),
             ...(stage.id === 'native-area' && altitude?.binding.kind === 'area.base-altitude'
               ? { segments: [segment([altitude.binding.vertex, altitude.binding.foot], 'b')] }
               : {}),

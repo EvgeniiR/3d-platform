@@ -13,7 +13,7 @@ import { parseRefusals } from './refusals';
 import { BENCHMARK_REFERENCES, TEACHER_REFERENCES } from './references';
 import { caseKey, formatScore, parseBaseline, scoreCorpus } from './scorer';
 
-export const BASELINE_PARTS = 3;
+const BASELINE_PARTS = 3;
 
 export const baselineInventory = LIBRARY.flatMap((task) => CORPUS_METHODS.map((method) => ({ task: task.id, method })));
 export const baseline = parseBaseline(baselineJson, baselineInventory);

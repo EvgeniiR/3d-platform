@@ -391,7 +391,7 @@ test('a cube edge from volume uses cubic units, rejects an unsupported root, and
   await page.getByLabel('История изменений').getByRole('button', { name: 'Вернуть', exact: true }).click();
   await expect(volume).toHaveValue('125');
   await volume.fill('2');
-  await expect(page.getByText(/точный кубический корень пока не поддерживается/)).toBeVisible();
+  await expect(page.locator('.column--left .callout--error')).toContainText('точный кубический корень пока не поддерживается');
   await expect(page.getByLabel('x вершины B', { exact: true })).toHaveValue('5');
   await openFigureRoute(page, 'overview');
   await expect(page.locator('.overview-card__summary').first()).toContainText('125 см³');

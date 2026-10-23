@@ -140,6 +140,12 @@ const proved = (result: ReturnType<typeof compete>) => {
 };
 
 describe('finite original-plan competition', () => {
+  it('rejects invalid scheduling supply even when no candidate is scheduled', () => {
+    const f = fixture();
+    const result = compete({ ...f.request, candidateBudget: 0, finite: { ...f.request.finite!, supply: 0 } });
+    expect(result.status).toBe('invalid-input');
+    expect(result.completion?.stops.some((stop) => stop.includes('scheduling supply'))).toBe(true);
+  });
   it.each([1, 2, 7, 64])(
     'certifies the global base winner with original publication and independent per-plan oracle (supply=%i)',
     (supply) => {

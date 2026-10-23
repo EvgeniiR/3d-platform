@@ -122,6 +122,7 @@ describe('chooseRoute', () => {
   it('shows the default silently when none is requested', () => {
     const solution = chooseRoute([dear, cheap]);
     expect(solution.route).toEqual(face);
+    expect(solution.routeLabel).toBe(cheap.label);
     expect(solution.warnings).toEqual([]);
     expect(solution.routes?.map((r) => r.code)).toEqual([face, projection]);
   });
@@ -129,6 +130,7 @@ describe('chooseRoute', () => {
   it('honours a valid request', () => {
     const solution = chooseRoute([dear, cheap], projection);
     expect(solution.route).toEqual(projection);
+    expect(solution.routeLabel).toBe(dear.label);
     expect(solution.warnings).toEqual([]);
   });
 
@@ -136,6 +138,7 @@ describe('chooseRoute', () => {
     const solution = chooseRoute([dear, cheap], parallel);
     expect(solution.route).toEqual(face);
     expect(solution.routeFallback).toBe(true);
+    expect(solution.routeLabel).toBe(cheap.label);
     expect(solution.warnings).toEqual([]);
   });
 
@@ -148,6 +151,7 @@ describe('chooseRoute', () => {
     const solution = chooseRoute([cheap]);
     expect(solution.route).toEqual(face);
     expect(solution.routes).toBeUndefined();
+    expect(solution.routeLabel).toBe(cheap.label);
   });
 });
 

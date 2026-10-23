@@ -1,8 +1,9 @@
+import { publishSolidArgument } from './publish';
 import { constructionSchedule } from '../planning/constructionSchedule';
 /** One common competition with original source authority and an exact whole-solid measure root. */
 import { RAD_ZERO, radEq } from '../../math/rad';
 import { compete, ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
-import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
+import { presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import { canonicalSurfaceTerms, factKey, immutable, stableKey } from '../claim/identity';
 import type { Claim, GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
 import { nativeMeasurePoints } from '../measures/recipes';
@@ -133,11 +134,7 @@ export function solvePreparedSolid(task: PreparedSolidTask, options: SolidSolveO
         ? radEq(a.squared, b.squared)
         : 'terms' in a && 'terms' in b && stableKey(canonicalSurfaceTerms(a.terms)) === stableKey(canonicalSurfaceTerms(b.terms)),
     finalize: (plan, proof, renderPlan) =>
-      finalizePresentation(
-        renderSolidSolution(plan.snapshot, proof, registry, task.question, policy, ordinaryRenderPlan(renderPlan)),
-        proof,
-        plan.snapshot,
-      ),
+      publishSolidArgument(plan.snapshot, proof, registry, task.question, policy, ordinaryRenderPlan(renderPlan)),
     gaps: presentationGaps,
   });
   const found = {

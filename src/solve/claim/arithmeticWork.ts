@@ -262,9 +262,11 @@ function auditArithmetic(
         case 'section.area-perpendicular-diagonals':
         case 'section.area-parallel-bases':
         case 'section.area-fan':
+        case 'section.area-interior-fan':
         case 'section.area-partition':
         case 'area.regular-fan':
         case 'section.area-homothety':
+        case 'area.triangle-homothety':
         case 'section.area-projection':
         case 'section.area-corner-cuts':
         case 'section.area-trapezoid-strip': {
@@ -316,9 +318,12 @@ function auditArithmetic(
             );
           else if (b.kind === 'section.area-homothety')
             raw = operation('multiply', ordinaryByKind('polygon-area-sq'), operation('square', share(b.first[0], b.apex, b.second[0])));
+          else if (b.kind === 'area.triangle-homothety')
+            raw = operation('multiply', ordinaryByKind('triangle-area-sq'), operation('square', share(b.first[0], b.apex, b.second[0])));
           else {
             const areas = premises.filter((claim) => claim.kind === 'triangle-area-sq' || claim.kind === 'polygon-area-sq');
-            const count = b.kind === 'section.area-fan' ? b.triangles.length : b.parts.length;
+            const count =
+              b.kind === 'section.area-fan' ? b.triangles.length : b.kind === 'section.area-interior-fan' ? b.cycle.length : b.parts.length;
             if (areas.length !== count || !areas.length) throw Error('Missing checked partition area');
             raw = areas.map(ordinaryValue).reduce((a, c) => operation('add', a, c));
           }

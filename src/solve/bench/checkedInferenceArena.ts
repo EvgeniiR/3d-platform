@@ -15,8 +15,8 @@ import type { RuleSpec, SearchRequest } from '../claim/types';
 
 type Captured = Extract<CheckedInferenceViewObservation, { status: 'captured' }>;
 type Request = SearchRequest<SchoolContinuationPolicy | undefined>;
-export const CHECKED_ARENA_BRIDGE_LIMITS = Object.freeze({ work: 70_000, bytes: 1024 * 1024 });
-export interface CheckedArenaBridgeStats {
+const CHECKED_ARENA_BRIDGE_LIMITS = Object.freeze({ work: 70_000, bytes: 1024 * 1024 });
+interface CheckedArenaBridgeStats {
   readonly work: number;
   /** Cumulative structural/content reservations, excluding borrowed evidence and VM/telemetry overhead. */
   readonly bytes: number;
@@ -32,7 +32,7 @@ export interface CheckedArenaBridgeStats {
   readonly unavailableRoots: number;
   readonly advances: number;
 }
-export type CheckedArenaBridgeResult = { readonly stats: CheckedArenaBridgeStats; readonly arenaStats?: FiniteSupportArenaStats } & (
+type CheckedArenaBridgeResult = { readonly stats: CheckedArenaBridgeStats; readonly arenaStats?: FiniteSupportArenaStats } & (
   | {
       readonly status: 'compiled';
       readonly arena: FiniteSupportArena;

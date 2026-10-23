@@ -41,6 +41,28 @@ function observedRule() {
 }
 
 describe('finite focused proposal enumeration', () => {
+  it('keeps whole-union selection distinct from postfiltering a partial family', () => {
+    const other: RuleBinding = { kind: 'metric.pythagoras', at: 'A', a: 'C', b: 'B' };
+    const demands = [
+      { binding, facts: [R] },
+      { binding: other, facts: [X] },
+    ];
+    const original: RuleSpec = {
+      ...graphRule(binding, [], [Y]),
+      *propose(view) {
+        const first = view.facts.find((fact) => fact.key === factKey(R)) ?? view.facts.find((fact) => fact.key === factKey(X));
+        if (!view.spend('selector') || !first) return;
+        yield { binding: first.key === factKey(R) ? binding : other, premises: [first.key] };
+      },
+    };
+    const view: RuleView = { snapshot, facts: entries([R, X]), spend: () => true };
+    const whole = focusRules(snapshot, demands, [original], [binding.kind])[0];
+    const onlySecond = focusRules(snapshot, [demands[1]], [original], [binding.kind])[0];
+    expect([...whole.propose(view)].map((proposal) => proposal.binding)).toEqual([binding]);
+    expect([...onlySecond.propose(view)].map((proposal) => proposal.binding)).toEqual([other]);
+    expect([...original.propose(view)].filter((proposal) => proposal.binding === other)).toEqual([]);
+  });
+
   it('keeps ordered triangle hints and independently checked metadata when sharing polygon inference', () => {
     const seen: RuleView[] = [];
     const original: RuleSpec = {

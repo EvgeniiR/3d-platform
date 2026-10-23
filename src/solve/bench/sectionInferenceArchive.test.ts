@@ -15,6 +15,7 @@ import {
   admitObservedSectionArchive,
   APPROVED_SECTION_OBSERVATION,
   observedSectionArchiveAdmissionView,
+  checkedSectionInferenceRecordsView,
   type DeclaredSectionRecordsRequest,
 } from './sectionInferenceArchive';
 
@@ -263,6 +264,45 @@ describe('trusted finite section archive admission', () => {
     expect(result.status).toBe('unsupported');
     expect(result.stats.encodedBytes).toBe(APPROVED_SECTION_OBSERVATION.bytes);
     expect(calls).toBe(0);
+  });
+  it('authenticates only original checked records with separately paid current validation', () => {
+    const result = checked(fixture().request);
+    const issuance = { ...result.stats };
+    expect(Object.isFrozen(result)).toBe(true);
+    expect(Object.isFrozen(result.stats)).toBe(true);
+    const first = checkedSectionInferenceRecordsView(result);
+    expect(first.status).toBe('current');
+    if (first.status !== 'current') throw Error(first.reason);
+    expect(first.records).toBe(result);
+    expect(first.stats.work).toBeGreaterThan(0);
+    expect(first.stats.bytes).toBeGreaterThan(0);
+    expect(first.stats.checkerCalls).toBe(0);
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(Object.isFrozen(first.stats)).toBe(true);
+    const second = checkedSectionInferenceRecordsView(result);
+    expect(second.status).toBe('current');
+    expect(second.stats).toEqual(first.stats);
+    expect(result.stats).toEqual(issuance);
+    expect(checkedSectionInferenceRecordsView({ ...result }).status).toBe('unsupported');
+    expect('arena' in first).toBe(false);
+    expect('admission' in first).toBe(false);
+    expect('coverage' in first).toBe(false);
+  });
+  it('fails closed on changed checked-record methods and same-data source identity', () => {
+    const result = checked(fixture().request);
+    const workspace = result.workspace as { -readonly [K in keyof typeof result.workspace]: (typeof result.workspace)[K] };
+    const materialize = workspace.materialize;
+    workspace.materialize = (...args) => materialize(...args);
+    expect(checkedSectionInferenceRecordsView(result).status).toBe('unsupported');
+    workspace.materialize = materialize;
+    expect(checkedSectionInferenceRecordsView(result).status).toBe('current');
+    const snapshot = workspace.snapshot;
+    workspace.snapshot = Object.freeze({ ...snapshot });
+    expect(checkedSectionInferenceRecordsView(result).status).toBe('unsupported');
+    workspace.snapshot = snapshot;
+    expect(checkedSectionInferenceRecordsView(result).status).toBe('current');
+    expect(result.stats.checkerCalls).toBe(result.workspace.edges.length);
+    expect('observation' in result).toBe(false);
   });
   it('never turns declared records or a forged object into an authenticated observed import receipt', () => {
     const result = checked(fixture().request);

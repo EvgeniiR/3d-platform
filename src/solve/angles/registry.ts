@@ -15,6 +15,7 @@ import { planAreaProjection } from './areaProjectionStrategies';
 import { metricParallelHeights } from '../rules/parallelHeights';
 import { angleAreaProjection } from '../rules/areaProjectionAngle';
 import { LINEAR_ANGLE_RULES } from '../rules/linearAngle';
+import { PARALLEL_PROPERTY_RULES } from '../rules/parallelProperties';
 import { ANGLE_PROJECTION_RULES } from '../rules/angleProjection';
 import { DISTANCE_READING_RULES } from '../rules/distanceReadings';
 import { DIVISION_PAIR_RULES } from '../rules/divisionPair';
@@ -49,6 +50,7 @@ const composedRules: RuleRegistry = [
   ...ANGLE_METRIC_RULES,
   ...TRANSLATION_RULES,
   ...LINEAR_ANGLE_RULES,
+  ...PARALLEL_PROPERTY_RULES,
   ...ANGLE_PROJECTION_RULES,
   ...DISTANCE_READING_RULES,
   ...DIVISION_PAIR_RULES,

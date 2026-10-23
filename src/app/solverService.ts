@@ -1,6 +1,7 @@
+import { argumentSelectionKey } from '../solve/argumentSelection/codec';
 import type { SolutionMethodOption } from '../solve/methods';
 import type { SolveOutcome } from '../solve/types';
-import type { SolverCommand, SolverRequest, SolverResponse } from './solverProtocol';
+import type { SolverArgumentResult, SolverCommand, SolverRequest, SolverResponse } from './solverProtocol';
 
 export type { SolverRequest } from './solverProtocol';
 
@@ -10,6 +11,7 @@ export interface SolverSnapshot {
   outcome: SolveOutcome | null;
   methods: SolutionMethodOption[] | null;
   error: string | null;
+  argument?: SolverArgumentResult;
 }
 
 /** The narrow transport boundary also permits deterministic lifecycle tests. */
@@ -87,12 +89,29 @@ export function createSolverService(
         switch (data.type) {
           case 'selected':
             if (selectedReady) return;
+            if (
+              request.selection?.kind === 'argument' &&
+              (!data.argument || data.argument.selectionKey !== argumentSelectionKey(request.selection.argument))
+            )
+              return;
+            if (request.selection?.kind !== 'argument' && data.argument) return;
             if (pending) {
               promote();
               return;
             }
             selectedReady = true;
-            publish({ ...snapshot, status: 'ready', outcome: data.outcome });
+            publish({ ...snapshot, status: 'ready', outcome: data.outcome, ...(data.argument ? { argument: data.argument } : {}) });
+            break;
+          case 'argument-refused':
+            if (selectedReady || request.selection?.kind !== 'argument') return;
+            if (data.argument.selectionKey && data.argument.selectionKey !== argumentSelectionKey(request.selection.argument)) return;
+            if (pending) {
+              promote();
+              return;
+            }
+            busy = false;
+            selectedReady = true;
+            publish({ ...snapshot, status: 'ready', outcome: null, methods: null, argument: data.argument });
             break;
           case 'methods':
             if (!selectedReady) return;
@@ -169,7 +188,7 @@ export function createSolverService(
       }
     },
     retry() {
-      if (snapshot.status === 'error') start();
+      if (snapshot.status === 'error' || (snapshot.argument && snapshot.argument.status !== 'published')) start();
     },
     cancel() {
       if (disposed) return;

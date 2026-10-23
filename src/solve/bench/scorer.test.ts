@@ -617,6 +617,8 @@ describe('ordinary benchmark migrated reference enrollment', () => {
     'school-pyramid3-base-dihedral',
     'school-prism3-face-diagonal-inclination',
   ];
+  // The opposite edges of the regular tetrahedron are enrolled for both of their source methods.
+  const skewDistanceTask = 'school-tetrahedron-skew-distance';
   const enrolled = BENCHMARK_REFERENCES.filter((reference) => reference.acceptance);
 
   it('enrolls migrated plane distances and default-chapter success bounds while preserving unreviewed drafts', () => {
@@ -644,6 +646,8 @@ describe('ordinary benchmark migrated reference enrollment', () => {
         ['cube-distance-skew', 'synthetic'],
         ['cube-distance-skew', 'volume'],
         ...addedTasks.map((task) => [task, 'synthetic']),
+        [skewDistanceTask, 'synthetic'],
+        [skewDistanceTask, 'volume'],
         ...SOLVER_DEVELOPMENT_ACCEPTANCE_REFERENCES.map(({ task, method }) => [task, method]),
       ]
         .map(([task, method]) => caseKey({ task, method }))
@@ -659,6 +663,7 @@ describe('ordinary benchmark migrated reference enrollment', () => {
         preference && 'maxSteps' in preference
           ? { basis: 'engineering-milestone', membership: 'calibration', maxSteps: preference.maxSteps }
           : POINT_PLANE_ACCEPTANCE_REFERENCES.some((row) => caseKey(row) === caseKey(reference)) ||
+              (reference.task === skewDistanceTask && (reference.method === 'synthetic' || reference.method === 'volume')) ||
               (reference.method === 'synthetic' && addedTasks.includes(reference.task)) ||
               (reference.method === 'traces' && SOLVER_DEVELOPMENT_ACCEPTANCE_REFERENCES.some((row) => caseKey(row) === caseKey(reference)))
             ? { basis: 'engineering-milestone', membership: 'calibration' }

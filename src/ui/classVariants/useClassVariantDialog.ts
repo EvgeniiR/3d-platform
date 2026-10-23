@@ -1,32 +1,30 @@
+import { useClassVariantOpen } from './useClassVariantOpen';
 /**
  * Everything the «Варианты задачи» dialog shows and does, as one model: the sources of the list (the search or the
  * stored set), the edits, and the values derived for the screen. `ClassVariantsModal.tsx` only draws it.
  */
 
 import { useMemo } from 'react';
-import type { ClassVariantsSet } from '../../app/document';
-import {
-  checkTeacherVariant,
-  classVariantsEligibility,
-  classVariantsLengths,
-  type ClassVariantsTask,
-  type TeacherVariantWarning,
-} from '../../tasks/classVariants';
-import { cardPlan, paramsKey, shortfall, warningKey } from '../../tasks/classVariantsSet';
+import type { DocumentState, ClassVariantsSet } from '../../app/document';
+import { classVariantsEligibility, classVariantsLengths, type ClassVariantsTask } from '../../tasks/classVariants';
+import { cardPlan, shortfall } from '../../tasks/classVariantsSet';
 import { hasLabel, scaleLabelPlain } from '../../math/dimension';
 import { useDialogCore } from './dialogCore';
 import { useClassVariantEdits } from './useClassVariantEdits';
 import { useClassVariantSearch } from './useClassVariantSearch';
+import { useClassVariantWarnings } from './useClassVariantWarnings';
 
 export function useClassVariantDialog(
   liveTask: ClassVariantsTask,
   stored: ClassVariantsSet | null,
-  onStore: (set: ClassVariantsSet | null, options?: { settings?: true }) => void,
+  onStore: (set: ClassVariantsSet | null, options?: { settings?: true }) => void | { payloadBytes: number; cloudFits: boolean },
+  onOpenDocument?: (document: DocumentState) => void,
 ) {
   const core = useDialogCore(liveTask, stored);
-  const { state, send, task, cache, settings } = core;
-  const { search, status, entries, stopSearch } = useClassVariantSearch(core);
+  const { state, send, task, settings } = core;
+  const { search, status, entries, stopSearch, workerError, retryWorker } = useClassVariantSearch(core);
   const edits = useClassVariantEdits(core, entries, onStore);
+  const open = useClassVariantOpen(core, entries, onOpenDocument);
 
   const lengths = useMemo(() => classVariantsLengths(task), [task]);
   const unit = hasLabel(task.scale) ? scaleLabelPlain(task.scale, 1) : '';
@@ -41,33 +39,7 @@ export function useClassVariantDialog(
   const viewSet = entries ? edits.current() : null;
   const plan = useMemo(() => (viewSet ? cardPlan(viewSet) : []), [viewSet]);
 
-  // The warnings of the teacher's own variants, derived from their numbers: worked out once for the numbers and the
-  // other answers of the set, kept for the life of the dialog.
-  const warningsByCard = useMemo(() => {
-    const byCard = new Map<string, TeacherVariantWarning[]>();
-    for (const entry of entries ?? []) {
-      if (entry.source !== 'teacher') continue;
-      const key = paramsKey(entry.variant.params);
-      const others = (entries ?? []).filter((other) => other !== entry);
-      const signature = warningKey(
-        key,
-        others.map((other) => paramsKey(other.variant.params)),
-      );
-      let warnings = cache.warnings.get(signature);
-      if (!warnings) {
-        const checked = checkTeacherVariant(
-          task,
-          entry.variant.params,
-          others.map((other) => other.variant.params),
-          others.map((other) => other.variant),
-        );
-        warnings = checked.ok ? checked.warnings : [];
-        cache.warnings.set(signature, warnings);
-      }
-      byCard.set(key, warnings);
-    }
-    return byCard;
-  }, [entries, task, cache]);
+  const { warningsByCard, warningsPending, warningsError, retryWarnings } = useClassVariantWarnings(core, entries);
 
   return {
     task,
@@ -90,10 +62,21 @@ export function useClassVariantDialog(
     unit,
     manualNumbers,
     warningsByCard,
+    warningsPending,
+    workerError: workerError || warningsError,
+    retryWorker: () => {
+      retryWorker();
+      if (warningsError) retryWarnings();
+    },
     stopSearch,
-    setAdding: (open: boolean) => send({ type: 'adding', open }),
     clearFocus: () => send({ type: 'focus', key: null }),
     ...edits,
+    ...open,
+    busy: edits.busy ?? (open.opening ? ('open' as const) : null),
+    printable: edits.printable && !warningsPending && !warningsError,
+    printNow: () => {
+      if (!warningsPending && !warningsError) edits.printNow();
+    },
   };
 }
 

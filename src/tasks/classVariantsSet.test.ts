@@ -10,11 +10,11 @@ import {
   excludedParams,
   hasRoom,
   newSet,
-  paramsKey,
   settingsOf,
   shortfall,
   storedSetStatus,
   storedVariant,
+  storedVariantKey,
   warningKey,
   withCount,
   withOwnVariant,
@@ -23,7 +23,7 @@ import {
   withoutVariant,
 } from './classVariantsSet';
 
-function ownTask(): AppState {
+function ownTask(): AppState & { legacyVariants: true } {
   let state = [
     { type: 'set-template', id: 'box' },
     { type: 'set-template-param', key: 'a', value: '3' },
@@ -33,7 +33,7 @@ function ownTask(): AppState {
   ].reduce((current, action) => reducer(current, action as Parameters<typeof reducer>[1]), createInitialState());
   const named = (name: string) => state.scene.points.find((point) => point.name === name)!.id;
   state = reducer(state, { type: 'slot-add-point', key: 'segment', id: named('A') });
-  return reducer(state, { type: 'slot-add-point', key: 'segment', id: named('C1') });
+  return { ...reducer(state, { type: 'slot-add-point', key: 'segment', id: named('C1') }), legacyVariants: true };
 }
 
 const task = ownTask();
@@ -210,7 +210,7 @@ describe('opening a stored set', () => {
     );
     const cache = createVariantCache();
     expect(storedSetStatus(set, set.basis, cache).kind).toBe('checking');
-    for (const variant of found) cache.checked.set(paramsKey(variant.params), variant);
+    for (const variant of found) cache.checked.set(storedVariantKey(variant), variant);
     const ready = storedSetStatus(set, set.basis, cache);
     expect(ready.kind === 'ready' && ready.entries.map((entry) => entry.variant.number)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(storedSetStatus(set, 'cv1:other', cache).kind).toBe('stale');

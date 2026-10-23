@@ -16,8 +16,7 @@ export function repeatedProofLines(
       if (symbol) {
         const previous = definitions.get(symbol);
         if (previous !== undefined && previous !== line)
-          for (const earlier of at.keys())
-            if (earlier.match(/\\[a-z]+|[A-Za-z](?:_\{[^{}]+\})?/g)?.includes(symbol)) at.delete(earlier);
+          for (const earlier of at.keys()) if (earlier.match(/\\[a-z]+|[A-Za-z](?:_\{[^{}]+\})?/g)?.includes(symbol)) at.delete(earlier);
         definitions.set(symbol, line);
       }
       if (line.length < 14 || repeatable.test(line) || !/[=\\]/.test(line)) continue;

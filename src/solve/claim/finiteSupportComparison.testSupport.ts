@@ -75,11 +75,11 @@ export function priceRawSupportOccurrences(
   return unpriced ? { status: 'unpriced', occurrences } : { status: 'exact', scalar, occurrences };
 }
 
-export interface RawTreeRecord {
+interface RawTreeRecord {
   readonly support: InferenceSupportRef;
   readonly price: RawTreePrice;
 }
-export type FiniteTreeComparison =
+type FiniteTreeComparison =
   | {
       readonly status: 'complete';
       readonly rows: readonly RawTreeRecord[];

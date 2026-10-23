@@ -44,12 +44,16 @@ export function Formula({ tex, block = false, fit = false }: { tex: string; bloc
       element.style.removeProperty('--formula-fit');
       element.removeAttribute('data-wrap');
       const room = element.clientWidth;
-      const wanted = element.scrollWidth;
-      if (room > 0 && wanted > room) {
-        const share = (room / wanted) * 0.99;
-        element.style.setProperty('--formula-fit', String(Math.max(FORMULA_FIT_LEAST, share)));
-        if (share < FORMULA_FIT_LEAST) element.setAttribute('data-wrap', '');
+      if (room <= 0) return;
+      // Glyph advances do not shrink exactly in proportion to the font size, so the share is checked against
+      // the width it really gives and refined; a line still too wide at the smallest share breaks instead.
+      let share = 1;
+      for (let attempt = 0; attempt < 4 && element.scrollWidth > room; attempt += 1) {
+        share = Math.max(FORMULA_FIT_LEAST, share * (room / element.scrollWidth) * 0.99);
+        element.style.setProperty('--formula-fit', String(share));
+        if (share === FORMULA_FIT_LEAST) break;
       }
+      if (share === FORMULA_FIT_LEAST && element.scrollWidth > room) element.setAttribute('data-wrap', '');
     };
     measure();
     const observer =

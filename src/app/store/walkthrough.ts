@@ -1,6 +1,6 @@
-/** Handlers for the solution reveal and the walkthrough (D-099), which are workspace state and never reach the document. */
+/** Live reveal and walkthrough handlers (D-099); `progress.ts` records validated disclosure separately. */
 import { questionScene } from '../questionScene';
-import { questionView } from '../lessonAdditions';
+import { questionSceneOf } from './question';
 import { sameLessonDocument } from '../lessonChanges';
 import type { RevealStage } from '../../solve/steps';
 import { taskHandlers } from './task';
@@ -124,8 +124,8 @@ export const walkthroughHandlers: Handlers<WalkthroughAction> = {
       : { ...state, stepPlaneId: action.stepId, activeStepId: action.stepId };
   },
 
-  // Recomputing the solution carries the revealed steps over onto the new list: this is the
-  // state of the showing, not a document edit, so there is neither history nor a new revision here.
+  // Recomputing carries disclosure onto matching stage ids. The progress layer records a changed
+  // saved disclosure without inserting mathematical Undo history.
   'sync-step-progress': (state, action) => {
     return state.revealed === action.revealed && state.activeStepId === action.activeStepId && state.revealedStage === action.stage
       ? state
@@ -136,8 +136,8 @@ export const walkthroughHandlers: Handlers<WalkthroughAction> = {
     return { ...state, hideAnswer: !state.hideAnswer };
   },
 
-  // The walkthrough (D-099) is a mode of the workspace and no document edit: it keeps no
-  // revision and no undo step, and its entry is the one place that remembers the start.
+  // Entering the walkthrough (D-099) remembers the drawing's current start without an Undo
+  // step; the progress layer separately records the continuation surface.
   'enter-walkthrough': (state, action) => {
     if (state.walkthrough !== null) {
       return state.walkthrough === 'card' ? state : { ...state, walkthrough: 'card' };
@@ -167,10 +167,9 @@ export const walkthroughHandlers: Handlers<WalkthroughAction> = {
     // What differs from the start stays on the drawing, and the offer to remove it stays with
     // the checkpoint; with nothing built there is nothing to offer.
     const kept = sameLessonDocument(checkpoint.document, draftSnapshot(state)) ? { ...left, lessonCheckpoint: null } : left;
-    // Outside the walkthrough every addition is an ordinary object (D-024). If the question as
-    // read there differs from the one the walkthrough has been answering, the solution is
-    // another one: it is computed again, hidden, on the next walkthrough.
-    if (questionScene(state.scene) === questionScene(questionView(state))) return kept;
+    // A matching saved original question keeps its scope after exit. Without one, ordinary
+    // lesson additions join the question (D-024) and a changed question restarts the solution.
+    if (questionScene(questionSceneOf(kept, kept)) === questionScene(questionSceneOf(state, state))) return kept;
     return {
       ...kept,
       solved: false,

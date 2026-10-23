@@ -5,7 +5,7 @@ import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { sectionInput } from './sections/prepare.testSupport';
 import { schoolTraceMeasurement } from './traceSchoolMeasurement';
 import { measureTraceSection, proveTraceVertices } from './traceMeasurement';
-import { routeKey } from './routes';
+import { routeKey, routeLabels } from './routes';
 import * as traces from './traces';
 
 const input = () => ({
@@ -25,6 +25,7 @@ describe('independent trace argument routing', () => {
     expect(legacy).not.toHaveBeenCalled();
     expect(continuation).not.toHaveBeenCalled();
     expect(outcome.solution.route).toEqual({ kind: 'traces', sections: [] });
+    expect(outcome.solution.routeLabel).toBe(routeLabels.tracesFaces());
     const definitions = outcome.solution.steps.flatMap((step) => step.definedPoints ?? (step.defines ? [step.defines] : []));
     expect(new Set(definitions).size).toBe(definitions.length);
   });

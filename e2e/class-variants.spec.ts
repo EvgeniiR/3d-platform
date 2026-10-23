@@ -24,6 +24,9 @@ const PYRAMID = 'Правильная четырёхугольная пирам�
 const SHORT_OF_THIRTY = 'Куб: расстояние от A до плоскости BDC₁';
 const CUBE_ANGLE = 'Куб: угол между AC₁ и BD';
 
+/** Thirty variants are thirty proof searches by the method of the document (about half a second each, cold): the wait names its own budget. */
+const SEARCH_OF_THIRTY = 90_000;
+
 const variantsButton = (page: Page) => page.getByRole('button', { name: 'Варианты задачи', exact: true });
 const dialogOf = (page: Page) => page.getByRole('dialog', { name: 'Варианты задачи', exact: true });
 const countField = (page: Page) => dialogOf(page).getByLabel('Вариантов', { exact: true });
@@ -248,7 +251,7 @@ test('a teacher adds a variant of their own: the number follows the list, and th
   await openTaskbookTask(page, PYRAMID);
   const dialog = await openDialog(page);
   await countField(page).fill('30');
-  await expect(dialog.locator('.class-variant')).toHaveCount(30);
+  await expect(dialog.locator('.class-variant')).toHaveCount(30, { timeout: SEARCH_OF_THIRTY });
   await expect(dialog.getByText('Подобрано вариантов: 30.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Добавить свой вариант', exact: true }).click();
   const form = dialog.getByRole('form', { name: 'Свой вариант' });
@@ -327,7 +330,7 @@ test('when fewer variants exist than asked for, the gap is filled by repeating t
   const dialog = await openDialog(page);
   await countField(page).fill('30');
   const outcome = dialog.getByText(/Равноценных вариантов нашлось \d+ из 30\./);
-  await expect(outcome).toBeVisible();
+  await expect(outcome).toBeVisible({ timeout: SEARCH_OF_THIRTY });
   const found = Number(/нашлось (\d+) из 30/.exec(await outcome.innerText())![1]);
   expect(found).toBeGreaterThanOrEqual(2);
   expect(found).toBeLessThan(30);

@@ -91,7 +91,7 @@ export function withLessonCheckpoint(before: AppState, after: AppState): AppStat
   if (after.solutionMethod !== checkpoint.method || !sameRoute(after.solutionRoute, checkpoint.route)) return after;
   const start = checkpoint.document;
   if (after.taskKind !== start.taskKind || !sameTaskSlots(after.slots, start.slots)) return after;
-  if (questionScene(questionSceneOf(after, after)) !== questionScene(start.scene)) return after;
+  if (questionScene(questionSceneOf(after, after)) !== questionScene(questionSceneOf(after, start))) return after;
   const reveal = revealOf(after);
   return sameReveal(reveal, checkpoint.reveal) ? after : { ...after, lessonCheckpoint: { ...checkpoint, reveal } };
 }

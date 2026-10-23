@@ -32,7 +32,7 @@ export interface ExplanationProfileRequest {
   readonly context: ProofContext;
   readonly goal: Extract<ClaimPattern, { kind: 'length-sq' | 'distance-sq' }>;
 }
-export type ExplanationProfilePresentationView = Omit<CheckedSchoolPresentation, 'kind'> & {
+type ExplanationProfilePresentationView = Omit<CheckedSchoolPresentation, 'kind'> & {
   readonly kind: 'explanation-profile-diagnostics';
 };
 export interface AdmittedExplanationProfile {

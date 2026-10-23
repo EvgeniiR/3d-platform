@@ -149,10 +149,16 @@ describe('search-local immutable fact captures', () => {
     const index = createFactIndex();
     expect(() => index.append([{ key: factKey(X), claim: R }], budget().spend)).toThrow('Fact index key mismatch');
     expect(index.capture(undefined, budget().spend)).toEqual([]);
-    index.append([entry(R), entry(R)], budget().spend);
-    const full = index.capture(undefined, budget().spend);
+    const raw: Claim = { kind: 'length-sq', segment: ['B', 'A'], value: q('1') };
+    index.append([entry(raw), entry(R)], budget().spend);
+    const full = index.capture(undefined, budget().spend)!;
+    expect(full).toHaveLength(1);
+    expect(full[0].claim).toEqual(raw);
+    const revision = index.revision;
     index.append([entry(R)], budget().spend);
     expect(index.capture(undefined, budget().spend)).toBe(full);
+    expect(index.revision).toBe(revision);
+    expect(full[0].claim).toEqual(raw);
   });
 
   it('publishes shape buckets for exactly the captured slice and retains their version after growth', () => {

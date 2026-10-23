@@ -13,6 +13,7 @@ import { isSchoolContinuationPlan, schoolPlanRootBlock } from './schoolRenderPla
 import type { RenderPlan, ReplayedProof } from './types';
 import { replay, searchLimits } from './replay';
 import { search } from './search';
+import { sectionInitialSlots } from './competitionSchedule';
 import type { Claim, GoalProofPolicy, ProofContext, RenderPolicy, RuleBinding, RuleRegistry, SearchResult, SearchStats } from './types';
 
 // Search is deliberately cached: these tests exercise competition and real public replay, not enumeration.
@@ -409,6 +410,81 @@ describe('bounded immutable plan competition', () => {
     const result = compete({ ...request, plans });
     expect(result.attempts.map((a) => a.id)).toEqual(['direct', 'fan', 'parallel-bases']);
     expect(result.candidates?.scheduling?.pendingFamilies).toEqual([{ snapshot: second.id, reason: 'resource-budget' }]);
+  });
+
+  it('bounds section breadth by actual available technique slots rather than the position of a rare occurrence', () => {
+    expect(sectionInitialSlots([])).toBe(0);
+    expect(sectionInitialSlots([{ searchClass: 'direct' }])).toBe(1);
+    expect(sectionInitialSlots([{ searchClass: 'direct' }, { searchClass: 'direct' }, { searchClass: 'direct' }])).toBe(2);
+    expect(sectionInitialSlots([{ searchClass: 'direct' }, { searchClass: 'fan' }])).toBe(2);
+    const skewed = ['direct', 'fan', 'direct', 'direct', 'fan'].map((searchClass) => ({ searchClass }));
+    expect(sectionInitialSlots(skewed)).toBe(4);
+    expect(sectionInitialSlots(skewed.slice(0, 3))).toBe(3);
+  });
+
+  it('broadens only default section allocation while preserving explicit batches, engines and shared caller ceilings', () => {
+    const { request, a } = fixture();
+    const snapshot = freezeSnapshot({ ...a.plan.snapshot, section: { kind: 'section', plane: 'base', goalCorners: [] } });
+    const plans = ['direct', 'fan'].flatMap((searchClass) =>
+      Array.from({ length: 4 }, (_, index) => ({ ...a.plan, id: `${searchClass}-${index}`, snapshot, searchClass })),
+    );
+    const limits = { proposals: 90, combinations: 90, expansions: 90, goals: 90 };
+    searchMock.mockImplementation(({ limits }) =>
+      missed({ proposals: limits!.proposals, combinations: limits!.combinations, expansions: limits!.expansions, goals: limits!.goals }),
+    );
+    const sectionRequest = { ...request, plans, limits, teaching: { domain: 'section' as const, weights: null } };
+    const broad = compete(sectionRequest);
+    expect(broad.attempts.map(({ id }) => id)).toEqual(['direct-0', 'fan-0', 'direct-1', 'fan-1']);
+    expect(broad.attempts.map(({ allocatedLimits }) => allocatedLimits.proposals)).toEqual([23, 23, 22, 22]);
+    expect(broad.stats).toMatchObject(limits);
+    expect(broad.candidates).toMatchObject({ budget: 32, batchSize: 3, attempted: 4 });
+    for (const explicit of [{ candidateBatchSize: 3 }, { engine: 'compact' as const }, { engine: 'inference' as const }]) {
+      const result = compete({ ...sectionRequest, ...explicit });
+      expect(result.attempts.map(({ id }) => id)).toEqual(['direct-0', 'fan-0', 'direct-1']);
+      expect(result.stats).toMatchObject(limits);
+    }
+    // Incidental section data does not change an unrelated adapter's allocation.
+    const unrelated = compete({ ...sectionRequest, teaching: { domain: 'distance-point-plane', weights: null } });
+    expect(unrelated.attempts).toHaveLength(3);
+    expect(compete({ ...request, plans, limits }).attempts).toHaveLength(3);
+    const capped = compete({ ...sectionRequest, candidateBudget: 1 });
+    expect(capped.attempts).toHaveLength(1);
+    expect(capped.attempts[0].allocatedLimits.proposals).toBe(90);
+    const small = compete({ ...sectionRequest, plans: [plans[0], plans[4]] });
+    expect(small.attempts).toHaveLength(2);
+    expect(small.attempts.map(({ allocatedLimits }) => allocatedLimits.proposals)).toEqual([45, 45]);
+    const curriculum = compete({
+      ...sectionRequest,
+      context: { ...request.context, curriculum: { provenance: 'explicit', chapters: ['perpendicularity'] as const } },
+      plans: plans.map((plan) => ({
+        ...plan,
+        requiredChapters: plan.searchClass === 'fan' ? (['volumes'] as const) : (['perpendicularity'] as const),
+      })),
+    });
+    expect(curriculum.attempts.map(({ searchClass }) => searchClass)).toEqual(['direct', 'direct', 'direct']);
+    expect(curriculum.candidates?.curriculumExcludedPlanIds).toHaveLength(4);
+    expect(curriculum.stats).toMatchObject(limits);
+  });
+
+  it('keeps the canonical prefix when a section technique has a late second occurrence', () => {
+    const { request, a } = fixture();
+    const snapshot = freezeSnapshot({ ...a.plan.snapshot, section: { kind: 'section', plane: 'base', goalCorners: [] } });
+    const plans = [
+      ...Array.from({ length: 3 }, (_, index) => ({
+        ...a.plan,
+        id: `direct-${index}`,
+        snapshot,
+        searchClass: 'direct',
+        searchApproach: `approach-${index}`,
+      })),
+      ...Array.from({ length: 2 }, (_, index) => ({ ...a.plan, id: `fan-${index}`, snapshot, searchClass: 'fan', searchApproach: 'same' })),
+    ];
+    searchMock.mockImplementation(({ limits }) => missed({ proposals: limits!.proposals, combinations: 1, expansions: 1, goals: 1 }));
+    const result = compete({ ...request, plans, teaching: { domain: 'section', weights: null }, limits: { proposals: 80 } });
+    expect(result.attempts.map(({ id }) => id)).toEqual(['direct-0', 'fan-0', 'direct-1', 'direct-2']);
+    expect(result.attempts.map(({ allocatedLimits }) => allocatedLimits.proposals)).toEqual([20, 20, 20, 20]);
+    expect(result.candidates?.unsearchedPlanIds).toEqual(['fan-1']);
+    expect(result.stats.proposals).toBe(80);
   });
 
   it('keeps a zero candidate budget observable without searching or rejecting mathematical plans', () => {

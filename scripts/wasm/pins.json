@@ -1,0 +1,39 @@
+{
+  "toolchain": {
+    "name": "Emscripten",
+    "version": "3.1.74",
+    "versionFile": "3.1.74-git",
+    "sdkCommit": "3d6d8ee910466516a53e665b86458faa81dae9ba",
+    "release": "c2655005234810c7c42e02a18e4696554abe0352",
+    "url": "https://storage.googleapis.com/webassembly/emscripten-releases-builds/linux/c2655005234810c7c42e02a18e4696554abe0352/wasm-binaries.tar.xz",
+    "bytes": 302391704,
+    "sha256": "a987bb4cded4f29437e8589accac204ce3c134feaaaf251bb97d0fdf450dce65",
+    "md5": "c09d4c5c6d32a67169d9de71f19aaadd",
+    "objectGeneration": "1734131446895533",
+    "cacheBytes": 2147483648
+  },
+  "solver": {
+    "name": "CaDiCaL",
+    "version": "2.1.3",
+    "commit": "f13d74439a5b5c963ac5b02d05ce93a8098018b8",
+    "url": "https://codeload.github.com/arminbiere/cadical/tar.gz/f13d74439a5b5c963ac5b02d05ce93a8098018b8",
+    "archive": "cadical-f13d744.tar.gz",
+    "sha256": "ffeab40171153fb3064c7ccc0278f5d7e1772ebdf2da85a3bf19a3f5be7cf4b0",
+    "license": "MIT",
+    "licenseSha256": "faf8e28f930684e3fbaf50a03c0c0b6b2373977cd74988efec19144241f0667c"
+  },
+  "checker": {
+    "name": "lrat-trim",
+    "version": "0.2.0",
+    "source": "test/cnf/lrat-trim.c",
+    "sha256": "13ba351a1beaddf814d1afebf983235dd4a612c677c5f3999a94df07949318d9",
+    "arguments": ["/input.cnf", "/proof.lrat", "--forward"],
+    "verifiedEmptyClauseExit": 20
+  },
+  "runtime": {
+    "initialMemoryBytes": 16777216,
+    "solverMemoryBytes": 134217728,
+    "checkerMemoryBytes": 134217728,
+    "maximumAssetBytes": 1900000
+  }
+}

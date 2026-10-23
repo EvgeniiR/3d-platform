@@ -9,7 +9,9 @@ import { sectionConstructionSpine } from './goalGeneration';
 import { midpointSectionCorners } from './midpointSectionStrategies';
 import type { SectionPlanner } from './types';
 export const regularMidpointSectionAreaPlanner: SectionPlanner = (input) => {
-  if (input.question.kind !== 'section') return [];
+  const capability = sectionCapability(input.base);
+  if (input.question.kind !== 'section' || capability?.family !== 'midpoint-section' || capability.orbit !== 'cube-midpoint-hexagon')
+    return [];
   return midpointSectionCorners(input).flatMap((boundary) => {
     const s = sectionConstructionSpine(input.base, boundary),
       cycle = boundary.cycle;

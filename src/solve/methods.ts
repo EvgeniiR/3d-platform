@@ -4,7 +4,7 @@ import { KIND_METHODS } from './methodSupport';
 import { solve, solveAmong } from './solvers';
 import { canonicalFaces } from './solveInputFaces';
 import { FIGURE_TARGET, usesBodyFormulas, type SolveInput } from './types';
-import type { Solution, TaskKind } from './types';
+import type { Solution, SolveOutcome, SolutionMethod, TaskKind } from './types';
 
 export { getSolutionMethodSpec } from './solutionMethodSpecs';
 import { getSolutionMethodSpec, SOLUTION_METHODS, type SolutionMethodSpec } from './solutionMethodSpecs';
@@ -22,10 +22,23 @@ export interface SolutionMethodOption extends SolutionMethodSpec {
   search?: SolveSearchDiagnostics;
 }
 
-export function getMethodOptions(kind: TaskKind, rawInput: SolveInput): SolutionMethodOption[] {
+export function getMethodOptions(
+  kind: TaskKind,
+  rawInput: SolveInput,
+  selected?: { method: SolutionMethod; outcome: Extract<SolveOutcome, { ok: true }> },
+): SolutionMethodOption[] {
   const input = canonicalFaces(rawInput);
   const bodyFormulas = usesBodyFormulas(kind, input.targets?.[kind] ?? FIGURE_TARGET);
-  const results = SOLUTION_METHODS.map(({ method }) => ({ method, result: solve(kind, { ...input, method, scale: null }) }));
+  const results = SOLUTION_METHODS.map(({ method }) => ({
+    method,
+    // A refusal's advice must not independently rediscover the selected method.
+    result:
+      selected?.method === method
+        ? selected.outcome
+        : selected
+          ? solveAmong(kind, { ...input, method, scale: null }, [selected.method])
+          : solve(kind, { ...input, method, scale: null }),
+  }));
   // A refusal ends by sending the teacher to another method; it may only send them to one that
   // answers these data, since the list shows the others as unavailable. The unavailable ones are
   // worded again knowing which methods those are.
@@ -35,7 +48,7 @@ export function getMethodOptions(kind: TaskKind, rawInput: SolveInput): Solution
     if (result.ok)
       return { ...spec, available: true, argument: result.solution.argument, ...(result.search ? { search: result.search } : {}) };
     const named = KIND_METHODS[kind].some((other) => other !== method && !answering.includes(other));
-    const refusal = named ? solveAmong(kind, { ...input, method, scale: null }, answering) : result;
+    const refusal = named || selected ? solveAmong(kind, { ...input, method, scale: null }, answering) : result;
     return {
       ...spec,
       available: false,

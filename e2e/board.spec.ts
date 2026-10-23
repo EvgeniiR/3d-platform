@@ -498,12 +498,14 @@ test(
     await waitForStoredWork(page);
     await page.reload();
     await waitForScene(page);
+    // Wait for the restored explanation before operating its method chooser.
+    const reopened = await openWalkthrough(page, { tap: true });
     await expectMethod(page, 'volume');
     await expect(page.locator('.answer__value')).toHaveCount(0);
-    // A reopened lesson enters teaching directly: the walkthrough prepares the hidden proof.
-    const reopened = await openWalkthrough(page, { tap: true });
+    // The same checked walkthrough resumes; no step or answer has been revealed yet.
     await reopened.getByRole('button', { name: 'Показать первый шаг', exact: true }).tap();
     await reopened.getByRole('button', { name: 'Показать ответ', exact: true }).tap();
+    await expect(reopened.getByRole('checkbox', { name: 'Следить за ответом', exact: true })).toBeEnabled();
     const methods = reopened.getByRole('group', { name: 'Метод решения', exact: true });
     const change = reopened.getByRole('button', { name: /^Сменить/ });
     expect((await change.boundingBox())!.height).toBeGreaterThanOrEqual(40);
@@ -527,5 +529,8 @@ test(
     await expect(page.locator('.step')).toHaveCount(0);
     await expect(page.locator('.capture-bar')).toHaveCount(0);
     await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+    const resumed = await openWalkthrough(page, { tap: true });
+    await expect(resumed.locator('.step')).toHaveCount(1);
+    await expect(resumed.locator('.answer__value')).toHaveCount(0);
   },
 );

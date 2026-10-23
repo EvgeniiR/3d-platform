@@ -228,7 +228,10 @@ describe('bounded native triangle subdivision metrics', () => {
       goalOnly(assembleSolveInput({ scene: sceneFor(share), taskKind: 'triangle-area', slots: { tri: ['A', 'P', 'Q'] } }));
     // A degenerate triangle stays invalid input.
     expect(
-      prepareMeasure('triangle-area', assembleSolveInput({ scene: sceneFor('0'), taskKind: 'triangle-area', slots: { tri: ['A', 'P', 'Q'] } })),
+      prepareMeasure(
+        'triangle-area',
+        assembleSolveInput({ scene: sceneFor('0'), taskKind: 'triangle-area', slots: { tri: ['A', 'P', 'Q'] } }),
+      ),
     ).toEqual({ status: 'invalid-input', reason: 'geometry' });
     const scene = sceneFor();
     scene.points.push(

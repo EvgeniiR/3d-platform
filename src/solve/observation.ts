@@ -1,5 +1,5 @@
 /** Optional synchronous execution observation; never part of inputs, memo entries or certificates. */
-export const OBSERVED_PHASES = [
+const OBSERVED_PHASES = [
   'solve',
   'selected-method',
   'alternative-methods',
@@ -25,12 +25,12 @@ export const OBSERVED_PHASES = [
   'candidate-store',
 ] as const;
 export type ObservedPhase = (typeof OBSERVED_PHASES)[number];
-export interface PhaseMeasurement {
+interface PhaseMeasurement {
   calls: number;
   inclusiveMs: number;
   exclusiveMs: number;
 }
-export type ProofEventScope = 'core' | 'selected-method' | 'alternative-methods';
+type ProofEventScope = 'core' | 'selected-method' | 'alternative-methods';
 type ProofEvents = Record<ProofEvent, { status: 'measured'; elapsedMs: number } | { status: 'unavailable'; reason: string }>;
 export type ProofEvent = 'first-checked-goal' | 'first-finalized-proof' | 'final-selected-proof';
 export interface SolveObservation {

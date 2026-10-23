@@ -1,5 +1,5 @@
 import { application, ref } from '../claim/core.testSupport';
-import { factKey } from '../claim/identity';
+import { applicationId, factKey, immutable } from '../claim/identity';
 import { applicationCost } from '../claim/policy';
 import { sameLine } from './retainedTraceTeachingCore';
 import { SECTION_RULES } from './registry';
@@ -7,6 +7,11 @@ import type { Application, EvidenceRef, LineRef, RuleBinding } from '../claim/ty
 /** Detached observational projections only: these records never grant a replay or admission handle. */
 import data from './fixtures/nativeBoxSectionObservations.json' with { type: 'json' };
 import type { ProofSnapshot, ReplayedProof, RenderedProof } from '../claim/types';
+import structuralData from './fixtures/nativeBoxSectionStructuralObservation.json' with { type: 'json' };
+import { assembleSolveInput } from '../../tasks/taskSolveInput';
+import { canonicalFaces } from '../solveInputFaces';
+import { prepareSectionSource, type PreparedSectionTask } from './prepare';
+import type { SectionPlanRecipe } from './types';
 import type { Solution } from '../types';
 
 export function originalSectionObservation(arm: 'graph' | 'native', locale: 'ru' | 'en') {
@@ -111,4 +116,75 @@ export function originalCongruenceWorksheet() {
     ),
   };
   return { snapshot: graph.snapshot, proof };
+}
+
+/** A compact projection of the saved seven-plane observation; this function never replays it. */
+export function structuralSectionObservation() {
+  return JSON.parse(JSON.stringify(structuralData), (_key, value: unknown) => {
+    if (value && typeof value === 'object' && Object.keys(value).length === 1 && '$bigint' in value) {
+      const integer = (value as { $bigint: unknown }).$bigint;
+      if (typeof integer !== 'string' || !/^-?[0-9]+$/.test(integer)) throw Error('Invalid observational integer');
+      return BigInt(integer);
+    }
+    return value;
+  }) as unknown as {
+    snapshot: ProofSnapshot;
+    proof: ReplayedProof;
+    ordinaryRu: Solution;
+    declaredRecipe: SectionPlanRecipe;
+    parents: Readonly<Record<string, string>>;
+  };
+}
+
+/** A newly declared source-only test frame, not the recovered historical PreparedSectionTask. */
+export function structuralSectionTask(): { task: PreparedSectionTask; proof: ReplayedProof } {
+  const fixture = structuralSectionObservation();
+  const snapshot = fixture.snapshot;
+  const question = snapshot.admission!.question!;
+  if (question.kind !== 'section') throw Error('Missing observational section request');
+  const input = canonicalFaces({
+    ...assembleSolveInput({ scene: snapshot.admission!.scene, taskKind: 'section', slots: { plane: [...question.plane.refs] } }),
+    method: 'synthetic',
+    scale: { kind: 'plain' },
+  });
+  const admitted = prepareSectionSource(input, 'section');
+  if (admitted.status !== 'ready') throw Error('Current test source is not admitted');
+  const task: PreparedSectionTask = immutable({
+    status: 'ready',
+    input,
+    question: admitted.question,
+    context: admitted.context,
+    capability: admitted.capability,
+    plans: [{ recipe: fixture.declaredRecipe, snapshot, limits: { auxiliaries: 0, goalCorners: 0 } }],
+  });
+  return { task, proof: fixture.proof };
+}
+
+/** Reidentify all descendants so a negative tests a changed bundle, rather than a stale hash. */
+export function reidentifySectionProof(
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+  change: (app: Application) => Application,
+  slot: (app: Application, output: number) => number = (_app, output) => output,
+): ReplayedProof {
+  const originals = new Map(proof.applications.map((app) => [app.id, app]));
+  const rewritten = new Map<string, Application>();
+  const rewriteRef = (reference: EvidenceRef): EvidenceRef => {
+    const app = visit(reference.app);
+    const output = slot(originals.get(reference.app)!, reference.output);
+    return { app: app.id, output, fact: factKey(app.outputs[output]) };
+  };
+  const visit = (id: string): Application => {
+    const previous = rewritten.get(id);
+    if (previous) return previous;
+    const original = originals.get(id)!;
+    const changed = change({ ...original, snapshot: snapshot.id, premises: original.premises.map(rewriteRef) });
+    const { id: _id, ...body } = changed;
+    const app = { ...body, id: applicationId(body) };
+    rewritten.set(id, app);
+    return app;
+  };
+  const root = rewriteRef(proof.root);
+  proof.applications.forEach((app) => visit(app.id));
+  return { ...proof, snapshot: snapshot.id, root, applications: proof.applications.map((app) => rewritten.get(app.id)!) };
 }

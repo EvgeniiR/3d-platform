@@ -1,17 +1,15 @@
 import { observePhase } from '../observation';
+import {
+  checkApplicationHeader,
+  checkApplicationIdentity,
+  checkOriginalRuleBundle,
+  checkSourceApplication,
+  checkedConclusionKeys,
+  introductionMatches,
+} from './replayChecks';
 import { goalCornerRoles } from './sectionRoles';
 import { planeDependencies } from './planes';
-import {
-  applicationId,
-  auxiliaryId,
-  canonicalLine,
-  compare,
-  factKey,
-  hasSnapshotIdentity,
-  immutable,
-  isImmutableData,
-  stableKey,
-} from './identity';
+import { compare, factKey, hasSnapshotIdentity, immutable, isImmutableData, stableKey } from './identity';
 import { applicationCost, proofContext, ruleMetadata } from './policy';
 import { checkedProofQuality } from './proofQuality';
 import { claimPoints, definitionParents, holds, resolvePoint } from './truth';
@@ -23,6 +21,7 @@ import type {
   EvidenceRef,
   ProofSnapshot,
   ReplayResult,
+  ReplayedProof,
   RuleBinding,
   RuleRegistry,
   SearchLimits,
@@ -30,6 +29,23 @@ import type {
   ReplayOptions,
   ProofContext,
 } from './types';
+
+// Keep the original local checks closed over this replay implementation, including across external checkpoints.
+const originalChecks: Readonly<{
+  checkApplicationHeader: typeof checkApplicationHeader;
+  checkApplicationIdentity: typeof checkApplicationIdentity;
+  checkOriginalRuleBundle: typeof checkOriginalRuleBundle;
+  checkSourceApplication: typeof checkSourceApplication;
+  checkedConclusionKeys: typeof checkedConclusionKeys;
+  introductionMatches: typeof introductionMatches;
+}> = Object.freeze({
+  checkApplicationHeader,
+  checkApplicationIdentity,
+  checkOriginalRuleBundle,
+  checkSourceApplication,
+  checkedConclusionKeys,
+  introductionMatches,
+});
 
 const DEFAULT_LIMITS: Readonly<SearchLimits> = Object.freeze({
   facts: 512,
@@ -50,6 +66,17 @@ export function searchLimits(overrides: Partial<SearchLimits> = {}, _snapshot?: 
   for (const value of Object.values(limits))
     if (!Number.isSafeInteger(value) || value < 0 || value > 1_000_000) throw new Error('Invalid proof budget');
   return limits;
+}
+
+/** The outputs of each application that the root or another application consumes. */
+export function consumedSlots(proof: ReplayedProof): Map<string, Set<number>> {
+  const consumed = new Map<string, Set<number>>();
+  for (const ref of [proof.root, ...proof.applications.flatMap((app) => app.premises)]) {
+    const slots = consumed.get(ref.app) ?? new Set<number>();
+    slots.add(ref.output);
+    consumed.set(ref.app, slots);
+  }
+  return consumed;
 }
 
 /** Every object in a binding, including carrier witnesses not repeated in its conclusion. */
@@ -149,8 +176,11 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [...binding.equator, ...binding.poles, binding.centre, ...plane(binding.plane)];
     case 'incidence.convex-triangle':
       return binding.triangle;
+    case 'area.triangle-homothety':
     case 'section.area-homothety':
       return [binding.apex, ...binding.first, ...binding.second];
+    case 'section.area-interior-fan':
+      return [binding.centre, ...binding.cycle, ...binding.diagonal];
     case 'section.area-parallel-bases':
       return [...binding.cycle, ...binding.bases.flat(), binding.vertex, binding.foot];
     case 'section.area-trapezoid-strip':
@@ -554,59 +584,34 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [binding.point, ...binding.base, ...plane(binding.plane)];
   }
 }
-function introductionMatches(snapshot: ProofSnapshot, app: Application, point: string): boolean {
-  const record = snapshot.points[point];
-  if (!record || record.origin !== 'auxiliary') return false;
-  const definition = record.definition,
-    binding = app.binding;
-  if (binding.kind === 'angle.line-plane-distance' && binding.foot === point && definition.kind === 'foot-plane') {
-    const carrier = snapshot.planes[binding.plane];
-    return (
-      !!carrier &&
-      'triple' in carrier &&
-      definition.point === binding.far &&
-      auxiliaryId(definition) === auxiliaryId({ kind: 'foot-plane', point: binding.far, plane: carrier.triple })
-    );
-  }
-  if (
-    binding.kind === 'construction.parallel-plane-intersection' &&
-    binding.point === point &&
-    definition.kind === 'parallel-plane-intersection'
-  ) {
-    const record = snapshot.planes[binding.plane];
-    return (
-      !!record &&
-      'triple' in record &&
-      auxiliaryId(definition) ===
-        auxiliaryId({ kind: 'parallel-plane-intersection', through: binding.through, direction: binding.direction, plane: record.triple })
-    );
-  }
-  if (binding.kind === 'construction.line-intersection' && binding.point === point && definition.kind === 'line-intersection')
-    return auxiliaryId(definition) === auxiliaryId({ kind: 'line-intersection', first: binding.first, second: binding.second });
-  if (binding.kind === 'construction.parallel-intersection' && binding.point === point && definition.kind === 'parallel-intersection')
-    return (
-      auxiliaryId(definition) ===
-      auxiliaryId({ kind: 'parallel-intersection', through: binding.through, direction: binding.direction, carrier: binding.carrier })
-    );
-  if (binding.kind === 'construction.translation' && binding.point === point && definition.kind === 'translation')
-    return definition.origin === binding.origin && definition.from === binding.from && definition.to === binding.to;
-  if (binding.kind === 'construction.division' && binding.point === point && definition.kind === 'division')
-    return factKey({ ...definition, point }) === factKey({ ...binding, kind: 'division' });
-  if (binding.kind === 'construction.midpoint' && binding.point === point && definition.kind === 'midpoint')
-    return stableKey(canonicalLine([definition.a, definition.b])) === stableKey(canonicalLine([binding.a, binding.b]));
-  return (
-    binding.kind === 'construction.foot-line' &&
-    binding.foot === point &&
-    definition.kind === 'foot-line' &&
-    definition.point === binding.point &&
-    stableKey(canonicalLine(definition.line)) === stableKey(canonicalLine(binding.line))
-  );
-}
 
 interface ReplayCache {
   authorized: boolean;
   readonly checked: WeakMap<Application, readonly Application[]>;
 }
+type ReplayLanguage = 'full-cooutput-ancestor-v1' | 'acyclic-program-v1';
+type CoreReplayResult =
+  | { readonly ok: true; readonly proof: ReplayedProof }
+  | { readonly ok: false; readonly error: string; readonly kind: 'invalid' | 'inconclusive' };
+class ReplayLimit extends Error {}
+const legacyResult = (result: CoreReplayResult): ReplayResult => (result.ok ? result : { ok: false, error: result.error });
+
+export interface AcyclicProgramReplayStats {
+  readonly operations: number;
+  /** Visited application records, ordered input roles and output claims, including a refused final record. */
+  readonly applications: number;
+  readonly orderedRoles: number;
+  readonly fullOutputs: number;
+}
+type MutableReplayStats = { -readonly [K in keyof AcyclicProgramReplayStats]: number };
+export type AcyclicProgramReplayResult = (
+  | { readonly ok: true; readonly language: 'acyclic-program-v1'; readonly proof: ReplayedProof }
+  | { readonly ok: false; readonly error: string; readonly kind: 'invalid' | 'inconclusive' }
+) & { readonly stats: AcyclicProgramReplayStats };
+export type AncestorProgramReplayResult = (
+  | { readonly ok: true; readonly language: 'full-cooutput-ancestor-v1'; readonly proof: ReplayedProof }
+  | { readonly ok: false; readonly error: string; readonly kind: 'invalid' | 'inconclusive' }
+) & { readonly stats: AcyclicProgramReplayStats };
 /** Search-local reuse only. Public replay always independently rechecks rule hypotheses and truth. */
 export function createReplaySession(
   snapshot: ProofSnapshot,
@@ -623,7 +628,9 @@ export function createReplaySession(
   const registry = Object.freeze(rules.map((rule) => Object.freeze({ ...rule })));
   const cache: ReplayCache = { authorized: false, checked: new WeakMap() };
   return (candidate: Candidate, store: ApplicationStore): ReplayResult =>
-    replayInternal(ownedSnapshot, candidate, store, registry, limits, authority, cache, options, auditArithmetic, evaluateQuality);
+    legacyResult(
+      replayInternal(ownedSnapshot, candidate, store, registry, limits, authority, cache, options, auditArithmetic, evaluateQuality),
+    );
 }
 
 /** Replay fixed application provenance, never the search frontier's current best facts. */
@@ -637,7 +644,75 @@ export function replay(
   options: ReplayOptions,
 ): ReplayResult {
   return observePhase('independent-replay', () => {
-    return replayInternal(snapshot, candidate, store, rules, overrides, authority, undefined, options);
+    return legacyResult(replayInternal(snapshot, candidate, store, rules, overrides, authority, undefined, options));
+  });
+}
+
+/**
+ * Independently validate an acyclic theorem program with the same source, ownership and goal checks.
+ * This result grants neither old-language membership nor finite-domain or publication authority.
+ * Arithmetic preference is not evaluated: the caller declares its own checked objective separately.
+ */
+export function replayAcyclicProgram(
+  snapshot: ProofSnapshot,
+  candidate: Candidate,
+  store: ApplicationStore,
+  rules: RuleRegistry,
+  overrides: Partial<SearchLimits> | undefined,
+  authority: SourceAuthority | undefined,
+  options: ReplayOptions,
+  checkpoint?: (stats: AcyclicProgramReplayStats) => void,
+): AcyclicProgramReplayResult {
+  return replayObservedProgram(snapshot, candidate, store, rules, overrides, authority, options, 'acyclic-program-v1', checkpoint);
+}
+
+/** Original ancestor/cooutput mathematics with observable budgets; preference and current C are not evaluated. */
+export function replayAncestorProgram(
+  snapshot: ProofSnapshot,
+  candidate: Candidate,
+  store: ApplicationStore,
+  rules: RuleRegistry,
+  overrides: Partial<SearchLimits> | undefined,
+  authority: SourceAuthority | undefined,
+  options: ReplayOptions,
+  checkpoint?: (stats: AcyclicProgramReplayStats) => void,
+): AncestorProgramReplayResult {
+  return replayObservedProgram(snapshot, candidate, store, rules, overrides, authority, options, 'full-cooutput-ancestor-v1', checkpoint);
+}
+
+function replayObservedProgram<L extends ReplayLanguage>(
+  snapshot: ProofSnapshot,
+  candidate: Candidate,
+  store: ApplicationStore,
+  rules: RuleRegistry,
+  overrides: Partial<SearchLimits> | undefined,
+  authority: SourceAuthority | undefined,
+  options: ReplayOptions,
+  language: L,
+  checkpoint?: (stats: AcyclicProgramReplayStats) => void,
+): (
+  | { readonly ok: true; readonly language: L; readonly proof: ReplayedProof }
+  | { readonly ok: false; readonly error: string; readonly kind: 'invalid' | 'inconclusive' }
+) & { readonly stats: AcyclicProgramReplayStats } {
+  return observePhase('independent-replay', () => {
+    const stats: MutableReplayStats = { operations: 0, applications: 0, orderedRoles: 0, fullOutputs: 0 };
+    const result = replayInternal(
+      snapshot,
+      candidate,
+      store,
+      rules,
+      overrides,
+      authority,
+      undefined,
+      options,
+      false,
+      false,
+      language,
+      checkpoint ? () => checkpoint(Object.freeze({ ...stats })) : undefined,
+      stats,
+    );
+    const observed = Object.freeze({ ...stats });
+    return result.ok ? { ...result, language, stats: observed } : { ...result, stats: observed };
   });
 }
 function replayInternal(
@@ -651,7 +726,10 @@ function replayInternal(
   options?: ReplayOptions,
   auditArithmetic = true,
   evaluateQuality = true,
-): ReplayResult {
+  language: ReplayLanguage = 'full-cooutput-ancestor-v1',
+  checkpoint?: () => void,
+  accounting?: MutableReplayStats,
+): CoreReplayResult {
   try {
     const limits = searchLimits(overrides, snapshot);
     if (!options?.context) throw new Error('Missing proof context');
@@ -660,7 +738,16 @@ function replayInternal(
       throw new Error(snapshot.section ? 'Section proof requires a goal policy' : 'Volume proof requires a goal policy');
     let operations = 0;
     const tick = () => {
-      if (++operations > limits.replayOperations) throw new Error('Replay operation budget');
+      operations++;
+      if (accounting) accounting.operations = operations;
+      if (operations > limits.replayOperations) throw new ReplayLimit('Replay operation budget');
+      if (checkpoint && (operations === 1 || operations % 256 === 0)) {
+        try {
+          checkpoint();
+        } catch (error) {
+          throw new ReplayLimit(error instanceof Error ? error.message : 'Replay checkpoint interrupted');
+        }
+      }
     };
     if (!hasSnapshotIdentity(snapshot)) throw new Error('Stale snapshot identity');
     if (!cache?.authorized) {
@@ -668,7 +755,7 @@ function replayInternal(
       if (cache) cache.authorized = true;
     }
     if (candidate.applications.length > limits.applications || Object.keys(snapshot.points).length > DEFAULT_LIMITS.facts)
-      throw new Error('Replay input budget');
+      throw new ReplayLimit('Replay input budget');
     const registry = new Map(rules.map((rule) => [rule.id, rule]));
     if (registry.size !== rules.length) throw new Error('Duplicate rule registration');
     for (const rule of rules) {
@@ -692,12 +779,12 @@ function replayInternal(
     };
     const visit = (appId: string, depth: number): void => {
       tick();
-      if (depth > limits.depth) throw new Error('Replay depth budget');
+      if (depth > limits.depth) throw new ReplayLimit('Replay depth budget');
       if (active.has(appId)) throw new Error('Circular application evidence');
       if (done.has(appId)) return;
       const app = store[appId];
       if (!app || !supplied.has(appId)) throw new Error('Missing candidate dependency');
-      if (app.premises.length > limits.facts || app.outputs.length > limits.facts) throw new Error('Application arity budget');
+      if (app.premises.length > limits.facts || app.outputs.length > limits.facts) throw new ReplayLimit('Application arity budget');
       active.add(appId);
       const producers = new Set<string>();
       for (const premise of [...app.premises].sort((a, b) => compare(stableKey(a), stableKey(b)))) {
@@ -717,7 +804,8 @@ function replayInternal(
     const givenActive = new Set<string>();
     const establishGiven = (point: string, depth = 0): void => {
       tick();
-      if (depth > limits.depth || givenActive.has(point)) throw new Error('Circular point definition');
+      if (depth > limits.depth) throw new ReplayLimit('Circular point definition');
+      if (givenActive.has(point)) throw new Error('Circular point definition');
       if (given.has(point)) return;
       const record = snapshot.points[point];
       if (!record || record.origin !== 'given') throw new Error('Given depends on an unintroduced point');
@@ -761,19 +849,19 @@ function replayInternal(
     let cost = 0;
     for (const app of ordered) {
       tick();
+      if (accounting) {
+        accounting.applications++;
+        accounting.orderedRoles += app.premises.length;
+      }
       const height = 1 + Math.max(0, ...app.premises.map((ref) => heights.get(ref.app)!));
-      if (height > limits.depth) throw new Error('Replay depth budget');
+      if (height > limits.depth) throw new ReplayLimit('Replay depth budget');
       heights.set(app.id, height);
       const rule = registry.get(app.rule);
-      if (!rule || app.binding.kind !== rule.id || app.revision !== rule.revision) throw new Error('Unknown or mismatched rule');
-      if (app.snapshot !== snapshot.id) throw new Error('Stale application snapshot');
+      originalChecks.checkApplicationHeader(snapshot, app, rule);
       const cached = cache?.checked.get(app);
       const producers = app.premises.map((ref) => store[ref.app]);
       const reused = cached !== undefined && cached.length === producers.length && cached.every((producer, i) => producer === producers[i]);
-      if (!reused) {
-        const { id: appId, ...payload } = app;
-        if (applicationId(payload) !== appId) throw new Error('Tampered application identity');
-      }
+      if (!reused) originalChecks.checkApplicationIdentity(app);
       const introduced = new Set<string>();
       const available = (point: string): boolean => {
         if (given.has(point) || introduced.has(point)) return true;
@@ -784,7 +872,7 @@ function replayInternal(
       if (new Set(app.introduces).size !== app.introduces.length) throw new Error('Duplicate introduction');
       for (const point of app.introduces) {
         tick();
-        if (available(point) || owners.has(point) || !introductionMatches(snapshot, app, point))
+        if (available(point) || owners.has(point) || !originalChecks.introductionMatches(snapshot, app, point))
           throw new Error('Conflicting construction ownership');
         if (!definitionParents(snapshot.points[point].definition).every((parent) => available(parent)))
           throw new Error('Construction before its parents');
@@ -793,39 +881,26 @@ function replayInternal(
         if (cornerRoles.has(point)) corners++;
         introduced.add(point);
       }
-      if (corners > limits.goalCorners) throw new Error('Goal corner budget');
-      if (owners.size - corners > limits.auxiliaries) throw new Error('Auxiliary point budget');
+      if (corners > limits.goalCorners) throw new ReplayLimit('Goal corner budget');
+      if (owners.size - corners > limits.auxiliaries) throw new ReplayLimit('Auxiliary point budget');
       const used = [...bindingPoints(snapshot, app.binding), ...app.outputs.flatMap((claim) => claimPoints(snapshot, claim))];
       for (const point of used) {
         tick();
         if (!available(point)) throw new Error('Point absent from premise ancestry');
       }
       const premises = app.premises.map(evidence);
-      if (!reused) {
-        const checked = rule.check(snapshot, app.binding, premises);
-        if (!checked || stableKey(checked) !== stableKey({ outputs: app.outputs, introduces: app.introduces }))
-          throw new Error('Rule hypotheses or outputs do not replay');
-      }
-      if (app.rule === 'source.admit') {
-        const binding = app.binding;
-        if (
-          binding.kind !== 'source.admit' ||
-          app.premises.length ||
-          app.introduces.length ||
-          app.outputs.length !== 1 ||
-          factKey(snapshot.sources[binding.source].claim) !== factKey(app.outputs[0])
-        )
-          throw new Error('Invalid source admission');
-      }
-      const ownKeys = app.outputs.map(factKey);
-      if (!ownKeys.length || new Set(ownKeys).size !== ownKeys.length) throw new Error('Empty or duplicate rule outputs');
-      for (const key of ownKeys) {
-        tick();
-        for (const producer of factProducers.get(key) ?? [])
-          if (hasAncestor(app.id, producer)) throw new Error('Conclusion depends on itself');
-      }
+      if (!reused) originalChecks.checkOriginalRuleBundle(snapshot, app, rule, premises);
+      originalChecks.checkSourceApplication(snapshot, app);
+      const ownKeys = originalChecks.checkedConclusionKeys(app);
+      if (language === 'full-cooutput-ancestor-v1')
+        for (const key of ownKeys) {
+          tick();
+          for (const producer of factProducers.get(key) ?? [])
+            if (hasAncestor(app.id, producer)) throw new Error('Conclusion depends on itself');
+        }
       for (const output of app.outputs) {
         tick();
+        if (accounting) accounting.fullOutputs++;
         if (!reused && !holds(snapshot, output)) throw new Error('False or undefined conclusion');
       }
       if (cache && isImmutableData(app) && producers.every(isImmutableData)) cache.checked.set(app, producers);
@@ -848,6 +923,10 @@ function replayInternal(
       throw new Error('Goal proof policy rejected candidate');
     return { ok: true, proof };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Invalid proof' };
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : 'Invalid proof',
+      kind: error instanceof ReplayLimit ? 'inconclusive' : 'invalid',
+    };
   }
 }

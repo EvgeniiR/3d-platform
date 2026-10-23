@@ -24,7 +24,7 @@ export const midpointSectionCorners: SectionPlanner = ({ base, context, question
     figure = base.figure;
   if (
     cap?.family !== 'midpoint-section' ||
-    cap.orbit !== 'cube-midpoint-hexagon' ||
+    (cap.orbit !== 'cube-midpoint-hexagon' && cap.orbit !== 'box-midpoint-hexagon') ||
     figure?.kind !== 'box' ||
     !SECTION_AUTHORITY.validate(base) ||
     route ||
@@ -224,7 +224,7 @@ export const midpointSectionCorners: SectionPlanner = ({ base, context, question
   });
   return [
     immutable({
-      id: 'section.midpoint.cube-hexagon.corners',
+      id: cap.orbit === 'cube-midpoint-hexagon' ? 'section.midpoint.cube-hexagon.corners' : 'section.midpoint.box-hexagon.corners',
       question,
       cycle,
       goalCorners: goals,
@@ -282,7 +282,8 @@ export function extendMidpointSectionKindRecipes(
   context: ProofContext,
   corner: SectionPlanRecipe,
 ): readonly SectionPlanRecipe[] {
-  if (corner.question.kind !== 'section-kind') return [];
+  const cap = sectionCapability(base);
+  if (corner.question.kind !== 'section-kind' || cap?.family !== 'midpoint-section' || cap.orbit !== 'cube-midpoint-hexagon') return [];
   // Retain the complete contour before requesting its structural metric and angle tail.
   const structural = new MetricSpine(base);
   Object.assign(structural.planes, corner.planes);

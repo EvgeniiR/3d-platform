@@ -124,7 +124,10 @@ describe('source-derived named line-plane sine argument', () => {
             expect(publicResult.solution.answerTex).toBe(found.solution.answerTex);
             // The symbolic-scale convention prepends one normalization card that belongs to no proof.
             expect(publicResult.solution.steps.some((step) => step.id === 'scale-normalization')).toBe(a === '1');
-            expect(publicResult.solution.steps.filter((step) => step.id !== 'scale-normalization').length, `${a}/${variant}/${method}/${locale}: ${JSON.stringify(publicResult.solution.steps.map(({ title, lines }) => ({ title, lines })))}`).toBeLessThanOrEqual(method === 'volume' ? 9 : 7);
+            expect(
+              publicResult.solution.steps.filter((step) => step.id !== 'scale-normalization').length,
+              `${a}/${variant}/${method}/${locale}: ${JSON.stringify(publicResult.solution.steps.map(({ title, lines }) => ({ title, lines })))}`,
+            ).toBeLessThanOrEqual(method === 'volume' ? 9 : 7);
             if (publicResult.diagnostics?.kind !== 'semantic-proof') throw Error('Missing public proof');
             const publicProof = publicResult.diagnostics.proof,
               publicRoot = publicProof.applications.find((app) => app.id === publicProof.root.app)!.binding;

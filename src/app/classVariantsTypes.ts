@@ -1,0 +1,50 @@
+/** Bounded semantic variant choices, never saved mathematical evidence. */
+import type { StoredArgumentIntent } from '../solve/argumentSelection/types';
+
+export interface ClassVariantsPreservation {
+  readonly profile: 'selected-argument-series-v1';
+  readonly original: StoredArgumentIntent;
+}
+
+/** Where a variant of a stored set came from: the generator's search or numbers the teacher typed. */
+export type ClassVariantSource = 'generated' | 'teacher';
+/** What «Print» puts on paper: the cards and the answer key, the cards alone, or the key alone. */
+export type ClassVariantsPrint = 'both' | 'cards' | 'answers';
+
+/** Numeric givens and an optional complete argument request; current statements and mathematical evidence are rebuilt. */
+export interface StoredClassVariant {
+  params: Record<string, string>;
+  source: ClassVariantSource;
+  /** Freshly bound complete choices; required by the preserved-series policy. */
+  argument?: StoredArgumentIntent;
+}
+
+/**
+ * The set of problem variants a teacher printed or edited (see `src/tasks/classVariants.ts`), kept with the task so
+ * that the answer key can be printed again later.
+ *
+ * Numbers and semantic choices contain no answer or proof: current arguments are checked again, and words follow the interface
+ * language, and `basis` is the engine's language-free fingerprint of the question the set was made for — a set
+ * whose basis differs from the task's own is stale and is not printed.
+ */
+export interface ClassVariantsSet {
+  basis: string;
+  /** Omission identifies a legacy automatic-solution set. */
+  preservation?: ClassVariantsPreservation;
+  /**
+   * How many cards the set is for. The variants are never more than that (the dialog raises the count with an own
+   * variant and parses a set that has more by raising it); they are fewer when equally hard ones ran out.
+   */
+  count: number;
+  perPage: 2 | 4;
+  /** Whether the figure stands in each statement. */
+  drawing: boolean;
+  /** Whether each card header carries the «Surname, first name» line; a set stored without the field has it. */
+  nameLine: boolean;
+  /** Whether the cards the variants do not fill are the variants again, in order (1, 2 … K, 1, 2 …). */
+  repeat: boolean;
+  print: ClassVariantsPrint;
+  variants: StoredClassVariant[];
+  /** The numbers of variants the teacher replaced or removed: a search never offers them again. */
+  excluded: Record<string, string>[];
+}

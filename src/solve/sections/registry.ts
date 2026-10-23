@@ -1,3 +1,4 @@
+import { centralBoxSectionAreaPlanner } from './centralBoxAreaStrategies';
 import { QUALITATIVE_RELATION_RULES } from '../rules/qualitativeRelations';
 import { regularMidpointSectionAreaPlanner } from './regularSectionAreaStrategies';
 import { SECTION_PARALLELOGRAM_TRACE_RULES } from '../rules/sectionParallelogramTrace';
@@ -58,6 +59,8 @@ import { extendParallelFaceSectionAreaRecipes } from './parallelFaceSectionAreaS
 import { extendPyramidProjectedHeightRecipe } from './pyramidProjectedHeightStrategies';
 import { areaRegularFan, areaTrianglePolygon } from '../rules/solidMeasures';
 import { SECTION_AREA_RELATION_RULES } from '../rules/sectionAreaRelations';
+import { areaTriangleHomothety } from '../rules/triangleHomothety';
+import { sectionAreaInteriorFan } from '../rules/interiorFanArea';
 import type { SectionPlanner, SectionPlanRecipe } from './types';
 
 export function composeSectionRules(...families: readonly RuleRegistry[]): RuleRegistry {
@@ -105,6 +108,7 @@ export const SECTION_RULES = composeSectionRules(
     areaTrianglePolygon,
   ],
   SECTION_AREA_RELATION_RULES,
+  [areaTriangleHomothety, sectionAreaInteriorFan],
   [rightTriangleOffsetAltitude, perpendicularOffsetLength],
   SECTION_PARALLELOGRAM_AREA_RULES,
   [parallelogramSupplement],
@@ -144,6 +148,7 @@ export const retainedTraceSectionAreaPlanner: SectionPlanner = (input) =>
     : [];
 export const SECTION_AREA_PLANNERS: readonly SectionPlanner[] = Object.freeze([
   regularMidpointSectionAreaPlanner,
+  centralBoxSectionAreaPlanner,
   cubeSectionAreaPlanner,
   pyramidSectionAreaPlanner,
   nativeSectionAreaPlanner,

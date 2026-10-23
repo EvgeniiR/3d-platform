@@ -29,12 +29,12 @@ function focusCollapseOfOpenedColumn(column: HTMLElement | null, stub: HTMLEleme
 
 export function useShellLayout({
   hydrated,
-  walkthroughActive,
+  explanationActive,
   cancelStatementPick,
 }: {
   hydrated: boolean;
-  /** Any way out of the walkthrough puts the columns back as they were. */
-  walkthroughActive: boolean;
+  /** Any way out of either explanation surface puts the columns back as they were. */
+  explanationActive: boolean;
   /** A reference being chosen for the statement ends when a column takes the screen alone. */
   cancelStatementPick: () => void;
 }) {
@@ -51,7 +51,7 @@ export function useShellLayout({
    */
   const [drawerOpenedByPress, setDrawerOpenedByPress] = useState(false);
   // Whether the left column was open when the walkthrough began: leaving it puts the column back.
-  const leftOpenBeforeWalkthrough = useRef<boolean | null>(null);
+  const columnsBeforeExplanation = useRef<{ left: boolean; right: boolean } | null>(null);
 
   const compactShellNow = useRef(compactShell);
   compactShellNow.current = compactShell;
@@ -169,22 +169,23 @@ export function useShellLayout({
     if (!next) cancelStatementPick();
   };
   /** Entering the walkthrough puts both columns away to their stubs and remembers whether the construction one was open. */
-  const foldColumnsForWalkthrough = (): void => {
-    leftOpenBeforeWalkthrough.current = leftOpen;
+  const foldColumnsForExplanation = (): void => {
+    columnsBeforeExplanation.current ??= { left: leftOpen, right: rightOpen };
     setLeftOpen(false);
     setRightOpen(false);
   };
   // Every way out of the walkthrough — its button, a replaced document, a crash recovery —
   // puts the columns back as they were: the problem column open on a wide shell, the
   // construction column as it stood before. The tool is the teacher's and stays.
-  const walkthroughWas = useRef(false);
+  const explanationWas = useRef(false);
   useEffect(() => {
-    if (walkthroughWas.current && !walkthroughActive) {
-      setRightOpen(true);
-      setLeftOpen(compactShell ? false : (leftOpenBeforeWalkthrough.current ?? true));
+    if (explanationWas.current && !explanationActive) {
+      setRightOpen(columnsBeforeExplanation.current?.right ?? true);
+      setLeftOpen(compactShell ? false : (columnsBeforeExplanation.current?.left ?? true));
+      columnsBeforeExplanation.current = null;
     }
-    walkthroughWas.current = walkthroughActive;
-  }, [walkthroughActive, compactShell]);
+    explanationWas.current = explanationActive;
+  }, [explanationActive, compactShell]);
 
   return {
     compactShell,
@@ -206,6 +207,6 @@ export function useShellLayout({
     showLeftColumn,
     toggleLeftPanel,
     toggleRightPanel,
-    foldColumnsForWalkthrough,
+    foldColumnsForExplanation,
   };
 }

@@ -10,3 +10,5 @@ docs/
 *.json
 **/__snapshots__/
 src/vendor/
+# Compiler artifacts and their immutable generated identities keep their pinned bytes.
+src/solve/runtime/wasm/

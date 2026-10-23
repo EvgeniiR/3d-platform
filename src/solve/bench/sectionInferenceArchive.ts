@@ -21,7 +21,7 @@ import { sectionGoalPolicy } from '../sections/goalPolicy';
 import type { SectionPlanRecipe } from '../sections/types';
 import type { SolveInput } from '../types';
 
-export const SECTION_ARCHIVE_LIMITS = Object.freeze({
+const SECTION_ARCHIVE_LIMITS = Object.freeze({
   encodedBytes: 1024 * 1024,
   work: 2_000_000,
   bytes: 16 * 1024 * 1024,
@@ -83,6 +83,12 @@ export interface CheckedSectionRecords {
   readonly templateMapping: readonly number[];
   readonly stats: SectionArchiveStats;
 }
+export type CheckedSectionRecordsValidation =
+  { readonly status: 'current'; readonly records: CheckedSectionRecords; readonly stats: SectionArchiveStats } | Failure;
+const checkedRecordResults = new WeakMap<
+  CheckedSectionRecords,
+  { readonly valid: (ledger: Meter) => boolean; readonly limits: SectionArchiveLimits }
+>();
 export interface ObservedSectionArchiveAdmission {
   readonly profile: 'observed-section-archive-admission-v1';
 }
@@ -477,7 +483,8 @@ function checkRecords(request: DeclaredSectionRecordsRequest, meter: Meter) {
     );
   };
   requireArchive(valid(), 'Current source changed during record admission');
-  const result: CheckedSectionRecords = {
+  meter.take('bytes', 48); // Retained checked-result guard record and its references.
+  const result: CheckedSectionRecords = Object.freeze({
     status: 'checked-records',
     kind: 'declared-finite-set',
     workspace,
@@ -485,8 +492,9 @@ function checkRecords(request: DeclaredSectionRecordsRequest, meter: Meter) {
     recipe,
     factMapping: Object.freeze(factMapping),
     templateMapping: Object.freeze(templateMapping),
-    stats: { ...meter.stats },
-  };
+    stats: Object.freeze({ ...meter.stats }),
+  });
+  checkedRecordResults.set(result, { valid, limits: meter.limits });
   return { result, valid };
 }
 /** Real current checking of a caller-declared finite set. It mints NO arena or observed-capture authority. */
@@ -495,6 +503,16 @@ export function admitDeclaredSectionInferenceRecords(
   overrides: Partial<SectionArchiveLimits> = {},
 ): CheckedSectionRecords | Failure {
   return execute(overrides, (meter) => checkRecords(request, meter).result);
+}
+/** Authenticates only a fresh checked finite set, with separately metered current source validation. */
+export function checkedSectionInferenceRecordsView(records: CheckedSectionRecords): CheckedSectionRecordsValidation {
+  const owned = checkedRecordResults.get(records);
+  return execute(owned?.limits ?? {}, (meter) => {
+    meter.stage = 'checked-record-validation';
+    requireArchive(owned, 'Unknown checked section records');
+    requireArchive(owned.valid(meter), 'Current checked section source changed');
+    return Object.freeze({ status: 'current' as const, records, stats: Object.freeze({ ...meter.stats }) });
+  });
 }
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const digest = (data: unknown) => sha(Buffer.from(stableKey(data)));

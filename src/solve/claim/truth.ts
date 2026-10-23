@@ -9,7 +9,7 @@ import { figureFaces, sectionTruth } from './sectionTruth';
 import { footOnLine, footOnPlane, planeFromPoints, type Plane } from '../../geometry/section';
 import { radDiv, radEq, radIsZero, radSign, radSquare, radFromInt, radMul, radSub, radSqrt, RAD_ONE } from '../../math/rad';
 import { vAdd, vCentroid, vCross, vDot, vEq, vIsZero, vLenSq, vMid, vParallel, vScale, vSub, type V3 } from '../../math/vec3';
-import type { Claim, PointDefinition, ProofSnapshot } from './types';
+import type { Claim, ClaimPattern, PointDefinition, ProofSnapshot } from './types';
 import { canonicalSurfaceTerms, factKey, stableKey } from './identity';
 
 export function definitionParents(definition: PointDefinition): readonly string[] {
@@ -271,8 +271,12 @@ export function resolvePlane(snapshot: ProofSnapshot, id: string): Plane | null 
   );
   return resolved.ok ? resolved.plane : null;
 }
-export function claimPoints(snapshot: ProofSnapshot, claim: Claim): readonly string[] {
-  const plane = (id: string) => planeDependencies(snapshot, id);
+/** Shared object references for claims and value-free requests; this asserts no theorem or metric value. */
+export function claimPoints(snapshot: ProofSnapshot, claim: Claim | ClaimPattern): readonly string[] {
+  const plane = (id: string) => {
+    if (!Object.hasOwn(snapshot.planes, id) || !snapshot.planes[id]) throw new Error('Unknown plane definition');
+    return planeDependencies(snapshot, id);
+  };
   switch (claim.kind) {
     case 'bipyramid-partition':
       return [...claim.equator, ...claim.poles, claim.centre, ...plane(claim.plane)];

@@ -9,6 +9,7 @@ import type { DraftHistory, DraftSnapshot } from '../history';
 import type { SceneObjectSelection } from '../selection';
 import type { RouteCode } from '../../solve/routes';
 import type { RevealStage } from '../../solve/steps';
+import type { StoredSolutionProgress, StoredSolutionSource } from '../solutionProgressTypes';
 
 /**
  * 'select' — choosing objects for the task statement,
@@ -107,6 +108,8 @@ export interface RevealCheckpoint {
  */
 interface LessonCheckpoint {
   document: DraftSnapshot;
+  /** Restored intent keeps the original question scope over the new reload drawing baseline. */
+  questionSource?: StoredSolutionSource;
   reveal: RevealCheckpoint;
   method: SolutionMethod;
   route?: RouteCode;
@@ -161,6 +164,8 @@ export interface AppState {
    * there is none. A search in the dialog does not write it: a set is stored by the first print or edit.
    */
   classVariants: ClassVariantsSet | null;
+  /** Untrusted durable intent; live facts and reveal are restored only after fresh validation. */
+  solutionProgress: StoredSolutionProgress | null;
   slots: Record<string, SlotValue>;
   activeSlot: string | null;
   statement: StatementState;
@@ -175,14 +180,14 @@ export interface AppState {
    * `null` while the solution is not stale.
    */
   solutionStaleCause: 'drawing' | 'question' | null;
-  /** How many solution steps are revealed. */
+  /** Live disclosure; matching validated progress is recorded separately for saving. */
   revealed: number;
   /**
    * How far the last revealed step is open: its question alone — the number, the title and
    * the cues on the drawing — or its formulas and note too. Only the last revealed step can
    * stand at its question (every step before it has been opened in full), and only while
-   * `stepReveal` asks for two presses; otherwise this is always `'full'`. Transient like
-   * `revealed`: never saved, never undone (D-016, D-024).
+   * `stepReveal` asks for two presses; otherwise this is always `'full'`. Validated disclosure
+   * is projected to `solutionProgress`; undo never records it (D-016, D-024).
    */
   revealedStage: RevealStage;
   /** Which step is highlighted in the scene; null is the final frame. */
@@ -197,8 +202,8 @@ export interface AppState {
    * and the reveal progress, and the solution is recomputed for the new position. An edit
    * that changes the structure ends it and hides the answer as always.
    *
-   * Workspace state like `revealed`: not in the document, the undo history, autosave or a
-   * share, and gone with a replaced document or a reload. It holds only over a solved task
+   * Workspace state: not in the document or undo history, and gone with a replaced document
+   * or a reload. It holds only over a solved task
    * whose answer is shown — `reducer` ends it the moment either stops being true.
    */
   exploring: boolean;
@@ -206,8 +211,8 @@ export interface AppState {
    * The solution walkthrough (D-099): whether the workspace shows the card beside the drawing,
    * only the step remote under it, or neither (`null`, the problem column).
    *
-   * Workspace state like `revealed`: never in the document, the undo history, autosave, a share
-   * or an export (D-016), and gone with every replaced document and every reload.
+   * The live surface is workspace state. Its saved continuation intent enters `solutionProgress`
+   * and reopens only after the current argument is freshly validated (D-016).
    */
   walkthrough: WalkthroughView | null;
   /**
@@ -229,10 +234,10 @@ export interface AppState {
    *
    * The plane itself is not kept here: it is the step's `view`, read from the solution as
    * it is now, so a followed answer moves the drawing with the point. Workspace state like
-   * `revealed` (D-016): not in the document, the undo history, autosave or a share. It
-   * lasts until another base is chosen in the drawing's own list or another step's plane is
-   * asked for, and the reducer drops it with the revealed steps — a question changed, a
-   * document replaced, a reload — so the saved base comes back.
+   * `revealed` (D-016): bound to the reproduced argument in `solutionProgress`, never undo. It
+   * lasts until another base or step plane is chosen, and drops with the revealed steps.
+   * Reopening first shows the prepared base; validated continuation can restore a matching
+   * step's current plane.
    */
   stepPlaneId: string | null;
   /** Whether a click on a face snaps to its nodes and the quarter grid. */

@@ -13,7 +13,7 @@ import {
 import type { GoalFactory, GoalFactoryCursor } from './goalGraphCursor';
 
 export type GoalGraphSessionRequest = Omit<GoalGraphRequest, 'expand'> & { readonly factories: readonly GoalFactory[] };
-export interface AdmittedSupplyDelta {
+interface AdmittedSupplyDelta {
   readonly symbolicProgram: string;
   /** The graph's context string, never the inference workspace's opaque namespace. */
   readonly graphNamespace: string;
@@ -29,7 +29,7 @@ export type GoalGroundingEvent =
       readonly premises: readonly ClaimPattern[];
     }
   | { readonly kind: 'depth'; readonly goal: string; readonly depth: number };
-export type GoalGraphTurn =
+type GoalGraphTurn =
   | { readonly kind: 'advanced'; readonly revision: number; readonly event?: GoalGroundingEvent }
   | { readonly kind: 'grounding-closed' }
   | { readonly kind: 'grounding-capped'; readonly caps: readonly (keyof GoalGraphLimits)[] };

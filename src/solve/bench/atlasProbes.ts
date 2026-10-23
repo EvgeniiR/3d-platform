@@ -29,8 +29,8 @@ import {
   WEAKER_CLASSES,
 } from './atlasOracle';
 
-export type ProbePackage = 'P07' | 'P08-A' | 'P08-B' | 'P09' | 'P10';
-export type ProbeFamily =
+type ProbePackage = 'P07' | 'P08-A' | 'P08-B' | 'P09' | 'P10';
+type ProbeFamily =
   | 'equivalent-authoring'
   | 'segment-plane'
   | 'line-plane-angle'

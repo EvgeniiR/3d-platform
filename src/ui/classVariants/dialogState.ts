@@ -1,3 +1,4 @@
+import type { ClassVariantsPreservation } from '../../app/classVariantsTypes';
 /**
  * The state machine behind the «Варианты задачи» dialog, as a pure reducer: what the opening search is doing, what
  * edit is under way, what the number-of-variants field has asked for, and what the dialog has said. The hooks that
@@ -26,13 +27,30 @@ import { DEFAULT_CLASS_VARIANTS_SETTINGS, settingsOf, type ClassVariantsSettings
 /** What the opening search (no stored set) has come to. */
 export type Search =
   | { phase: 'running'; accepted: number; target: number }
-  | { phase: 'done'; variants: ClassVariant[]; count: number; task: ClassVariantsTask }
+  | {
+      phase: 'done';
+      variants: ClassVariant[];
+      count: number;
+      task: ClassVariantsTask;
+      preservation?: ClassVariantsPreservation;
+      limit?: ClassVariantsRefusal;
+      argumentMisses?: number;
+    }
   /** Fewer than the minimum were found (`too-few`): shown, so that the teacher can add their own. */
-  | { phase: 'few'; variants: ClassVariant[]; count: number; task: ClassVariantsTask }
-  | { phase: 'refused'; code: ClassVariantsRefusal };
+  | {
+      phase: 'few';
+      variants: ClassVariant[];
+      count: number;
+      task: ClassVariantsTask;
+      preservation?: ClassVariantsPreservation;
+      limit?: ClassVariantsRefusal;
+      argumentMisses?: number;
+    }
+  | { phase: 'refused'; code: ClassVariantsRefusal }
+  | { phase: 'error' };
 
 /** The edit of a stored set that is under way; at most one at a time. */
-type Operation = { kind: 'replace' | 'fill' } | { kind: 'again'; accepted: number; target: number };
+type Operation = { kind: 'replace' | 'fill' | 'add' } | { kind: 'again'; accepted: number; target: number };
 
 /**
  * The notice under the toolbar: what the last edit did, or why it did nothing. `jump` makes the first line a button
@@ -94,6 +112,8 @@ export type DialogAction =
   | { type: 'search-stop' }
   | { type: 'search-finished'; run: number; outcome: Search; task: ClassVariantsTask; count: number }
   | { type: 'search-dropped' }
+  | { type: 'search-failed'; run: number; task: ClassVariantsTask; count: number }
+  | { type: 'search-retry' }
   | { type: 'rechecked' }
   | { type: 'operation-started'; operation: Operation }
   | { type: 'operation-progress'; accepted: number; target: number }
@@ -136,20 +156,32 @@ export function parseCount(text: string): number | null {
 }
 
 /**
- * What a finished search shows. `stopped`: the teacher asked to take what is found, so an abort is an answer (the engine
- * accepts in a fixed order, so the variants are a prefix of what the full search would give). An abort for any other
- * reason shows nothing (`null`).
+ * What a finished search shows. `stopped`: the teacher asked to take the latest fully validated choice, so an abort
+ * is an answer. Later choices may replace earlier entries when the strict selection bar is reached. An abort for
+ * any other reason shows nothing (`null`).
  */
 export function settleSearch(result: ClassVariantsResult, stopped: boolean, count: number, task: ClassVariantsTask): Search | null {
-  if (result.ok) return { phase: 'done', variants: result.variants, count, task };
-  if (result.code === 'aborted') {
-    if (!stopped) return null;
-    const variants = result.variants ?? [];
-    return variants.length >= MIN_VARIANTS ? { phase: 'done', variants, count, task } : { phase: 'few', variants, count, task };
-  }
-  return result.code === 'too-few'
-    ? { phase: 'few', variants: result.variants ?? [], count, task }
-    : { phase: 'refused', code: result.code };
+  const argumentMisses = Object.entries(result.stats.argument?.failures ?? {}).reduce(
+    (sum, [reason, count]) => (reason === 'harder-arithmetic' ? sum : sum + count),
+    0,
+  );
+  const fields = {
+    count,
+    task,
+    ...(result.preservation ? { preservation: result.preservation } : {}),
+    ...(argumentMisses ? { argumentMisses } : {}),
+  };
+  if (result.ok) return { phase: 'done', variants: result.variants, ...fields };
+  if (result.code === 'aborted' && !stopped) return null;
+  const variants = result.variants ?? [];
+  if (result.code === 'aborted' || result.code === 'too-few' || (result.code.startsWith('argument-') && variants.length > 0))
+    return {
+      phase: variants.length >= MIN_VARIANTS ? 'done' : 'few',
+      variants,
+      ...fields,
+      ...(result.code !== 'aborted' && result.code !== 'too-few' ? { limit: result.code } : {}),
+    };
+  return { phase: 'refused', code: result.code };
 }
 
 /** Whether `run` is the search the dialog still wants. */
@@ -218,6 +250,12 @@ export function dialogReducer(state: DialogState, action: DialogAction): DialogS
     case 'search-finished':
       if (action.run !== state.run) return state;
       return { ...state, search: action.outcome, searched: { task: action.task, count: action.count } };
+    case 'search-failed':
+      return action.run === state.run
+        ? { ...state, search: { phase: 'error' }, searched: { task: action.task, count: action.count } }
+        : state;
+    case 'search-retry':
+      return { ...state, searched: null, recheck: state.recheck + 1 };
     case 'search-dropped':
       return state.run === null ? state : { ...state, run: null, stopping: false };
     case 'rechecked':

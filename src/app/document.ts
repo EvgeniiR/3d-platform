@@ -1,12 +1,14 @@
+import type { ClassVariantsSet } from './classVariantsTypes';
 import type { ProjectionBase } from '../geometry/project';
 import type { MeasureScale } from '../math/dimension';
 import type { Scene } from '../model/types';
 import type { LabelScale, Projection, ViewportFlags } from '../scene/view';
 import type { RouteCode } from '../solve/routes';
 import type { SlotValue, SolutionMethod, TaskKind } from '../solve/types';
+import type { StoredSolutionProgress } from './solutionProgressTypes';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 25 as const;
+export const DOCUMENT_VERSION = 28 as const;
 
 /**
  * What the central column shows. How many panels is a separate question, `withFigure`.
@@ -108,44 +110,13 @@ export const VARIANTS_COUNT = { default: 4, min: 2, max: 40 } as const;
  */
 export const CLASS_VARIANTS_LIMITS = { variants: VARIANTS_COUNT.max, excluded: 200, params: 16, keyLength: 32, valueLength: 64 } as const;
 
-/** Where a variant of a stored set came from: the generator's search or numbers the teacher typed. */
-export type ClassVariantSource = 'generated' | 'teacher';
-/** What «Print» puts on paper: the cards and the answer key, the cards alone, or the key alone. */
-export type ClassVariantsPrint = 'both' | 'cards' | 'answers';
-
-/** One variant of a stored set: the values of the template's parameters and nothing else. The statement, figure and answer are made from them when shown. */
-export interface StoredClassVariant {
-  params: Record<string, string>;
-  source: ClassVariantSource;
-}
-
-/**
- * The set of problem variants a teacher printed or edited (see `src/tasks/classVariants.ts`), kept with the task so
- * that the answer key can be printed again later.
- *
- * Only numbers and codes: the answers are solved again when the set is shown, the words follow the interface
- * language, and `basis` is the engine's language-free fingerprint of the question the set was made for — a set
- * whose basis differs from the task's own is stale and is not printed.
- */
-export interface ClassVariantsSet {
-  basis: string;
-  /**
-   * How many cards the set is for. The variants are never more than that (the dialog raises the count with an own
-   * variant and parses a set that has more by raising it); they are fewer when equally hard ones ran out.
-   */
-  count: number;
-  perPage: 2 | 4;
-  /** Whether the figure stands in each statement. */
-  drawing: boolean;
-  /** Whether each card header carries the «Surname, first name» line; a set stored without the field has it. */
-  nameLine: boolean;
-  /** Whether the cards the variants do not fill are the variants again, in order (1, 2 … K, 1, 2 …). */
-  repeat: boolean;
-  print: ClassVariantsPrint;
-  variants: StoredClassVariant[];
-  /** The numbers of variants the teacher replaced or removed: a search never offers them again. */
-  excluded: Record<string, string>[];
-}
+export type {
+  ClassVariantSource,
+  ClassVariantsPrint,
+  StoredClassVariant,
+  ClassVariantsSet,
+  ClassVariantsPreservation,
+} from './classVariantsTypes';
 
 export interface DocumentProvenance {
   source: DocumentSource;
@@ -158,8 +129,8 @@ export interface DocumentProvenance {
  *
  * It is saved together with the task but is not the task: undo does not reach here, and the
  * solution does not go stale because of it. The boundary is drawn by the intent "continue the
- * lesson": the chosen drawing survives a link and a file, while the reveal of the answer,
- * hovering, open windows and the current gesture do not.
+ * lesson": the chosen drawing survives a link and a file; hovering, open windows and the
+ * current gesture do not. Validated solution disclosure is stored separately from this setup.
  */
 export interface PresentationState {
   centerView: CenterView;
@@ -197,8 +168,8 @@ export interface PresentationState {
   /**
    * How the teacher means to walk the class through the solution — see `StepReveal`.
    *
-   * The way of opening steps is prepared with the lesson; how far they have been opened is
-   * not (D-016): the document never says which step is showing, or at which stage.
+   * The way of opening steps belongs to presentation preparation; the current disclosure is
+   * bound separately to the reproduced argument in `solutionProgress` (D-016).
    */
   stepReveal: StepReveal;
 }
@@ -218,9 +189,9 @@ export const DEFAULT_PRESENTATION: PresentationState = {
 };
 
 /**
- * The document consists of two layers: the mathematical statement and the presentation setup.
- * The camera, the working mode, the reveal of the solution, hovering and open windows are not
- * part of it — they are the state of work in progress, not of a saved lesson.
+ * The document stores the mathematical statement, presentation setup and bounded solution
+ * progress. Progress is intent and disclosure, never a saved proof: it is revalidated on open.
+ * Camera, tools, hovering and open windows remain workspace state (D-016).
  *
  * The format is language-independent: codes instead of labels (`scale.unit === 'cm'`,
  * `template.id === 'cube'`), an empty title instead of the automatic «Куб» (Cube).
@@ -232,7 +203,7 @@ export interface DocumentState {
   revision: number;
   scene: Scene;
   taskKind: TaskKind;
-  /** The prepared explanation; answer visibility and step progress remain transient. */
+  /** The prepared explanation; disclosure is bound separately to a reproduced argument. */
   solutionMethod: SolutionMethod;
   /**
    * The route of that method the teacher chose (stage 7), as a language-independent code over
@@ -254,11 +225,13 @@ export interface DocumentState {
    * shared task book leaves it out (`publicationPayload`).
    */
   classVariants?: ClassVariantsSet;
+  /** Language-independent choices and disclosure; fresh proof validation precedes restoration. */
+  solutionProgress?: StoredSolutionProgress;
 }
 
-/** The document as the shared task book receives it: a teacher's printing of their own class is not part of the task. */
+/** A published problem starts neutral; the author's class variants and solution progress stay with their work. */
 export function publicationPayload(document: DocumentState): DocumentState {
-  const { classVariants: _own, ...task } = document;
+  const { classVariants: _own, solutionProgress: _progress, ...task } = document;
   return task;
 }
 

@@ -671,13 +671,15 @@ describe('charged incremental proof agenda', () => {
   });
 });
 
-
 it('preserves all producer identities and replacement tuples across independent jobs', () => {
   const other = { ...binding, a: 'C', b: 'B' };
-  const spec = rule(function* () {
-    yield { binding, premises: [keys[0]] };
-    yield { binding: other, premises: [keys[0]] };
-  }, [factShape(R)]);
+  const spec = rule(
+    function* () {
+      yield { binding, premises: [keys[0]] };
+      yield { binding: other, premises: [keys[0]] };
+    },
+    [factShape(R)],
+  );
   const f = fixture([spec]);
   f.set(R, ['producer-a', 'producer-b']);
   f.agenda.run();

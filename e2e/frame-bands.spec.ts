@@ -44,10 +44,10 @@ async function figureShare(page: Page, names: readonly string[]): Promise<{ widt
 test.describe('the frame of a far construction', () => {
   test.use({ viewport: { width: 1366, height: 768 } });
 
-  // The trace argument carries two sections through the figure; its ninth step draws a point far outside it.
+  // The trace argument carries two sections through the figure; its eighth step draws the point X far outside it.
   const FAR = 'Тетраэдр: сечения через AM и BN';
-  const FAR_STEP = 9;
-  const STEPS = 14;
+  const FAR_STEP = 8;
+  const STEPS = 12;
   const nextStep = (page: Page) => page.getByRole('button', { name: 'Следующий шаг', exact: true }).click();
   /** Reveals the steps one by one up to the n-th, which is the one in focus. */
   async function revealUpTo(page: Page, n: number): Promise<void> {
@@ -61,7 +61,7 @@ test.describe('the frame of a far construction', () => {
     await openTask(page, FAR);
     await chooseMethod(page, 'traces');
     await openWalkthrough(page);
-    // The far construction of the ninth step is not in the opening frame: the figure stays large.
+    // The far construction of the eighth step is not in the opening frame: the figure stays large.
     const opening = await steadyReading(page, () => figureShare(page, ['A', 'B', 'C', 'D']));
     expect(opening.height).toBeGreaterThan(0.3);
 

@@ -241,7 +241,9 @@ describe('direct regular point-line altitudes', () => {
         ['D', 'A'],
       ] as const) {
         const { recipes } = plans(pyramid, 'S', line);
-        const three = recipes.find((p) => recipeFamily(p.id) === 'point-line.three-perpendiculars' && p.ruleIds.includes('square.midpoint-radius'))!;
+        const three = recipes.find(
+          (p) => recipeFamily(p.id) === 'point-line.three-perpendiculars' && p.ruleIds.includes('square.midpoint-radius'),
+        )!;
         expect(Object.keys(three.auxiliaries)).toHaveLength(2);
         expect(three.ruleIds).not.toContain('metric.isosceles-altitude');
         expect(
@@ -280,7 +282,15 @@ describe('direct regular point-line altitudes', () => {
   });
 
   it.each([
-    ['hexagon-upper-rotated', 'prism', { n: '6', a: '2/3', h: '7/2', origin: 'center' }, 'A1', ['B', 'E1'], 8, ['alternatives', 'proposals']],
+    [
+      'hexagon-upper-rotated',
+      'prism',
+      { n: '6', a: '2/3', h: '7/2', origin: 'center' },
+      'A1',
+      ['B', 'E1'],
+      8,
+      ['alternatives', 'proposals'],
+    ],
     ['square-rotated', 'pyramid', { n: '4', a: '5', h: '1/3', origin: 'center' }, 'S', ['C', 'B'], 9, ['alternatives']],
   ] as const)('certifies the independently scaled role %s', (id, kind, dimensions, point, line, cost, caps) => {
     const scene = templateScene(kind, dimensions);

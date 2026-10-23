@@ -31,6 +31,11 @@ export function EditToolbar({ dialog }: { dialog: ClassVariantDialog }): ReactNo
           {tr('Добавить свой вариант')}
         </Button>
       ) : null}
+      {viewSet && !viewSet.preservation && !stale ? (
+        <Button disabled={busy !== null || again !== null} onClick={dialog.searchAgain}>
+          {tr('Подобрать заново с выбранным ходом')}
+        </Button>
+      ) : null}
       {stale ? (
         <Button variant={searchIsMain ? 'primary' : 'default'} disabled={busy !== null || again !== null} onClick={dialog.searchAgain}>
           {tr('Подобрать варианты для изменённой задачи')}

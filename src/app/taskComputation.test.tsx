@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { argumentProgressTask } from './solutionProgress.argument.testSupport';
+import { argumentSelectionKey } from '../solve/argumentSelection/codec';
 import { StrictMode, act, useMemo } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -55,6 +57,8 @@ let root: Root;
 let host: HTMLElement;
 let state: AppState;
 let view: ReturnType<typeof useSolution>;
+let externalSelection: { key: string; solution: Solution } | null = null;
+let sourceEpoch = 0;
 const dispatch = vi.fn<(action: Action) => void>();
 const initialLocale = appLocale();
 function Harness() {
@@ -63,7 +67,7 @@ function Harness() {
     const geometry = computeFigure(state.scene, resolved);
     return { resolved, geometry, points: toSolvePoints(geometry), bodies: [], polyhedra: [] };
   }, [state.scene]);
-  view = useSolution(state, dispatch, model);
+  view = useSolution(state, dispatch, model, externalSelection, false, undefined, sourceEpoch);
   return null;
 }
 const worker = () => services.at(-1)!;
@@ -93,6 +97,8 @@ beforeEach(() => {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   services.length = 0;
   dispatch.mockReset();
+  externalSelection = null;
+  sourceEpoch = 0;
   state = run(createInitialState(), {
     type: 'load-library-task',
     task: LIBRARY.find((task) => task.title === 'Куб: угол между AB₁ и BC₁')!,
@@ -127,6 +133,53 @@ it('prepares an exact opening intent without waiting for other methods and cance
   expect(view.walkthroughPrepared).toBe(false);
   await act(async () => view.prepareExplanation());
   expect(view.walkthroughPrepared).toBe(true);
+});
+
+it('uses one checked selected argument for the answer, card, cues, projection framing and reserved names', async () => {
+  await render({ ...state, solved: true, walkthrough: 'card', revealed: 1, activeStepId: 'chosen' });
+  await complete({ ok: true, solution: solution(['default'], 'Default') });
+  const selected = { ...solution(['chosen'], 'Chosen'), answerTex: 'chosen-answer' };
+  externalSelection = { key: request().key, solution: selected };
+  await render();
+  expect(view.outcome).toMatchObject({ ok: true, solution: selected });
+  expect(view.readSolution).toBe(selected);
+  expect(view.cues).toEqual(selected.steps[0].cues);
+  expect(view.framingCues).toEqual(selected.cues);
+  expect(view.framingSteps).toEqual([selected.steps[0].cues]);
+  expect(dispatch).toHaveBeenCalledWith({ type: 'sync-solution-labels', labels: ['Chosen'] });
+  expect(view.computationPending).toBe(false);
+  const sameKey = view.solverRequest!.key;
+  await render({ ...state, scene: { ...state.scene, title: 'Teacher title', edgeStyles: [{ key: 'A|B', color: 'red' }] } });
+  expect(view.solverRequest!.key).toBe(sameKey);
+  expect(view.readSolution).toBe(selected);
+  const other = state.solutionMethod === 'coordinate' ? 'synthetic' : 'coordinate';
+  await complete({ ok: true, solution: solution(['ordinary'], 'Ordinary') }, sameKey, [
+    { ...getSolutionMethodSpec(state.solutionMethod, state.taskKind), available: true },
+    { ...getSolutionMethodSpec(other, state.taskKind), available: true },
+  ]);
+  expect(view.methodOptions.find((option) => option.method === other)?.available).toBe(true);
+  expect(view.readSolution).toBe(selected);
+  sourceEpoch += 1;
+  await render();
+  expect(view.solverRequest!.key).not.toBe(sameKey);
+  expect(view.readSolution).toBeNull();
+  expect(view.cues).toEqual([]);
+});
+
+it('keeps a mismatched selected argument hidden while a different unit prepares the ordinary default', async () => {
+  await render({ ...state, solved: true, walkthrough: 'card', revealed: 1, activeStepId: 'chosen', hideAnswer: false });
+  externalSelection = { key: request().key, solution: solution(['chosen'], 'Chosen') };
+  await render();
+  const changed = run(state, { type: 'set-scale', scale: { kind: 'unit', unit: 'cm' } });
+  await render(changed);
+  await complete({ ok: true, solution: solution(['ordinary'], 'Ordinary') });
+  expect(view.readSolution).toBeNull();
+  expect(view.cues).toEqual([]);
+  expect(view.outcome).toBeNull();
+  externalSelection = null;
+  await render(run(state, { type: 'solve' }));
+  expect(view.readSolution?.steps[0].id).toBe('ordinary');
+  expect(state).toMatchObject({ revealed: 0, activeStepId: null, hideAnswer: true });
 });
 
 it('keys every explanation input while ignoring styling and hides late answers immediately', async () => {
@@ -368,3 +421,39 @@ it.each(['school', 'traces-coordinate'] as const)(
     expect(worker().request).toHaveBeenCalledTimes(2);
   },
 );
+
+it('keeps a stored argument private until atomic selection adoption and keys exact intent separately from Explorer', async () => {
+  const fixture = argumentProgressTask();
+  await render({ ...fixture.state, solved: true, walkthrough: 'card', revealed: 1, hideAnswer: false });
+  const first = request();
+  expect(first.selection?.kind).toBe('argument');
+  expect(JSON.parse(first.key)[1]).toBe(argumentSelectionKey(fixture.publication.intent));
+  const nativeKey = view.explorationRequest!.key;
+  await complete({ ok: true, solution: fixture.publication.solution, diagnostics: fixture.publication.diagnostics });
+  expect(view.computedSolution).toBe(fixture.publication.solution);
+  expect(view.readSolution).toBeNull();
+  expect(view.cues).toEqual([]);
+  externalSelection = { key: first.key, solution: fixture.publication.solution };
+  await render();
+  expect(view.readSolution).toBe(fixture.publication.solution);
+  const intent = structuredClone(fixture.publication.intent);
+  (intent as { sourceFingerprint: string }).sourceFingerprint += ':different-source';
+  await render({
+    ...state,
+    solutionProgress: {
+      ...state.solutionProgress!,
+      walkthrough: {
+        ...state.solutionProgress!.walkthrough!,
+        selection: { kind: 'argument', argument: intent },
+      },
+    },
+  });
+  expect(request().key).not.toBe(first.key);
+  expect(view.explorationRequest!.key).toBe(nativeKey);
+  expect(view.readSolution).toBeNull();
+  expect(view.cues).toEqual([]);
+  externalSelection = null;
+  await render({ ...state, solutionProgress: null });
+  expect(request().selection).toBeUndefined();
+  expect(request().key).toBe(nativeKey);
+});

@@ -1,3 +1,5 @@
+import { appLocale } from '../../i18n/locale';
+import { argumentSelectionKey } from '../../solve/argumentSelection/codec';
 /**
  * What the pieces of the «Варианты задачи» dialog share: the task it works on, the cache of what has been checked
  * for that task, the dialog state (`dialogState.ts`) and the choices in force.
@@ -21,6 +23,12 @@ function taskKey(task: ClassVariantsTask): string {
     task.scene.template?.params ?? null,
     task.scale,
     task.scene.points.map((point) => point.name),
+    appLocale(),
+    task.documentToken ?? null,
+    task.argument ? argumentSelectionKey(task.argument) : null,
+    task.unsupportedSelection ?? false,
+    task.preservation ? argumentSelectionKey(task.preservation.original) : null,
+    task.legacyVariants ?? false,
   ])}`;
 }
 
@@ -31,6 +39,7 @@ function taskKey(task: ClassVariantsTask): string {
  * are the props as of the latest render.
  */
 interface Latest {
+  task: ClassVariantsTask;
   state: DialogState;
   stored: ClassVariantsSet | null;
   settings: ClassVariantsSettings;
@@ -53,16 +62,24 @@ export interface DialogCore {
 export function useDialogCore(liveTask: ClassVariantsTask, stored: ClassVariantsSet | null): DialogCore {
   // The task is the board's, held steady while it means the same: a search restarts, and the checked variants are
   // forgotten, only when the task really changed — an undo on the board included.
-  const key = useMemo(() => taskKey(liveTask), [liveTask]);
-  const held = useRef({ key, task: liveTask });
-  if (held.current.key !== key) held.current = { key, task: liveTask };
+  const locale = appLocale();
+  const policy = stored?.preservation;
+  const legacy = stored !== null && !policy;
+  const effective = useMemo(
+    () => ({ ...liveTask, preservation: policy, legacyVariants: legacy ? (true as const) : undefined }),
+    [liveTask, policy, legacy],
+  );
+  const key = useMemo(() => taskKey(effective), [effective, locale]);
+  const held = useRef({ key, task: effective });
+  if (held.current.key !== key) held.current = { key, task: effective };
   const task = held.current.task;
   const cache = useMemo(() => createVariantCache(), [task]);
   const basis = useMemo(() => classVariantsBasis(task), [task]);
 
   const [state, dispatch] = useReducer(dialogReducer, stored, initialDialogState);
   const settings = stored ? settingsOf(stored) : state.local;
-  const latest = useRef<Latest>({ state, stored, settings });
+  const latest = useRef<Latest>({ state, stored, settings, task });
+  latest.current.task = task;
   latest.current.stored = stored;
   latest.current.settings = settings;
   const send = useCallback((action: DialogAction): DialogState => {

@@ -5470,34 +5470,34 @@ body:has(.modal-backdrop) .storage-warning--actions {
  * default), so the default sizes are the designed ones: a title of 24 px, formulas of about
  * 28 px (KaTeX draws a formula at 1.21 of the size set here), a note of 22 px.
  */
-.workspace--walkthrough {
+.workspace--explanation {
   grid-template-columns: var(--col-left) minmax(0, 3fr) minmax(0, 2fr);
 }
 
-.workspace--walkthrough-collapsed {
+.workspace--explanation-collapsed {
   grid-template-columns: var(--col-left) minmax(0, 1fr);
 }
 
-.workspace--walkthrough > .column--right,
-.workspace--walkthrough > .column-stub--right {
+.workspace--explanation > .column--right,
+.workspace--explanation > .column-stub--right {
   display: none;
 }
 
 @media (max-width: 1400px) {
-  .workspace--walkthrough {
+  .workspace--explanation {
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     grid-template-rows: auto minmax(0, 1fr);
   }
 
-  .workspace--walkthrough-collapsed {
+  .workspace--explanation-collapsed {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .workspace--walkthrough > .workspace__tabs {
+  .workspace--explanation > .workspace__tabs {
     grid-column: 1 / -1;
   }
 
-  .workspace--walkthrough > .column--center {
+  .workspace--explanation > .column--center {
     grid-row: 2;
     grid-column: 1;
   }
@@ -5505,13 +5505,13 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 /* A phone has no room for two columns: the card goes under the drawing. */
 @media (max-width: 760px) {
-  .workspace--walkthrough {
+  .workspace--explanation {
     grid-template-columns: minmax(0, 1fr);
     /* The card holds the text, so it gets the larger share: the figure keeps two fifths. */
     grid-template-rows: auto minmax(0, 2fr) minmax(0, 3fr);
   }
 
-  .workspace--walkthrough-collapsed {
+  .workspace--explanation-collapsed {
     grid-template-rows: auto minmax(0, 1fr);
   }
 
@@ -5522,7 +5522,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
    * guidance is no longer the bottom of the window; the drawer ends above it, over the
    * drawing, instead of covering it and starting a screen below it.
    */
-  .workspace--walkthrough:not(.workspace--walkthrough-collapsed) > .column--left {
+  .workspace--explanation:not(.workspace--explanation-collapsed) > .column--left {
     grid-column: 1 / 2;
     grid-row: 2 / 3;
     top: var(--drawing-header-inset, 0px);

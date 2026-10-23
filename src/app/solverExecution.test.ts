@@ -46,7 +46,11 @@ describe('worker solver execution', () => {
       run('another-key', { ...input, chapter: 'volumes', method: 'coordinate' });
       expect(asked).toHaveBeenCalledTimes(2);
       asked.mockClear();
-      const restricted = run('same-key', { ...input, method: 'coordinate', curriculum: { provenance: 'explicit', chapters: ['foundations'] } });
+      const restricted = run('same-key', {
+        ...input,
+        method: 'coordinate',
+        curriculum: { provenance: 'explicit', chapters: ['foundations'] },
+      });
       expect(asked).not.toHaveBeenCalled();
       if (restricted[0].type !== 'selected') throw Error('Expected selected response');
       expect(restricted[0].outcome.ok).toBe(false);
@@ -63,14 +67,20 @@ describe('worker solver execution', () => {
     const syntheticCalls = () => asked.mock.calls.filter(([prepared]) => prepared.context.method === 'synthetic').length;
     const run = (curriculum?: typeof input.curriculum) => {
       const responses: SolverResponse[] = [];
-      execute(structuredClone({ id: 1, request: { key: 'same-key', kind, locale: 'ru',
-        input: { ...input, method: 'synthetic', ...(curriculum ? { curriculum } : {}) },
-      } }), (response) => responses.push(response));
+      execute(
+        structuredClone({
+          id: 1,
+          request: { key: 'same-key', kind, locale: 'ru', input: { ...input, method: 'synthetic', ...(curriculum ? { curriculum } : {}) } },
+        }),
+        (response) => responses.push(response),
+      );
       if (responses[0].type !== 'selected') throw Error('Expected selected response');
       return responses[0].outcome;
     };
-    const curriculum = { provenance: 'explicit' as const,
-      chapters: ['foundations', 'planimetry', 'parallelism', 'perpendicularity', 'polyhedra'] as const };
+    const curriculum = {
+      provenance: 'explicit' as const,
+      chapters: ['foundations', 'planimetry', 'parallelism', 'perpendicularity', 'polyhedra'] as const,
+    };
     try {
       const unrestricted = run();
       expect(unrestricted.ok).toBe(true);

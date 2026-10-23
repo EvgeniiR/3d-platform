@@ -13,7 +13,7 @@ import type { PreparedSectionTask } from './prepare';
 import { SECTION_RULES } from './registry';
 import { createSectionRenderPolicy } from './renderPolicy';
 
-export const OWNED_AREA_GROUNDING_LIMITS = Object.freeze({ work: 15143, goals: 512, alternatives: 1024 });
+const OWNED_AREA_GROUNDING_LIMITS = Object.freeze({ work: 15143, goals: 512, alternatives: 1024 });
 export interface OwnedAreaDiagnostics {
   readonly accounting: 'owned-program-phases-v1';
   readonly state: 'grounding-stopped' | 'lowering-stopped' | 'ready' | 'running' | 'finished' | 'execution-stopped';

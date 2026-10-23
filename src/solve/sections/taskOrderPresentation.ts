@@ -1,13 +1,10 @@
-import type { SectionExplanationProfile } from './nativeBoxSectionExplanation';
-import { crossSection } from '../../geometry/section';
+import type { NativeSectionPublicationMeter } from './nativeSectionPublicationBudget';
+import { nativeSectionRuleTaskOrder, type NativeSectionRulePlan } from './nativeSectionRuleRender';
+import { sectionRenderingFromProof } from './sectionRendering';
+import type { SectionExplanationProfile } from './sectionPublicationTypes';
 import { classifyPolygon } from '../../geometry/polygonKind';
-import { plainName } from '../../math/format';
-import { vEq } from '../../math/vec3';
-import type { PointId, RenderedProof } from '../claim/types';
+import type { PointId, RenderedProof, RenderPlan } from '../claim/types';
 import type { PresentationRecord } from '../claim/presentationFinalize';
-import { planeOfSlot } from '../givenPlane';
-import { sectionLabels } from '../helpers';
-import { sectionInNamedOrder } from '../planeNames';
 import { sectionKindAnswer } from '../sectionKind';
 import type { Solution, SolveInput } from '../types';
 import { SECTION_RULES } from './registry';
@@ -15,9 +12,12 @@ import { createSectionRenderPolicy } from './renderPolicy';
 import type { PreparedSectionTask } from './prepare';
 import type { SectionOutcome } from './solve';
 import { renderSectionSolution } from './templates';
+import { sectionTaskOrderFrame } from './taskOrderFrame';
+import type { NativeSectionRuleSourceContext } from './nativeSectionRuleSource';
 
-type ProvedSection = Pick<Extract<SectionOutcome, { readonly status: 'proved' }>, 'snapshot' | 'proof' | 'planId' | 'renderPlan'> &
-  ({ readonly kind: 'section' } | { readonly kind: 'section-kind'; readonly sectionKind: import('../claim/types').SectionKindValue });
+type ProvedSection = Pick<Extract<SectionOutcome, { readonly status: 'proved' }>, 'snapshot' | 'proof' | 'planId'> & {
+  readonly renderPlan: import('../claim/schoolRenderPlanTypes').SchoolRenderPlan | NativeSectionRulePlan;
+} & ({ readonly kind: 'section' } | { readonly kind: 'section-kind'; readonly sectionKind: import('../claim/types').SectionKindValue });
 
 /**
  * A proved section written the way the coordinate method writes it: its auxiliary vertices carry
@@ -31,46 +31,51 @@ export function presentSectionInTaskOrder(
   outcome: ProvedSection,
   cycleIds: readonly PointId[],
   explanationProfile?: SectionExplanationProfile,
+  meter?: NativeSectionPublicationMeter,
+  sourceContext?: NativeSectionRuleSourceContext,
 ): {
   readonly solution: Solution;
   readonly rendered: RenderedProof;
+  readonly plan: RenderPlan | NativeSectionRulePlan;
   readonly gaps: readonly string[];
   readonly derivation: PresentationRecord;
 } | null {
-  const cycle = cycleIds.map((id) => outcome.proof.points[id]);
-  const given = planeOfSlot(input, 'plane');
-  if (typeof given === 'string') return null;
-  const exact = crossSection(input.faces ?? [], given.plane);
-  if (!exact.ok || exact.section.kind !== 'polygon') return null;
-  const polygon = sectionInNamedOrder(exact.section.polygon, input.planeNames);
-  if (polygon.length !== cycle.length || !cycle.every((at) => polygon.some((point) => vEq(at, point)))) return null;
-  const labels = sectionLabels(polygon, input.allPoints);
-  const fixedNames = Object.fromEntries(
-    cycleIds.flatMap((id, i) =>
-      outcome.snapshot.points[id].origin === 'auxiliary'
-        ? [[id, plainName(labels[polygon.findIndex((at) => vEq(at, cycle[i]))].display)]]
-        : [],
-    ),
-  );
+  const frame = sectionTaskOrderFrame(input, outcome.snapshot, outcome.proof.points, cycleIds);
+  if (!frame) return null;
+  const { polygon, labels, fixedNames } = frame;
   const recipe = prepared.plans.find((plan) => plan.recipe.id === outcome.planId)!.recipe;
-  const rendered = renderSectionSolution(
+  const raw = renderSectionSolution(
     outcome.snapshot,
     outcome.proof,
     SECTION_RULES,
     recipe,
     createSectionRenderPolicy(prepared.plans.map((plan) => plan.snapshot)),
-    outcome.renderPlan,
+    'kind' in outcome.renderPlan && outcome.renderPlan.kind === 'school-continuation' ? undefined : outcome.renderPlan,
     fixedNames,
     explanationProfile,
+    meter,
+    sourceContext,
   );
+  const named =
+    'kind' in raw.plan && raw.plan.kind === 'native-section-rule-plan'
+      ? nativeSectionRuleTaskOrder({ plan: raw.plan, rendered: raw.rendered }, input)
+      : undefined;
+  const rendered = named ? sectionRenderingFromProof(outcome.snapshot, outcome.proof, recipe, named.plan, named.rendered) : raw;
   if (outcome.kind !== 'section-kind')
-    return { solution: rendered.solution, rendered: rendered.rendered, gaps: rendered.gaps, derivation: rendered.derivation };
+    return {
+      solution: rendered.solution,
+      rendered: rendered.rendered,
+      plan: rendered.plan,
+      gaps: rendered.gaps,
+      derivation: rendered.derivation,
+    };
   // The classification names the kind only after the replayed goal certified the same exact kind.
   const classification = classifyPolygon(polygon);
   if (classification.code !== outcome.sectionKind) return null;
   return {
     solution: { ...rendered.solution, ...sectionKindAnswer(classification, labels) },
     rendered: rendered.rendered,
+    plan: rendered.plan,
     gaps: rendered.gaps,
     derivation: rendered.derivation,
   };

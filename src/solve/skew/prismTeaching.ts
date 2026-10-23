@@ -24,9 +24,7 @@ export function prismTeaching(proof: ReplayedProof): string[][] | null {
     // so that the lengths of the triangle and its altitude each keep a note within the budget.
     const construction = proof.applications.filter((app) => app.rule === 'construction.foot-line');
     return [
-      ...(construction.length
-        ? [stage(construction), stage(proof.applications.filter((app) => app.rule === 'metric.pythagoras'))]
-        : []),
+      ...(construction.length ? [stage(construction), stage(proof.applications.filter((app) => app.rule === 'metric.pythagoras'))] : []),
       stage(proof.applications.filter((app) => app !== root)),
       remaining(),
     ].filter((group) => group.length);
@@ -43,7 +41,11 @@ export function prismTeaching(proof: ReplayedProof): string[][] | null {
       app.rule === 'perpendicular.plane-direction',
   );
   const byId = new Map(proof.applications.map((app) => [app.id, app]));
-  const rows = (apps: readonly Application[]) => skewBlockProfile(peek(apps).map((id) => byId.get(id)!), proof);
+  const rows = (apps: readonly Application[]) =>
+    skewBlockProfile(
+      peek(apps).map((id) => byId.get(id)!),
+      proof,
+    );
   const lengthApps = proof.applications.filter((app) => app.rule === 'metric.foot-line-lengths');
   if (rows(constructionApps) <= 9) {
     groups.push(stage(constructionApps));

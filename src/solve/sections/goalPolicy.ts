@@ -4,7 +4,19 @@ import type { Application, Claim, EvidenceRef, GoalProofPolicy, ProofContext, Pr
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { sectionBoundaryInventory, boundaryInventoryCycle } from '../rules/sectionBoundaryInventory';
 
-export function sectionGoalPolicy(snapshot: ProofSnapshot, context: ProofContext): GoalProofPolicy {
+/** Data inspected by the goal predicate; it carries no replay or ownership authority. */
+export interface SectionGoalWitness {
+  readonly context: ProofContext;
+  readonly snapshot: string;
+  readonly root: EvidenceRef;
+  readonly applications: readonly Application[];
+}
+interface SectionGoalWitnessPolicy {
+  readonly id: string;
+  readonly accept: (candidate: ProofSnapshot, proof: SectionGoalWitness) => boolean;
+}
+
+export function sectionGoalWitnessPolicy(snapshot: ProofSnapshot, context: ProofContext): SectionGoalWitnessPolicy {
   const request = immutable(snapshot.section),
     expectedContext = immutable(context);
   return Object.freeze({
@@ -127,5 +139,10 @@ export function sectionGoalPolicy(snapshot: ProofSnapshot, context: ProofContext
         }
       return true;
     },
-  } satisfies GoalProofPolicy);
+  } satisfies SectionGoalWitnessPolicy);
+}
+
+const originalGoalWitnessPolicy = sectionGoalWitnessPolicy;
+export function sectionGoalPolicy(snapshot: ProofSnapshot, context: ProofContext): GoalProofPolicy {
+  return originalGoalWitnessPolicy(snapshot, context);
 }

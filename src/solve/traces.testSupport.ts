@@ -43,7 +43,7 @@ import { DEEP } from '../test/deep.testSupport';
 /** Public metric support is separate from exact trace construction coverage. */
 export const tracePublicOutcomes = { answered: 0, unsupportedVertex: 0 };
 /** The cells of a grid sweep whose metric solves ran (all built cells with `DEEP=1`, every fourth otherwise). */
-export const metricCells = { count: 0 };
+const metricCells = { count: 0 };
 
 /** The counts of one sweep: exact with `DEEP=1`, and one metric solve pair per gated cell otherwise. */
 export function expectTracePublicOutcomes(deep: { answered: number; unsupportedVertex: number }): void {

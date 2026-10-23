@@ -40,7 +40,7 @@ import { tr } from '../i18n/messages';
 
 import { type ReactNode, useEffect, useId, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { type ClassVariantsSet } from '../app/document';
+import { type ClassVariantsSet, type DocumentState } from '../app/document';
 import type { ClassVariantsTask } from '../tasks/classVariants';
 import { paramsKey } from '../tasks/classVariantsSet';
 import { Button } from './atoms';
@@ -61,6 +61,7 @@ export function ClassVariantsModal({
   stored,
   onStore,
   onClose,
+  onOpenDocument,
 }: {
   /** The task on the board now. The dialog follows it: when it stops being the task a set was made for, the set is stale. */
   task: ClassVariantsTask;
@@ -69,10 +70,11 @@ export function ClassVariantsModal({
   /** The set the document holds, read on every render: an undo on the board changes it while the dialog is open. */
   stored: ClassVariantsSet | null;
   /** Writes the set to the document (`null` forgets it). `settings` marks a change of the print choices alone. */
-  onStore: (set: ClassVariantsSet | null, options?: { settings?: true }) => void;
+  onStore: (set: ClassVariantsSet | null, options?: { settings?: true }) => void | { payloadBytes: number; cloudFits: boolean };
   onClose: () => void;
+  onOpenDocument?: (document: DocumentState) => void;
 }): ReactNode {
-  const dialog = useClassVariantDialog(liveTask, stored, onStore);
+  const dialog = useClassVariantDialog(liveTask, stored, onStore, onOpenDocument);
   const { settings, entries, found, plan, pages, stale, adding, busy, printable, countPrintReason, focusKey, lengths, unit } = dialog;
   const countErrorId = useId();
   const countPrintReasonId = useId();
@@ -126,6 +128,7 @@ export function ClassVariantsModal({
                   busy={busy !== null}
                   withFigure={settings.drawing}
                   nameLine={settings.nameLine}
+                  onOpen={dialog.canOpen ? () => dialog.openVariant(index) : undefined}
                   onReplace={() => dialog.replaceVariant(index)}
                   onRemove={() => dialog.removeVariant(index)}
                   register={(element) => {

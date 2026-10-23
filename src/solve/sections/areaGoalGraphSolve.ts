@@ -20,7 +20,7 @@ import {
 } from './ownedAreaGoalProgram';
 import { OwnedGoalStop } from '../planning/ownedGoalRules';
 
-export interface SectionAreaGoalGraphOptions extends Omit<SectionSolveOptions, 'goalGraph'> {
+interface SectionAreaGoalGraphOptions extends Omit<SectionSolveOptions, 'goalGraph'> {
   readonly programMode?: undefined;
   /** The declared backward expansion radius; increasing it changes the experimental finite language. */
   readonly expansionDepth: number;
@@ -43,7 +43,7 @@ function ownedOptions(options: AreaOptions): boolean {
     throw Error('Owned section mode refuses option overrides');
   return true;
 }
-export type PreparedSectionAreaGoalGraph = {
+type PreparedSectionAreaGoalGraph = {
   readonly status: 'ready';
   readonly task: PreparedSectionTask;
   readonly compiled: CompiledGoalGraph;

@@ -8,7 +8,7 @@ The primary scenario is a teacher at a PC; the second is an interactive whiteboa
 actions need neither keyboard nor hover and targets are large. The interface speaks domain terms; an
 internal model distinction becomes a user-facing action only where a correct geometric operation stands
 behind it. The "Problem" column poses the task (what is sought, statement, canonical data, method) and
-always stays the authoring form; the solution is explained in the walkthrough (D-099).
+always stays the authoring form; walkthrough and guided exploration explain the current task in mutually exclusive cards beside the live drawing (D-099).
 
 **The composition root.** `src/app/App.tsx` holds `WorkspaceSessions` and the workspace component, which owns the reducer
 and wires the rest; each concern has its own module and the workspace passes them values and setters. Persistence is

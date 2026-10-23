@@ -23,6 +23,7 @@ import { SECTION_RATIO_RULES } from '../rules/sectionRatios';
 import { consumedSlots } from '../templates/math';
 import { sectionFormulaProfile } from './templates';
 import { sectionAreaRelationsNoteProfile } from '../templates/sectionAreaRelations';
+import { areaCarrierNoteProfile } from '../templates/areaCarrier';
 import { parallelPropertiesNoteProfile } from '../templates/parallelProperties';
 import { sectionParallelogramAreaNoteProfile } from '../templates/sectionParallelogramArea';
 import { generalDefinitionsNoteProfile } from '../templates/generalDefinitions';
@@ -486,6 +487,7 @@ function nativeKindPartitions(
 export function sectionNoteEnvelope(app: Application, snapshot: ProofSnapshot, proof: ReplayedProof): number {
   if (app.binding.kind === 'section.area-goal' || (app.binding.kind === 'section.area-fan' && app.binding.triangles.length === 1)) return 0;
   return (
+    areaCarrierNoteProfile(app) ??
     sectionSemanticNoteEnvelope(app, proof) ??
     regularHexagonNoteProfile(app) ??
     parallelogramTraceNoteProfile(app) ??

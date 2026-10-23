@@ -629,7 +629,6 @@ describe('bounded alternative proof search', () => {
   });
 });
 
-
 it('verifies each exact dependency closure without copying unrelated accepted archive records', () => {
   const snapshot = world();
   const rules = [source(), graphRule(yBinding, [], [Y]), graphRule(goalBinding, [R], [GOAL])];

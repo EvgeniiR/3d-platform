@@ -149,29 +149,48 @@ coordinates beside the empty template, and then no premises by definition apply 
 
 ## Problem variants
 
-`src/tasks/classVariants.ts` gives one task other numbers: the same document with other values of the
-figure's stated quantities (a template rebuild keeping the work), so the statement, figure and answer are made again
-from the document each time. A variant is only its numeric givens; the search is deterministic (no randomness, no
-dependence on language) and asynchronous (abortable, progress-reporting), and writes nothing to the document.
+`src/tasks/classVariants.ts` rebuilds the figure, statement and answers from other values of the
+figure's stated quantities, retaining dependent constructions through the template rebuild.
+New series for admitted ordinary programs preserve the original's complete selected argument under
+the [checked reconstruction contract](solver-search.md#saved-intent-and-ordinary-argument-selection);
+other task families and unsupported ordinary method/source profiles retain automatic search when no
+argument is pinned.
+The deterministic search runs through a locale-bound worker, with cancellation, progress and fully
+validated checkpoints; generation, stored-set checks, teacher warnings and card answers share one
+immutable original context per command and write no document state themselves.
+Variants and their eligibility use the walkthrough's authoritative question-membership projection,
+retaining current names and excluding unrelated lesson additions.
 
-- **Eligibility** refuses with a stable code when the numbers do not belong to
-  the figure: a non-template figure, plain-text or unavailable statement references, points or solids set by
-  numbers that do not follow the template, no stated length, or an answer that cannot depend on the lengths
-  (affine-invariant kinds, or an answer that stays put when each length is scaled).
-- **Equally hard**: candidates keep the original's profile (derived lengths for volume givens, otherwise order of lengths, every ratio within a factor of
-  two, no pair over 6 : 1 unless the original, whole numbers stay whole, "box 3 × 4 × 12 does not become
-  2 × 4 × 16") and a variant is accepted only if the answer is as heavy as the original's
-  (`answerShape.ts`) and an independent solution confirms it by every advertised method. When fewer than the
-  requested number exist the dialog says how many; the minimum is two.
-- **The stored set** `DocumentState.classVariants` (`classVariantsSet.ts`) holds numbers and codes only (no
-  answers or words), is written by the first print or edit, is an ordinary document edit, travels in files and
-  links and is left out of a publication. It opens without a search only if its `basis` equals the task's
-  now and every variant still passes the check; otherwise it is stale and offers one action. Every variant of
-  the list is printed (the count follows the list).
-- Printing (`ClassVariantSheets` in `.print-root`, a portal that exists only with a printable set) is black
-  on white in either theme through `--print-ink` / `--print-paper`, shares the card component with the
-  dialog, and ends with a teacher's answer key.
-- The dialog (`ClassVariantsModal.tsx`) only draws. Its search, the check of a stored set and its edits are hooks in
-  `src/ui/classVariants/` over one pure reducer (`dialogState.ts`) that decides which late answer still counts.
-- `classVariants.regression.test.ts` sweeps the library: each task is refused with an expected code or gives four
-  variants (sometimes two or three) that an independent solution confirms.
+- **Eligibility** refuses with a stable code when the numbers do not belong to the figure: a
+  non-template figure, plain-text or unavailable statement references, independent numeric
+  constructions, no stated length, an answer independent of the lengths, or an argument outside
+  the admitted preservation language when that argument is explicitly pinned.
+- **Equally hard generated candidates** retain the original's length profile (derived lengths for
+  volume givens, otherwise length order, ratio bounds and whole-number structure), answer-complexity
+  bounds and freshly printed arithmetic difficulty; preserved series publish the original's complete
+  argument while other advertised methods and automatic sets retain ordinary independent solves.
+  Teacher-authored numbers keep the existing difficulty warnings and deliberate override, with a
+  correct freshly checked chosen argument still required; an unsupported reconstruction never
+  substitutes another optimizer winner.
+  Sets prefer the original answer form and fill remaining places with other eligible forms; fewer
+  accepted candidates are reported explicitly, with a minimum of two.
+- **The stored set** (`classVariantsSet.ts`, `app/classVariantsTypes.ts`) holds numeric givens,
+  print settings and, for preserved series, the original selector plus a freshly source-bound selector
+  per row, never answers, generated words or proofs.
+  Writing it on print or edit is an ordinary document edit, carried by local/cloud/file/share saving
+  and omitted from catalogue publication.
+  Its basis and every row are freshly validated before printing; the original selector also governs
+  Fill and Replace across dialog edits and reload, while a stale set offers regeneration.
+  Sets without a preservation profile retain automatic validation and printing; explicit regeneration
+  adopts preservation for admitted programs, and malformed argument-bearing sets use document
+  recovery rather than silent loss of their selected argument.
+- **Open variant** freshly validates the row in the worker and sends a new document through the existing
+  document replacement/recovery transaction (`app/classVariantDocument.ts`): preserved rows carry a
+  hidden checked chosen walkthrough, while automatic/legacy rows start with ordinary choice.
+  The new document inherits neither the parent set nor its lesson checkpoint or unrelated solution intent.
+- Printing (`ClassVariantSheets` in `.print-root`, a portal that exists only with a printable set) is
+  black on white in either theme through `--print-ink` / `--print-paper`, shares the card component
+  with the dialog, and ends with a teacher's answer key.
+- The dialog (`ClassVariantsModal.tsx`) only draws; hooks in `src/ui/classVariants/` own commands
+  over one pure reducer (`dialogState.ts`), and late replies must match the current task, locale,
+  preservation policy and complete selector identity before they can update a row or open work.

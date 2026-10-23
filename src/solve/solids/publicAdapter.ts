@@ -1,7 +1,7 @@
 import { noSearchDiagnostics, searchDiagnostics } from '../searchDiagnostics';
 /** Separate whole-figure proof gate; selected bodies and volume distance arguments keep their own adapters. */
 import { tr } from '../../i18n/messages';
-import { lengthAnswer, rootSumValue, rootValue } from '../../math/format';
+import { publicSolidAnswer } from './publish';
 import { otherMethodsTail } from '../methodSupport';
 import { FIGURE_TARGET, type MethodSolveOutcome, type SolveInput, type TaskKind } from '../types';
 import { retainedEvidence } from '../claim/presentationFinalize';
@@ -36,16 +36,11 @@ export function solidOutcome(kind: TaskKind, input: SolveInput, enabled = SOLID_
       ]),
     };
   // Every method prints the approximation of an irrational measure; the proof itself stays exact.
-  const measure = 'squared' in found.value ? rootValue(found.value.squared) : rootSumValue(found.value.terms);
   return {
     ok: true,
     search: execution,
     finish: 'semantic-proof',
-    solution: {
-      ...found.solution,
-      steps: found.solution.steps,
-      answerTex: `${kind === 'solid-volume' ? 'V' : 'S'} = ${lengthAnswer(measure)}`,
-    },
+    solution: publicSolidAnswer(kind, found.solution, found.proof),
     diagnostics: retainedEvidence(found.proof, found.rendered, found.snapshot, found.derivation),
   };
 }

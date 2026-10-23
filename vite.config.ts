@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
   HEAD_FENCE,
   HEAD_PLACEHOLDER,
@@ -71,18 +72,71 @@ function sitePages(): Plugin {
 function runtimeChunk(id: string): string | undefined {
   if (id.includes('/node_modules/three/')) return 'three';
   if (id.includes('/node_modules/katex/')) return 'katex';
+  if (id.includes('/src/solve/runtime/')) return 'solve-runtime';
   // Keep the exact model below both solver chunks. Its plane adapter and runtime task
   // contract live in solve/, but the model imports them too; splitting those off would
   // make exact and solve import each other during translated metadata initialization.
   if (/\/src\/(?:math|geometry|model)\//.test(id) || /\/src\/solve\/(?:types|answerDefinitions|givenPlane)\.ts$/.test(id)) return 'exact';
+  // Shared mathematical presentation and its leaf helpers never import feature adapters. The explanation
+  // profile renders through the shared templates, so it sits with them and nothing below imports it.
+  if (
+    /\/src\/solve\/templates\//.test(id) ||
+    /\/src\/solve\/(?:helpers|polygonStructure|stepViews)\.ts$/.test(id) ||
+    /\/src\/solve\/claim\/explanationProfile(?:Audit|Render)?\.ts$/.test(id)
+  )
+    return 'solve-presentation';
   // These proof primitives depend only on the exact model and translations, never on
   // the feature adapters. Keep the dependency direction exact <- solve-proof <- solve-presentation <- solve.
   if (/\/src\/solve\/(?:claim|rules|planning)\//.test(id) || /\/src\/solve\/observation\.ts$/.test(id)) return 'solve-proof';
-  // Shared mathematical presentation and its leaf helpers never import feature adapters.
-  if (/\/src\/solve\/templates\//.test(id) || /\/src\/solve\/(?:helpers|polygonStructure|stepViews)\.ts$/.test(id))
-    return 'solve-presentation';
   if (id.includes('/src/solve/')) return 'solve';
   if (id.includes('/src/i18n/')) return 'i18n';
+}
+
+/** Native runtime notices remain delivered even when minification removes comments. */
+function browserSatNotices(): Plugin {
+  return {
+    name: 'browser-sat-notices',
+    apply: 'build',
+    generateBundle() {
+      const directory = new URL('./src/solve/runtime/wasm/', import.meta.url);
+      const manifest = JSON.parse(readFileSync(new URL('manifest.json', directory), 'utf8')) as {
+        licenses: Record<string, string>;
+        assets: Record<string, { sha256: string }>;
+        runtimePinsSha256: string;
+      };
+      const verify = (name: string, expected: string) => {
+        const source = readFileSync(new URL(name, directory));
+        if (createHash('sha256').update(source).digest('hex') !== expected)
+          this.error(`The native runtime file ${name} does not match its pin`);
+        return source;
+      };
+      for (const [name, pin] of Object.entries(manifest.assets)) verify(name, pin.sha256);
+      verify('runtimePins.ts', manifest.runtimePinsSha256);
+      for (const [name, expected] of Object.entries(manifest.licenses)) {
+        const source = verify(name, expected);
+        this.emitFile({ type: 'asset', name: `sat-${name}`, source });
+      }
+    },
+  };
+}
+
+/** The hosting bound also applies to WASM and worker files, which JS warnings omit. */
+function boundedRuntimeAssets(): Plugin {
+  return {
+    name: 'bounded-runtime-assets',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        for (const [name, file] of Object.entries(bundle)) {
+          const source = file.type === 'chunk' ? file.code : file.source;
+          const bytes = typeof source === 'string' ? Buffer.byteLength(source) : source.byteLength;
+          if (bytes > 1900000) this.error(`${name} exceeds the 1.9 MB per-file hosting limit (${bytes} bytes)`);
+        }
+      },
+    },
+  };
 }
 
 /**
@@ -106,6 +160,7 @@ export default defineConfig({
   define: { 'import.meta.env.VITE_BUILD_ID': JSON.stringify(buildId) },
   plugins: [
     react(),
+    browserSatNotices(),
     {
       name: 'site-version',
       apply: 'build',
@@ -122,6 +177,7 @@ export default defineConfig({
       },
     },
     sitePages(),
+    boundedRuntimeAssets(),
   ],
   // The license comments of three.js and KaTeX are not needed in the finished page:
   // they are extra bytes and extra hints about what is inside.

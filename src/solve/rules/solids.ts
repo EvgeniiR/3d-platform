@@ -59,12 +59,6 @@ function nativeShape(figure: FigureSource, binding: SolidBinding): boolean {
   );
 }
 
-/** True when the binding names a native solid; a selected prism or pyramid is a different, premise-certified shape. */
-export function isNativeSolidShape(snapshot: Parameters<typeof validateFigureSource>[0], binding: SolidBinding): boolean {
-  const figure = validateFigureSource(snapshot);
-  return !!figure && nativeShape(figure, binding);
-}
-
 function* bindings(kind: SolidId, view: RuleView): Iterable<SolidBinding> {
   for (const binding of view.requestedBindings ?? []) {
     if (!view.spend()) return;

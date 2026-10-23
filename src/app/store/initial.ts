@@ -37,6 +37,7 @@ export function createInitialState(): AppState {
     taskKind: kind,
     solutionMethod: 'coordinate',
     classVariants: null,
+    solutionProgress: null,
     slots: emptySlots(kind),
     // A neutral start: a slot is activated by an explicit user action (choosing a task type,
     // clicking a slot row), not immediately when the board is first opened.

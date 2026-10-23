@@ -1,3 +1,24 @@
+import { variantArgumentProgress } from '../app/classVariantDocument';
+import {
+  captureArgument,
+  prepareArgumentSeries,
+  instantiateSeriesArgument,
+  reconstructArgument,
+  recheckArgument,
+  createArgumentOperation,
+  type ArgumentSeries,
+  type ArgumentOperation,
+  type ArgumentPublication,
+  type ArgumentUsage,
+  type ArgumentFailure,
+} from '../solve/argumentSelection';
+import { argumentIntentIdentity } from '../solve/argumentSelection/codec';
+import type { StoredArgumentIntent } from '../solve/argumentSelection/types';
+import { immutable } from '../solve/claim/identity';
+import { applyMeasureScale } from '../solve/dimensions';
+import type { Solution } from '../solve/types';
+import type { ClassVariantsPreservation } from '../app/classVariantsTypes';
+import { appLocale } from '../i18n/locale';
 /**
  * Problem variants: other numbers for the task that is open on the board, as many variants as the teacher asks for.
  *
@@ -5,10 +26,14 @@
  * figure comes from a template, so changing a length is `rebuildFromTemplate(…, { keepWork })`: the
  * points built on the figure follow, the task fields keep their points, and the statement — whose
  * numbers are live references to the template's parameters — says the new numbers. The engine stores
- * nothing: the same document and the same count always give the same set (no randomness, no dependence on the
- * interface language), so a sheet of answers can be printed again from the document alone.
+ * no computed proof: the same document and selected argument with the same count give the same set (no randomness, no dependence on the
+ * interface language). A new series retains the original's complete selected theorem/binding argument and
+ * freshly reconstructs, checks and publishes it for each numeric candidate. The set stores original/candidate
+ * semantic choices, never a proof or authority; opening a candidate freshly checks that choice again. Existing
+ * sets without this preservation profile keep their declared automatic-solution validation until regeneration.
  *
- * Works for any document whose figure is a template's — a library task or a teacher's own. The input is
+ * Automatic generation covers eligible template tasks; selected-argument series cover the admitted
+ * point-to-plane distance and solid-volume binding profile. An unsupported pinned choice refuses preservation. The input is
  * the board's state (`AppState`) or anything with the same task fields (`ClassVariantsTask`).
  *
  * ## API for the dialog
@@ -28,8 +53,8 @@
  *    (`balance`, below).
  *  - Editing a set: `nextClassVariants(task, { exclude, count, setSize, … })` is the next variants of the very
  *    sequence the search walks, leaving out the lengths in `exclude` (the variants the set holds and those
- *    the teacher removed) — «Replace» asks for one, «Fill up to N» for the rest; `setSize` is the number of
- *    variants the whole set is meant to have, which the balance rule below is judged by. `checkTeacherVariant(task,
+ *    the teacher removed) — «Replace» asks for one, «Fill up to N» for the rest; `setSize` records the intended
+ *    whole-set size; the remaining eligible variants retain the same preference order. `checkTeacherVariant(task,
  *    params, existing)` judges numbers the teacher typed: they may lie outside the generator's profile and
  *    balance, or give an answer another variant of the set has (warnings), never where the figure does not
  *    build, a method the board offers refuses the task (D-069), or the lengths are not positive numbers or are
@@ -59,7 +84,7 @@
  *    nearest to the original first. That range is not tied to the original: for an original of 6 it
  *    includes 2, a third of it, and for an original of 4 it includes 30;
  *  - the figure builds, the scene resolves, and the task is solved by the method that is cheapest, by the
- *    method of the document, and by every other method the board offers for the original (D-069: a
+ *    freshly reconstructed chosen argument, and by every other method the board offers for the original (D-069: a
  *    variant is never offered for a method that would refuse it);
  *  - the answer has the original's shape (`answerShape`: a rational number, a rational multiple of one
  *    root, a sum of roots, a multiple of π, an inverse trigonometric function of …) and numbers no more
@@ -78,11 +103,10 @@
  *    A whole number that becomes a fraction and `k√m` that becomes `p√m/q` are effects of an odd number and
  *    are allowed. A line that cannot be aligned or read is not judged; `stats` counts them.
  *
- * The search runs until it has `count` strict variants or the candidates run out. When there are at least
- * `min(count, STRICT_ONLY_FROM)` strict ones, the set is the strict ones alone, in the order of acceptance, up
- * to `count`; otherwise it is everything accepted, strict and loose, in that order. Balance beats count: six
- * variants whose answers are all whole numbers are preferred to ten that mix «60» with «845/3». The loose
- * variants are the fallback that keeps a task with few strict variants usable.
+ * The search runs until it has `count` strict variants or the candidates run out. The set takes strict
+ * variants first, followed by other eligible variants until the requested count. Each group keeps its
+ * acceptance order. A difference in the finer answer form does not discard an otherwise equally hard
+ * candidate; its card names the difference. Completed smaller sets are prefixes of completed larger sets.
  *
  * When the first sweep ends before `count` strict variants are found, a figure of several lengths gets a
  * second sweep after it: whole numbers up to 30, values up to three times the original, the same ratio and
@@ -132,19 +156,20 @@ import { solveTaskWith, taskSolveInput } from './taskSolveInput';
 /** The part of a document that decides the question; the board's `AppState` has all of it. */
 export type ClassVariantsTask = Pick<AppState, 'scene' | 'scale' | 'taskKind' | 'slots' | 'solutionMethod' | 'solutionRoute'> & {
   statement: StatementState;
+  /** Live document ownership only; never persisted as mathematical intent. */
+  documentToken?: string;
+  /** Current deliberately selected ordinary argument; never an optimizer cache. */
+  argument?: StoredArgumentIntent;
+  /** A selected Explorer argument has no ordinary capture bridge in this profile. */
+  unsupportedSelection?: true;
+  /** A stored set fixes its original choices across later worker commands. */
+  preservation?: ClassVariantsPreservation;
+  /** Only existing legacy sets keep automatic-solution validation. */
+  legacyVariants?: true;
 };
 
 /** The fewest variants that make a set: a single one is the task itself with other numbers, not a choice between variants. */
 export const MIN_VARIANTS = 2;
-
-/**
- * From this many strict variants the set holds strict ones alone; asking for fewer makes the bar the count itself
- * (`strictBar`), since a set of three cannot be required to have four strict variants.
- */
-export const STRICT_ONLY_FROM = 4;
-
-/** How many strict variants make the set strict alone, for a set meant to have `size` variants. */
-const strictBar = (size: number): number => Math.min(size, STRICT_ONLY_FROM);
 
 /**
  * Why a task has no variants. Stable codes: the words are chosen at display time
@@ -172,7 +197,12 @@ export type ClassVariantsRefusal =
   /** The answer is written in a form `answerShape` does not read, so equal difficulty cannot be checked. */
   | 'unrecognised-answer'
   /** Fewer than `MIN_VARIANTS` equally hard variants exist. */
-  | 'too-few';
+  | 'too-few'
+  | 'argument-unsupported'
+  | 'argument-stale'
+  | 'argument-invalid'
+  | 'argument-inconclusive'
+  | 'argument-capacity';
 
 /**
  * Kinds whose answer is unchanged by every affine map of the figure, which is all that a template's
@@ -846,6 +876,8 @@ function readLengths(plan: Plan, params: Record<string, string>): Frac[] | null 
 // ---------------------------------------------------------------------------------------------
 
 interface Evaluation {
+  solution: Solution;
+  publication?: ArgumentPublication;
   key: string;
   definitions?: AnswerDefinitions;
   tex: string;
@@ -856,7 +888,8 @@ interface Evaluation {
   shape: AnswerShape;
 }
 
-function evaluate(task: ClassVariantsTask, input: SolveInput, method: SolutionMethod): Evaluation | null {
+function evaluate(task: ClassVariantsTask, input: SolveInput, method: SolutionMethod, work?: VariantArgumentWork): Evaluation | null {
+  if (work) work.secondarySolves++;
   try {
     const outcome = solveTaskWith(task, input, method, {
       scale: PLAIN_SCALE,
@@ -864,18 +897,24 @@ function evaluate(task: ClassVariantsTask, input: SolveInput, method: SolutionMe
     });
     if (!outcome.ok) return null;
     const { solution } = outcome;
-    return {
-      key: answerKey(solution),
-      tex: solution.answerTex,
-      text: solution.answerText,
-      ...(solution.answerDefinitions ? { definitions: solution.answerDefinitions } : {}),
-      steps: solution.steps.length,
-      stepLines: solution.steps.map((step) => ({ id: step.id, lines: step.lines })),
-      shape: answerShape(solution.answerTex, solution.answerText),
-    };
+    return evaluationOf(solution);
   } catch {
     return null;
   }
+}
+
+function evaluationOf(solution: Solution, publication?: ArgumentPublication): Evaluation {
+  return {
+    solution,
+    ...(publication ? { publication } : {}),
+    key: answerKey(solution),
+    tex: solution.answerTex,
+    text: solution.answerText,
+    ...(solution.answerDefinitions ? { definitions: solution.answerDefinitions } : {}),
+    steps: solution.steps.length,
+    stepLines: solution.steps.map((step) => ({ id: step.id, lines: step.lines })),
+    shape: answerShape(solution.answerTex, solution.answerText),
+  };
 }
 
 /** The task with the lengths changed, or `null` when the figure does not survive it intact. */
@@ -915,7 +954,7 @@ const PROBE_FACTORS = [2, 3];
  * each stated length multiplied by two and by three, and with all of them at once; an answer that
  * never moves cannot be varied. A transformation that does not build, or does not solve, says nothing.
  */
-function answerNeverMoves(task: ClassVariantsTask, plan: Plan, method: SolutionMethod, original: Evaluation): boolean {
+function answerNeverMoves(task: ClassVariantsTask, plan: Plan, method: SolutionMethod, original: Evaluation, context?: Context): boolean {
   const moves: Frac[][] = [];
   for (const factor of PROBE_FACTORS) {
     const scaled = plan.groups.map((group) => frac(group.original.n * factor ** group.dimensionPower, group.original.d));
@@ -927,7 +966,12 @@ function answerNeverMoves(task: ClassVariantsTask, plan: Plan, method: SolutionM
   return moves.every((values) => {
     const probe = withParams(task, plan, paramsFor(plan, values));
     const input = probe && taskSolveInput(probe);
-    const answer = probe && input ? evaluate(probe, input, method) : null;
+    const answer =
+      probe && input
+        ? context?.argument && method === context.primary
+          ? primaryEvaluation(context, { task: probe, input }, { teacher: true })
+          : evaluate(probe, input, method, context?.argument?.work)
+        : null;
     return answer !== null && answer.key === original.key;
   });
 }
@@ -944,15 +988,111 @@ interface Context {
   others: SolutionMethod[];
   originalCheap: Evaluation;
   originalPrimary: Evaluation;
+  argument?: { series: ArgumentSeries; operation: ArgumentOperation; original: ArgumentPublication; work: VariantArgumentWork };
+  stopped?: ClassVariantsRefusal;
+  lastArgumentFailure?: ClassVariantsRefusal;
 }
 
-type Prepared = { ok: true; context: Context } | { ok: false; code: ClassVariantsRefusal };
+type Prepared = { ok: true; context: Context } | { ok: false; code: ClassVariantsRefusal; work?: VariantArgumentWork };
 
 /**
  * Plans the task and solves the original. With `probe`, the answer is also checked for dependence on the lengths
  * (a few more solves): the search and the teacher's own variants need it, the opening of a stored one does not.
  */
-function prepare(task: ClassVariantsTask, probe: boolean): Prepared {
+export interface VariantArgumentWork {
+  originalSolves: number;
+  originalMethodDiscoveries: number;
+  primaryReconstructions: number;
+  /** Every ordinary evaluate call outside the retained primary, including cheap probes and the original.
+   * Method discovery is reported separately because its registry owns its own ordinary checks. */
+  secondarySolves: number;
+  notApplicable: number;
+  failures: Record<string, number>;
+  usage?: ArgumentUsage;
+}
+/** An owned immutable original and one accounting operation for an entire worker command. */
+export interface ClassVariantCommandContext {
+  readonly task: ClassVariantsTask;
+}
+const commands = new WeakMap<
+  ClassVariantCommandContext,
+  {
+    original: ClassVariantsTask;
+    prepared?: Prepared;
+    probed: boolean;
+    operation: ArgumentOperation;
+    work: VariantArgumentWork;
+    locale: string;
+  }
+>();
+export function createClassVariantCommand(task: ClassVariantsTask, signal?: AbortSignal): ClassVariantCommandContext {
+  const owned = immutable({
+    scene: task.scene,
+    scale: task.scale,
+    taskKind: task.taskKind,
+    slots: task.slots,
+    solutionMethod: task.solutionMethod,
+    solutionRoute: task.solutionRoute,
+    statement: task.statement,
+    documentToken: task.documentToken,
+    ...(task.argument ? { argument: task.argument } : {}),
+    ...(task.unsupportedSelection ? { unsupportedSelection: true as const } : {}),
+    ...(task.preservation ? { preservation: task.preservation } : {}),
+    ...(task.legacyVariants ? { legacyVariants: true as const } : {}),
+  });
+  const command = Object.freeze({ task: owned });
+  const locale = appLocale();
+  commands.set(command, {
+    original: task,
+    probed: false,
+    locale,
+    operation: createArgumentOperation({ cancelled: () => Boolean(signal?.aborted || appLocale() !== locale) }),
+    work: {
+      originalSolves: 0,
+      originalMethodDiscoveries: 0,
+      primaryReconstructions: 0,
+      secondarySolves: 0,
+      notApplicable: 0,
+      failures: {},
+    },
+  });
+  return command;
+}
+/** Actual command work; a failed or partial command never reports virtual search savings. */
+export function classVariantCommandWork(command: ClassVariantCommandContext): VariantArgumentWork {
+  const state = commands.get(command);
+  if (!state) throw Error('Unknown class variant command');
+  return { ...state.work, failures: { ...state.work.failures }, usage: state.operation.usage() };
+}
+
+function argumentRefusal(status: ArgumentFailure['status']): ClassVariantsRefusal {
+  return status === 'capacity'
+    ? 'argument-capacity'
+    : status === 'inconclusive'
+      ? 'argument-inconclusive'
+      : status === 'stale'
+        ? 'argument-stale'
+        : status === 'unsupported'
+          ? 'argument-unsupported'
+          : 'argument-invalid';
+}
+function prepare(task: ClassVariantsTask, probe: boolean, command = createClassVariantCommand(task)): Prepared {
+  const owned = commands.get(command);
+  if (!owned || owned.original !== task || owned.locale !== appLocale()) throw Error('Stale class variant command');
+  owned.prepared ??= prepareFresh(command.task, false, owned.operation, owned.work);
+  if (!owned.prepared.ok) return { ...owned.prepared, work: classVariantCommandWork(command) };
+  if (probe && !owned.probed) {
+    owned.probed = true;
+    const { context } = owned.prepared;
+    if (answerNeverMoves(context.task, context.plan, context.cheap, context.originalCheap, context)) {
+      owned.prepared = { ok: false, code: singleScale(context.plan) ? 'scale-only' : 'answer-independent' };
+      return owned.prepared;
+    }
+    if (context.stopped) return { ok: false, code: context.stopped, work: classVariantCommandWork(command) };
+  }
+  return owned.prepared;
+}
+function prepareFresh(task: ClassVariantsTask, probe: boolean, operation: ArgumentOperation, work: VariantArgumentWork): Prepared {
   const planned = planOf(task);
   if (!planned.ok) return planned;
   const { plan } = planned;
@@ -961,22 +1101,114 @@ function prepare(task: ClassVariantsTask, probe: boolean): Prepared {
 
   const originalInput = taskSolveInput(task);
   if (!originalInput) return { ok: false, code: 'not-solved' };
-  const available = getMethodOptions(task.taskKind, originalInput)
+  const primary = task.solutionMethod;
+  let selected: ArgumentPublication | undefined;
+  let series: ArgumentSeries | undefined;
+  const admitted = task.taskKind === 'distance-point-plane' || task.taskKind === 'solid-volume';
+  if (task.unsupportedSelection || (!admitted && (task.argument || task.preservation))) return { ok: false, code: 'argument-unsupported' };
+  // Families outside reconstruction retain the established automatic policy when no choice is pinned.
+  if (!task.legacyVariants && (task.taskKind === 'distance-point-plane' || task.taskKind === 'solid-volume')) {
+    const input = { ...originalInput, method: primary, route: task.solutionRoute, scale: PLAIN_SCALE };
+    let intent = task.preservation?.original ?? task.argument;
+    const pinned = Boolean(intent);
+    if (!intent) {
+      work.originalSolves++;
+      const solved = solveTaskWith(task, originalInput, primary, { scale: PLAIN_SCALE, route: task.solutionRoute });
+      const captured = captureArgument(task.taskKind, input, solved, operation);
+      if (captured.status === 'ready') intent = captured.intent;
+      else if (captured.status !== 'unsupported') return { ok: false, code: argumentRefusal(captured.status) };
+    }
+    if (intent) {
+      const prepared = prepareArgumentSeries(task.taskKind, input, intent, operation);
+      if (prepared.status === 'ready') {
+        selected = prepared.original;
+        series = prepared.series;
+      } else if (pinned || prepared.status !== 'unsupported') return { ok: false, code: argumentRefusal(prepared.status) };
+    }
+  }
+  if (selected) work.originalMethodDiscoveries++;
+  const available = getMethodOptions(
+    task.taskKind,
+    originalInput,
+    selected ? { method: primary, outcome: { ok: true, solution: selected.solution, diagnostics: selected.diagnostics } } : undefined,
+  )
     .filter((option) => option.available)
     .map((option) => option.method);
-  const primary = task.solutionMethod;
   if (!available.includes(primary)) return { ok: false, code: 'not-solved' };
   // The cheap method decides most candidates alone; the primary one fixes the answer and the length of the solution.
   const cheap: SolutionMethod = available.includes('coordinate') ? 'coordinate' : primary;
   const others = available.filter((method) => method !== cheap && method !== primary);
 
-  const originalCheap = evaluate(task, originalInput, cheap);
-  const originalPrimary = cheap === primary ? originalCheap : evaluate(task, originalInput, primary);
+  const originalCheap =
+    selected && cheap === primary
+      ? evaluationOf(selected.solution, selected)
+      : evaluate(task, originalInput, cheap, selected ? work : undefined);
+  const originalPrimary = selected
+    ? evaluationOf(selected.solution, selected)
+    : cheap === primary
+      ? originalCheap
+      : evaluate(task, originalInput, primary);
   if (!originalCheap || !originalPrimary) return { ok: false, code: 'not-solved' };
   if (originalCheap.shape.kind === 'unknown' || originalPrimary.shape.kind === 'unknown') return { ok: false, code: 'unrecognised-answer' };
   if (probe && answerNeverMoves(task, plan, cheap, originalCheap))
     return { ok: false, code: singleScale(plan) ? 'scale-only' : 'answer-independent' };
-  return { ok: true, context: { task, plan, cheap, primary, others, originalCheap, originalPrimary } };
+  return {
+    ok: true,
+    context: {
+      task,
+      plan,
+      cheap,
+      primary,
+      others,
+      originalCheap,
+      originalPrimary,
+      ...(selected && series ? { argument: { series, operation, original: selected, work } } : {}),
+    },
+  };
+}
+
+function primaryEvaluation(
+  context: Context,
+  built: Built,
+  options: { stored?: StoredArgumentIntent; teacher?: boolean; stats?: ClassVariantsStats } = {},
+): Evaluation | null {
+  if (!context.argument) return evaluate(built.task, built.input, context.primary);
+  const { operation, series, original, work } = context.argument;
+  const kind = original.intent.kind;
+  const input = { ...built.input, method: context.primary, route: context.task.solutionRoute, scale: PLAIN_SCALE };
+  work.primaryReconstructions++;
+  const result = options.stored
+    ? reconstructArgument(kind, input, options.stored, operation)
+    : options.teacher
+      ? recheckArgument(kind, input, original.intent, operation)
+      : instantiateSeriesArgument(series, input, (a, b) => compareSolutionSteps(a.steps, b.steps));
+  work.usage = operation.usage();
+  if ('comparison' in result && result.comparison && options.stats) {
+    options.stats.stepValuesCompared += result.comparison.compared;
+    options.stats.stepValuesSkipped += result.comparison.skipped;
+    if (result.comparison.heavier) options.stats.rejectedByStepGate++;
+  }
+  if (result.status !== 'published') {
+    context.lastArgumentFailure = result.status === 'not-applicable' ? 'argument-invalid' : argumentRefusal(result.status);
+    work.failures[result.reason] = (work.failures[result.reason] ?? 0) + 1;
+    if (result.status === 'not-applicable') work.notApplicable++;
+    else if (result.status === 'inconclusive' || result.status === 'capacity') context.stopped = argumentRefusal(result.status);
+    return null;
+  }
+  if (argumentIntentIdentity(result.intent) !== series.argumentIdentity) {
+    work.failures['argument-identity'] = (work.failures['argument-identity'] ?? 0) + 1;
+    return null;
+  }
+  context.lastArgumentFailure = undefined;
+  return evaluationOf(result.solution, result);
+}
+function secondaryRefused(context: Context, built: Built): boolean {
+  return context.others.some((method) => {
+    return evaluate(built.task, built.input, method, context.argument?.work) === null;
+  });
+}
+function preservationOf(context: Context): ClassVariantsPreservation | undefined {
+  return context.argument ? { profile: 'selected-argument-series-v1', original: context.argument.original.intent } : undefined;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -991,6 +1223,9 @@ function prepare(task: ClassVariantsTask, probe: boolean): Prepared {
 type ClassVariantBalance = 'strict' | 'loose';
 
 export interface ClassVariant {
+  /** Complete semantic intent only; publication evidence remains command-local. */
+  argument?: StoredArgumentIntent;
+  seriesArgument?: StoredArgumentIntent;
   /** 1, 2, 3 … in the order found: the nearer to the original numbers, the lower. */
   number: number;
   /** Every parameter of the template. */
@@ -1031,6 +1266,14 @@ function balanceOf(context: Context, quick: Evaluation, main: Evaluation): Class
 /** The answer of a task as a card prints it: in the document's quantity, while the checks ran on bare coefficients. */
 function writtenAnswer(context: Context, built: Built, main: Evaluation): WarningValue {
   const { task } = context;
+  if (main.publication) {
+    const solution = applyMeasureScale(main.solution, task.taskKind, task.scale);
+    return {
+      tex: solution.answerTex,
+      ...(solution.answerText !== undefined ? { text: solution.answerText } : {}),
+      ...(solution.answerDefinitions ? { definitions: solution.answerDefinitions } : {}),
+    };
+  }
   const written =
     task.scale.kind === 'plain'
       ? null
@@ -1047,6 +1290,14 @@ function writtenAnswer(context: Context, built: Built, main: Evaluation): Warnin
 
 /** The variant of a candidate that cleared its checks. */
 function makeVariant(context: Context, built: Built, params: Record<string, string>, quick: Evaluation, main: Evaluation): ClassVariant {
+  if (main.publication) {
+    const current = { ...main.publication, solution: applyMeasureScale(main.solution, context.task.taskKind, context.task.scale) };
+    const checked = variantArgumentProgress(built.task, current);
+    if (checked.status !== 'ready') {
+      context.stopped = checked.reason === 'capacity' ? 'argument-capacity' : 'argument-invalid';
+      throw new Error(context.stopped);
+    }
+  }
   const { plan } = context;
   const answer = writtenAnswer(context, built, main);
   const answerText = answer.text;
@@ -1062,7 +1313,8 @@ function makeVariant(context: Context, built: Built, params: Record<string, stri
     number: 0,
     params,
     lengths,
-    task: built.task,
+    task: main.publication ? { ...built.task, argument: main.publication.intent } : built.task,
+    ...(main.publication ? { argument: main.publication.intent, seriesArgument: context.argument!.original.intent } : {}),
     answerTex: answer.tex,
     ...(answerText !== undefined ? { answerText } : {}),
     ...(answer.definitions ? { answerDefinitions: answer.definitions } : {}),
@@ -1077,6 +1329,7 @@ function makeVariant(context: Context, built: Built, params: Record<string, stri
 
 /** What the search looked at and what it dropped, for diagnostics and for the tests. */
 interface ClassVariantsStats {
+  argument?: VariantArgumentWork;
   /** Candidates that cleared every check before the comparison of the solution's steps and were dropped by it. */
   rejectedByStepGate: number;
   /** Values of the steps read on both sides and compared, over all candidates that reached the gate. */
@@ -1087,12 +1340,23 @@ interface ClassVariantsStats {
   secondSweepTried: number;
 }
 
-const noStats = (): ClassVariantsStats => ({ rejectedByStepGate: 0, stepValuesCompared: 0, stepValuesSkipped: 0, secondSweepTried: 0 });
+const noStats = (work?: VariantArgumentWork): ClassVariantsStats => ({
+  rejectedByStepGate: 0,
+  stepValuesCompared: 0,
+  stepValuesSkipped: 0,
+  secondSweepTried: 0,
+  ...(work ? { argument: work } : {}),
+});
+const snapshotStats = (stats: ClassVariantsStats): ClassVariantsStats => ({
+  ...stats,
+  ...(stats.argument ? { argument: { ...stats.argument, failures: { ...stats.argument.failures } } } : {}),
+});
 
 export type ClassVariantsResult =
   | {
       ok: true;
       variants: ClassVariant[];
+      preservation?: ClassVariantsPreservation;
       /** How many variants were asked for; `variants` is shorter when equally hard ones ran out. */
       requested: number;
       /** Candidates examined. */
@@ -1106,12 +1370,11 @@ export type ClassVariantsResult =
       tried: number;
       stats: ClassVariantsStats;
       /**
-       * What the search had when it stopped. An aborted search keeps what it had accepted. The order of acceptance
-       * does not depend on when the search stops, so these are the first `found` variants of the very sequence a full
-       * search gives: stopping early is taking a prefix. `too-few` carries what was found too, fewer than
-       * `MIN_VARIANTS`, so that the teacher can complete the set with numbers of their own.
+       * The checked choices retained when the search stops. A later strict candidate can rank before a loose
+       * checkpoint candidate. `too-few` also carries its choices, so the teacher can add numbers of their own.
        */
       variants?: ClassVariant[];
+      preservation?: ClassVariantsPreservation;
     };
 
 export interface ClassVariantsProgress {
@@ -1120,23 +1383,34 @@ export interface ClassVariantsProgress {
   tried: number;
 }
 
+export interface ClassVariantsCheckpoint {
+  readonly variants: readonly ClassVariant[];
+  readonly target: number;
+  readonly tried: number;
+  readonly stats: ClassVariantsResult['stats'];
+  readonly preservation?: ClassVariantsPreservation;
+}
+
 export interface ClassVariantsOptions {
   /** How many different variants to look for. */
   count: number;
+  command?: ClassVariantCommandContext;
   /** Closing the dialog aborts the search; the promise then resolves with `code: 'aborted'`. */
   signal?: AbortSignal;
   /**
    * Called at the start, whenever a variant is kept, and whenever the search yields. `tried` only grows;
-   * `accepted` is the size of the set that stopping now would give (`chooseSet`), which drops once, when the
-   * strict variants reach the bar and the loose ones leave the set.
+   * `accepted` is the size of the set that stopping now would give (`chooseSet`); it never decreases.
+   * A later strict candidate can precede a loose candidate in the next checked checkpoint.
    */
   onProgress?: (progress: ClassVariantsProgress) => void;
+  /** Transport observation at existing report points; only fully validated choices are exposed. */
+  onCheckpoint?: (checkpoint: ClassVariantsCheckpoint) => void;
 }
 
 export interface NextClassVariantsOptions extends ClassVariantsOptions {
   /**
-   * How many variants the whole set is meant to have (`count` is only how many more to find). The balance rule is
-   * judged by it, so that the next variants continue the sequence `generateClassVariants` walks for that size.
+   * The intended total size of the edited set (`count` is only how many more to find).
+   * Eligible choices retain the same preference order independently of the whole-set size.
    */
   setSize: number;
   /**
@@ -1163,23 +1437,14 @@ interface Accepted {
 
 const isStrict = (entry: Accepted): boolean => entry.variant.balance === 'strict';
 
-function strictCount(accepted: readonly Accepted[], withExcluded: boolean): number {
-  return accepted.filter((entry) => isStrict(entry) && (withExcluded || !entry.excluded)).length;
+function strictCount(accepted: readonly Accepted[]): number {
+  return accepted.filter((entry) => !entry.excluded && isStrict(entry)).length;
 }
 
-/**
- * The set the search stands for at this moment, in the order of acceptance and numbered from 1: the strict
- * variants alone when there are `bar` of them (balance beats count: six variants of one kind of answer are
- * better than ten mixed ones), otherwise every variant accepted, strict and loose, which is the fallback that
- * keeps a task with few strict variants usable. At most `target`.
- * The rule changes once on the way, when the strict variants reach the bar, and the set can shrink
- * then; from there on it only grows, and it is a prefix of what the full search ends with. Variants the
- * caller excluded count towards the rule, since they are part of the sequence, and are not in the set.
- */
-function chooseSet(accepted: readonly Accepted[], target: number, bar: number): ClassVariant[] {
-  const strict = strictCount(accepted, true) >= bar;
-  return accepted
-    .filter((entry) => !entry.excluded && (!strict || isStrict(entry)))
+/** Prefer the original answer form, then fill with other checked choices; exclusions never return. */
+function chooseSet(accepted: readonly Accepted[], target: number): ClassVariant[] {
+  const eligible = accepted.filter((entry) => !entry.excluded);
+  return [...eligible.filter(isStrict), ...eligible.filter((entry) => !isStrict(entry))]
     .slice(0, target)
     .map((entry, index) => ({ ...entry.variant, number: index + 1 }));
 }
@@ -1199,20 +1464,19 @@ interface SearchOutcome {
  * method's, which prints the same, so that a repeated answer costs no solve of the method of the document); the
  * method of the document does the same with as many steps; the steps of its solution are no harder than the original's
  * (`compareSolutionSteps`); every other method of the board solves it too (D-069).
- * Stops at `target` variants outside `exclude` (once the strict ones reach the bar), or when the
+ * Stops after `target` strict variants outside `exclude`, or when the
  * candidates run out.
  */
 async function search(
   context: Context,
   target: number,
-  size: number,
   exclude: readonly Record<string, string>[],
-  options: Pick<ClassVariantsOptions, 'signal' | 'onProgress'>,
+  options: Pick<ClassVariantsOptions, 'signal' | 'onProgress' | 'onCheckpoint'>,
 ): Promise<SearchOutcome> {
-  const bar = strictBar(size);
-  const { plan, cheap, primary, others, originalCheap, originalPrimary } = context;
+  const { plan, cheap, primary, originalCheap, originalPrimary } = context;
   const accepted: Accepted[] = [];
   const stats = noStats();
+  if (context.argument) stats.argument = context.argument.work;
   // An answer belongs to one set of lengths: the same answer coming from other lengths is a duplicate.
   // The answers of the variants the caller holds are reserved before the search starts.
   const seen = new Map<string, string>([[originalPrimary.key, '']]);
@@ -1224,7 +1488,13 @@ async function search(
     const key = lengthsKey(plan, full);
     excluded.add(key);
     const built = buildCandidate(context, full);
-    const answer = built && evaluate(built.task, built.input, primary);
+    const answer =
+      built &&
+      (context.argument
+        ? cheap === primary
+          ? primaryEvaluation(context, built, { teacher: true })
+          : evaluate(built.task, built.input, cheap, context.argument?.work)
+        : evaluate(built.task, built.input, primary));
     if (answer && !seen.has(answer.key)) seen.set(answer.key, key);
   }
   const isTaken = (answer: string, lengths: string): boolean => {
@@ -1234,12 +1504,24 @@ async function search(
   let tried = 0;
   let secondSolves = 0;
   let lastBreath = now();
-  const report = () => options.onProgress?.({ accepted: chooseSet(accepted, target, bar).length, target, tried });
+  const report = () => {
+    if (!options.onProgress && !options.onCheckpoint) return;
+    const variants = chooseSet(accepted, target);
+    options.onProgress?.({ accepted: variants.length, target, tried });
+    options.onCheckpoint?.({
+      variants,
+      target,
+      tried,
+      stats: snapshotStats(stats),
+      ...(preservationOf(context) ? { preservation: preservationOf(context) } : {}),
+    });
+  };
   report();
 
   const finished = (aborted: boolean): SearchOutcome => ({ accepted, tried, stats, aborted });
-  const covered = (): boolean => strictCount(accepted, true) >= bar && strictCount(accepted, false) >= target;
+  const covered = (): boolean => strictCount(accepted) >= target;
 
+  if (context.stopped) return finished(false);
   const first = enumerateCandidates(plan, FIRST_SWEEP, new Set());
   const firstKeys = new Set(first.map((candidate) => candidate.key));
   // A single stated length is already searched in its widest range; a figure of several lengths gets a second look.
@@ -1268,7 +1550,11 @@ async function search(
       const params = paramsFor(plan, candidate.values);
       const built = buildCandidate(context, params);
       if (!built) continue;
-      const quick = evaluate(built.task, built.input, cheap);
+      const quick =
+        context.argument && cheap === primary
+          ? primaryEvaluation(context, built, { stats })
+          : evaluate(built.task, built.input, cheap, context.argument?.work);
+      if (context.stopped) return finished(false);
       if (!quick || !sameDifficulty(originalCheap.shape, quick.shape)) continue;
       if (sweep.second && cheap !== primary) {
         if (secondSolves >= SECOND_SWEEP_SOLVES) break;
@@ -1281,11 +1567,20 @@ async function search(
       // two methods are the same. This sits after the second sweep's count of solves on purpose: a turned-away
       // candidate is counted as before, so the sequence of variants does not change.
       if (cheap !== primary && isTaken(quick.key, candidate.key)) continue;
-      const main = cheap === primary ? quick : evaluate(built.task, built.input, primary);
+      const main = context.argument
+        ? cheap === primary
+          ? quick
+          : primaryEvaluation(context, built, { stats })
+        : cheap === primary
+          ? quick
+          : evaluate(built.task, built.input, primary);
+      if (context.stopped) return finished(false);
       if (!main || !sameDifficulty(originalPrimary.shape, main.shape)) continue;
       if (main.steps !== originalPrimary.steps) continue;
       if (isTaken(main.key, candidate.key)) continue;
-      const comparison = compareSolutionSteps(originalPrimary.stepLines, main.stepLines);
+      const comparison = context.argument
+        ? { heavier: false, compared: 0, skipped: 0 }
+        : compareSolutionSteps(originalPrimary.stepLines, main.stepLines);
       stats.stepValuesCompared += comparison.compared;
       stats.stepValuesSkipped += comparison.skipped;
       if (comparison.heavier) {
@@ -1293,13 +1588,17 @@ async function search(
         continue;
       }
       // Every method the board offers for the original must solve the variant too (D-069).
-      if (others.some((method) => evaluate(built.task, built.input, method) === null)) continue;
+      if (secondaryRefused(context, built)) continue;
 
       seen.set(main.key, candidate.key);
-      accepted.push({
-        variant: makeVariant(context, built, params, quick, main),
-        excluded: excluded.has(candidate.key),
-      });
+      let variant: ClassVariant;
+      try {
+        variant = makeVariant(context, built, params, quick, main);
+      } catch (error) {
+        if (context.stopped) return finished(false);
+        throw error;
+      }
+      accepted.push({ variant, excluded: excluded.has(candidate.key) });
       report();
     }
   }
@@ -1309,14 +1608,27 @@ async function search(
 /** Looks for `count` equally hard variants of the task; see the module description for what that means. */
 export async function generateClassVariants(task: ClassVariantsTask, options: ClassVariantsOptions): Promise<ClassVariantsResult> {
   const target = Math.max(1, Math.floor(options.count));
-  const prepared = prepare(task, true);
-  if (!prepared.ok) return { ok: false, code: prepared.code, found: 0, tried: 0, stats: noStats() };
-  const outcome = await search(prepared.context, target, target, [], options);
-  const variants = chooseSet(outcome.accepted, target, strictBar(target));
+  const prepared = prepare(task, true, options.command ?? createClassVariantCommand(task, options.signal));
+  if (!prepared.ok) return { ok: false, code: prepared.code, found: 0, tried: 0, stats: noStats(prepared.work) };
+  const outcome = await search(prepared.context, target, [], options);
+  const variants = chooseSet(outcome.accepted, target);
   const { tried, stats } = outcome;
-  if (outcome.aborted) return { ok: false, code: 'aborted', found: variants.length, tried, stats, variants };
-  if (variants.length < MIN_VARIANTS) return { ok: false, code: 'too-few', found: variants.length, tried, stats, variants };
-  return { ok: true, variants, requested: target, tried, stats };
+  const preservation = preservationOf(prepared.context);
+  if (prepared.context.stopped)
+    return {
+      ok: false,
+      code: prepared.context.stopped,
+      found: variants.length,
+      tried,
+      stats,
+      variants,
+      ...(preservation ? { preservation } : {}),
+    };
+  if (outcome.aborted)
+    return { ok: false, code: 'aborted', found: variants.length, tried, stats, variants, ...(preservation ? { preservation } : {}) };
+  if (variants.length < MIN_VARIANTS)
+    return { ok: false, code: 'too-few', found: variants.length, tried, stats, variants, ...(preservation ? { preservation } : {}) };
+  return { ok: true, variants, requested: target, tried, stats, ...(preservation ? { preservation } : {}) };
 }
 
 export type NextClassVariantsResult =
@@ -1324,6 +1636,7 @@ export type NextClassVariantsResult =
       ok: true;
       /** Up to `requested` variants, in the order of the sequence, numbered from 1. Fewer when the candidates ran out. */
       variants: ClassVariant[];
+      preservation?: ClassVariantsPreservation;
       requested: number;
       /** The candidates ran out before `requested` were found. */
       exhausted: boolean;
@@ -1337,25 +1650,69 @@ export type NextClassVariantsResult =
       tried: number;
       stats: ClassVariantsStats;
       variants?: ClassVariant[];
+      preservation?: ClassVariantsPreservation;
     };
 
 /**
  * The next variants of the very sequence `generateClassVariants` walks, leaving out those in `exclude`: a set the
  * teacher edited asks for one more instead of a removed variant («Replace», count 1) or for the rest of the
- * requested number («Fill up to N»). The excluded variants still take part in the sequence — they decide, for instance, whether the
- * set holds strict variants alone — and their answers are not given again. A task that cannot have variants is refused
+ * requested number («Fill up to N»). Excluded variants keep their place in the deterministic search,
+ * but are not returned and their answers are not given again. A task that cannot have variants is refused
  * with the code of the checks, as by `generateClassVariants`; a task with fewer left than asked for returns what is
  * left (`exhausted`).
  */
 export async function nextClassVariants(task: ClassVariantsTask, options: NextClassVariantsOptions): Promise<NextClassVariantsResult> {
   const target = Math.max(1, Math.floor(options.count));
-  const prepared = prepare(task, true);
-  if (!prepared.ok) return { ok: false, code: prepared.code, found: 0, tried: 0, stats: noStats() };
-  const outcome = await search(prepared.context, target, options.setSize, options.exclude, options);
-  const variants = chooseSet(outcome.accepted, target, strictBar(options.setSize));
+  const prepared = prepare(task, true, options.command ?? createClassVariantCommand(task, options.signal));
+  if (!prepared.ok) return { ok: false, code: prepared.code, found: 0, tried: 0, stats: noStats(prepared.work) };
+  const outcome = await search(prepared.context, target, options.exclude, options);
+  const variants = chooseSet(outcome.accepted, target);
   const { tried, stats } = outcome;
-  if (outcome.aborted) return { ok: false, code: 'aborted', found: variants.length, tried, stats, variants };
-  return { ok: true, variants, requested: target, exhausted: variants.length < target, tried, stats };
+  const preservation = preservationOf(prepared.context);
+  if (prepared.context.stopped)
+    return {
+      ok: false,
+      code: prepared.context.stopped,
+      found: variants.length,
+      tried,
+      stats,
+      variants,
+      ...(preservation ? { preservation } : {}),
+    };
+  if (outcome.aborted)
+    return { ok: false, code: 'aborted', found: variants.length, tried, stats, variants, ...(preservation ? { preservation } : {}) };
+  return {
+    ok: true,
+    variants,
+    requested: target,
+    exhausted: variants.length < target,
+    tried,
+    stats,
+    ...(preservation ? { preservation } : {}),
+  };
+}
+
+/** Rechecks a stored candidate before any document replacement can be offered. */
+export function openClassVariant(
+  task: ClassVariantsTask,
+  params: Record<string, string>,
+  argument: StoredArgumentIntent | undefined,
+  command = createClassVariantCommand(task),
+): { ok: true; task: ClassVariantsTask; publication?: ArgumentPublication } | ClassVariantCheckFailure {
+  if (!argument && task.preservation) return { ok: false, code: 'no-variants', reason: 'argument-invalid' };
+  const solved = solveParams(task, params, false, { command, argument });
+  if (!solved.ok) return solved;
+  const { context, built } = solved;
+  if (!argument) return { ok: true, task: built.task };
+  if (!context.argument) return { ok: false, code: 'no-variants', reason: 'argument-unsupported' };
+  const restored = reconstructArgument(
+    argument.kind,
+    { ...built.input, method: context.primary, route: task.solutionRoute, scale: task.scale },
+    argument,
+    context.argument.operation,
+  );
+  if (restored.status !== 'published') return { ok: false, code: 'no-variants', reason: argumentRefusal(restored.status) };
+  return { ok: true, task: { ...built.task, argument: restored.intent }, publication: restored };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1428,8 +1785,13 @@ type Solved =
   | ClassVariantCheckFailure;
 
 /** Builds the task with these lengths and solves it with every method the board offers; the generator's balance rules are not applied. */
-function solveParams(task: ClassVariantsTask, params: Record<string, string>, probe: boolean): Solved {
-  const prepared = prepare(task, probe);
+function solveParams(
+  task: ClassVariantsTask,
+  params: Record<string, string>,
+  probe: boolean,
+  options: { command?: ClassVariantCommandContext; argument?: StoredArgumentIntent } = {},
+): Solved {
+  const prepared = prepare(task, probe, options.command);
   if (!prepared.ok) return { ok: false, code: 'no-variants', reason: prepared.code };
   const { context } = prepared;
   const values = readLengths(context.plan, params);
@@ -1437,10 +1799,22 @@ function solveParams(task: ClassVariantsTask, params: Record<string, string>, pr
   const full = paramsFor(context.plan, values);
   const built = buildCandidate(context, full);
   if (!built) return { ok: false, code: 'does-not-build' };
-  const quick = evaluate(built.task, built.input, context.cheap);
-  const main = context.cheap === context.primary ? quick : evaluate(built.task, built.input, context.primary);
-  if (!quick || !main || context.others.some((method) => evaluate(built.task, built.input, method) === null))
-    return { ok: false, code: 'not-solved' };
+  const quick =
+    context.argument && context.cheap === context.primary
+      ? primaryEvaluation(context, built, { stored: options.argument, teacher: true })
+      : evaluate(built.task, built.input, context.cheap, context.argument?.work);
+  if (context.argument && options.argument && argumentIntentIdentity(options.argument) !== context.argument.series.argumentIdentity)
+    return { ok: false, code: 'no-variants', reason: 'argument-invalid' };
+  const main = context.argument
+    ? context.cheap === context.primary
+      ? quick
+      : primaryEvaluation(context, built, { stored: options.argument, teacher: true })
+    : context.cheap === context.primary
+      ? quick
+      : evaluate(built.task, built.input, context.primary);
+  if (!main && context.argument)
+    return { ok: false, code: 'no-variants', reason: context.stopped ?? context.lastArgumentFailure ?? 'argument-invalid' };
+  if (!quick || !main || secondaryRefused(context, built)) return { ok: false, code: 'not-solved' };
   return { ok: true, context, params: full, values, built, quick, main };
 }
 
@@ -1452,11 +1826,17 @@ function solveParams(task: ClassVariantsTask, params: Record<string, string>, pr
 export function classVariantFromParams(
   task: ClassVariantsTask,
   params: Record<string, string>,
+  options: { command?: ClassVariantCommandContext; argument?: StoredArgumentIntent } = {},
 ): { ok: true; variant: ClassVariant } | ClassVariantCheckFailure {
-  const solved = solveParams(task, params, false);
+  const solved = solveParams(task, params, false, options);
   if (!solved.ok) return solved;
   const { context, built, quick, main } = solved;
-  return { ok: true, variant: makeVariant(context, built, solved.params, quick, main) };
+  try {
+    return { ok: true, variant: makeVariant(context, built, solved.params, quick, main) };
+  } catch (error) {
+    if (context.stopped) return { ok: false, code: 'no-variants', reason: context.stopped };
+    throw error;
+  }
 }
 
 /**
@@ -1472,8 +1852,9 @@ export function checkTeacherVariant(
   params: Record<string, string>,
   existing: readonly Record<string, string>[] = [],
   known?: readonly Pick<ClassVariant, 'answerTex' | 'answerText' | 'answerDefinitions'>[],
+  options: { command?: ClassVariantCommandContext } = {},
 ): TeacherVariantCheck {
-  const solved = solveParams(task, params, true);
+  const solved = solveParams(task, params, true, options);
   if (!solved.ok) return solved;
   const { context, built, quick, main, values } = solved;
   const { plan, originalCheap, originalPrimary } = context;
@@ -1486,7 +1867,13 @@ export function checkTeacherVariant(
   if (taken || sameAsOriginal) return { ok: false, code: 'duplicate' };
 
   const warnings: TeacherVariantWarning[] = [];
-  const variant = makeVariant(context, built, solved.params, quick, main);
+  let variant: ClassVariant;
+  try {
+    variant = makeVariant(context, built, solved.params, quick, main);
+  } catch (error) {
+    if (context.stopped) return { ok: false, code: 'no-variants', reason: context.stopped };
+    throw error;
+  }
   const pairs = [
     [originalCheap.shape, quick.shape],
     [originalPrimary.shape, main.shape],
@@ -1518,7 +1905,7 @@ export function checkTeacherVariant(
     : existing.some((other) => {
         const otherValues = readLengths(plan, other);
         const otherBuilt = otherValues && buildCandidate(context, paramsFor(plan, otherValues));
-        const otherAnswer = otherBuilt && evaluate(otherBuilt.task, otherBuilt.input, context.primary);
+        const otherAnswer = otherBuilt && primaryEvaluation(context, otherBuilt, { teacher: true });
         return otherAnswer !== null && otherAnswer.key === main.key;
       });
   if (sameAsOther) warnings.push({ kind: 'same-answer-as-other' });
@@ -1583,7 +1970,7 @@ function withoutLooks(value: unknown): unknown {
 export function classVariantsBasis(task: ClassVariantsTask): string {
   const state = task.scene.template;
   const template = state ? getTemplate(state.id) : undefined;
-  const names = new Map(task.scene.points.map((point) => [point.id, point.name]));
+  const names = new Map(task.scene.points.map((point) => [point.id, task.preservation ? point.id : point.name]));
   let fixed: [string, string][] = [];
   let nativePointIds = new Set<string>();
   let nativeBodyIds = new Set<string>();
@@ -1618,7 +2005,7 @@ export function classVariantsBasis(task: ClassVariantsTask): string {
     // The template's own vertices are what its parameters make of them; the points added later are the work.
     points: scene.points
       .filter((point) => !nativePointIds.has(point.id))
-      .map((point) => byName({ name: point.name, role: point.role, def: point.def }, names)),
+      .map((point) => byName({ name: task.preservation ? point.id : point.name, role: point.role, def: point.def }, names)),
     bodies: scene.bodies
       .filter((body) => !nativeBodyIds.has(body.id))
       .map((body) => byName(withoutLooks(mapBodyRefs(body, (ref) => names.get(ref) ?? ref)), names)),
@@ -1640,7 +2027,7 @@ export function classVariantsBasis(task: ClassVariantsTask): string {
           }
         : statement,
   };
-  return `cv1:${fingerprint(stableJson(source))}`;
+  return `${task.preservation ? 'cv2' : 'cv1'}:${fingerprint(stableJson(source))}`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1675,6 +2062,18 @@ export function variantGivens(variant: ClassVariant): { label: string; text: str
 export function solveVariant(variant: ClassVariant): Pick<ClassVariant, 'answerTex' | 'answerText' | 'answerDefinitions'> | null {
   const input = taskSolveInput(variant.task);
   if (!input) return null;
+  if (variant.argument && (variant.task.taskKind === 'distance-point-plane' || variant.task.taskKind === 'solid-volume')) {
+    const restored = reconstructArgument(
+      variant.task.taskKind,
+      { ...input, method: variant.task.solutionMethod, scale: variant.task.scale },
+      variant.argument,
+      createArgumentOperation(),
+    );
+    if (restored.status !== 'published') return null;
+    const { answerTex, answerText, answerDefinitions } = restored.solution;
+    return { answerTex, ...(answerText !== undefined ? { answerText } : {}), ...(answerDefinitions ? { answerDefinitions } : {}) };
+  }
+
   const outcome = solveTaskWith(variant.task, input, variant.task.solutionMethod, {
     scale: variant.task.scale,
     route: variant.task.solutionRoute,
@@ -1690,6 +2089,17 @@ export function solveVariant(variant: ClassVariant): Pick<ClassVariant, 'answerT
 
 export function classVariantsRefusalText(code: ClassVariantsRefusal | 'aborted'): string {
   switch (code) {
+    case 'argument-unsupported':
+      return tr('Выбранный ход решения пока нельзя сохранить для вариантов. Выберите другой ход решения.');
+    case 'argument-stale':
+      return tr('Выбранный ход относится к другим данным. Проверьте его заново перед подбором вариантов.');
+    case 'argument-invalid':
+      return tr('Не удалось подтвердить выбранный ход решения на текущих данных. Сохранённый выбор не изменён.');
+    case 'argument-inconclusive':
+      return tr('Проверка выбранного хода достигла предела работы. Повторите попытку или уменьшите число вариантов.');
+    case 'argument-capacity':
+      return tr('Выбранный ход решения не помещается в допустимый объём сохранения.');
+
     case 'no-template':
       return tr('Вершины фигуры заданы координатами, а не размерами (длиной ребра, высотой, радиусом), поэтому менять в ней нечего.');
     case 'no-length':

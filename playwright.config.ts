@@ -28,7 +28,7 @@ export default defineConfig({
       name: 'board',
       // Anchored at the file name: `parallel-projection.spec.ts` is not `projection.spec.ts`.
       testMatch:
-        /(^|[\\/])(board|targets|layout|net|projection|front-face|section-picking|section-alternatives|section-delivery|sketch|drag|scene-ink|point-plane-activation|angle-distance-activation|angle-intersection|solver-source-modes|solver-pyramid-modes|solver-witnesses)\.spec\.ts$/,
+        /(^|[\\/])(board|class-variants-argument|targets|layout|net|projection|front-face|section-picking|section-alternatives|section-delivery|sketch|drag|scene-ink|point-plane-activation|angle-distance-activation|angle-intersection|solver-source-modes|solver-pyramid-modes|solver-witnesses)\.spec\.ts$/,
       // A whiteboard has no hover; mouse preview/drag checks stay in desktop.
       grepInvert: /@mouse/,
       use: desktopChromium({ hasTouch: true }),

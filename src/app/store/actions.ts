@@ -9,6 +9,7 @@ import type { WalkthroughAction } from './walkthrough';
 import type { PresentationAction } from './presentation';
 import type { DocumentAction } from './document';
 import type { HistoryAction } from './undo';
+import type { ProgressAction } from './progress';
 
 /** Every action the application dispatches: the union of what each module of the store owns. */
 export type Action =
@@ -21,6 +22,7 @@ export type Action =
   | WalkthroughAction
   | PresentationAction
   | DocumentAction
+  | ProgressAction
   | HistoryAction;
 
 /** The actions the base reducer handles: everything except the history commands, which the transaction layer owns. */

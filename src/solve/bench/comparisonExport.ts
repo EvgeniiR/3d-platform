@@ -72,8 +72,8 @@ export interface ExportInput {
   readonly timing: { readonly elapsedMs: number | null; readonly scope: 'all-methods-of-input' };
 }
 
-export type ExportOutcome = 'success' | 'refused' | 'error' | 'not-measured';
-export type FailureStage =
+type ExportOutcome = 'success' | 'refused' | 'error' | 'not-measured';
+type FailureStage =
   | 'method-scope'
   | 'source-admission'
   | 'structure-recognition'
@@ -94,7 +94,7 @@ export interface FailureDiagnosis {
   readonly detail: string | null;
 }
 /** Public verdict against the independent expectation; the first matching row decides. */
-export type PublicVerdict =
+type PublicVerdict =
   | 'exact-success'
   | 'weaker-answer'
   | 'wrong-answer'
@@ -106,7 +106,7 @@ export type PublicVerdict =
   | 'execution-failure'
   | 'not-measured';
 
-export interface ExportBudget {
+interface ExportBudget {
   readonly searchStatus: string | null;
   readonly family: string | null;
   readonly completion: 'bounded' | 'exhausted' | null;
@@ -469,7 +469,7 @@ export function validateComparisonExport(value: unknown): asserts value is Compa
       if (!seen.has(`${id}/${method}`)) bad(`missing record ${id}/${method}; use a not-measured placeholder`);
 }
 
-export type Transition =
+type Transition =
   | 'unchanged'
   | 'gained'
   | 'lost'

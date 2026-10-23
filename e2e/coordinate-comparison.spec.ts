@@ -96,7 +96,7 @@ for (const profile of ['desktop', 'touch-board'] as const)
         ['H', 'O'],
         [
           ['Середина отрезка BC', ['H₁']],
-          ['Точка O₁ на прямой AH₁', ['O₁', 'H₁']],
+          ['Перпендикулярные направления DO₁ и AO₁', ['O₁', 'H₁']],
         ],
         'tetrahedron-namespace',
       ],

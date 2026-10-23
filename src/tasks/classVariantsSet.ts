@@ -1,9 +1,11 @@
+import { argumentSelectionKey, argumentIntentIdentity } from '../solve/argumentSelection/codec';
+import type { ClassVariantsPreservation } from '../app/classVariantsTypes';
 /**
  * The set of problem variants a document keeps (`DocumentState.classVariants`): editing it, and opening it again.
  *
  * The engine (`classVariants.ts`) finds and judges variants; this module is what stands between it and the
- * document. A stored variant is its numbers (`params`) and where it came from (`source`) — nothing else: the
- * statement, the figure and the answer are made from the numbers each time the set is shown, so that a language
+ * document. A stored variant retains its numbers, origin and optional complete semantic argument choices; the
+ * statement, figure and freshly checked answer are rebuilt when the set is shown, so that a language
  * switch changes the words and nothing in the document. Every function that edits a set returns a new one and
  * leaves the argument alone: the store compares sets by value, and an undo step holds the old one.
  *
@@ -27,6 +29,7 @@ import {
 } from '../app/document';
 import {
   classVariantFromParams,
+  createClassVariantCommand,
   classVariantsBasis,
   type ClassVariant,
   type ClassVariantsTask,
@@ -68,15 +71,46 @@ export function paramsKey(params: Readonly<Record<string, string>>): string {
   return JSON.stringify(Object.entries(params).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
+/** A cache identity includes complete current source binding, not just numbers. */
+export function storedVariantKey(stored: Pick<StoredClassVariant, 'params' | 'argument'>): string {
+  return `${paramsKey(stored.params)}|${stored.argument ? argumentSelectionKey(stored.argument) : 'legacy'}`;
+}
+
 /** A new set of these variants, none of them excluded. */
-export function newSet(task: ClassVariantsTask, settings: ClassVariantsSettings, entries: readonly SetEntry[]): ClassVariantsSet {
+export function newSet(
+  task: ClassVariantsTask,
+  settings: ClassVariantsSettings,
+  entries: readonly SetEntry[],
+  preservation?: ClassVariantsPreservation,
+): ClassVariantsSet {
+  const original = preservation?.original ?? entries[0]?.variant.seriesArgument ?? task.preservation?.original ?? task.argument;
+  const chosen = original ? { profile: 'selected-argument-series-v1' as const, original } : undefined;
+  if (!chosen && entries.some(({ variant }) => variant.argument)) throw Error('Missing original series argument');
+  if (
+    chosen &&
+    entries.some(({ variant }) => !variant.argument || argumentIntentIdentity(variant.argument) !== argumentIntentIdentity(chosen.original))
+  )
+    throw Error('Inconsistent variant argument series');
   return {
-    basis: classVariantsBasis(task),
+    basis: classVariantsBasis(chosen ? { ...task, preservation: chosen } : task),
+    ...(chosen ? { preservation: chosen } : {}),
     ...settings,
     count: Math.max(settings.count, entries.length),
-    variants: entries.map(({ variant, source }) => ({ params: { ...variant.params }, source })),
+    variants: entries.map(({ variant, source }) => storedVariant(variant, source)),
     excluded: [],
   };
+}
+
+function checkedRows(set: ClassVariantsSet, variants: StoredClassVariant[]): StoredClassVariant[] {
+  if (
+    variants.some((row) =>
+      set.preservation
+        ? !row.argument || argumentIntentIdentity(row.argument) !== argumentIntentIdentity(set.preservation.original)
+        : row.argument !== undefined,
+    )
+  )
+    throw Error('Inconsistent variant argument series');
+  return variants;
 }
 
 /** The print choices and the repeat choice; the count has its own rules (`withCount`, `withOwnVariant`, `withoutVariant`). */
@@ -138,7 +172,7 @@ export function withoutVariant(set: ClassVariantsSet, index: number): ClassVaria
  */
 export function withCount(set: ClassVariantsSet, count: number, added: readonly StoredClassVariant[] = []): ClassVariantsSet {
   const n = Math.min(Math.max(count, VARIANTS_COUNT.min), VARIANTS_COUNT.max);
-  return { ...set, count: n, variants: [...set.variants, ...added].slice(0, n) };
+  return { ...set, count: n, variants: checkedRows(set, [...set.variants, ...added].slice(0, n)) };
 }
 
 /**
@@ -147,7 +181,7 @@ export function withCount(set: ClassVariantsSet, count: number, added: readonly 
  */
 export function withOwnVariant(set: ClassVariantsSet, own: StoredClassVariant): ClassVariantsSet {
   if (!hasRoom(set)) return set;
-  return { ...set, count: shortfall(set) === 0 ? set.count + 1 : set.count, variants: [...set.variants, own] };
+  return { ...set, count: shortfall(set) === 0 ? set.count + 1 : set.count, variants: checkedRows(set, [...set.variants, own]) };
 }
 
 /** The variant at `index` replaced in its place by another, which keeps the number of the card. */
@@ -156,13 +190,16 @@ export function withReplacedVariant(set: ClassVariantsSet, index: number, replac
   if (!replaced) return set;
   return {
     ...set,
-    variants: set.variants.map((stored, at) => (at === index ? replacement : stored)),
+    variants: checkedRows(
+      set,
+      set.variants.map((stored, at) => (at === index ? replacement : stored)),
+    ),
     excluded: remembered(set.excluded, replaced.params),
   };
 }
 
 export function storedVariant(variant: ClassVariant, source: ClassVariantSource): StoredClassVariant {
-  return { params: { ...variant.params }, source };
+  return { params: { ...variant.params }, source, ...(variant.argument ? { argument: variant.argument } : {}) };
 }
 
 /**
@@ -207,7 +244,7 @@ export function storedSetStatus(set: ClassVariantsSet, basis: string, cache: Var
   const missing: StoredClassVariant[] = [];
   const entries: SetEntry[] = [];
   for (const [index, stored] of set.variants.entries()) {
-    const key = paramsKey(stored.params);
+    const key = storedVariantKey(stored);
     if (cache.failed.has(key)) return { kind: 'stale' };
     const variant = cache.checked.get(key);
     if (variant) entries.push({ variant: numbered(variant, index), source: stored.source });
@@ -232,11 +269,16 @@ export async function checkMissing(
   cache: VariantCache,
   signal?: AbortSignal,
 ): Promise<void> {
+  const current = missing.some((stored) => stored.argument) ? task : { ...task, legacyVariants: true as const };
+  const command = createClassVariantCommand(current, signal);
   for (const stored of missing) {
     if (signal?.aborted) return;
-    const key = paramsKey(stored.params);
+    const key = storedVariantKey(stored);
     if (cache.checked.has(key) || cache.failed.has(key)) continue;
-    const checked = classVariantFromParams(task, stored.params);
+    const checked =
+      task.preservation && !stored.argument
+        ? { ok: false as const }
+        : classVariantFromParams(current, stored.params, { argument: stored.argument, command });
     if (checked.ok) cache.checked.set(key, checked.variant);
     else {
       cache.failed.add(key);

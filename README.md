@@ -17,8 +17,7 @@ The interface, built-in help, problem library, and solutions are available in Ru
 English. The web version opens in Russian in all fifteen former Soviet republics, or when
 Russian is among the browser’s preferred languages; otherwise it opens in English. Use the
 language switch (**Русский** / **English**) under **More ▾** → **Settings of this device** in the top bar to remember your preference.
-Switching language reopens the saved lesson; temporary annotations and revealed solution
-steps reset. Your own names and problem statements stay as written. Offline, automatic
+Switching language reopens the saved lesson; temporary ink resets, while saved solution progress restores only after the current argument is validated. Your own names and problem statements stay as written. Offline, automatic
 selection uses the browser’s language preferences. Repository documentation and source code
 are in English.
 
@@ -238,7 +237,7 @@ the teacher's working document.
 
 An open hosted page checks for new builds and offers **Reload the page** or **Later**.
 Reload becomes available once the current draft is saved on the device. Lesson content
-survives; temporary drawing notes and solution reveal progress reset. A postponed build
+survives; temporary drawing notes reset and matching saved solution progress restores after validation. A postponed build
 stays quiet for that page session.
 
 Use Save to name a problem the first time and update it on subsequent saves. Save a copy

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { setAppLocale } from '../i18n/locale';
 import { radEq, radFromInt, radFromRat, radMul } from '../math/rad';
 import { rat } from '../math/rational';
-import { SYMBOL_SCALE, unitScale, type MeasureScale } from '../math/dimension';
+import { PLAIN_SCALE, SYMBOL_SCALE, unitScale, type MeasureScale } from '../math/dimension';
 import { rootValue } from '../math/format';
 import { vEq, vLenSq, vScale } from '../math/vec3';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
@@ -183,6 +183,25 @@ describe('public shared coordinate derivations', () => {
     ).toBe(true);
     expect(evidence.operations).toHaveLength(0);
     expect(evidence.volumePartitions).toHaveLength(1);
+  });
+
+  it('binds a solution shared between plain scales to its source whichever scale asked first', () => {
+    // The method list solves with no scale and the page with the scene's: one memoized solution serves both (`solveMemo.ts`).
+    const task = LIBRARY.find((task) => task.id === 'school-cube-corner-volume-ratio')!;
+    const input = libraryInput(task).input;
+    for (const first of [null, PLAIN_SCALE, undefined]) {
+      const fresh = { ...input, scene: { ...input.scene! } };
+      const solved = solve(task.kind, { ...fresh, method: 'coordinate', scale: first });
+      if (!solved.ok) throw new Error(solved.error);
+      for (const scale of [null, PLAIN_SCALE, undefined])
+        expect(
+          replayCoordinateOperations(
+            solved.solution.coordinateOperations!,
+            solved.solution.steps.map((step) => step.id),
+            { ...fresh, scale },
+          ),
+        ).toBe(true);
+    }
   });
 
   it('uses mathematical titles for boundary area fragments in both interface languages', () => {

@@ -14,7 +14,7 @@ export function drainGoalGraphSession(session: GoalGraphSession, maximumTurns = 
 }
 
 /** Same explicit normalization as the independent 01b0e0ee capture, not a new semantic quotient. */
-export function normalizedGoalGraph(graph: FiniteGoalGraph) {
+function normalizedGoalGraph(graph: FiniteGoalGraph) {
   return {
     normalization: 's2-l1-complete-goal-graph-v1',
     manifest: graph.manifest,

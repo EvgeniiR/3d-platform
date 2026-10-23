@@ -46,8 +46,11 @@ import { stepProgress } from './stepProgress';
 
 export interface TaskPanelProps extends SolutionStatusProps {
   methodsPending?: boolean;
+  onAutomaticSolution?: () => void;
   opening?: boolean;
   state: AppState;
+  /** The existing solver question projection, excluding unrelated lesson additions. */
+  classVariantsSource?: Scene;
   points: readonly Pt[];
   outcome: SolveOutcome | null;
   methodOptions: readonly SolutionMethodOption[];
@@ -72,6 +75,13 @@ export interface TaskPanelProps extends SolutionStatusProps {
   onCancelStatementPick: () => void;
   /** “Solution walkthrough”: prepare the explanation and open its card beside the drawing. */
   onOpenWalkthrough: () => void;
+  onOpenExploration?: () => void;
+  explorationDisabled?: boolean;
+  explorationHint?: string;
+  progressNotice?: string | null;
+  progressRestoring?: boolean;
+  onRetrySavedProgress?: () => void;
+  onDiscardSavedProgress?: () => void;
   /**
    * Asks for «Варианты задачи». The dialog itself is not drawn here: this panel sits in a column that
    * can be folded away (and is inert while it is), and a dialog kept in it would fold with it and come
@@ -83,11 +93,13 @@ export interface TaskPanelProps extends SolutionStatusProps {
 
 export function TaskPanel({
   state,
+  classVariantsSource,
   points,
   outcome,
   methodOptions,
   solveBlocked,
   methodsPending = false,
+  onAutomaticSolution,
   computationPending = false,
   computationError = null,
   onRetryComputation,
@@ -105,6 +117,13 @@ export function TaskPanel({
   onStartStatementPick,
   onCancelStatementPick,
   onOpenWalkthrough,
+  onOpenExploration,
+  explorationDisabled = false,
+  explorationHint,
+  progressNotice,
+  progressRestoring = false,
+  onRetrySavedProgress,
+  onDiscardSavedProgress,
   onOpenClassVariants,
   dispatch,
 }: TaskPanelProps): ReactNode {
@@ -134,7 +153,7 @@ export function TaskPanel({
    * dialog compares it with the question the set was made for; the dialog itself holds a change of the
    * document object that means nothing (a title saved) from restarting anything.
    */
-  const classVariantsTask = useClassVariantsTask(state);
+  const classVariantsTask = useClassVariantsTask(state, null, undefined, classVariantsSource);
   const variantsEligibility = useMemo(() => classVariantsEligibility(classVariantsTask), [classVariantsTask]);
   const variantsBlocked = !ready
     ? tr('Заполните все данные задачи, чтобы подобрать варианты.')
@@ -567,6 +586,9 @@ export function TaskPanel({
           onChange={(method) => dispatch({ type: 'set-solution-method', method })}
           routes={solution?.routes}
           route={solution?.route}
+          selectedArgument={state.solutionProgress?.walkthrough?.selection.kind === 'argument'}
+          onAutomatic={onAutomaticSolution ?? (() => dispatch({ type: 'automatic-solution-choice' }))}
+          routeLabel={solution?.routeLabel}
           routeFallback={solution?.routeFallback === true}
           onRoute={(route) => dispatch({ type: 'set-solution-route', route })}
         />
@@ -577,6 +599,17 @@ export function TaskPanel({
           solutionNameConflict={solutionNameConflict}
           onInspectNameConflict={onInspectNameConflict}
         />
+        {progressNotice || progressRestoring ? (
+          <Callout kind="info" live="polite">
+            <p>{progressNotice ?? tr('Проверяем сохранённое решение и прогресс…')}</p>
+            {progressNotice && onRetrySavedProgress ? <Button onClick={onRetrySavedProgress}>{tr('Повторить проверку')}</Button> : null}
+            {onDiscardSavedProgress ? (
+              <Button variant="ghost" onClick={onDiscardSavedProgress}>
+                {tr('Открыть без сохранённого прогресса')}
+              </Button>
+            ) : null}
+          </Callout>
+        ) : null}
         <div className="solve-row" data-practice-target="solve">
           <Button
             variant="primary"
@@ -586,6 +619,11 @@ export function TaskPanel({
           >
             {tr('Разбор решения')}
           </Button>
+          {onOpenExploration ? (
+            <Button className="exploration-entry" onClick={onOpenExploration} disabled={!ready || explorationDisabled}>
+              {tr('Исследовать решение')}
+            </Button>
+          ) : null}
           {/* Beside the walkthrough, not in the section header: the header is hidden, and an action there
               made a whole row for one small button at the far edge. */}
           {onOpenClassVariants ? (
@@ -600,6 +638,11 @@ export function TaskPanel({
           <span className="hint hint--tight solve-row__hint" data-testid="walkthrough-hint">
             {walkthroughHint}
           </span>
+          {onOpenExploration && explorationHint ? (
+            <span className="hint hint--tight solve-row__hint" data-testid="exploration-hint">
+              {explorationHint}
+            </span>
+          ) : null}
         </div>
       </Section>
 

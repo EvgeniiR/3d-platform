@@ -31,7 +31,7 @@ import {
 } from './tetraGramCertificate';
 
 export const TETRA_DIVISION_RULES = Object.freeze([sourceAdmit, metricAffineLength]);
-export interface TetraDivisionProof {
+interface TetraDivisionProof {
   readonly certificate: TetraGramCertificate;
   readonly candidate: Candidate;
   readonly store: ApplicationStore;

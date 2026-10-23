@@ -7,21 +7,16 @@
 
 import { useEffect, useRef } from 'react';
 import { CLASS_VARIANTS_LIMITS, type ClassVariantsSet } from '../../app/document';
+import { classVariantsService } from '../../app/classVariantsService';
 import { tr } from '../../i18n/messages';
-import {
-  checkTeacherVariant,
-  classVariantCheckText,
-  classVariantsRefusalText,
-  generateClassVariants,
-  MIN_VARIANTS,
-  nextClassVariants,
-} from '../../tasks/classVariants';
+import { classVariantCheckText, classVariantsRefusalText, MIN_VARIANTS } from '../../tasks/classVariants';
 import {
   excludedParams,
   hasRoom,
   newSet,
   paramsKey,
   storedVariant,
+  storedVariantKey,
   warningKey,
   withCount,
   withOwnVariant,
@@ -40,7 +35,7 @@ const RESTART_DELAY_MS = 400;
 export function useClassVariantEdits(
   core: DialogCore,
   entries: SetEntry[] | null,
-  onStore: (set: ClassVariantsSet | null, options?: { settings?: true }) => void,
+  onStore: (set: ClassVariantsSet | null, options?: { settings?: true }) => void | { payloadBytes: number; cloudFits: boolean },
 ) {
   const { state, send, latest, task, cache, stored, settings } = core;
   const { count: field, operation: running } = state;
@@ -58,7 +53,17 @@ export function useClassVariantEdits(
     const target = set?.count ?? state.local.count;
     if (adoptsCount(latest.current.state, target, latest.current.settings.count, source)) send({ type: 'count-reset', value: target });
     send({ type: 'store-expected', set });
-    onStore(set, options);
+    const capacity = onStore(set, options);
+    if (capacity && !capacity.cloudFits)
+      send({
+        type: 'notice',
+        notice: {
+          tone: 'warning',
+          lines: [
+            tr('Набор сохранён локально, но документ превышает облачный предел. Уменьшите число вариантов перед отправкой в облако.'),
+          ],
+        },
+      });
   };
   /** The revision of the number field and the count in force when an edit begins: the edit's answer may still set the number only if both still hold. */
   const countSource = () => ({ revision: latest.current.state.count.revision, count: latest.current.settings.count });
@@ -113,7 +118,16 @@ export function useClassVariantEdits(
   }, [field.request, settings.count, running, stored, entries]);
 
   /** The set as it stands, to be edited: the stored one, or the one the search found. `null` while there is nothing to edit. */
-  const current = (): ClassVariantsSet | null => stored ?? (entries ? newSet(task, state.local, entries) : null);
+  const current = (): ClassVariantsSet | null =>
+    stored ??
+    (entries
+      ? newSet(
+          task,
+          state.local,
+          entries,
+          state.search.phase === 'done' || state.search.phase === 'few' ? state.search.preservation : undefined,
+        )
+      : null);
 
   /** Writes an edit to the document, and remembers what it replaced for «Undo the last change». */
   const commit = (next: ClassVariantsSet, source?: { revision: number; count: number }) => {
@@ -137,7 +151,7 @@ export function useClassVariantEdits(
     );
   };
 
-  const begin = (kind: 'replace' | 'fill' | 'again', target = 0): AbortController => {
+  const begin = (kind: 'replace' | 'fill' | 'again' | 'add', target = 0): AbortController => {
     controller.current?.abort();
     const next = new AbortController();
     controller.current = next;
@@ -145,22 +159,33 @@ export function useClassVariantEdits(
     return next;
   };
   const warn = (line: string) => send({ type: 'notice', notice: { tone: 'warning', lines: [line] } });
+  const operationFailed = (abort: AbortController) => {
+    if (abort.signal.aborted || latest.current.task !== task || !sameOperationSource(stored)) return;
+    send({ type: 'operation-ended' });
+    warn(tr('Не удалось проверить варианты. Повторите попытку.'));
+  };
 
   const replaceVariant = (index: number) => {
     const set = current();
     if (!set || busy || !entries) return;
     const source = countSource();
     const abort = begin('replace');
-    void nextClassVariants(task, { count: 1, setSize: set.count, exclude: excludedParams(set), signal: abort.signal }).then((result) => {
-      if (abort.signal.aborted) return;
-      send({ type: 'operation-ended' });
-      if (!sameOperationSource(stored)) return;
-      if (!result.ok) return warn(classVariantsRefusalText(result.code));
-      const [found] = result.variants;
-      if (!found) return warn(tr('Других подходящих вариантов нет.'));
-      cache.checked.set(paramsKey(found.params), found);
-      commit(withReplacedVariant(set, index, storedVariant(found, 'generated')), source);
-    });
+    void classVariantsService
+      .next(
+        { ...task, preservation: set.preservation, legacyVariants: set.preservation ? undefined : true },
+        { count: 1, setSize: set.count, exclude: excludedParams(set), signal: abort.signal },
+      )
+      .then((result) => {
+        if (abort.signal.aborted || latest.current.task !== task || !sameOperationSource(stored)) return;
+        send({ type: 'operation-ended' });
+        if (!sameOperationSource(stored)) return;
+        if (!result.ok) return warn(classVariantsRefusalText(result.code));
+        const [found] = result.variants;
+        if (!found) return warn(tr('Других подходящих вариантов нет.'));
+        cache.checked.set(storedVariantKey(found), found);
+        commit(withReplacedVariant(set, index, storedVariant(found, 'generated')), source);
+      })
+      .catch(() => operationFailed(abort));
   };
 
   const removeVariant = (index: number) => {
@@ -190,29 +215,32 @@ export function useClassVariantEdits(
     }
     const source = countSource();
     const abort = begin('fill');
-    void nextClassVariants(task, {
-      count: wanted - set.variants.length,
-      setSize: wanted,
-      exclude: excludedParams(set),
-      signal: abort.signal,
-    }).then((result) => {
-      if (abort.signal.aborted) return;
-      send({ type: 'operation-ended' });
-      if (!sameOperationSource(stored)) return;
-      if (!result.ok) return warn(classVariantsRefusalText(result.code));
-      for (const variant of result.variants) cache.checked.set(paramsKey(variant.params), variant);
-      const next = withCount(
-        set,
-        wanted,
-        result.variants.map((variant) => storedVariant(variant, 'generated')),
-      );
-      commit(next, source);
-      if (result.exhausted)
-        send({
-          type: 'notice',
-          notice: { tone: 'info', lines: [tr('Подходящих вариантов больше нет: в наборе {{0}}.', [next.variants.length])] },
-        });
-    });
+    void classVariantsService
+      .next(task, {
+        count: wanted - set.variants.length,
+        setSize: wanted,
+        exclude: excludedParams(set),
+        signal: abort.signal,
+      })
+      .then((result) => {
+        if (abort.signal.aborted || latest.current.task !== task || !sameOperationSource(stored)) return;
+        send({ type: 'operation-ended' });
+        if (!sameOperationSource(stored)) return;
+        if (!result.ok) return warn(classVariantsRefusalText(result.code));
+        for (const variant of result.variants) cache.checked.set(storedVariantKey(variant), variant);
+        const next = withCount(
+          set,
+          wanted,
+          result.variants.map((variant) => storedVariant(variant, 'generated')),
+        );
+        commit(next, source);
+        if (result.exhausted)
+          send({
+            type: 'notice',
+            notice: { tone: 'info', lines: [tr('Подходящих вариантов больше нет: в наборе {{0}}.', [next.variants.length])] },
+          });
+      })
+      .catch(() => operationFailed(abort));
   };
 
   const searchAgain = () => {
@@ -220,45 +248,65 @@ export function useClassVariantEdits(
     const source = countSource();
     const target = settings.count;
     const abort = begin('again', target);
-    void generateClassVariants(task, {
-      count: target,
-      signal: abort.signal,
-      onProgress: (progress) => {
-        if (!abort.signal.aborted) send({ type: 'operation-progress', accepted: progress.accepted, target: progress.target });
-      },
-    }).then((result) => {
-      if (abort.signal.aborted) return;
-      send({ type: 'operation-ended' });
-      if (!sameOperationSource(stored)) return;
-      const found = result.ok ? result.variants : result.code === 'too-few' ? (result.variants ?? []) : null;
-      if (!found) return warn(classVariantsRefusalText(result.ok ? 'too-few' : result.code));
-      for (const variant of found) cache.checked.set(paramsKey(variant.params), variant);
-      commit(
-        newSet(
-          task,
-          settings,
-          found.map((variant) => ({ variant, source: 'generated' as const })),
-        ),
-        source,
-      );
-    });
+    void classVariantsService
+      .generate(task, {
+        count: target,
+        signal: abort.signal,
+        onProgress: (progress) => {
+          if (!abort.signal.aborted && latest.current.task === task && sameOperationSource(stored))
+            send({ type: 'operation-progress', accepted: progress.accepted, target: progress.target });
+        },
+      })
+      .then((result) => {
+        if (abort.signal.aborted || latest.current.task !== task || !sameOperationSource(stored)) return;
+        send({ type: 'operation-ended' });
+        if (!sameOperationSource(stored)) return;
+        const found = result.ok
+          ? result.variants
+          : result.code === 'too-few' || (result.code.startsWith('argument-') && result.variants?.length)
+            ? (result.variants ?? [])
+            : null;
+        if (!found) return warn(classVariantsRefusalText(result.ok ? 'too-few' : result.code));
+        for (const variant of found) cache.checked.set(storedVariantKey(variant), variant);
+        commit(
+          newSet(
+            task,
+            settings,
+            found.map((variant) => ({ variant, source: 'generated' as const })),
+            result.preservation,
+          ),
+          source,
+        );
+      })
+      .catch(() => operationFailed(abort));
   };
 
   /** Judges the numbers of the form; the form shows the sentence returned. */
-  const addOwn = (params: Record<string, string>): string | null => {
+  const addOwn = async (params: Record<string, string>): Promise<string | null> => {
     const set = current();
-    if (!set || !entries) return null;
+    if (!set || !entries || running) return null;
     if (!hasRoom(set)) return tr('В наборе не больше {{0}} вариантов.', [CLASS_VARIANTS_LIMITS.variants]);
     // The answers of the variants on the screen were solved to draw their cards: they are handed over, not solved again.
-    const checked = checkTeacherVariant(
-      task,
-      params,
-      set.variants.map((variant) => variant.params),
-      entries.map((entry) => entry.variant),
-    );
+    const abort = begin('add');
+    let checked;
+    try {
+      checked = await classVariantsService.teacher(
+        task,
+        params,
+        set.variants.map((variant) => variant.params),
+        entries.map((entry) => entry.variant),
+        abort.signal,
+      );
+    } catch {
+      if (abort.signal.aborted || latest.current.task !== task || !sameOperationSource(stored)) return null;
+      send({ type: 'operation-ended' });
+      return tr('Не удалось проверить варианты. Повторите попытку.');
+    }
+    if (abort.signal.aborted || latest.current.task !== task || !sameOperationSource(stored)) return null;
+    send({ type: 'operation-ended' });
     if (!checked.ok) return classVariantCheckText(checked.code, checked.reason);
     const key = paramsKey(checked.variant.params);
-    cache.checked.set(key, checked.variant);
+    cache.checked.set(storedVariantKey(checked.variant), checked.variant);
     // The card shows these warnings at once; they are worked out again from the numbers whenever the set is opened.
     cache.warnings.set(
       warningKey(
@@ -328,6 +376,13 @@ export function useClassVariantEdits(
     removeVariant,
     searchAgain,
     addOwn,
+    setAdding: (open: boolean) => {
+      if (!open && latest.current.state.operation?.kind === 'add') {
+        controller.current?.abort();
+        send({ type: 'operation-ended' });
+      }
+      send({ type: 'adding', open });
+    },
     undoLast,
     printNow,
   };

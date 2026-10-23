@@ -1,8 +1,9 @@
 /** Area relations consume complete incidence and metric certificates. */
-import { RAD_ONE, radAdd, radDiv, radEq, radFromInt, radIsZero, radMul, radSign, radSqrt, radSquare, radSub } from '../../math/rad';
+import { radAdd, radDiv, radFromInt, radMul, radSign, radSqrt, radSquare } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import type { Claim, Cycle, LineRef, ProofSnapshot, RuleBinding, RuleView } from '../claim/types';
 import { direction, findClaim, line, makeRule, matchingShape, orthogonal, result, sameLine } from './pilotIncidence';
+import { homothetyRatios } from './homothetyRatios';
 
 type AreaBinding = Extract<RuleBinding, { kind: 'section.area-homothety' | 'section.area-parallel-bases' }>;
 const validCycle = (cycle: Cycle) => cycle.length >= 3 && cycle.length <= 40 && new Set(cycle).size === cycle.length;
@@ -40,23 +41,10 @@ function homothety(
   const second = findClaim(facts, 'convex-polygon', (claim) => sameCycle(claim.cycle, b.second));
   const area = findClaim(facts, 'polygon-area-sq', (claim) => sameCycle(claim.cycle, b.second) && radSign(claim.value) > 0);
   if (!first || !second || !area) return null;
-  const divisions: Extract<Claim, { kind: 'division' }>[] = [];
-  for (let i = 0; i < b.first.length; i++) {
-    if (!direction(snapshot, [b.apex, b.second[i]])) return null;
-    const division = findClaim(
-      facts,
-      'division',
-      (claim) =>
-        claim.point === b.first[i] && ((claim.a === b.apex && claim.b === b.second[i]) || (claim.a === b.second[i] && claim.b === b.apex)),
-    );
-    if (!division) return null;
-    divisions.push(division);
-  }
-  const shares = divisions.map((claim) => (claim.a === b.apex ? claim.t : radSub(RAD_ONE, claim.t))),
-    t = shares[0];
-  if (radIsZero(t) || radEq(t, RAD_ONE) || shares.some((share) => !radEq(share, t))) return null;
-  const output: Claim = { kind: 'polygon-area-sq', cycle: b.first, value: radMul(radSquare(radSquare(t)), area.value) };
-  const premises = unique([first, second, area, ...divisions]);
+  const ratios = homothetyRatios(snapshot, b.apex, b.first, b.second, facts);
+  if (!ratios) return null;
+  const output: Claim = { kind: 'polygon-area-sq', cycle: b.first, value: radMul(radSquare(radSquare(ratios.scale)), area.value) };
+  const premises = unique([first, second, area, ...ratios.divisions]);
   return premises.some((claim) => factKey(claim) === factKey(output)) ? null : { premises, output };
 }
 export const sectionAreaHomothety = makeRule({

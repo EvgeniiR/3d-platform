@@ -56,6 +56,13 @@ function areaKey(ids: readonly string[]): string {
     .flatMap((cycle) => cycle.map((_, at) => stableKey([...cycle.slice(at), ...cycle.slice(0, at)])))
     .sort()[0];
 }
+/**
+ * The part of a scale that decides what the coordinate method writes: whether the lengths are symbolic.
+ * It is what `solveMemo.ts` keys on, so a solution shared between scales binds to no more than this.
+ */
+function frameScale(scale: SolveInput['scale']): SolveInput['scale'] {
+  return scale?.kind === 'symbol' ? scale : null;
+}
 export interface CoordinateOperationEvidence {
   readonly frame: { readonly kind: 'legacy-scene-coordinates'; readonly scale: SolveInput['scale'] };
   readonly points: readonly Pt[];
@@ -97,14 +104,17 @@ export class CoordinateOperations {
   private readonly frame: CoordinateOperationEvidence['frame'];
   constructor(input: CoordinateSource) {
     this.source = input.scene ?? input.allPoints ?? input.slots;
-    this.frame = structuredClone({ kind: 'legacy-scene-coordinates', scale: input.scale });
+    this.frame = structuredClone({ kind: 'legacy-scene-coordinates', scale: frameScale(input.scale) });
     for (const point of [...(input.allPoints ?? []), ...Object.values(input.slots ?? {}).flat()]) this.admit(point);
     for (const plane of Object.values(input.planes ?? {}))
       if (typeof plane !== 'string')
         for (const point of [...plane.through, ...plane.lines.flat(), ...(plane.parallelTo ?? [])]) this.admit(point);
   }
   assertSource(input: CoordinateSource): void {
-    if ((input.scene ?? input.allPoints ?? input.slots) !== this.source || JSON.stringify(input.scale) !== JSON.stringify(this.frame.scale))
+    if (
+      (input.scene ?? input.allPoints ?? input.slots) !== this.source ||
+      JSON.stringify(frameScale(input.scale)) !== JSON.stringify(this.frame.scale)
+    )
       throw new Error('Coordinate source or frame does not match this solution');
     for (const point of input.allPoints ?? []) {
       const admitted = this.points.get(point.id);
@@ -279,7 +289,7 @@ export function replayCoordinateOperations(
 ): boolean {
   if (
     evidence.frame.kind !== 'legacy-scene-coordinates' ||
-    (source && JSON.stringify(source.scale) !== JSON.stringify(evidence.frame.scale))
+    (source && JSON.stringify(frameScale(source.scale)) !== JSON.stringify(evidence.frame.scale))
   )
     return false;
   const points = new Map(evidence.points.map((point) => [point.id, point]));

@@ -19,10 +19,14 @@ export interface MethodChooserProps {
   /** Why the chosen method cannot answer this task, when it cannot. */
   reason: string | null;
   onChange: (method: SolutionMethod) => void;
+  selectedArgument?: boolean;
+  onAutomatic?: () => void;
   /** The routes of the solved task, best first (`Solution.routes`); only when there are two or more. */
   routes?: Solution['routes'];
   /** The route the steps follow now. */
   route?: RouteCode;
+  /** The producer’s localized selected-route label, including a sole route. */
+  routeLabel?: string;
   /** The requested route no longer fits and the default is shown. */
   routeFallback: boolean;
   /** `null` is the default route, which the document then stores as absent. */
@@ -51,8 +55,11 @@ export function MethodChooser({
   formulaOnly,
   reason,
   onChange,
+  selectedArgument = false,
+  onAutomatic,
   routes,
   route,
+  routeLabel,
   routeFallback,
   onRoute,
 }: MethodChooserProps): ReactNode {
@@ -72,7 +79,7 @@ export function MethodChooser({
   const selected = options.find((option) => option.method === method);
   const continuation = method === 'traces' ? traceContinuationDescription(selected?.argument) : null;
   const alternative = options.find((option) => option.available && option.method !== method);
-  if (formulaOnly) {
+  if (formulaOnly && !selectedArgument) {
     const formula = options.find((option) => option.method === 'coordinate');
     return (
       <div className="solution-method" data-practice-target="solution-method">
@@ -142,9 +149,10 @@ export function MethodChooser({
       </div>
     ) : null;
   const currentRoute =
-    routes && routes.length >= 2
+    (selectedArgument ? tr('Выбранный ход решения') : routeLabel) ??
+    (routes && routes.length >= 2
       ? (routes.find((option) => route && routeKey(option.code) === routeKey(route))?.label ?? routes[0].label)
-      : null;
+      : null);
   const refusal = reason ? (
     <Callout kind="info" live="polite">
       <p className="solution-method__reason">{reason}</p>
@@ -201,6 +209,16 @@ export function MethodChooser({
               );
             })}
           </fieldset>
+          {selectedArgument && onAutomatic ? (
+            <Button
+              onClick={() => {
+                onAutomatic();
+                close();
+              }}
+            >
+              {tr('Автоматический выбор хода')}
+            </Button>
+          ) : null}
           {routeChoice}
           <p className="hint hint--tight">{tr('После смены метода ответ и шаги снова скрыты; чертёж и условие не меняются.')}</p>
         </div>

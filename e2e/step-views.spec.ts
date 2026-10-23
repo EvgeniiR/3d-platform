@@ -185,6 +185,23 @@ test('on the card both presses stand under the revealed step in focus and do the
   expect(await entryFits(page), 'the chosen entry fits the list beside the card').toBe(true);
 });
 
+/**
+ * The anchors of two readings agree to a tenth of a pixel. The frame loop skips a draw while the
+ * orbit's damping moves the camera less than the controls' own epsilon, so the first draw after a
+ * hand turn still folds in a remnant of up to about a hundredth of a pixel; a reframing by a step
+ * moves the labels by many pixels.
+ */
+function expectSameAnchors(actual: { id: string; x: number; y: number }[], expected: typeof actual, message: string): void {
+  expect(
+    actual.map((point) => point.id),
+    message,
+  ).toEqual(expected.map((point) => point.id));
+  actual.forEach((point, index) => {
+    expect(Math.abs(point.x - expected[index].x), `${message}: ${point.id}.x`).toBeLessThan(0.1);
+    expect(Math.abs(point.y - expected[index].y), `${message}: ${point.id}.y`).toBeLessThan(0.1);
+  });
+}
+
 for (const parallel of [false, true]) {
   test(`coordinate normal arrows stay readable and step changes respect a hand-turned camera — ${parallel ? 'parallel' : 'perspective'}`, async ({
     page,
@@ -196,7 +213,7 @@ for (const parallel of [false, true]) {
     await showAllSteps(page);
     const normal = column
       .locator('.steps > li')
-      .filter({ has: page.locator('.step__title', { hasText: /нормаль/i }) })
+      .filter({ has: page.locator('.step__title', { hasText: 'Уравнение секущей плоскости' }) })
       .first()
       .locator('.step');
     await normal.click();
@@ -207,10 +224,10 @@ for (const parallel of [false, true]) {
     const before = await steadyReading(page, () => pointLabelAnchors(page));
     await column.locator('.steps > li').last().locator('.step').click();
     const after = await steadyReading(page, () => pointLabelAnchors(page));
-    expect(after, 'a teacher orbit owns the camera across solution steps').toEqual(before);
+    expectSameAnchors(after, before, 'a teacher orbit owns the camera across solution steps');
     await normal.click();
     const normalAfter = await steadyReading(page, () => pointLabelAnchors(page));
-    expect(normalAfter).toEqual(before);
+    expectSameAnchors(normalAfter, before, 'returning to the normal step keeps the camera');
     await expect(page.locator('.viewport-labels .scene-label--cue').filter({ hasText: /^n$/ })).toHaveCount(1);
   });
 }

@@ -7,7 +7,7 @@ export interface TinyConcreteSATLimits {
   readonly models: number;
   readonly bytes: number;
 }
-export interface TinyConcreteSATStats {
+interface TinyConcreteSATStats {
   readonly work: number;
   readonly branches: number;
   readonly models: number;

@@ -180,7 +180,7 @@ export const planeNonorthogonal = qualitativeRule({
   },
   conclude: (_s, b) => result(nonorthogonal(b.normal, b.target)),
 });
-export const nonorthogonalTransfer = qualitativeRule({
+const nonorthogonalTransfer = qualitativeRule({
   id: 'relation.nonorthogonal-transfer',
   family: 'stereometry',
   chapter: 'parallelism',

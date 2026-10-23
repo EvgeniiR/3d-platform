@@ -11,10 +11,10 @@
  */
 import type { SolutionStep } from './types';
 
-export type PrintedOperationKind = 'difference' | 'cross' | 'triple' | 'dot' | 'norm';
+type PrintedOperationKind = 'difference' | 'cross' | 'triple' | 'dot' | 'norm';
 
 /** Scalar operations of the displayed expansion: subtractions, products, squares and sums. */
-export const OPERATION_COST: Readonly<Record<PrintedOperationKind, number>> = Object.freeze({
+const OPERATION_COST: Readonly<Record<PrintedOperationKind, number>> = Object.freeze({
   difference: 3,
   cross: 9,
   triple: 14,
@@ -33,7 +33,7 @@ export interface PrintedOperation {
   readonly rows?: readonly string[];
 }
 
-export interface RepeatedOperation {
+interface RepeatedOperation {
   readonly kind: PrintedOperationKind | 'triple-over-cross';
   readonly key: string;
   readonly first: string;

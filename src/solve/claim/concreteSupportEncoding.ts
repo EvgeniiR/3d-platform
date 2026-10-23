@@ -1,7 +1,7 @@
 /** Bounded structural CNF for normalized concrete supports; no solver, geometry admission or production selection. */
 import type { InferenceEdge, InferenceSupport, InferenceSupportRef } from './inferenceExtraction';
 
-export interface ConcreteSupportTemplate {
+interface ConcreteSupportTemplate {
   /** The original immutable graph object, never a copy with the same local number. */
   readonly edge: InferenceEdge;
   readonly requires: readonly string[];
@@ -13,7 +13,7 @@ export interface ConcreteSupportManifest {
   readonly templates: readonly ConcreteSupportTemplate[];
   readonly givenPoints: readonly string[];
 }
-export type ConcreteSupportVariable =
+type ConcreteSupportVariable =
   | { readonly kind: 'constant' }
   | { readonly kind: 'template'; readonly slot: number; readonly template: number }
   | { readonly kind: 'premise'; readonly slot: number; readonly premise: number; readonly producer: number; readonly output: number }
@@ -38,8 +38,8 @@ export interface ConcreteSupportEncodingLimits {
   /** Cumulative structural content charges, including temporary vectors; not JavaScript VM heap bytes. */
   readonly bytes: number;
 }
-export type ConcreteSupportEncodingLimit = keyof ConcreteSupportEncodingLimits;
-export interface ConcreteSupportEncodingStats {
+type ConcreteSupportEncodingLimit = keyof ConcreteSupportEncodingLimits;
+interface ConcreteSupportEncodingStats {
   readonly variables: number;
   readonly clauses: number;
   readonly literals: number;

@@ -586,8 +586,8 @@ describe('elementary line-angle closure', () => {
       const reversed = prepareAngle('angle-lines', input(scene, [vertex, a], [vertex, 'authored-M']));
       if (reversed.status !== 'ready') throw Error(reversed.status);
       expect(reversed.plans.map((plan) => plan.recipe.id)).toEqual(
-          expect.arrayContaining(result.prepared.plans.filter((plan) => plan.recipe.id.startsWith('lines.')).map((plan) => plan.recipe.id)),
-        );
+        expect.arrayContaining(result.prepared.plans.filter((plan) => plan.recipe.id.startsWith('lines.')).map((plan) => plan.recipe.id)),
+      );
     }
   });
   it('does not invent endpoint altitudes or a midpoint from adjacent roles and unequal shares', () => {

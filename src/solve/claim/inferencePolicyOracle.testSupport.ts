@@ -53,13 +53,13 @@ interface CheckedCandidate {
   readonly renderPlan: SchoolRenderPlan;
   readonly rating?: ObjectiveRating;
 }
-export interface FiniteOraclePublication<Finalized> extends CheckedCandidate {
+interface FiniteOraclePublication<Finalized> extends CheckedCandidate {
   readonly score: number;
   readonly signature: string;
   readonly finalized: Finalized;
   readonly gaps: readonly string[];
 }
-export interface FiniteOracleRejection {
+interface FiniteOracleRejection {
   readonly support: InferenceSupportRef;
   readonly stage: 'materialization' | 'replay' | 'goal' | 'render' | 'objective' | 'publication';
   readonly reason: string;

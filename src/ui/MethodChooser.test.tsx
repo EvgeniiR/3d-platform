@@ -7,6 +7,7 @@ import { TASK_SPECS, type SolutionMethod } from '../solve/types';
 import { LIBRARY } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { getSolutionMethodSpec } from '../solve/solutionMethodSpecs';
+import type { MethodChooserProps } from './MethodChooser';
 import { MethodChooser } from './MethodChooser';
 
 let root: Root | null = null;
@@ -22,7 +23,9 @@ afterEach(() => {
 async function render(
   options: readonly SolutionMethodOption[],
   method: SolutionMethod,
-  extra: { status?: 'pending' | 'error'; ready?: boolean; reason?: string | null; onChange?: (method: SolutionMethod) => void } = {},
+  extra: Partial<
+    Pick<MethodChooserProps, 'status' | 'ready' | 'reason' | 'onChange' | 'selectedArgument' | 'onAutomatic' | 'formulaOnly'>
+  > = {},
 ): Promise<HTMLElement> {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   if (root) act(() => root!.unmount());
@@ -37,9 +40,11 @@ async function render(
         options={options}
         ready={extra.ready ?? true}
         status={extra.status}
-        formulaOnly={false}
+        formulaOnly={extra.formulaOnly ?? false}
         reason={extra.reason ?? null}
         onChange={extra.onChange ?? (() => undefined)}
+        selectedArgument={extra.selectedArgument}
+        onAutomatic={extra.onAutomatic}
         routeFallback={false}
         onRoute={() => undefined}
       />,
@@ -147,4 +152,22 @@ describe('the method list is one radio per method', () => {
     expect(row.textContent).toContain('причина выше');
     expect(row.textContent).not.toContain(refused.reason ?? 'причина');
   });
+});
+
+it('offers an explicit automatic choice even when a retained argument has a formula-only goal', async () => {
+  const options = [{ ...getSolutionMethodSpec('synthetic'), available: true }];
+  for (const formulaOnly of [false, true]) {
+    const automatic = vi.fn(),
+      change = vi.fn();
+    const node = await render(options, 'synthetic', { selectedArgument: true, onAutomatic: automatic, onChange: change, formulaOnly });
+    expect(node.querySelector('.method-line__route')?.textContent).toContain('Выбранный ход решения');
+    expect(automatic).not.toHaveBeenCalled();
+    await act(async () => opener(node).click());
+    const button = [...node.querySelectorAll('button')].find((item) => item.textContent === 'Автоматический выбор хода');
+    expect(button).toBeDefined();
+    await act(async () => button!.click());
+    expect(automatic).toHaveBeenCalledOnce();
+    expect(change).not.toHaveBeenCalled();
+    expect(node.querySelector('.method-body')).toBeNull();
+  }
 });

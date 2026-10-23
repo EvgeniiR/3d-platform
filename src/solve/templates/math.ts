@@ -21,6 +21,9 @@ import type {
 } from '../claim/types';
 import { equalityChainTex, productSubstitutionTex, ratioSubstitutionTex } from '../helpers';
 import { planeWritingOrder, writtenOrderOf } from '../claim/planes';
+import { consumedSlots } from '../claim/replay';
+
+export { consumedSlots };
 
 type RenderBlock = RenderPlan['blocks'][number];
 
@@ -56,16 +59,6 @@ export interface MathApplicationContext {
     /** Checked radii with the same value share the concluding length equality. */
     readonly equalRadiusSegments?: readonly LineRef[];
   };
-}
-
-export function consumedSlots(proof: ReplayedProof): Map<string, Set<number>> {
-  const consumed = new Map<string, Set<number>>();
-  for (const ref of [proof.root, ...proof.applications.flatMap((app) => app.premises)]) {
-    const slots = consumed.get(ref.app) ?? new Set<number>();
-    slots.add(ref.output);
-    consumed.set(ref.app, slots);
-  }
-  return consumed;
 }
 
 /** Physical row envelopes of the mathematical forms, independent of metric values and labels. */

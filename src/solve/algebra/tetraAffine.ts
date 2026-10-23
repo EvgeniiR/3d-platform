@@ -8,12 +8,12 @@ import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { gramNorm, type GramEquation, type GramRow } from './gramLinear';
 
 type Coefficients = readonly [Rad, Rad, Rad];
-export interface DivisionWitness {
+interface DivisionWitness {
   readonly source: string;
   readonly claim: Extract<Claim, { kind: 'division' }>;
   readonly coefficients: Coefficients;
 }
-export interface TetraGramSource {
+interface TetraGramSource {
   readonly snapshot: string;
   readonly basis: Tetra;
   readonly segment: LineRef;

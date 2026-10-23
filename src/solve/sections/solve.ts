@@ -114,7 +114,7 @@ function regularContourPlan(recipe: SectionPlanRecipe): boolean {
     ({ binding }) => binding.kind === 'area.regular-fan' && factKey({ kind: 'convex-polygon', cycle: binding.cycle }) === target,
   );
 }
-function searchClass(recipe: SectionPlanRecipe): string {
+export function sectionSearchClass(recipe: SectionPlanRecipe): string {
   const rules = new Set(recipe.ruleIds);
   // A generated recipe lists every theorem its demands use, helper heights included: it commits to the area theorem of its
   // whole section, so a height helper must not move a strip or a projection into the class of the projected-height recipes.
@@ -189,7 +189,7 @@ function competeSection<V>(
   const defaults = searchLimits();
   // Reserve a complete ordinary search allowance for the first candidate of each
   // mathematical technique. Formula packaging and recipe length buy no extra work.
-  const techniques = new Set(task.plans.map(({ recipe }) => searchClass(recipe))).size;
+  const techniques = new Set(task.plans.map(({ recipe }) => sectionSearchClass(recipe))).size;
   const sharedWork = {
     proposals: defaults.proposals * techniques * 2,
     combinations: defaults.combinations * techniques,
@@ -214,7 +214,7 @@ function competeSection<V>(
       observeCandidates: owned ? undefined : options.observeCandidates,
       plans: task.plans.map(({ recipe, snapshot }) => ({
         id: recipe.id,
-        searchClass: searchClass(recipe),
+        searchClass: sectionSearchClass(recipe),
         searchApproach: sectionSearchApproach(recipe, snapshot),
         searchPriority: sectionSearchPriority(recipe, registry),
         snapshot,

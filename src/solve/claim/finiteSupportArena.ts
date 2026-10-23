@@ -1,7 +1,16 @@
 /** Checked-graph structural families for symbolic backends; no objective, publication or default search. */
-import { factKey, isImmutableData } from './identity';
+import { isImmutableData } from './identity';
+import { captureFiniteSupportSource, FiniteSupportSourceInvalid } from './finiteSupportSource';
 import type { InferenceSupport, InferenceSupportRef } from './inferenceExtraction';
 import { createSupportInterner, supportInterningStats } from './inferenceSupportInterner';
+import {
+  captureFiniteSupportModel,
+  FINITE_SUPPORT_DECODE_LIMITS,
+  FiniteSupportModelInvalid,
+  FiniteSupportModelLimit,
+  type FiniteSupportModel,
+  type FiniteSupportDecodeLimits,
+} from './finiteSupportModel';
 import type { InferenceTemplate, InferenceWorkspace } from './inferenceWorkspace';
 import type { Claim, ProofContext, ProofSnapshot, RuleRegistry, SourceAuthority } from './types';
 
@@ -10,7 +19,7 @@ export interface FiniteSupportCoverage {
   readonly discovery: 'complete' | 'prefix' | 'unknown';
   readonly generation: 'complete' | 'prefix' | 'unknown';
 }
-export type FiniteSupportSource = Pick<
+type FiniteSupportSource = Pick<
   InferenceWorkspace,
   'snapshot' | 'context' | 'registry' | 'namespace' | 'facts' | 'edges' | 'authorized' | 'matches'
 >;
@@ -49,7 +58,7 @@ export interface FiniteSupportArenaStats extends FiniteSupportArenaLimits {
   readonly supplyYields: number;
   readonly cycleExcluded: number;
 }
-export interface FiniteSupportFamily {
+interface FiniteSupportFamily {
   readonly id: number;
   readonly fact: number;
   readonly remainingDepth: number;
@@ -89,7 +98,7 @@ export interface FiniteSupportArenaView {
   readonly families: readonly FiniteSupportFamily[];
   readonly productions: readonly FiniteSupportProduction[];
 }
-export type FiniteSupportArenaCompletion = { readonly stats: FiniteSupportArenaStats } & (
+type FiniteSupportArenaCompletion = { readonly stats: FiniteSupportArenaStats } & (
   | { readonly status: 'running' }
   | { readonly status: 'compiled'; readonly arena: FiniteSupportArena }
   | { readonly status: 'unsupported'; readonly reason: string }
@@ -237,89 +246,7 @@ export function createFiniteSupportArenaCompiler(
         !isImmutableData(namespace)
       )
         throw new ArenaInvalid('Outside finite arena source/depth envelope');
-      take('bytes', 96 + 24 * facts.length + 16 * edges.length);
-      const producers: { inference: number; output: number }[][] = Array.from({ length: facts.length }, () => []);
-      const rootFacts: number[] = [],
-        pending: number[] = [],
-        demanded = new Set<number>(),
-        active = new Set<number>();
-      take('bytes', 32);
-      const semanticFacts = new Set<string>();
-      for (let fact = 0; fact < facts.length; fact++) {
-        take('work');
-        yield;
-        if (!isImmutableData(facts[fact])) throw new ArenaInvalid('Unowned captured fact');
-        const semanticKey = factKey(facts[fact]);
-        if (semanticFacts.has(semanticKey)) throw new ArenaInvalid('Duplicate semantic fact identity');
-        take('bytes', 24 + 2 * semanticKey.length);
-        semanticFacts.add(semanticKey);
-        if (goal(facts[fact])) {
-          take('bytes', 16);
-          rootFacts.push(fact);
-          pending.push(fact);
-          stats.roots++;
-        }
-      }
-      for (let id = 0; id < edges.length; id++) {
-        take('work');
-        yield;
-        const edge = edges[id];
-        if (
-          !isImmutableData(edge) ||
-          edge.id !== id ||
-          !edge.outputs.length ||
-          edge.outputs.length > 512 ||
-          edge.premises.length > 512 ||
-          edge.conclusions.length !== edge.outputs.length
-        )
-          throw new ArenaInvalid('Invalid captured template/bundle');
-        const slots = edge.outputs.length + edge.premises.length;
-        if (slots > 65_536 - stats.sourceSlots) throw new ArenaInvalid('Source slot envelope');
-        stats.sourceSlots += slots;
-        take('bytes', 32 + 16 * edge.outputs.length);
-        const distinct = new Set<number>();
-        for (let output = 0; output < edge.outputs.length; output++) {
-          take('work');
-          yield;
-          const fact = edge.outputs[output];
-          if (!natural(fact) || fact >= facts.length || distinct.has(fact) || factKey(edge.conclusions[output]) !== factKey(facts[fact]))
-            throw new ArenaInvalid('Invalid full output fact/slot');
-          distinct.add(fact);
-          take('bytes', 32);
-          producers[fact].push({ inference: id, output });
-        }
-        for (const fact of edge.premises) {
-          take('work');
-          yield;
-          if (!natural(fact) || fact >= facts.length) throw new ArenaInvalid('Invalid premise fact');
-        }
-      }
-      while (pending.length) {
-        take('work');
-        yield;
-        const fact = pending.pop()!;
-        if (demanded.has(fact)) continue;
-        take('bytes', 24);
-        demanded.add(fact);
-        for (const ref of producers[fact]) {
-          take('work');
-          yield;
-          if (active.has(ref.inference)) continue;
-          const edge = edges[ref.inference];
-          if (
-            active.size >= 256 ||
-            stats.activeOutputs + edge.outputs.length > 16_384 ||
-            stats.activePremises + edge.premises.length > 8192
-          )
-            throw new ArenaInvalid('Active slice envelope');
-          take('bytes', 24 + 8 * edge.premises.length);
-          active.add(ref.inference);
-          stats.activeTemplates++;
-          stats.activeOutputs += edge.outputs.length;
-          stats.activePremises += edge.premises.length;
-          pending.push(...edge.premises);
-        }
-      }
+      const { producers, rootFacts, demanded, active } = yield* captureFiniteSupportSource(facts, edges, goal, take, stats);
       const words = Math.ceil(facts.length / 32);
       take('bytes', 48 + 8 * edges.length);
       const edgeMasks: (readonly number[] | undefined)[] = new Array(edges.length);
@@ -472,7 +399,7 @@ export function createFiniteSupportArenaCompiler(
         terminal = { status: 'inconclusive', reason: error.reason as keyof FiniteSupportArenaLimits, stats: { ...stats } };
       else
         unsupported(
-          error instanceof ArenaInvalid
+          error instanceof ArenaInvalid || error instanceof FiniteSupportSourceInvalid
             ? error.reason
             : `Compiler callback/configuration failed: ${error instanceof Error ? error.message : String(error)}`,
         );
@@ -498,28 +425,8 @@ export function createFiniteSupportArenaCompiler(
   };
 }
 
-export interface FiniteSupportModel {
-  /** Postorder rows; identical complete payload rows may normalize to one application. */
-  readonly nodes: readonly {
-    readonly inference: number;
-    readonly premises: readonly { readonly node: number; readonly output: number }[];
-  }[];
-  readonly root: { readonly node: number; readonly output: number };
-}
-export interface FiniteSupportDecodeLimits {
-  readonly work: number;
-  readonly nodes: number;
-  readonly references: number;
-  readonly pairs: number;
-  readonly bytes: number;
-}
-export const FINITE_SUPPORT_DECODE_LIMITS: FiniteSupportDecodeLimits = Object.freeze({
-  work: 1_000_000,
-  nodes: 2048,
-  references: 65_536,
-  pairs: 65_536,
-  bytes: 8 * 1024 * 1024,
-});
+export type { FiniteSupportModel, FiniteSupportDecodeLimits } from './finiteSupportModel';
+export { FINITE_SUPPORT_DECODE_LIMITS } from './finiteSupportModel';
 export type FiniteSupportDecoded = { readonly stats: FiniteSupportDecodeLimits } & (
   | { readonly status: 'decoded'; readonly admission: 'structural-only'; readonly support: InferenceSupportRef }
   | { readonly status: 'unsupported'; readonly reason: string }
@@ -540,51 +447,7 @@ export function decodeFiniteSupportModel(
   };
   try {
     const view = finiteSupportArenaView(arena);
-    take('work');
-    const inputNodes = model.nodes;
-    const count = inputNodes.length;
-    if (!count) throw new ArenaInvalid('Empty model');
-    if (count > limits.nodes) throw new ArenaLimit('nodes');
-    const root = { node: model.root.node, output: model.root.output };
-    if (!natural(root.node) || root.node >= count || !natural(root.output)) throw new ArenaInvalid('Invalid model root');
-    // Every row/role vector is dimension-checked and reserved immediately before capture.
-    // Cancellation runs only at work checkpoints, never between this check/reservation and copy.
-    take('nodes', count);
-    take('bytes', 48 + 80 * count);
-    const rows: { inference: number; premises: { node: number; output: number }[] }[] = [];
-    for (let i = 0; i < count; i++) {
-      take('work');
-      const row = inputNodes[i],
-        roles = row.premises,
-        length = roles.length;
-      if (length > 512) throw new ArenaLimit('references');
-      take('references', length);
-      take('bytes', 32 * length);
-      const premises: { node: number; output: number }[] = [];
-      for (let role = 0; role < length; role++) {
-        const ref = roles[role];
-        premises.push({ node: ref.node, output: ref.output });
-      }
-      rows.push({ inference: row.inference, premises });
-    }
-    for (let node = 0; node < rows.length; node++) {
-      take('work');
-      const row = rows[node],
-        edge = view.sourceEdges[row.inference];
-      if (!natural(row.inference) || !edge || row.premises.length !== edge.premises.length)
-        throw new ArenaInvalid('Invalid model template/role vector');
-      for (let role = 0; role < row.premises.length; role++) {
-        take('work');
-        const ref = row.premises[role];
-        if (
-          !natural(ref.node) ||
-          ref.node >= node ||
-          !natural(ref.output) ||
-          view.sourceEdges[rows[ref.node].inference]?.outputs[ref.output] !== edge.premises[role]
-        )
-          throw new ArenaInvalid('Invalid ordered model reference');
-      }
-    }
+    const { rows, root, inputNodes, count } = captureFiniteSupportModel(model, view.sourceEdges, limits, take);
     const wanted = view.sourceEdges[rows[root.node].inference].outputs[root.output];
     const rootFamily = view.roots.find((id) => view.families[id].fact === wanted);
     if (rootFamily === undefined) throw new ArenaInvalid('Root is not an original goal fact');
@@ -640,8 +503,12 @@ export function decodeFiniteSupportModel(
       stats: { ...stats },
     };
   } catch (error) {
-    if (error instanceof ArenaLimit)
+    if (error instanceof ArenaLimit || error instanceof FiniteSupportModelLimit)
       return { status: 'inconclusive', reason: error.reason as keyof FiniteSupportDecodeLimits | 'cancelled', stats: { ...stats } };
-    return { status: 'unsupported', reason: error instanceof ArenaInvalid ? error.reason : String(error), stats: { ...stats } };
+    return {
+      status: 'unsupported',
+      reason: error instanceof ArenaInvalid || error instanceof FiniteSupportModelInvalid ? error.reason : String(error),
+      stats: { ...stats },
+    };
   }
 }

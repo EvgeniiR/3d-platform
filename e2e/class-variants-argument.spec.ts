@@ -1,0 +1,34 @@
+import type { Locator } from '@playwright/test';
+import { test, expect } from './fixtures';
+import { openTaskbookTask, waitForScene, waitForStoredWork } from './helpers';
+
+test('a teacher opens a variant, reloads its chosen argument and explicitly returns to automatic choice', async ({ page }, testInfo) => {
+  const activate = (target: Locator) => (testInfo.project.name === 'board' ? target.tap() : target.click());
+  await page.goto('/');
+  await waitForScene(page);
+  await openTaskbookTask(page, 'Правильная четырёхугольная пирамида: объём');
+  await activate(page.getByRole('button', { name: 'Варианты задачи', exact: true }));
+  const dialog = page.getByRole('dialog', { name: 'Варианты задачи', exact: true });
+  await dialog.getByLabel('Вариантов', { exact: true }).fill('2');
+  await expect(dialog.locator('.class-variant')).toHaveCount(2);
+  const open = dialog.getByRole('button', { name: 'Открыть вариант 1', exact: true });
+  await expect(open).toBeEnabled();
+  await expect.poll(async () => (await open.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(40);
+  await activate(open);
+  const replacement = page.getByRole('dialog', { name: 'Открыть другую задачу?', exact: true });
+  await expect(replacement).toBeVisible();
+  await activate(replacement.getByRole('button', { name: 'Открыть задачу', exact: true }));
+  const walkthrough = page.locator('.walkthrough');
+  await expect(walkthrough).toBeVisible();
+  await expect(walkthrough.locator('.method-line__route')).toContainText('Выбранный ход решения');
+  await expect(page.getByTestId('walkthrough-answer')).toContainText('скрыт');
+  await expect(walkthrough.locator('.steps--walkthrough > li')).toHaveCount(0);
+  await waitForStoredWork(page);
+  await page.reload();
+  await expect(walkthrough).toBeVisible();
+  await expect(walkthrough.locator('.method-line__route')).toContainText('Выбранный ход решения');
+  await expect(page.getByTestId('walkthrough-answer')).toContainText('скрыт');
+  await activate(walkthrough.getByRole('button', { name: /Сменить/ }));
+  await activate(walkthrough.getByRole('button', { name: 'Автоматический выбор хода', exact: true }));
+  await expect(walkthrough).not.toContainText('Выбранный ход решения');
+});

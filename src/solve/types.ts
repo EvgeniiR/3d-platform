@@ -10,7 +10,7 @@ import type { MeasureScale } from '../math/dimension';
 import type { BodyGeometry } from '../model/bodies';
 import type { Scene } from '../model/types';
 import type { PlaneNaming } from './planeNames';
-import type { Chapter, RenderedProof, ReplayedProof } from './claim/types';
+import type { Chapter, ExplicitCurriculum, RenderedProof, ReplayedProof } from './claim/types';
 import type { GraphRenderedProof } from './claim/renderGraphTypes';
 import type { CheckedCoordinateProof } from './coordinates/types';
 import type { CheckedCoordinatePresentation } from './coordinates/presentationTypes';
@@ -195,8 +195,10 @@ export interface Solution {
   coordinateOperations?: import('./coordinateOperations').CoordinateOperationEvidence;
   /** Transient mathematical argument actually printed; method remains the saved choice. */
   argument?: 'school' | 'traces-coordinate';
-  /** The route the steps follow, when the method has more than one (`routes.ts`). */
+  /** The route the steps follow (`routes.ts`). */
   route?: RouteCode;
+  /** Transient localized label of the selected construction, including a sole route. Never stored. */
+  routeLabel?: string;
   /** Every route of the task, best first; present only when there are two or more. Labels are built at display time. */
   routes?: { code: RouteCode; label: string; cost: number }[];
   /**
@@ -966,7 +968,7 @@ export interface SolveInput {
   /** Task curriculum context, assembled from structural source metadata; never persisted. */
   chapter?: Chapter;
   /** Explicit allowed school chapters; absent permits the supported syllabus, and unverified paths refuse. */
-  curriculum?: import('./claim/types').ExplicitCurriculum;
+  curriculum?: ExplicitCurriculum;
   /**
    * The route the teacher chose (`routes.ts`). A route producer that gets a code it cannot
    * honour solves the default route and sets `Solution.routeFallback` (`chooseRoute`).

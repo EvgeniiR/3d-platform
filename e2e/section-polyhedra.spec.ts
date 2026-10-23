@@ -63,6 +63,11 @@ test('a transverse section constructs both solid parts together and exposes thei
     await page.getByRole('button', { name: 'Вернуться к задаче', exact: true }).click();
   }
   await page.getByLabel('Что найти', { exact: true }).selectOption('volume-ratio');
+  // The volume task holds a filled body field, so changing the kind asks before it replaces the data.
+  await page
+    .getByRole('dialog', { name: 'Изменить тип задачи?' })
+    .getByRole('button', { name: 'Заменить условие и данные', exact: true })
+    .click();
   await openTaskFields(page);
   const numerator = page.getByLabel('Тело в числителе', { exact: true });
   const denominator = page.getByLabel('Тело в знаменателе', { exact: true });

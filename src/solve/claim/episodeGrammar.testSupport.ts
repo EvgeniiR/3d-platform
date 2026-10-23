@@ -29,7 +29,7 @@ export interface EpisodeProduction {
   readonly children: readonly { readonly position: string; readonly bundle: readonly Claim[] }[];
   readonly premises: readonly EpisodePremise[];
 }
-export interface EpisodePosition {
+interface EpisodePosition {
   readonly id: string;
   readonly parent?: string;
   /** Semantic workspace fact IDs; all outputs, not only exports, belong to this private region. */
@@ -37,7 +37,7 @@ export interface EpisodePosition {
   readonly productions: readonly EpisodeProduction[];
 }
 /** Cumulative structural reservations; borrowed input, serialization, replay and VM storage are excluded. */
-export interface EpisodeLimits {
+interface EpisodeLimits {
   readonly work: number;
   readonly bytes: number;
   readonly joins: number;

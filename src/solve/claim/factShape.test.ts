@@ -65,7 +65,6 @@ describe('discovery fact shapes', () => {
   });
 });
 
-
 it('normalizes directed-scale endpoint orientations with exact signs and keeps ratios distinct', () => {
   for (const ratio of ['0', '1', '-1', '4/5', '-4/5', 'sqrt(2)', '-sqrt(2)']) {
     const scale = q(ratio);
@@ -74,17 +73,20 @@ it('normalizes directed-scale endpoint orientations with exact signs and keeps r
       const inverse = radDiv(RAD_ONE, scale);
       if (inverse) expect(factShape({ kind: 'directed-scale', first: ['C', 'D'], second: ['A', 'B'], scale: inverse })).toBe(expected);
     }
-    for (const reverseFirst of [false, true]) for (const reverseSecond of [false, true]) {
-      const first = reverseFirst ? ['B', 'A'] as const : ['A', 'B'] as const;
-      const second = reverseSecond ? ['D', 'C'] as const : ['C', 'D'] as const;
-      expect(factShape({ kind: 'directed-scale', first, second,
-        scale: reverseFirst !== reverseSecond ? radNeg(scale) : scale,
-      })).toBe(expected);
-    }
+    for (const reverseFirst of [false, true])
+      for (const reverseSecond of [false, true]) {
+        const first = reverseFirst ? (['B', 'A'] as const) : (['A', 'B'] as const);
+        const second = reverseSecond ? (['D', 'C'] as const) : (['C', 'D'] as const);
+        expect(factShape({ kind: 'directed-scale', first, second, scale: reverseFirst !== reverseSecond ? radNeg(scale) : scale })).toBe(
+          expected,
+        );
+      }
   }
   const relation = { kind: 'directed-scale' as const, first: ['A', 'B'] as const, second: ['C', 'D'] as const };
   expect(factShape({ ...relation, scale: q('4/5') })).not.toBe(factShape({ ...relation, scale: q('-4/5') }));
   expect(factShape({ ...relation, scale: q('0') })).not.toBe(factShape({ ...relation, scale: q('1') }));
-  expect(factShape({ ...relation, first: relation.second, second: relation.first, scale: q('4/5') })).not.toBe(factShape({ ...relation, scale: q('4/5') }));
+  expect(factShape({ ...relation, first: relation.second, second: relation.first, scale: q('4/5') })).not.toBe(
+    factShape({ ...relation, scale: q('4/5') }),
+  );
   expect(factShape({ ...relation, scale: q('1/4') })).not.toBe(factShape({ ...relation, scale: q('4/5') }));
 });

@@ -32,7 +32,7 @@ function baseNondegenerate(base: readonly string[], facts: readonly Claim[]): Cl
 const inPlane = (points: readonly string[], plane: string): Claim[] =>
   [...new Set(points)].map((point) => ({ kind: 'in-plane' as const, point, plane }));
 
-export const bodyPrism = makeRule({
+const bodyPrism = makeRule({
   id: 'body.prism',
   family: 'stereometry',
   chapter: 'volumes',
@@ -65,7 +65,7 @@ export const bodyPrism = makeRule({
   conclude: (_snapshot, b) => result({ kind: 'prism-body', base: b.base, top: b.top }),
 });
 
-export const bodyPyramid = makeRule({
+const bodyPyramid = makeRule({
   id: 'body.pyramid',
   family: 'stereometry',
   chapter: 'volumes',
@@ -93,7 +93,7 @@ export const bodyPyramid = makeRule({
 });
 
 /** Four points with all six distances equal and positive: the faces are equilateral triangles of one side. */
-export const bodyRegularTetrahedron = makeRule({
+const bodyRegularTetrahedron = makeRule({
   id: 'body.regular-tetrahedron',
   family: 'definition',
   chapter: 'polyhedra',
@@ -105,7 +105,9 @@ export const bodyRegularTetrahedron = makeRule({
   hypotheses(_snapshot, b, facts) {
     if (new Set(b.vertices).size !== 4) return null;
     const edges = b.vertices.flatMap((a, at) => b.vertices.slice(at + 1).map((c) => line(a, c)));
-    const lengths = edges.map((edge) => findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, edge) && radSign(claim.value) > 0));
+    const lengths = edges.map((edge) =>
+      findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, edge) && radSign(claim.value) > 0),
+    );
     if (lengths.some((claim) => !claim)) return null;
     const retained = lengths as Extract<Claim, { kind: 'length-sq' }>[];
     return retained.every((claim) => radEq(claim.value, retained[0].value)) ? retained : null;
@@ -120,7 +122,7 @@ export const prismLateralFace = (base: readonly string[], top: readonly string[]
   const next = (at + 1) % base.length;
   return [base[at], base[next], top[next], top[at]];
 };
-export const areaPrismFaces = makeRule({
+const areaPrismFaces = makeRule({
   id: 'area.prism-faces',
   family: 'stereometry',
   chapter: 'polyhedra',

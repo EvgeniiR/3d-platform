@@ -22,11 +22,11 @@ export interface InferenceMaterializationLimits {
   readonly nodes: number;
   readonly encodedBytes: number;
 }
-export const INFERENCE_MATERIALIZATION_LIMITS: InferenceMaterializationLimits = Object.freeze({
+const INFERENCE_MATERIALIZATION_LIMITS: InferenceMaterializationLimits = Object.freeze({
   nodes: 4096,
   encodedBytes: 1_048_576,
 });
-export interface InferenceMaterializationStats {
+interface InferenceMaterializationStats {
   visits: number;
   hits: number;
   misses: number;
@@ -84,6 +84,109 @@ export interface InferenceWorkspace extends InferenceGraph {
   };
 }
 
+// Factory membership authenticates the producer object, not a caller's choice of authority.
+const ownedWorkspaces = new WeakMap<
+  object,
+  {
+    readonly prototype: object | null;
+    readonly properties: PropertyDescriptorMap;
+    readonly producerFrame: () => boolean;
+    readonly guardWork: number;
+  }
+>();
+
+/** Logical descriptor visits charged by consumers that repeatedly authenticate a borrowed capability. */
+export function inferenceWorkspaceGuardWork(value: object): number {
+  return ownedWorkspaces.get(value)?.guardWork ?? 1;
+}
+
+/** Bounded issuance observation only; an oversized frame disables opt-in ownership, never ordinary search. */
+function producerMetadataFrame(registry: RuleRegistry) {
+  const seen = new WeakSet<object>();
+  const records: { object: object; prototype: object | null; descriptors: PropertyDescriptorMap }[] = [];
+  let valid = true,
+    work = 0,
+    fields = 0;
+  const visit = (value: unknown, depth = 0) => {
+    if (!valid) return;
+    if (depth > 64) {
+      valid = false;
+      return;
+    }
+    if (!value || typeof value !== 'object' || seen.has(value)) return;
+    seen.add(value);
+    if (Array.isArray(value) && value.length > 65_536 - fields) {
+      valid = false;
+      return;
+    }
+    const keys = Reflect.ownKeys(value);
+    if (keys.length > 65_536 - fields) {
+      valid = false;
+      return;
+    }
+    fields += keys.length;
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    if (!Object.isFrozen(value)) {
+      records.push({ object: value, prototype: Object.getPrototypeOf(value), descriptors });
+      work += 1 + Reflect.ownKeys(descriptors).length;
+    }
+    for (const descriptor of Object.values(descriptors)) {
+      if (!('value' in descriptor)) valid = false;
+      else visit(descriptor.value, depth + 1);
+    }
+  };
+  for (const rule of registry) {
+    visit(rule.backwardKinds);
+    visit(rule.boundDiscovery);
+    visit(rule.discovery);
+  }
+  return {
+    work,
+    valid: () =>
+      valid &&
+      records.every((record) => {
+        const current = Object.getOwnPropertyDescriptors(record.object);
+        const keys = Reflect.ownKeys(record.descriptors);
+        return (
+          Object.getPrototypeOf(record.object) === record.prototype &&
+          Reflect.ownKeys(current).length === keys.length &&
+          keys.every((key) => {
+            const before = Reflect.get(record.descriptors, key) as PropertyDescriptor;
+            const after = Reflect.get(current, key) as PropertyDescriptor | undefined;
+            return (
+              after &&
+              ['value', 'get', 'set', 'writable', 'enumerable', 'configurable'].every(
+                (field) => Reflect.get(before, field) === Reflect.get(after, field),
+              )
+            );
+          })
+        );
+      }),
+  };
+}
+
+/** Does not call workspace methods/getters: structural impostors cannot assert their own ownership. */
+export function isOwnedInferenceWorkspace(value: unknown): value is InferenceWorkspace {
+  if (!value || typeof value !== 'object') return false;
+  const owned = ownedWorkspaces.get(value);
+  if (!owned || Object.getPrototypeOf(value) !== owned.prototype || !owned.producerFrame()) return false;
+  const current = Object.getOwnPropertyDescriptors(value);
+  const keys = Reflect.ownKeys(owned.properties);
+  return (
+    Reflect.ownKeys(current).length === keys.length &&
+    keys.every((key) => {
+      const before = Reflect.get(owned.properties, key) as PropertyDescriptor;
+      const after = Reflect.get(current, key) as PropertyDescriptor | undefined;
+      return (
+        after &&
+        ['value', 'get', 'set', 'writable', 'enumerable', 'configurable'].every(
+          (field) => Reflect.get(before, field) === Reflect.get(after, field),
+        )
+      );
+    })
+  );
+}
+
 export function createInferenceWorkspace(
   input: ProofSnapshot,
   inputContext: ProofContext,
@@ -98,6 +201,7 @@ export function createInferenceWorkspace(
     context = proofContext(inputContext);
   const registry = Object.freeze(inputRegistry.map((rule) => Object.freeze({ ...rule })));
   if (new Set(registry.map((rule) => rule.id)).size !== registry.length) throw Error('Duplicate rule registration');
+  const producerFrame = producerMetadataFrame(registry);
   const namespace = immutable({});
   const sourceKey = stableKey(snapshot),
     contextKey = stableKey(context);
@@ -356,6 +460,12 @@ export function createInferenceWorkspace(
         };
       },
     };
+    ownedWorkspaces.set(workspace, {
+      prototype: Object.getPrototypeOf(workspace),
+      properties: Object.getOwnPropertyDescriptors(workspace),
+      producerFrame: producerFrame.valid,
+      guardWork: 24 + producerFrame.work,
+    });
     return workspace;
   };
   return make();

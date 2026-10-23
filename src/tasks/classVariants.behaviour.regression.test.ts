@@ -6,7 +6,6 @@ import {
   classVariantsEligibility,
   looseAnswerText,
   MIN_VARIANTS,
-  STRICT_ONLY_FROM,
   solveVariant,
   variantGivens,
   variantStatementText,
@@ -78,7 +77,7 @@ describe('determinism', () => {
           task: freshLibrary.find((t) => t.id === id)!,
         });
         const active = freshStore.reducer(state, { type: 'set-solution-method', method: 'coordinate' });
-        expect(paramsOf(await fresh.generateClassVariants(active, { count: 8 })), id).toEqual(before.get(id));
+        expect(paramsOf(await fresh.generateClassVariants({ ...active, legacyVariants: true }, { count: 8 })), id).toEqual(before.get(id));
       }
     },
     LONG,
@@ -283,22 +282,25 @@ describe('balance of the answers', () => {
     const result = await generateClassVariants(task, { count: 30 });
     expect(result.ok, result.ok ? '' : `refused by ${result.code}`).toBe(true);
     if (!result.ok) return;
-    expect(result.variants.length).toBeGreaterThanOrEqual(STRICT_ONLY_FROM);
+    expect(result.variants.length).toBeGreaterThanOrEqual(SAMPLE_COUNT);
     expect(result.variants.length).toBeLessThanOrEqual(result.requested);
     expect(new Set(result.variants.map(fineOf))).toEqual(new Set(['integer']));
   });
 
-  it('keeps a fraction a fraction, and prefers fewer variants of one kind to the requested number of mixed ones', async () => {
+  it('prefers fraction answers and uses other equally hard answers to fill the requested count', async () => {
     const task = variantFixture(LIBRARY.find((t) => t.id === 'cube-tetra-volume')!);
     const result = await generateClassVariants(task, { count: 30 });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.variants.length).toBeGreaterThanOrEqual(STRICT_ONLY_FROM);
+    expect(result.variants.length).toBeGreaterThanOrEqual(SAMPLE_COUNT);
     expect(result.variants.length).toBeLessThan(30);
-    expect(new Set(result.variants.map(fineOf))).toEqual(new Set(['fraction']));
+    const firstOther = result.variants.findIndex((variant) => variant.balance === 'loose');
+    expect(firstOther).toBeGreaterThanOrEqual(1);
+    expect(result.variants.slice(0, firstOther).every((variant) => fineOf(variant) === 'fraction')).toBe(true);
+    expect(result.variants.slice(firstOther).every((variant) => variant.balance === 'loose')).toBe(true);
   });
 
-  it("falls back to the mixed set when fewer than four answers are of the original's own class", async () => {
+  it("retains other answer forms after the original's own form and explains their difference", async () => {
     const task = variantFixture(LIBRARY.find((t) => t.id === 'school-pyramid4-apothem-distance')!);
     const original = solveAnswer(task, task.solutionMethod);
     if (!original.ok) throw new Error(original.error);
@@ -307,8 +309,8 @@ describe('balance of the answers', () => {
     if (!result.ok) return;
     const own = answerShape(original.answerTex).fine;
     const classes = result.variants.map(fineOf);
-    expect(result.variants.length).toBeGreaterThanOrEqual(STRICT_ONLY_FROM);
-    expect(classes.filter((fine) => fine === own).length).toBeLessThan(STRICT_ONLY_FROM);
+    expect(result.variants.length).toBeGreaterThanOrEqual(SAMPLE_COUNT);
+    expect(classes.filter((fine) => fine === own).length).toBeLessThan(SAMPLE_COUNT);
     expect(new Set(classes).size).toBeGreaterThan(1);
     // The flag says which are which: strict ones are of the original's own class, loose ones only of the merged class.
     expect(result.variants.map((variant) => variant.balance === 'strict')).toEqual(classes.map((fine) => fine === own));
@@ -324,7 +326,7 @@ describe('balance of the answers', () => {
     expect(looseAnswerText({ answerFine: { variant: 'ratio', original: 'pi' } })).toBe('другой вид ответа');
   });
 
-  it('judges the balance by the count asked for when that is below four, and keeps the prefix', async () => {
+  it('keeps the preferred answer form and completed prefixes for small requested counts', async () => {
     // A fraction answer: strict variants are plentiful. Whatever the count, the set is strict alone and a front of the longer one.
     const task = variantFixture(LIBRARY.find((t) => t.id === 'cube-tetra-volume')!);
     const two = await generateClassVariants(task, { count: 2 });
@@ -336,17 +338,17 @@ describe('balance of the answers', () => {
     expect(two.variants.map((variant) => variant.params)).toEqual(six.variants.slice(0, 2).map((variant) => variant.params));
   });
 
-  it('is strict alone as soon as a request for fewer than four has that many strict variants, mixed otherwise', async () => {
+  it('keeps completed prefixes when the requested count reaches other eligible answer forms', async () => {
     const task = variantFixture(LIBRARY.find((t) => t.id === 'school-pyramid4-apothem-distance')!);
-    for (const count of [2, 3, 4]) {
+    const full = await generateClassVariants(task, { count: 4 });
+    if (!full.ok) throw new Error('no variants');
+    for (const count of [2, 3]) {
       const result = await generateClassVariants(task, { count });
       if (!result.ok) throw new Error('no variants');
-      const strict = result.variants.filter((variant) => variant.balance === 'strict').length;
-      // Either the set is all strict (the bar was reached) or it holds loose ones because fewer strict than the bar exist.
-      if (strict < Math.min(count, STRICT_ONLY_FROM))
-        expect(result.variants.some((variant) => variant.balance === 'loose') || result.variants.length < count).toBe(true);
-      else expect(result.variants.every((variant) => variant.balance === 'strict')).toBe(true);
+      expect(result.variants.map((variant) => variant.params)).toEqual(full.variants.slice(0, count).map((variant) => variant.params));
     }
+    const firstOther = full.variants.findIndex((variant) => variant.balance === 'loose');
+    if (firstOther >= 0) expect(full.variants.slice(firstOther).every((variant) => variant.balance === 'loose')).toBe(true);
   });
 
   it('marks every variant of a set of one kind strict', async () => {
@@ -559,7 +561,7 @@ describe('editing a set', () => {
     expect(full.ok && next.ok && paramsOf(next.variants)).toEqual(full.ok ? paramsOf(full.variants) : []);
   });
 
-  it('keeps the rule of the mixed set: an excluded variant still counts towards the balance', async () => {
+  it('continues the preference order after excluding a variant from a mixed set', async () => {
     const task = variantFixture(LIBRARY.find((t) => t.id === 'school-pyramid4-apothem-distance')!);
     const full = await generateClassVariants(task, { count: 30 });
     if (!full.ok) throw new Error('no variants');
@@ -586,7 +588,7 @@ describe('editing a set', () => {
     expect(next.variants.map((variant) => variant.answerTex)).not.toContain(taken.answerTex);
   });
 
-  it('judges the balance by the size of the whole set, not by how many more are asked for', async () => {
+  it('continues the same preference order when filling an existing set', async () => {
     const task = variantFixture(LIBRARY.find((t) => t.id === 'school-pyramid4-apothem-distance')!);
     const full = await generateClassVariants(task, { count: 6 });
     if (!full.ok) throw new Error('no variants');

@@ -76,7 +76,7 @@ export type MidpointSectionCapability = {
   readonly auxiliaries: 3;
 } & (
   | {
-      readonly orbit: 'cube-midpoint-hexagon';
+      readonly orbit: 'cube-midpoint-hexagon' | 'box-midpoint-hexagon';
       readonly roles: Readonly<Record<'A' | 'B' | 'C' | 'D' | 'A1' | 'B1' | 'C1' | 'D1' | 'M' | 'N' | 'K', string>>;
       readonly goalCorners: 3;
     }
@@ -198,7 +198,8 @@ function midpointCapability(snapshot: ProofSnapshot, anchors: Triple): MidpointS
     });
   const common = { family: 'midpoint-section' as const, anchors, auxiliaries: 3 as const };
   const candidates: MidpointSectionCapability[] = [];
-  if (figure.kind === 'box' && figure.edges.every((edge) => radEq(edge, figure.edges[0]))) {
+  if (figure.kind === 'box') {
+    const cube = figure.edges.every((edge) => radEq(edge, figure.edges[0]));
     const faces = figureFaces(figure);
     const neighbours = (point: string) =>
       new Set(faces.flatMap((face) => face.flatMap((p, i) => (p === point ? [face[(i + 1) % 4], face[(i + 3) % 4]] : []))));
@@ -213,7 +214,7 @@ function midpointCapability(snapshot: ProofSnapshot, anchors: Triple): MidpointS
           if (M && N && K && sameSet(anchors, [M, N, K]))
             candidates.push({
               ...common,
-              orbit: 'cube-midpoint-hexagon',
+              orbit: cube ? 'cube-midpoint-hexagon' : 'box-midpoint-hexagon',
               roles: { A, B, C, D, A1, B1, C1, D1, M, N, K },
               boundary: [{ point: M }, { point: N }, { point: K }, { edge: [C1, D1] }, { edge: [D1, A1] }, { edge: [A, A1] }],
               goalCorners: 3,

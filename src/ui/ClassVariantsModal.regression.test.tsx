@@ -18,6 +18,8 @@ import {
 import * as engine from '../tasks/classVariants';
 import { LIBRARY } from '../tasks/library';
 import { ClassVariantsModal } from './ClassVariantsModal';
+import { classVariantsService } from '../app/classVariantsService';
+import { retainVariantAnswers } from '../app/classVariantsPresentation';
 
 /**
  * The dialog drives the engine, and the engine has its own tests; here the engine is a stand-in that the
@@ -28,6 +30,61 @@ let override: Generate | null = null;
 vi.mock('../tasks/classVariants', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../tasks/classVariants')>();
   return { ...actual, generateClassVariants: (...args: Parameters<Generate>) => (override ?? actual.generateClassVariants)(...args) };
+});
+
+// UI state contracts control the original engine; native worker transport has its own tests.
+vi.mock('../app/classVariantsService', async () => {
+  const engine = await import('../tasks/classVariants');
+  const { retainVariantAnswers } = await import('../app/classVariantsPresentation');
+  const present = (variants: readonly import('../tasks/classVariants').ClassVariant[]) =>
+    retainVariantAnswers(variants.map((variant) => ({ variant, answer: engine.solveVariant(variant) })));
+  return {
+    classVariantsService: {
+      generate: async (...args: Parameters<typeof engine.generateClassVariants>) => {
+        const result = await engine.generateClassVariants({ ...args[0], legacyVariants: true }, args[1]);
+        present(result.variants ?? []);
+        return result;
+      },
+      next: async (...args: Parameters<typeof engine.nextClassVariants>) => {
+        const result = await engine.nextClassVariants({ ...args[0], legacyVariants: true }, args[1]);
+        present(result.variants ?? []);
+        return result;
+      },
+      validate: async (
+        task: import('../tasks/classVariants').ClassVariantsTask,
+        variants: import('../app/document').StoredClassVariant[],
+        options: { signal?: AbortSignal; onChecked: (index: number, checked: ReturnType<typeof engine.classVariantFromParams>) => void },
+      ) => {
+        for (const [index, value] of variants.entries()) {
+          if (options.signal?.aborted) break;
+          const checked = engine.classVariantFromParams(task, value.params, { argument: value.argument });
+          if (checked.ok) present([checked.variant]);
+          options.onChecked(index, checked);
+          if (!checked.ok) break;
+        }
+      },
+      teacher: async (...args: Parameters<typeof engine.checkTeacherVariant>) => {
+        const result = engine.checkTeacherVariant({ ...args[0], legacyVariants: true }, args[1], args[2], args[3]);
+        if (result.ok) present([result.variant]);
+        return result;
+      },
+      warnings: async (
+        task: import('../tasks/classVariants').ClassVariantsTask,
+        entries: { variant: import('../tasks/classVariants').ClassVariant }[],
+        indexes: number[],
+      ) =>
+        indexes.map((index) => {
+          const others = entries.filter((_, at) => at !== index).map(({ variant }) => variant);
+          const result = engine.checkTeacherVariant(
+            task,
+            entries[index].variant.params,
+            others.map((variant) => variant.params),
+            others,
+          );
+          return { index, warnings: result.ok ? result.warnings : [] };
+        }),
+    },
+  };
 });
 
 let container: HTMLElement;
@@ -299,6 +356,82 @@ describe('ClassVariantsModal', () => {
     expect(signal?.aborted).toBe(false);
     await act(async () => root.render(<></>));
     expect(signal?.aborted).toBe(true);
+  });
+
+  it('shows a transport failure once and retries without pretending the task is mathematically refused', async () => {
+    const found = await realVariants(2);
+    retainVariantAnswers(found.map((variant) => ({ variant, answer: { answerTex: variant.answerTex } })));
+    const generate = vi
+      .spyOn(classVariantsService, 'generate')
+      .mockRejectedValueOnce(Error('worker unavailable'))
+      .mockResolvedValueOnce({ ok: true, variants: found, requested: 4, tried: 2, stats: NO_STATS });
+    await open();
+    expect(container.textContent).toContain('Не удалось проверить варианты. Повторите попытку.');
+    expect(generate).toHaveBeenCalledTimes(1);
+    await click(button('Повторить')!);
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(query('.class-variant')).toHaveLength(2);
+    expect(container.textContent).not.toContain('Не удалось проверить варианты. Повторите попытку.');
+  });
+
+  it('cancels a pending teacher check and cannot commit its late answer after the form is closed', async () => {
+    const found = await realVariants(2);
+    retainVariantAnswers(found.map((variant) => ({ variant, answer: { answerTex: variant.answerTex } })));
+    vi.spyOn(classVariantsService, 'generate').mockResolvedValue({ ok: true, variants: found, requested: 4, tried: 2, stats: NO_STATS });
+    let finish!: (value: Awaited<ReturnType<typeof classVariantsService.teacher>>) => void;
+    const teacher = vi.spyOn(classVariantsService, 'teacher').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await open();
+    await click(button('Добавить свой вариант')!);
+    await act(async () => {
+      document.querySelector('form.class-variants__add')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(teacher).toHaveBeenCalledOnce();
+    const signal = teacher.mock.calls[0][4]!;
+    expect(signal.aborted).toBe(false);
+    await click(button('Отмена')!);
+    expect(signal.aborted).toBe(true);
+    await act(async () => finish({ ok: true, variant: found[0], warnings: [] }));
+    expect(board.classVariants).toBeNull();
+    expect(query('form.class-variants__add')).toHaveLength(0);
+    expect(query('.class-variant')).toHaveLength(2);
+  });
+
+  it('keeps completed stored checks on transport failure and retries only missing records without a card solver', async () => {
+    const found = await realVariants(2);
+    retainVariantAnswers(found.map((variant) => ({ variant, answer: { answerTex: variant.answerTex } })));
+    const set = newSet(
+      task,
+      { ...DEFAULT_CLASS_VARIANTS_SETTINGS, count: 2 },
+      found.map((variant) => ({ variant, source: 'generated' })),
+    );
+    const validate = vi
+      .spyOn(classVariantsService, 'validate')
+      .mockImplementationOnce(async (_task, _params, options) => {
+        options!.onChecked!(0, { ok: true, variant: found[0] });
+        throw Error('transport lost');
+      })
+      .mockImplementationOnce(async (_task, params, options) => {
+        expect(params).toEqual([found[1].params]);
+        options!.onChecked!(0, { ok: true, variant: found[1] });
+        return [{ ok: true, variant: found[1] }];
+      });
+    const solve = vi.spyOn(engine, 'solveVariant');
+    const check = vi.spyOn(engine, 'classVariantFromParams');
+    await open(set);
+    expect(container.textContent).toContain('Не удалось проверить варианты. Повторите попытку.');
+    expect(validate).toHaveBeenCalledTimes(1);
+    expect(query('.print-root')).toHaveLength(0);
+    await click(button('Повторить')!);
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(query('.class-variant')).toHaveLength(2);
+    expect(solve).not.toHaveBeenCalled();
+    expect(check).not.toHaveBeenCalled();
+    expect(button('Печать')?.disabled).toBe(false);
   });
 
   describe('a stored set', () => {

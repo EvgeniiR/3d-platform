@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { radEq, radFromInt } from '../../math/rad';
 import { replay, searchLimits } from '../claim/replay';
+import { compileSectionSymbolicProfile } from '../claim/symbolicTeachingPrototype.testSupport';
+import { SymbolicLimit } from '../claim/boundedCnf';
 import { immutable } from '../claim/identity';
 import { createFiniteSupportArenaCompiler } from '../claim/finiteSupportArena';
 import { sectionRootValueProfileView, createSectionRootValueProfile } from './sectionRootValueProfile';
@@ -49,6 +51,56 @@ describe('fresh current section incumbent embedding', () => {
         provenance: 'owned-declared-current-section-defaults-v1',
         baseline: { depth: 16, goalCorners: 0, auxiliaries: 8 },
       });
+      if (locale === 'ru') {
+        const composed = compileSectionSymbolicProfile(f.profile, {}, { incumbent: result.incumbent });
+        expect(composed.status, 'reason' in composed ? composed.reason : composed.status).toBe('compiled');
+        if (composed.status === 'compiled') {
+          expect(composed.currentIncumbent()).toBe(view);
+          expect(composed.compiled.arena).toBe(view.rootProfile.arena);
+          expect(composed.optimization).toBe(view.rootProfile.optimization);
+          expect(composed.optimization.status).toBe('blocked');
+          expect(composed.currentDrawingBound()).toBeUndefined();
+          expect(composed.features.drawing).toBe(0);
+          const cnf = composed.compiled.cnf,
+            before = cnf.statistics();
+          const bounds = composed.currentTeachingBounds(),
+            after = cnf.statistics();
+          expect(bounds).toMatchObject({ drawing: 0, weightedDrawing: 0 });
+          expect(bounds.arena).toBe(view.rootProfile.arena);
+          expect(bounds.source).toBe(view.rootProfile.source);
+          expect(bounds.optimization).toBe(composed.optimization);
+          expect(bounds.terms).toEqual(composed.features.terms);
+          expect(bounds.terms).not.toBe(composed.features.terms);
+          expect(Object.isFrozen(bounds.terms)).toBe(true);
+          expect(after).toMatchObject({ variables: before.variables, clauses: before.clauses, literals: before.literals });
+          const reservation = after.bytes - before.bytes;
+          expect(reservation).toBeGreaterThan(0);
+          const savedLimits = Object.getOwnPropertyDescriptor(cnf, 'limits')!;
+          Object.defineProperty(cnf, 'limits', { ...savedLimits, value: { ...cnf.limits, bytes: after.bytes + reservation - 1 } });
+          try {
+            expect(() => composed.currentTeachingBounds()).toThrow(SymbolicLimit);
+            expect(cnf.statistics()).toEqual(after);
+          } finally {
+            Object.defineProperty(cnf, 'limits', savedLimits);
+          }
+          const snapshot = Object.getOwnPropertyDescriptor(f.workspace, 'snapshot')!;
+          const reserve = cnf.reserve.bind(cnf);
+          const mutation = vi.spyOn(cnf, 'reserve').mockImplementation((bytes) => {
+            reserve(bytes);
+            Object.defineProperty(f.workspace, 'snapshot', { ...snapshot, value: Object.freeze({ ...snapshot.value }) });
+          });
+          try {
+            expect(() => composed.currentTeachingBounds()).toThrow('Unknown or changed');
+          } finally {
+            Object.defineProperty(f.workspace, 'snapshot', snapshot);
+            mutation.mockRestore();
+          }
+          expect(composed.currentDrawingBound()).toBeUndefined();
+          expect(
+            compileSectionSymbolicProfile(f.profile, {}, { drawingBound: { profile: 'original-section-drawing-bound-v1' } }).status,
+          ).toBe('unsupported');
+        }
+      }
       expect(view.factUniverseBound).toBe('not-certified');
       expect(view.optimization).toBe('not-authorized-by-incumbent-alone');
       expect(Object.isFrozen(view.rating)).toBe(true);
@@ -114,8 +166,13 @@ describe('fresh current section incumbent embedding', () => {
     const result = embedSectionIncumbent(request());
     expect(result.status).toBe('embedded');
     if (result.status !== 'embedded') return;
+    const composed = compileSectionSymbolicProfile(f.profile, {}, { incumbent: result.incumbent });
+    expect(composed.status).toBe('compiled');
+    if (composed.status !== 'compiled') return;
     setAppLocale('en');
     expect(() => sectionIncumbentEmbeddingView(result.incumbent)).toThrow('Unknown or changed');
+    expect(() => composed.currentIncumbent()).toThrow('Unknown or changed');
+    expect(() => composed.currentTeachingBounds()).toThrow('Unknown or changed');
     setAppLocale('ru');
     expect(sectionIncumbentEmbeddingView(result.incumbent).publication.locale).toBe('ru');
   });

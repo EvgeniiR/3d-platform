@@ -535,7 +535,7 @@ export async function waitForStoredWork(page: Page): Promise<void> {
       },
       { message: 'work saved' },
     )
-    .toContain(': на устройстве');
+    .toMatch(/: (?:на устройстве|on this device)(?:$| ·)/);
 }
 
 /** Dragging over the scene: fractions of the canvas, as with a click. */
@@ -1213,14 +1213,21 @@ export function walkthroughEntry(page: Page): Locator {
 }
 
 /**
- * Presses «Разбор решения» and waits for the card; the answer and the steps stay hidden.
+ * Opens the walkthrough, or resumes the freshly restored card already on screen.
  * `tap` is for the interactive board, where the press is a finger and not a mouse click.
  */
 export async function openWalkthrough(page: Page, options: { tap?: boolean; timeout?: number } = {}): Promise<Locator> {
   const entry = walkthroughEntry(page);
-  if (options.tap) await entry.tap();
-  else await entry.click();
   const card = walkthroughCard(page);
+  await expect
+    .poll(async () => (await card.isVisible()) || ((await entry.isVisible()) && (await entry.isEnabled())), {
+      timeout: options.timeout ?? 30_000,
+    })
+    .toBe(true);
+  if (!(await card.isVisible())) {
+    if (options.tap) await entry.tap();
+    else await entry.click();
+  }
   await expect(card).toBeVisible({ timeout: options.timeout });
   await nextFrames(page, 3);
   return card;

@@ -4,8 +4,7 @@ The document and workspace state, the reducer, validation and migration, local s
 
 ## State and persistence
 
-`DocumentState` (`src/app/document.ts`, version and migration chain in `src/app/persist.ts`) has two
-layers.
+`DocumentState` (`src/app/document.ts`, version and migration chain in `src/app/persist.ts`) separates lesson content, preparation and validated solution progress.
 
 - **Lesson content**: UUID, monotonic content revision, the mathematical scene, structured task fields,
   statement mode, length scale, provenance, the manually-edited-figure marker and the set of problem
@@ -20,13 +19,15 @@ layers.
   invalidation of the mathematical question (`PREPARATION_ACTIONS`), and it does not turn a fresh board
   into work (`pristineRevision`).
 
-The boundary is the intent "continue the lesson". Never saved: camera and flights, step-reveal progress,
-answer visibility, "Update answer as you edit", a step's plane on the orthographic drawing, hover,
-selection, modals, tool, gesture. Frame fitting depends on the container (laptop vs board), and reveal
-belongs to the lesson in progress, not to its preparation. `walkthrough` and `lessonCheckpoint` are
-workspace state like `revealed` (D-016); every replaced document ends both. Opening a document restores
-the method but never a computed proof; entering the walkthrough computes the explanation through the
-ordinary `solve` transition, which keeps answer and steps hidden. `expected` exists only in a problem-book
+Bounded language-independent solution choices, original question membership and proof-bound disclosure
+are saved without computed proofs or live session handles. Opening keeps results hidden while the current
+provider reconstructs and validates the selected argument; matching progress restores its steps, answer and
+step plane, while stale or unavailable progress offers explicit recovery under the
+[selected-argument contract](solver-search.md#saved-intent-and-ordinary-argument-selection).
+Progress advances the document revision for ordinary local/cloud/file/share saving without mathematical Undo; catalog publication starts
+neutral. Camera, flights, hover, selection, tools, gestures, incidental windows, live-answer mode and the old
+lesson checkpoint remain workspace state (D-016); a restored walkthrough uses the current drawing as its
+new return baseline. `expected` exists only in a problem-book
 fixture as a test oracle and is never copied into state, storage, exports or shares (D-012, D-091).
 
 **The reducer.** `src/app/store.ts` is the import path of `reducer`, `Action`, `AppState` and the document and
@@ -104,7 +105,9 @@ link's address is consumed in the commit that shows its copy, so following the s
 **Validation and migration.** `parseDocument` reports every finding with its path (D-075): duplicate ids,
 dangling definition references, foreign task fields, degenerate faces, unknown task kinds and unparseable
 expressions reject the document. `src/app/sketchParser.ts` owns independent sketch decoding and
-recovery, clearing malformed illustration with a warning. Preparation is repaired field by field, and
+recovery, clearing malformed illustration with a warning. Preparation and legacy optional solution progress
+are repaired field by field; malformed selected-argument progress or preserved variant sets use
+unreadable-document recovery, and
 a statement reference to a vanished point is a remark, because the platform creates that state itself
 (D-012). Some input fields are optional (ids, revision, provenance, template vertices); the application
 always writes them. A statement may be a string with placeholders (`{figure}`, `{param:a}`, `{field:l1}`),

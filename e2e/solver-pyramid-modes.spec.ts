@@ -67,10 +67,10 @@ async function inspectProof(page: Page, source: RegExp) {
     notes.push((await active.locator('.step__note').textContent())!);
   }
   const stated = formulas.findIndex((line) => source.test(line));
-  const derived = formulas.findIndex((line) => /^(?:OS|SO)=4$/.test(line));
+  const derived = formulas.findIndex((line) => /^(?:OS|SO)\^\{?2\}?=.*=16$/.test(line));
   expect(stated).toBeGreaterThanOrEqual(0);
   expect(derived).toBeGreaterThan(stated);
-  expect(formulas.slice(stated + 1, derived + 1).join('\n')).toMatch(/(?:OS|SO)=.*\\sqrt|(?:OS|SO)\^\{?2\}?=/);
+  expect(formulas.slice(stated + 1, derived + 1).join('\n')).toMatch(/(?:OS|SO)\^\{?2\}?=.*-/);
   expect(notes.join('\n')).toMatch(/Пифагор/);
   expect(formulas.findIndex((line) => line.includes('\\dfrac{12}{5}'))).toBeGreaterThan(derived);
   expect(notes.join('\n')).not.toContain('Длина высоты задана');

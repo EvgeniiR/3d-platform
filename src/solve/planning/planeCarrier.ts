@@ -7,14 +7,13 @@
  */
 import { RAD_ONE, radEq, radIsZero, radSub, type Rad } from '../../math/rad';
 import { vCross, vDot, vIsZero, vSub } from '../../math/vec3';
-import { compare } from '../claim/identity';
 import { planeTriple } from '../claim/planes';
 import { resolvePoint } from '../claim/truth';
 import type { PointId, ProofSnapshot, Triple } from '../claim/types';
 import type { ClaimDemand } from './demandTypes';
 import { MetricSpine } from './metricDemands';
 
-export interface HomotheticRay {
+interface HomotheticRay {
   /** The point of the carrier plane, authored on the ray. */
   readonly through: PointId;
   /** The other end of the ray, which belongs to the reference plane. */
@@ -63,14 +62,4 @@ export function homotheticCarrier(base: ProofSnapshot, plane: string): Homotheti
     rays: rays.map(({ through, image, division }) => ({ through, image, division })) as unknown as HomotheticCarrier['rays'],
     reference: images as unknown as Triple,
   };
-}
-
-/** Every plane of the snapshot that has the homothety form, in a stable order. */
-export function homotheticCarriers(base: ProofSnapshot): readonly HomotheticCarrier[] {
-  return Object.keys(base.planes)
-    .sort(compare)
-    .flatMap((plane) => {
-      const carrier = homotheticCarrier(base, plane);
-      return carrier ? [carrier] : [];
-    });
 }

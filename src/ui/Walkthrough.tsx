@@ -165,10 +165,13 @@ export interface WalkthroughCardProps extends SolutionStatusProps {
   /** “Show in a plane”: stand the flat drawing on a step's own plane. */
   onFlatten?: (step: SolutionStep) => void;
   onMethod: (method: SolutionMethod) => void;
+  onAutomaticSolution?: () => void;
   onRoute: (route: RouteCode | null) => void;
   onCollapse: () => void;
   onExit: () => void;
   onReturnToStart: () => void;
+  onReturnToExploration?: () => void;
+  followBlockedReason?: string;
   dispatch: (action: Action) => void;
 }
 
@@ -211,9 +214,12 @@ export function WalkthroughCard({
   onFlatten,
   onMethod,
   onRoute,
+  onAutomaticSolution,
   onCollapse,
   onExit,
   onReturnToStart,
+  onReturnToExploration,
+  followBlockedReason,
   dispatch,
 }: WalkthroughCardProps): ReactNode {
   const steps = solution?.steps ?? [];
@@ -338,6 +344,7 @@ export function WalkthroughCard({
       <header className="walkthrough__head">
         <h2 className="walkthrough__heading">{tr('Разбор')}</h2>
         <div className="walkthrough__tools">
+          {onReturnToExploration ? <Button onClick={onReturnToExploration}>{tr('Вернуться к исследованию')}</Button> : null}
           {fullscreen.available ? (
             <Button onClick={fullscreen.toggle}>{fullscreen.active ? tr('Выйти из полноэкранного режима') : tr('Во весь экран')}</Button>
           ) : null}
@@ -381,6 +388,9 @@ export function WalkthroughCard({
               onChange={onMethod}
               routes={solution?.routes}
               route={solution?.route}
+              selectedArgument={state.solutionProgress?.walkthrough?.selection.kind === 'argument'}
+              onAutomatic={onAutomaticSolution}
+              routeLabel={solution?.routeLabel}
               routeFallback={solution?.routeFallback === true}
               onRoute={onRoute}
             />
@@ -524,8 +534,11 @@ export function WalkthroughCard({
                 checked={state.exploring}
                 onChange={(value) => dispatch({ type: 'set-exploring', value })}
                 label={tr('Следить за ответом')}
+                disabled={followBlockedReason !== undefined}
               />
-              {state.exploring ? (
+              {followBlockedReason ? (
+                <p className="hint hint--tight">{followBlockedReason}</p>
+              ) : state.exploring ? (
                 <p className="hint hint--tight">
                   {tr('Двигайте точку или меняйте размер — ответ и открытые шаги пересчитаются. Другая правка задачи снова скроет ответ.')}
                 </p>

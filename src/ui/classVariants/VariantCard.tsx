@@ -34,6 +34,7 @@ export function VariantCard({
   withFigure,
   nameLine,
   onReplace,
+  onOpen,
   onRemove,
   register,
 }: {
@@ -44,6 +45,7 @@ export function VariantCard({
   withFigure: boolean;
   nameLine: boolean;
   onReplace: () => void;
+  onOpen?: () => void;
   onRemove: () => void;
   /** Hands the card's element to whoever scrolls to it. */
   register: (element: HTMLLIElement | null) => void;
@@ -58,6 +60,9 @@ export function VariantCard({
           {loose ? <span className="class-variant__chip class-variant__chip--loose">{looseAnswerText(entry.variant)}</span> : null}
         </span>
         <span className="class-variant__actions">
+          <Button variant="ghost" disabled={busy || !onOpen} ariaLabel={tr('Открыть вариант {{0}}', [number])} onClick={onOpen}>
+            {tr('Открыть вариант')}
+          </Button>
           <Button size="sm" variant="ghost" disabled={busy} ariaLabel={tr('Заменить вариант {{0}}', [number])} onClick={onReplace}>
             {tr('Заменить')}
           </Button>

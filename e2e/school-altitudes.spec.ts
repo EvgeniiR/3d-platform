@@ -42,7 +42,7 @@ for (const profile of ['desktop', 'touch-board'] as const) {
       await openWalkthrough(page);
       await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
       const altitude = stepRows(page, 'Середина отрезка BD');
-      const lengths = stepRows(page, 'Длины отрезков BD, BC₁, C₁D');
+      const lengths = stepRows(page, 'Длины отрезков BC₁, C₁D, BD');
       await altitude.locator('button.step').click();
       await expect(page.locator('.scene-label--cue').filter({ hasText: /^H$/ })).toBeVisible();
       await expect(page.locator('.scene-label--cue').filter({ hasText: 'CH' })).toBeVisible();

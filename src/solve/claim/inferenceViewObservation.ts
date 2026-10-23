@@ -4,7 +4,7 @@ import type { InferenceTemplate, InferenceWorkspace } from './inferenceWorkspace
 import type { SchoolContinuationPolicy, SchoolRenderPlan } from './schoolRenderPlanTypes';
 import type { AgendaDiagnostics, Claim, SearchLimits, SearchRequest, SearchResult, SearchStats } from './types';
 
-export const CHECKED_INFERENCE_VIEW_LIMITS = Object.freeze({
+const CHECKED_INFERENCE_VIEW_LIMITS = Object.freeze({
   facts: 512,
   templates: 2048,
   slots: 65536,

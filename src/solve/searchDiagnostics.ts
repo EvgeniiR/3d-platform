@@ -14,7 +14,7 @@ interface AttemptResult {
   readonly stats: SearchStats;
   readonly proof?: { readonly quality?: ProofQuality };
 }
-export interface SolveAgendaSummary {
+interface SolveAgendaSummary {
   readonly inference?: AgendaDiagnostics['inference'];
   readonly ruleCheckMemo?: AgendaDiagnostics['ruleCheckMemo'];
   readonly proposalWork?: AgendaDiagnostics['proposalWork'];

@@ -13,7 +13,7 @@ const TWO_THIRDS = radDiv(radFromInt(2), radFromInt(3))!;
  * An authored face centre is a source claim (`parallelogram-centre`, `triangle-centroid`); its centre theorem turns
  * the claim into the divisions every metric spine reads. The divisions are registered only with that demand.
  */
-export function appendFaceCentres(s: MetricSpine, points: readonly string[]): void {
+function appendFaceCentres(s: MetricSpine, points: readonly string[]): void {
   for (const point of points) {
     const d = s.snapshot.points[point]?.definition;
     if (d?.kind !== 'face-center' || !s.construct(point)) continue;

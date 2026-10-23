@@ -152,7 +152,11 @@ function checkedMeasure(
     goalPolicy: measureGoalPolicy(snapshot, task.question),
   });
   if (!checked.ok) throw Error(JSON.stringify(checked));
-  const rendered = finalizePresentation(renderMeasureSolution(snapshot, checked.proof, MEASURE_RULES, task.question), checked.proof, snapshot);
+  const rendered = finalizePresentation(
+    renderMeasureSolution(snapshot, checked.proof, MEASURE_RULES, task.question),
+    checked.proof,
+    snapshot,
+  );
   const claim = root.outputs[0] as Extract<Claim, { kind: 'triangle-area-sq' | 'tetra-volume-sq' }>;
   return {
     status: 'proved',

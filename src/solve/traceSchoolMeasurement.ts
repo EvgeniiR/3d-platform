@@ -103,7 +103,7 @@ export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): Metho
     certificate.events.map(({ event }) => event),
   );
   if (!described) return continuation('trace-route');
-  const { code } = described;
+  const { code, label } = described;
   // The single candidate finalization already decided the task-order names; the trace method only
   // accepts a proof whose corners carry them and never renders or names it a second time.
   if (outcome.presentation !== 'task-order') return continuation('presentation');
@@ -128,6 +128,7 @@ export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): Metho
     solution: {
       ...schoolSolution,
       route: code,
+      routeLabel: label,
       ...(input.route && routeKey(input.route) !== routeKey(code) ? { routeFallback: true as const } : {}),
     },
   };

@@ -164,9 +164,11 @@ const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
       'area.equilateral',
       'area.heron',
       'area.edge-scale',
+      'area.triangle-homothety',
       'area.regular-fan',
       'section.area-rectangle',
       'section.area-fan',
+      'section.area-interior-fan',
       'section.area-partition',
       'section.area-corner-cuts',
       'section.area-perpendicular-diagonals',
@@ -256,14 +258,14 @@ export function teachingRuleCoverage(spec: Pick<RuleSpec, 'id' | 'family'>): Tea
   if (spec.family === 'definition') return 'definition';
   return IDENTITIES.has(spec.id) ? 'identity' : 'unmapped';
 }
-export interface TeachingEvent {
+interface TeachingEvent {
   readonly owner: string;
   readonly idea: TeachingIdea;
   readonly technique: RuleId;
   readonly premises: readonly EvidenceRef[];
   readonly witnesses: readonly Claim[];
 }
-export interface TeachingIdeaMotif {
+interface TeachingIdeaMotif {
   readonly idea: TeachingIdea;
   readonly events: readonly number[];
   readonly applications: readonly string[];

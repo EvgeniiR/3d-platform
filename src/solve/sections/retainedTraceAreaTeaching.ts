@@ -159,9 +159,9 @@ function rhombus(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeaching
       return [b.pythagorasRow(app as Parameters<typeof b.pythagorasRow>[0])];
     }
     if (d.kind === 'metric.congruent-right-triangles')
-      return [row(app, n => `\\triangle ${d.first.map(n.tex).join('')}\\cong\\triangle ${d.second.map(n.tex).join('')}`)];
+      return [row(app, (n) => `\\triangle ${d.first.map(n.tex).join('')}\\cong\\triangle ${d.second.map(n.tex).join('')}`)];
     if (d.kind === 'metric.equal-segment')
-      return [row(app, n => `${n.line(d.second)}=${n.line(d.first)}=${root(b.length(app, d.second))}`)];
+      return [row(app, (n) => `${n.line(d.second)}=${n.line(d.first)}=${root(b.length(app, d.second))}`)];
     throw Error('Unexpected rhombus metric theorem');
   });
   if (rows.length > 9) throw Error('Rhombus metrics need ordinary rendering');
@@ -437,7 +437,11 @@ function parallelogram(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTe
 }
 
 /** Unknown producers and changed geometric correspondences retain the ordinary theorem templates. */
-export function retainedTraceAreaTeachingModel(snapshot: ProofSnapshot, proof: ReplayedProof, onReject?: (error: unknown) => void): SectionTeachingModel | null {
+export function retainedTraceAreaTeachingModel(
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+  onReject?: (error: unknown) => void,
+): SectionTeachingModel | null {
   if (!SECTION_AUTHORITY.validate(snapshot) || proof.applications.find((a) => a.id === proof.root.app)?.rule !== 'section.area-goal')
     return null;
   try {

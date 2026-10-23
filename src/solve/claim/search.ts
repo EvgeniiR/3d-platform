@@ -373,7 +373,9 @@ function* runSearch(request: SearchRequest<SchoolContinuationPolicy | undefined>
       bounded('facts');
       return;
     }
-    const ids = [...new Set([...selected.flatMap((entry) => entry.candidate.applications), app.id])].sort(compare);
+    // Every cooutput has this same dependency closure. Own it once so candidate
+    // identities and frontier comparisons reuse its immutable serialization.
+    const ids = immutable([...new Set([...selected.flatMap((entry) => entry.candidate.applications), app.id])].sort(compare));
     // Evidence refs keep their exact producers. Independent equal cooutputs may coexist;
     // replay owns ancestor-repeat normalization, construction ownership and full DAG validation.
     const root = { app: app.id, output: 0, fact: factKey(app.outputs[0]) };

@@ -29,7 +29,7 @@ function expectGeneralSource(snapshot: Parameters<typeof sectionCapability>[0]) 
   expect(SECTION_AUTHORITY.validate(snapshot)).toBe(inventory !== null);
 }
 describe('section source authority', () => {
-  it('admits only the three M role orbits and retains original-source replay independently of their future shape proofs', () => {
+  it('admits the declared midpoint role orbits and retains original-source replay independently of their future shape proofs', () => {
     for (const [id, orbit, count, kind] of [
       ['cube-section-hexagon', 'cube-midpoint-hexagon', 3, 'section'],
       ['school-tetrahedron-midpoint-square-section', 'tetrahedron-midpoint-square', 1, 'section'],
@@ -182,7 +182,14 @@ describe('section source authority', () => {
     ].forEach(([a, b], i) =>
       unequal.points.push({ id: ['M', 'N', 'K'][i], name: ['M', 'N', 'K'][i], role: 'aux', def: { kind: 'midpoint', a, b } }),
     );
-    expectGeneralSource(sectionBase(assembleSolveInput({ scene: unequal, slots: { plane: ['M', 'N', 'K'] } })));
+    const unequalBase = sectionBase(assembleSolveInput({ scene: unequal, slots: { plane: ['M', 'N', 'K'] } }));
+    expect(sectionCapability(unequalBase)).toMatchObject({ family: 'midpoint-section', orbit: 'box-midpoint-hexagon' });
+    expect(SECTION_AUTHORITY.validate(unequalBase)).toBe(true);
+    expect(
+      Object.values(unequalBase.sources).some(({ claim }) =>
+        ['regular-polygon', 'section-boundary', 'section-area-sq'].includes(claim.kind),
+      ),
+    ).toBe(false);
     const tetra = templateScene('tetrahedron', { a: '6' });
     ['B', 'C', 'D'].forEach((b, i) =>
       tetra.points.push({ id: ['M', 'N', 'K'][i], name: ['M', 'N', 'K'][i], role: 'aux', def: { kind: 'midpoint', a: 'A', b } }),
@@ -196,6 +203,45 @@ describe('section source authority', () => {
       const scene = templateScene('prism', { n, a: '6', h: '5' });
       expectGeneralSource(sectionBase(assembleSolveInput({ scene, slots: { plane: [...refs] } })));
     }
+  });
+  it('retains the affine box midpoint orbit across unequal dimensions and authored endpoint and anchor orders', () => {
+    for (const [a, b, c] of [
+      ['3', '4', '12'],
+      ['2', '3', '5'],
+      ['3', '3', '5'],
+      ['6', '6', '6'],
+      ['1/2', '2/3', '2'],
+    ] as const)
+      for (const reverse of [false, true]) {
+        const scene = templateScene('box', { a, b, c });
+        [
+          ['A', 'B'],
+          ['B', 'C'],
+          ['C', 'C1'],
+        ].forEach(([first, second], at) =>
+          scene.points.push({
+            id: ['M', 'N', 'K'][at],
+            name: ['M', 'N', 'K'][at],
+            role: 'aux',
+            def: { kind: 'on-line', a: reverse ? second : first, b: reverse ? first : second, t: '1/2' },
+          }),
+        );
+        for (const plane of [
+          ['M', 'N', 'K'],
+          ['K', 'M', 'N'],
+          ['N', 'M', 'K'],
+        ]) {
+          const base = sectionBase(assembleSolveInput({ scene, slots: { plane } }));
+          expect(sectionCapability(base)).toMatchObject({
+            family: 'midpoint-section',
+            orbit: a === b && b === c ? 'cube-midpoint-hexagon' : 'box-midpoint-hexagon',
+            anchors: plane,
+            goalCorners: 3,
+          });
+          expect(SECTION_AUTHORITY.validate(base)).toBe(true);
+          expect(base.sources).toEqual(createFigureSnapshot(scene, base.admission!.selected, base.planes, {})!.sources);
+        }
+      }
   });
   it('admits the first five F rows from original definitions and independently replays their source clauses', () => {
     const rows = [

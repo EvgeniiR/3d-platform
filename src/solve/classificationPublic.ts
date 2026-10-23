@@ -14,10 +14,10 @@ export function classificationOutcome(kind: TaskKind, input: SolveInput): Method
     if (named) return named;
   }
   const search = noSearchDiagnostics(
-      'selected-body-classification',
-      outcome.status,
-      outcome.status === 'proved' ? 'checked-finite-recipe' : outcome.reason,
-    );
+    'selected-body-classification',
+    outcome.status,
+    outcome.status === 'proved' ? 'checked-finite-recipe' : outcome.reason,
+  );
   return outcome.status === 'proved'
     ? {
         ok: true,

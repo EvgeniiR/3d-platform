@@ -10,7 +10,7 @@ import { resolveScene } from '../../model/resolveScene';
 import { loadLibraryTask, type LibraryTask } from '../../tasks/library';
 
 export type Vec = readonly [number, number, number];
-export const EPS = 1e-9;
+const EPS = 1e-9;
 const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const mul = (a: Vec, k: number): Vec => [a[0] * k, a[1] * k, a[2] * k];
@@ -276,11 +276,11 @@ export function segmentPlaneParameter(p1: Vec, p2: Vec, planePoint: Vec, normal:
   return dot(sub(planePoint, p1), normal) / denominator;
 }
 export const planeNormal = (a: Vec, b: Vec, c: Vec): Vec => cross(sub(b, a), sub(c, a));
-export { dist, sub, add, mul, centroid };
+export { dist, sub };
 
 // ---- expectations and answer verification ------------------------------------------------------
 
-export type ExpectedQuantity = 'angle-degrees' | 'length' | 'ratio' | 'area' | 'volume';
+type ExpectedQuantity = 'angle-degrees' | 'length' | 'ratio' | 'area' | 'volume';
 export type AtlasExpectation =
   | { readonly type: 'value'; readonly quantity: ExpectedQuantity; readonly value: number; readonly source: 'coordinate-oracle' }
   | {

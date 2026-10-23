@@ -2,6 +2,7 @@
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { createInferenceWorkspace } from '../claim/inferenceWorkspace';
+import { freezeConstructorCatalogue } from '../planning/constructorCatalogue';
 import { createSupportInterner, supportInterningStats } from '../claim/inferenceSupportInterner';
 import { createFiniteSupportArenaCompiler } from '../claim/finiteSupportArena';
 import { freezeSnapshot, factKey, immutable } from '../claim/identity';
@@ -133,7 +134,7 @@ const planes = {
   'plane:["C","C1","D"]': { triple: ['C', 'D', 'C1'] },
 } as const;
 
-export function newNativeBoxIncumbentFixture() {
+export function newNativeBoxIncumbentFixture(options: { readonly checkedRecords?: boolean } = {}) {
   const input = assembleSolveInput({
     scene: templateScene('box', { a: '3', b: '4', c: '5' }),
     taskKind: 'section',
@@ -142,7 +143,9 @@ export function newNativeBoxIncumbentFixture() {
   const admitted = prepareSectionSource(input, 'section');
   if (admitted.status !== 'ready') throw Error(admitted.reason);
   const { id: _id, ...base } = admitted.base;
-  const snapshot = freezeSnapshot({ ...base, planes });
+  const constructors = options.checkedRecords ? freezeConstructorCatalogue(admitted.base, {}, []) : undefined;
+  if (constructors && !constructors.ok) throw Error('Native fixture constructor catalogue refused');
+  const snapshot = freezeSnapshot({ ...base, planes, ...(constructors?.ok ? { constructors: constructors.catalogue } : {}) });
   const workspace = createInferenceWorkspace(snapshot, admitted.context, SECTION_RULES, SECTION_AUTHORITY);
   const interner = createSupportInterner(workspace.namespace, supportInterningStats());
   const supports: InferenceSupportRef[] = [];

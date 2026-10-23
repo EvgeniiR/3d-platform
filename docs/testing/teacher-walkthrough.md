@@ -129,7 +129,7 @@ Goal: validate first orientation and the main end-to-end preparation workflow.
 4. Confirm that the linked statement names the same lines as the task data and drawing.
 5. Open the solution walkthrough, reveal one step, and inspect its labels and cues on the figure.
 6. Reload the page. Verify that the construction, task, statement, and prepared display
-   settings survive while answer visibility and step progress reset as designed.
+   settings survive; matching saved step and answer disclosure return after fresh proof validation.
 7. Reveal all steps and the answer.
 
 Core screenshots: clean start; complete solution after reload.
@@ -301,17 +301,18 @@ whole flow from the task book to the revealed answer without the keyboard.
 Core screenshots: the answer of a proof with its words; a construction on the drawing; the
 polyhedron on chosen points with its answer.
 
-### 9. Choose a route and present a school solution
+### 9. Choose a route and present a solution
 
-Goal: judge the one-line method block, the choice of route and the presentation of a
-step-by-step school solution, by mouse and then on the classroom board.
+Goal: judge the one-line method block, the choice of trace construction and the presentation of
+its subsequent calculation, by mouse and then on the classroom board.
 
-1. Open “Cube: section through points on AB, AA₁, and C₁D₁” from “Supplement 1”, choose the trace
-   method and open its solution walkthrough. The method line names the method and the route; “Change ▾”
-   opens the method list and the “Solution route” list beside it.
-2. Go through every route: the trace over the faces and the trace over a diagonal section. Reveal
-   all steps of each and read the drawing against the words: every trace and the prolonged edges
-   must lie wholly inside the frame.
+1. Open “Cube: area of a section through C₁ and M parallel to BD₁” from “Supplement 1”, choose the
+   trace method and open its solution walkthrough. The method line names the method and the route;
+   “Change ▾” opens the method list and, for tasks offering alternatives, the “Solution route” list.
+2. Go through the offered routes: the traces through diagonal sections BCD₁A₁, ABC₁D₁ and BDD₁B₁.
+   Reveal all steps of each and read the drawing against the words: every trace and the prolonged
+   edges must lie wholly inside the frame. Check the continuation label against the calculation
+   after the construction; this task continues with coordinates.
 3. Open a task with an equation (a segment between two medians parallel to CM) and read the
    step that sets the unknown.
 4. Press “Solution walkthrough”: the step is large on the card, the drawing keeps the left; step

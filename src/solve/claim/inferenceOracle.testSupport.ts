@@ -15,8 +15,8 @@ export interface InferenceOracleLimits {
   readonly depth: number;
   readonly arity: number;
 }
-export type InferenceOracleLimit = keyof InferenceOracleLimits;
-export interface InferenceOracleStats {
+type InferenceOracleLimit = keyof InferenceOracleLimits;
+interface InferenceOracleStats {
   readonly visits: number;
   readonly products: number;
   readonly emissions: number;

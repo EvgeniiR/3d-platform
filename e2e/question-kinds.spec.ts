@@ -11,6 +11,7 @@ import {
   waitForStoredWork,
   expectMethodAvailable,
   openWalkthrough,
+  walkthroughCard,
   walkthroughEntry,
 } from './helpers';
 
@@ -150,15 +151,22 @@ test('the ratio in which a plane divides a segment: three vertices, two ends, th
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
 });
 
-test('the trace method divides a segment by a trace in a diagonal section, then finds the share by coordinates', async ({ page }) => {
+test('the trace method divides a segment by a trace in a diagonal section, then finds the share by similarity', async ({ page }) => {
   // The geometric argument divides no segment of a plane through three vertices; the trace method does it
   // for a plane given by a point and a parallel line, which only a task-book entry sets.
   await openTaskbookTask(page, 'Куб: плоскость через C₁M параллельно BD₁');
   await chooseMethod(page, 'traces');
   await openWalkthrough(page);
+  // The trace is drawn in the diagonal section BCD₁A₁, which holds BD₁: the method line names it as the route.
+  await expect(walkthroughCard(page).locator('.method-line')).toContainText('через диагональное сечение BCD₁A₁');
   await page.getByRole('button', { name: 'Показать все шаги' }).click();
-  await expect(page.locator('.step__title').filter({ hasText: /^След на диагональном сечении BCD₁A₁ параллелен BD₁$/ })).toHaveCount(1);
-  await expect(page.locator('.step__title').last()).toHaveText('Отношение BK : KC');
+  await expect(page.locator('.step__title')).toHaveText([
+    'Точка пересечения: X',
+    'Доля точки X из подобия',
+    'Точка пересечения: K',
+    'Теорема Фалеса',
+    'Ответ',
+  ]);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__value annotation')).toHaveText(/^BK:KC = 2:1/);
 });

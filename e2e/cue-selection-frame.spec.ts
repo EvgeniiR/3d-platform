@@ -182,7 +182,10 @@ for (const profile of ['desktop', 'touch-board'] as const)
       await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
       const step = stepRows(page, /^Площадь треугольника \S+ по Герону$/).last();
       await step.locator('button.step').click();
-      await expect.poll(async () => (await step.locator('annotation').allTextContents()).join(' ')).toContain('6\\sqrt{26}');
+      // Heron's formula in the form 16S² = 2xy + 2yz + 2zx − x² − y² − z², evaluated to S² = 936 (= 36 · 26), which the
+      // distance step then uses squared.
+      await expect.poll(async () => (await step.locator('annotation').allTextContents()).join(' ')).toContain('=14976');
+      await expect.poll(async () => (await step.locator('annotation').allTextContents()).join(' ')).toContain('S_{BDA_{1}}^{2}=936');
       await expect
         .poll(() =>
           page

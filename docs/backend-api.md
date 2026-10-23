@@ -378,19 +378,26 @@ and `version` markers: the address and the API version make them redundant. The 
 reconstructs the envelope from the response with `envelopeDocument(payload, { createdAt },
 updatedAt)`. The `incompatible` and `sync` fields are local and never travel outward.
 
-Document version 17 introduced `solutionMethod`: `coordinate`, `synthetic`, or `volume`.
+Document version 17 introduces `solutionMethod`: `coordinate`, `synthetic`, or `volume`.
 It is part of the canonical payload and follows the existing byte limit, revision, conflict,
 and immutable-snapshot rules. Legacy documents migrate to `coordinate`; the shared validator
 rejects an unknown code before any write. Version 18 adds `presentation.labelScale`:
-`normal`, `large`, or `huge`. Version 21 adds the optional `classVariants`, the set of problem
-variants a teacher printed or edited: numbers and codes only — `count` (an integer from 2 to 40,
-never below the number of variants), `perPage`, `drawing`, `nameLine` (absent means true), `repeat`, `print`, `basis`, the
-variants and the excluded numbers — at most 40 variants, and a malformed one is dropped with a
-warning rather than failing the document. All of these are
-payload fields only — no endpoint or envelope field is added, and the server stores the payload
-as it arrives. The catalog is the exception: `POST /api/catalog` stores the parsed payload
-without `classVariants`, since a teacher's printing of their own variants is not part of a task
-that others open.
+`normal`, `large`, or `huge`. Version 21 adds optional `classVariants`: numeric givens and print
+settings — `count` (an integer from 2 to 40, never below the number of variants), `perPage`,
+`drawing`, `nameLine` (absent means true), `repeat`, `print`, `basis`, variants and excluded numbers —
+with at most 40 rows and malformed legacy sets dropped with a warning. Version 26 adds bounded
+`solutionProgress`; version 27 protects its closed native exploration profile and action vocabulary
+from older APQ-only readers. Version 28 protects ordinary selected-argument intent and preserved
+variant series: `classVariants.preservation` carries
+`{ profile: 'selected-argument-series-v1', original }`, and each preserved row requires its own
+`argument` selector. Selectors hold complete bounded semantic choices, never computed proofs;
+a missing preservation profile identifies the automatic checking policy, including legacy sets.
+Structurally valid unavailable choices remain saved for explicit recovery, while malformed argument-bearing progress or sets
+reject document reading under the same envelope and byte limits. These remain canonical payload
+fields under the same revision/conflict rules, without an endpoint or envelope change. The catalog
+is the exception: `POST /api/catalog` stores the parsed payload without `classVariants` or
+`solutionProgress`, since private variant sets and solution preparation are not part of a task
+others open.
 
 `payload` is sent as an object. The server parses it with the same `parseDocument`
 (`src/app/persist.ts`) as the client.

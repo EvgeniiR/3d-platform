@@ -3,7 +3,7 @@ import { observePhase } from '../observation';
 import { planeFromPoints, type Plane } from '../../geometry/section';
 import { radIsZero } from '../../math/rad';
 import { vCross, vDot, vIsZero, vSub, type V3 } from '../../math/vec3';
-import { canonicalLine, compare, factKey, immutable, stableKey } from './identity';
+import { canonicalLine, compare, factKey, immutable, isImmutableData, stableKey } from './identity';
 import { compoundWork, isScalarReading } from './compoundWork';
 import { applicationCost } from './policy';
 import { checkedArithmeticWork, type ArithmeticWork } from './arithmeticWork';
@@ -62,6 +62,13 @@ function angleQuantity(target: AngleTarget): string {
   }
 }
 function quantity(snapshot: ProofSnapshot, claim: Claim): string | undefined {
+  const cache = geometry(snapshot).quantities;
+  if (isImmutableData(claim) && cache.has(claim)) return cache.get(claim);
+  const result = computeQuantity(snapshot, claim);
+  if (isImmutableData(claim)) cache.set(claim, result);
+  return result;
+}
+function computeQuantity(snapshot: ProofSnapshot, claim: Claim): string | undefined {
   switch (claim.kind) {
     case 'triangle-area-sq':
       return factKey({ kind: 'polygon-area-sq', cycle: claim.triangle, value: claim.value });
@@ -105,6 +112,8 @@ function internalComputations(app: Application): number {
       return 1; // Subtract and factor the two independently derived chord-square identities.
     case 'section.area-fan':
       return Math.max(0, b.triangles.length - 2);
+    case 'section.area-interior-fan':
+      return Math.max(0, b.cycle.length - 2);
     case 'section.area-partition':
       return Math.max(0, b.parts.length - 2);
     case 'solid.surface-sum': {
@@ -127,13 +136,25 @@ interface Geometry {
   readonly planes: Plane[];
   readonly lineIds: Map<string, number>;
   readonly planeIds: Map<string, number>;
+  readonly carriers: WeakMap<object, Carriers>;
+  readonly quantities: WeakMap<Claim, string | undefined>;
+  givenCarriers?: Carriers;
+  givenQuantities?: ReadonlySet<string>;
 }
 // Geometry is only a clarity measurement: it cannot add a theorem premise or identify two points.
 const geometryCache = new WeakMap<ProofSnapshot, Geometry>();
 function geometry(snapshot: ProofSnapshot): Geometry {
   let result = geometryCache.get(snapshot);
   if (!result) {
-    result = { positions: new Map(), lines: [], planes: [], lineIds: new Map(), planeIds: new Map() };
+    result = {
+      positions: new Map(),
+      lines: [],
+      planes: [],
+      lineIds: new Map(),
+      planeIds: new Map(),
+      carriers: new WeakMap(),
+      quantities: new WeakMap(),
+    };
     geometryCache.set(snapshot, result);
   }
   return result;
@@ -183,6 +204,23 @@ interface Carriers {
   readonly planes: Set<number>;
 }
 function carriers(snapshot: ProofSnapshot, into: Carriers, value: unknown): void {
+  // Replayed immutable branches recur across candidate roots. Cache their inventory,
+  // never a root's union or a mutable caller-owned record.
+  if (value && typeof value === 'object' && isImmutableData(value)) {
+    const cache = geometry(snapshot).carriers;
+    let found = cache.get(value);
+    if (!found) {
+      found = emptyCarriers();
+      collectCarriers(snapshot, found, value);
+      cache.set(value, found);
+    }
+    for (const line of found.lines) into.lines.add(line);
+    for (const plane of found.planes) into.planes.add(plane);
+    return;
+  }
+  collectCarriers(snapshot, into, value);
+}
+function collectCarriers(snapshot: ProofSnapshot, into: Carriers, value: unknown): void {
   if (typeof value === 'string') {
     if (Object.hasOwn(snapshot.planes, value)) {
       const g = geometry(snapshot);
@@ -227,18 +265,23 @@ function emptyCarriers(): Carriers {
 
 /** Shared ledger inventory; a declared plane contributes its plane, not its defining triangle. */
 function givenCarriers(snapshot: ProofSnapshot, root: Claim | undefined): Carriers {
-  const given = emptyCarriers();
-  for (const face of snapshot.figure ? figureFaces(snapshot.figure) : []) {
-    carriers(snapshot, given, { cycle: face });
-    const positions = face.slice(0, 3).map((id) => qualityPosition(snapshot, id));
-    if (positions.every((p): p is V3 => p !== null)) {
-      const plane = planeFromPoints(positions[0], positions[1], positions[2]);
-      if (plane) given.planes.add(planeIdentity(snapshot, plane));
+  const cache = geometry(snapshot);
+  if (!cache.givenCarriers) {
+    const base = emptyCarriers();
+    for (const face of snapshot.figure ? figureFaces(snapshot.figure) : []) {
+      carriers(snapshot, base, { cycle: face });
+      const positions = face.slice(0, 3).map((id) => qualityPosition(snapshot, id));
+      if (positions.every((p): p is V3 => p !== null)) {
+        const plane = planeFromPoints(positions[0], positions[1], positions[2]);
+        if (plane) base.planes.add(planeIdentity(snapshot, plane));
+      }
     }
+    for (const source of Object.values(snapshot.sources)) carriers(snapshot, base, source.claim);
+    if (snapshot.section) carriers(snapshot, base, snapshot.section.plane);
+    cache.givenCarriers = base;
   }
-  for (const source of Object.values(snapshot.sources)) carriers(snapshot, given, source.claim);
+  const given = { lines: new Set(cache.givenCarriers.lines), planes: new Set(cache.givenCarriers.planes) };
   if (root) carriers(snapshot, given, root);
-  if (snapshot.section) carriers(snapshot, given, snapshot.section.plane);
   return given;
 }
 
@@ -294,16 +337,23 @@ function computeProofQuality(snapshot: ProofSnapshot, proof: CheckedDAG, rules: 
   // Public replay also accepts content-checked plain snapshots; caches only retain owned immutable data.
   snapshot = immutable(snapshot);
   const specs = new Map(rules.map((rule) => [rule.id, rule]));
-  const needed = new Set([stableKey([proof.root.app, proof.root.output])]);
-  for (const app of proof.applications) for (const ref of app.premises) needed.add(stableKey([ref.app, ref.output]));
+  const needed = new Map<string, Set<number>>();
+  const consume = (ref: EvidenceRef) => {
+    let slots = needed.get(ref.app);
+    if (!slots) needed.set(ref.app, (slots = new Set()));
+    slots.add(ref.output);
+  };
+  consume(proof.root);
+  for (const app of proof.applications) for (const ref of app.premises) consume(ref);
   const root = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
   const given = givenCarriers(snapshot, root),
     used = emptyCarriers();
-  const givenQuantities = new Set(
+  const inventory = geometry(snapshot);
+  const givenQuantities = (inventory.givenQuantities ??= new Set(
     Object.values(snapshot.sources)
       .map(({ claim }) => quantity(snapshot, claim))
       .filter((key) => key !== undefined),
-  );
+  ));
   const quantities = new Set<string>(),
     points = new Set<string>();
   const virtualPoints = new Map<string, V3>();
@@ -315,10 +365,13 @@ function computeProofQuality(snapshot: ProofSnapshot, proof: CheckedDAG, rules: 
     const spec = specs.get(app.rule);
     if (!spec) throw Error('Missing rule for proof quality');
     // Introduction cost is charged from the unique mathematical points, outside theorem metadata.
+    const consumed = [...(needed.get(app.id) ?? [])]
+      .filter((index) => Number.isInteger(index) && index >= 0 && index < app.outputs.length)
+      .sort((a, b) => a - b);
     const work = compoundWork(
       snapshot,
       app,
-      app.outputs.filter((_, index) => needed.has(stableKey([app.id, index]))),
+      consumed.map((index) => app.outputs[index]),
       (id) => qualityPosition(snapshot, id),
     );
     const primitives = work.techniques?.map((id) => specs.get(id));
@@ -356,8 +409,7 @@ function computeProofQuality(snapshot: ProofSnapshot, proof: CheckedDAG, rules: 
       }
     }
     carriers(snapshot, used, app.binding);
-    for (let output = 0; output < app.outputs.length; output++) {
-      if (!needed.has(stableKey([app.id, output]))) continue;
+    for (const output of consumed) {
       const claim = app.outputs[output];
       carriers(snapshot, used, claim);
       const key = quantity(snapshot, claim);

@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import ts from 'typescript';
 import { expect, test } from 'vitest';
 import config from '../../vite.config';
+import type { Plugin } from 'vite';
 import { sourceFilesIn } from './sourceFiles';
 
 function chunkSelector(worker = false) {
@@ -21,6 +22,69 @@ test('the main thread and worker share the same chunk boundaries and keep locale
   expect(locale).toBeDefined();
   expect(select(resolve('src/i18n/messages.ts'), api)).toBe(locale);
   expect(select(resolve('src/i18n/en.json'), api)).toBe(locale);
+  expect(select(resolve('src/solve/runtime/browserSat.ts'), api)).toBe('solve-runtime');
+  expect(select(resolve('src/solve/runtime/wasm/cadical.mjs'), api)).toBe('solve-runtime');
+  expect(select(resolve('src/solve/claim/resourceClosureEncoding.ts'), api)).toBe('solve-proof');
+});
+
+function bundleHook(name: string) {
+  const plugin = (config.plugins ?? [])
+    .flat()
+    .find((entry) => entry && typeof entry === 'object' && 'name' in entry && entry.name === name) as Plugin | undefined;
+  const hook = plugin?.generateBundle;
+  if (!hook) throw Error(`Missing build gate ${name}`);
+  return (typeof hook === 'function' ? hook : hook.handler) as (
+    this: { error(message: string): never; emitFile(file: unknown): string },
+    options: unknown,
+    bundle: Record<string, unknown>,
+    write: boolean,
+  ) => void;
+}
+
+test('the hosting gate counts bytes for every emitted file, including WASM and worker assets', () => {
+  const gate = bundleHook('bounded-runtime-assets');
+  const context = {
+    error(message: string): never {
+      throw Error(message);
+    },
+    emitFile() {
+      return '';
+    },
+  };
+  for (const bytes of [1899999, 1900000, 1900001]) {
+    for (const file of [
+      { type: 'asset', source: new Uint8Array(bytes) },
+      { type: 'chunk', code: 'x'.repeat(bytes) },
+    ]) {
+      const run = () => gate.call(context, {}, { 'assets/runtime': file }, false);
+      if (bytes <= 1900000) expect(run).not.toThrow();
+      else expect(run).toThrow('1.9 MB');
+    }
+  }
+  expect(() => gate.call(context, {}, { 'assets/worker.js': { type: 'asset', source: 'Я'.repeat(950001) } }, false)).toThrow('1.9 MB');
+});
+
+test('the production bundle explicitly emits every pinned native runtime license notice', () => {
+  const manifest = JSON.parse(readFileSync(resolve('src/solve/runtime/wasm/manifest.json'), 'utf8')) as {
+    licenses: Record<string, string>;
+  };
+  const emitted: { name: string; source: Uint8Array }[] = [];
+  const context = {
+    error(message: string): never {
+      throw Error(message);
+    },
+    emitFile(file: unknown) {
+      emitted.push(file as (typeof emitted)[number]);
+      return '';
+    },
+  };
+  bundleHook('browser-sat-notices').call(context, {}, {}, false);
+  expect(emitted.map((file) => file.name).sort()).toEqual(
+    Object.keys(manifest.licenses)
+      .map((name) => `sat-${name}`)
+      .sort(),
+  );
+  for (const file of emitted) expect(file.source.byteLength).toBeGreaterThan(0);
 });
 
 test('the runtime source graph has no circular dependencies between named chunks', () => {

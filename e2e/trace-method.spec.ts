@@ -8,13 +8,14 @@ import {
   libraryDialog,
   nextFrames,
   openLibraryTaskWithMethod,
+  openStep,
   openTaskbookTask,
   openWalkthrough,
-  stepRows,
   waitForScene,
   walkthroughEntry,
 } from './helpers';
 import { createInitialState, reducer, toDocumentState, type Action, type AppState } from '../src/app/store';
+import { LIBRARY } from '../src/tasks/library';
 
 /*
  * The trace method is a construction the class watches grow: each step draws its own
@@ -79,34 +80,19 @@ test('the trace method builds the hexagonal section step by step and answers lik
   await openWalkthrough(page);
   await expect(page.locator('.answer__value')).toHaveCount(0);
 
-  // The first step: the trace on the base, drawn as the side MN with the given points, and
-  // the edge CD continued to it — the point X the face CC₁D₁D needs is marked where MN is drawn.
+  // The compact school proof of the symmetric hexagon: the corners come from the midlines the premises give,
+  // one idea per step, and each step names its own drawing cues (D-060).
   await page.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
-  await expect(page.locator('.step__title').first()).toHaveText('След на грани ABCD');
-  await expect(stepRows(page).first()).toContainText('след α на этой грани');
-  await expect(stepRows(page).first()).toContainText('Продолжим CD до пересечения со следом — точка X.');
-  await expect(cueLabel(page, 'MN')).toBeVisible();
-  // Its drawing: the continued edge, labelled from the vertex it leaves, and the new point.
-  await expect(cueLabel(page, 'CX')).toBeVisible();
-  await expect(cueLabel(page, 'X')).toBeVisible();
+  await expect(page.locator('.step__title').first()).toHaveText('Середина противоположного ребра');
+  await expect(page.locator('.scene-label--cue').first()).toBeVisible();
   await expect(page.locator('.answer__value')).toHaveCount(0);
-  let revealed = 1;
-
-  // The upper face is parallel to the base: its trace is drawn parallel to MN, which the
-  // step shows beside the new side, instead of continuing another edge.
-  const parallel = stepRows(page, 'След на грани A₁B₁C₁D₁ параллелен MN');
-  for (; revealed < 8 && (await parallel.count()) === 0; revealed += 1) {
-    await page.getByRole('button', { name: 'Следующий шаг', exact: true }).click();
-    await expect(page.locator('.step')).toHaveCount(revealed + 1);
-  }
-  await expect(parallel.locator('button.step')).toHaveClass(/is-active/);
-  await expect(parallel).toContainText('две параллельные плоскости третья пересекает по параллельным прямым');
-  await expect(cueLabel(page, 'MN')).toBeVisible();
-  await expect(page.locator('.steps')).not.toContainText('Продолжаем ребро');
+  await page.getByRole('button', { name: 'Следующий шаг', exact: true }).click();
+  await expect(page.locator('.step')).toHaveCount(2);
+  await expect(page.locator('.step__title').nth(1)).toHaveText('Граница шестиугольного сечения');
+  await expect(page.locator('.answer__value')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  await expect(page.locator('.step__title').last()).toHaveText('Площадь сечения');
-  await expect(page.locator('.steps')).toContainText('Замыкаем многоугольник сечения');
+  await expect(page.locator('.step__title').last()).toHaveText('Площадь правильного шестиугольника');
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   const traced = await page.locator('.answer__value').textContent();
   expect(traced).toContain('12');
@@ -119,24 +105,63 @@ test('the trace method builds the hexagonal section step by step and answers lik
   expect(await page.locator('.answer__value').textContent()).toBe(traced);
 });
 
-test('the trace method builds a diagonal section with a parallel trace', async ({ page }) => {
+test('the trace method joins known vertices into the complete face traces of a diagonal section', async ({ page }) => {
   await openTaskbookTask(page, 'Параллелепипед: диагональное сечение', { exact: true });
   await expectMethodAvailable(page, 'traces', true);
   await chooseMethod(page, 'traces');
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  await expect(page.locator('.step__title').filter({ hasText: 'След на грани A₁B₁C₁D₁ параллелен AC' })).toHaveCount(1);
+  // Every corner is already a box vertex; joining them constructs the face traces without a new auxiliary point.
+  await expect(page.locator('.step__title')).toHaveText([
+    'Полный контур сечения',
+    'Длины сторон сечения',
+    'Площадь прямоугольника сечения',
+  ]);
+  const boundary = await openStep(page, 'Полный контур сечения');
+  await expect(boundary).toContainText('На каждой пересечённой грани получаем полный отрезок пересечения.');
+  await expect(cueLabel(page, 'AC')).toBeVisible();
+  await expect(cueLabel(page, 'CC₁')).toBeVisible();
+  await expect(page.getByTestId('walkthrough').locator('.method-line__route')).toContainText('следами по граням');
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   await expect(page.locator('.answer__value')).toContainText('60');
 });
 
-test('the trace method stays listed with its reason where a parallel would need a proof', async ({ page }) => {
+test('the trace method builds a section by parallel traces and answers like the coordinate argument', async ({ page }) => {
+  // A plane through K parallel to a diagonal section: each face trace is drawn parallel to a known line.
+  await openTaskbookTask(page, 'Куб: площадь сечения через K параллельно диагональному сечению', { exact: true });
+  await expectMethodAvailable(page, 'traces', true);
+  await chooseMethod(page, 'traces');
+  await openWalkthrough(page);
+  await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
+  await expect(page.locator('.step__title').filter({ hasText: 'След на грани A₁B₁C₁D₁ параллелен A₁C₁' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
+  const traced = await page.locator('.answer__value').textContent();
+  await chooseMethod(page, 'coordinate');
+  await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
+  expect(await page.locator('.answer__value').textContent()).toBe(traced);
+});
+
+test('the trace method answers a section parallel to the base by the school proof', async ({ page }) => {
   await openLibraryTaskWithMethod(page, 'Четырёхугольная пирамида: сечение через середины боковых рёбер', 'traces');
+  await expectMethod(page, 'traces');
+  await expect(page.locator('.solution-method__reason')).toHaveCount(0);
+  await openWalkthrough(page);
+  await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
+  await expect(page.locator('.step__title')).toHaveText(['Сечение параллельно основанию', 'Площадь сечения по подобию']);
+});
+
+test('the trace method stays listed with its reason where a parallel would need a proof', async ({ page }) => {
+  // The same section on a polyhedron that is not its template: the midline theorem no longer gives the
+  // parallel to the base, and the construction by faces alone has no second point on a side face.
+  const task = LIBRARY.find((candidate) => candidate.title === 'Четырёхугольная пирамида: сечение через середины боковых рёбер')!;
+  let state = reducer(createInitialState(), { type: 'load-library-task', task });
+  state = reducer(state, { type: 'set-solution-method', method: 'traces' });
+  await openDocument(page, { ...state, scene: { ...state.scene, template: null } });
   await expectMethod(page, 'traces');
   await expect(page.locator('.solution-method__reason')).toContainText('только одна точка секущей плоскости — M');
   await expect(walkthroughEntry(page)).toBeDisabled();
-  await page.getByRole('button', { name: 'Выбрать: Геометрический', exact: true }).click();
-  await expectMethod(page, 'synthetic');
+  await chooseMethod(page, 'coordinate');
+  await expect(walkthroughEntry(page)).toBeEnabled();
 });
 
 test('the trace method builds a section through two points parallel to a line from that line itself', async ({ page }) => {
@@ -145,38 +170,32 @@ test('the trace method builds a section through two points parallel to a line fr
   await chooseMethod(page, 'traces');
   await openWalkthrough(page);
 
-  // K and L share the face ABS: the first trace is the side KL.
+  // The premise gives K and L; the school proof draws the parallel to SC through each of them in the face
+  // that holds the line SC, from the line itself, and then closes the contour from the four corners.
   await page.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
-  await expect(page.locator('.step__title').first()).toHaveText('След на грани ABS');
-  await expect(cueLabel(page, 'KL')).toBeVisible();
-
-  // SC lies in the planes of BCS and ACS, so α meets both in lines parallel to SC — drawn
-  // through L and K from the premise alone, the line SC shown beside each.
-  await page.getByRole('button', { name: 'Следующий шаг', exact: true }).click();
-  const throughL = stepRows(page).nth(1);
-  await expect(throughL.locator('button.step')).toHaveClass(/is-active/);
-  await expect(throughL.locator('.step__title')).toHaveText('След на грани BCS параллелен SC');
-  await expect(throughL).toContainText('Плоскость α параллельна SC по условию, а SC лежит в плоскости грани BCS');
-  await expect(cueLabel(page, 'SC')).toBeVisible();
-  await expect(cueLabel(page, 'LP₁')).toBeVisible();
-  await page.getByRole('button', { name: 'Следующий шаг', exact: true }).click();
-  await expect(page.locator('.step').nth(2).locator('.step__title')).toHaveText('След на грани ACS параллелен SC');
-  await expect(cueLabel(page, 'KP₂')).toBeVisible();
-  await page.getByRole('button', { name: 'Следующий шаг', exact: true }).click();
-  await expect(page.locator('.step').nth(3).locator('.step__title')).toHaveText('След на грани ABC');
-  await expect(page.locator('.steps')).not.toContainText('Продолжаем ребро');
-
+  await expect(page.locator('.step__title').first()).toHaveText('Свойства заданной фигуры');
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  await expect(page.locator('.step__title').last()).toHaveText('Площадь сечения');
+  const parallels = page.locator('.step__title').filter({ hasText: /^Параллель через точку/ });
+  await expect(parallels).toHaveCount(2);
+  const throughK = await openStep(page, 'Параллель через точку');
+  await expect(throughK).toContainText('SC');
+  await expect(cueLabel(page, 'SC')).toBeVisible();
+  await expect(cueLabel(page, 'KP₂')).toBeVisible();
+  const throughL = await openStep(page, 'Параллель через точку (2)');
+  await expect(throughL).toContainText('SC');
+  await expect(cueLabel(page, 'LP₁')).toBeVisible();
+  await expect(page.locator('.step__title').filter({ hasText: 'Полный контур сечения' })).toHaveCount(1);
+  await expect(page.locator('.step__title').last()).toHaveText('Площадь по параллельным основаниям: KLP₁P₂');
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   const traced = await page.locator('.answer__value').textContent();
 
-  // The coordinate argument reaches the very same exact answer. The geometric one does not build this
-  // section from a parallel to a line, so its radio is disabled.
-  await expectMethodAvailable(page, 'synthetic', false);
-  await expectMethodAvailable(page, 'coordinate', true);
-  await chooseMethod(page, 'coordinate');
-  await expect(page.locator('.answer__value')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
-  expect(await page.locator('.answer__value').textContent()).toBe(traced);
+  // The coordinate argument reaches the very same exact answer, and so does the geometric one: the
+  // school proof of the section is the same competition under both names.
+  for (const method of ['coordinate', 'synthetic'] as const) {
+    await expectMethodAvailable(page, method, true);
+    await chooseMethod(page, method);
+    await expect(page.locator('.answer__value')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
+    expect(await page.locator('.answer__value').textContent()).toBe(traced);
+  }
 });

@@ -1,5 +1,5 @@
 /** Explicit inspection boundaries shared by legacy eager enumeration and cooperative cursors. */
-export type InspectionStep<T> = { readonly kind: 'inspected' } | { readonly kind: 'value'; readonly value: T } | { readonly kind: 'done' };
+type InspectionStep<T> = { readonly kind: 'inspected' } | { readonly kind: 'value'; readonly value: T } | { readonly kind: 'done' };
 export interface InspectionCursor<T> {
   step(): InspectionStep<T>;
 }

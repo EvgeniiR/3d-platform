@@ -165,6 +165,21 @@ function closureValid(view: FiniteSupportArenaView, expectedRoots: readonly numb
 }
 
 describe('finite full-cooutput support arena', () => {
+  it('preserves the legacy serialized family and production layout after shared source/model extraction', () => {
+    const workspace = structural([
+      [[], [0]],
+      [[0], [1]],
+    ]);
+    const view = finiteSupportArenaView(accepted(request(workspace, 1, 2)));
+    expect(view.families).toEqual([
+      { id: 0, fact: 1, remainingDepth: 2, productions: [0] },
+      { id: 1, fact: 0, remainingDepth: 1, productions: [1] },
+    ]);
+    expect(view.productions.map(({ id, family, inference, output, children }) => ({ id, family, inference, output, children }))).toEqual([
+      { id: 0, family: 0, inference: 1, output: 0, children: [1] },
+      { id: 1, family: 1, inference: 0, output: 0, children: [] },
+    ]);
+  });
   it.each([1, 2, 7, 64])('matches unchanged independent S0 structural sets at supply%s', (supply) => {
     const workspace = structural([
       [[], [0]],

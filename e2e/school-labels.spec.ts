@@ -161,7 +161,7 @@ for (const profile of ['desktop', 'touch-board'] as const)
       await waitForScene(page);
       for (const [title, stepTitle, label] of [
         ['Тетраэдр: медиана грани и её сторона', 'Длины отрезков AC, AB, BC, AM', 'median-height'],
-        ['Тетраэдр: высота правильного тетраэдра', 'Точка O на прямой AH', 'base-centre'],
+        ['Тетраэдр: высота правильного тетраэдра', 'Перпендикулярные направления DO и AO', 'base-centre'],
       ]) {
         await openTask(page, title);
         await chooseMethod(page, 'synthetic');

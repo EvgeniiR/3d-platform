@@ -8,7 +8,7 @@ export interface SupportInterningLimits {
   readonly keyBytes: number;
   readonly roots: number;
 }
-export const SUPPORT_INTERNING_LIMITS: SupportInterningLimits = Object.freeze({
+const SUPPORT_INTERNING_LIMITS: SupportInterningLimits = Object.freeze({
   nodes: 4096,
   premiseLinks: 32768,
   keyBytes: 1024 * 1024,

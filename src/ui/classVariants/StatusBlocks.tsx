@@ -35,6 +35,35 @@ export function StatusBlocks({ dialog, stored }: { dialog: ClassVariantDialog; s
 
   return (
     <>
+      {dialog.openError ? (
+        <Callout kind="error" live="polite">
+          {dialog.openError}
+        </Callout>
+      ) : null}
+      {stored && entries?.length && !entries[0].variant.argument ? (
+        <Callout kind="info">{tr('Подберите набор заново, чтобы открывать варианты с сохранённым ходом решения.')}</Callout>
+      ) : null}
+      {(search.phase === 'done' || search.phase === 'few') && search.argumentMisses ? (
+        <Callout kind="warning">
+          {tr(
+            'Для {{0}} наборов размеров выбранный ход не удалось подтвердить; эти числа пропущены. Это не означает, что задача не имеет другого решения.',
+            [search.argumentMisses],
+          )}
+        </Callout>
+      ) : null}
+      {(search.phase === 'done' || search.phase === 'few') && search.limit ? (
+        <Callout kind="warning" live="polite">
+          {classVariantsRefusalText(search.limit)}
+        </Callout>
+      ) : null}
+      {dialog.workerError ? (
+        <Callout kind="error" live="polite">
+          <p>{tr('Не удалось проверить варианты. Повторите попытку.')}</p>
+          <Button onClick={dialog.retryWorker}>{tr('Повторить')}</Button>
+        </Callout>
+      ) : dialog.warningsPending ? (
+        <p aria-live="polite">{tr('Проверяем замечания к вариантам…')}</p>
+      ) : null}
       {manualNumbers ? (
         <div className="class-variants__notice">
           <Callout kind="warning">

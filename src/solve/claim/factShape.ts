@@ -8,7 +8,8 @@ export function factShape(claim: Claim | ClaimPattern): string {
     case 'directed-scale': {
       // Discovery identifies the exact vector relation independently of the endpoint spelling.
       // Actual claims keep their authored directions; theorem selectors and replay check them.
-      const first = canonicalLine(claim.first), second = canonicalLine(claim.second);
+      const first = canonicalLine(claim.first),
+        second = canonicalLine(claim.second);
       const reversed = (first[0] !== claim.first[0]) !== (second[0] !== claim.second[0]);
       const scale = reversed ? radNeg(claim.scale) : claim.scale;
       if (compare(stableKey(first), stableKey(second)) > 0 && !radIsZero(scale)) {

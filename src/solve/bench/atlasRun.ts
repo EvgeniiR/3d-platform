@@ -41,7 +41,7 @@ export interface AtlasInput {
 }
 
 /** Coarse figure domain of a template, the denominator axis shared by every input source. */
-export function figureDomain(templateId: string): string {
+function figureDomain(templateId: string): string {
   if (['cube', 'box', 'parallelepiped'].includes(templateId)) return 'cube/box';
   if (['tetrahedron', 'general-tetrahedron'].includes(templateId)) return 'tetrahedron';
   if (['prism', 'trapezoid-prism', 'general-prism'].includes(templateId)) return 'prism';

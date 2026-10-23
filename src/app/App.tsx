@@ -1,3 +1,5 @@
+import { variantSetPayloadSize } from './classVariantDocument';
+import { argumentSelectionKey } from '../solve/argumentSelection/codec';
 import { changeLocale, type AppLocale } from '../i18n/locale';
 import { tr } from '../i18n/messages';
 /** Assembly of the platform: three columns, shared state, autosave. */
@@ -28,7 +30,7 @@ import { resolvePolyhedra } from '../model/polyhedra';
 import { polyhedronSolveInputs } from '../model/polyhedronInputs';
 import { resolveScene } from '../model/resolveScene';
 import { applyTheme, readStoredTheme, storeTheme, type Theme } from './theme';
-import type { ViewportFlags } from '../scene/view';
+import { labelScaleFactor, type ViewportFlags } from '../scene/view';
 import { FIGURE_TARGET, isSectionTask, slotIds } from '../solve/types';
 import { HelpWelcome, useHelpWelcome } from '../ui/HelpWelcome';
 import { OpeningGate } from '../ui/OpeningGate';
@@ -88,6 +90,15 @@ import { useFullscreen } from '../ui/fullscreen';
 import { useRenderModel } from './workspaceView/useRenderModel';
 import { useSceneInteraction } from './workspaceView/useSceneInteraction';
 import { useSolution } from './workspaceView/useSolution';
+import { useSolutionExploration } from './useSolutionExploration';
+import { useSavedSolutionProgress, type SelectedSolution } from './useSavedSolutionProgress';
+import { solutionProgressCompatibility, solutionSourceFingerprint, solutionSourceScene } from './solutionProgress';
+import { captureCompletedExplorationIntent, explorationResume } from './explorationIntent';
+import { ExplorationCard } from '../ui/exploration/ExplorationCard';
+import { ExplorationRemote } from '../ui/exploration/ExplorationRemote';
+import { explorationCues, explorationQuantityText } from '../ui/exploration/presentation';
+import { StatementView } from '../ui/StatementEditor';
+import { statementParts } from '../tasks/statement';
 import { useProjectionModel } from './workspaceView/useProjectionModel';
 import { useCues } from './workspaceView/useCues';
 import { centerLayout } from './workspaceView/centerLayout';
@@ -285,6 +296,13 @@ function ScopedApp({
       : initial;
   });
   const catalog = useCatalogBackend(auth.user?.uid ?? null);
+  const [explorationOpen, setExplorationOpen] = useState(false);
+  const [explorationCollapsed, setExplorationCollapsed] = useState(false);
+  const explorationExpandRef = useRef<HTMLButtonElement>(null);
+  const [selectedExploration, setSelectedExploration] = useState<SelectedSolution | null>(null);
+  const [argumentRecheck, setArgumentRecheck] = useState<{ source: string; selection: string; attempt: number }>();
+  const [solutionDocumentEpoch, setSolutionDocumentEpoch] = useState(0);
+  const focusExplorationEntry = useRef(false);
   const [taskbookReturn] = useState(() => (auth.status === 'signed-in' ? consumeTaskbookReturn() : null));
   const [persistenceModal, setPersistenceModal] = useState<PersistenceModal>(() => (taskbookReturn ? { kind: 'scenes' } : null));
   // What the scene reports about itself: expansion and a frozen transfer. The status line
@@ -328,6 +346,10 @@ function ScopedApp({
     onUnavailable,
     onDocumentApplied: (application, document, previousDocumentId) => {
       setSceneNotes(EMPTY_INK_SESSION);
+      setExplorationOpen(false);
+      setExplorationCollapsed(false);
+      setSelectedExploration(null);
+      setSolutionDocumentEpoch((epoch) => epoch + 1);
       if (application !== 'replacement') return;
       // Reopening the same library preserves its search. A new working lesson starts
       // from the collection appropriate to that document, rather than an old preview.
@@ -400,11 +422,15 @@ function ScopedApp({
    * folded away (and inert) on a narrow window and by its own «Скрыть» button, and a dialog kept in it
    * disappeared with it and came back, unasked, when the column was opened again.
    */
-  const classVariantsTask = useClassVariantsTask(state);
   const [classVariantsOpen, setClassVariantsOpen] = useState(false);
+  const variantsDocumentState = useRef(state);
+  variantsDocumentState.current = state;
   const storeClassVariants = useCallback(
-    (set: ClassVariantsSet | null, options?: { settings?: true }) =>
-      dispatch({ type: 'set-class-variants', set, ...(options?.settings ? { settings: true as const } : {}) }),
+    (set: ClassVariantsSet | null, options?: { settings?: true }) => {
+      const capacity = variantSetPayloadSize(toDocumentState(variantsDocumentState.current), set);
+      dispatch({ type: 'set-class-variants', set, ...(options?.settings ? { settings: true as const } : {}) });
+      return capacity;
+    },
     [dispatch],
   );
   // Temporary live notes belong to this workspace, above the conditionally mounted scene.
@@ -446,8 +472,27 @@ function ScopedApp({
     showLeftColumn,
     toggleLeftPanel,
     toggleRightPanel,
-    foldColumnsForWalkthrough,
-  } = useShellLayout({ hydrated, walkthroughActive: state.walkthrough !== null, cancelStatementPick: cancelStatementScenePick });
+    foldColumnsForExplanation,
+  } = useShellLayout({
+    hydrated,
+    explanationActive: state.walkthrough !== null || explorationOpen,
+    cancelStatementPick: cancelStatementScenePick,
+  });
+  useLayoutEffect(() => {
+    if (!focusExplorationEntry.current || explorationOpen || state.walkthrough !== null) return;
+    if (!rightOpen && !isolatedPanels) return; // The wide problem column is restored in the next commit.
+    const target = rightOpen
+      ? rightColumnRef.current?.querySelector<HTMLElement>('.exploration-entry')
+      : isolatedPanels
+        ? rightToggleRef.current
+        : rightStubRef.current;
+    if (!target || target.closest('[inert]')) return;
+    target.focus({ preventScroll: true });
+    focusExplorationEntry.current = false;
+  }, [explorationOpen, state.walkthrough, rightOpen, isolatedPanels, rightColumnRef, rightToggleRef, rightStubRef]);
+  useLayoutEffect(() => {
+    if (explorationOpen && explorationCollapsed) explorationExpandRef.current?.focus({ preventScroll: true });
+  }, [explorationOpen, explorationCollapsed]);
   const {
     sceneHoverPointId,
     setSceneHoverPointId,
@@ -604,6 +649,33 @@ function ScopedApp({
     onDragEnd: handleDragEnd,
   } = useExactDrag(dispatch, state.scene);
 
+  const solutionSource = useMemo(() => {
+    const candidate = solutionSourceScene(state, state.solutionProgress?.source);
+    return state.solutionProgress?.walkthrough?.selection.kind === 'argument' ||
+      solutionProgressCompatibility(state.solutionProgress, state, candidate) === 'ready'
+      ? candidate
+      : solutionSourceScene(state);
+  }, [
+    state.scene,
+    state.taskKind,
+    state.slots,
+    state.statement,
+    state.walkthrough,
+    state.lessonCheckpoint,
+    state.solutionProgress?.source,
+  ]);
+  const compatibleProgress = useMemo(
+    () =>
+      state.solutionProgress?.walkthrough?.selection.kind === 'argument' ||
+      solutionProgressCompatibility(state.solutionProgress, state, solutionSource) === 'ready'
+        ? state.solutionProgress
+        : null,
+    [state.solutionProgress, state.taskKind, state.slots, state.scale, state.statement, solutionSource],
+  );
+  const ordinaryRecoveryNeeded =
+    compatibleProgress?.walkthrough?.selection.kind === 'argument' ||
+    (!state.solved && compatibleProgress?.walkthrough?.selection.kind === 'ordinary');
+  const resumeExploration = explorationResume(compatibleProgress);
   const {
     outcome,
     methodOptions,
@@ -612,10 +684,15 @@ function ScopedApp({
     readSolution,
     changes,
     exitOffer,
-    framingCues,
-    revealedCues,
-    framingSteps,
-    cues,
+    framingCues: solutionFramingCues,
+    revealedCues: solutionRevealedCues,
+    framingSteps: solutionFramingSteps,
+    cues: solutionCues,
+    solverRequest,
+    explorationRequest,
+    argumentResult,
+    computedSolution,
+    computedDiagnostics,
     prepareExplanation,
     methodsPending,
     selectedMethodUnavailable,
@@ -626,7 +703,82 @@ function ScopedApp({
     opening,
     walkthroughPrepared,
     finishOpening,
-  } = useSolution(state, dispatch, { resolved, geometry, points, bodies, polyhedra });
+  } = useSolution(
+    state,
+    dispatch,
+    { resolved, geometry, points, bodies, polyhedra },
+    selectedExploration,
+    (explorationOpen && !ordinaryRecoveryNeeded) ||
+      (state.solutionProgress?.walkthrough?.selection.kind === 'exploration' && selectedExploration === null),
+    solutionSource,
+    solutionDocumentEpoch,
+    argumentRecheck,
+  );
+  const waitForOrdinaryRecovery =
+    ordinaryRecoveryNeeded &&
+    resumeExploration.status === 'ready' &&
+    resumeExploration.intent &&
+    'kind' in resumeExploration.intent &&
+    !computedSolution;
+  const exploration = useSolutionExploration(
+    explorationRequest && hydrated && !practice && resumeExploration.status === 'ready' && !waitForOrdinaryRecovery
+      ? { ...explorationRequest, constraints: { method: state.solutionMethod } }
+      : null,
+    explorationOpen,
+    () => {
+      setExplorationOpen(false);
+      setExplorationCollapsed(false);
+      setSelectedExploration(null);
+    },
+    resumeExploration.status === 'ready' ? resumeExploration.intent : undefined,
+  );
+  useEffect(() => {
+    if (!selectedExploration || selectedExploration.key === solverRequest?.key) return;
+    setSelectedExploration(null);
+    const savedSelection = state.solutionProgress?.walkthrough?.selection;
+    const canRestore =
+      savedSelection?.kind === 'argument' ||
+      (savedSelection?.kind === 'exploration' && solutionProgressCompatibility(state.solutionProgress, state, solutionSource) === 'ready');
+    if (!canRestore && state.solved) {
+      // A changed unit can keep ordinary reveal intent. A different selected proof cannot
+      // inherit it while the ordinary default is being prepared.
+      dispatch({ type: 'solve' });
+      dispatch({ type: 'set-message', message: tr('Задача изменилась — разбор начнётся заново.') });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedExploration, solverRequest?.key]);
+  const checkedExplorationCues = useMemo(
+    () =>
+      explorationOpen && exploration.status === 'supported' && !exploration.restoring ? explorationCues(exploration.view, points) : [],
+    // Immutable state identity fixes the performed facts. Focusing another open goal cannot refit the camera.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [explorationOpen, exploration.status, exploration.restoring, exploration.view?.state.id, points],
+  );
+  const cues = explorationOpen ? checkedExplorationCues : solutionCues;
+  const explorationGoal = exploration.view?.openGoals.find((goal) => goal.ref.id === exploration.view?.activeGoal?.id);
+  let explorationHintMessage = tr('Проверяем доступные подходы…');
+  if (exploration.status === 'unsupported') {
+    explorationHintMessage = tr('Для этих данных исследование пока недоступно.');
+  } else if (exploration.status === 'cancelled') {
+    explorationHintMessage = tr('Проверка остановлена. Выбранный путь можно проверить и продолжить.');
+  } else if (exploration.status === 'error' || exploration.rejection) {
+    explorationHintMessage = tr('Не удалось продолжить исследование');
+  } else if (exploration.restoring) {
+    explorationHintMessage = tr('Проверяем сохранённый путь…');
+  } else if (explorationGoal && exploration.view) {
+    explorationHintMessage = explorationQuantityText(explorationGoal.quantity, exploration.view, explorationGoal.presentation);
+  } else if (exploration.view?.status === 'complete') {
+    explorationHintMessage = tr('Искомая величина найдена');
+  } else if (exploration.view?.status === 'inconclusive') {
+    explorationHintMessage = tr('Проверка пока не установила доступный путь для этих данных. Это не означает, что у задачи нет решения.');
+  }
+  const explorationHint = explorationOpen ? { mode: tr('Исследовать решение'), message: explorationHintMessage } : undefined;
+  const framingCues = explorationOpen ? checkedExplorationCues : solutionFramingCues;
+  const revealedCues = explorationOpen ? checkedExplorationCues : solutionRevealedCues;
+  const framingSteps = useMemo(
+    () => (explorationOpen ? [checkedExplorationCues] : solutionFramingSteps),
+    [explorationOpen, checkedExplorationCues, solutionFramingSteps],
+  );
   const fullscreen = useFullscreen();
 
   const { drawingBase, projection, projectionText, baseOptions, standingBase, baseKey } = useProjectionModel({
@@ -921,11 +1073,12 @@ function ScopedApp({
    * stays; nothing in the walkthrough is read-only) and remembers whether it was open.
    */
   const openWalkthrough = (): void => {
+    if (savedProgress.restoring) return;
     if (state.walkthrough === null) prepareExplanation();
   };
-  useEffect(() => {
-    if (!walkthroughPrepared || state.walkthrough !== null) return;
-    finishOpening();
+  const prepareExplanationSurface = (): void => {
+    dispatch({ type: 'set-mode', mode: 'select' });
+    dispatch({ type: 'set-active-slot', key: null });
     setSelectedObjects([]);
     setSketchSelections([]);
     abandonSketchRelationPick();
@@ -933,8 +1086,80 @@ function ScopedApp({
     setHoveredObject(null);
     setFigureRoute('overview');
     setContextMenu(null);
-    foldColumnsForWalkthrough();
+    foldColumnsForExplanation();
     cancelStatementScenePick();
+  };
+  const openExploration = (): void => {
+    if (practice || !solverRequest || exploration.status === 'unsupported' || exploration.checking) return;
+    prepareExplanationSurface();
+    if (state.walkthrough !== null) dispatch({ type: 'exit-walkthrough' });
+    setExplorationOpen(true);
+    setExplorationCollapsed(false);
+    if (exploration.status === 'cancelled') exploration.retry();
+  };
+  const presentExploration = (): void => {
+    if (!solverRequest || !exploration.completion || !exploration.view || exploration.busy || exploration.restoring) return;
+    const completion = exploration.completion;
+    const intent = captureCompletedExplorationIntent(exploration.view, completion);
+    if (!intent) return;
+    if (state.solutionProgress?.walkthrough?.selection.kind === 'argument') dispatch({ type: 'automatic-solution-choice' });
+    setSelectedExploration({
+      kind: 'exploration',
+      key: explorationRequest?.key ?? solverRequest.key,
+      solution: completion.solution,
+      intent,
+      evidence: completion.evidence,
+    });
+    setExplorationOpen(false);
+    prepareExplanationSurface();
+    dispatch({ type: 'enter-walkthrough', solve: true });
+  };
+  const classVariantsTask = useClassVariantsTask(
+    state,
+    selectedExploration?.key === solverRequest?.key ? selectedExploration : null,
+    `${state.documentId}:${solutionDocumentEpoch}`,
+    solutionSource,
+  );
+  const savedProgress = useSavedSolutionProgress({
+    state,
+    dispatch,
+    epoch: solutionDocumentEpoch,
+    hydrated: hydrated && !practice,
+    source: solutionSource,
+    request: solverRequest,
+    solution: computedSolution,
+    diagnostics: computedDiagnostics,
+    argumentResult,
+    explorationKey: explorationRequest?.key,
+    onRecheckArgument: () => {
+      const choice = state.solutionProgress?.walkthrough?.selection;
+      if (choice?.kind !== 'argument') return;
+      setArgumentRecheck((previous) => ({
+        source: solutionSourceFingerprint(state, solutionSource),
+        selection: argumentSelectionKey(choice.argument),
+        attempt: (previous?.attempt ?? 0) + 1,
+      }));
+    },
+    ordinaryError:
+      computationError ??
+      (ordinaryRecoveryNeeded && selectedMethodUnavailable
+        ? tr('Сохранённый разбор изменился. Новый разбор начнётся со скрытыми шагами и ответом.')
+        : null),
+    onRetryOrdinary: retryComputation,
+    exploration,
+    explorationOpen,
+    selected: selectedExploration,
+    onSelected: setSelectedExploration,
+    onOpenExploration: () => {
+      setExplorationOpen(true);
+      setExplorationCollapsed(false);
+    },
+    onEnterSurface: prepareExplanationSurface,
+  });
+  useEffect(() => {
+    if (!walkthroughPrepared || state.walkthrough !== null) return;
+    finishOpening();
+    prepareExplanationSurface();
     dispatch({ type: 'enter-walkthrough', solve: !state.solved });
     // Opening is an intent for the exact current computation, not any later task.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1081,6 +1306,10 @@ function ScopedApp({
           title={documentDisplayTitle(state)}
           stored={state.classVariants}
           onStore={storeClassVariants}
+          onOpenDocument={(document) => {
+            setClassVariantsOpen(false);
+            requestDocument(document);
+          }}
           onClose={() => setClassVariantsOpen(false)}
         />
       ) : null}
@@ -1156,6 +1385,7 @@ function ScopedApp({
         ) : null}
       </div>
       <WorkspaceNotices
+        solutionProgressNotice={savedProgress.captureNotice}
         session={session}
         state={state}
         practice={Boolean(practice)}
@@ -1174,7 +1404,10 @@ function ScopedApp({
           leftOpen ? 'workspace--panel-left' : 'workspace--left-closed',
           rightOpen ? 'workspace--panel-right' : 'workspace--right-closed',
           state.walkthrough !== null ? 'workspace--walkthrough' : '',
+          state.walkthrough !== null || explorationOpen ? 'workspace--explanation' : '',
+          explorationOpen ? 'workspace--exploration' : '',
           state.walkthrough === 'collapsed' ? 'workspace--walkthrough-collapsed' : '',
+          state.walkthrough === 'collapsed' || (explorationOpen && explorationCollapsed) ? 'workspace--explanation-collapsed' : '',
         ].join(' ')}
         style={taskPanelWidth.style}
         // How many cues of the shown step the drawings carry: none outside the walkthrough (D-099).
@@ -1194,7 +1427,7 @@ function ScopedApp({
           >
             {tr('Построение')}
           </Button>
-          {!practice && state.walkthrough === null ? (
+          {!practice && state.walkthrough === null && !explorationOpen ? (
             <Button
               buttonRef={rightToggleRef}
               active={rightOpen}
@@ -1350,10 +1583,12 @@ function ScopedApp({
                 {withFigure ? (
                   <ScenePanel
                     active={active}
-                    drawers={`${leftOpen}|${rightOpen}|${state.walkthrough}|${captionKey}|${rightOpen && isolatedPanels ? taskPanelWidth.width : 0}`}
+                    drawers={`${leftOpen}|${rightOpen}|${state.walkthrough}|${explorationOpen}|${captionKey}|${rightOpen && isolatedPanels ? taskPanelWidth.width : 0}`}
                     panelWidth={rightOpen && !isolatedPanels ? taskPanelWidth.width : 0}
                     followDrawers={!drawerOpenedByPress}
-                    layout={state.walkthrough ?? 'full'}
+                    layout={
+                      explorationOpen ? (explorationCollapsed ? 'exploration-collapsed' : 'exploration') : (state.walkthrough ?? 'full')
+                    }
                     controller={sceneController}
                     onReport={setSceneReport}
                     notes={sceneNotes}
@@ -1521,6 +1756,20 @@ function ScopedApp({
                 drag would shift the canvas, and the point would slip from under the finger.
               */}
             <CenterStatus
+              explanationHint={explorationHint}
+              explanationRemote={
+                explorationOpen && explorationCollapsed ? (
+                  <ExplorationRemote
+                    view={exploration.view}
+                    expandRef={explorationExpandRef}
+                    onExpand={() => setExplorationCollapsed(false)}
+                    onClose={() => {
+                      focusExplorationEntry.current = true;
+                      setExplorationOpen(false);
+                    }}
+                  />
+                ) : undefined
+              }
               state={state}
               dispatch={dispatch}
               practice={Boolean(practice)}
@@ -1571,7 +1820,7 @@ function ScopedApp({
               }
             }}
             revealTask={(open) => {
-              if (!open || state.walkthrough !== null) return;
+              if (!open || state.walkthrough !== null || explorationOpen) return;
               setRightOpen(true);
               if (compactShell) setLeftOpen(false);
             }}
@@ -1587,7 +1836,7 @@ function ScopedApp({
             className={`column column--right${practice ? '' : ' column--tabbed'}`}
             id="column-task"
             aria-label={tr('Задача')}
-            inert={!rightOpen || state.walkthrough !== null}
+            inert={!rightOpen || state.walkthrough !== null || explorationOpen}
           >
             <div className="column__head">
               <span>{tr('Задача')}</span>
@@ -1608,6 +1857,7 @@ function ScopedApp({
             <div className="column__scroll">
               <TaskPanel
                 state={state}
+                classVariantsSource={solutionSource}
                 points={points}
                 outcome={outcome}
                 methodOptions={methodOptions}
@@ -1617,7 +1867,12 @@ function ScopedApp({
                 solutionNameConflict={solutionNameConflict}
                 onInspectNameConflict={inspectNameConflict}
                 onRetryComputation={retryComputation}
-                opening={opening}
+                opening={opening || savedProgress.restoring}
+                progressNotice={savedProgress.notice}
+                progressRestoring={savedProgress.restoring}
+                onRetrySavedProgress={savedProgress.retryable ? savedProgress.retry : undefined}
+                onDiscardSavedProgress={savedProgress.discard}
+                onAutomaticSolution={savedProgress.automatic}
                 solveBlocked={isSectionTask(state.taskKind) && sectionTarget === FIGURE_TARGET ? sectionBlocked : null}
                 faces={geometry.faces}
                 resolved={resolved}
@@ -1635,6 +1890,19 @@ function ScopedApp({
                   cancelStatementScenePick();
                 }}
                 onOpenWalkthrough={openWalkthrough}
+                onOpenExploration={practice ? undefined : openExploration}
+                explorationDisabled={savedProgress.restoring || exploration.checking || exploration.status === 'unsupported'}
+                explorationHint={
+                  !taskReady
+                    ? undefined
+                    : exploration.checking
+                      ? tr('Проверяем доступные подходы…')
+                      : exploration.status === 'unsupported'
+                        ? exploration.unsupported === 'method'
+                          ? tr('Для исследования выберите геометрический метод.')
+                          : tr('Для этих данных исследование пока недоступно.')
+                        : undefined
+                }
                 onOpenClassVariants={() => setClassVariantsOpen(true)}
                 dispatch={dispatch}
               />
@@ -1642,7 +1910,7 @@ function ScopedApp({
             {/* Not in the lesson (its panel is the guide's, at a fixed place) and not while
                 the panel is closed: a closed drawer is inert, and the strip must not stay a
                 press area on the drawing. */}
-            {rightOpen && !practice && state.walkthrough === null ? (
+            {rightOpen && !practice && state.walkthrough === null && !explorationOpen ? (
               <PanelResizeHandle
                 width={taskPanelWidth.width}
                 min={taskPanelWidth.min}
@@ -1664,18 +1932,48 @@ function ScopedApp({
         >
           {tr('‹ Задача')}
         </button>
-        {cardShown ? (
+        {explorationOpen ? (
+          <ExplorationCard
+            scale={labelScaleFactor(state.presentation.labelScale) / labelScaleFactor('normal')}
+            collapsed={explorationCollapsed}
+            onCollapse={() => setExplorationCollapsed(true)}
+            statement={
+              <StatementView
+                parts={statementParts(
+                  state,
+                  geometry.faces.map((face) => face.ids),
+                )}
+                activePointId={sceneHoverPointId}
+                onFocus={setStatementReference}
+              />
+            }
+            snapshot={exploration}
+            onClose={() => {
+              focusExplorationEntry.current = true;
+              setExplorationOpen(false);
+            }}
+            onFocus={exploration.focus}
+            onChoose={exploration.choose}
+            onBacktrack={exploration.backtrack}
+            onComplete={exploration.complete}
+            onCancel={exploration.cancel}
+            onRetry={exploration.retry}
+            onPresent={presentExploration}
+            onResume={exploration.resumePrefix}
+          />
+        ) : null}
+        {cardShown && !explorationOpen ? (
           <WalkthroughCard
             state={state}
             outcome={outcome}
             solution={readSolution}
             methodOptions={methodOptions}
             methodsPending={methodsPending}
-            computationPending={computationPending}
-            computationError={computationError}
+            computationPending={computationPending || (savedProgress.restoring && !savedProgress.notice)}
+            computationError={savedProgress.notice ?? computationError}
             solutionNameConflict={solutionNameConflict}
             onInspectNameConflict={inspectNameConflict}
-            onRetryComputation={retryComputation}
+            onRetryComputation={savedProgress.retryable ? savedProgress.retry : retryComputation}
             ready={taskReady}
             faces={geometry.faces}
             sceneHoverPointId={sceneHoverPointId}
@@ -1686,10 +1984,23 @@ function ScopedApp({
             onLookAlong={practice ? undefined : lookAlong}
             onFlatten={practice ? undefined : flatten}
             onMethod={(method) => dispatch({ type: 'set-solution-method', method })}
+            onAutomaticSolution={savedProgress.automatic}
             onRoute={(route) => dispatch({ type: 'set-solution-route', route })}
             onCollapse={() => dispatch({ type: 'set-walkthrough-view', view: 'collapsed' })}
             onExit={() => dispatch({ type: 'exit-walkthrough' })}
             onReturnToStart={() => dispatch({ type: 'return-to-walkthrough-start' })}
+            followBlockedReason={
+              selectedExploration && selectedExploration.key === solverRequest?.key
+                ? tr(
+                    'Для выбранного пути автоматическое обновление недоступно. Изменение данных начнёт новый разбор со скрытыми шагами и ответом.',
+                  )
+                : undefined
+            }
+            onReturnToExploration={
+              !practice && state.solutionProgress?.exploration && exploration.view && exploration.status !== 'unsupported'
+                ? openExploration
+                : undefined
+            }
             dispatch={dispatch}
           />
         ) : null}

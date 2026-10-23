@@ -26,9 +26,9 @@ import { solve } from './solvers';
 import type { Pt, SolutionMethod, TaskKind } from './types';
 import { at, combos, cross, degrees, dot, len, spread, sub, world, type Vec, type World } from './worlds.testSupport';
 
-export const METHODS: SolutionMethod[] = ['coordinate', 'synthetic', 'volume'];
+const METHODS: SolutionMethod[] = ['coordinate', 'synthetic', 'volume'];
 /** The trace method answers the two plane-and-segment questions where the segment is on an edge, and refuses elsewhere. */
-export const methodsOf = (kind: TaskKind): SolutionMethod[] =>
+const methodsOf = (kind: TaskKind): SolutionMethod[] =>
   kind === 'segment-plane-ratio' || kind === 'segment-plane-length' ? [...METHODS, 'traces'] : METHODS;
 
 /** Every template the school arguments support, at proportions that are not all alike. */
@@ -103,7 +103,7 @@ export function spaces(world: World): [TaskKind, Record<string, string[]>[]][] {
  * notion of which method applies. `section` has no single number to compare and is left to
  * the agreement check.
  */
-export function truth(kind: TaskKind, p: Record<string, Vec[]>): { value: number; unit: 'deg' | 'num' } | null {
+function truth(kind: TaskKind, p: Record<string, Vec[]>): { value: number; unit: 'deg' | 'num' } | null {
   switch (kind) {
     case 'angle-lines': {
       const u = sub(p.l1[1], p.l1[0]),

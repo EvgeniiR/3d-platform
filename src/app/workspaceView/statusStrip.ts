@@ -24,6 +24,8 @@ export interface StripStatus {
   mode: string | null;
   message: string | typeof SOLVED_LINE;
   kind: StripKind;
+  /** An explanation surface may replace only the ordinary task guidance. */
+  taskFallback?: true;
 }
 
 /** A point field waiting for its points. */
@@ -254,13 +256,13 @@ export function stripStatus(input: StripInput): StripStatus {
     if (contextual) return status(contextual.mode, contextual.message, 'action');
   }
   if (input.task.ready) {
-    if (input.task.pending) return status(null, tr('Подготавливаем решение…'));
+    if (input.task.pending) return { ...status(null, tr('Подготавливаем решение…')), taskFallback: true };
     if (input.task.methodUnavailable) return status(null, input.taskPanelHint(tr('Выберите доступный метод')), 'warning');
     // The task is already solved — calling to press «Разбор решения» is dishonest, on the lesson
     // screen too. A stale answer does not come through here: the edit that made it stale
     // cleared `solved` with it, so the strip falls to the «Разбор решения» line below.
-    if (input.task.solutionReadable) return status(null, SOLVED_LINE);
-    return status(null, input.taskPanelHint(tr('«Разбор решения»')));
+    if (input.task.solutionReadable) return { ...status(null, SOLVED_LINE), taskFallback: true };
+    return { ...status(null, input.taskPanelHint(tr('«Разбор решения»'))), taskFallback: true };
   }
   return status(
     null,

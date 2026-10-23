@@ -5,6 +5,7 @@ import { FIGURE_TARGET, slotIds, type SlotValue, type TaskKind } from '../solve/
 import { statementReferences } from '../tasks/statement';
 import type { StatementState } from './document';
 import type { AppState } from './store';
+import type { StoredSolutionSource } from './solutionProgressTypes';
 
 /**
  * What the teacher drew during the solution walkthrough that the question does not reach
@@ -227,9 +228,31 @@ export function withoutLessonAdditions(scene: Scene, excluded: LessonAdditions):
 
 type QuestionViewSource = Pick<AppState, 'scene' | 'walkthrough' | 'lessonCheckpoint' | 'taskKind' | 'slots' | 'statement'>;
 
+const sourceSeeds = new WeakMap<Scene, WeakMap<StoredSolutionSource, Scene>>();
+
+/** Reuses the ordinary reachability closure over current definitions and untrusted saved membership. */
+export function sourceSceneFromMembership(
+  state: Pick<AppState, 'scene' | 'taskKind' | 'slots' | 'statement'>,
+  source: StoredSolutionSource,
+): Scene {
+  let seeds = sourceSeeds.get(state.scene);
+  if (!seeds) sourceSeeds.set(state.scene, (seeds = new WeakMap()));
+  let seed = seeds.get(source);
+  if (!seed) {
+    seed = { ...state.scene };
+    for (const key of ['points', 'segments', 'circles', 'polyhedra', 'sections', 'bodies'] as const) {
+      const included = new Set(source[key]);
+      Object.assign(seed, { [key]: state.scene[key].filter(({ id }) => included.has(id)) });
+    }
+    seeds.set(source, seed);
+  }
+  return withoutLessonAdditions(state.scene, excludedLessonAdditions(state.scene, seed, state.taskKind, state.slots, state.statement));
+}
+
 /** What questions and solvers read: the scene itself outside the walkthrough. */
 export function questionView(state: QuestionViewSource): Scene {
   if (state.walkthrough === null || state.lessonCheckpoint === null) return state.scene;
+  if (state.lessonCheckpoint.questionSource) return sourceSceneFromMembership(state, state.lessonCheckpoint.questionSource);
   const excluded = excludedLessonAdditions(
     state.scene,
     state.lessonCheckpoint.document.scene,

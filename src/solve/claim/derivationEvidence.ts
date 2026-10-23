@@ -27,14 +27,14 @@ import { vEq } from '../../math/vec3';
 import { RAD_ONE, radDiv, radEq, radIsZero, radNeg, radSqrt, radSub, type Rad } from '../../math/rad';
 import { isNumericTerm, readTexQuantity, type NamedQuantity } from './texArithmetic';
 import type { Application, Claim, ProofSnapshot, RenderedProof, ReplayedProof } from './types';
-import { consumedSlots } from '../templates/math';
+import { consumedSlots } from './replay';
 
 /**
  * A computed quantity, an operand or a witness the displayed argument omits. Unlike a missing stage or name this is
  * a defect of completeness, not of structure: a competition prefers any rival without it and publishes a rival
  * with it only when no complete one exists.
  */
-export class DerivationGap extends Error {}
+class DerivationGap extends Error {}
 
 /** Rules whose conclusions are the statement itself or a definition: nothing to derive. */
 export const stated = (rule: string) => rule === 'source.admit' || rule.startsWith('definition.') || rule.startsWith('construction.');
@@ -61,7 +61,7 @@ function angleDegrees(claim: Extract<Claim, { kind: 'angle' }>): readonly number
   return base.filter((degrees) => (degrees === 90 ? sign === 0 : degrees < 90 ? sign > 0 : sign < 0));
 }
 /** The exact numbers an argument may write for a scalar conclusion. */
-export function valueReadings(claim: Claim): readonly Rad[] {
+function valueReadings(claim: Claim): readonly Rad[] {
   const value = scalarValue(claim);
   if (!value) return [];
   const readings: Rad[] = [value];
@@ -97,7 +97,7 @@ export function valueReadings(claim: Claim): readonly Rad[] {
   return readings;
 }
 /** What the reader sees for a scalar conclusion: every exact way the argument may write its value. */
-export function valueForms(claim: Claim): readonly string[] {
+function valueForms(claim: Claim): readonly string[] {
   const value = scalarValue(claim);
   if (!value) return [];
   const forms = new Set<string>(valueReadings(claim).map(radToTex));
@@ -106,13 +106,13 @@ export function valueForms(claim: Claim): readonly string[] {
   return [...forms];
 }
 /** A displayed number token: `4` is not part of `14`, `1.5` or `\\dfrac{4}{7}` read as a bare `4`. */
-export const tokens = (form: string) =>
+const tokens = (form: string) =>
   new RegExp(`(?<![0-9.{^_\\\\])${form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![0-9}]|\\.[0-9]|\\\\sqrt|\\\\dfrac)`);
 export const shown = (lines: readonly string[], forms: readonly string[]) =>
   lines.some((line) => forms.some((form) => tokens(form).test(line)));
 
 /** The points a qualitative conclusion is about, which its stage must draw; a drawn plane cue shows its outline. */
-export function ownPoints(claim: Claim): readonly string[] {
+function ownPoints(claim: Claim): readonly string[] {
   switch (claim.kind) {
     case 'in-plane':
     case 'not-in-plane':
@@ -141,7 +141,7 @@ const RATIO = new Set(['division', 'directed-scale', 'parallel-triangles']);
 const WITNESSED = /^(perpendicular|projection)\./;
 
 /** The points whose displayed names a statement of the claim must carry, when the claim is written by its objects. */
-export type ObjectLabel =
+type ObjectLabel =
   | { readonly kind: 'segment'; readonly ends: readonly [string, string] }
   | { readonly kind: 'points'; readonly points: readonly string[]; readonly symbols?: readonly string[] };
 
@@ -163,7 +163,7 @@ const SYMBOL = /^[A-Za-z](?:_(?:\{(.*)\}|([0-9A-Za-z-])))?$/;
 const DISTANCES = new Set(['distance-sq', 'distance-to-line-sq', 'distance-between-lines-sq']);
 const AREAS = new Set(['triangle-area-sq', 'polygon-area-sq', 'section-area-sq']);
 
-export function objectLabel(claim: Claim, context: { root?: boolean; section?: boolean } = {}): ObjectLabel | null {
+function objectLabel(claim: Claim, context: { root?: boolean; section?: boolean } = {}): ObjectLabel | null {
   const label = pointLabel(claim);
   const symbols =
     (context.root ? ROOT_SYMBOLS[claim.kind] : undefined) ?? (context.section && AREAS.has(claim.kind) ? SECTION_AREA_SYMBOLS : undefined);

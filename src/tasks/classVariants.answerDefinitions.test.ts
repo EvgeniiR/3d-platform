@@ -22,7 +22,7 @@ function task(scale: MeasureScale = { kind: 'plain' }): ClassVariantsTask {
     type: 'load-library-task',
     task: LIBRARY.find((t) => t.id === 'cube-distance-point-plane')!,
   });
-  return { ...state, scale, solutionMethod: 'coordinate' };
+  return { ...state, scale, solutionMethod: 'coordinate', legacyVariants: true };
 }
 
 // DTO propagation stand-ins only. No claim that the variants shape grammar admits scalar aliases.

@@ -111,7 +111,8 @@ export function cancelPendingConstructionTransaction(state: AppState): AppState 
  * no such edit, so settling the construction for them buys nothing and costs the teacher
  * their work — turning «Привязка к сетке» on halfway through a polyline used to delete its
  * first endpoint and drop the whole chain, which is the opposite of what a switch standing
- * over the drawing promises. The status timer has always been on this list for the same
+ * over the drawing promises. A background progress publication changes no geometry or history.
+ * The status timer has always been on this list for the same
  * reason: the four-second message clear must not erase a first endpoint while the teacher is
  * still choosing the second one.
  *
@@ -124,8 +125,9 @@ const TRANSACTION_NEUTRAL: readonly Action['type'][] = [
   'set-sketch-anchor-snap',
   'set-sketch-grid-snap',
   'set-sketch-draw-kind',
-  // The label report and a fold of the walkthrough card touch neither the scene nor the history.
+  // Label reports, progress publication and a card fold touch neither geometry nor history.
   'sync-solution-labels',
+  'set-solution-progress',
   'set-walkthrough-view',
 ];
 

@@ -1,8 +1,9 @@
+import { publishPointPlaneArgument } from './publish';
 import { constructionSchedule } from '../planning/constructionSchedule';
 /** Registry-injected point-plane adapter. Semantic output is finished once by the production boundary. */
 import { radEq, type Rad } from '../../math/rad';
 import { compete, type CandidateAccounting, type ProofSelection } from '../claim/competition';
-import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
+import { presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import { planeTriple } from '../claim/planes';
 import { stableKey } from '../claim/identity';
 import { searchLimits } from '../claim/replay';
@@ -25,7 +26,7 @@ import type { Solution, SolveInput } from '../types';
 import { preparePointPlane, type PointPlanePreparation, type PreparedPointPlaneTask } from './prepare';
 import { pointPlaneMethodPolicy } from './pointPlaneMethodPolicy';
 import { POINT_PLANE_RENDER_POLICY, renderPointPlaneSolution } from './templates';
-import { DISTANCE_RENDER_POLICY, renderDistanceSolution } from '../templates/distanceMath';
+import { DISTANCE_RENDER_POLICY } from '../templates/distanceMath';
 import { recipeFamily } from '../planning/recipeAlternatives';
 import { focusRules } from '../planning/focus';
 import { focusPointPlaneRules } from './ruleDemands';
@@ -174,16 +175,7 @@ export function solvePreparedPointPlane(task: PreparedPointPlaneTask, options: P
     finalize: (plan, proof, renderPlan) => {
       const prepared = plans.find((item) => (item.recipe?.id ?? item.argumentPlan) === plan.id)!;
       if ('kind' in renderPlan) throw Error('Unexpected school continuation plan');
-      const rendered = prepared.recipe
-        ? renderDistanceSolution(
-            prepared.snapshot,
-            proof,
-            options.rules,
-            { kind: 'distance-point-plane', point: prepared.roles.target, plane: prepared.roles.targetPlane },
-            renderPlan,
-          )
-        : renderPointPlaneSolution(prepared.snapshot, proof, options.rules, prepared.roles, renderPlan);
-      return finalizePresentation(rendered, proof, prepared.snapshot);
+      return publishPointPlaneArgument(prepared, proof, options.rules, renderPlan);
     },
     gaps: presentationGaps,
   });

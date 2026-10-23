@@ -3,11 +3,14 @@ import { expect, test } from './fixtures';
 import { chooseMethod, openTaskbookTask, openWalkthrough, waitForScene, waitForStoredWork, walkthroughCard } from './helpers';
 
 /**
- * The route of a solution (stage 7, R2): the section of §8 through points on AB, AA₁ and C₁D₁, argued by
- * traces. The default route stays on the faces; the other builds one trace in the diagonal section ABC₁D₁.
+ * The route of a solution (stage 7, R2): the section of the cube through C₁ and M parallel to BD₁, argued by
+ * traces. The plane is given by a parallel, so the trace is drawn in a diagonal section holding BD₁; the cheapest
+ * is BCD₁A₁ (the default), the textbook's own is ABC₁D₁. The trace method lists routes where it continues a
+ * construction of its own; a section that a school proof settles with no alternative lists none.
  * The choice lives inside the one-line method disclosure, as a native list.
  */
-const TASK = 'Куб: сечение через точки на AB, AA₁ и C₁D₁';
+const TASK = 'Куб: площадь сечения через C₁ и M параллельно BD₁';
+const DEFAULT = 'через диагональное сечение BCD₁A₁';
 const SECOND = /^следами через диагональное сечение ABC₁D₁$/;
 
 async function openTask(page: Page): Promise<void> {
@@ -48,7 +51,7 @@ test('the route list sits inside the method disclosure, names the default and is
   await expect(routeList(page)).toHaveCount(0);
   await openWalkthrough(page);
   // The line says the method and the route; the list is folded away with the rest of the choice.
-  await expect(walkthroughCard(page).locator('.method-line')).toContainText('следами по граням');
+  await expect(walkthroughCard(page).locator('.method-line')).toContainText(DEFAULT);
   await expect(routeList(page)).toHaveCount(0);
   await page.getByRole('button', { name: /^Сменить/ }).click();
   await expect(routeList(page)).toBeVisible();
@@ -79,7 +82,7 @@ test('switching to the other route shows its steps and the same answer, and rese
   await page.getByRole('button', { name: /^Сменить/ }).click();
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
   const titles = await page.locator('.step__title').allTextContents();
-  expect(titles[1]).toBe('След на диагональном сечении ABC₁D₁');
+  expect(titles[1]).toBe('След на диагональном сечении ABC₁D₁ параллелен BD₁');
   expect(titles).not.toEqual(first);
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   expect(await page.locator('.answer__value').textContent()).toBe(answer);
@@ -98,7 +101,7 @@ test('the chosen route survives a reload; the default is stored as no choice', a
   await expect(routeList(page).locator('option:checked')).toHaveText(SECOND);
   // Back to the default: the line follows the cheapest route again.
   await routeList(page).selectOption({ index: 0 });
-  await expect(walkthroughCard(page).locator('.method-line')).toContainText('следами по граням');
+  await expect(walkthroughCard(page).locator('.method-line')).toContainText(DEFAULT);
 });
 
 test('a stored route that no longer fits says so quietly beside the list and shows the default', async ({ page }) => {

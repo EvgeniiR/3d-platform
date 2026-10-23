@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { parseExact } from '../../math/parse';
 import { v3int } from '../../math/vec3';
 import { freezeSnapshot } from './identity';
-import { holds, resolvePlane, resolvePoint } from './truth';
-import type { PointRecord } from './types';
+import { claimPoints, holds, resolvePlane, resolvePoint } from './truth';
+import type { ClaimPattern, PointRecord } from './types';
 const q = parseExact;
 const fixed = (x: number, y: number, z: number): PointRecord => ({
   origin: 'given',
@@ -11,6 +11,39 @@ const fixed = (x: number, y: number, z: number): PointRecord => ({
 });
 const points = { A: fixed(0, 0, 0), B: fixed(2, 0, 0), C: fixed(2, 2, 0), D: fixed(0, 2, 0), S: fixed(0, 0, 3) };
 describe('exact truth without logical admission', () => {
+  it('projects complete object references from value-free requests and rejects absent planes', () => {
+    const snapshot = freezeSnapshot({
+      points,
+      planes: { base: { triple: ['A', 'B', 'C'] }, alias: { triple: ['A', 'B', 'D'] } },
+      sources: {},
+      reservedNames: [],
+    });
+    const requests: readonly ClaimPattern[] = [
+      { kind: 'distance-sq', point: 'S', plane: 'alias' },
+      { kind: 'section-area-sq', plane: 'base', cycle: ['A', 'B', 'C', 'D'] },
+      { kind: 'planes-perpendicular', first: 'base', second: 'alias' },
+      { kind: 'angle', target: { kind: 'line-plane', line: ['A', 'S'], plane: 'alias' } },
+      { kind: 'angle', target: { kind: 'planes', first: 'base', second: 'alias' } },
+      { kind: 'length-sq', segment: ['A', 'S'] },
+    ];
+    for (const request of requests) expect(claimPoints(snapshot, request).length).toBeGreaterThan(0);
+    // These are references, not assertions that the requested metric or perpendicularity holds.
+    const foreign: readonly ClaimPattern[] = [
+      { kind: 'in-plane', point: 'A', plane: 'MISSING' },
+      { kind: 'distance-sq', point: 'S', plane: 'MISSING' },
+      { kind: 'section-area-sq', plane: 'MISSING', cycle: ['A', 'B', 'C', 'D'] },
+      { kind: 'planes-parallel', first: 'MISSING', second: 'base' },
+      { kind: 'planes-parallel', first: 'base', second: 'MISSING' },
+      { kind: 'planes-perpendicular', first: 'base', second: 'MISSING' },
+      { kind: 'parallel-plane-directions', first: 'MISSING', second: 'base' },
+      { kind: 'angle', target: { kind: 'line-plane', line: ['A', 'S'], plane: 'MISSING' } },
+      { kind: 'angle', target: { kind: 'planes', first: 'MISSING', second: 'base' } },
+      { kind: 'angle', target: { kind: 'planes', first: 'base', second: 'MISSING' } },
+      { kind: 'in-plane', point: 'A', plane: '__proto__' },
+    ];
+    for (const request of foreign) expect(() => claimPoints(snapshot, request)).toThrow('Unknown plane definition');
+  });
+
   it('reconstructs relative points and carriers, rejecting cyclic or absent definitions', () => {
     const snapshot = freezeSnapshot({
       points: {

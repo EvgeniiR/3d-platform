@@ -3,7 +3,7 @@
  *
  * This file is the public surface; the work lives in `store/`: the state and action types, one
  * module of handlers per area (figure, objects, tools, sections, sketch, task, walkthrough,
- * presentation, document), and the layers around them (transactions, invariants, undo) that
+ * presentation, document, solution progress), and the layers around them (transactions, invariants, undo) that
  * `reducer` composes. Importers keep using this path.
  */
 export type { Action } from './store/actions';

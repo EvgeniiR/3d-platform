@@ -1,6 +1,7 @@
 /** Comparing the mathematical question before and after an action: what the exploration follows and what invalidates a solution. */
 import { questionScene, questionShape } from '../questionScene';
 import { questionView } from '../lessonAdditions';
+import { solutionProgressCompatibility, solutionSourceScene } from '../solutionProgress';
 import type { Scene } from '../../model/types';
 import { sameSlotValue, type SlotValue } from '../../solve/types';
 import type { AppState } from './types';
@@ -19,18 +20,22 @@ export function sameTaskSlots(one: Record<string, SlotValue>, two: Record<string
 
 /**
  * The parts of a state that make up the mathematical question. The statement is among them
- * for one reason: inside the walkthrough a token that names an object the teacher drew
- * makes that object part of the question (`excludedLessonAdditions`).
+ * for one reason: a token naming a drawn object makes it part of a retained original
+ * question (`excludedLessonAdditions`), inside a walkthrough or a saved exploration.
  */
 type QuestionParts = Pick<AppState, 'scene' | 'taskKind' | 'slots' | 'statement'>;
 
 /**
  * The scene the question is read from for these parts, in the walkthrough that `state` is in:
- * the scene itself outside it, and inside it without the drawing the question does not name
- * (D-024). Every comparison of two questions in this file goes through here, so none of them
- * can take a lesson addition for an edit of the question.
+ * a matching saved source keeps its original membership; otherwise the ordinary walkthrough
+ * projection applies (D-024). Every comparison uses the valid before-state binding and the same
+ * membership for both sides, so newly reached objects still invalidate the question.
  */
 export function questionSceneOf(state: AppState, parts: QuestionParts): Scene {
+  const progress = state.solutionProgress;
+  if (progress && solutionProgressCompatibility(progress, state, solutionSourceScene(state, progress.source)) === 'ready') {
+    return solutionSourceScene({ ...state, ...parts }, progress.source);
+  }
   return questionView({ walkthrough: state.walkthrough, lessonCheckpoint: state.lessonCheckpoint, ...parts });
 }
 
@@ -72,11 +77,15 @@ export function keepingReveal(next: AppState, state: AppState): AppState {
 /**
  * Whether an action changed the exact scene the question is read from.
  *
- * Outside the walkthrough that is a change of the scene whose key differs, as ever. Inside it
- * the statement counts as well: a token that names an object drawn during the walkthrough
- * changes nothing in the scene and everything in what the question reaches.
+ * A retained original source also follows statement references outside the walkthrough:
+ * naming an annotation changes nothing in the scene and everything in what the question reaches.
+ * Without retained progress the ordinary scene and walkthrough boundaries remain unchanged.
  */
 export function questionEdited(state: AppState, next: AppState): boolean {
-  if (next.scene === state.scene && !(state.walkthrough !== null && next.statement !== state.statement)) return false;
+  if (
+    next.scene === state.scene &&
+    !((state.walkthrough !== null || state.solutionProgress !== null) && next.statement !== state.statement)
+  )
+    return false;
   return questionScene(questionSceneOf(state, next)) !== questionScene(questionSceneOf(state, state));
 }

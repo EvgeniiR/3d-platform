@@ -247,9 +247,9 @@ describe('native right-prism chord and lateral-edge distances', () => {
       const [a, b, c, d] = [...task.slots.l1, ...task.slots.l2].map((point) => point.position),
         normal = vCross(vSub(b, a), vSub(d, c));
       expect(radEq(result.squared, radDiv(radSquare(vDot(vSub(c, a), normal)), vLenSq(normal))!)).toBe(true);
-      expect(renderSkewSolution(result.snapshot, result.proof, SKEW_RULES, prepared.question, result.renderPlan).solution.steps).toHaveLength(
-        steps,
-      );
+      expect(
+        renderSkewSolution(result.snapshot, result.proof, SKEW_RULES, prepared.question, result.renderPlan).solution.steps,
+      ).toHaveLength(steps);
     }
     const native = input(scene, ['A', 'B'], ['D', 'D1']);
     expect(prepareSkew({ ...native, method: 'volume' })).toMatchObject({ status: 'outside-framework', reason: 'configuration' });

@@ -56,9 +56,9 @@ re-solves a task; `model/sketch.ts` imports nothing from the exact model.
   vertices and is not stored (D-030); a section is stored as its plane (D-092, D-097).
 - **One rule, one place.** Visibility (D-005), picking (D-073), line and face naming, action wording,
   selection and gesture decisions each live in one module that every drawing and panel asks.
-- **Document versus workspace.** The document holds lesson content and preparation; the camera, selection,
-  reveal progress, tools, themes, panel widths and the walkthrough are workspace or device state and never
-  enter the document, history, a share or an export (D-016).
+- **Document versus workspace.** The document holds lesson content, preparation and bounded solution intent
+  and disclosure, restored only against the current source and argument; camera, selection, tools, themes,
+  panel widths and live session handles remain workspace or device state (D-016).
 - **Display rules do not rewrite data**: names, orders and notations are chosen at display time.
 - **Forward-only migration**: every persisted field gets a document version so an older client refuses a newer
   lesson instead of erasing it (D-076).

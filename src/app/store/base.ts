@@ -14,6 +14,7 @@ import { taskHandlers } from './task';
 import { toolHandlers } from './tools';
 import type { AppState, Handlers } from './types';
 import { walkthroughHandlers } from './walkthrough';
+import { progressHandlers } from './progress';
 
 /** Keep the generated premise closure aligned before undo captures the action. */
 export function baseReducer(state: AppState, action: BaseAction): AppState {
@@ -49,6 +50,7 @@ const handlers: Handlers<BaseAction> = {
   ...walkthroughHandlers,
   ...presentationHandlers,
   ...documentHandlers,
+  ...progressHandlers,
 };
 
 /** The action applied to the state, with no history, revision or invariant around it. */

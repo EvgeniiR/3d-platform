@@ -423,16 +423,18 @@ The rejected alternative makes viewing equivalent to editing. Manual save may up
 opened named lesson or create an explicitly named copy, while replacing the current
 document preserves meaningful work in recovery.
 
-## D-016. The document stores lesson preparation, not a running lesson
+## D-016. The document stores lesson preparation and validated solution progress
 
-The document stores mathematics and deliberate presentation preparation. It does not
-store the current camera, selection, open panels, active capture or tool, revealed answer,
-or progress through solution steps.
+The document stores mathematics, deliberate
+presentation preparation and bounded language-independent solution intent and disclosure so a teacher
+can continue the same argument after reopening a lesson. Restoration reconstructs and validates the
+current source and selected proof before revealing saved progress; computed proofs, live session handles,
+old checkpoint drawings, camera, selection, open panels, capture and tools are not persisted.
 
-The rejected alternative serializes accidental classroom state. A camera fitted on a
-laptop is often wrong on a board, and an answer opened during preparation must not arrive
-open in class. Transient state may survive locally while the same session continues, but
-it does not enter exports, shares, cloud snapshots, or document history.
+Serializing accidental classroom state or trusting a saved proof is rejected: a laptop camera can be wrong
+on a board, and changed conditions must not inherit another argument's answer. The accepted cost is
+versioned progress validation, bounded capture and explicit recovery when an argument cannot be restored;
+a matching saved deliberate disclosure may reopen, but an always-live-answer preference may not.
 
 ## D-019. A point id is derived from its birth name
 
@@ -560,8 +562,7 @@ an embedded share carries the snapshot in the address. The rejected live-documen
 would expose the teacher's working namespace and could change or fail after it had been
 given to a class.
 
-Opening a share cannot replace meaningful local work without a deliberate choice. Solution
-state and answer reveal are not part of the shared snapshot (D-016, D-024).
+Opening a share cannot replace meaningful local work without a deliberate choice. Saved semantic solution intent and deliberate disclosure follow the same copy boundary and restore only after validation (D-016, D-024); live proof authority never enters the snapshot.
 
 ## D-026. Sharing snapshots are immutable, irrevocable, and owner-listed
 
@@ -622,7 +623,7 @@ No method parses the statement's prose or claims to solve arbitrary multipart ex
 The selected method is lesson preparation (D-016); switching it is also available inside the
 solution walkthrough (D-099) so the teacher can compare arguments for the same problem. The
 construction, statement and camera stay in place, while answer and step reveal restart
-deliberately (D-024). A saved lesson carries its method code, never its running reveal state.
+deliberately (D-024). A saved lesson carries its method code and bounded proof-bound disclosure, never a computed proof (D-016).
 Pressing “Solution walkthrough” prepares an available explanation from the saved exact data;
 the teacher reveals its steps on the card. This requires no persisted proof or solved flag. Incomplete data still need
 authoring, and unsupported methods still require an explicit alternative. Formula-only
@@ -686,18 +687,15 @@ broken. A task-field token is the field itself rather than a replaceable copy (D
 
 ## D-024. Answer reveal has one deliberate flow
 
-Solving creates a solution with its answer hidden. Only the prominent reveal action opens
-it, and recalculation hides it again. There is no saved preference or separate sharing
-setting that bypasses this flow.
+A fresh solve or changed selected argument starts with its answer hidden; the prominent reveal action opens it. Matching saved deliberate disclosure may restore only after current-source and proof validation (D-016); no saved always-live preference bypasses this flow.
 
-The one exception is an exploration the teacher opens deliberately during the lesson,
+A separate exception is an exploration the teacher opens deliberately during the lesson,
 “Update answer as you edit”, offered only over an answer that is already shown. While it lasts, a
 change of the question's values — a point moved along its segment, face or surface, a ratio
 or a dimension typed — recomputes the solution in place and keeps the answer and the open
 steps. Any change of the question's structure — a point added, removed, renamed or attached
 to other objects, another construction, other task data, another figure or method — ends
-the exploration and hides the answer as before. The exploration is transient like the reveal
-itself: never saved, shared or undone, and gone with a replaced document or a reload. A
+the exploration and hides the answer as before. The following-answer mode itself is transient: never saved, shared or undone, and gone with a replaced document or a reload. A
 position the solver refuses shows the refusal in the answer's place, never the previous
 number beside a moved point (D-069).
 
@@ -707,15 +705,12 @@ During the solution walkthrough (D-099) what the teacher draws after entry is dr
 question, until the task data or the statement name it; what existed on entry is the question as
 before, and changing it hides the answer (details in «Solution steps», `architecture/solver.md`).
 
-The rejected automatic or remembered reveal can expose the answer before the class has
-worked on it. Reveal is an act during the lesson, not lesson content (D-016, D-067). For the
+The rejected automatic or unvalidated reveal can expose an answer belonging to another argument; only deliberate disclosure bound to the validated current proof is retained (D-016, D-067). For the
 same reason a saved «always keep the answer live» preference was rejected: it would open the
 answer on the next reopening of the lesson, before the class has seen the question. The
 accepted cost is that the teacher switches the exploration on again in every lesson and after
 every change of structure, and that every new kind of point definition must declare which of
-its fields are values (`questionShape`). A construction drawn during the walkthrough cannot
-serve the explanation on screen until the task names it, and keeping it after the lesson can
-restart the reveal the next time.
+its fields are values (`questionShape`). A construction drawn during the walkthrough remains outside the saved question until task or statement references require it; unrelated additions preserve the selected argument.
 
 ## D-042. The user starts a capture mode
 
@@ -841,8 +836,7 @@ be argued in as an exception or meant leaving the lesson. A visible, undoable wa
 the prepared lesson better than a lock.
 
 The accepted cost is that any edit is possible in front of the class, and an edit of the question
-itself restarts the reveal as D-024 requires. The start of the walkthrough is workspace state
-(D-016): never saved, shared, exported or undone, and gone with a reload or a replaced document. A
+itself restarts the reveal as D-024 requires. The old walkthrough checkpoint remains workspace state (D-016); saved intent and disclosure restore against the current drawing as a new baseline, without serializing the old checkpoint or live proof. A
 drawing without a solvable question has no walkthrough; the browser's full screen shows it.
 
 ## Server and authentication

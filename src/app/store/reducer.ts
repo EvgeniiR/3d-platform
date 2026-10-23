@@ -39,12 +39,17 @@ import {
 } from './transactions';
 import type { AppState } from './types';
 import { returnToWalkthroughStart, travel, undoFigureEdits } from './undo';
+import { withSolutionProgress } from './progress';
 
 export function reducer(state: AppState, action: Action): AppState {
   return withReservedNames(state, () =>
     withPristineRevision(
       state,
-      withLastingNotice(state, withStaleCause(state, withLessonCheckpoint(state, withRevealInvariants(reduce(state, action))))),
+      withSolutionProgress(
+        state,
+        withLastingNotice(state, withStaleCause(state, withLessonCheckpoint(state, withRevealInvariants(reduce(state, action))))),
+        action,
+      ),
       action,
     ),
   );
@@ -96,7 +101,8 @@ function reduce(state: AppState, action: Action): AppState {
     phase === null &&
     action.type !== 'set-message' &&
     action.type !== 'sync-step-progress' &&
-    action.type !== 'sync-solution-labels'
+    action.type !== 'sync-solution-labels' &&
+    action.type !== 'set-solution-progress'
   ) {
     return state;
   }
@@ -220,6 +226,10 @@ function reduce(state: AppState, action: Action): AppState {
   if (PREPARATION_ACTIONS.has(action.type)) {
     if (next === state) return state;
     return preparationChanged(state, next) ? { ...next, revision: state.revision + 1 } : next;
+  }
+
+  if (action.type === 'set-solution-progress') {
+    return next.solutionProgress === state.solutionProgress ? next : { ...next, revision: state.revision + 1 };
   }
 
   const documentChanged =

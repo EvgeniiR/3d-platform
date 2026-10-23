@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as arithmetic from './arithmeticWork';
 import { v3int } from '../../math/vec3';
 import { application, candidate, fixtureAuthority, GOAL, graphRule, q, R, ref, source, world, X, Y } from './core.testSupport';
-import { auxiliaryId, freezeSnapshot, stableKey } from './identity';
+import { auxiliaryId, freezeSnapshot, immutable, stableKey } from './identity';
 import { constructionMidpoint } from '../rules/pilotSquarePyramid';
 import { constructionTranslation } from '../rules/translation';
 import { perpendicularOffsetLength } from '../rules/perpendicularOffsetLength';
@@ -29,6 +29,60 @@ const calculation = (binding: RuleBinding, inputs: readonly Claim[], outputs: re
 });
 
 describe('checked DAG proof quality', () => {
+  it('keeps quantity inventories within the exact owned snapshot and refuses shallow-freeze reuse', () => {
+    const first = world();
+    const { id: _id, ...data } = first;
+    const second = freezeSnapshot({ ...data, points: { ...first.points, C: first.points.B } });
+    const shared = immutable(X);
+    const rules = [calculation(metric, [], [shared])];
+    const compute = (snapshot: ProofSnapshot, claim: Claim) => {
+      const app = application(snapshot, metric, [], [claim]);
+      return checkedProofQuality(snapshot, { applications: [app], root: ref(app), context }, rules, false).computations;
+    };
+    expect(compute(first, shared)).toBe(1);
+    // The very same claim now names the geometric quantity already given as AB.
+    expect(compute(second, shared)).toBe(0);
+    expect(compute(first, shared)).toBe(1);
+    const segment: [string, string] = ['A', 'C'];
+    const shallow = Object.freeze({ kind: 'length-sq' as const, segment, value: q('1') });
+    expect(compute(first, shallow)).toBe(1);
+    segment[1] = 'B';
+    expect(compute(first, shallow)).toBe(0);
+  });
+
+  it('visits consumed cooutputs without rescanning a wide application for every root', () => {
+    const base = world();
+    const snapshot = freezeSnapshot({
+      points: {
+        ...base.points,
+        ...Object.fromEntries(
+          Array.from({ length: 90 }, (_, i) => [`P${i}`, { origin: 'given', definition: { kind: 'fixed', position: v3int(i + 1, 0, 0) } }]),
+        ),
+      },
+      planes: base.planes,
+      sources: base.sources,
+      reservedNames: [],
+    });
+    let reads = 0;
+    const claims: Claim[] = Array.from({ length: 90 }, (_, i) => ({
+      kind: 'length-sq',
+      segment: ['A', `P${i}`],
+      value: q(String((i + 1) ** 2)),
+    }));
+    const outputs = new Proxy(claims, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const app = application(snapshot, metric, [], outputs);
+    const root = ref(app, 48);
+    reads = 0;
+    const result = checkedProofQuality(snapshot, { applications: [app], root, context }, [calculation(metric, [], claims)], false);
+    expect(result).toMatchObject({ computations: 1, theoremCost: 1, auxiliaryLines: 0 });
+    expect(reads).toBeLessThanOrEqual(3);
+  });
+
   it('publishes immutable accounting through independent replay while preserving legacy cost', () => {
     const snapshot = world(),
       admitted = application(snapshot, { kind: 'source.admit', source: 'edge' }, [], [R]);
@@ -149,7 +203,15 @@ describe('checked DAG proof quality', () => {
     const c = application(snapshot, answer, [ref(b)], [GOAL]);
     const rules = [graphRule(binding, [], [first]), calculation(metric, [first], [second]), graphRule(answer, [second], [GOAL])];
     expect(quality(snapshot, [a], rules).auxiliaryLines).toBe(0);
+    // A cooutput may be a requested carrier in one candidate and additional work
+    // in the next. Warming its immutable inventory cannot promote it to a given.
+    quality(snapshot, immutable([a, b]), rules);
     expect(quality(snapshot, [a, b, c], rules).auxiliaryLines).toBe(2); // CD and the perpendicular AD.
+    expect(quality(snapshot, immutable([a, b, c]), rules).auxiliaryLines).toBe(2);
+    const mutable = { ...a, binding: { ...binding } };
+    quality(snapshot, [mutable], rules);
+    mutable.binding.second = ['C', 'D'];
+    expect(quality(snapshot, [mutable], rules).auxiliaryLines).toBe(1);
   });
 
   it('charges introduced construction carriers while an edge midpoint reuses its given line', () => {

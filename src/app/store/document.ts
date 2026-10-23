@@ -104,6 +104,7 @@ export function toDocumentState(state: AppState): DocumentState {
     solutionMethod: settled.solutionMethod,
     ...(settled.solutionRoute ? { solutionRoute: settled.solutionRoute } : {}),
     ...(settled.classVariants ? { classVariants: settled.classVariants } : {}),
+    ...(settled.solutionProgress ? { solutionProgress: settled.solutionProgress } : {}),
     slots: settled.slots,
     statement: storedStatement(settled.statement),
     scale: settled.scale,
@@ -134,6 +135,7 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     solutionMethod: document.solutionMethod,
     solutionRoute: document.solutionRoute,
     classVariants: document.classVariants ?? null,
+    solutionProgress: document.solutionProgress ?? null,
     slots,
     /**
      * An opened document does not switch on the choosing of task data.
@@ -173,8 +175,7 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     lastEdit: null,
     lastConstruction: null,
     created: null,
-    // The prepared showing: which drawing is open and what is switched on in it. The solution and its
-    // revealing are not included — that is the state of a lesson in progress.
+    // The prepared showing is immediately usable; saved solution disclosure waits for fresh validation.
     presentation: document.presentation ?? DEFAULT_PRESENTATION,
     // Adapt the current tool to the projected view. The application-level open action
     // selects that view's default tool explicitly in `apply-document`.
@@ -224,6 +225,7 @@ export const documentHandlers: Handlers<DocumentAction> = {
       // A task of the book may pin the route its textbook argument takes.
       solutionRoute: loaded.loaded.route,
       classVariants: null,
+      solutionProgress: null,
       slots,
       activeSlot: firstIncompleteSlot(action.task.kind, slots),
       statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false, generator: { kind: 'library', taskId: action.task.id } },
@@ -262,6 +264,7 @@ export const documentHandlers: Handlers<DocumentAction> = {
       solutionMethod: 'coordinate',
       solutionRoute: undefined,
       classVariants: null,
+      solutionProgress: null,
       slots: emptySlots(state.taskKind),
       activeSlot: null,
       // A scene without a template (a polyhedron given by coordinates) is the empty template's

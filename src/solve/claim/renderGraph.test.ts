@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { displayName } from '../../math/format';
 import { v3int } from '../../math/vec3';
-import { buildGraphRenderPlan, renderGraphProof, renderTopologicalOrder } from './renderGraph';
+import { allocateRenderNames, buildGraphRenderPlan, renderGraphProof, renderTopologicalOrder } from './renderGraph';
 import type {
   GraphBlockTemplate,
   GraphNamingContext,
@@ -111,7 +111,9 @@ describe('the shared presentation kernel', () => {
         independent ? ['source', 'second', 'first', 'goal'] : ['source', 'first', 'second', 'goal'],
       );
       expect(plan.cost).toBe(f.graph.cost);
-      expect(() => renderGraphProof(f.graph, f.scene, plan, text)).not.toThrow();
+      const rendered = renderGraphProof(f.graph, f.scene, plan, text);
+      expect(allocateRenderNames(f.graph, f.scene)).toEqual(rendered.names);
+      expect(rendered.names).toMatchObject({ A: 'Authored A', B: 'B', P: 'H2', Q: 'H3' });
       for (const rank of [-1, NaN, Infinity, 1.5])
         expect(() => buildGraphRenderPlan(f.graph, { anchors: f.anchors, policy: { ...policy, priority: () => rank } })).toThrow(
           'invalid ready-block priority',
@@ -136,6 +138,7 @@ describe('the shared presentation kernel', () => {
     );
     expect(semantic).toBe('P');
     expect(rendered.names.P).toBe('H');
+    expect(allocateRenderNames(graph, aliased, { P: 'H' })).toEqual(rendered.names);
     const first = rendered.steps.find(
       (step) => step.id === plan.blocks.find((block) => block.applications.some((app) => app.id === 'first'))!.id,
     )!;
@@ -391,6 +394,28 @@ describe('the shared presentation kernel', () => {
     expect(() => renderGraphProof(graph, scene, plan, (block, names) => ({ ...text(block, names), uses: [] }))).toThrow(
       'omits a point from uses',
     );
+  });
+
+  it('orders a wide ready frontier with one structural key evaluation per compared node', () => {
+    const nodes = Array.from({ length: 64 }, (_, i) => i);
+    const calls = new Map<number, number>();
+    const dependencies = new Map([[63, new Set([0, 1])]]);
+    const key = (id: number) => {
+      calls.set(id, (calls.get(id) ?? 0) + 1);
+      return String(id % 4);
+    };
+    const actual = renderTopologicalOrder(nodes, dependencies, key);
+    // Equal keys retain the original stable frontier order, including a child
+    // appended after its last parent becomes ready.
+    const expected: number[] = [];
+    const ready = nodes.filter((id) => id !== 63);
+    while (ready.length) {
+      ready.sort((a, b) => String(a % 4).localeCompare(String(b % 4)));
+      expected.push(ready.shift()!);
+      if (expected.at(-1) === 1) ready.push(63);
+    }
+    expect(actual).toEqual(expected);
+    expect(Math.max(...calls.values())).toBe(1);
   });
 
   it('rejects cycles and missing parents in the shared topological ordering primitive', () => {

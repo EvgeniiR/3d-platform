@@ -78,20 +78,24 @@ it('public observation does not enter memoized results or change public solution
   expect(captured.value).not.toHaveProperty('observation');
 });
 
-
 it('distinguishes internal checked, actual finalized and final selected proof events without implying delivery', () => {
   let time = 10;
-  const captured = observeSolve(() => {
-    time = 12;
-    observeProofEvent('first-checked-goal');
-    time = 14;
-    observeProofEvent('first-checked-goal');
-    time = 18;
-    observePhase('final-formatting', () => { time = 20; });
-    observeProofEvent('first-finalized-proof');
-    time = 25;
-    observeProofEvent('final-selected-proof');
-  }, () => time);
+  const captured = observeSolve(
+    () => {
+      time = 12;
+      observeProofEvent('first-checked-goal');
+      time = 14;
+      observeProofEvent('first-checked-goal');
+      time = 18;
+      observePhase('final-formatting', () => {
+        time = 20;
+      });
+      observeProofEvent('first-finalized-proof');
+      time = 25;
+      observeProofEvent('final-selected-proof');
+    },
+    () => time,
+  );
   expect(captured.observation.proofEvents).toEqual({
     'first-checked-goal': { status: 'measured', elapsedMs: 2 },
     'first-finalized-proof': { status: 'measured', elapsedMs: 10 },
@@ -101,32 +105,34 @@ it('distinguishes internal checked, actual finalized and final selected proof ev
   expect(observeSolve(() => 0).observation.proofEvents['first-finalized-proof'].status).toBe('unavailable');
 });
 
-
 it.each([true, false])('keeps selected milestones distinct from later alternative proofs (selected success: %s)', (selectedSucceeds) => {
   let time = 0;
-  const { observation } = observeSolve(() => {
-    observePhase('selected-method', () => {
-      if (selectedSucceeds) {
-        time = 2;
-        observeProofEvent('first-checked-goal');
-        time = 3;
-        observeProofEvent('first-finalized-proof');
-        time = 4;
-        observeProofEvent('final-selected-proof');
-      }
-      // Refusal wording can discover alternatives before the selected call returns.
-      observePhase('alternative-methods', () => {
-        time = 10;
-        observeProofEvent('first-checked-goal');
-        time = 12;
-        observeProofEvent('first-finalized-proof');
-        time = 15;
-        observeProofEvent('final-selected-proof');
+  const { observation } = observeSolve(
+    () => {
+      observePhase('selected-method', () => {
+        if (selectedSucceeds) {
+          time = 2;
+          observeProofEvent('first-checked-goal');
+          time = 3;
+          observeProofEvent('first-finalized-proof');
+          time = 4;
+          observeProofEvent('final-selected-proof');
+        }
+        // Refusal wording can discover alternatives before the selected call returns.
+        observePhase('alternative-methods', () => {
+          time = 10;
+          observeProofEvent('first-checked-goal');
+          time = 12;
+          observeProofEvent('first-finalized-proof');
+          time = 15;
+          observeProofEvent('final-selected-proof');
+        });
       });
-    });
-  }, () => time);
-  expect(observation.proofEvents['final-selected-proof']).toEqual(selectedSucceeds
-    ? { status: 'measured', elapsedMs: 4 }
-    : { status: 'unavailable', reason: expect.any(String) });
+    },
+    () => time,
+  );
+  expect(observation.proofEvents['final-selected-proof']).toEqual(
+    selectedSucceeds ? { status: 'measured', elapsedMs: 4 } : { status: 'unavailable', reason: expect.any(String) },
+  );
   expect(observation.proofEventsByScope['alternative-methods']['final-selected-proof']).toEqual({ status: 'measured', elapsedMs: 15 });
 });

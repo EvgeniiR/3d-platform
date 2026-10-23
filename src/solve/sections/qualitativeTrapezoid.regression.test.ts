@@ -136,9 +136,12 @@ it('preserves the qualitative argument across native-ID bijections at the ordina
   let referenceCost: number | undefined;
   for (const reverse of [false, true]) {
     for (const naming of ['original', 'indexed', 'reverse-indexed', 'opaque'] as const) {
-      const rename = naming === 'reverse-indexed' ? (index: number) => `z-${20 - index}`
-        : naming === 'opaque' ? (index: number) => ['rho', 'eta', 'beta', 'omega', 'nu', 'alpha', 'chi', 'psi', 'mu'][index]
-        : undefined;
+      const rename =
+        naming === 'reverse-indexed'
+          ? (index: number) => `z-${20 - index}`
+          : naming === 'opaque'
+            ? (index: number) => ['rho', 'eta', 'beta', 'omega', 'nu', 'alpha', 'chi', 'psi', 'mu'][index]
+            : undefined;
       const source = input('3', '3', '1/5', '3/4', reverse, naming !== 'original', rename);
       const prepared = prepareSection(source, 'section-kind', SECTION_KIND_PLANNERS);
       if (prepared.status !== 'ready') throw Error(prepared.status);
@@ -153,9 +156,12 @@ it('preserves the qualitative argument across native-ID bijections at the ordina
       referenceCost ??= cost;
       expect(cost, `${naming}/${reverse}`).toBeLessThanOrEqual(referenceCost);
       const graph = candidate(result.proof.applications);
-      expect(replay(plan.snapshot, graph.candidate, graph.store, SECTION_RULES, plan.limits, SECTION_AUTHORITY, {
-        context: prepared.context, goalPolicy: sectionGoalPolicy(plan.snapshot, prepared.context),
-      }).ok).toBe(true);
+      expect(
+        replay(plan.snapshot, graph.candidate, graph.store, SECTION_RULES, plan.limits, SECTION_AUTHORITY, {
+          context: prepared.context,
+          goalPolicy: sectionGoalPolicy(plan.snapshot, prepared.context),
+        }).ok,
+      ).toBe(true);
     }
   }
 }, 180_000);

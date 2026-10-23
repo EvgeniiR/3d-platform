@@ -15,6 +15,7 @@ export function WorkspaceNotices({
   practice,
   departureFailed,
   openRecovery,
+  solutionProgressNotice,
 }: {
   session: DocumentSession;
   state: AppState;
@@ -22,6 +23,7 @@ export function WorkspaceNotices({
   departureFailed: boolean;
   /** Opens the library on its «Восстановление» (Recovery) card. */
   openRecovery: () => void;
+  solutionProgressNotice?: string | null;
 }): ReactNode {
   const {
     publicationSource,
@@ -39,6 +41,11 @@ export function WorkspaceNotices({
   } = session;
   return (
     <>
+      {solutionProgressNotice && !practice ? (
+        <div className="storage-warning" role="status" aria-live="polite" data-testid="solution-progress-notice">
+          {solutionProgressNotice}
+        </div>
+      ) : null}
       {publicationSource?.documentId === state.documentId ? (
         <div className="catalog-source" role="status">
           {tr('Открыта копия задачи «')}

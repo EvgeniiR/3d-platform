@@ -2,7 +2,7 @@ import type { InferenceWorkspace } from './inferenceWorkspace';
 import type { ExtractionStats } from './inferenceExtraction';
 import type { RuleCheckMemo } from './ruleCheckMemo';
 import type { ProofQuality } from './proofQuality';
-import type { SchoolContinuationPolicy, SchoolRenderPlan } from './schoolRenderPlanTypes';
+import type { SchoolContinuationPolicy } from './schoolRenderPlanTypes';
 import type { PlaneRef } from '../../model/planeRef';
 import type { Rad } from '../../math/rad';
 import type { RootSumTerm } from '../../math/format';
@@ -82,7 +82,11 @@ export type Claim =
   | { readonly kind: 'pyramid-body'; readonly base: Cycle; readonly apex: PointId }
   | { readonly kind: 'bipyramid-poles'; readonly equator: Square; readonly poles: LineRef; readonly centre: PointId }
   | { readonly kind: 'square-bipyramid-boundary'; readonly equator: Square; readonly poles: LineRef; readonly faces: readonly Triple[] }
-  | { readonly kind: 'polyhedron-kind'; readonly vertices: readonly PointId[]; readonly value: 'regular-octahedron' | 'regular-tetrahedron' }
+  | {
+      readonly kind: 'polyhedron-kind';
+      readonly vertices: readonly PointId[];
+      readonly value: 'regular-octahedron' | 'regular-tetrahedron';
+    }
   | { readonly kind: 'segments-concurrent'; readonly segments: readonly [LineRef, LineRef, LineRef]; readonly point: PointId }
   | { readonly kind: 'polyhedron-volume-sq'; readonly vertices: readonly PointId[]; readonly value: Rad }
   | { readonly kind: 'volume-ratio'; readonly numerator: readonly PointId[]; readonly denominator: readonly PointId[]; readonly value: Rad }
@@ -359,6 +363,7 @@ interface BindingFields {
   };
   'incidence.convex-triangle': { readonly triangle: Triple };
   'section.area-homothety': { readonly apex: PointId; readonly first: Cycle; readonly second: Cycle };
+  'area.triangle-homothety': { readonly apex: PointId; readonly first: Triple; readonly second: Triple };
   'section.area-parallel-bases': {
     readonly cycle: Square;
     readonly bases: readonly [LineRef, LineRef];
@@ -595,6 +600,7 @@ interface BindingFields {
   };
   'section.area-rectangle': { readonly cycle: Square };
   'section.area-fan': { readonly cycle: Cycle; readonly triangles: readonly Triple[] };
+  'section.area-interior-fan': { readonly cycle: Cycle; readonly centre: PointId; readonly diagonal: LineRef };
   'regular.transversal-direction': { readonly cycle: Cycle; readonly first: LineRef; readonly second: LineRef };
   'regular.transversal-division': { readonly cycle: Cycle; readonly first: LineRef; readonly second: LineRef; readonly point: PointId };
   'section.polygon-partition': { readonly cycle: Cycle; readonly parts: readonly Cycle[] };
@@ -1163,7 +1169,7 @@ export interface ReplayedProof {
   readonly cost: number;
 }
 export type ReplayResult = { readonly ok: true; readonly proof: ReplayedProof } | { readonly ok: false; readonly error: string };
-export interface CompletedGoal<Plan extends SchoolRenderPlan = RenderPlan> {
+export interface CompletedGoal<Plan extends GraphRenderPlan<unknown> = RenderPlan> {
   /** Present when an independently evaluated finite root retains its own original archive. */
   readonly store?: ApplicationStore;
   readonly candidate: Candidate;
@@ -1239,7 +1245,7 @@ export interface SearchRequest<Presentation extends SchoolContinuationPolicy | u
    */
   readonly producers?: 'all' | 'first' | 'first-then-all';
 }
-export type SearchResult<Plan extends SchoolRenderPlan = RenderPlan> = { readonly agenda?: AgendaDiagnostics } & (
+export type SearchResult<Plan extends GraphRenderPlan<unknown> = RenderPlan> = { readonly agenda?: AgendaDiagnostics } & (
   | {
       readonly status: 'proved';
       readonly completedGoals?: readonly CompletedGoal<Plan>[];
