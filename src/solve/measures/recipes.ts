@@ -18,7 +18,7 @@ const contained = (carrier: LineRef, plane: string): ClaimDemand => ({ kind: 'li
 const on = (point: string, carrier: LineRef): ClaimDemand => ({ kind: 'on-line', point, line: line(...carrier) });
 
 /** Area proposers retain the first registered carrier's actual vertex order. */
-function registeredTriangle(plan: MetricSpine, triangle: Triple): Triple {
+export function registeredTriangle(plan: MetricSpine, triangle: Triple): Triple {
   plan.carrier(triangle);
   for (const id of Object.keys(plan.planes).sort(compare)) {
     const registered = planeTriple(plan, id);
@@ -302,7 +302,7 @@ export function nativeTetrahedronRecipes(base: ProofSnapshot, tetra: Tetra, cont
       if (triangle.length === 3 && apex)
         candidates.push({ apex, triangle: triangle as unknown as Triple, cycle, foot: cycle[other.indexOf(apex)] });
     }
-  if (figure.kind === 'regular-pyramid' && figure.base.length === 4 && tetra.includes(figure.apex)) {
+  if (figure.kind === 'regular-pyramid' && [3, 4].includes(figure.base.length) && tetra.includes(figure.apex)) {
     const triangle = tetra.filter((point) => point !== figure.apex);
     if (triangle.every((point) => figure.base.includes(point)))
       candidates.push({ apex: figure.apex, triangle: triangle as unknown as Triple, cycle: figure.base, foot: null });

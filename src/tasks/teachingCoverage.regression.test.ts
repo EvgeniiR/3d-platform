@@ -5,9 +5,9 @@ import { SUPPORTED_NGONS, TEMPLATES } from '../model/templates';
 import { kindsAwaitingActivation } from '../solve/kindActivation';
 import { solve } from '../solve/solvers';
 import { TASK_SPECS } from '../solve/types';
-import { DEEP } from '../test/deep.testSupport';
+import { DEEP, sweepSize } from '../test/deep.testSupport';
 import { LIBRARY, type LibraryTask } from './library';
-import { libraryInput, supportedLibraryMethods } from './libraryCorpus.testSupport';
+import { libraryInput, sampledLibraryPairs, supportedLibraryMethods } from './libraryCorpus.testSupport';
 
 describe('the teaching corpus covers supported questions and figures', () => {
   it('offers an authored example for every task kind and every figure template', () => {
@@ -41,6 +41,19 @@ describe('the teaching corpus covers supported questions and figures', () => {
     }
   });
 
+  // The default tier solves the sampled section pairs (`sampledLibraryPairs`); `DEEP=1` solves every advertised one.
+  it('solves every advertised section pair with a distinct id on each step and an answer', () => {
+    for (const { task, method } of sampledLibraryPairs().filter(({ task: entry }) => entry.kind === 'section'))
+      if (supportedLibraryMethods(task).includes(method)) {
+        const result = solve(task.kind, { ...libraryInput(task).input, method });
+        expect(result.ok, `${task.id}/${method}`).toBe(true);
+        if (!result.ok) continue;
+        const ids = result.solution.steps.map((step) => step.id);
+        expect(new Set(ids).size, `${task.id}/${method}`).toBe(ids.length);
+        expect(result.solution.answerTex.length, `${task.id}/${method}`).toBeGreaterThan(0);
+      }
+  }, sweepSize(240_000, 900_000));
+
   it('includes measurement and section examples for every round solid', () => {
     for (const figure of ['cylinder', 'cone', 'sphere']) {
       const kinds = new Set(LIBRARY.filter((task) => task.template.id === figure).map((task) => task.kind));
@@ -57,11 +70,9 @@ describe('the teaching corpus covers supported questions and figures', () => {
   });
 
   it.each(
-    LIBRARY.flatMap((task) =>
-      supportedLibraryMethods(task)
-        .filter((method) => method === 'synthetic' || method === 'volume')
-        .map((method) => [task.id, method, task] as const),
-    ),
+    sampledLibraryPairs()
+      .filter(({ task, method }) => (method === 'synthetic' || method === 'volume') && supportedLibraryMethods(task).includes(method))
+      .map(({ task, method }) => [task.id, method, task] as const),
   )('%s/%s places every prerequisite before its use', (_id, method, task) => {
     const { input } = libraryInput(task);
     const result = solve(task.kind, { ...input, method });

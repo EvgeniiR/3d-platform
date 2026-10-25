@@ -4,8 +4,8 @@ import { WORLDS, newStats, spaces, sweepKind } from './printedAnswers.testSuppor
 /**
  * Part a of the sweep of printed answers outside the task book (see
  * `printedAnswers.testSupport.ts`): one test per figure and kind, three files so that the
- * figures are swept in parallel workers. The default tier samples 40 cells per figure and
- * kind (20 for `section`); `DEEP=1` samples 120.
+ * figures are swept in parallel workers. The default tier samples 6 cells per figure and
+ * kind (3 for `section`); `DEEP=1` samples 120.
  */
 describe('the answers the platform prints, swept outside the task book (part a)', () => {
   const stats = newStats();

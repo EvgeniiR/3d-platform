@@ -182,11 +182,15 @@ export class NativeSectionProviderAdmissionFailure extends Error {
   }
 }
 
+/** The native macro budget is its own; the generic school-proof provider's larger default does not widen it. */
+const NATIVE_MACRO_LIMIT = 64;
+
 function nativeLimits(request: ExplorationRequest): Readonly<ExplorationLimits> {
   const limits = {
     ...EXPLORATION_LIMITS,
+    macros: NATIVE_MACRO_LIMIT,
     // Retained alternatives share a lifetime; backtracking does not reclaim their allocated states.
-    states: 1 + 2 * EXPLORATION_LIMITS.witnesses * EXPLORATION_LIMITS.macros,
+    states: 1 + 2 * EXPLORATION_LIMITS.witnesses * NATIVE_MACRO_LIMIT,
   };
   for (const [key, value] of Object.entries(request.options?.limits ?? {})) {
     requireNative(
@@ -747,8 +751,17 @@ export function createNativeSectionProvider(
   return provider;
 }
 
+/** A title opens with a lower-case word like the generic provider's, unless it opens with a name («AB», «A ∈ …», «Heron’s formula»). */
+const lowered = (title: string) => (/^(?!Pythag|Heron)\p{Lu}\p{Ll}/u.test(title) ? title[0].toLowerCase() + title.slice(1) : title);
+const calculatedGoals: readonly NativeSectionGoal['kind'][] = ['segment-length', 'triangle-area', 'polygon-area', 'section-area'];
+
 function goalPresentation(goal: NativeSectionGoal, named: (ids: readonly string[]) => string, locale: AppLocale): ExplorationPresentation {
-  const text = (source: string, values: readonly unknown[] = []) => tr(source, values, locale),
+  const described = describeGoal(goal, named, locale);
+  return { ...described, operation: calculatedGoals.includes(goal.kind) ? 'calculate' : 'establish' };
+}
+
+function describeGoal(goal: NativeSectionGoal, named: (ids: readonly string[]) => string, locale: AppLocale): ExplorationPresentation {
+  const text = (source: string, values: readonly unknown[] = []) => lowered(tr(source, values, locale)),
     name = (ids: readonly string[]) => named(ids);
   switch (goal.kind) {
     case 'segment-length':
@@ -845,9 +858,7 @@ function actionPresentation(
   locale: AppLocale,
 ): ExplorationPresentation {
   const target = present(action.target),
-    operation = ['segment-length', 'triangle-area', 'polygon-area', 'section-area'].includes(action.target.kind)
-      ? 'calculate'
-      : 'establish';
+    operation = target.operation;
   if (action.kind === 'section-area-method') {
     const source =
       action.method === 'rectangle'
@@ -855,7 +866,7 @@ function actionPresentation(
         : action.method === 'fan'
           ? 'Площадь сечения через площади треугольников'
           : 'Площадь сечения через разбиение многоугольника';
-    return { ...target, title: tr(source, [], locale), operation, polygons: [{ cycle: action.target.cycle, role: 'result' }] };
+    return { ...target, title: lowered(tr(source, [], locale)), operation, polygons: [{ cycle: action.target.cycle, role: 'result' }] };
   }
-  return { ...target, title: tr(schoolTheoremLabels[action.theorem], [], locale) + ': ' + target.title, operation };
+  return { ...target, title: lowered(tr(schoolTheoremLabels[action.theorem], [], locale)) + ': ' + target.title, operation };
 }

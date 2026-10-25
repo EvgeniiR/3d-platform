@@ -25,7 +25,7 @@ const historicalEnglish: Readonly<Record<string, string>> = {
     'Each intersected face contributes its complete intersection segment. Noncollinear vertices and a closed chain of these segments determine the whole section of the convex polyhedron.',
   'Прямая, перпендикулярная плоскости, перпендикулярна каждой прямой этой плоскости. Доказанный параллелограмм с прямым углом является прямоугольником.':
     'A line perpendicular to a plane is perpendicular to every line in that plane. A proved parallelogram with a right angle is a rectangle.',
-  'Площадь доказанного прямоугольника равна произведению длин двух смежных сторон. Его контур совпадает с полным сечением, поэтому полученная площадь является площадью сечения.':
+  'Площадь прямоугольника равна произведению длин двух смежных сторон. Его контур совпадает с полным сечением, поэтому полученная площадь является площадью сечения.':
     'The area of the proved rectangle is the product of two adjacent side lengths. Its contour is the complete section, so this is the area of the section.',
   'Размеры и свойства параллелепипеда': 'Cuboid dimensions and properties',
   'Точки секущей плоскости': 'Points of the cutting plane',

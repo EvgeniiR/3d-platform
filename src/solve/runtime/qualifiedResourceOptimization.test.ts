@@ -18,6 +18,7 @@ import {
   createNativeSectionOptimizationRun,
   resourceOptimizationNativeBoxProgramSourceDescriptorView,
   resourceOptimizationRunAccounting,
+  resourceOptimizationRunFailure,
   createResourceOptimizationQualifiedNativeSectionQuery,
   runQualifiedNativeSectionContinuation,
   resourceOptimizationQualifiedNativeSectionProgramView,
@@ -76,11 +77,13 @@ describe('qualified command resource wallet', () => {
   });
 
   it('does not reset a tightened source allowance between reads', () => {
-    const native = source(),
-      probe = run();
-    resourceOptimizationNativeBoxProgramSourceDescriptorView(probe, native);
+    // A cold read also pays the one-time validation, so the allowance is measured on a source of its own
+    // and spent on another cold one; a later read of a warmed source costs less than the cold first.
+    const probe = run();
+    resourceOptimizationNativeBoxProgramSourceDescriptorView(probe, source());
     const capacity = resourceOptimizationRunAccounting(probe).source!.work;
-    const command = run({ source: { work: capacity } });
+    const native = source(),
+      command = run({ source: { work: capacity } });
     expect(resourceOptimizationNativeBoxProgramSourceDescriptorView(command, native).status).toBe('ready');
     expect(resourceOptimizationNativeBoxProgramSourceDescriptorView(command, native).status).toBe('inconclusive');
     const retained = resourceOptimizationRunAccounting(command).source!;
@@ -300,6 +303,45 @@ describe('qualified command resource wallet', () => {
     expect(resourceOptimizationRunAccounting(command).qualification!.capture).toEqual(spent);
   });
 
+  it('issues a run failure only for the exact error its own exhausted wallet threw', () => {
+    const native = source(),
+      query = (command: ReturnType<typeof run>) =>
+        createResourceOptimizationQualifiedNativeSectionQuery(command, {
+          source: native,
+          intent: { kind: 'section-area', areaMethod: 'rectangle' },
+        });
+    const exhausted = run({ qualification: { attempts: { compilations: 0 } } }),
+      other = run({ qualification: { attempts: { compilations: 0 } } });
+    let genuine: unknown, foreign: unknown;
+    try {
+      query(exhausted);
+    } catch (error) {
+      genuine = error;
+    }
+    try {
+      query(other);
+    } catch (error) {
+      foreign = error;
+    }
+    expect(resourceOptimizationRunFailure(exhausted, genuine)).toMatchObject({ code: 'domain-budget' });
+    expect(Object.isFrozen(resourceOptimizationRunFailure(exhausted, genuine))).toBe(true);
+    // A failure issued by another run's wallet is not this run's own.
+    expect(resourceOptimizationRunFailure(exhausted, foreign)).toBeUndefined();
+    const failure = resourceOptimizationRunFailure(exhausted, genuine)!;
+    for (const forged of [
+      Error('compilations attempt allowance'),
+      { code: failure.code, diagnostic: failure.diagnostic },
+      Object.assign(Error(failure.diagnostic), { failure }),
+      Object.create(genuine as object),
+      undefined,
+      null,
+      'domain-budget',
+    ])
+      expect(resourceOptimizationRunFailure(exhausted, forged)).toBeUndefined();
+    // A run that is not halted issues nothing, whatever it is shown.
+    expect(resourceOptimizationRunFailure(run(), genuine)).toBeUndefined();
+  });
+
   it('retains one authentic native acquisition debit after its producer deliberately closes', async () => {
     const input = nativeBoxProgramSourceTask(['2', '3', '7'], true).input!,
       command = run();
@@ -421,33 +463,42 @@ describe('qualified command resource wallet', () => {
         method: 'synthetic' as const,
         scale: { kind: 'plain' as const },
       }),
-      command = run({ admission: { bytes: RESOURCE_CLOSURE_LIMITS.bytes } });
-    const acquired = await acquireResourceOptimizationNativeSectionExplorationSource(command, input);
-    if (acquired.status !== 'ready') throw Error(acquired.reason);
-    const native = acquired.source;
-    const query = createResourceOptimizationQualifiedNativeSectionQuery(command, {
-      source: native,
-      intent: { kind: 'section-area', areaMethod: 'rectangle' },
-    });
-    if (query.status !== 'ready') throw Error(query.reason);
-    expect((await runQualifiedNativeSectionContinuation(command, query.domain)).status).toBe('checked');
+      continuation = async (command: ReturnType<typeof run>) => {
+        const acquired = await acquireResourceOptimizationNativeSectionExplorationSource(command, input);
+        if (acquired.status !== 'ready') throw Error(acquired.reason);
+        const query = createResourceOptimizationQualifiedNativeSectionQuery(command, {
+          source: acquired.source,
+          intent: { kind: 'section-area', areaMethod: 'rectangle' },
+        });
+        if (query.status !== 'ready') throw Error(query.reason);
+        return query.domain;
+      };
+    // One continuation costs a fixed number of admission bytes; an allowance of one and a half of them admits
+    // the first attempt and can never admit a second.
+    const probe = run();
+    expect((await runQualifiedNativeSectionContinuation(probe, await continuation(probe))).status).toBe('checked');
+    const allowance = Math.ceil(resourceOptimizationRunAccounting(probe).admission!.bytes * 1.5),
+      command = run({ admission: { bytes: allowance } }),
+      domain = await continuation(command);
+    expect(allowance).toBeLessThan(RESOURCE_CLOSURE_LIMITS.bytes);
+    expect((await runQualifiedNativeSectionContinuation(command, domain)).status).toBe('checked');
     const first = resourceOptimizationRunAccounting(command);
-    expect(first.admission!.bytes).toBeGreaterThan(RESOURCE_CLOSURE_LIMITS.bytes / 2);
+    expect(first.admission!.bytes).toBeGreaterThan(allowance / 2);
     for (let attempt = 2; attempt <= 3; attempt++) {
-      const result = await runQualifiedNativeSectionContinuation(command, query.domain);
+      const result = await runQualifiedNativeSectionContinuation(command, domain);
       expect(result.status).toBe('inconclusive');
       if (result.status === 'checked') throw Error('An exhausted caller budget published a continuation');
       expect(result.reason).toBe('closure:bytes');
       const spent = resourceOptimizationRunAccounting(command);
       expect(spent.admission!.bytes).toBeGreaterThanOrEqual(first.admission!.bytes);
-      expect(spent.admission!.bytes).toBeLessThanOrEqual(RESOURCE_CLOSURE_LIMITS.bytes);
+      expect(spent.admission!.bytes).toBeLessThanOrEqual(allowance);
       expect(spent.qualificationAttempts!.continuations).toBe(attempt);
     }
     const noMaterialization = run({ materialization: { work: 0 } });
-    await expect(runQualifiedNativeSectionContinuation(noMaterialization, query.domain)).rejects.toThrow('materialization allowance');
+    await expect(runQualifiedNativeSectionContinuation(noMaterialization, domain)).rejects.toThrow('materialization allowance');
     const stopped = resourceOptimizationRunAccounting(noMaterialization);
     expect(stopped.materialization!.work).toBeGreaterThan(0);
-    await expect(runQualifiedNativeSectionContinuation(noMaterialization, query.domain)).rejects.toThrow('materialization allowance');
+    await expect(runQualifiedNativeSectionContinuation(noMaterialization, domain)).rejects.toThrow('materialization allowance');
     expect(resourceOptimizationRunAccounting(noMaterialization).source).toEqual(stopped.source);
     expect(resourceOptimizationRunAccounting(noMaterialization).native).toEqual(stopped.native);
   });

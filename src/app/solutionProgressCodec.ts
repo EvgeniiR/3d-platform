@@ -1,13 +1,12 @@
 /** Bounded document decoding. Imported choice descriptions grant no mathematical authority. */
 import { parseArgumentIntent } from '../solve/argumentSelection/codec';
 import { tr } from '../i18n/messages';
-import type { ApqMathAction, ApqQuantity } from '../solve/exploration/apqProjection';
 import { isRecord, Issues } from './persistValidation';
 import { decodeNativeExplorationProgress } from './solutionProgressNativeCodec';
+import { decodeSchoolProofExplorationProgress } from './solutionProgressSchoolProofCodec';
 import {
   SOLUTION_PROGRESS_LIMITS as LIMITS,
   SOLUTION_PROGRESS_VERSION,
-  type StoredExplorationChoice,
   type StoredAnyExplorationProgress,
   type StoredSolutionProgress,
   type StoredSolutionSource,
@@ -27,77 +26,6 @@ function ids(value: unknown, size?: number): string[] | undefined {
   return new Set(value).size === value.length ? [...value] : undefined;
 }
 
-function quantity(value: unknown, points: ReadonlySet<string>): ApqQuantity | undefined {
-  if (!isRecord(value)) return undefined;
-  const refs =
-    value.kind === 'triangle-area' ? ids(value.triangle, 3) : value.kind === 'segment-length' ? ids(value.segment, 2) : undefined;
-  if (!refs || !refs.every((ref) => points.has(ref))) return undefined;
-  if (value.kind === 'triangle-area' && ownKeys(value, ['kind', 'triangle']))
-    return { kind: value.kind, triangle: refs as [string, string, string] };
-  if (value.kind === 'segment-length' && ownKeys(value, ['kind', 'segment']))
-    return { kind: value.kind, segment: refs as [string, string] };
-  return undefined;
-}
-
-function action(value: unknown, points: ReadonlySet<string>): ApqMathAction | undefined {
-  if (!isRecord(value)) return undefined;
-  const point = (key: string): string | undefined => (id(value[key]) && points.has(value[key]) ? value[key] : undefined);
-  const triple = (key: string): [string, string, string] | undefined => {
-    const refs = ids(value[key], 3);
-    return refs?.every((ref) => points.has(ref)) ? (refs as [string, string, string]) : undefined;
-  };
-  const line = (): [string, string] | undefined => {
-    const refs = ids(value.segment, 2);
-    return refs?.every((ref) => points.has(ref)) ? (refs as [string, string]) : undefined;
-  };
-  switch (value.kind) {
-    case 'equilateral-area':
-    case 'heron-area': {
-      const triangle = triple('triangle');
-      return triangle && ownKeys(value, ['kind', 'triangle']) ? { kind: value.kind, triangle } : undefined;
-    }
-    case 'common-height-area': {
-      const triangle = triple('triangle'),
-        parent = triple('parent'),
-        fixed = point('fixed'),
-        at = point('point'),
-        a = point('a'),
-        b = point('b');
-      return triangle &&
-        parent &&
-        fixed &&
-        at &&
-        a &&
-        b &&
-        a !== b &&
-        ownKeys(value, ['kind', 'triangle', 'parent', 'fixed', 'point', 'a', 'b'])
-        ? { kind: value.kind, triangle, parent, fixed, point: at, a, b }
-        : undefined;
-    }
-    case 'division-length': {
-      const segment = line(),
-        at = point('point'),
-        a = point('a'),
-        b = point('b');
-      return segment && at && a && b && a !== b && ownKeys(value, ['kind', 'segment', 'point', 'a', 'b'])
-        ? { kind: value.kind, segment, point: at, a, b }
-        : undefined;
-    }
-    case 'cosine-length': {
-      const segment = line(),
-        at = point('point'),
-        vertex = point('vertex'),
-        a = point('a'),
-        b = point('b');
-      return segment && at && vertex && a && b && a !== b && ownKeys(value, ['kind', 'segment', 'point', 'vertex', 'a', 'b'])
-        ? { kind: value.kind, segment, point: at, vertex, a, b }
-        : undefined;
-    }
-    default:
-      return undefined;
-  }
-}
-
 interface IntentFailure {
   reason?: 'invalid' | 'capacity' | 'unsupported';
 }
@@ -113,35 +41,14 @@ function exploration(value: unknown, points: ReadonlySet<string>, failure: Inten
     failure.reason = decoded.reason;
     return undefined;
   }
-  if (value.profile !== 'regular-tetrahedron-area-subdivision-v1' || value.actions !== 'apq-school-macros-v1') {
-    failure.reason = 'unsupported';
+  if (value.profile === 'checked-school-proof-v1' && value.actions === 'school-proof-steps-v1') {
+    const decoded = decodeSchoolProofExplorationProgress(value);
+    if (decoded.status === 'ready') return decoded.progress;
+    failure.reason = decoded.reason;
     return undefined;
   }
-  if (!Array.isArray(value.history) || value.history.length > LIMITS.history) return undefined;
-  const history: StoredExplorationChoice[] = [];
-  for (const raw of value.history) {
-    if (
-      !isRecord(raw) ||
-      !ownKeys(raw, ['kind', 'target', 'action', 'automatic']) ||
-      (raw.kind !== 'choose-method' && raw.kind !== 'perform') ||
-      typeof raw.automatic !== 'boolean'
-    )
-      return undefined;
-    const target = quantity(raw.target, points),
-      applied = action(raw.action, points);
-    if (!target || !applied) return undefined;
-    history.push({ kind: raw.kind, target, action: applied, automatic: raw.automatic });
-  }
-  const activeGoal = value.activeGoal === undefined ? undefined : quantity(value.activeGoal, points);
-  if (value.activeGoal !== undefined && !activeGoal) return undefined;
-  return {
-    version: value.version,
-    profile: value.profile,
-    actions: value.actions,
-    method: value.method,
-    history,
-    ...(activeGoal ? { activeGoal } : {}),
-  };
+  failure.reason = 'unsupported';
+  return undefined;
 }
 
 function walkthrough(value: unknown, points: ReadonlySet<string>, failure: IntentFailure): StoredWalkthroughProgress | undefined {

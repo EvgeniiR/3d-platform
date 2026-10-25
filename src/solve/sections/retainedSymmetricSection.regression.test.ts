@@ -26,6 +26,10 @@ import { createSectionRenderPolicy } from './renderPolicy';
 import { retainedSymmetricSectionTeachingModel } from './retainedSymmetricSectionTeaching';
 import { solvePreparedSection } from './solve';
 import { renderSectionSolution } from './templates';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 vi.mock('./publicAdapter', async (original) => {
   const actual = await original<typeof import('./publicAdapter')>();
   return {
@@ -75,7 +79,7 @@ for (const task of tasks)
       expect(new Set(assigned)).toEqual(new Set(result.proof.applications.map((a) => a.id)));
       expect(assigned).toHaveLength(result.proof.applications.length);
       const policy = createSectionRenderPolicy([result.snapshot]);
-      for (const locale of ['ru', 'en'] as const) {
+      for (const locale of localesFor(localeTurn++)) {
         setAppLocale(locale);
         const rendered = renderSectionSolution(
           result.snapshot,

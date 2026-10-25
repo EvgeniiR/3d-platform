@@ -156,7 +156,7 @@ describe('closed durable native mathematical intent', () => {
       event = intent.history[0];
     const malformed = [
       { ...intent, profile: 'future-native-profile' },
-      { ...intent, actions: 'apq-school-macros-v1' },
+      { ...intent, actions: 'school-proof-steps-v1' },
       { ...intent, version: 'future-version' },
       { ...intent, queryTicket: 'live-ticket' },
       { ...intent, history: [{ ...event, target: { ...nativeRoot, plane: ['A', 'C', 'foreign'] } }] },

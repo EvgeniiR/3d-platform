@@ -17,6 +17,7 @@ import { PERPENDICULAR_RULES } from '../perpendicular/registry';
 import { preparePerpendicular } from '../perpendicular/prepare';
 import { solvePreparedPerpendicular } from '../perpendicular/solve';
 import { prepareMeasure } from '../measures/prepare';
+import { withTechniques } from './techniques/registry';
 import { solvePreparedMeasure } from '../measures/solve';
 import { MEASURE_RULES } from '../measures/registry';
 import * as measureStrategies from '../measures/strategies';
@@ -87,7 +88,8 @@ describe('preparation independent of specialized planners', () => {
     const task = prepareSkew(assembleSolveInput({ scene: scene(), slots: { l1: ['A', 'B'], l2: ['C', 'C1'] } }));
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') return;
-    expect(task.plans.every((plan) => plan.recipe.id.startsWith('goal.'))).toBe(true);
+    // A technique plan is an independent alternative; every other plan is a goal-driven fallback.
+    expect(task.plans.every((plan) => /^(goal|technique)\./.test(plan.recipe.id))).toBe(true);
     const found = solvePreparedSkew(task, { rules: SKEW_RULES, limits });
     expect(found.status).toBe('proved');
   });
@@ -98,12 +100,14 @@ describe('preparation independent of specialized planners', () => {
     ['tetrahedron-volume', { tetra: ['A', 'B', 'D', 'A1'] }],
   ] as const)('proves %s without the measure recipe selector', (kind, slots) => {
     vi.spyOn(measureStrategies, 'planMeasure').mockReturnValue([]);
-    const task = prepareMeasure(
-      kind,
-      assembleSolveInput({
-        scene: scene(),
-        slots: Object.fromEntries(Object.entries(slots).map(([field, points]) => [field, [...points]])),
-      }),
+    const task = withTechniques([], () =>
+      prepareMeasure(
+        kind,
+        assembleSolveInput({
+          scene: scene(),
+          slots: Object.fromEntries(Object.entries(slots).map(([field, points]) => [field, [...points]])),
+        }),
+      ),
     );
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') return;
@@ -118,7 +122,8 @@ describe('preparation independent of specialized planners', () => {
     const task = preparePointPlane(assembleSolveInput({ scene: scene(), slots: { point: ['A1'], plane: ['A', 'B', 'C'] } }));
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') return;
-    expect(task.plans.every((plan) => plan.recipe?.id.startsWith('goal.'))).toBe(true);
+    // A technique plan is an independent alternative; every other plan is a goal-driven fallback.
+    expect(task.plans.every((plan) => /^(goal|technique)\./.test(plan.recipe?.id ?? ''))).toBe(true);
     const found = solvePreparedPointPlane(task, { rules: POINT_PLANE_RULES, limits });
     expect(found.status).toBe('proved');
   });

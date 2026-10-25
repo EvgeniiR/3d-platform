@@ -14,6 +14,8 @@ import {
   stepRows,
   useCoarsePointer,
   waitForScene,
+  waitForStoredWork,
+  walkthroughCard,
   walkthroughEntry,
 } from './helpers';
 
@@ -149,9 +151,13 @@ for (const profile of ['desktop', 'touch'] as const)
         await expect(page.locator('.scene-label--cue')).toHaveCount(0);
         await expect(page.locator('.step__title').filter({ hasText: example.step })).toHaveCount(0);
         await expect(page.locator('.answer__value')).toHaveCount(0);
+        await waitForStoredWork(page);
         await page.reload();
         await page.waitForSelector('.viewport canvas');
-        await expect(walkthroughEntry(page)).toBeVisible();
+        // The folded walkthrough is what was saved: it returns with no step shown and the answer hidden, once the
+        // proof is checked again.
+        await expect(walkthroughCard(page)).toBeVisible({ timeout: 60_000 });
+        await expect(walkthroughCard(page).locator('.steps > li')).toHaveCount(0);
         await expect(page.locator('.scene-label--cue')).toHaveCount(0);
         await expect(page.locator('.answer__value')).toHaveCount(0);
       });

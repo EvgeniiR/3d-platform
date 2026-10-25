@@ -10,7 +10,7 @@ import { nativeBoxCornerTeachingModel } from './nativeBoxCornerTeaching';
 import { kindTeachingModel } from './kindTeachingModel';
 import { radToTex, rootValue } from '../../math/format';
 import { RAD_ONE, radAdd, radDiv, radEq, radSquare, radSqrt, radSub, type Rad } from '../../math/rad';
-import { quotientSubstitutionTex } from '../helpers';
+import { colonDivisorTex, quotientSubstitutionTex } from '../helpers';
 import { factKey } from '../claim/identity';
 import { buildRenderPlan } from '../claim/render';
 import { SECTION_RULES } from './registry';
@@ -185,7 +185,7 @@ function builder(proof: ReplayedProof) {
         return `${n.line([b.a, b.point])}=${n.line([b.point, b.b])},\\quad ${n.tex(b.point)}\\in ${n.line([b.a, b.b])}`;
       if (b.kind === 'construction.parallel-intersection')
         return `${n.tex(b.point)}\\in ${n.line(b.carrier)},\\quad ${n.line([b.through, b.point])}\\parallel ${n.line(b.direction)}`;
-      if (b.kind === 'construction.line-intersection') return `(${n.line(b.first)})\\cap (${n.line(b.second)})=\\{${n.tex(b.point)}\\}`;
+      if (b.kind === 'construction.line-intersection') return `${n.line(b.first)}\\cap ${n.line(b.second)}=\\{${n.tex(b.point)}\\}`;
       throw Error('Unknown teaching introduction');
     });
   return { output, inputs, one, claim, length, inputLength, simple, root, stage, finish, row, share, intro };
@@ -341,7 +341,7 @@ function pyramid(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeaching
   b.stage(
     'lengths',
     'Длины диагоналей сечения',
-    'Используем доказанные доли и длины. В прямоугольном треугольнике квадрат гипотенузы равен сумме квадратов катетов. Отношение отрезков, найденное из подобия, затем даёт длину всей диагонали сечения.',
+    'Используем найденные доли и длины. В прямоугольном треугольнике квадрат гипотенузы равен сумме квадратов катетов. Отношение отрезков, найденное из подобия, затем даёт длину всей диагонали сечения.',
     260,
     [pc, ...(halfDiagonal ? [halfDiagonal] : [])],
     [
@@ -376,7 +376,7 @@ function pyramid(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeaching
     b.stage(
       'area',
       'Площадь как сумма двух треугольников',
-      'Доказанная диагональ разбивает выпуклый контур на два треугольника без перекрытий и пропусков. У них общее основание и доказанные перпендикулярные высоты. Находим каждую площадь как половину произведения основания на высоту и складываем площади.',
+      'Диагональ разбивает выпуклый контур на два треугольника без перекрытий и пропусков. У них общее основание и перпендикулярные высоты. Находим каждую площадь как половину произведения основания на высоту и складываем площади.',
       320,
       [goal],
       [
@@ -403,7 +403,7 @@ function pyramid(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeaching
     b.stage(
       'area',
       'Площадь по перпендикулярным диагоналям',
-      'Доказанный контур выпуклый, а его диагонали перпендикулярны. Четыре прямоугольных треугольника имеют суммарную площадь, равную половине произведения диагоналей. Это площадь всего сечения.',
+      'Контур выпуклый, а его диагонали перпендикулярны. Четыре прямоугольных треугольника имеют суммарную площадь, равную половине произведения диагоналей. Это площадь всего сечения.',
       240,
       [goal],
       [
@@ -472,7 +472,7 @@ function cube(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingMod
   b.stage(
     'first-corner',
     'Первая вершина и направления сечения',
-    'Равные сонаправленные рёбра задают параллелограммы и параллельные диагонали. Проводим параллель в грани; теорема Фалеса даёт долю новой вершины. Длины на ребре пропорциональны доказанной доле. Площадь основания равна произведению его сторон.',
+    'Равные сонаправленные рёбра задают параллелограммы и параллельные диагонали. Проводим параллель в грани; теорема Фалеса даёт долю новой вершины. Длины на ребре пропорциональны доле. Площадь основания равна произведению его сторон.',
     320,
     [meet(P), tp, mp, mk, rectangle, ...earlyCarriers, ...earlyTransfers],
     [
@@ -595,7 +595,7 @@ function cube(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingMod
     row(
       app,
       (n) =>
-        `${n.tex(app.binding.foot)}\\in (${n.line(app.binding.line)}),\\quad ${n.line([app.binding.point, app.binding.foot])}\\perp ${n.line(app.binding.line)}`,
+        `${n.tex(app.binding.foot)}\\in ${n.line(app.binding.line)},\\quad ${n.line([app.binding.point, app.binding.foot])}\\perp ${n.line(app.binding.line)}`,
     );
   const projectedRatio = (app: typeof up) =>
     row(app, (n) => {
@@ -605,7 +605,7 @@ function cube(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingMod
   b.stage(
     'projection-feet',
     'Проекции вершин и их доли',
-    'Строим перпендикуляры к рёбрам основания. Боковые грани перпендикулярны основанию, поэтому эти прямые перпендикулярны и его плоскости. Ортогональная проекция сохраняет направленные доли; используем доказанные проекции концов рёбер и новые основания перпендикуляров.',
+    'Строим перпендикуляры к рёбрам основания. Боковые грани перпендикулярны основанию, поэтому эти прямые перпендикулярны и его плоскости. Ортогональная проекция сохраняет направленные доли; используем проекции концов рёбер и новые основания перпендикуляров.',
     330,
     [uf, vf, up, vp, um, vm],
     [
@@ -714,7 +714,7 @@ function cube(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingMod
   b.stage(
     'projection-area',
     'Площадь сечения по его проекции',
-    'Из прямоугольника вычитаем два непересекающихся угловых треугольника: площадь каждого равна половине произведения катетов. Все вершины имеют доказанные ортогональные проекции. Площадь проекции равна площади сечения, умноженной на положительный косинус угла плоскостей.',
+    'Из прямоугольника вычитаем два непересекающихся угловых треугольника: площадь каждого равна половине произведения катетов. Все вершины имеют ортогональные проекции. Площадь проекции равна площади сечения, умноженной на положительный косинус угла плоскостей.',
     330,
     [goal],
     [
@@ -732,7 +732,7 @@ function cube(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingMod
         (n) => `\\operatorname{pr}(${projection.binding.cycle.map(n.tex).join('')})=${projection.binding.projected.map(n.tex).join('')}`,
       ),
       row(projection, () => `S^{2}=\\dfrac{S_{\\mathrm{pr}}^{2}}{\\cos^{2}\\varphi}`),
-      row(projection, () => `S^{2}=${simple(projected.value)}:\\left(${simple(cosine)}\\right)=${simple(result.value)}`),
+      row(projection, () => `S^{2}=${simple(projected.value)} : ${colonDivisorTex(simple(cosine))}=${simple(result.value)}`),
       row(goal, () => `S=${root(result.value)}`),
     ],
   );

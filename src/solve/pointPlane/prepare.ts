@@ -4,6 +4,8 @@ import { observePhase } from '../observation';
 import { ordinaryPointPlaneInput } from '../planning/pointPlaneInput';
 import { constructionGenerationStages } from '../planning/goalConstructions';
 import { recipeAlternatives } from '../planning/recipeAlternatives';
+import { disabledRecipe } from '../planning/techniques/legacy';
+import { NO_TECHNIQUES, planTechniques } from '../planning/techniques/plan';
 import {
   budgetConstructionSources,
   constructPointPlaneGoals,
@@ -87,7 +89,9 @@ export function preparePointPlane(input: SolveInput): PointPlanePreparation {
     const closure = selectedDefinitionClosure(scene, selected);
     if (!closure) return { status: 'invalid-input', reason: 'definitions' };
     const triple = face.map((point) => point.id) as unknown as Triple;
-    const strategy = matchPointPlaneStrategy(figureCapabilities(source)!, scene, closure, target[0].id, triple);
+    // Retirement seam: `withDisabledRecipes(['point-plane.native-strategy.<id>'])` drops a native strategy from the synthetic method.
+    const matched = matchPointPlaneStrategy(figureCapabilities(source)!, scene, closure, target[0].id, triple);
+    const strategy = matched && input.method !== 'volume' && disabledRecipe(`point-plane.native-strategy.${matched.id}`) ? null : matched;
     // Written order changes labels, never carrier identity or strategy eligibility.
     const named = input.planeNames?.find(
       (value) =>
@@ -115,6 +119,16 @@ export function preparePointPlane(input: SolveInput): PointPlanePreparation {
       method === 'synthetic' && genericBase
         ? supportedGoalConstructions(constructPointPlaneGoals(genericBase, target[0].id, genericPlane), POINT_PLANE_RULES)
         : undefined;
+    // A question the native strategies recognise keeps its reviewed derivations: another plan would only take a share of their search budget.
+    const techniques =
+      genericBase && !strategy
+        ? planTechniques(
+            { kind: 'distance-point-plane', point: target[0].id, plane: genericPlane },
+            genericBase,
+            context,
+            POINT_PLANE_RULES,
+          )
+        : NO_TECHNIQUES;
     if (!strategy) {
       const targetPlane = planeId(triple);
       const planes = { [targetPlane]: { triple, displayOrder } };
@@ -126,6 +140,7 @@ export function preparePointPlane(input: SolveInput): PointPlanePreparation {
           base,
           context,
         }),
+        ...techniques.plans,
         ...(generation?.plans ?? []),
       ]);
       const sourceBudget = budgetConstructionSources(proposedRecipes, generation?.diagnostics, (recipe) => recipe.auxiliaryAllowance ?? 3);
@@ -154,14 +169,14 @@ export function preparePointPlane(input: SolveInput): PointPlanePreparation {
         return {
           status: 'outside-framework',
           reason: sourceBudget.diagnostics.unsearched ? 'generation-budget' : 'configuration',
-          generation: constructionGenerationStages(sourceBudget.diagnostics),
+          generation: [...constructionGenerationStages(sourceBudget.diagnostics), ...techniques.stages],
         };
       return immutable({
         status: 'ready',
         context,
         strategy: remaining,
         plans,
-        generation: constructionGenerationStages(sourceBudget.diagnostics),
+        generation: [...constructionGenerationStages(sourceBudget.diagnostics), ...techniques.stages],
       });
     }
     if (strategy.id === 'box-corner' && strategy.top && genericBase) {
@@ -225,7 +240,7 @@ export function preparePointPlane(input: SolveInput): PointPlanePreparation {
       if (!snapshot) return { status: 'invalid-input', reason: 'definitions' };
       plans.push({ status: 'ready', argumentPlan, snapshot, strategy, roles: proposed.roles, context });
     }
-    for (const recipe of generation?.plans ?? []) {
+    for (const recipe of [...techniques.plans, ...(generation?.plans ?? [])]) {
       const snapshot = createFigureSnapshot(scene, [...selected, ...recipe.witnesses], recipe.planes, recipe.auxiliaries);
       if (!snapshot) continue;
       plans.push({
@@ -247,9 +262,15 @@ export function preparePointPlane(input: SolveInput): PointPlanePreparation {
       return {
         status: 'outside-framework',
         reason: diagnostics.unsearched ? 'generation-budget' : 'configuration',
-        generation: constructionGenerationStages(diagnostics),
+        generation: [...constructionGenerationStages(diagnostics), ...techniques.stages],
       };
-    return immutable({ status: 'ready', context, strategy, plans, generation: constructionGenerationStages(diagnostics) });
+    return immutable({
+      status: 'ready',
+      context,
+      strategy,
+      plans,
+      generation: [...constructionGenerationStages(diagnostics), ...techniques.stages],
+    });
   });
 }
 

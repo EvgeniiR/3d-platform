@@ -68,14 +68,18 @@ test('a teacher asks for variants and prints a card for each, then the answer ke
   });
   await expect.poll(async () => (await rects()).box?.height ?? 0).toBeGreaterThanOrEqual(40);
 
-  // It stands in the action row at the bottom of the task column, level with the walkthrough button
-  // and to its right; the hint is on its own line under both.
+  // It stands in the action row at the bottom of the task column with the walkthrough and exploration
+  // buttons: beside them where the column is wide enough, on the next line where the three do not fit.
+  // The hint is on its own line under all of them.
   await expect
     .poll(async () => {
       const { box, walkthrough, hint } = await rects();
-      if (!walkthrough || !box || !hint) return 'missing';
-      if (Math.abs(walkthrough.y - box.y) >= 2) return 'not level';
-      if (box.x <= walkthrough.x + walkthrough.width) return 'not beside';
+      const rowBox = await row.boundingBox();
+      if (!walkthrough || !box || !hint || !rowBox) return 'missing';
+      if (box.y < rowBox.y || box.y + box.height > rowBox.y + rowBox.height) return 'outside the row';
+      const level = Math.abs(walkthrough.y - box.y) < 2;
+      if (level && box.x <= walkthrough.x + walkthrough.width) return 'not beside';
+      if (!level && box.y < walkthrough.y + walkthrough.height) return 'overlaps the walkthrough button';
       if (hint.y < box.y + box.height) return 'hint above the row';
       return 'ok';
     })
@@ -231,9 +235,12 @@ test('replacing a variant is an edit of the document: the undo on the board brin
   await openTaskbookTask(page, PYRAMID);
   let dialog = await openDialog(page);
   await expect(dialog.locator('.class-variant')).toHaveCount(4);
-  // Printing stores the set; the replacement after it is the step the undo takes back.
-  await dialog.getByRole('button', { name: 'Печать', exact: true }).click();
+  // Printing stores the set; the replacement after it is the step the undo takes back. The stored set is
+  // checked again against the task before the list returns, so the list is read once it has.
   const before = await statements(page);
+  await dialog.getByRole('button', { name: 'Печать', exact: true }).click();
+  await expect(dialog.locator('.class-variant')).toHaveCount(4);
+  expect(await statements(page)).toEqual(before);
   await dialog.getByRole('button', { name: 'Заменить вариант 2', exact: true }).click();
   await expect.poll(async () => (await statements(page))[1]).not.toBe(before[1]);
   const replaced = await statements(page);
@@ -366,9 +373,12 @@ test('when fewer variants exist than asked for, the gap is filled by repeating t
 test('a stored set raises the number by continuing the search and lowers it by taking the last variants out', async ({ page }) => {
   await openTaskbookTask(page, PYRAMID);
   const dialog = await openDialog(page);
-  await dialog.getByRole('button', { name: 'Печать', exact: true }).click();
-  const first = await statements(page);
   await expect(dialog.locator('.class-variant')).toHaveCount(4);
+  const first = await statements(page);
+  await dialog.getByRole('button', { name: 'Печать', exact: true }).click();
+  // The stored set is checked again against the task before the list returns: it is the same four variants.
+  await expect(dialog.locator('.class-variant')).toHaveCount(4);
+  expect(await statements(page)).toEqual(first);
 
   await countField(page).fill('7');
   await expect(dialog.locator('.class-variant')).toHaveCount(7);

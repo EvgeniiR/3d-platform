@@ -13,8 +13,17 @@ import {
   type FiniteCompetitionManifest,
   type FiniteCompetitionState,
 } from './finiteCompetition';
+import {
+  activeCompetitionScope,
+  competitionKey,
+  scopedCandidateBudget,
+  scopedLimits,
+  scopedPlan,
+  scopedPlanAllowed,
+} from './competitionScope';
 import { proofContext } from './policy';
-import { searchLimits } from './replay';
+import { replay, searchLimits } from './replay';
+import { buildSchoolRenderPlan } from './render';
 import { createInferenceWorkspace, type InferenceWorkspace } from './inferenceWorkspace';
 import { search } from './search';
 import type { TeachingDomain } from './teachingEnrollment';
@@ -156,6 +165,16 @@ export interface CompetitionPool<Plan extends GraphRenderPlan<unknown> = SchoolR
     readonly limits: SearchLimits;
     readonly finalize?: () => unknown;
   }[];
+}
+/**
+ * A complete candidate proof of one plan carried as plain data. It holds no authority: a competition that is asked to
+ * publish it replays it freshly against its own source, rules and goal policy first.
+ */
+export interface TransferredCandidate {
+  readonly plan: string;
+  readonly candidate: Candidate;
+  readonly store: ApplicationStore;
+  readonly limits: SearchLimits;
 }
 export type CompetitionEngine = 'compact' | 'inference';
 export interface CompetitionRequest<
@@ -318,8 +337,12 @@ function runCompetition<Value>(
   finite?: FiniteCompetitionState,
 ): CompetitionResult<Value, SchoolRenderPlan> {
   const { authority, registry, renderPolicy } = request;
-  const available = [...request.plans].sort((a, b) => compare(a.id, b.id));
-  const candidateBudget = request.candidateBudget ?? DEFAULT_CANDIDATE_BUDGET;
+  const scoped = activeCompetitionScope() ? competitionKey(request.plans) : '';
+  const available = request.plans
+    .filter((plan) => !scoped || scopedPlanAllowed(plan, scoped))
+    .map((plan) => (scoped ? scopedPlan(plan, scoped) : plan))
+    .sort((a, b) => compare(a.id, b.id));
+  const candidateBudget = scopedCandidateBudget(request.candidateBudget ?? DEFAULT_CANDIDATE_BUDGET);
   const batchSize = request.candidateBatchSize ?? DEFAULT_CANDIDATE_BATCH_SIZE;
   const invalidPlans = (): CompetitionResult<Value, SchoolRenderPlan> => ({
     status: 'invalid-input',
@@ -358,7 +381,7 @@ function runCompetition<Value>(
   let context: ProofContext;
   try {
     const { auxiliaries, ...otherLimits } = request.limits ?? {};
-    limits = searchLimits(auxiliaries === undefined ? otherLimits : { ...otherLimits, auxiliaries });
+    limits = scopedLimits(searchLimits(auxiliaries === undefined ? otherLimits : { ...otherLimits, auxiliaries }));
     context = proofContext(request.context);
   } catch {
     return invalidPlans();
@@ -383,12 +406,16 @@ function runCompetition<Value>(
       return invalidPlans();
     }
   }
+  // A scope that publishes a transferred candidate searches no competition: the one it names replays that candidate.
+  const scope = activeCompetitionScope();
+  const injection = !finite && scoped && scope?.inject ? (scope.inject(scoped) ?? null) : undefined;
+  if (injection === null || (injection && !eligible.some((plan) => plan.id === injection.plan))) return invalidPlans();
   const declaredObjective = createCompetitionObjective(request, available, context);
   if (finite)
     resolveFiniteObjective(finite, request as CompetitionRequest<unknown, SchoolContinuationPolicy | undefined>, declaredObjective);
   const completeObjective = finite ? memoizeFiniteObjective(declaredObjective) : declaredObjective;
   const scheduled = candidateSchedule(eligible);
-  const plans = scheduled.slice(0, candidateBudget);
+  const plans = injection ? eligible.filter((plan) => plan.id === injection.plan) : scheduled.slice(0, candidateBudget);
   const attempts: CompetitionAttempt<SchoolRenderPlan>[] = [];
   const remaining = { ...limits };
   const ruleCheckMemo = createRuleCheckMemo(registry, context);
@@ -407,7 +434,39 @@ function runCompetition<Value>(
       ? sectionInitialSlots(plans)
       : classes;
   const firstRound = Math.min(plans.length, Math.max(batchSize, initialSlots));
-  if (finite) {
+  if (injection) {
+    const plan = plans[0];
+    try {
+      const allocatedLimits = Object.freeze(searchLimits(injection.limits, plan.snapshot));
+      const checked = replay(plan.snapshot, injection.candidate, injection.store, registry, allocatedLimits, authority, {
+        context,
+        goalPolicy: plan.goalPolicy,
+      });
+      if (!checked.ok) return { status: 'invalid-input', reason: 'replay', attempts: [], stats: aggregate([]) };
+      attempts.push({
+        id: plan.id,
+        searchClass: plan.searchClass,
+        searchApproach: plan.searchApproach,
+        searchPriority: plan.searchPriority,
+        allocatedLimits,
+        found: {
+          status: 'proved',
+          renderPlan: buildSchoolRenderPlan(plan.snapshot, checked.proof, plan.rules, {
+            policy: plan.renderPolicy ?? renderPolicy,
+            schoolPresentation: request.schoolPresentation,
+          }),
+          candidate: injection.candidate,
+          proof: checked.proof,
+          store: injection.store,
+          stats: { proposals: 0, combinations: 0, expansions: 0, goals: 0, applications: 0, facts: 0, discarded: 0, caps: [], pruned: [] },
+          search: 'bounded',
+        },
+        execution: Object.freeze({ ruleIds: Object.freeze(plan.rules.map((rule) => rule.id)), producers: plan.producers ?? 'all' }),
+      });
+    } catch {
+      return { status: 'invalid-input', reason: 'replay', attempts: [], stats: aggregate([]) };
+    }
+  } else if (finite) {
     attempts.push(
       ...collectFiniteCompetition(
         request as CompetitionRequest<unknown, SchoolContinuationPolicy | undefined>,

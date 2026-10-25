@@ -32,7 +32,9 @@ export function constructionSchedule(recipe: { readonly demands: readonly RuleDe
                 ? 'two-directions'
                 : 'native-normal'
           }`
-        : (technique ?? 'school-inference'),
+        : technique === 'angle.linear-dihedral' && kinds.has('perpendicular.three')
+          ? `${technique}/three-perpendiculars`
+          : (technique ?? 'school-inference'),
     // Role-witness variants of one construction share the requested theorems, so they form one approach
     // and cannot crowd out a recipe that argues through different theorems.
     ...(kinds.size ? { searchApproach: [...kinds].sort().join('+') } : {}),

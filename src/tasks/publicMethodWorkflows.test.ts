@@ -129,7 +129,8 @@ describe('the original pyramid variant workflow', () => {
     const status = storedSetStatus(reopened.classVariants!, set.basis, cache);
     expect(status.kind).toBe('checking');
     if (status.kind !== 'checking') throw Error('The reopened cards need validation');
-    await checkMissing(reopened, status.missing, cache);
+    // As the dialog does, validate against the board's task under the stored set's own preservation policy.
+    await checkMissing({ ...reopened, preservation: reopened.classVariants!.preservation }, status.missing, cache);
     const ready = storedSetStatus(reopened.classVariants!, set.basis, cache);
     expect(ready.kind).toBe('ready');
     if (ready.kind !== 'ready') throw Error('The validated stored set must remain printable');

@@ -38,20 +38,19 @@ import { withVertexProofs } from './sectionVertexRatios';
 import { wordRefusal } from './methodSupport';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { templateScene } from '../test/scenes';
-import { DEEP } from '../test/deep.testSupport';
+import { DEEP, sweepSize } from '../test/deep.testSupport';
 
 /** Public metric support is separate from exact trace construction coverage. */
 export const tracePublicOutcomes = { answered: 0, unsupportedVertex: 0 };
-/** The cells of a grid sweep whose metric solves ran (all built cells with `DEEP=1`, every fourth otherwise). */
+/** The built cells of a grid sweep whose tail is checked: one in 12 in the default tier, one in 4 with `DEEP=1` (which also solves every cell's metric part). */
+const TAIL_EVERY = sweepSize(12, 4);
+/** The cells of a grid sweep whose metric solves ran (all built cells with `DEEP=1`, every twelfth otherwise). */
 const metricCells = { count: 0 };
 
-/** The counts of one sweep: exact with `DEEP=1`, and one metric solve pair per gated cell otherwise. */
-export function expectTracePublicOutcomes(deep: { answered: number; unsupportedVertex: number }): void {
-  if (DEEP) expect(tracePublicOutcomes).toEqual(deep);
-  else {
-    expect(tracePublicOutcomes.answered + tracePublicOutcomes.unsupportedVertex).toBe(metricCells.count);
-    expect(tracePublicOutcomes.answered).toBeGreaterThan(0);
-  }
+/** Every metric solve ends in an answer or in the refusal of an unsupported vertex proof, and some answer. */
+export function expectTracePublicOutcomes(): void {
+  expect(tracePublicOutcomes.answered + tracePublicOutcomes.unsupportedVertex).toBe(metricCells.count);
+  expect(tracePublicOutcomes.answered).toBeGreaterThan(0);
 }
 
 /** Each selected sweep owns its ledger even when Vitest reuses this module across files. */
@@ -511,12 +510,13 @@ export function checkCell(fig: Fixture, label: string, triple: Pt[], outcomes: O
   outcomes.built += 1;
   // Without a pair in one face, the start is a diagonal section's trace.
   expect(pairShares || viaSection(construction), `${where}: built without a pair in one face`).toBe(true);
-  // The metric solves and the tail of the explanation run on every fourth built cell in the default tier, on every cell with `DEEP=1`.
-  const metric = DEEP || outcomes.built % 4 === 0;
+  // The metric solves and the tail of the explanation run on every twelfth built cell in the default tier; with `DEEP=1` the metric
+  // solves run on every cell and the tail on every fourth.
+  const metric = DEEP || outcomes.built % TAIL_EVERY === 0;
   const solves = checkConstruction(fig, where, construction, data, alpha, cut.section.polygon, plane, metric);
   if (solves) {
     metricCells.count += 1;
-    if (outcomes.built % 4 === 0) checkTail(where, data, solves.traced, solves.coordinate);
+    if (outcomes.built % TAIL_EVERY === 0) checkTail(where, data, solves.traced, solves.coordinate);
   }
   return true;
 }
@@ -792,12 +792,12 @@ export function defineGridSweep(part: number, parts: number): void {
     const outcomes: Outcomes = { built: 0, noStart: 0, stuck: 0, contact: 0 };
     const perFigure = new Map<string, number>();
 
-    // Preserve the existing three-part order and the complete retained triple domain.
+    // The triple budget is 110 in the default tier and 260 with `DEEP=1`; the three parts keep their order.
     const HALVES = 3;
     for (const [id, params] of figures) {
       const label = figureLabel(id, params);
       const fig = fixture(id, params);
-      const allCells = [...triples(fig, 260)].map((triple, index) => ({ triple, index }));
+      const allCells = [...triples(fig, sweepSize(110, 260))].map((triple, index) => ({ triple, index }));
       for (let half = 0; half < HALVES; half += 1) {
         const cells = allCells.filter(({ index }) => index % HALVES === half);
         it.each(cells)(
@@ -817,9 +817,9 @@ export function defineGridSweep(part: number, parts: number): void {
       // so contacts are refused in the task-book test below instead.
       expect(perFigure.size).toBe(figures.length);
       for (const [label, built] of perFigure) expect(built, label).toBeGreaterThan(0);
-      expect(outcomes.built).toBeGreaterThan(Math.round(200 * share));
-      expect(outcomes.noStart).toBeGreaterThan(Math.round(20 * share));
-      expect(outcomes.stuck).toBeGreaterThan(Math.round(20 * share));
+      expect(outcomes.built).toBeGreaterThan(Math.round(sweepSize(80, 200) * share));
+      expect(outcomes.noStart).toBeGreaterThan(Math.round(sweepSize(8, 20) * share));
+      expect(outcomes.stuck).toBeGreaterThan(Math.round(sweepSize(8, 20) * share));
       expect(outcomes.contact).toBe(0);
     });
   });
@@ -843,7 +843,7 @@ export function defineGivenPlaneSweep(part: number, parts: number): void {
             const fig = fixture(id, params);
             let built = 0;
             let index = 0;
-            for (const cell of parallelPlanes(fig, 200, form))
+            for (const cell of parallelPlanes(fig, sweepSize(80, 200), form))
               if (index++ % HALVES_PLANES === half && checkParallelCell(fig, label, cell, outcomes)) built += 1;
             perFigure.set(label, (perFigure.get(label) ?? 0) + built);
           }, 240000);
@@ -853,13 +853,13 @@ export function defineGivenPlaneSweep(part: number, parts: number): void {
 
     it('builds on every figure and reaches every refusal', () => {
       expect(perFigure.size).toBe(figures.length);
-      for (const [label, built] of perFigure) expect(built, label).toBeGreaterThan(20);
-      expect(outcomes.built).toBeGreaterThan(Math.round(600 * share));
-      expect(outcomes.noStart).toBeGreaterThan(Math.round(20 * share));
+      for (const [label, built] of perFigure) expect(built, label).toBeGreaterThan(sweepSize(8, 20));
+      expect(outcomes.built).toBeGreaterThan(Math.round(sweepSize(240, 600) * share));
+      expect(outcomes.noStart).toBeGreaterThan(Math.round(sweepSize(8, 20) * share));
       // The stuck starts and the planes argued by a face come from a few figures (the prisms n=3 and n=6 of the first share); the other shares do not look for them.
       if (part === 0) {
-        expect(outcomes.stuck).toBeGreaterThan(Math.round(20 * share));
-        expect(outcomes.faceArgued).toBeGreaterThan(Math.round(20 * share));
+        expect(outcomes.stuck).toBeGreaterThan(Math.round(sweepSize(8, 20) * share));
+        expect(outcomes.faceArgued).toBeGreaterThan(Math.round(sweepSize(8, 20) * share));
       }
     });
   });

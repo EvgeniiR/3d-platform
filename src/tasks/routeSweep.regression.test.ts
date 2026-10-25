@@ -2,16 +2,16 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { routeKey } from '../solve/routes';
 import { solve } from '../solve/solvers';
 import { answerKey } from '../solve/types';
-import { libraryInput } from './libraryCorpus.testSupport';
-import { LIBRARY as BOOK } from './library';
+import { libraryInput, sampledLibraryPairs } from './libraryCorpus.testSupport';
 
 /**
  * The route choice is offered on every task that lists routes, so each listed code must come
  * back as itself: asked for, the solver gives that route, the same answer, and no fallback.
- * Sweeping the whole book keeps a producer from listing a route its own solver cannot reproduce.
+ * Sweeping the book keeps a producer from listing a route its own solver cannot reproduce; the default tier sweeps the
+ * sampled pairs (`sampledLibraryPairs`), `DEEP=1` every pair.
  */
 describe('every listed route of the task book solves', () => {
-  const cases = BOOK.flatMap((task) => (task.methods ?? [task.method ?? 'coordinate']).map((method) => ({ task, method })));
+  const cases = sampledLibraryPairs();
 
   let swept = 0;
   it.each(cases)(

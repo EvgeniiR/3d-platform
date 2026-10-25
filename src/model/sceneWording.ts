@@ -9,6 +9,7 @@ import { tryParseExact } from '../math/parse';
 import { radDiv, radMul, radSub } from '../math/rad';
 import { bigGcd, rat, ratAdd, ratEq, ratMul, ratSign, ratToNumber, type Rat } from '../math/rational';
 import { type V3, vAdd, vDot, vScale, vSub } from '../math/vec3';
+import { polyhedronKindLabel, type PolyhedronKind } from '../geometry/polyhedronKind';
 import { getTemplate } from './templates';
 import { sceneRemoval, type SceneRemoval } from './removal';
 import { plural } from '../i18n/plural';
@@ -37,8 +38,28 @@ export function describeCircle(scene: Scene, circle: Pick<SceneCircle, 'kind' | 
  * «многогранник MNKPQR»: the points in the order the teacher chose them. The plane of a
  * section is named the same way — identity forgets the order, the words keep it.
  */
-export function describePolyhedron(scene: Scene, polyhedron: Pick<ScenePolyhedron, 'refs'>): string {
-  return tr('многогранник {{0}}', [polyhedron.refs.map((ref) => pointName(scene, ref)).join('')]);
+export function describePolyhedron(
+  scene: Scene,
+  polyhedron: Pick<ScenePolyhedron, 'refs'>,
+  kind: PolyhedronKind | null = null,
+): string {
+  const letters = polyhedron.refs.map((ref) => pointName(scene, ref)).join('');
+  if (kind && kind.code !== 'polyhedron') return `${polyhedronKindLabel(kind)} ${letters}`;
+  return tr('многогранник {{0}}', [letters]);
+}
+
+const FEMININE_KINDS: ReadonlySet<PolyhedronKind['code']> = new Set([
+  'regular-triangular-pyramid',
+  'regular-pyramid',
+  'pyramid',
+  'regular-prism',
+  'right-prism',
+  'prism',
+]);
+
+/** The grammatical gender of the name `describePolyhedron` gives, for the sentences built around it. */
+export function polyhedronKindGender(kind: PolyhedronKind | null): 'masculine' | 'feminine' {
+  return kind && FEMININE_KINDS.has(kind.code) ? 'feminine' : 'masculine';
 }
 
 /**
@@ -304,7 +325,14 @@ export function onLineEquationParts(
  * exist yet; every surface that has a point passes its id, and none of them writes a letter
  * of its own.
  */
-export function describeDefinition(scene: Scene, edges: ReadonlySet<string>, def: PointDef, subjectId: string | null = null): string {
+export function describeDefinition(
+  scene: Scene,
+  edges: ReadonlySet<string>,
+  def: PointDef,
+  subjectId: string | null = null,
+  /** A typed length as the reader's text: a statement writes a given in the answer's magnitude. */
+  lengthText?: string,
+): string {
   switch (def.kind) {
     case 'coords':
       return tr('координаты');
@@ -433,6 +461,13 @@ export function describeDefinition(scene: Scene, edges: ReadonlySet<string>, def
           ]);
     case 'foot-plane':
       return tr('проекция {{0}} на плоскость {{1}}', [pointName(scene, def.point), definitionPlaneName(scene, def)]);
+    case 'normal-offset': {
+      const length = def.length.kind === 'expr' ? (lengthText ?? def.length.value) : lineNameForDisplay(scene, def.length.from, def.length.to);
+      const args = [definitionPlaneName(scene, def), pointName(scene, def.point), length, pointName(scene, def.toward)];
+      return def.opposite === true
+        ? tr('конец перпендикуляра к плоскости {{0}}, восставленного из {{1}}, длиной {{2}}, по другую сторону от плоскости, чем {{3}}', args)
+        : tr('конец перпендикуляра к плоскости {{0}}, восставленного из {{1}}, длиной {{2}}, по ту же сторону от плоскости, что и {{3}}', args);
+    }
     case 'reflect-plane':
       return tr('симметрична {{0}} относительно плоскости {{1}}', [pointName(scene, def.point), definitionPlaneName(scene, def)]);
     case 'foot-line':

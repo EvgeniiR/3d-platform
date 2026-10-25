@@ -14,11 +14,16 @@ import { partSourceAuthority } from './authority';
 import { preparePartVolume } from './prepare';
 import { solve } from '../solvers';
 import { reviewedTraceInput } from '../traceOptimization.testSupport';
+import { sweepSize, localesFor } from '../../test/deep.testSupport';
 import { yieldSweep } from '../../test/sweep';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 afterEach(() => setAppLocale('ru'));
 it('proves abc/6 for rational boxes, renamed centres, body orders and equivalent diagonal midpoints', async () => {
+  // The default tier takes one value of `b`; `DEEP=1` takes both.
   for (const a of ['2/3', '5'])
-    for (const b of ['3/2', '7'])
+    for (const b of sweepSize(['3/2'], ['3/2', '7']))
       for (const c of ['4/5', '11/3']) {
         for (const form of ['face', 'midpoint', 'ratio', 'on-line'] as const) {
           const { task, input } = reviewedTraceInput('supplement1-cube-polyhedron-volume-face-centres', (task) => {
@@ -83,7 +88,7 @@ it('rejects a non-centre, an omitted vertex and a partition stripped from the ce
   expect(solve('solid-volume', { ...omitted, method: 'synthetic' }).ok).toBe(false);
 });
 it('renders the common base and both heights in Russian and English', () => {
-  for (const locale of ['ru', 'en'] as const) {
+  for (const locale of localesFor(localeTurn++)) {
     setAppLocale(locale);
     const { task, input } = reviewedTraceInput('supplement1-cube-polyhedron-volume-face-centres');
     const r = solve(task.kind, { ...input, method: 'synthetic' });

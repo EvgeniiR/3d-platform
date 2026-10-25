@@ -173,6 +173,7 @@ describe('point-line preparation from the original scene', () => {
       generation: [
         { id: 'goal-constructions', capHit: true },
         { id: 'construction-sources', examined: 1, generated: 0, capHit: true, limits: { auxiliaries: 3 } },
+        { id: 'techniques', capHit: false },
       ],
     });
   });

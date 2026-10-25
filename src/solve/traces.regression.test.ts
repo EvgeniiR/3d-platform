@@ -11,7 +11,7 @@ import { rat } from '../math/rational';
 import { type V3, vAdd, vCentroid, vDot, vEq, vMid, vScale, vSub } from '../math/vec3';
 import type { PlaneForm } from '../model/planeRef';
 import { LIBRARY } from '../tasks/library';
-import { libraryInput, supportedLibraryMethods } from '../tasks/libraryCorpus.testSupport';
+import { inSampledBook, libraryInput, supportedLibraryMethods } from '../tasks/libraryCorpus.testSupport';
 import { givenPlane, planeOfSlot } from './givenPlane';
 import { getMethodOptions } from './methods';
 import { solve } from './solvers';
@@ -772,9 +772,10 @@ describe('the metric tail of a trace construction', () => {
 describe('the routes of the task book', () => {
   // Every library entry the trace method answers by more than one route: all routes close on
   // the same polygon, the default is the cheapest, and the solution lists them cheapest first.
+  // The default tier takes the sampled entries (`inSampledBook`); `DEEP=1` takes all of them.
   const tasks = LIBRARY.filter(
     (task) => (task.methods ?? []).includes('traces') && ['section', 'section-kind', 'construct-section'].includes(task.kind),
-  );
+  ).filter(inSampledBook);
   it.each(tasks.map((task) => [task.id, task] as const))('%s', (_id, task) => {
     const { input } = libraryInput(task);
     const construction = traceConstruction(input);
@@ -828,7 +829,7 @@ describe('the routes of the segment tasks of the task book', () => {
   // The trace that reaches the meeting is drawn on a face holding the edge; its routes are listed cheapest first, and the default is the first.
   const tasks = LIBRARY.filter(
     (task) => (task.methods ?? []).includes('traces') && ['segment-plane-ratio', 'segment-plane-length'].includes(task.kind),
-  );
+  ).filter(inSampledBook);
   it.each(tasks.map((task) => [task.id, task] as const))('%s', (_id, task) => {
     const { input } = libraryInput(task);
     const solved = solve(task.kind, { ...input, method: 'traces' });

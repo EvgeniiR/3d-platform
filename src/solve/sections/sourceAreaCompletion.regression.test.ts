@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { radEq } from '../../math/rad';
+import { DEEP, sweepSize } from '../../test/deep.testSupport';
 import { LIBRARY, loadLibraryTask, type LibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { GENERAL_BOOK_FIXTURES } from '../bench/references.general-source-fixtures';
@@ -59,17 +60,20 @@ function checked(result: ReturnType<typeof solve>) {
   }
   return result;
 }
+/** Twice the length a teacher's reference writes: presentation may split steps, but not run away. */
+const stepCeiling = (teacherSteps: number) => 2 * Math.floor(Math.max(teacherSteps + 1, teacherSteps * 1.25));
 describe('complete retained source area composition', () => {
-  it.each(ids)(
+  // The default tier writes the first source in both languages and the others in English; `DEEP=1` writes all in both.
+  it.each(ids.map((id, at) => [id, at] as const))(
     'retains the frozen whole argument for %s in both source modes and languages',
-    (id) => {
+    (id, at) => {
       const reference =
         SECTION_MIGRATION_REFERENCES.find((r) => r.task === id) ??
         GENERAL_SOURCE_REFERENCES.find((r) => r.task === id && r.context === 'synthetic-migration-probe')!;
       if (!('squared' in reference.expected)) throw Error('An independently frozen area reference is required');
-      const ceiling = Math.floor(Math.max(reference.teacherSteps.length + 1, reference.teacherSteps.length * 1.25));
+      const ceiling = stepCeiling(reference.teacherSteps.length);
       for (const method of ['synthetic', 'traces'] as const)
-        for (const locale of ['ru', 'en'] as const) {
+        for (const locale of DEEP || at === 0 ? (['ru', 'en'] as const) : (['en'] as const)) {
           setAppLocale(locale);
           const result = checked(solve(task(id), method));
           expect(radEq(result.squaredArea, reference.expected.squared)).toBe(true);
@@ -80,7 +84,7 @@ describe('complete retained source area composition', () => {
     60000,
   );
   it('sweeps general-source dimensions, shares, labels and source order through the actual area composer', () => {
-    for (const source of GENERAL_BOOK_FIXTURES.slice(0, 4))
+    for (const source of GENERAL_BOOK_FIXTURES.slice(0, sweepSize(2, 4)))
       for (const changed of [false, true]) {
         const params = source.template.params;
         const variant: LibraryTask = {
@@ -94,11 +98,9 @@ describe('complete retained source area composition', () => {
         if (source.template.id === 'general-prism') variant.template.params.b = changed ? '7' : params.b;
         const result = checked(solve(variant, changed ? 'traces' : 'synthetic', changed));
         const reference = GENERAL_SOURCE_REFERENCES.find((r) => r.task === source.id && r.context === 'synthetic-migration-probe')!;
-        expect(result.visibleSteps).toBeLessThanOrEqual(
-          Math.floor(Math.max(reference.teacherSteps.length + 1, reference.teacherSteps.length * 1.25)),
-        );
+        expect(result.visibleSteps).toBeLessThanOrEqual(stepCeiling(reference.teacherSteps.length));
       }
-    for (const t of ['1/5', '1/4', '2/5']) {
+    for (const t of sweepSize(['1/4'], ['1/5', '1/4', '2/5'])) {
       const source: LibraryTask = {
         ...task('supplement1-tetrahedron-mnk'),
         extras: [
@@ -107,7 +109,7 @@ describe('complete retained source area composition', () => {
           { name: 'K', def: { kind: 'midpoint', a: 'D', b: 'C' } },
         ],
       };
-      expect(checked(solve(source, 'traces', true)).visibleSteps).toBeLessThanOrEqual(6);
+      expect(checked(solve(source, 'traces', true)).visibleSteps).toBeLessThanOrEqual(stepCeiling(5));
     }
   }, 60000);
 });

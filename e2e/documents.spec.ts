@@ -18,6 +18,7 @@ import {
   waitForSavedDraft,
   waitForScene,
   waitForStoredWork,
+  walkthroughCard,
 } from './helpers';
 
 test.beforeEach(async ({ page }) => {
@@ -488,7 +489,7 @@ test('a changed task hides a previously opened answer again', async ({ page }) =
   await expect(page.locator('.answer__value')).toHaveCount(0);
 });
 
-test('a link does not carry the answer reveal and does not offer a separate toggle', async ({ page, browser }) => {
+test('a link hands over the lesson as the author left it and offers no separate toggle for the answer', async ({ page, browser }) => {
   // The rows of task data are folded while the statement names every field.
   await openTaskFields(page);
   const first = page.getByLabel('Добавить точку: Первая прямая');
@@ -514,11 +515,16 @@ test('a link does not carry the answer reveal and does not offer a separate togg
   await recipient.goto(url);
   await waitForScene(recipient);
 
+  // The link is a copy of the work at this moment, solution progress included (the same document as a
+  // file or a cloud save): the recipient's walkthrough opens at the author's step with the answer the
+  // author had shown, once the progress is validated afresh. Nothing marks the answer as the author's.
   await expect(recipient.getByText('Ответ автора')).toHaveCount(0);
-  await expect(recipient.locator('.answer__value')).toHaveCount(0);
+  await expect(walkthroughCard(recipient)).toBeVisible();
+  await expect(recipient.locator('.answer__value')).toBeVisible();
+  await expect(recipient.getByRole('button', { name: 'Скрыть ответ' })).toBeVisible();
+  await exitWalkthrough(recipient);
   await openWalkthrough(recipient);
-  await expect(recipient.getByText('скрыт', { exact: true })).toBeVisible();
-  await expect(recipient.locator('.answer__value')).toHaveCount(0);
+  await expect(recipient.locator('.answer__value')).toBeVisible();
   await recipientContext.close();
 });
 

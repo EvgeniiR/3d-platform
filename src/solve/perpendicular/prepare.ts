@@ -1,6 +1,7 @@
 import { ordinaryPointPlaneInput } from '../planning/pointPlaneInput';
 import { constructionGenerationStages } from '../planning/goalConstructions';
 import { recipeAlternatives } from '../planning/recipeAlternatives';
+import { planTechniques } from '../planning/techniques/plan';
 import { budgetConstructionSources, constructPerpendicularGoals, supportedGoalConstructions } from '../planning/goalConstructions';
 import { PERPENDICULAR_RULES } from './registry';
 import { planeFromPoints } from '../../geometry/section';
@@ -124,14 +125,15 @@ export function preparePerpendicular(kind: PerpendicularKind, input: SolveInput)
         ? { kind: 'line-perp-plane' as const, line: question.line, plane: question.plane }
         : { kind: 'planes-perpendicular' as const, first: question.first, second: question.second };
   const generation = supportedGoalConstructions(constructPerpendicularGoals(base, goal), PERPENDICULAR_RULES);
-  const proposedRecipes = recipeAlternatives([...planPerpendicular({ base, context, question }), ...generation.plans]);
+  const techniques = planTechniques({ kind: 'perpendicular', goal }, base, context, PERPENDICULAR_RULES);
+  const proposedRecipes = recipeAlternatives([...planPerpendicular({ base, context, question }), ...techniques.plans, ...generation.plans]);
   const sourceBudget = budgetConstructionSources(proposedRecipes, generation.diagnostics);
   const recipes = sourceBudget.plans;
   if (!recipes.length)
     return {
       status: 'outside-framework',
       reason: sourceBudget.diagnostics.unsearched ? 'generation-budget' : 'configuration',
-      generation: constructionGenerationStages(sourceBudget.diagnostics),
+      generation: [...constructionGenerationStages(sourceBudget.diagnostics), ...techniques.stages],
     };
   const plans = recipes.map((recipe) => {
     const snapshot = createFigureSnapshot(scene, selected, recipe.planes, recipe.auxiliaries);
@@ -140,7 +142,7 @@ export function preparePerpendicular(kind: PerpendicularKind, input: SolveInput)
   });
   return immutable({
     status: 'ready',
-    generation: constructionGenerationStages(sourceBudget.diagnostics),
+    generation: [...constructionGenerationStages(sourceBudget.diagnostics), ...techniques.stages],
     question,
     context,
     plans,

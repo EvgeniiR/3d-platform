@@ -13,7 +13,7 @@ import { measuresOfPolyhedron } from '../../model/polyhedronMeasures';
 import { resolveScene } from '../../model/resolveScene';
 import type { Scene } from '../../model/types';
 import { convexHullFaces } from '../../geometry/hull';
-import { DEEP } from '../../test/deep.testSupport';
+import { DEEP, localesFor } from '../../test/deep.testSupport';
 import { templateScene } from '../../test/scenes';
 import { canonicalSurfaceTerms, factKey, stableKey } from '../claim/identity';
 import { replay } from '../claim/replay';
@@ -25,6 +25,9 @@ import { preparePartVolume } from './prepare';
 import { PART_RULES } from './registry';
 import { partGoalPolicy, solvePartVolume } from './solve';
 import type { PartSolveInput } from './types';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 afterEach(() => setAppLocale('ru'));
 
@@ -132,7 +135,7 @@ describe('selected slabs and layer prisms of a box', () => {
 
   it('prints a classroom argument in both languages for the public boundary', () => {
     const f = slab('3', '3', '3', '1/2', 'lower');
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       for (const kind of ['solid-volume', 'solid-surface-area'] as const) {
         const answer = partsOutcome(kind, f.input());

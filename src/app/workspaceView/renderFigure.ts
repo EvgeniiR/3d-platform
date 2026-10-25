@@ -18,9 +18,12 @@ import { polyhedronEdges, type ResolvedPolyhedron } from '../../model/polyhedra'
 import { canonicalEdgeKey, canonicalFaceKey } from '../../model/sceneObjects';
 import type { ResolvedSection } from '../../model/sections';
 import type { ResolvedScene, Scene } from '../../model/types';
-import { bodyColor, segmentColor } from '../../scene/palette';
+import { bodyColor, polyhedronColor, polyhedronFill, segmentColor } from '../../scene/palette';
 // The one import line of the render types; it moves with them (`scene/renderFigure.ts`).
-import type { RenderFigure } from '../../scene/renderFigure';
+import type { RenderFigure, RenderPolyhedron } from '../../scene/renderFigure';
+import { centroid, type Vec } from '../../geometry/vec';
+import { shellContains, type ConvexShell } from '../../geometry/visible';
+import { solidContains } from '../../geometry/quadric';
 import { circleFaceAttachments } from '../circleAttachments';
 import { sectionOwnSides } from '../sectionConstructions';
 import type { HiddenObjects } from '../visibility';
@@ -55,7 +58,7 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
   const topologyEdges = faceBoundaryEdges(geometry.faces);
   const topologyKeys = new Set(topologyEdges.map(([a, b]) => canonicalEdgeKey(a, b)));
   const faceColors = new Map(scene.faceStyles.map((style) => [style.key, style.color]));
-  const segments = scene.segments
+  const segments: RenderFigure['segments'] = scene.segments
     .filter((s) => validIds.has(s.a) && validIds.has(s.b) && !topologyKeys.has(canonicalEdgeKey(s.a, s.b)) && !hidden.segments.has(s.id))
     .map((s) => ({
       id: s.id,
@@ -117,11 +120,19 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
       b: at(side.b),
       faceIds: undefined,
       extend: undefined,
-      color: segmentColor('drawn', side.polyhedron.color),
+      color: polyhedronColor(side.polyhedron.color),
       bold: side.polyhedron.bold,
       arrow: undefined,
+      polyhedron: side.polyhedron.id,
     });
   }
+
+  const drawnBodies = bodies.flatMap((body) => {
+    if (!body.geometry || hidden.bodies.has(body.id)) return [];
+    const radiusSq = radToNumber(body.geometry.radiusSq);
+    if (radiusSq <= 0) return [];
+    return [{ id: body.id, solid: solidOfBody(body.geometry, radiusSq), color: bodyColor(body.color), bold: body.bold }];
+  });
 
   return {
     points: geometry.points
@@ -224,12 +235,58 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
             },
           ];
     }),
-    bodies: bodies.flatMap((body) => {
-      if (!body.geometry || hidden.bodies.has(body.id)) return [];
-      const radiusSq = radToNumber(body.geometry.radiusSq);
-      if (radiusSq <= 0) return [];
-      const solid = solidOfBody(body.geometry, radiusSq);
-      return [{ id: body.id, solid, color: bodyColor(body.color), bold: body.bold }];
-    }),
+    bodies: drawnBodies,
+    polyhedra: renderPolyhedra(input, at, drawnBodies),
   };
+}
+
+/**
+ * The polyhedra on points the drawings share. `within` is a numeric drawing decision (D-003)
+ * taken once here: which bodies contain every vertex, so a side is drawn through them and not
+ * dashed by them (D-070). Points on the surface count as inside.
+ */
+function renderPolyhedra(
+  input: RenderFigureInput,
+  at: (id: string) => [number, number, number],
+  drawnBodies: RenderFigure['bodies'],
+): RenderPolyhedron[] {
+  const { scene, geometry, hidden, polyhedra } = input;
+  const built = polyhedra.flatMap((found) => {
+    const stored = scene.polyhedra.find((candidate) => candidate.id === found.id);
+    if (!stored || found.error !== null || hidden.polyhedra.has(found.id)) return [];
+    const faces = found.faces.map((face) => ({ ids: [...face.ids], corners: face.ids.map(at) }));
+    const vertices = [...new Set(faces.flatMap((face) => face.ids))].map(at);
+    return [{ stored, faces, vertices, centre: centroid(vertices) as Vec }];
+  });
+  if (built.length === 0) return [];
+
+  const figurePoints = geometry.points.filter((point) => point.role === 'vertex').map((point) => at(point.id));
+  const figureShell: ConvexShell | null = geometry.analysis.capabilities.faces
+    ? {
+        faces: geometry.faces.map((face) => ({ ids: face.ids, corners: face.ids.map(at) })),
+        centre: centroid(figurePoints),
+      }
+    : null;
+  const largest = Math.max(1, ...geometry.points.flatMap((point) => at(point.id).map(Math.abs)));
+  const tolerance = 1e-7 * largest;
+
+  return built.map((one) => {
+    return {
+      id: one.stored.id,
+      faces: one.faces,
+      centre: one.centre,
+      within: {
+        figure: figureShell !== null && shellContains(figureShell, one.vertices, tolerance),
+        bodies: drawnBodies
+          .filter((body) => one.vertices.every((vertex) => solidContains(body.solid, vertex, tolerance)))
+          .map((body) => body.id),
+        shells: built
+          .filter((other) => other !== one && shellContains({ faces: other.faces, centre: other.centre }, one.vertices, tolerance))
+          .map((other) => other.stored.id),
+      },
+      color: polyhedronColor(one.stored.color),
+      fill: polyhedronFill(one.stored.color),
+      bold: one.stored.bold,
+    };
+  });
 }

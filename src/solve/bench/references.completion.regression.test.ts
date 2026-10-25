@@ -21,13 +21,11 @@ const sourceOf = (task: string) => {
 /**
  * Reference rows for pairs the book does not advertise: the measurement of a refused or unadvertised pair is a target for the benchmark
  * (`baseline.regression.test.ts` counts a reference only where the pair answers), not an offered identity.
- * The first two are refused before the search (`advertisedMethods.test.ts`); the section by parallelism is supported by the geometric method
- * but the book advertises the trace method for it.
+ * Both are refused before the search (`advertisedMethods.test.ts`).
  */
 const UNADVERTISED_REFERENCES = new Set([
   'supplement1-tetrahedron-proof-face-centre-cevians/synthetic',
   'supplement1-prism-face-centres-triangle/synthetic',
-  'supplement1-box-plane-cm-b1d/synthetic',
 ]);
 
 describe('complete typed reference answers', () => {

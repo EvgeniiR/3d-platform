@@ -212,7 +212,7 @@ export function compactResidualMeasureFragment(
         [
           `${names.tex(b.centre)}\\in ${names.line([b.triangle[0], b.midpoint])},\\quad ${names.line([b.triangle[0], b.centre])}:${names.line([b.centre, b.midpoint])}=2:1`,
         ],
-        [tr('Даны центроиды граней. Каждый лежит на медиане к доказанной середине стороны и делит её в отношении 2:1 от вершины.')],
+        [tr('Даны центроиды граней. Каждый лежит на медиане к середине стороны и делит её в отношении 2:1 от вершины.')],
       );
     if (b.kind === 'incidence.noncollinear-plane')
       return make(fragment.lines, [

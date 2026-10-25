@@ -134,7 +134,7 @@ test('staggered edge divisions show the source and projected polygons in their p
   expect(count).toBeLessThanOrEqual(9);
   await showAnswer(page);
   const answer = (await card.locator(`.answer__value ${texSelector}`).textContent())!.replace(/\s/g, '');
-  expect(answer).toContain('\\operatorname{arccos}\\left(\\dfrac{2\\sqrt{17}}{17}\\right)');
+  expect(answer).toContain('\\operatorname{arctg}\\left(\\dfrac{\\sqrt{13}}{2}\\right)');
   await expect(card.getByTestId('answer-refusal')).toHaveCount(0);
 });
 
@@ -155,7 +155,7 @@ test('two authored points recover the plane carrier before the line-plane angle 
     conclusion = -1;
   await visibleProof(page, async (formulas, index) => {
     if (formulas.some((line) => /B.*\\in.*TU|D.*\\in.*TU/.test(line))) carrier = index;
-    if (formulas.some((line) => /varphi.*arcsin/.test(line))) conclusion = index;
+    if (formulas.some((line) => /varphi.*arctg/.test(line))) conclusion = index;
   });
   expect(carrier).toBeGreaterThan(0);
   expect(conclusion).toBeGreaterThan(carrier);
@@ -163,7 +163,7 @@ test('two authored points recover the plane carrier before the line-plane angle 
   await expect(card.locator('.answer__value')).toBeVisible();
   await expect(card.getByTestId('answer-refusal')).toHaveCount(0);
   const tex = await card.locator(`.answer__value ${texSelector}`).textContent();
-  expect(tex).toContain('2\\sqrt{34}');
+  expect(tex).toContain('\\operatorname{arctg}\\left(\\dfrac{2\\sqrt{2}}{3}\\right)');
   await page.screenshot({ path: test.info().outputPath('authored-plane-carrier.png'), fullPage: true });
   await page.reload();
   await waitForScene(page, true, ['T', 'U']);

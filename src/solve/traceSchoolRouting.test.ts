@@ -15,14 +15,12 @@ const input = () => ({
 afterEach(() => vi.restoreAllMocks());
 
 describe('independent trace argument routing', () => {
-  it('keeps the default replayed school proof without running the legacy construction', () => {
-    const legacy = vi.spyOn(traces, 'traceConstruction');
+  it('keeps the default replayed school proof without running the coordinate continuation', () => {
     const continuation = vi.spyOn(traces, 'solveTraces');
     const outcome = schoolTraceMeasurement('section', input());
     if (!outcome?.ok) throw Error(outcome ? outcome.error : 'Expected admitted school trace proof');
     expect(outcome.solution.argument).toBe('school');
     expect(outcome.finish).toBe('semantic-proof');
-    expect(legacy).not.toHaveBeenCalled();
     expect(continuation).not.toHaveBeenCalled();
     expect(outcome.solution.route).toEqual({ kind: 'traces', sections: [] });
     expect(outcome.solution.routeLabel).toBe(routeLabels.tracesFaces());

@@ -116,8 +116,8 @@ const REASONS: Readonly<Record<string, readonly [string, string][]>> = {
   ],
   'section.division-solve': [
     [
-      'x и y обозначают направленные доли относительно одного отрезка. Из доказанных равенств выражаем искомую долю.',
-      'x and y are directed shares relative to one segment. Solve for the required share using the proved equalities.',
+      'x и y обозначают направленные доли относительно одного отрезка. Из равенств выражаем искомую долю.',
+      'x and y are directed shares relative to one segment. Solve for the required share using the equalities.',
     ],
   ],
   'section.scale-length': [
@@ -127,10 +127,7 @@ const REASONS: Readonly<Record<string, readonly [string, string][]>> = {
     ],
   ],
   'parallel.on-line': [
-    [
-      'Две доказанные различные точки на прямой определяют её направление.',
-      'Two established distinct points on a line determine its direction.',
-    ],
+    ['Две различные точки на прямой определяют её направление.', 'Two distinct points on a line determine its direction.'],
   ],
   'parallel.perpendicular-transfer': [
     [
@@ -148,14 +145,14 @@ const REASONS: Readonly<Record<string, readonly [string, string][]>> = {
   ],
   'area.triangle-homothety': [
     [
-      'Три доказанные направленные доли от общего центра одинаковы. Соответствующие треугольники подобны с коэффициентом |t|; их площади относятся как t², в том числе при отрицательном t.',
-      'The three proved directed shares from the common centre are equal. The corresponding triangles are similar with scale |t|; their areas have ratio t², including when t is negative.',
+      'Три направленные доли от общего центра одинаковы. Соответствующие треугольники подобны с коэффициентом |t|; их площади относятся как t², в том числе при отрицательном t.',
+      'The three directed shares from the common centre are equal. The corresponding triangles are similar with scale |t|; their areas have ratio t², including when t is negative.',
     ],
   ],
   'section.area-interior-fan': [
     [
-      'Точка лежит строго между несоседними вершинами строго выпуклого многоугольника, поэтому находится внутри него. Отрезки к вершинам разбивают многоугольник на все указанные треугольники без перекрытий; складываем их доказанные площади.',
-      'The point lies strictly between nonadjacent vertices of a strictly convex polygon, so it lies inside it. Segments to the vertices partition the polygon into all the indicated triangles without overlap; we add their proved areas.',
+      'Точка лежит строго между несоседними вершинами строго выпуклого многоугольника, поэтому находится внутри него. Отрезки к вершинам разбивают многоугольник на все указанные треугольники без перекрытий; складываем их площади.',
+      'The point lies strictly between nonadjacent vertices of a strictly convex polygon, so it lies inside it. Segments to the vertices partition the polygon into all the indicated triangles without overlap; add their areas.',
     ],
   ],
 };
@@ -355,7 +352,8 @@ export function createNativeConstructedRuleReadback(ctx: NativeConstructedRuleRe
         interiorRatio = true;
       return true;
     }
-    const onLine = /^(.+?)\\in\s*\((.+)\)$/.exec(clause);
+    // A line is written bare (`P\in AD`); the bracketed form is a plane.
+    const onLine = /^(.+?)\\in\s*([^()\\\s]+)$/.exec(clause);
     if (onLine) {
       const right = ctx.points(onLine[2]);
       if (right.length === 2) {

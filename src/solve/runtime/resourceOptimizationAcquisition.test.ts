@@ -21,20 +21,24 @@ function input(): SolveInput {
   const scene = templateScene('box', { a: '2', b: '3', c: '5' });
   return {
     ...assembleSolveInput({ scene, taskKind: 'section', slots: { target: ['figure'], plane: ['A', 'C', 'A1'] } }),
-    method: 'synthetic', chapter: 'perpendicularity', scale: { kind: 'plain' },
+    method: 'synthetic',
+    chapter: 'perpendicularity',
+    scale: { kind: 'plain' },
   };
 }
 /** Genuine production issuer data only; these controls never run proof search, a source closure, SAT or publication. */
 function acquisition(original = input()) {
   const opened = createSectionPlanAcquisition(original, SECTION_AREA_PLANNERS, {
-    profile: 'section-area-cooperative-factors-v1', ceilings: { inspections: 2000, states: 1000, compositions: 4 },
+    profile: 'section-area-cooperative-factors-v1',
+    ceilings: { inspections: 2000, states: 1000, compositions: 4 },
   });
   if (opened.status !== 'ready') throw Error(opened.reason);
   return { original, acquisition: opened.acquisition };
 }
 function retention(candidates = 0, bytes = 0): FiniteCandidateRetentionLedger {
   const ledger = createFiniteCandidateRetentionLedger(() => {});
-  ledger.retained = candidates; ledger.encodedBytes = bytes;
+  ledger.retained = candidates;
+  ledger.encodedBytes = bytes;
   return ledger;
 }
 
@@ -52,13 +56,20 @@ describe('authentic cumulative acquisition accounting', () => {
     expect(view.unmeasured).toContain('source-and-seed-admission-work');
     expect(view.unmeasured).toContain('outer-original-guard-work');
     expect(view.bytes).toBe('logical-input-and-wire-estimates-not-VM-heap');
-    expect(() => createResourceOptimizationAcquisitionLedger({ proposalUnits: RESOURCE_OPTIMIZATION_ACQUISITION_LIMITS.proposalUnits + 1 })).toThrow();
+    expect(() =>
+      createResourceOptimizationAcquisitionLedger({ proposalUnits: RESOURCE_OPTIMIZATION_ACQUISITION_LIMITS.proposalUnits + 1 }),
+    ).toThrow();
     expect(() => createResourceOptimizationAcquisitionLedger({ proposalUnits: -1 })).toThrow();
   });
 
   it('rejects limit accessors, foreign prototypes and unknown fields before calling them', () => {
     let calls = 0;
-    const getter = Object.defineProperty({}, 'proposalUnits', { get() { calls++; throw Error('Unexpected limit getter'); } });
+    const getter = Object.defineProperty({}, 'proposalUnits', {
+      get() {
+        calls++;
+        throw Error('Unexpected limit getter');
+      },
+    });
     expect(() => createResourceOptimizationAcquisitionLedger(getter)).toThrow();
     expect(() => createResourceOptimizationAcquisitionLedger(Object.create({ proposalUnits: 1 }))).toThrow();
     expect(() => createResourceOptimizationAcquisitionLedger({ work: 1 } as never)).toThrow();
@@ -66,13 +77,21 @@ describe('authentic cumulative acquisition accounting', () => {
   });
 
   it('charges one genuine producer and retention handle by deltas and returns the actual owned source frame', () => {
-    const f = acquisition(), kept = retention(1, 8), ledger = createResourceOptimizationAcquisitionLedger();
+    const f = acquisition(),
+      kept = retention(1, 8),
+      ledger = createResourceOptimizationAcquisitionLedger();
     f.acquisition.advance(1);
     const first = chargeResourceOptimizationAcquisitionLedger(ledger, { acquisition: f.acquisition, retention: kept });
     expect(first.status).toBe('charged');
     expect(first.sourceFrame?.input).not.toBe(f.original);
     expect(first.sourceFrame?.input.method).toBe('synthetic');
-    expect(first.view?.totals).toMatchObject({ acquisitionHandles: 1, retentionHandles: 1, proposalUnits: 1, retainedCandidates: 1, retainedCandidateBytes: 8 });
+    expect(first.view?.totals).toMatchObject({
+      acquisitionHandles: 1,
+      retentionHandles: 1,
+      proposalUnits: 1,
+      retainedCandidates: 1,
+      retainedCandidateBytes: 8,
+    });
     const again = chargeResourceOptimizationAcquisitionLedger(ledger, { acquisition: f.acquisition, retention: kept });
     expect(again.status).toBe('charged');
     expect(again.sourceFrame).toBe(first.sourceFrame);
@@ -80,7 +99,8 @@ describe('authentic cumulative acquisition accounting', () => {
     expect(again.view?.totals.retainedCandidates).toBe(1);
     expect(again.view?.totals.retainedCandidateBytes).toBe(8);
     expect(again.view!.totals.producerGuardWork).toBeGreaterThanOrEqual(first.view!.totals.producerGuardWork);
-    kept.retained = 2; kept.encodedBytes = 14;
+    kept.retained = 2;
+    kept.encodedBytes = 14;
     const next = chargeResourceOptimizationAcquisitionLedger(ledger, { retention: kept });
     expect(next.view?.totals.retainedCandidates).toBe(2);
     expect(next.view?.totals.retainedCandidateBytes).toBe(14);
@@ -88,7 +108,8 @@ describe('authentic cumulative acquisition accounting', () => {
   });
 
   it('uses the producer-defined traversal unit including staging and materialization', () => {
-    const f = acquisition(), ledger = createResourceOptimizationAcquisitionLedger();
+    const f = acquisition(),
+      ledger = createResourceOptimizationAcquisitionLedger();
     f.acquisition.advance(2);
     const descriptor = f.acquisition.factors().compositions[0];
     expect(descriptor).toBeDefined();
@@ -104,8 +125,11 @@ describe('authentic cumulative acquisition accounting', () => {
   });
 
   it('does not reset shared traversal capacity when a second genuine producer is supplied', () => {
-    const first = acquisition(), second = acquisition(), ledger = createResourceOptimizationAcquisitionLedger({ proposalUnits: 1 });
-    first.acquisition.advance(1); second.acquisition.advance(1);
+    const first = acquisition(),
+      second = acquisition(),
+      ledger = createResourceOptimizationAcquisitionLedger({ proposalUnits: 1 });
+    first.acquisition.advance(1);
+    second.acquisition.advance(1);
     expect(chargeResourceOptimizationAcquisitionLedger(ledger, { acquisition: first.acquisition }).status).toBe('charged');
     const stopped = chargeResourceOptimizationAcquisitionLedger(ledger, { acquisition: second.acquisition });
     expect(stopped.status).toBe('inconclusive');
@@ -119,7 +143,9 @@ describe('authentic cumulative acquisition accounting', () => {
   });
 
   it('aggregates distinct canonical retention ledgers instead of trusting a new handle as a fresh allowance', () => {
-    const first = retention(1, 8), second = retention(1, 10), ledger = createResourceOptimizationAcquisitionLedger({ retainedCandidates: 1 });
+    const first = retention(1, 8),
+      second = retention(1, 10),
+      ledger = createResourceOptimizationAcquisitionLedger({ retainedCandidates: 1 });
     expect(chargeResourceOptimizationAcquisitionLedger(ledger, { retention: first }).status).toBe('charged');
     const stopped = chargeResourceOptimizationAcquisitionLedger(ledger, { retention: second });
     expect(stopped.status).toBe('inconclusive');
@@ -128,7 +154,8 @@ describe('authentic cumulative acquisition accounting', () => {
   });
 
   it('aggregates cache peaks across distinct producer handles without input-content deduplication', () => {
-    const first = acquisition(), second = acquisition();
+    const first = acquisition(),
+      second = acquisition();
     for (const f of [first, second]) {
       f.acquisition.advance(2);
       f.acquisition.materialize(f.acquisition.factors().compositions[0].handle);
@@ -143,7 +170,8 @@ describe('authentic cumulative acquisition accounting', () => {
   });
 
   it('retains cache high water and paid work when a previously observed producer is cancelled', () => {
-    const f = acquisition(), ledger = createResourceOptimizationAcquisitionLedger();
+    const f = acquisition(),
+      ledger = createResourceOptimizationAcquisitionLedger();
     f.acquisition.advance(2);
     f.acquisition.materialize(f.acquisition.factors().compositions[0].handle);
     const first = chargeResourceOptimizationAcquisitionLedger(ledger, { acquisition: f.acquisition });
@@ -158,25 +186,56 @@ describe('authentic cumulative acquisition accounting', () => {
   it('rejects forged, copied and proxy handles before inspecting their fields or methods', () => {
     let calls = 0;
     const callback = vi.fn(() => true);
-    const fake = new Proxy({}, { get() { calls++; throw Error('Unexpected foreign field read'); } });
+    const fake = new Proxy(
+      {},
+      {
+        get() {
+          calls++;
+          throw Error('Unexpected foreign field read');
+        },
+      },
+    );
     expect(resourceOptimizationAcquisitionLedgerView(fake as ResourceOptimizationAcquisitionLedger)).toBeUndefined();
-    expect(chargeResourceOptimizationAcquisitionLedger(fake as ResourceOptimizationAcquisitionLedger, {}, { checkpoint: callback }).status).toBe('unsupported');
+    expect(
+      chargeResourceOptimizationAcquisitionLedger(fake as ResourceOptimizationAcquisitionLedger, {}, { checkpoint: callback }).status,
+    ).toBe('unsupported');
     expect(callback).not.toHaveBeenCalled();
-    const fakeProducer = Object.defineProperty({}, 'progress', { get() { calls++; throw Error('Unexpected facade getter'); } });
-    const producerResult = chargeResourceOptimizationAcquisitionLedger(createResourceOptimizationAcquisitionLedger(), { acquisition: fakeProducer as SectionPlanAcquisition });
+    const fakeProducer = Object.defineProperty({}, 'progress', {
+      get() {
+        calls++;
+        throw Error('Unexpected facade getter');
+      },
+    });
+    const producerResult = chargeResourceOptimizationAcquisitionLedger(createResourceOptimizationAcquisitionLedger(), {
+      acquisition: fakeProducer as SectionPlanAcquisition,
+    });
     expect(producerResult.status).toBe('unsupported');
-    const canonical = retention(1, 8), copied = { ...canonical };
-    const retentionResult = chargeResourceOptimizationAcquisitionLedger(createResourceOptimizationAcquisitionLedger(), { retention: copied as FiniteCandidateRetentionLedger });
+    const canonical = retention(1, 8),
+      copied = { ...canonical };
+    const retentionResult = chargeResourceOptimizationAcquisitionLedger(createResourceOptimizationAcquisitionLedger(), {
+      retention: copied as FiniteCandidateRetentionLedger,
+    });
     expect(retentionResult.status).toBe('unsupported');
     if (retentionResult.status === 'charged') throw Error('Expected copied-ledger refusal');
     expect(retentionResult.code).toBe('retention-not-owned');
-    const wrapper = Object.defineProperty({}, 'retention', { get() { calls++; throw Error('Unexpected handle getter'); } });
+    const wrapper = Object.defineProperty({}, 'retention', {
+      get() {
+        calls++;
+        throw Error('Unexpected handle getter');
+      },
+    });
     expect(chargeResourceOptimizationAcquisitionLedger(createResourceOptimizationAcquisitionLedger(), wrapper).status).toBe('unsupported');
     expect(calls).toBe(0);
   });
 
   it('keeps checkpoint refusal distinct from a source or mathematical rejection', () => {
-    for (const checkpoint of [() => false, () => { throw Error('Parent stopped'); }, (() => 1) as unknown as () => boolean]) {
+    for (const checkpoint of [
+      () => false,
+      () => {
+        throw Error('Parent stopped');
+      },
+      (() => 1) as unknown as () => boolean,
+    ]) {
       const ledger = createResourceOptimizationAcquisitionLedger();
       const result = chargeResourceOptimizationAcquisitionLedger(ledger, {}, { checkpoint });
       expect(result.status).toBe('inconclusive');
@@ -187,16 +246,28 @@ describe('authentic cumulative acquisition accounting', () => {
   });
 
   it('debits genuine already performed work on false or throwing checkpoints without a fresh source guard', () => {
-    const f = acquisition(), kept = retention(1, 8);
+    const f = acquisition(),
+      kept = retention(1, 8);
     f.acquisition.advance(1);
-    for (const checkpoint of [() => false, () => { throw Error('Parent deadline'); }]) {
+    for (const checkpoint of [
+      () => false,
+      () => {
+        throw Error('Parent deadline');
+      },
+    ]) {
       const ledger = createResourceOptimizationAcquisitionLedger();
       const before = sectionPlanAcquisitionAccounting(f.acquisition)!.guard;
       const stopped = chargeResourceOptimizationAcquisitionLedger(ledger, { acquisition: f.acquisition, retention: kept }, { checkpoint });
       expect(stopped.status).toBe('inconclusive');
       if (stopped.status === 'charged') throw Error('Expected checkpoint interruption');
       expect(stopped.code).toBe('checkpoint');
-      expect(stopped.view?.totals).toMatchObject({ acquisitionHandles: 1, retentionHandles: 1, proposalUnits: 1, retainedCandidates: 1, retainedCandidateBytes: 8 });
+      expect(stopped.view?.totals).toMatchObject({
+        acquisitionHandles: 1,
+        retentionHandles: 1,
+        proposalUnits: 1,
+        retainedCandidates: 1,
+        retainedCandidateBytes: 8,
+      });
       expect(stopped.sourceFrame).toBeUndefined();
       expect(sectionPlanAcquisitionAccounting(f.acquisition)!.guard).toEqual(before);
       const nextCheckpoint = vi.fn(() => true);
@@ -206,7 +277,8 @@ describe('authentic cumulative acquisition accounting', () => {
   });
 
   it('refuses changed current source identity without refunding its earlier paid prefix', () => {
-    const f = acquisition(), ledger = createResourceOptimizationAcquisitionLedger();
+    const f = acquisition(),
+      ledger = createResourceOptimizationAcquisitionLedger();
     f.acquisition.advance(1);
     const first = chargeResourceOptimizationAcquisitionLedger(ledger, { acquisition: f.acquisition });
     f.original.method = 'traces';

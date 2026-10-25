@@ -1,9 +1,10 @@
-import type { ApqExplorationLanguage, ExplorationCompletion, ExplorationLanguage, ExplorationView } from '../solve/exploration/types';
+import type { ExplorationCompletion, ExplorationLanguage, ExplorationView } from '../solve/exploration/types';
+import type { SchoolProofExplorationLanguage } from '../solve/exploration/schoolProofLanguage';
 import type { NativeSectionExplorationLanguage } from '../solve/sections/nativeSectionExplorationVocabulary';
 import { captureExplorationProgress } from './solutionProgressIntent';
 import {
-  isStoredApqExplorationProgress,
   isStoredNativeExplorationProgress,
+  isStoredSchoolProofExplorationProgress,
   type StoredAnyExplorationProgress,
   type StoredExplorationProgress,
   type StoredSolutionProgress,
@@ -31,14 +32,17 @@ export function explorationResume(
       },
     };
   }
-  return active && isStoredApqExplorationProgress(active) ? { status: 'ready', intent: active } : { status: 'ready' };
+  return active && isStoredSchoolProofExplorationProgress(active) ? { status: 'ready', intent: active } : { status: 'ready' };
 }
 
 /** The closed transport profile selects its own durable grammar; descriptions never enter storage. */
 export function captureExplorationIntent(view: SupportedExplorationView): StoredAnyExplorationProgress {
-  return view.binding.profile === 'native-section-area-exploration-v1'
-    ? captureExplorationProgress(view as ExplorationView<NativeSectionExplorationLanguage>)
-    : captureExplorationProgress(view as ExplorationView<ApqExplorationLanguage>);
+  switch (view.binding.profile) {
+    case 'native-section-area-exploration-v1':
+      return captureExplorationProgress(view as ExplorationView<NativeSectionExplorationLanguage>);
+    default:
+      return captureExplorationProgress(view as ExplorationView<SchoolProofExplorationLanguage>);
+  }
 }
 
 function completionIntent<L extends ExplorationLanguage>(
@@ -69,10 +73,16 @@ export function captureCompletedExplorationIntent(
     binding.epoch !== selected.epoch
   )
     return null;
-  return binding.profile === 'native-section-area-exploration-v1'
-    ? completionIntent(
+  switch (binding.profile) {
+    case 'native-section-area-exploration-v1':
+      return completionIntent(
         view as ExplorationView<NativeSectionExplorationLanguage>,
         completion as ExplorationCompletion<NativeSectionExplorationLanguage>,
-      )
-    : completionIntent(view as ExplorationView<ApqExplorationLanguage>, completion as ExplorationCompletion<ApqExplorationLanguage>);
+      );
+    default:
+      return completionIntent(
+        view as ExplorationView<SchoolProofExplorationLanguage>,
+        completion as ExplorationCompletion<SchoolProofExplorationLanguage>,
+      );
+  }
 }

@@ -1,11 +1,11 @@
 import type { ReactNode, RefObject } from 'react';
 import { tr } from '../../i18n/messages';
-import type { ApqExplorationLanguage, ExplorationLanguage, ExplorationView } from '../../solve/exploration/types';
+import type { ExplorationLanguage, ExplorationView } from '../../solve/exploration/types';
 import { Button } from '../atoms';
-import { explorationQuantityText } from './presentation';
+import { explorationNowText } from './presentation';
 
 /** Folding changes the drawing's room, never the mathematical state or selected action. */
-export function ExplorationRemote<L extends ExplorationLanguage = ApqExplorationLanguage>({
+export function ExplorationRemote<L extends ExplorationLanguage = ExplorationLanguage>({
   view,
   onExpand,
   onClose,
@@ -16,12 +16,10 @@ export function ExplorationRemote<L extends ExplorationLanguage = ApqExploration
   onClose: () => void;
   expandRef: RefObject<HTMLButtonElement | null>;
 }): ReactNode {
-  const goal = view?.openGoals.find((candidate) => candidate.ref.id === view.activeGoal?.id);
+  const now = view ? explorationNowText(view) : undefined;
   return (
     <span className="exploration-remote" role="group" aria-label={tr('Исследовать решение')}>
-      {goal && view ? (
-        <span className="exploration-remote__goal">{explorationQuantityText(goal.quantity, view, goal.presentation)}</span>
-      ) : null}
+      {now ? <span className="exploration-remote__goal">{tr('Сейчас: {{0}}', [now])}</span> : null}
       <Button buttonRef={expandRef} onClick={onExpand}>
         {tr('Развернуть исследование')}
       </Button>

@@ -135,16 +135,17 @@ test('angle and distance proofs preserve named rays, method reveal and scale thr
   await expect(page.locator('.viewport canvas')).toBeVisible();
   await page.getByRole('button', { name: catalog['Разбор решения'], exact: true }).click();
   const card = walkthroughCard(page);
-  await expect(card.locator('.answer__hidden')).toBeVisible();
-  await expect(card.locator('.answer__value')).toHaveCount(0);
-  await card.getByRole('button', { name: catalog['Показать все шаги'], exact: true }).click();
+  // The language switch reloads the saved lesson: the matching disclosure the teacher left (every
+  // step and the answer shown) returns once the proof is validated afresh, now in English.
+  await expect(card.locator('.answer__value')).toBeVisible();
+  await expect(card.locator('.answer__hidden')).toHaveCount(0);
+  await expect(card.locator('.steps > li')).not.toHaveCount(0);
   const titles = await card.locator('.step__title').allTextContents();
   expect(titles.filter((title) => title === catalog['Нормировка масштаба'])).toHaveLength(1);
   expect(titles.filter((title) => title === catalog['Возвращаем масштаб'])).toHaveLength(1);
   const note = card.getByTestId('walkthrough-step').locator('.step__note');
   await expect(note).not.toHaveText('');
   await expect(note).not.toContainText(/[А-Яа-яЁё]/);
-  await card.getByRole('button', { name: catalog['Показать ответ'], exact: true }).click();
   // The decimal mark follows the interface language: a comma in Russian, a point in English.
   await expect(card.locator(`.answer__value ${texSelector}`)).toHaveText(distanceAnswer.replaceAll('{,}', '.'));
   await expect(card.getByTestId('answer-refusal')).toHaveCount(0);

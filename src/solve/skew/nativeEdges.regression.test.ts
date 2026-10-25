@@ -1,4 +1,5 @@
 import katex from 'katex';
+import { DEEP, localesFor } from '../../test/deep.testSupport';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { radDiv, radEq, radSquare, type Rad } from '../../math/rad';
@@ -20,6 +21,9 @@ import { skewMethodPolicy } from './methodPolicy';
 import { applyMeasureScale } from '../dimensions';
 import { SYMBOL_SCALE, type MeasureScale } from '../../math/dimension';
 import { BOX_VERTEX_BITS } from '../planning/pointPlaneRecipes';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 // References and absolute presentation ceilings are fixed before implementation tuning.
 // Synthetic pyramid reference: O is the square centre, M the midpoint of CD; OH is the
@@ -87,7 +91,7 @@ function certify(scene: Scene, first: LineRef, second: LineRef, squared: Rad, ma
       replay(result.snapshot, result.candidate, store, SKEW_RULES, undefined, FIGURE_AUTHORITY, { context: prepared.context }).ok,
     ).toBe(false);
   }
-  for (const locale of ['ru', 'en'] as const) {
+  for (const locale of localesFor(localeTurn++)) {
     setAppLocale(locale);
     const rendered = renderSkewSolution(result.snapshot, result.proof, SKEW_RULES, prepared.question, result.renderPlan);
     expect(rendered.solution.steps.length).toBeLessThanOrEqual(maxSteps);
@@ -129,13 +133,14 @@ describe('native square-pyramid and box-axis skew references', () => {
   });
   it('sweeps every square-pyramid edge orbit, low heights, boundary heights and dimensional scaling', () => {
     const cycle = ['A', 'B', 'C', 'D'];
+    // The default tier takes the low, the boundary and the tall pyramid (the sizes 6 : 4 and 10 : 5 are left to `DEEP=1`).
     for (const [a, h] of [
       [3, 2],
       [6, 4],
       [10, 2],
       [10, 5],
       [14, 9],
-    ]) {
+    ].filter((_size, at) => DEEP || [0, 2, 4].includes(at))) {
       const scene = templateScene('pyramid', { n: '4', a: String(a), h: String(h) });
       scene.points.reverse();
       for (let i = 0; i < 4; i++)
@@ -193,7 +198,7 @@ describe('native square-pyramid and box-axis skew references', () => {
     const diagonal = prepareSkew(input(scene, ['A', 'C'], ['B', 'S']));
     expect(diagonal).toMatchObject({ status: 'ready' });
     if (diagonal.status !== 'ready') throw new Error(diagonal.status);
-    expect(diagonal.plans.map((plan) => plan.recipe.id)).toEqual(['goal.skew-common-perpendicular']);
+    expect(diagonal.plans.map((plan) => plan.recipe.id)).toEqual(['goal.skew-common-perpendicular', 'technique.distance.skew#["A","C","B","S"]']);
     certify(scene, ['A', 'C'], ['B', 'S'], radFromRat(rat(144, 17)), 10);
     expect(prepareSkew({ ...input(scene, ['A', 'B'], ['C', 'S']), method: 'volume' })).toMatchObject({
       status: 'outside-framework',

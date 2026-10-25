@@ -15,6 +15,7 @@ import { figureVertices } from '../claim/sectionTruth';
 import { resolvePlane } from '../claim/truth';
 import type { ProofContext, ProofSnapshot, Triple } from '../claim/types';
 import { planeOfSlot, planeRecordOf } from '../givenPlane';
+type GivenPlane = Exclude<ReturnType<typeof planeOfSlot>, string>;
 import { namedPlane } from '../planeNames';
 import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
 import { SECTION_AUTHORITY, sectionCapability, sectionPlaneRecord, type SectionCapability } from '../rules/sectionSources';
@@ -88,7 +89,7 @@ export function prepareSectionSource(
             linePairs &&
             given.parallelTo === null;
   if (!validRoles) return { status: 'invalid-input', reason: 'fields' };
-  const ref = planeRecordOf(given),
+  const ref = parallelFaceReference(given, planeRecordOf(given)),
     sourceRecord = sectionPlaneRecord(ref);
   if (!sourceRecord) return { status: 'outside-framework', reason: 'configuration' };
   const written =
@@ -143,13 +144,29 @@ export function prepareSectionSource(
   const inventory = sectionBoundaryInventory(base);
   if (!capability || !inventory || !SECTION_AUTHORITY.validate(base)) return { status: 'outside-framework', reason: 'configuration' };
   // Preserve the caller's actual curriculum; taskChapter's broader mapping belongs to task assembly.
-  const context = proofContext({
+  const context = sectionProofContext(input, method);
+  return { status: 'ready' as const, base, context, question, capability, inventory, scene, selected };
+}
+
+/**
+ * A plane parallel to a plane given by the corners of a face keeps three of them as its reference: the
+ * rest lie in that plane and add nothing. The question keeps the plane as it was written.
+ */
+function parallelFaceReference(given: GivenPlane, ref: ReturnType<typeof planeRecordOf>): ReturnType<typeof planeRecordOf> {
+  if (given.form !== 'parallel-plane' || !given.parallelTo || given.parallelTo.length <= 3) return ref;
+  const [a, b, ...rest] = given.parallelTo;
+  const third = rest.find((point) => !vIsZero(vCross(vSub(b.position, a.position), vSub(point.position, a.position))));
+  return third ? { form: 'parallel-plane', refs: [ref.refs[0], a.id, b.id, third.id] } : ref;
+}
+
+/** The proof context of a section solve: the one thing a preparation embeds that depends on the method. */
+export function sectionProofContext(input: SolveInput, method: 'synthetic' | 'traces'): ProofContext {
+  return proofContext({
     ...(input.curriculum ? { curriculum: input.curriculum } : {}),
     chapter: input.chapter ?? 'perpendicularity',
     method,
     allowBeyondSyllabus: false,
   });
-  return { status: 'ready' as const, base, context, question, capability, inventory, scene, selected };
 }
 
 export type PreparedSectionSource = Extract<ReturnType<typeof prepareSectionSource>, { status: 'ready' }>;

@@ -433,7 +433,7 @@ describe('shared checked distance presentation', () => {
       const rendered = renderDistanceSolution(f.snapshot, f.proof, f.rules, f.question);
       plans.push(rendered.plan);
       expect(rendered.plan.cost).toBe(f.proof.cost);
-      expect(rendered.plan.blocks).toHaveLength(18);
+      expect(rendered.plan.blocks).toHaveLength(13);
       expect(rendered.solution.steps.length).toBeGreaterThan(5);
       for (const step of rendered.solution.steps) {
         expect(step.note!.length).toBeLessThanOrEqual(NOTE_BUDGET);

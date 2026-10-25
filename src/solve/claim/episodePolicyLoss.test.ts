@@ -18,6 +18,7 @@ import { FiniteOracleInterruption } from './inferencePolicyOracle.testSupport';
 import { DISPLAYED_DERIVATION_CONTRACT, finalizePresentation, presentationGaps } from './presentationFinalize';
 import { searchLimits } from './replay';
 import { teachingObjective } from './teachingObjective';
+import { SECTION_TEACHING_WEIGHTS } from './teachingQuality';
 import type {
   CompleteProofObjective,
   EvidenceRef,
@@ -75,7 +76,7 @@ function compareNative(native: NativeEpisodeAlternatives, locale: AppLocale) {
       authority: manifest.authority,
       fact: manifest.rootFact,
       objective() {
-        const objective = teachingObjective({ context: workspace.context, registry: workspace.registry, plans: [plan] });
+        const objective = teachingObjective({ context: workspace.context, registry: workspace.registry, plans: [plan], weights: SECTION_TEACHING_WEIGHTS });
         const ledger: Ledger = { objective, classifiedBeforeConstruction: membership.length, ratings: [] };
         ledgers.push(ledger);
         return {

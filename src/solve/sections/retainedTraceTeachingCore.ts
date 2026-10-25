@@ -277,8 +277,8 @@ export function checkedTraceTeaching(
     row(app, (n) => {
       const d = app.binding;
       if (d.kind === 'construction.parallel-intersection')
-        return `${n.tex(d.point)}\\in (${n.line(d.carrier)}),\\quad ${n.line([d.through, d.point])}\\parallel ${n.line(d.direction)}`;
-      if (d.kind === 'construction.line-intersection') return `${n.tex(d.point)}=(${n.line(d.first)})\\cap (${n.line(d.second)})`;
+        return `${n.tex(d.point)}\\in ${n.line(d.carrier)},\\quad ${n.line([d.through, d.point])}\\parallel ${n.line(d.direction)}`;
+      if (d.kind === 'construction.line-intersection') return `${n.tex(d.point)}=${n.line(d.first)}\\cap ${n.line(d.second)}`;
       if (d.kind === 'construction.midpoint')
         return `${n.line([d.a, d.point])}=${n.line([d.point, d.b])},\\quad ${n.tex(d.point)}\\in ${n.line([d.a, d.b])}`;
       if (d.kind === 'construction.foot-line')

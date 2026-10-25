@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { localesFor } from '../../test/deep.testSupport';
 import { setAppLocale } from '../../i18n/locale';
 import { RAD_ZERO } from '../../math/rad';
 import { vDot, vEq, vSub } from '../../math/vec3';
@@ -48,7 +49,8 @@ describe('direct native edge-angle explanations', () => {
           pairs++;
           // Rotate all eight endpoint/line orders over the complete corner grid.
           const order = (pairs - 1) % 8;
-          for (const locale of ['ru', 'en'] as const) {
+          // The default tier renders the first pair in both languages and each other pair in one (`localesFor`).
+          for (const locale of localesFor(pairs - 1)) {
             await yieldSweep();
             setAppLocale(locale);
             const one = order & 1 ? [...first].reverse() : [...first];

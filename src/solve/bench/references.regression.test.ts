@@ -17,9 +17,9 @@ function sourceOf(reference: TeacherReference): LibraryTask {
 }
 
 describe('independent teacher reference corpus', () => {
-  it('has sixty-four unique task/method pairs, including both pilot problems and angle/section coverage', () => {
-    expect(FOUNDATION_REFERENCES).toHaveLength(64);
-    expect(new Set(FOUNDATION_REFERENCES.map(({ task, method }) => `${task}/${method}`)).size).toBe(64);
+  it('has unique task/method pairs, at least the sixty-four of the foundation, including both pilot problems and angle/section coverage', () => {
+    expect(FOUNDATION_REFERENCES.length).toBeGreaterThanOrEqual(64);
+    expect(new Set(FOUNDATION_REFERENCES.map(({ task, method }) => `${task}/${method}`)).size).toBe(FOUNDATION_REFERENCES.length);
     for (const task of ['school-pyramid4-far-vertex-face-distance', 'school-prism3-oblique-plane-distance']) {
       expect(
         FOUNDATION_REFERENCES.filter((reference) => reference.task === task)

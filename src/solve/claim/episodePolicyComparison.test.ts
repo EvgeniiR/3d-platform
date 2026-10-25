@@ -23,6 +23,7 @@ import type { InferenceSupportRef } from './inferenceExtraction';
 import { createInferenceWorkspace } from './inferenceWorkspace';
 import { finalizePresentation, presentationGaps } from './presentationFinalize';
 import { teachingObjective } from './teachingObjective';
+import { SECTION_TEACHING_WEIGHTS } from './teachingQuality';
 import type { Application, ReplayedProof } from './types';
 
 /** One original native tetrahedron domain, not a mined grammar or a normal-family formatter. */
@@ -108,7 +109,7 @@ function nativeTetrahedron() {
     fact: manifest.rootFact,
     objective: () => {
       factories++;
-      return teachingObjective({ context: workspace.context, registry: workspace.registry, plans: [plan] });
+      return teachingObjective({ context: workspace.context, registry: workspace.registry, plans: [plan], weights: SECTION_TEACHING_WEIGHTS });
     },
     finalize(actual: Pick<CompetitionPlan, 'snapshot'>, proof: ReplayedProof) {
       // Every final artifact comes from this callback's actual certificate, never the fixture's saved request.

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { sweepSize } from '../../test/deep.testSupport';
 import { setAppLocale } from '../../i18n/locale';
 import { radEq } from '../../math/rad';
 import { LIBRARY, loadLibraryTask, type LibraryTask } from '../../tasks/library';
@@ -81,7 +82,8 @@ describe('retained source section area search and provenance', () => {
     expect(SECTION_AUTHORITY.validate(rebuild(result.snapshot, { admission: { ...admission, scene } }))).toBe(false);
   });
   it('sweeps direct and inverse dimensions, source modes, point names and storage order', () => {
-    for (const id of ids)
+    // The default tier sweeps the first two sources; `DEEP=1` sweeps all of them.
+    for (const id of ids.slice(0, sweepSize(2, ids.length)))
       for (const inverse of [false, true]) {
         const task = source(id);
         const variant: LibraryTask = {
@@ -102,8 +104,8 @@ describe('retained source section area search and provenance', () => {
       }
   }, 60000);
   it('sweeps trapezoid shares including a vertical height through the section vertex', () => {
-    for (const k of ['1/3', '1/2', '2/3'])
-      for (const l of ['1/2', '2/3']) {
+    for (const k of sweepSize(['1/3', '2/3'], ['1/3', '1/2', '2/3']))
+      for (const l of sweepSize(['1/2'], ['1/2', '2/3'])) {
         const task: LibraryTask = {
           ...source(ids[0]),
           extras: [
@@ -116,8 +118,8 @@ describe('retained source section area search and provenance', () => {
       }
   }, 60000);
   it('sweeps parallel-plane intercept shares through checked adjacent lengths and area', () => {
-    for (const e of ['1/4', '1/2', '3/4'])
-      for (const k of ['1/4', '1/3', '1/2']) {
+    for (const e of sweepSize(['1/4', '3/4'], ['1/4', '1/2', '3/4']))
+      for (const k of sweepSize(['1/3'], ['1/4', '1/3', '1/2'])) {
         const task: LibraryTask = {
           ...source(ids[3]),
           extras: [

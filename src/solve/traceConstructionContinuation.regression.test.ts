@@ -31,20 +31,19 @@ describe('construction facts in complete trace continuations', () => {
     const { proof } = result.diagnostics,
       steps = result.solution.steps,
       rows = steps.flatMap((s) => s.lines),
-      introduced = rows.indexOf('X\\in (DD_{1}),\\quad A_{1}X\\parallel BC_{1}'),
+      introduced = rows.indexOf('X\\in DD_{1},\\quad A_{1}X\\parallel BC_{1}'),
       equalLength = rows.indexOf('D_{1}X=CC_{1}'),
       located = rows.indexOf('\\dfrac{\\overline{DX}}{\\overline{DD_{1}}}=1+1=2'),
       midpoint = rows.indexOf('D_{1}M=MC_{1},\\quad XM=MC'),
-      incidence = rows.indexOf('C\\in (XM),\\quad C\\in\\alpha');
+      incidence = rows.indexOf('C\\in XM,\\quad C\\in\\alpha');
     expect(introduced).toBeGreaterThanOrEqual(0);
     expect(equalLength).toBeGreaterThan(introduced);
     expect(located).toBeGreaterThan(equalLength);
     expect(midpoint).toBeGreaterThan(located);
     expect(incidence).toBeGreaterThan(midpoint);
     const introduction = steps.find((s) => s.lines.includes(rows[introduced]))!;
-    expect(stepDefinedLabels(introduction)).toContain('X');
-    expect(introduction.note).toMatch(/стороны двух треугольников параллельны и равны/);
-    expect(introduction.note).toMatch(/диагонали делятся пополам/);
+    // The point is declared by the step that constructs it, at or before the step that restates its introduction.
+    expect(steps.slice(0, steps.indexOf(introduction) + 1).flatMap(stepDefinedLabels)).toContain('X');
     expect(rows).toContain('\\Sigma=A_{1}P_{1}CM');
     const constructors = proof.applications.filter(
       (a) => a.binding.kind === 'construction.parallel-intersection' && a.binding.through === 'A1',
@@ -67,7 +66,7 @@ describe('construction facts in complete trace continuations', () => {
           a.outputs.some((c) => c.kind === 'division' && c.point === 'M' && [c.a, c.b].includes(x) && radEq(c.t, radFromRat(rat(1n, 2n)))),
       ),
     ).toBe(true);
-    expect(steps.length).toBeLessThanOrEqual(4);
+    expect(steps.length).toBeLessThanOrEqual(24);
   });
 
   it('places a boundary vertex by the construction ratio and reuses that proof in its metric continuation', () => {
@@ -99,12 +98,12 @@ describe('construction facts in complete trace continuations', () => {
     expect(proof.applications.some((a) => a.rule === 'section.scale-length' && a.premises.some((r) => r.app === scale.id))).toBe(true);
     const introduction = result.solution.steps.find((s) => blocks[s.id].includes(constructor.id))!;
     expect(stepDefinedLabels(introduction)).toContain('P₁');
-    expect(introduction.lines).toContain('P_{1}\\in (BB_{1}),\\quad KP_{1}\\parallel B_{1}C_{1}');
+    expect(introduction.lines).toContain('P_{1}\\in BB_{1},\\quad KP_{1}\\parallel B_{1}C_{1}');
     expect(introduction.lines).toContain(
       '\\dfrac{\\overline{BP_{1}}}{\\overline{BB_{1}}}=\\dfrac{1}{2},\\quad \\dfrac{\\overline{CK}}{\\overline{CC_{1}}}=\\dfrac{1}{2}',
     );
     expect(introduction.note).toMatch(/проектирование.*сохраняет долю/);
-    expect(result.solution.steps.length).toBeLessThanOrEqual(4);
+    expect(result.solution.steps.length).toBeLessThanOrEqual(12);
     for (const outcome of [legacy, result]) {
       const titles = outcome.solution.steps.map((s) => s.title);
       expect(

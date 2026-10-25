@@ -14,10 +14,14 @@ import { prepareAngle } from '../angles/prepare';
 import { ANGLE_RULES } from '../angles/registry';
 import { angleMethodPolicy } from '../angles/methodPolicy';
 import { pointPlaneMethodPolicy } from '../pointPlane/pointPlaneMethodPolicy';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 describe('inverse dimensions through public source tasks', () => {
   it('replays source search winners and respects independent absolute proof ceilings in both languages', () => {
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       for (const reference of INVERSE_DIMENSION_REFERENCES) {
         const loaded = loadLibraryTask(reference.source);
@@ -86,7 +90,7 @@ describe('inverse dimensions through public source tasks', () => {
 
 describe('inverse dimensions compose with independent fractional and angle references', () => {
   it('prints fractional quotients without stacked bars and replays nontrivial public plane-angle proofs', () => {
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       for (const reference of INVERSE_DIMENSION_COMPOSITION_REFERENCES) {
         const loaded = loadLibraryTask(reference.source);

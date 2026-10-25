@@ -457,3 +457,28 @@ it('keeps a stored argument private until atomic selection adoption and keys exa
   expect(request().selection).toBeUndefined();
   expect(request().key).toBe(nativeKey);
 });
+
+const refusedThenCoordinate = (): NonNullable<SolverSnapshot['methods']> => [
+  { ...getSolutionMethodSpec('synthetic', 'angle-lines'), available: false, reason: 'Fixture refusal' },
+  { ...getSolutionMethodSpec('coordinate', 'angle-lines'), available: true },
+];
+
+it('replaces a defaulted method that cannot answer by the coordinate method and says so', async () => {
+  await render({ ...state, solutionMethod: 'synthetic', methodDefaulted: true });
+  dispatch.mockClear();
+  await complete({ ok: false, error: 'Fixture refusal' }, request().key, refusedThenCoordinate());
+  expect(view.selectedMethodUnavailable).toBe(true);
+  expect(dispatch).toHaveBeenCalledWith({ type: 'set-solution-method', method: 'coordinate', fallback: true });
+  expect(dispatch.mock.calls.filter(([action]) => action.type === 'set-message')).toHaveLength(1);
+  expect(dispatch.mock.calls.find(([action]) => action.type === 'set-message')![0]).toMatchObject({
+    message: expect.stringContaining(getSolutionMethodSpec('coordinate').label),
+  });
+});
+
+it('leaves a method the teacher chose, or a document stores, with its refusal', async () => {
+  await render({ ...state, solutionMethod: 'synthetic', methodDefaulted: false });
+  dispatch.mockClear();
+  await complete({ ok: false, error: 'Fixture refusal' }, request().key, refusedThenCoordinate());
+  expect(view.selectedMethodUnavailable).toBe(true);
+  expect(dispatch.mock.calls.some(([action]) => action.type === 'set-solution-method')).toBe(false);
+});

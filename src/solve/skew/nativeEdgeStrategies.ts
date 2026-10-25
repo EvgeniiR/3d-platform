@@ -2,7 +2,6 @@
 import { stableKey } from '../claim/identity';
 import type { LineRef, ProofSnapshot } from '../claim/types';
 import type { ClaimDemand, DistanceRecipe } from '../planning/distanceTypes';
-import { BOX_VERTEX_BITS } from '../planning/pointPlaneRecipes';
 import { MetricSpine, metricLine as line, lengthDemand as length, orthogonalDemand as orthogonal } from '../planning/metricDemands';
 
 const same = (a: LineRef, b: LineRef) => stableKey(line(...a)) === stableKey(line(...b));
@@ -10,45 +9,6 @@ const on = (point: string, carrier: LineRef): ClaimDemand => ({ kind: 'on-line',
 const member = (point: string, plane: string): ClaimDemand => ({ kind: 'in-plane', point, plane });
 const contained = (carrier: LineRef, plane: string): ClaimDemand => ({ kind: 'line-in-plane', line: carrier, plane });
 const normal = (carrier: LineRef, plane: string): ClaimDemand => ({ kind: 'line-perp-plane', line: carrier, plane });
-
-/** Two differently directed native edges have an endpoint connector along the remaining box axis. */
-export function boxAxisEdges(base: ProofSnapshot, first: LineRef, second: LineRef): DistanceRecipe | null {
-  const figure = base.figure;
-  if (figure?.kind !== 'box') return null;
-  const vertices = [...figure.bottom, ...figure.top];
-  const bits = (point: string) => BOX_VERTEX_BITS[vertices.indexOf(point)];
-  const axes = (a: string, b: string) => {
-    const u = bits(a),
-      v = bits(b);
-    return u && v ? u.flatMap((bit, i) => (bit !== v[i] ? [i] : [])) : [];
-  };
-  const a = axes(...first),
-    b = axes(...second);
-  if (a.length !== 1 || b.length !== 1 || a[0] === b[0]) return null;
-  for (const p of first)
-    for (const q of second) {
-      const connector = axes(p, q);
-      if (connector.length !== 1 || connector[0] === a[0] || connector[0] === b[0]) continue;
-      const plan = new MetricSpine(base);
-      if (
-        !plan.ensureLength(p, q) ||
-        !plan.orthogonal([p, q], first) ||
-        !plan.orthogonal([p, q], second) ||
-        !plan.membership(p, { kind: 'line', line: first }) ||
-        !plan.membership(q, { kind: 'line', line: second })
-      )
-        return null;
-      plan.add({ kind: 'distance.lines-common-perpendicular', first, second, p, q }, [
-        on(p, first),
-        on(q, second),
-        length(p, q),
-        orthogonal([p, q], first),
-        orthogonal([p, q], second),
-      ]);
-      return plan.finish('skew.box-axis-common-perpendicular');
-    }
-  return null;
-}
 
 function perpendicular(plan: MetricSpine, carrier: LineRef, first: LineRef, second: LineRef, plane: string, intersection: string): boolean {
   if (

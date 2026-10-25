@@ -1,93 +1,78 @@
 import { tr } from '../../i18n/messages';
-import { displayName } from '../../math/format';
 import { planeFromPoints } from '../../geometry/section';
-import type { ApqMathAction, ApqQuantity } from '../../solve/exploration/apqProjection';
-import type {
-  ApqExplorationLanguage,
-  ExplorationLanguage,
-  ExplorationNextChoice,
-  ExplorationPresentation,
-  ExplorationView,
-} from '../../solve/exploration/types';
-import type { Cue, Pt } from '../../solve/types';
+import type { ExplorationLanguage, ExplorationNextChoice, ExplorationPresentation, ExplorationView } from '../../solve/exploration/types';
+import type { V3 } from '../../math/vec3';
+import type { Cue, CueColor, Pt } from '../../solve/types';
 
-type Names<L extends ExplorationLanguage = ApqExplorationLanguage> = Pick<ExplorationView<L>, 'binding' | 'points'>;
-const apq = (view: Names<ExplorationLanguage>): boolean => view.binding.profile === 'regular-tetrahedron-area-subdivision-v1';
-const named = (ids: readonly string[], view: Pick<Names<ExplorationLanguage>, 'points'>): string =>
-  ids.map((id) => displayName(view.points.find((point) => point.id === id)?.name ?? '?')).join('');
-
-export function explorationQuantityText<L extends ExplorationLanguage = ApqExplorationLanguage>(
-  quantity: L['goal'],
-  view: Names<L>,
-  presentation?: ExplorationPresentation,
-): string {
-  if (presentation) return presentation.title;
-  if (!apq(view)) return tr('Не удалось продолжить исследование');
-  // Only the admitted APQ profile uses its existing closed local vocabulary.
-  const value = quantity as ApqQuantity;
-  return value.kind === 'triangle-area'
-    ? tr('Площадь треугольника {{0}}', [named(value.triangle, view)])
-    : tr('Длина отрезка {{0}}', [named(value.segment, view)]);
+/** Provider-supplied, value-free title of a goal, action or consequence; controls stay off while one is missing. */
+export function explorationTitle(presentation?: ExplorationPresentation): string {
+  return presentation?.title.trim() || tr('Не удалось продолжить исследование');
 }
 
-/** Mathematical action codes, never rule IDs or text parsed from a finished solution. */
-export function explorationActionText<L extends ExplorationLanguage = ApqExplorationLanguage>(
-  action: L['action'],
-  view: Names<L>,
-  presentation?: ExplorationPresentation,
-): string {
-  if (presentation) return presentation.title;
-  if (!apq(view)) return tr('Не удалось продолжить исследование');
-  const value = action as ApqMathAction;
-  switch (value.kind) {
-    case 'equilateral-area':
-      return tr('Формула площади равностороннего треугольника {{0}}', [named(value.triangle, view)]);
-    case 'heron-area':
-      return tr('Формула Герона для треугольника {{0}}', [named(value.triangle, view)]);
-    case 'common-height-area':
-      return tr('Отношение площадей {{0}} и {{1}} при общей высоте', [named(value.triangle, view), named(value.parent, view)]);
-    case 'division-length':
-      return tr('Найти {{0}} по заданному отношению на {{1}}', [named(value.segment, view), named([value.a, value.b], view)]);
-    case 'cosine-length':
-      return tr('Найти {{0}} из длин в треугольнике {{1}}', [named(value.segment, view), named([value.vertex, value.a, value.b], view)]);
-  }
+/** What a goal asks the class to do. A provider that does not say asks for a proof. */
+export type ExplorationOperation = NonNullable<ExplorationPresentation['operation']>;
+export const explorationOperation = (presentation?: ExplorationPresentation): ExplorationOperation =>
+  presentation?.operation ?? 'establish';
+
+/** The small label above the goal: what is asked now, or what can be written down. */
+export function explorationEyebrow(operation: ExplorationOperation, ready: boolean): string {
+  if (operation === 'construct') return tr('Построение');
+  if (ready) return operation === 'calculate' ? tr('Можно вычислить') : tr('Можно сделать вывод');
+  return operation === 'calculate' ? tr('Найти') : tr('Доказать');
 }
 
-function isCalculation<L extends ExplorationLanguage>(choice: ExplorationNextChoice<L>, view: Names<L>): boolean {
-  return choice.presentation?.operation === 'calculate' || (apq(view) && choice.presentation?.operation !== 'establish');
+export const explorationQuestion = (operation: ExplorationOperation): string =>
+  operation === 'calculate' ? tr('Как найти?') : tr('Как доказать?');
+
+/** What the one press of a ready conclusion or a construction is called. */
+export function explorationPerformLabel(operation: ExplorationOperation): string {
+  if (operation === 'construct') return tr('Построить');
+  return operation === 'calculate' ? tr('Вычислить') : tr('Записать вывод');
 }
 
-export function explorationPerformText<L extends ExplorationLanguage>(choice: ExplorationNextChoice<L>, view: Names<L>): string {
-  return isCalculation(choice, view) ? tr('Выполнить вычисление') : tr('Обосновать шаг');
+/** What the class is doing now, in one line: the verb and the goal, or that the solution is found. */
+export function explorationNowText<L extends ExplorationLanguage>(view: ExplorationView<L>): string | undefined {
+  const goal = view.openGoals.find((candidate) => candidate.ref.id === view.activeGoal?.id);
+  if (goal)
+    return `${explorationEyebrow(explorationOperation(goal.presentation), goal.status === 'ready')} ${explorationTitle(goal.presentation)}`;
+  return view.status === 'complete' ? tr('Решение найдено') : undefined;
 }
 
-export function explorationChoiceHint<L extends ExplorationLanguage = ApqExplorationLanguage>(
+/** What the press on a way is called: it either opens sub-goals or is the whole step. */
+export function explorationWayLabel<L extends ExplorationLanguage>(choice: ExplorationNextChoice<L>): string {
+  if (!choice.requiresKnown.every(Boolean)) return tr('Решать этим способом');
+  const operation = explorationOperation(choice.presentation);
+  if (operation === 'construct') return tr('Построить');
+  return operation === 'calculate' ? tr('Вычислить этим способом') : tr('Доказать этим способом');
+}
+
+/** A requirement of a way as the class reads it: marked known, or by what is left to do with it. */
+export function explorationRequirements<L extends ExplorationLanguage>(
   choice: ExplorationNextChoice<L>,
-  view: Names<L>,
-): string {
-  if (choice.kind === 'perform') {
-    return isCalculation(choice, view)
-      ? tr('Все необходимые данные установлены. Вычисление добавит доказанный факт.')
-      : tr('Все необходимые утверждения установлены. Обоснование шага добавит доказанный факт.');
-  }
-  const requires = choice.requires
-    .map((quantity, index) => explorationQuantityText(quantity, view, choice.requiresPresentation?.[index]))
-    .join('; ');
-  return requires
-    ? tr('Нужно обосновать: {{0}}. Выбор способа ещё не доказывает результат.', [requires])
-    : tr('Выбор способа ещё не доказывает результат.');
+): readonly { readonly title: string; readonly known: boolean; readonly verb: string }[] {
+  return (choice.requiresPresentation ?? []).map((presentation, index) => {
+    const operation = explorationOperation(presentation);
+    return {
+      title: explorationTitle(presentation),
+      known: choice.requiresKnown[index] === true,
+      verb: operation === 'construct' ? tr('построить') : operation === 'calculate' ? tr('найти') : tr('доказать'),
+    };
+  });
 }
+
+/** «✓ AB; найти CD»: the requirements in one line. */
+export const explorationRequirementLine = (requirements: ReturnType<typeof explorationRequirements>): string =>
+  requirements.map((entry) => (entry.known ? `✓ ${entry.title}` : `${entry.verb} ${entry.title}`)).join('; ');
 
 /** A provider without readable mathematical descriptions cannot offer active controls. */
 export function explorationPresentationReady<L extends ExplorationLanguage>(view: ExplorationView<L>): boolean {
-  if (apq(view)) return true;
   const titled = (value: ExplorationPresentation | undefined): boolean => Boolean(value?.title.trim());
   return (
     view.openGoals.every((goal) => titled(goal.presentation) && (!goal.committed || titled(goal.committedPresentation))) &&
     view.choices.every(
       (choice) =>
         titled(choice.presentation) &&
-        (choice.kind !== 'perform' || choice.presentation?.operation === 'calculate' || choice.presentation?.operation === 'establish') &&
+        (choice.kind !== 'perform' || choice.presentation?.operation !== undefined) &&
         choice.requiresPresentation?.length === choice.requires.length &&
         choice.requiresPresentation.every(titled) &&
         choice.producesPresentation?.length === choice.produces.length &&
@@ -97,63 +82,93 @@ export function explorationPresentationReady<L extends ExplorationLanguage>(view
   );
 }
 
+interface DrawingColors {
+  readonly point: CueColor;
+  readonly segment: CueColor;
+  readonly plane: CueColor;
+  readonly premise: CueColor;
+  readonly result: CueColor;
+}
+const STEP_COLORS: DrawingColors = { point: 'result', segment: 'result', plane: 'aux', premise: 'aux', result: 'result' };
+const GOAL_COLORS: DrawingColors = { point: 'focus', segment: 'focus', plane: 'focus', premise: 'focus', result: 'focus' };
+const PREVIEW_COLORS: DrawingColors = { point: 'aux', segment: 'aux', plane: 'aux', premise: 'aux', result: 'aux' };
+
+/** The points the performed steps of the path built, by id: the scene does not know them, the printed step does. */
+function builtPoints<L extends ExplorationLanguage>(view: ExplorationView<L>): ReadonlyMap<string, { name: string; position: V3 }> {
+  const built = new Map<string, { name: string; position: V3 }>();
+  for (const event of view.history)
+    if (event.kind === 'perform') for (const point of event.explanation.drawing?.points ?? []) built.set(point.id, point);
+  return built;
+}
+
+/** The objects a presentation names, wherever the scene or a built point says where they are; one it cannot place is left out. */
+function drawn(
+  presentation: ExplorationPresentation | undefined,
+  points: readonly Pt[],
+  colors: DrawingColors,
+  built: ReadonlyMap<string, { position: V3 }>,
+): Cue[] {
+  if (!presentation) return [];
+  const position = (id: string) => points.find((point) => point.id === id)?.position ?? built.get(id)?.position;
+  const cues: Cue[] = [];
+  for (const id of presentation.points ?? []) {
+    const at = position(id);
+    if (at) cues.push({ kind: 'point', at, color: colors.point });
+  }
+  for (const [a, b] of presentation.segments ?? []) {
+    const from = position(a),
+      to = position(b);
+    if (from && to) cues.push({ kind: 'segment', from, to, color: colors.segment });
+  }
+  for (const [a, b, c] of presentation.planes ?? []) {
+    const first = position(a),
+      second = position(b),
+      third = position(c);
+    if (!first || !second || !third) continue;
+    const plane = planeFromPoints(first, second, third);
+    if (plane) cues.push({ kind: 'plane', plane, color: colors.plane });
+  }
+  for (const item of presentation.polygons ?? []) {
+    const positions = item.cycle.map(position);
+    if (positions.every((point) => point !== undefined))
+      cues.push({
+        kind: 'polygon',
+        points: positions as Pt['position'][],
+        color: item.role === 'premise' ? colors.premise : colors.result,
+        filled: true,
+      });
+  }
+  return cues;
+}
+
 /** Only the latest performed action owns the drawing; no future witness is drawn. */
-export function explorationCues<L extends ExplorationLanguage = ApqExplorationLanguage>(
+export function explorationStepCues<L extends ExplorationLanguage = ExplorationLanguage>(
   view: ExplorationView<L> | null,
   points: readonly Pt[],
 ): readonly Cue[] {
+  const event = view?.history.at(-1);
+  return view && event?.kind === 'perform' ? drawn(event.presentation, points, STEP_COLORS, builtPoints(view)) : [];
+}
+
+/**
+ * What the scene shows of the exploration: the goal being worked on, the requirements of the way open on its tile
+ * as a preview, and the step performed last, drawn above both. The points the path has built are on the board too. Requirements and goal are statements of what is
+ * asked, not results: nothing a way would produce is drawn.
+ */
+export function explorationCues<L extends ExplorationLanguage = ExplorationLanguage>(
+  view: ExplorationView<L> | null,
+  points: readonly Pt[],
+  preview?: string | null,
+): readonly Cue[] {
   if (!view) return [];
-  const event = view.history.at(-1);
-  if (!event || event.kind !== 'perform') return [];
-  const position = (id: string) => points.find((point) => point.id === id)?.position;
-  const polygon = (ids: readonly string[], color: 'aux' | 'result'): Cue[] => {
-    const positions = ids.map(position);
-    return positions.every((point) => point !== undefined)
-      ? [{ kind: 'polygon', points: positions as Pt['position'][], color, filled: true }]
-      : [];
-  };
-  const presentedCues =
-    event.presentation &&
-    (!apq(view) ||
-      [event.presentation.points, event.presentation.segments, event.presentation.planes, event.presentation.polygons].some(
-        (items) => items?.length,
-      ));
-  if (event.presentation && presentedCues) {
-    const cues: Cue[] = [];
-    for (const id of event.presentation.points ?? []) {
-      const at = position(id);
-      if (at) cues.push({ kind: 'point', at, color: 'result' });
-    }
-    for (const [a, b] of event.presentation.segments ?? []) {
-      const from = position(a),
-        to = position(b);
-      if (from && to) cues.push({ kind: 'segment', from, to, color: 'result' });
-    }
-    for (const [a, b, c] of event.presentation.planes ?? []) {
-      const first = position(a),
-        second = position(b),
-        third = position(c);
-      if (!first || !second || !third) continue;
-      const plane = planeFromPoints(first, second, third);
-      if (plane) cues.push({ kind: 'plane', plane, color: 'aux' });
-    }
-    for (const item of event.presentation.polygons ?? []) {
-      cues.push(...polygon(item.cycle, item.role === 'premise' ? 'aux' : 'result'));
-    }
-    return cues;
-  }
-  if (!apq(view)) return [];
-  const action = event.action as ApqMathAction;
-  switch (action.kind) {
-    case 'equilateral-area':
-    case 'heron-area':
-      return polygon(action.triangle, 'result');
-    case 'common-height-area':
-      return [...polygon(action.parent, 'aux'), ...polygon(action.triangle, 'result')];
-    case 'division-length':
-    case 'cosine-length': {
-      const [from, to] = action.segment.map(position);
-      return from && to ? [{ kind: 'segment', from, to, color: 'result' }] : [];
-    }
-  }
+  const goal = view.openGoals.find((candidate) => candidate.ref.id === view.activeGoal?.id);
+  const way = preview ? view.choices.find((choice) => choice.way === preview) : undefined;
+  const built = builtPoints(view);
+  return [
+    // A point a step has built stays on the board, named, for the rest of the path.
+    ...[...built.values()].map((point): Cue => ({ kind: 'point', at: point.position, label: point.name, color: 'aux' })),
+    ...drawn(goal?.presentation, points, GOAL_COLORS, built),
+    ...(way?.requiresPresentation ?? []).flatMap((presentation) => drawn(presentation, points, PREVIEW_COLORS, built)),
+    ...explorationStepCues(view, points),
+  ];
 }

@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { yieldSweep } from '../../test/sweep';
 import { renderToString } from 'katex';
 import { setAppLocale } from '../../i18n/locale';
 import { buildRenderPlan, renderProof } from '../claim/render';
 import { createSectionRenderPolicy } from './renderPolicy';
 import { createSectionMathTemplate } from './templates';
+import { sweepSize, localesFor } from '../../test/deep.testSupport';
 import { LIBRARY, loadLibraryTask, type LibraryTask } from '../../tasks/library';
 import { GENERAL_BOOK_FIXTURES } from '../bench/references.general-source-fixtures';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
@@ -21,6 +23,9 @@ import { composeSectionRules, SECTION_RULES } from './registry';
 import { prepareSection } from './prepare';
 import { retainedTraceSectionCorners } from './retainedTraceSectionStrategies';
 import type { SectionPlanRecipe } from './types';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 afterEach(() => setAppLocale('ru'));
 const registry = composeSectionRules(SECTION_RULES, PARALLEL_PROPERTY_RULES);
 const boundaryOnly: GoalProofPolicy = {
@@ -215,9 +220,10 @@ describe('retained trace source search and adversarial boundaries', () => {
     delete sources[Object.keys(sources)[0]];
     expect(SECTION_AUTHORITY.validate(rebuild(snapshot, { sources }))).toBe(false);
   });
-  it('sweeps strict ordered shares, names and source order through independent boundary replay', () => {
-    for (const k of ['1/4', '1/2', '2/3'])
-      for (const l of ['1/2', '2/3', '3/4']) {
+  // The default tier takes two shares of each three and one of each two; `DEEP=1` takes all.
+  it('sweeps strict ordered shares, names and source order through independent boundary replay', async () => {
+    for (const k of sweepSize(['1/4', '2/3'], ['1/4', '1/2', '2/3']))
+      for (const l of sweepSize(['1/2', '3/4'], ['1/2', '2/3', '3/4'])) {
         const source = {
           ...sourceTask('supplement1-cube-klm'),
           extras: [
@@ -226,12 +232,13 @@ describe('retained trace source search and adversarial boundaries', () => {
             { name: 'M', def: { kind: 'midpoint' as const, a: 'D', b: 'C' } },
           ],
         };
+        await yieldSweep();
         const task = prepare(source, true);
         if (task.status !== 'ready') throw Error(task.reason);
         replayRecipe(task.plans[0].snapshot, task.plans[0].recipe, task.context);
       }
-    for (const e of ['1/4', '1/2', '3/4'])
-      for (const k of ['1/4', '1/3', '1/2']) {
+    for (const e of sweepSize(['1/4', '3/4'], ['1/4', '1/2', '3/4']))
+      for (const k of sweepSize(['1/3', '1/2'], ['1/4', '1/3', '1/2'])) {
         const source = {
           ...sourceTask('supplement1-cube-parallel-d1cek'),
           extras: [
@@ -239,12 +246,13 @@ describe('retained trace source search and adversarial boundaries', () => {
             { name: 'K', def: { kind: 'on-line' as const, a: 'D1', b: 'D', t: `1-(${k})` } },
           ],
         };
+        await yieldSweep();
         const task = prepare(source, true);
         if (task.status !== 'ready') throw Error(task.reason);
         replayRecipe(task.plans[0].snapshot, task.plans[0].recipe, task.context);
       }
-    for (const m of ['1/3', '1/2', '2/3'])
-      for (const n of ['1/5', '1/4'])
+    for (const m of sweepSize(['1/3', '2/3'], ['1/3', '1/2', '2/3']))
+      for (const n of sweepSize(['1/5'], ['1/5', '1/4']))
         for (const k of ['1/3', '1/2']) {
           const source = {
             ...sourceTask(GENERAL_BOOK_FIXTURES[3].id),
@@ -254,14 +262,16 @@ describe('retained trace source search and adversarial boundaries', () => {
               { name: 'K', def: { kind: 'on-line' as const, a: 'D', b: 'C', t: `1-(${k})` } },
             ],
           };
+          await yieldSweep();
           const task = prepare(source, true);
           if (task.status !== 'ready') throw Error(task.reason);
           replayRecipe(task.plans[0].snapshot, task.plans[0].recipe, task.context);
         }
   }, 60000);
-  it('preserves direct and inverse cube dimensions and prism dimensions without metric premises', () => {
+  it('preserves direct and inverse cube dimensions and prism dimensions without metric premises', async () => {
     for (const id of sourceIds)
       for (const reverse of [false, true]) {
+        await yieldSweep();
         const original = sourceTask(id),
           source = {
             ...original,
@@ -292,7 +302,7 @@ describe('signed Menelaus boundary presentation', () => {
       { proof } = replayRecipe(snapshot, recipe, task.context),
       policy = createSectionRenderPolicy([snapshot]),
       plan = buildRenderPlan(snapshot, proof, registry, { policy });
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       const rendered = renderProof(snapshot, proof, plan, createSectionMathTemplate(snapshot, proof));
       expect(rendered.steps.every((step) => step.note && step.note.length <= 340 && step.cues.length)).toBe(true);

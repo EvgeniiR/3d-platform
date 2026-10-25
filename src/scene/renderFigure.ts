@@ -36,6 +36,11 @@ export interface RenderSegment {
   bold?: boolean;
   /** An arrowhead at end b — the segment is drawn as a vector. */
   arrow?: boolean;
+  /**
+   * A side of this polyhedron on points: drawn as an edge of the figure and dashed by its own
+   * faces. `kind` stays `'drawn'`: `'edge'` means a side of the figure itself.
+   */
+  polyhedron?: string;
 }
 
 interface RenderFace {
@@ -132,10 +137,30 @@ export interface RenderBody {
   bold?: boolean;
 }
 
+/**
+ * A polyhedron on points as every drawing sees it: its faces, its fill and what it is drawn
+ * through (D-070). Structurally a `PolyhedronShell`, so the visibility rule takes it as it is.
+ */
+export interface RenderPolyhedron {
+  id: string;
+  faces: { ids: string[]; corners: [number, number, number][] }[];
+  /** An interior point of the body: the faces are oriented away from it. */
+  centre: Vec;
+  /** The bodies that contain every vertex, as numbers: it is drawn through them, not hidden by them. */
+  within: { figure: boolean; bodies: string[]; shells: string[] };
+  /** The ink of its sides. */
+  color: number;
+  /** The translucent fill of its faces. */
+  fill: number;
+  bold?: boolean;
+}
+
 export interface RenderFigure {
   points: RenderPoint[];
   segments: RenderSegment[];
   faces: RenderFace[];
+  /** The polyhedra on points that are drawn: not hidden, and buildable. */
+  polyhedra: RenderPolyhedron[];
   circles: RenderCircle[];
   sections: RenderSection[];
   bodies: RenderBody[];

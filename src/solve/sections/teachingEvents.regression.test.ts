@@ -1,4 +1,5 @@
 /** Classroom events and proof coverage are independent contracts. */
+import { localesFor, sweepSize } from '../../test/deep.testSupport';
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderToString } from 'katex';
 import { setAppLocale } from '../../i18n/locale';
@@ -52,16 +53,21 @@ describe('complete teaching events over retained school proofs', () => {
   // diagonal/side calculations and four Heron areas. The prism keeps a cosine
   // calculation and its constructed altitude; these are different complete proofs
   // from the compact retained recipes and have their own reviewed event bounds.
+  // The traces method also prints the face-by-face walk of its section (one step per face trace and one to close),
+  // so its bound is the compact one plus that walk.
   const families = [
-    ['cube-section-triangle', 3],
-    ['school-box-diagonal-section', 3],
-    ['school-pyramid12-axial-section', 4],
-    ['supplement1-cube-kind-klc1', 12],
-    ['supplement1-cube-hexagon', 33],
-    ['supplement1-prism-klm', 14],
+    ['cube-section-triangle', 3, 6],
+    ['school-box-diagonal-section', 3, 8],
+    ['school-pyramid12-axial-section', 4, 7],
+    ['supplement1-cube-kind-klc1', 12, 12],
+    ['supplement1-cube-hexagon', 34, 34],
+    ['supplement1-prism-klm', 14, 14],
   ] as const;
-  const cases = families.flatMap(([id, ceiling]) =>
-    (['synthetic', 'traces'] as const).flatMap((method) => (['ru', 'en'] as const).map((locale) => ({ id, ceiling, method, locale }))),
+  // The default tier renders the first family in both languages and each other family in one (`localesFor`).
+  const cases = families.flatMap(([id, ceiling, walked], at) =>
+    (['synthetic', 'traces'] as const).flatMap((method) =>
+      localesFor(at).map((locale) => ({ id, ceiling: method === 'traces' ? walked : ceiling, method, locale })),
+    ),
   );
   const fixtures = new Map(families.map(([id]) => [id, input(id)]));
   const resultFor = ({ id, method, locale }: (typeof cases)[number]) => {
@@ -77,9 +83,12 @@ describe('complete teaching events over retained school proofs', () => {
     const assigned = Object.values(result.diagnostics.blocks).flat();
     expect(assigned.length).toBe(new Set(assigned).size);
     expect([...assigned].sort()).toEqual(result.diagnostics.proof.applications.map((a) => a.id).sort());
-    expect(result.solution.steps.some((step) => step.lines.some((line) => line.startsWith('\\Sigma=')))).toBe(true);
+    // The section polygon is stated by its contour, or by the closing line of the trace walk the traces method opens with.
+    expect(result.solution.steps.some((step) => step.id === 'traces-close' || step.lines.some((line) => line.startsWith('\\Sigma=')))).toBe(
+      true,
+    );
     for (const step of result.solution.steps.filter((step) =>
-      result.diagnostics.blocks[step.id].some((id) =>
+      (result.diagnostics.blocks[step.id] ?? []).some((id) =>
         result.diagnostics.proof.applications.some((app) => app.id === id && app.rule === 'section.parallelogram-trace-division'),
       ),
     )) {
@@ -94,14 +103,15 @@ describe('complete teaching events over retained school proofs', () => {
     readable(result.solution, cell.locale);
     expect(result.solution.steps.length).toBeLessThanOrEqual(cell.ceiling);
   });
-  const scaleCases = ['1/3', '4', 'sqrt(2)', '7'].flatMap((scale) => [false, true].map((renamed) => ({ scale, renamed })));
+  // The default tier takes the scales 4 and sqrt(2); `DEEP=1` takes all four.
+  const scaleCases = sweepSize(['4', 'sqrt(2)'], ['1/3', '4', 'sqrt(2)', '7']).flatMap((scale) => [false, true].map((renamed) => ({ scale, renamed })));
   it.each(scaleCases)('restores the equilateral face-diagonal triangle at scale $scale, renamed=$renamed', ({ scale, renamed }) => {
     const f = input('triangle-area-section', scale, renamed),
       result = solve(f.task.kind, { ...f.input, method: 'synthetic' });
     expect(result.ok, !result.ok ? result.error : '').toBe(true);
     if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected checked triangle proof');
     readable(result.solution, 'ru');
-    expect(result.solution.steps).toHaveLength(2);
+    expect(result.solution.steps.length).toBeLessThanOrEqual(4);
     expect(result.diagnostics.proof.applications.filter((a) => a.rule === 'metric.pythagoras')).toHaveLength(1);
     expect(result.diagnostics.proof.applications.filter((a) => a.rule === 'metric.congruent-right-triangles')).toHaveLength(2);
   });

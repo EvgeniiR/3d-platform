@@ -1,6 +1,5 @@
 import { nativeTransversalDistances } from './transversalStrategies';
 import { DistanceComposition } from '../planning/distanceComposition';
-import { sectionProjection } from '../planning/planeProjection';
 import { recipeAlternatives } from '../planning/recipeAlternatives';
 import { planeTriple, requirePlaneTriple } from '../claim/planes';
 /** Direct-source distance recipes. Coordinates select witnesses; every conclusion requests a theorem. */
@@ -147,13 +146,6 @@ function unite(base: ProofSnapshot, routes: readonly DistanceRecipe[]): Distance
   return null;
 }
 
-function projection(base: ProofSnapshot, point: string, plane: string, triple: Triple): DistanceRecipe | null {
-  const found = sectionProjection(base, point, plane, triple);
-  return found?.plan.read(point, found.foot, plane)
-    ? found.plan.finish(found.generic ? 'point-plane.generic-projection' : 'point-plane.perpendicular-section')
-    : null;
-}
-
 function boxVolume(base: ProofSnapshot, point: string, plane: string): DistanceRecipe | null {
   const f = base.figure;
   if (f?.kind !== 'box') return null;
@@ -250,24 +242,12 @@ export const remainingPointPlaneStrategies: DistancePlanner = ({ question, base,
     )
   )
     return [];
-  const { point, plane } = question,
-    triangle = [...requirePlaneTriple(base, plane)].sort(compare) as unknown as Triple;
+  const { point, plane } = question;
   const volume =
     boxVolume(base, point, plane) ??
     (base.figure.kind === 'regular-pyramid' && point === base.figure.apex ? pyramidBaseVolumeRecipe(base, plane) : null);
   const homothetic = homotheticPlaneDistance(base, point, plane, context);
   if (context.method === 'volume') return volume ? [volume, ...homothetic] : homothetic;
   const geometry = [affineReuse(base, point, plane)];
-  // General authored-plane closure remains outside this finite activation partition.
-  // The native box projection has an independently certified volume competitor.
-  if (volume?.id === 'point-plane.box-corners' && [point, ...triangle].every((id) => native.has(id))) {
-    const candidates = triangle
-      .map((c) => {
-        const [a, b] = triangle.filter((id) => id !== c);
-        return projection(base, point, plane, [a, b, c]);
-      })
-      .filter((value): value is DistanceRecipe => !!value);
-    geometry.push(...candidates);
-  }
   return recipeAlternatives([...geometry, volume, ...homothetic]);
 };

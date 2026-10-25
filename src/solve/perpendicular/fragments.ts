@@ -8,7 +8,7 @@ import { consumedSlots, createMathTemplate } from '../templates/math';
 import type { AngleFragmentRenderer } from '../templates/angleTypes';
 import { createRegularDiameterTemplate } from '../templates/regularDiameter';
 import { createElementaryMetricTemplate } from '../templates/elementaryMetric';
-import { createSectionGeometry } from '../templates/sectionIncidence';
+import { createSectionGeometry, createSectionIncidenceTemplate } from '../templates/sectionIncidence';
 
 export function perpendicularFragmentProfile(app: Application, proof: ReplayedProof): { rows: number; notes: number } {
   const needed = consumedSlots(proof),
@@ -75,6 +75,18 @@ export function perpendicularFragmentProfile(app: Application, proof: ReplayedPr
       return { rows: 2, notes: 125 };
     case 'perpendicular.planes':
       return { rows: 2, notes: 105 };
+    case 'pyramid.stated-height':
+      return { rows: outputs.length, notes: 20 };
+    case 'regular.side-altitude':
+      return { rows: outputs.length, notes: 140 };
+    case 'regular.parallel-chords':
+      return { rows: outputs.length, notes: 150 };
+    case 'section.direction-contained':
+      return { rows: outputs.length, notes: 60 };
+    case 'section.parallel-membership':
+      return { rows: outputs.length, notes: 100 };
+    case 'definition.octahedron':
+      return { rows: outputs.length, notes: 120 };
     default:
       throw new Error(`Unsupported perpendicular fragment: ${app.rule}`);
   }
@@ -86,7 +98,8 @@ export function createPerpendicularFragments(snapshot: ProofSnapshot, proof: Rep
     diameter = createRegularDiameterTemplate(snapshot, proof, math),
     metric = createAngleMetricTemplate(snapshot, proof, math),
     elementary = createElementaryMetricTemplate(snapshot, proof, math),
-    direction = createSectionMetricDirectionTemplate(snapshot, proof, math);
+    direction = createSectionMetricDirectionTemplate(snapshot, proof, math),
+    incidence = createSectionIncidenceTemplate(snapshot, proof, math);
   const pyramid = snapshot.figure?.kind === 'regular-pyramid';
   return (app, context) => {
     // The shared fragment validates archive identity, including otherwise textual incidence readings.
@@ -96,6 +109,7 @@ export function createPerpendicularFragments(snapshot: ProofSnapshot, proof: Rep
       metric(app, context) ??
       elementary(app, context) ??
       direction(app, context) ??
+      incidence(app, context) ??
       math.renderApplication(app, context);
     if (!fragment) return null;
     const g = createSectionGeometry(context);

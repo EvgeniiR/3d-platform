@@ -134,7 +134,8 @@ describe('independent native perpendicular certificates without graph search', (
       const task = preparePerpendicular(kind, input);
       expect(task.status).toBe('ready');
       if (task.status !== 'ready') throw new Error(task.status);
-      for (const plan of task.plans) {
+      // The reference certificate states the native one-step criteria; technique plans are proved and printed by the search.
+      for (const plan of task.plans.filter(({ recipe }) => !recipe.id.startsWith('technique.'))) {
         const { snapshot, proof } = referenceCertificate(task, plan);
         for (const locale of ['ru', 'en'] as const) {
           setAppLocale(locale);

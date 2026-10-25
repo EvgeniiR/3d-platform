@@ -89,7 +89,7 @@ export function faceTraceTeachingModel(snapshot: ProofSnapshot, proof: ReplayedP
         row(meet, (n) => {
           const b = meet.binding;
           if (b.kind !== 'construction.line-intersection') throw Error('Missing meeting');
-          return `${n.tex(d.point)}=(${n.line(b.first)})\\cap(${n.line(b.second)})`;
+          return `${n.tex(d.point)}=${n.line(b.first)}\\cap ${n.line(b.second)}`;
         }),
         row(app, (n) => `\\triangle ${first.map(n.tex).join('')}\\sim\\triangle ${second.map(n.tex).join('')}`),
         row(app, (n) => `x=${fraction(n, target, d.point)}`),

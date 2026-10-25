@@ -1,4 +1,4 @@
-import { ratioSubstitutionTex } from '../helpers';
+import { ratioSubstitutionTex, segmentLengthsTitle } from '../helpers';
 import { radDiv, radEq, radFromInt } from '../../math/rad';
 import { directedScaleValue } from '../rules/sectionRatios';
 import { factKey } from '../claim/identity';
@@ -255,7 +255,7 @@ export function centroidRows(app: Application, proof: ReplayedProof): number | n
 const MEDIAN_NOTE =
   'Центроид делит медиану от вершины в отношении 2:1, значит его доля от середины равна 1/3. Две такие доли в треугольнике дают по обратной теореме Фалеса параллельный отрезок длиной в треть стороны.';
 const PERP_NOTE =
-  'Заданные катеты основания перпендикулярны, а высота перпендикулярна обоим. Параллельность доказанных отрезков этим трём рёбрам переносит все три прямых угла.';
+  'Заданные катеты основания перпендикулярны, а высота перпендикулярна обоим. Параллельность отрезков этим трём рёбрам переносит все три прямых угла.';
 export function compactCentroidFragment(
   app: Application,
   context: MathApplicationContext,
@@ -282,7 +282,7 @@ export function compactCentroidFragment(
     return make(
       [`${names.line(b.second)}\\parallel ${names.line(b.first)},\\quad ${names.line(b.second)}=\\dfrac13\\cdot ${names.line(b.first)}`],
       MEDIAN_NOTE,
-      tr('Длины отрезков {{0}}', [names.plainLine(...b.second)]),
+      segmentLengthsTitle([names.plainLine(...b.second)]),
     );
   if (b.kind === 'section.scale-length') {
     const out = app.outputs[0];
@@ -295,7 +295,7 @@ export function compactCentroidFragment(
         `${names.line(b.first)}=\\dfrac13\\cdot ${names.line(b.second)}=\\dfrac13\\cdot ${rootValue(whole.value).tex}=${rootValue(out.value).tex}`,
       ],
       MEDIAN_NOTE,
-      tr('Длина отрезка {{0}}', [names.plainLine(...b.first)]),
+      segmentLengthsTitle([names.plainLine(...b.first)]),
     );
   }
   if (b.kind === 'parallel.perpendicular-transfer')

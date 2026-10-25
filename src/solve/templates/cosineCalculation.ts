@@ -64,7 +64,7 @@ export function createConciseCosineTemplate(proof: ReplayedProof): AngleFragment
     return {
       title: tr('Косинус угла {{0}}', [plain(b.a) + plain(b.at) + plain(b.b)]),
       lines: [`\\theta=\\angle ${tex(b.a)}${tex(b.at)}${tex(b.b)}`, ...lines],
-      notes: [tr('Три доказанные стороны невырожденного треугольника позволяют применить теорему косинусов; знак косинуса сохраняем.')],
+      notes: [tr('Стороны треугольника известны; по теореме косинусов, знак косинуса сохраняем.')],
       segments: [
         [b.at, b.a],
         [b.at, b.b],

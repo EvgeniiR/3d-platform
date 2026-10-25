@@ -111,7 +111,7 @@ describe('walkthrough answer-local notation with frozen outcomes', () => {
     await render(props);
     expect(button()!.getAttribute('aria-expanded')).toBe('false');
     await open();
-    await render({ ...props, state: { ...props.state, solutionMethod: 'synthetic' } });
+    await render({ ...props, state: { ...props.state, solutionMethod: 'coordinate' } });
     expect(button()!.getAttribute('aria-expanded')).toBe('false');
   });
 

@@ -78,6 +78,14 @@ describe('PointerController', () => {
     controller.dispose();
   });
 
+  it('picks a polyhedron on points by a tap inside its fill, and names it for the menu', () => {
+    const { controller, calls, press } = setup({ kind: 'polyhedron', id: 'oct', at: [1, 2, 3] });
+    press('pointerdown');
+    press('pointerup');
+    expect(calls).toContain('onPickPolyhedron:["oct",false]');
+    controller.dispose();
+  });
+
   it('reports a tap on emptiness as a miss', () => {
     const { controller, calls, press } = setup(null);
     press('pointerdown');

@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
+import { yieldSweep } from '../test/sweep';
 import { setAppLocale } from './locale';
 
 // The browser resolves its language before importing static task metadata.
@@ -39,10 +40,11 @@ describe('the complete international problem library', () => {
 
   it(
     'renders supported solutions and named retirement refusals entirely in English',
-    () => {
+    async () => {
       const failures: [string, string][] = [];
-      // The default tier reads the first and the last entry of every (kind, method, body) cell of the book; `DEEP=1` reads every pair.
+      // The default tier reads the first entry of every (kind, method, body) cell of the book; `DEEP=1` reads every pair.
       for (const { task, method } of sampledLibraryPairs()) {
+        await yieldSweep();
         const prepared = libraryInput(task);
         const supported = new Set(supportedLibraryMethods(task));
         const path = `${task.id}/${method}`;

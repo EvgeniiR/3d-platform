@@ -22,6 +22,10 @@ import * as adapter from './publicAdapter';
 import { SOLID_RULES } from './registry';
 import { solidGoalPolicy } from './solve';
 import type { SolidValue } from './types';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 const activation = vi.hoisted(() => ({ enabled: false, production: true }));
 vi.mock('./registry', async (original) => {
@@ -47,7 +51,7 @@ describe('whole-solid actual public dispatch under local activation', () => {
       activation.enabled = true;
       expect(activation.production).toBe(true);
       const fixture = SOLID_QUALITY_FIXTURES[id];
-      for (const locale of ['ru', 'en'] as const) {
+      for (const locale of localesFor(localeTurn++)) {
         setAppLocale(locale);
         const loaded = loadLibraryTask(fixture.source);
         if (!loaded.ok) throw Error(loaded.error);

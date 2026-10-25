@@ -10,6 +10,8 @@ export default defineConfig({
     testTimeout: 60_000,
     hookTimeout: 60_000,
     pool: 'forks',
+    // See `vitest.config.ts`: a bounded heap keeps several workers from swapping.
+    poolOptions: { forks: { execArgv: ['--max-old-space-size=2048'] } },
     setupFiles: ['src/test/resetSharedState.ts', 'src/test/yieldBetweenTests.ts'],
     projects: [
       { extends: true, test: { name: 'unit-isolated', include: ISOLATED } },

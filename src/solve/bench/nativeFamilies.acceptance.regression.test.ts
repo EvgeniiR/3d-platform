@@ -24,12 +24,16 @@ import { corpusDiagnostics } from './corpus';
 import { NATIVE_FAMILY_REFERENCES } from './references.native-families';
 import { serializeProofDiagnostics } from './proofDiagnostics';
 import { createBaseline, scoreCorpus, type ScorerRecord } from './scorer';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 afterEach(() => setAppLocale('ru'));
 
 describe('native family source acceptance against independent references', () => {
   it.each(NATIVE_FAMILY_REFERENCES)('$task ($family)', (reference) => {
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       const loaded = loadLibraryTask(reference.source);
       if (!loaded.ok) throw Error(loaded.error);

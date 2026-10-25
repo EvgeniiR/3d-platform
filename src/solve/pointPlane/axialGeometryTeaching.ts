@@ -4,6 +4,7 @@ import { canonicalLine, stableKey } from '../claim/identity';
 import type { Application, AppId, LineRef, RenderBlock, ReplayedProof, RuleBinding } from '../claim/types';
 import { consumedSlots, formulaProfile } from '../templates/math';
 import { givenLengthRows } from '../templates/givenLengths';
+import { segmentLengthsTitle } from '../helpers';
 
 type Bound<K extends RuleBinding['kind']> = Application & { readonly binding: Extract<RuleBinding, { kind: K }> };
 interface AxialGeometryTeaching {
@@ -153,7 +154,7 @@ export function axialGeometryParagraph(
   const side = plainLine(midpoint.a, midpoint.b);
   if (stage === 0)
     return {
-      title: tr('Длины отрезков {{0}}', [plainLine(centre.point, midpoint.point)]),
+      title: segmentLengthsTitle([plainLine(centre.point, midpoint.point)]),
       note: tr(
         'Построим {{0}} — середину {{1}}, затем {{2}} на медиане {{3}} в отношении 2:1 от вершины. {{2}} — центр равностороннего основания. Медиана — высота; до стороны остаётся её треть. По Пифагору находим {{4}}.',
         [plain(midpoint.point), side, plain(centre.point), plainLine(centre.a, centre.b), plainLine(centre.point, midpoint.point)],

@@ -21,7 +21,10 @@ if (args.length === 1 && args[0] === '--help') {
       logLevel: 'silent',
     });
     const { collectCorpus } = await server.ssrLoadModule('/src/solve/bench/corpus.ts');
-    const snapshot = collectCorpus();
+    // DISABLE_RECIPES=id,prefix*: the library without these recipes, to compare a retirement; not a baseline.
+    const disabled = (process.env.DISABLE_RECIPES ?? '').split(',').filter(Boolean);
+    const { withDisabledRecipes } = await server.ssrLoadModule('/src/solve/planning/techniques/legacy.ts');
+    const snapshot = withDisabledRecipes(disabled, collectCorpus);
     const format = args[1] ?? 'json';
     if (format === 'text') console.log(snapshot.records.map(formatRecord).join('\n'));
     else console.log(JSON.stringify(format === 'tuples' ? snapshot.tuples : snapshot, null, 2));

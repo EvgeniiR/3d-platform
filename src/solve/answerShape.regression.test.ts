@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sweepSize } from '../test/deep.testSupport';
-import { sampledLibrarySolutions } from '../tasks/libraryCorpus.testSupport';
+import { sampledLibrarySolutionsYielding } from '../tasks/libraryCorpus.testSupport';
 import { answerShape, readValue } from './answerShape';
 
 describe('answerShape', () => {
@@ -18,22 +18,22 @@ describe('answerShape', () => {
       ['S = \\left(9+3\\sqrt{34}\\right)\\pi \\approx 83,2298', undefined, 'sum(integer+radical)·pi', 2],
       ['V = \\dfrac{256}{3}\\pi \\approx 268,0826', undefined, 'fraction·pi', 3],
       ['\\varphi = 30^\\circ', undefined, 'degrees', 2],
-      ['\\varphi = \\operatorname{arccos}\\left(\\dfrac{1}{3}\\right) \\approx 70^\\circ32^{\\prime}', undefined, 'arccos(fraction)', 1],
+      ['\\varphi = \\operatorname{arccos}\\left(\\dfrac{1}{3}\\right) \\approx 70^\\circ32^{\\prime}', undefined, 'angle(rational)', 1],
       [
         '\\varphi = \\operatorname{arccos}\\left(-\\dfrac{1}{3}\\right) \\approx 109^\\circ28^{\\prime}',
         undefined,
-        'arccos(neg:fraction)',
+        'angle(neg:rational)',
         1,
       ],
       [
         '\\varphi = \\operatorname{arcsin}\\left(\\dfrac{2\\sqrt{34}}{17}\\right) \\approx 43^\\circ19^{\\prime}',
         undefined,
-        'arcsin(fraction(radical))',
+        'angle(radical)',
         2,
       ],
-      ['\\varphi = \\operatorname{arctg}\\left(\\sqrt{2}\\right) \\approx 54^\\circ44^{\\prime}', undefined, 'arctg(radical)', 1],
-      ['\\varphi = \\operatorname{arctg}\\left(2\\right) \\approx 63^\\circ26^{\\prime}', undefined, 'arctg(rational)', 1],
-      ['\\varphi = \\operatorname{arctg}\\left(\\dfrac{1}{8}\\right) \\approx 7^\\circ08^{\\prime}', undefined, 'arctg(rational)', 1],
+      ['\\varphi = \\operatorname{arctg}\\left(\\sqrt{2}\\right) \\approx 54^\\circ44^{\\prime}', undefined, 'angle(radical)', 1],
+      ['\\varphi = \\operatorname{arctg}\\left(2\\right) \\approx 63^\\circ26^{\\prime}', undefined, 'angle(rational)', 1],
+      ['\\varphi = \\operatorname{arctg}\\left(\\dfrac{1}{8}\\right) \\approx 7^\\circ08^{\\prime}', undefined, 'angle(rational)', 1],
       ['AK:KC = 5:2', undefined, 'ratio', 1],
       ['CN:NM = 30:17', undefined, 'ratio', 2],
       ['\\dfrac{AC_{1}}{BD} = \\dfrac{\\sqrt{6}}{2} \\approx 1,2247', undefined, 'radical', 1],
@@ -96,13 +96,13 @@ describe('answerShape', () => {
     for (const tex of ['AC_{1}', 'BA^2', '3\\cdot 4\\sqrt{10}', '60^\\circ', '', '\\dfrac12', 't']) expect(readValue(tex), tex).toBeNull();
   });
 
-  // The default tier reads the first and the last entry of every (kind, method, body) cell of the book; `DEEP=1` reads every pair.
+  // The default tier reads the first entry of every (kind, method, body) cell of the book; `DEEP=1` reads every pair.
   it(
     'classifies every answer the task book produces, by every method it advertises',
-    () => {
+    async () => {
       const unknown: string[] = [];
       const kinds = new Set<string>();
-      for (const entry of sampledLibrarySolutions()) {
+      for (const entry of await sampledLibrarySolutionsYielding()) {
         const shape = answerShape(entry.solution.answerTex, entry.solution.answerText);
         kinds.add(shape.kind.replace(/^words:.*/, 'words'));
         if (shape.kind === 'unknown') unknown.push(`${entry.task.id} / ${entry.method}: ${entry.solution.answerTex}`);
@@ -110,7 +110,7 @@ describe('answerShape', () => {
       expect(unknown).toEqual([]);
       // The corpus exercises every family of the grammar, not one lucky answer.
       for (const kind of ['rational', 'radical', 'pi', 'degrees', 'ratio', 'plane-equation', 'words']) expect(kinds, kind).toContain(kind);
-      expect([...kinds].some((kind) => kind.startsWith('arccos('))).toBe(true);
+      expect([...kinds].some((kind) => kind.startsWith('angle('))).toBe(true);
       expect([...kinds].some((kind) => kind.startsWith('sum('))).toBe(true);
     },
     sweepSize(300_000, 900_000),

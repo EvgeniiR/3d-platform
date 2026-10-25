@@ -1,6 +1,7 @@
 /** Durable intent and disclosure only; every mathematical result is recomputed before restoration. */
 import { EXPLORATION_HISTORY_LIMIT } from '../solve/exploration/types';
-import type { ApqExplorationLanguage, ExplorationBinding, ExplorationLanguage } from '../solve/exploration/types';
+import type { ExplorationBinding, ExplorationLanguage } from '../solve/exploration/types';
+import type { SchoolProofExplorationLanguage } from '../solve/exploration/schoolProofLanguage';
 import type { NativeSectionExplorationLanguage } from '../solve/sections/nativeSectionExplorationVocabulary';
 import type { StoredArgumentIntent } from '../solve/argumentSelection/types';
 import type { RevealStage } from '../solve/steps';
@@ -28,14 +29,14 @@ export interface StoredSolutionSource {
 }
 
 /** A request to repeat a current published mathematical choice, never an executable handle. */
-export interface StoredExplorationChoice<L extends ExplorationLanguage = ApqExplorationLanguage> {
+export interface StoredExplorationChoice<L extends ExplorationLanguage = ExplorationLanguage> {
   kind: 'choose-method' | 'perform';
   target: L['goal'];
   action: L['action'];
   automatic: boolean;
 }
 
-export interface StoredExplorationProgress<L extends ExplorationLanguage = ApqExplorationLanguage> {
+export interface StoredExplorationProgress<L extends ExplorationLanguage = ExplorationLanguage> {
   version: ExplorationBinding<L>['version'];
   profile: L['profile'];
   actions: L['actions'];
@@ -46,8 +47,10 @@ export interface StoredExplorationProgress<L extends ExplorationLanguage = ApqEx
 
 export type StoredNativeExplorationChoice = StoredExplorationChoice<NativeSectionExplorationLanguage>;
 export type StoredNativeExplorationProgress = StoredExplorationProgress<NativeSectionExplorationLanguage>;
+export type StoredSchoolProofExplorationChoice = StoredExplorationChoice<SchoolProofExplorationLanguage>;
+export type StoredSchoolProofExplorationProgress = StoredExplorationProgress<SchoolProofExplorationLanguage>;
 /** Each supported language retains its own exact profile, action vocabulary and geometric grammar. */
-export type StoredAnyExplorationProgress = StoredExplorationProgress | StoredNativeExplorationProgress;
+export type StoredAnyExplorationProgress = StoredNativeExplorationProgress | StoredSchoolProofExplorationProgress;
 
 export type StoredSolutionSelection =
   | { kind: 'ordinary' }
@@ -91,19 +94,22 @@ export type SolutionProgressCaptureResult =
   { status: 'ready'; progress: StoredSolutionProgress } | { status: 'refused'; reason: 'capacity' | 'invalid' | 'stale' };
 
 /** These discriminate a decoded language; they do not validate or prove a mathematical action. */
-export function isStoredApqExplorationProgress(intent: StoredAnyExplorationProgress): intent is StoredExplorationProgress {
-  return (
-    intent.version === 'guided-solution-exploration-v1' &&
-    intent.method === 'synthetic' &&
-    intent.profile === 'regular-tetrahedron-area-subdivision-v1' &&
-    intent.actions === 'apq-school-macros-v1'
-  );
-}
 export function isStoredNativeExplorationProgress(intent: StoredAnyExplorationProgress): intent is StoredNativeExplorationProgress {
   return (
     intent.version === 'guided-solution-exploration-v1' &&
     intent.method === 'synthetic' &&
     intent.profile === 'native-section-area-exploration-v1' &&
     intent.actions === 'native-section-school-actions-v1'
+  );
+}
+/** The generic checked-school-proof language; its claims and bindings are plain JSON validated by the codec. */
+export function isStoredSchoolProofExplorationProgress(
+  intent: StoredAnyExplorationProgress,
+): intent is StoredSchoolProofExplorationProgress {
+  return (
+    intent.version === 'guided-solution-exploration-v1' &&
+    intent.method === 'synthetic' &&
+    intent.profile === 'checked-school-proof-v1' &&
+    intent.actions === 'school-proof-steps-v1'
   );
 }

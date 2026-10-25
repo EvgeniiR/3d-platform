@@ -39,8 +39,12 @@ export const PROJECTIONS: readonly Projection[] = ['perspective', 'parallel'];
  * a thin target with line priority, the fill is an area competing by depth. Inside a closed body
  * a click on the fill therefore goes to the nearest face, and that is correct (D-073): the
  * object catalogue leads to the section itself.
+ *
+ * The fill of a polyhedron on points is an area target of the same kind as a section's fill:
+ * it takes the press ahead of the figure's surfaces while "Fill surfaces" is on (D-073). Its
+ * sides are ordinary `'segment'` targets.
  */
-export type PickKind = 'point' | 'segment' | 'circle' | 'section' | 'face' | 'body';
+export type PickKind = 'point' | 'segment' | 'circle' | 'section' | 'polyhedron' | 'face' | 'body';
 
 /**
  * How large the readable parts of a drawing are: the letters, the point markers, the

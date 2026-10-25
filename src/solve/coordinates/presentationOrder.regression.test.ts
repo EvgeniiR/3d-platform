@@ -12,6 +12,10 @@ import { sectionInNamedOrder } from '../planeNames';
 import { canonicalFaces } from '../solveInputFaces';
 import { solve } from '../solvers';
 import { coordinatePhysicalRows } from './templates';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 const sources = [
   'school-pyramid4-parallel-midsection',
@@ -34,7 +38,7 @@ describe('coordinate teaching order', () => {
     if (!exact.ok || exact.section.kind !== 'polygon') throw Error('Expected source polygon');
     const polygon = sectionInNamedOrder(exact.section.polygon, input.planeNames),
       labels = sectionLabels(polygon, input.allPoints);
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       const result = solve('section', { ...input, method: 'coordinate' });
       if (!result.ok) throw Error(result.error);

@@ -25,6 +25,8 @@ test('the main thread and worker share the same chunk boundaries and keep locale
   expect(select(resolve('src/solve/runtime/browserSat.ts'), api)).toBe('solve-runtime');
   expect(select(resolve('src/solve/runtime/wasm/cadical.mjs'), api)).toBe('solve-runtime');
   expect(select(resolve('src/solve/claim/resourceClosureEncoding.ts'), api)).toBe('solve-proof');
+  expect(select(resolve('src/solve/sections/solve.ts'), api)).toBe('solve-sections');
+  expect(select(resolve('src/solve/solvers.ts'), api)).toBe('solve');
 });
 
 function bundleHook(name: string) {

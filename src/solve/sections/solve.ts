@@ -2,6 +2,7 @@ import type { TeachingWeights } from '../claim/teachingQuality';
 /** Typed area and classification proof assembly; the shared public solver applies question decoration, views and scale once. */
 import { radEq, type Rad } from '../../math/rad';
 import { compete, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { scopedByIdentity } from '../claim/competitionScope';
 import type { PresentationRecord } from '../claim/presentationFinalize';
 import { factKey, stableKey } from '../claim/identity';
 import type {
@@ -215,7 +216,7 @@ function competeSection<V>(
       plans: task.plans.map(({ recipe, snapshot }) => ({
         id: recipe.id,
         searchClass: sectionSearchClass(recipe),
-        searchApproach: sectionSearchApproach(recipe, snapshot),
+        searchApproach: scopedByIdentity('section-approach', recipe, () => sectionSearchApproach(recipe, snapshot)),
         searchPriority: sectionSearchPriority(recipe, registry),
         snapshot,
         ...(goalGraph ? { requiredChapters: goalGraph.graph.publisher.requiredChapters } : {}),
@@ -223,43 +224,49 @@ function competeSection<V>(
           ? owned
             ? owned.acquire()
             : goalGraphRules(goalGraph)
-          : focusRules(snapshot, recipe.demands, registry, recipe.ruleIds, {
-              gated: true,
-              backward: task.question.kind === 'section',
-              onDecomposition: (result) =>
-                planning.set(recipe.id, {
-                  manifest: 'object-obligations-v1',
-                  scopeExamined: result.scopeExamined,
-                  goals: result.obligations.length,
-                  alternatives: result.demands.length,
-                  examined: result.examined,
-                  capHit: result.capHit,
-                  limits: result.limits,
-                  unresolved: result.unresolved.slice(0, 8),
-                  unresolvedCount: result.unresolved.length,
-                }),
-              inferPolygons: task.question.kind === 'section' ? inferencePolygons(recipe) : undefined,
-              infer:
-                task.question.kind === 'section-kind' || regularContourPlan(recipe)
-                  ? []
-                  : [
-                      ...registry.filter((rule) => rule.id === 'source.admit' || rule.id.startsWith('definition.')).map((rule) => rule.id),
-                      'metric.pythagoras',
-                      'area.right-triangle',
-                      'area.base-altitude',
-                      'area.equilateral',
-                      'area.heron',
-                      'section.area-fan',
-                      'section.area-rectangle',
-                      'section.area-parallel-bases',
-                      'section.area-projection',
-                      'section.polygon-partition',
-                      'section.area-partition',
-                      'section.area-trapezoid-strip',
-                      'section.area-parallelogram',
-                      'section.area-perpendicular-diagonals',
-                    ],
-            }),
+          : scopedByIdentity('section-rules', recipe, () =>
+              focusRules(snapshot, recipe.demands, registry, recipe.ruleIds, {
+                gated: true,
+                backward: task.question.kind === 'section',
+                onDecomposition: (result) =>
+                  planning.set(recipe.id, {
+                    manifest: 'object-obligations-v1',
+                    scopeExamined: result.scopeExamined,
+                    goals: result.obligations.length,
+                    alternatives: result.demands.length,
+                    examined: result.examined,
+                    capHit: result.capHit,
+                    limits: result.limits,
+                    unresolved: result.unresolved.slice(0, 8),
+                    unresolvedCount: result.unresolved.length,
+                  }),
+                inferPolygons: task.question.kind === 'section' ? inferencePolygons(recipe) : undefined,
+                infer:
+                  task.question.kind === 'section-kind' || regularContourPlan(recipe)
+                    ? []
+                    : [
+                        ...registry
+                          .filter((rule) => rule.id === 'source.admit' || rule.id.startsWith('definition.'))
+                          .map((rule) => rule.id),
+                        'metric.pythagoras',
+                        'area.right-triangle',
+                        'area.base-altitude',
+                        'area.equilateral',
+                        ...(recipe.demands.some((demand) => demand.binding.kind === 'metric.isosceles-altitude')
+                          ? []
+                          : ['area.heron' as const]),
+                        'section.area-fan',
+                        'section.area-rectangle',
+                        'section.area-parallel-bases',
+                        'section.area-projection',
+                        'section.polygon-partition',
+                        'section.area-partition',
+                        'section.area-trapezoid-strip',
+                        'section.area-parallelogram',
+                        'section.area-perpendicular-diagonals',
+                      ],
+              }),
+            ),
         planning: planning.get(recipe.id),
         // Equal facts can have different shared ancestors; compare deferred producers as well.
         producers: 'first-then-all',

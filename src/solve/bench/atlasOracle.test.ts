@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LIBRARY } from '../../tasks/library';
+import { LIBRARY, type LibraryTask } from '../../tasks/library';
 import { enumerateAtlasProbes } from './atlasProbes';
 import {
   checkAnswer,
@@ -85,6 +85,38 @@ describe('printed answer evaluation', () => {
 });
 
 describe('derived expectations', () => {
+  const cubeTask = (kind: LibraryTask['kind'], slots: LibraryTask['slots']): LibraryTask => ({
+    id: 'oracle-angles',
+    title: 'oracle angles',
+    statement: 'Angles {figure}',
+    template: { id: 'cube', params: { a: '6' } },
+    kind,
+    slots,
+  });
+  it('measures the angles between lines, between planes and at an edge', () => {
+    const degrees = (task: LibraryTask) => {
+      const derived = deriveExpectation(task);
+      return derived?.type === 'value' ? derived.value : null;
+    };
+    expect(degrees(cubeTask('angle-lines', { l1: ['A', 'B1'], l2: ['B', 'C1'] }))).toBeCloseTo(60, 6);
+    expect(degrees(cubeTask('angle-lines', { l1: ['A', 'B'], l2: ['C1', 'D1'] }))).toBe(0);
+    expect(degrees(cubeTask('angle-planes', { plane1: ['A1', 'B', 'D'], plane2: ['A', 'B', 'C'] }))).toBeCloseTo(
+      (Math.acos(1 / Math.sqrt(3)) * 180) / Math.PI,
+      6,
+    );
+    // The faces of the regular tetrahedron A1BDC1 meet at arccos(1/3); the base half-plane towards A and the face BDC1 at arccos(-1/sqrt(3)).
+    expect(degrees(cubeTask('dihedral-edge', { edge: ['B', 'D'], p1: ['A1'], p2: ['C1'] }))).toBeCloseTo(
+      (Math.acos(1 / 3) * 180) / Math.PI,
+      6,
+    );
+    expect(degrees(cubeTask('dihedral-edge', { edge: ['B', 'D'], p1: ['A'], p2: ['C1'] }))).toBeCloseTo(
+      (Math.acos(-1 / Math.sqrt(3)) * 180) / Math.PI,
+      6,
+    );
+    // The dihedral angle is measured between the perpendiculars to the edge in the two faces.
+    expect(degrees(cubeTask('dihedral-edge', { edge: ['A', 'B'], p1: ['D'], p2: ['A1'] }))).toBeCloseTo(90, 6);
+  });
+
   it('agree with the task-book answer fixtures wherever both exist (the oracle is itself cross-checked)', () => {
     let compared = 0;
     const disagreements: string[] = [];

@@ -316,6 +316,10 @@ describe('every letter of a definition is a name the figure gave out', () => {
         { kind: 'foot-plane', point: c, refs: [d, a, b, face[0], face[1]], form: 'parallel-lines' },
       ],
       'foot-line': [{ kind: 'foot-line', point: c, a, b }],
+      'normal-offset': [
+        { kind: 'normal-offset', point: c, refs: face, length: { kind: 'expr', value: '2' }, toward: d },
+        { kind: 'normal-offset', point: c, refs: face, length: { kind: 'to-point', from: a, to: b }, toward: d, opposite: true },
+      ],
       'reflect-point': [{ kind: 'reflect-point', point: c, center: d }],
       'reflect-plane': [
         { kind: 'reflect-plane', point: c, refs: face },

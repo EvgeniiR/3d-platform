@@ -68,7 +68,7 @@ describe('an angle is named before it is measured', () => {
         swept += 1;
         expect(namesAngle(solution) || withoutTriangle(solution), `${task.id}: ${solution.steps.at(-1)?.lines.join(' | ')}`).toBe(true);
       }
-      expect(swept).toBeGreaterThan(5);
+      expect(swept).toBeGreaterThan(sweepSize(2, 5));
     });
   }
 
@@ -151,7 +151,7 @@ describe('a quantity is introduced before it is used', () => {
       });
     }
     expect(offenders, offenders.join('\n')).toEqual([]);
-    expect(swept).toBeGreaterThan(sweepSize(15, 20));
+    expect(swept).toBeGreaterThan(sweepSize(8, 20));
   });
 
   it('an angle symbol (not φ, not the Greek letters that name planes) is defined by an earlier line of the solution before a formula uses it', () => {

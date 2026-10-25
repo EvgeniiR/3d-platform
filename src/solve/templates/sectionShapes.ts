@@ -1,8 +1,8 @@
 /** Goal-independent fragments owned by checked polygon applications. */
 import { polygonName } from '../../geometry/polygonKind';
 import { tr } from '../../i18n/messages';
-import { radToTex } from '../../math/format';
-import { RAD_ONE, radAdd, radEq, radSign, type Rad } from '../../math/rad';
+import { capitalize, radToTex } from '../../math/format';
+import { RAD_ONE, radEq, type Rad } from '../../math/rad';
 import { equalityChainTex } from '../helpers';
 import type { Application, Claim, ProofSnapshot, ReplayedProof, SectionKindValue } from '../claim/types';
 import { createMathNames } from './math';
@@ -49,7 +49,7 @@ const REASONS = {
   'equilateral-triangle': 'Все три стороны треугольника равны.',
   'isosceles-triangle': 'Две стороны треугольника равны.',
   trapezoid:
-    'Основания параллельны, а боковые стороны не параллельны: это доказано непосредственно либо следует из неравных оснований выпуклого четырёхугольника.',
+    'Основания параллельны, а боковые стороны не параллельны: это следует из построения либо из неравных оснований выпуклого четырёхугольника.',
   'right-trapezoid': 'В трапеции одна боковая сторона перпендикулярна основаниям.',
   'isosceles-trapezoid': 'Боковые стороны трапеции равны.',
 } as const;
@@ -100,10 +100,10 @@ export function sectionShapesProfile(
       if (app.binding.value === 'square') return 2;
       if (app.binding.value === 'equilateral-triangle') return 1;
       if (app.binding.value === 'regular-polygon') return 2;
-      if (app.binding.value === 'trapezoid' && proof) {
+      // A kind proved by its shape theorem names the polygon in one row.
+      if (proof) {
         const claims = app.premises.map((ref) => proof.applications.find((a) => a.id === ref.app)!.outputs[ref.output]);
-        if (claims.some((c) => c.kind === 'unequal-length') && claims.filter((c) => c.kind === 'not-orthogonal-directions').length === 2)
-          return 4;
+        if (claims.some((claim) => claim.kind === 'shape')) return 1;
       }
       if (app.binding.value !== 'isosceles-triangle' || !proof) return 9;
       const groups = new Map<string, { value: Rad; count: number }>();
@@ -215,30 +215,6 @@ export function createSectionShapesTemplate(snapshot: ProofSnapshot, proof: Repl
       add(`${line(first)}\\ne ${line(second)}`);
       return true;
     };
-    const nonright = (at: number) => {
-      const a = cycle[(at + cycle.length - 1) % cycle.length],
-        b = cycle[at],
-        c = cycle[(at + 1) % cycle.length];
-      const x = measured([b, a]),
-        y = measured([b, c]),
-        z = measured([a, c]);
-      if (x && y && z && !radEq(radAdd(x.value, y.value), z.value)) {
-        add(`${line([b, a])}^2+${line([b, c])}^2\\ne ${line([a, c])}^2`);
-        return true;
-      }
-      const angle = premises.find(
-        (claim) =>
-          claim.kind === 'angle' &&
-          radSign(claim.value.cosSquared) > 0 &&
-          ((claim.target.kind === 'rays' && claim.target.at === b && sameSegment([claim.target.first, claim.target.second], [a, c])) ||
-            (claim.target.kind === 'lines' &&
-              ((sameSegment(claim.target.first, [b, a]) && sameSegment(claim.target.second, [b, c])) ||
-                (sameSegment(claim.target.second, [b, a]) && sameSegment(claim.target.first, [b, c]))))),
-      );
-      if (!angle) return false;
-      add(`\\angle ${tex(a)}${tex(b)}${tex(c)}\\ne90^\\circ`);
-      return true;
-    };
     let title = tr('Свойства многоугольника');
     if (b.kind === 'section.parallelogram') {
       title = `${tr('Признак параллелограмма')}: ${polygon}`;
@@ -288,7 +264,7 @@ export function createSectionShapesTemplate(snapshot: ProofSnapshot, proof: Repl
         ),
       );
     } else if (b.kind === 'section.shape') {
-      title = `${tr(LABELS[b.property])}: ${polygon}`;
+      title = `${capitalize(tr(LABELS[b.property]))}: ${polygon}`;
       evidence(premises, b.property === 'rectangle');
       if (b.property === 'trapezoid' && cycle.length === 4 && !premises.some((claim) => claim.kind === 'not-parallel-directions')) {
         // Unequal parallel bases of a convex quadrilateral leave the legs non-parallel; the row states that conclusion.
@@ -313,9 +289,7 @@ export function createSectionShapesTemplate(snapshot: ProofSnapshot, proof: Repl
       if (b.value === 'regular-polygon' && premises.some((claim) => claim.kind === 'regular-polygon')) {
         add(`s_i=s_1,\\quad 2\\le i\\le ${cycle.length}`);
         add(`\\alpha_i=\\alpha_1,\\quad 2\\le i\\le ${cycle.length}`);
-        notes.push(
-          tr('Здесь sᵢ — длина i-й стороны, αᵢ — внутренний угол. Доказанный контур сечения совпадает с этим правильным многоугольником.'),
-        );
+        notes.push(tr('Здесь sᵢ — длина i-й стороны, αᵢ — внутренний угол. Контур сечения совпадает с этим правильным многоугольником.'));
       } else if (b.value === 'regular-polygon') {
         add(`s_i=s_1,\\quad 2\\le i\\le ${cycle.length}`);
         const shortDiagonals = premises.some((claim) => claim.kind === 'length-sq' || claim.kind === 'equal-length');
@@ -334,50 +308,16 @@ export function createSectionShapesTemplate(snapshot: ProofSnapshot, proof: Repl
           for (let second = first + 1; second < sides.length; second++) if (unequal(sides[first], sides[second])) break outer;
         notes.push(tr('Неравные стороны исключают правильный многоугольник.'));
       }
-      if (b.value === 'rectangle' || b.value === 'parallelogram') {
-        for (let i = 0; i < cycle.length; i++)
-          if (unequal([cycle[i], cycle[(i + 1) % cycle.length]], [cycle[(i + 1) % cycle.length], cycle[(i + 2) % cycle.length]])) break;
-      }
-      if (b.value === 'rhombus' || b.value === 'parallelogram') for (let at = 0; at < cycle.length; at++) if (nonright(at)) break;
-      if (b.value === 'isosceles-triangle') {
-        for (let i = 0; i < 3; i++) if (unequal([cycle[i], cycle[(i + 1) % 3]], [cycle[(i + 1) % 3], cycle[(i + 2) % 3]])) break;
-        for (let at = 0; at < 3; at++) nonright(at);
-      }
-      if (b.value === 'trapezoid') {
-        for (let base = 0; base < 2; base++) {
-          const first: readonly [string, string] = [cycle[base], cycle[(base + 1) % 4]],
-            second: readonly [string, string] = [cycle[base + 2], cycle[(base + 3) % 4]];
-          if (
-            !premises.some(
-              (claim) =>
-                claim.kind === 'parallel-directions' &&
-                ((sameSegment(claim.first, first) && sameSegment(claim.second, second)) ||
-                  (sameSegment(claim.second, first) && sameSegment(claim.first, second))),
-            )
-          )
-            continue;
-          unequal([cycle[(base + 1) % 4], cycle[(base + 2) % 4]], [cycle[(base + 3) % 4], cycle[base]]);
-          nonright(base);
-          nonright((base + 1) % 4);
-          break;
-        }
-      }
+      // The kind is its shape theorem: the row names the polygon the shape step proved as the section.
+      if (b.value !== 'square' && b.value !== 'equilateral-triangle' && premises.some((claim) => claim.kind === 'shape'))
+        add(`\\Sigma=${cycle.map(tex).join('')}`);
       if (b.value === 'equilateral-triangle') add(equalityChainTex(cycle.map((p, i) => line([p, cycle[(i + 1) % cycle.length]]))));
       if (b.value === 'square') {
         add(`${line([cycle[0], cycle[1]])}=${line([cycle[1], cycle[2]])}`);
         add(`${line([cycle[0], cycle[1]])}\\perp ${line([cycle[1], cycle[2]])}`);
       }
       notes.push(tr('{{0}} — {{1}}.', [polygon, sectionKindLabel(b.value, cycle.length)]));
-      if (b.value === 'rectangle') notes.push(tr('Неравные соседние стороны исключают квадрат.'));
-      if (b.value === 'rhombus') notes.push(tr('Непрямой угол исключает квадрат.'));
-      if (b.value === 'parallelogram') notes.push(tr('Неравные соседние стороны исключают ромб, а непрямой угол — прямоугольник.'));
-      if (b.value === 'isosceles-triangle')
-        notes.push(tr('Неравные стороны исключают равносторонний треугольник; проверка углов или квадратов сторон исключает прямой угол.'));
       if (b.value === 'isosceles-right-triangle') notes.push(tr('Две стороны равны и один угол прямой.'));
-      if (b.value === 'trapezoid') notes.push(tr('Боковые стороны не равны и ни одна из них не перпендикулярна основаниям.'));
-      if (b.value === 'right-trapezoid')
-        notes.push(tr('У прямоугольной трапеции с непараллельными боковыми сторонами эти стороны не равны.'));
-      if (b.value === 'isosceles-trapezoid') notes.push(tr('Равные непараллельные боковые стороны исключают прямой угол.'));
     }
     // Named evidence carriers also need cues even when a reference diagonal lies outside the outline.
     for (const claim of premises) {

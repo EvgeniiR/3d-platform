@@ -7,6 +7,7 @@ import { consumedSlots, formulaProfile } from './math';
 import { fittedRows, givenLengthRows } from './givenLengths';
 import { isCubeEdge } from './inverseDimensions';
 import { groupTextbookBlocks } from './textbookPerpendicular';
+import { segmentLengthsTitle } from '../helpers';
 
 export interface LateralVolumeTeaching {
   readonly radius: Application & { readonly binding: Extract<Application['binding'], { kind: 'regular.radius' }> };
@@ -215,7 +216,7 @@ export function lateralVolumeParagraph(
     if (midpoint?.kind !== 'construction.midpoint' || (centre.kind !== 'midpoint' && centre.kind !== 'division'))
       throw Error('Axial section needs its retained midpoint and centre definitions');
     const introduced = block.applications.flatMap((app) => app.introduces);
-    title = tr('Длины отрезков {{0}}', [plainLine(radius.centre, radius.sideMidpoint!)]);
+    title = segmentLengthsTitle([plainLine(radius.centre, radius.sideMidpoint!)]);
     notes.splice(
       0,
       notes.length,

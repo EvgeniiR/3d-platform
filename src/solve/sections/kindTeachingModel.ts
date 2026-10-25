@@ -75,21 +75,17 @@ const NOTES = {
   equilateral: 'Все три стороны имеют равные положительные квадраты, поэтому их длины равны. Получаем равносторонний треугольник.',
   square:
     'У параллелограмма есть прямой угол и равные соседние стороны. Поэтому все его углы прямые, а все стороны равны. Получаем квадрат.',
-  rhombus: 'Противоположные стороны попарно параллельны; соседние равны. Неравенство Пифагора исключает прямой угол: это ромб, не квадрат.',
-  parallelogram:
-    'Противоположные стороны параллельны: параллелограмм. Неравные стороны исключают ромб; неравенство Пифагора — прямой угол и прямоугольник.',
+  rhombus: 'Противоположные стороны попарно параллельны, а соседние равны: это ромб.',
+  parallelogram: 'Противоположные стороны параллельны: это параллелограмм.',
   right:
     'Параллельные основания не равны, поэтому это трапеция. Равенство Пифагора даёт прямой угол между основанием и боковой стороной. Получаем прямоугольную трапецию.',
-  trap: 'Параллельные основания не равны. Боковые стороны различны, поэтому трапеция не равнобедренная. Неравенства Пифагора исключают прямые углы при обоих концах основания. Получаем трапецию общего вида.',
+  trap: 'Параллельные основания не равны, поэтому боковые стороны не параллельны. Получаем трапецию.',
   equalLegs:
     'Параллельные основания не равны, а квадраты длин боковых сторон равны и положительны. Следовательно, боковые стороны равны и сечение является равнобедренной трапецией.',
-  triangle:
-    'Две стороны равны, третья отличается от них. Ни один квадрат стороны не равен сумме двух остальных квадратов, поэтому прямого угла нет. Получаем равнобедренный треугольник.',
-  rectangle:
-    'Противоположные стороны параллельны. По равенству Пифагора угол прямой. Неравные соседние стороны исключают квадрат: это прямоугольник.',
+  triangle: 'Две стороны равны. Получаем равнобедренный треугольник.',
+  rectangle: 'Противоположные стороны параллельны, а угол прямой: это прямоугольник.',
   iso: 'Треугольники равны по трём сторонам. Равные доли дают равные отрезки из соответствующих вершин; меньшие треугольники равны по двум сторонам и углу между ними. Боковые стороны сечения равны. Неравные параллельные основания задают равнобедренную трапецию.',
-  general:
-    'Параллельность противоположных сторон определяет параллелограмм или единственную пару оснований трапеции. Доказанные длины проверяют равенство соседних сторон или боковых сторон. Равенство Пифагора проверяет прямые углы; неравенства исключают более специальные виды.',
+  general: 'Вид сечения определяется параллельностью сторон, равенствами длин и прямыми углами.',
 } as const;
 
 export function kindTeachingModel(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingModel | null {
@@ -493,13 +489,8 @@ export function kindTeachingModel(snapshot: ProofSnapshot, proof: ReplayedProof)
         );
       if (!literal.has(`${app.id}:${factKey(c)}`) && (classificationRightAngle || !structural.has(c.kind))) return null;
     }
-  if (nativeRectangle)
-    push(
-      last,
-      root,
-      (n) =>
-        `${n.line([claim.cycle[0], claim.cycle[1]])}${claim.value === 'square' ? '=' : '\\ne '}${n.line([claim.cycle[0], claim.cycle[3]])}`,
-    );
+  if (nativeRectangle && claim.value === 'square')
+    push(last, root, (n) => `${n.line([claim.cycle[0], claim.cycle[1]])}=${n.line([claim.cycle[0], claim.cycle[3]])}`);
   // The name of the figure is the closing sentence of the stage's note; a formula holds no words.
   const rootRow: TeachingRow = { app: root.id, emit: () => '', silent: true };
   rows[last].push(rootRow);
@@ -521,10 +512,16 @@ export function kindTeachingModel(snapshot: ProofSnapshot, proof: ReplayedProof)
                   : claim.value === 'rectangle'
                     ? NOTES.rectangle
                     : claim.value === 'isosceles-trapezoid'
-                      ? groups[last].some((a) => a.rule === 'section.congruent-cevians')
+                      ? groups[groups.length - 1].some((a) => a.rule === 'section.congruent-cevians')
                         ? NOTES.iso
                         : NOTES.equalLegs
                       : NOTES.general;
+  // A kind proved by its shape theorem has no metric stage; the stages that hold nothing are dropped.
+  for (let i = groups.length - 2; i >= 0; i--)
+    if (!groups[i].length && !rows[i].length) {
+      groups.splice(i, 1);
+      rows.splice(i, 1);
+    }
   if (rows.some((r) => !r.length) || groups.some((g) => !g.length)) return null;
   // Partition the displayed school derivation rather than pricing a metric subgraph as one row.
   // Every premise stays in the same or an earlier stage; displayed constructions keep row order.
@@ -628,12 +625,12 @@ export function kindTeachingModel(snapshot: ProofSnapshot, proof: ReplayedProof)
       if (nativeRectangle)
         parts.push(
           claim.value === 'square'
-            ? 'Ребро, перпендикулярное двум пересекающимся рёбрам грани, перпендикулярно её плоскости и диагонали: угол прямой. Доказанные длины дают равные смежные стороны прямоугольника, поэтому сечение — квадрат.'
-            : 'Ребро, перпендикулярное двум пересекающимся рёбрам грани, перпендикулярно её плоскости и диагонали: угол прямой. Доказанные смежные стороны не равны, поэтому сечение — прямоугольник, не квадрат.',
+            ? 'Ребро, перпендикулярное двум пересекающимся рёбрам грани, перпендикулярно её плоскости и диагонали: угол прямой. Длины дают равные смежные стороны прямоугольника, поэтому сечение — квадрат.'
+            : 'Ребро, перпендикулярное двум пересекающимся рёбрам грани, перпендикулярно её плоскости и диагонали: угол прямой. Поэтому сечение — прямоугольник.',
         );
       else parts.push(finalNotes);
     }
-    if (!parts.length) parts.push('Продолжаем применять доказанные равенства и те же формулы к указанным отрезкам.');
+    if (!parts.length) parts.push('Продолжаем применять равенства и те же формулы к указанным отрезкам.');
     return parts.map((part) => tr(part)).join(' ');
   };
   const stages: TeachingStage[] = groups.map((apps, i) => ({

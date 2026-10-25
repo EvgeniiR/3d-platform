@@ -20,6 +20,7 @@ import { appLocale } from '../i18n/locale';
 import { LIBRARY, loadLibraryTask, type LibraryTask } from './library';
 import { assembleSolveInput, solveParts } from './taskSolveInput';
 import { DEEP } from '../test/deep.testSupport';
+import { yieldSweep } from '../test/sweep';
 
 export interface LibraryCase {
   task: LibraryTask;
@@ -179,30 +180,73 @@ function solvedCase(task: LibraryTask, method: SolutionMethod): LibraryCase[] {
   return [{ task, method, ...prepared, solution: outcome.solution }];
 }
 
+/** Besides the first of each kind and body, the default tier keeps every sixth task of the book, so the large families (sections) are not one example. */
+const SPREAD = 6;
+
 /**
  * The advertised pairs a default-tier sweep of the book solves; `DEEP=1` keeps every pair.
  *
  * The book holds a few hundred pairs and the search ones cost seconds each, so a sweep of the whole book is
- * minutes. Every cell (task kind, method, body of the figure) keeps its first and its last entry in book order:
- * all kinds, methods and bodies stay represented, and only the entries between them are left to the deep tier.
+ * minutes. The default tier keeps the first pair, in book order, of every (task kind, method) and of every
+ * (body of the figure, method), and every sixth task of the book: all kinds, methods and bodies stay represented, and the other entries are left to the deep tier.
  * `keep` names the entries a test addresses by id; they are always included.
  */
 export function sampledLibraryPairs(keep: Iterable<string> = []): { task: LibraryTask; method: SolutionMethod }[] {
   const named = new Set(keep);
-  const cells = new Map<string, { task: LibraryTask; method: SolutionMethod }[]>();
-  for (const task of LIBRARY)
+  const seen = new Set<string>();
+  const pairs: { task: LibraryTask; method: SolutionMethod }[] = [];
+  LIBRARY.forEach((task, at) => {
     for (const method of task.methods ?? ['coordinate' as const]) {
-      const cell = `${task.kind}/${method}/${task.template.id}`;
-      cells.set(cell, [...(cells.get(cell) ?? []), { task, method }]);
+      const cells = [`kind/${task.kind}/${method}`, `body/${task.template.id}/${method}`];
+      const fresh = cells.some((cell) => !seen.has(cell));
+      for (const cell of cells) seen.add(cell);
+      if (DEEP || fresh || at % SPREAD === 0 || named.has(task.id)) pairs.push({ task, method });
     }
-  return [...cells.values()].flatMap((pairs) =>
-    pairs.filter(({ task }, at) => DEEP || at === 0 || at === pairs.length - 1 || named.has(task.id)),
-  );
+  });
+  return pairs;
 }
+
+/**
+ * The tasks of the book a default-tier sweep reads: the first task of every task kind and of every body of the figure, every sixth
+ * task of the book, and the entries `keep` names; `DEEP=1` keeps the whole book. For the sweeps that read every method a task advertises and so pay the
+ * full search of each (`sampledLibraryPairs` keeps pairs, this keeps tasks).
+ */
+export function sampledBook(keep: Iterable<string> = []): LibraryTask[] {
+  if (DEEP) return LIBRARY;
+  const named = new Set(keep);
+  const seen = new Set<string>();
+  return LIBRARY.filter((task, at) => {
+    const cells = [`kind/${task.kind}`, `body/${task.template.id}`];
+    const fresh = cells.some((cell) => !seen.has(cell));
+    for (const cell of cells) seen.add(cell);
+    return fresh || at % SPREAD === 0 || named.has(task.id);
+  });
+}
+
+/**
+ * Whether the default tier reads `task` (`sampledBook`; every task with `DEEP=1`). A sweep that selects its tasks by its own
+ * rule (a task kind, a method, a domain) filters them with this so that all sweeps read the same few tasks: the solutions of one
+ * file are then found again by the next file of the same worker instead of being searched anew.
+ */
+export function inSampledBook(task: LibraryTask): boolean {
+  return DEEP || sampledIds().has(task.id);
+}
+let sampled: Set<string> | undefined;
+const sampledIds = (): Set<string> => (sampled ??= new Set(sampledBook().map((task) => task.id)));
 
 /** `librarySolutions` over `sampledLibraryPairs`: the solutions a default-tier sweep of the book reads. */
 export function sampledLibrarySolutions(keep: Iterable<string> = []): LibraryCase[] {
   return sampledLibraryPairs(keep).flatMap(({ task, method }) => solvedCase(task, method));
+}
+
+/** `sampledLibrarySolutions` that lets the worker deliver its messages between the pairs: a minute of solving in one turn times the test runner's RPC out. */
+export async function sampledLibrarySolutionsYielding(keep: Iterable<string> = []): Promise<LibraryCase[]> {
+  const cases: LibraryCase[] = [];
+  for (const { task, method } of sampledLibraryPairs(keep)) {
+    await yieldSweep();
+    cases.push(...solvedCase(task, method));
+  }
+  return cases;
 }
 
 /** An angle is the same written from either arm: `\\angle ABC` and `\\angle CBA` are one claim, and the methods differ in which they print. */

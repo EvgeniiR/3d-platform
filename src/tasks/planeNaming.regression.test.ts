@@ -8,7 +8,7 @@ import { statementParts } from './statement';
 import { namedPlane } from '../solve/planeNames';
 import type { Cue, SolutionStep } from '../solve/types';
 import { LIBRARY } from './library';
-import { librarySolutions } from './libraryCorpus.testSupport';
+import { librarySolutions, sampledBook } from './libraryCorpus.testSupport';
 import { inTaskPlaneOrder } from '../solve/planeNameOrder';
 
 /**
@@ -63,7 +63,8 @@ const cyclicVariants = (names: readonly string[]): string[] => {
 
 describe('the names a task gives its faces and planes', () => {
   const cases: ReturnType<typeof librarySolutions> = [];
-  it.each(LIBRARY.map((task) => task.id))('%s prepares its advertised plane spellings', (id) => {
+  // The default tier prepares the sampled book (`sampledBook`); `DEEP=1` prepares every task.
+  it.each(sampledBook().map((task) => task.id))('%s prepares its advertised plane spellings', (id) => {
     const prepared = librarySolutions(new Set([id]));
     expect(prepared.length, id).toBeGreaterThan(0);
     cases.push(...prepared);

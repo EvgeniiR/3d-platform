@@ -32,7 +32,9 @@ export type MeasureRecipe = Omit<DistanceRecipe, 'auxiliaryAllowance' | 'argumen
     | 'isosceles-altitude'
     | 'parallel-projection'
     | 'directed-scale-ratio'
-    | 'measured-lengths-ratio';
+    | 'measured-lengths-ratio'
+    /** A plan of the technique registry; the technique id is in the plan id. */
+    | 'technique';
 };
 export interface MeasureStrategyInput {
   readonly question: MeasureQuestion;

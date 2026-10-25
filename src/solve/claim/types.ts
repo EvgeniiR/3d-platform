@@ -435,6 +435,14 @@ interface BindingFields {
   'position.parallel-line-plane': { readonly line: LineRef; readonly plane: PlaneId; readonly witness: PointId };
   'position.plane-directions': { readonly first: PlaneId; readonly second: PlaneId; readonly directions: readonly [LineRef, LineRef] };
   'position.parallel-planes': { readonly first: PlaneId; readonly second: PlaneId; readonly witness: PointId };
+  /** A point of a line parallel to another is not on it: `witness` of the first line is off the plane `plane` through the second. */
+  'position.parallel-apart': {
+    readonly first: LineRef;
+    readonly second: LineRef;
+    readonly point: PointId;
+    readonly witness: PointId;
+    readonly plane: PlaneId;
+  };
   'position.intersection': { readonly first: LineRef; readonly second: LineRef; readonly point: PointId };
   'position.coincident': { readonly first: LineRef; readonly second: LineRef };
   'position.skew': {
@@ -623,6 +631,14 @@ interface BindingFields {
     readonly to: PointId;
     readonly plane: PlaneId;
   };
+  'incidence.translation-direction': {
+    readonly point: PointId;
+    readonly origin: PointId;
+    readonly from: PointId;
+    readonly to: PointId;
+    readonly along: LineRef;
+    readonly plane: PlaneId;
+  };
   'metric.division-pair': { readonly first: PointId; readonly second: PointId; readonly a: PointId; readonly b: PointId };
   'metric.division-length': { readonly point: PointId; readonly a: PointId; readonly b: PointId };
   'metric.translation-length': {
@@ -779,6 +795,7 @@ interface BindingFields {
   'distance.central-symmetry': { readonly first: PointId; readonly second: PointId; readonly centre: PointId; readonly plane: PlaneId };
   'distance.equal-transfer': { readonly point: PointId; readonly other: PointId; readonly plane: PlaneId };
   'projection.foot-line': { readonly point: PointId; readonly line: LineRef; readonly foot: PointId };
+  'projection.common-foot': { readonly point: PointId; readonly other: PointId; readonly line: LineRef; readonly foot: PointId };
   'projection.foot-plane': { readonly point: PointId; readonly plane: PlaneId; readonly foot: PointId };
   'distance.from-foot': { readonly point: PointId; readonly plane: PlaneId; readonly foot: PointId };
   'area.base-altitude': { readonly triangle: Triple; readonly vertex: PointId; readonly foot: PointId };

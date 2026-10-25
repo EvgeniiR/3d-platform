@@ -226,7 +226,7 @@ const legsGiveTangent = (adjacent: Rad, opposite: Rad): boolean => {
  * rather than `angle.right-ratio`: its legs give an angle the answer writes with `arctg`. Decided from the exact positions.
  */
 export function readsByTangent(snapshot: ProofSnapshot, at: string, a: string, b: string, right: string): boolean {
-  if (at === right) return false;
+  if (at === right || snapshot.section) return false;
   const far = [at, a, b].find((point) => point !== at && point !== right);
   const p = [at, right, far].map((id) => (id ? position(snapshot, id) : null));
   if (!p[0] || !p[1] || !p[2]) return false;
@@ -270,6 +270,7 @@ const rightRatioSchema = makeRule({
               left === 0 &&
               rightSide === 1 &&
               at !== right &&
+              !view.snapshot.section &&
               legsGiveTangent(at === u ? first.value : second.value, at === u ? second.value : first.value)
             )
               continue;
@@ -346,6 +347,7 @@ export const angleRightRatio: RuleSpec = {
               left === 0 &&
               rightSide === 1 &&
               at !== right &&
+              !view.snapshot.section &&
               leftMetric &&
               rightMetric &&
               legsGiveTangent(at === first ? leftMetric.value : rightMetric.value, at === first ? rightMetric.value : leftMetric.value)
@@ -376,7 +378,8 @@ const rightTangentSchema = makeRule({
   bound: {
     domain({ snapshot }, { at, a, b, right }) {
       const triangle = [at, a, b];
-      if (new Set(triangle).size !== 3 || !triangle.includes(right) || at === right) return false;
+      // A section problem asks for an area or a kind: its angles are read by cosine, never written as an answer.
+      if (snapshot.section || new Set(triangle).size !== 3 || !triangle.includes(right) || at === right) return false;
       const [u, v] = triangle.filter((point) => point !== right).sort(compare);
       return !!direction(snapshot, [right, u]) && !!direction(snapshot, [right, v]);
     },
@@ -415,6 +418,7 @@ const rightTangentSchema = makeRule({
 export const angleRightTangent: RuleSpec = {
   ...rightTangentSchema,
   *propose(view) {
+    if (view.snapshot.section) return;
     const measured = new Map<string, Length>(),
       perpendiculars: Extract<Claim, { kind: 'orthogonal-directions' }>[] = [];
     for (const { claim } of view.facts) {

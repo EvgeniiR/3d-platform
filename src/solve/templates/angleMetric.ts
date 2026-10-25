@@ -10,8 +10,8 @@ import {
   ratioSubstitutionTex,
   substitutedTerm,
   substitutionLines,
-  tangentLines,
-  tangentNote,
+  conversionLines,
+  conversionNote,
 } from '../helpers';
 import type { AngleFragmentRenderer, AngleMathFragment, MathRuntime } from './angleTypes';
 import { createMathNames } from './math';
@@ -28,6 +28,7 @@ const OWNED = new Set([
   'angle.rays-directions',
   'construction.translation',
   'incidence.translation',
+  'incidence.translation-direction',
   'metric.translation-length',
   'parallel.on-line',
 ]);
@@ -54,6 +55,7 @@ export function angleMetricProfile(app: Application, consumed: ReadonlyMap<strin
     case 'construction.translation':
       return Math.max(1, app.outputs.filter((claim, i) => consumed.get(app.id)?.has(i) && claim.kind === 'equal-directed-segments').length);
     case 'incidence.translation':
+    case 'incidence.translation-direction':
     case 'parallel.on-line':
       return 0;
     case 'metric.translation-length':
@@ -91,12 +93,19 @@ export function legTangentProducer(applications: readonly Application[], app: Ap
 }
 /**
  * `tg φ = opposite : adjacent = t`: the angle of the legs is the answer's angle, closed by its tangent. Empty where the
- * answer is not written with `arctg`.
+ * answer is not written with `arctg`. `stated` is set where the same step already holds the tangent of the legs.
  */
-export function legTangentLine(producer: Application, cosine: { readonly exact: Rad | null }, line: (edge: LineRef) => string): string[] {
+export function legTangentLine(
+  producer: Application,
+  cosine: { readonly exact: Rad | null },
+  line: (edge: LineRef) => string,
+  stated = false,
+): string[] {
   const binding = producer.binding;
   const tangent = cosine.exact && preferredAngle('arccos', cosine.exact);
   if (binding.kind !== 'angle.right-tangent' || !tangent || tangent.fn !== 'arctg') return [];
+  // The step that computed `tg θ` already holds the legs: the angle's own tangent is that value.
+  if (stated) return [`\\operatorname{tg}\\varphi=\\operatorname{tg}\\theta=${radToTex(tangent.value)}`];
   const far = [binding.a, binding.b].find((point) => point !== binding.right)!;
   return [
     `\\operatorname{tg}\\varphi=\\dfrac{${line([binding.right, far])}}{${line([binding.at, binding.right])}}=${radToTex(tangent.value)}`,
@@ -187,7 +196,7 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
         lines.push(`${line([at, a])}=${line([at, b])}=${line([a, b])}`, `\\theta=\\angle ${tex(a)}${tex(at)}${tex(b)}=60^\\circ`);
         segments.push([at, a], [at, b], [a, b]);
         angles.push({ at, first: a, second: b });
-        notes.push(tr('Три стороны доказанно равны и положительны. Треугольник равносторонний, поэтому каждый его угол равен 60°.'));
+        notes.push(tr('Три стороны равны и положительны. Треугольник равносторонний, поэтому каждый его угол равен 60°.'));
         break;
       }
       case 'angle.scaled-rays': {
@@ -213,7 +222,7 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
         title ||= tr('Угол между параллельными лучами');
         notes.push(
           tr(
-            'Доказанные направленные равенства задают ориентацию лучей. Одинаковые знаки коэффициентов сохраняют угол, разные заменяют его смежным. Используем доказанный угол между соответствующими лучами.',
+            'Направленные равенства задают ориентацию лучей. Одинаковые знаки коэффициентов сохраняют угол, разные заменяют его смежным. Используем найденный угол между соответствующими лучами.',
           ),
         );
         break;
@@ -250,9 +259,7 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
           ]),
         );
         segments.push([a, b]);
-        notes.push(
-          tr('Три доказанные стороны невырожденного треугольника позволяют применить теорему косинусов; знак косинуса сохраняем.'),
-        );
+        notes.push(tr('Стороны треугольника известны; по теореме косинусов, знак косинуса сохраняем.'));
         break;
       }
       case 'angle.right-ratio': {
@@ -300,9 +307,9 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
         segments.push([right, a === right ? b : a]);
         notes.push(
           at === right
-            ? tr('Доказанная перпендикулярность сторон даёт прямой угол при их общей вершине.')
+            ? tr('Стороны перпендикулярны, поэтому угол при их общей вершине прямой.')
             : tr(
-                'При доказанном прямом угле применяем теорему Пифагора к недостающей стороне; косинус острого угла равен отношению прилежащего катета к гипотенузе.',
+                'Угол прямой, поэтому недостающую сторону находим по теореме Пифагора; косинус острого угла равен отношению прилежащего катета к гипотенузе.',
               ),
         );
         break;
@@ -337,7 +344,7 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
         const legs = legTangentProducer(proof.applications, app),
           byLegs = legs ? legTangentLine(legs, c, line) : [];
         lines.push(
-          ...(byLegs.length ? byLegs : [`\\cos\\varphi=|\\cos\\theta|=${c.tex}`, ...tangentLines('arccos', c)]),
+          ...(byLegs.length ? byLegs : [`\\cos\\varphi=|\\cos\\theta|=${c.tex}`, ...conversionLines('arccos', c)]),
           `\\varphi=${angleFromValue('arccos', c).tex}`,
         );
         segments.push(binding.first, binding.second);
@@ -348,17 +355,14 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
           segments.push([at, first], [at, second]);
           angles.push({ at, first, second });
         }
-        notes.push(
+        const reason =
           replacedLineTie() +
-            (premise.value.cosSign < 0
-              ? tr(
-                  'Доказанные принадлежность и параллельность задают направления прямых. Угол между прямыми не больше 90°, поэтому берём модуль косинуса найденного угла между лучами.',
-                )
-              : tr(
-                  'Доказанные принадлежность и параллельность задают направления прямых; найденный угол между лучами даёт угол между прямыми.',
-                )) +
-            (byLegs.length ? '' : tangentNote('arccos', c)),
-        );
+          (premise.value.cosSign < 0
+            ? tr(
+                'Принадлежность и параллельность задают направления прямых. Угол между прямыми не больше 90°, поэтому берём модуль косинуса найденного угла между лучами.',
+              )
+            : tr('Принадлежность и параллельность задают направления прямых; найденный угол между лучами даёт угол между прямыми.'));
+        notes.push(reason + (byLegs.length ? '' : conversionNote('arccos', c, reason)));
         break;
       }
       case 'angle.lines-directions': {
@@ -368,8 +372,8 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
         lines.push(`\\varphi=${angle().value.cosSign === 0 ? '90' : '0'}^\\circ`);
         notes.push(
           angle().value.cosSign === 0
-            ? tr('Направления прямых доказанно перпендикулярны; угол между ними равен 90°.')
-            : tr('Направления прямых доказанно параллельны; угол между ними равен нулю.'),
+            ? tr('Направления прямых перпендикулярны; угол между ними равен 90°.')
+            : tr('Направления прямых параллельны; угол между ними равен нулю.'),
         );
         break;
       }
@@ -381,10 +385,8 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
         if (value.cosSign === 0) angles.push({ at: binding.at, first: binding.a, second: binding.b });
         notes.push(
           value.cosSign === 0
-            ? tr('Направления лучей доказанно перпендикулярны.')
-            : tr(
-                'Доказанные направленные доли или равные направленные отрезки определяют совпадающие либо противоположные направления лучей.',
-              ),
+            ? tr('Направления лучей перпендикулярны.')
+            : tr('Направленные доли или равные направленные отрезки определяют совпадающие либо противоположные направления лучей.'),
         );
         break;
       }
@@ -406,6 +408,17 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
         );
         break;
       }
+      case 'incidence.translation-direction':
+        planes.push(binding.plane);
+        for (const point of [binding.point, binding.origin, ...binding.along]) plain(point);
+        segments.push(binding.along);
+        notes.push(
+          tr(
+            'Перенос на отрезок {{0}} параллелен прямой {{1}} плоскости ({{2}}), а {{3}} лежит в ней, поэтому построенная точка лежит в этой плоскости.',
+            [plainLine(binding.from, binding.to), plainLine(...binding.along), plainPlane(binding.plane), plain(binding.origin)],
+          ),
+        );
+        break;
       case 'incidence.translation':
         planes.push(binding.plane);
         for (const point of [binding.point, binding.origin, binding.from, binding.to]) plain(point);
@@ -415,7 +428,7 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
         break;
       case 'parallel.on-line':
         segments.push(binding.first, binding.second);
-        notes.push(tr('Две доказанные различные точки на прямой определяют её направление.'));
+        notes.push(tr('Две различные точки на прямой определяют её направление.'));
         break;
       case 'metric.translation-length': {
         const { point, origin, from, to, vertex, midpoint } = binding;

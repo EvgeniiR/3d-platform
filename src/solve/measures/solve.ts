@@ -1,14 +1,9 @@
+import { competeTiered } from '../planning/techniques/tiers';
 import { constructionSchedule } from '../planning/constructionSchedule';
 /** One bounded competition, independent replay, and an actual measure root. */
 import { RAD_ZERO, radEq } from '../../math/rad';
 import { factKey, immutable, stableKey } from '../claim/identity';
-import {
-  compete,
-  ordinaryRenderPlan,
-  type CompetitionCertificate,
-  type CompetitionRequest,
-  type CompetitionResult,
-} from '../claim/competition';
+import { ordinaryRenderPlan, type CompetitionCertificate, type CompetitionRequest, type CompetitionResult } from '../claim/competition';
 import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import type { Claim, GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
 import { focusRules } from '../planning/focus';
@@ -79,7 +74,7 @@ export function solvePreparedMeasure(task: PreparedMeasureTask, options: Measure
   if (task.context.method !== 'synthetic') return { status: 'outside-framework', reason: 'method' };
   if (task.plans.some(({ recipe }) => recipe.auxiliaryAllowance === 4 && recipe.argument !== 'parallel-projection-ratio'))
     return { status: 'outside-framework', reason: 'configuration' };
-  return finishMeasureCompetition(task, compete(createMeasureCompetitionRequest(task, options)));
+  return finishMeasureCompetition(task, competeTiered('measures', createMeasureCompetitionRequest(task, options)));
 }
 
 /** The ordinary measure request is shared by explicitly constrained exploration providers. */

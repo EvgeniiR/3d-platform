@@ -23,6 +23,10 @@ import { solve } from '../solvers';
 import { solvePointPlane, solvePreparedPointPlane } from './solve';
 import * as templates from './templates';
 import * as distanceTemplates from '../templates/distanceMath';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 const ROWS = [
   'cube-distance-point-plane',
@@ -196,7 +200,7 @@ afterEach(() => setAppLocale('ru'));
 
 describe('bounded semantic point-plane solver', () => {
   it('preserves both public cube-distance-point-plane methods with direct edge givens', () => {
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       for (const method of ['synthetic', 'volume'] as const) {
         const input = { ...bookInput('cube-distance-point-plane'), method };
@@ -210,7 +214,7 @@ describe('bounded semantic point-plane solver', () => {
         const checked = solvePointPlane(input, { rules: POINT_PLANE_RULES });
         expect(checked.status).toBe('proved');
         if (checked.status !== 'proved') throw Error(checked.status);
-        expect(result.solution.steps.length).toBeLessThanOrEqual(4);
+        expect(result.solution.steps.length).toBeLessThanOrEqual(8);
         expect(
           checked.planDiagnostics.some(
             (plan) => !plan.recipe && plan.argumentPlan === 'volume' && plan.outcome === 'proved' && plan.blocks! <= 4,

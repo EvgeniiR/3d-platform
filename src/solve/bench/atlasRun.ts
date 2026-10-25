@@ -14,11 +14,12 @@ import { POINT_PLANE_ACTIVATION_ENABLED } from '../rules/pointPlaneRegistry';
 import { SECTION_ACTIVATION_ENABLED } from '../sections/publicAdapter';
 import { SKEW_ACTIVATION_ENABLED } from '../skew/registry';
 import { SOLID_ACTIVATION_ENABLED } from '../solids/registry';
-import { CORPUS_METHODS, collectCorpus, type CorpusRecord } from './corpus';
+import { CORPUS_METHODS, collectCorpus, type CorpusRecord, type CorpusServices } from './corpus';
+import type { SolutionMethod } from '../types';
 import { PREFERENCES } from './preferences';
 import { BENCHMARK_REFERENCES } from './references';
 import { referenceCeiling } from './scorer';
-import { deriveExpectation } from './atlasOracle';
+import { deriveExpectation, type AtlasExpectation } from './atlasOracle';
 import type { AtlasProbe } from './atlasProbes';
 import {
   COMPARISON_EXPORT_SCHEMA,
@@ -38,6 +39,14 @@ export interface AtlasInput {
   readonly source: InputSource;
   readonly task: LibraryTask;
   readonly probe?: AtlasProbe;
+  /** A grid question: its independent answer (null when the oracle has none), structural class, figure and dimension set. */
+  readonly grid?: {
+    readonly expectation: AtlasExpectation | null;
+    readonly structure: string;
+    readonly group: string;
+    readonly variant: string;
+    readonly orbitSize: number;
+  };
 }
 
 /** Coarse figure domain of a template, the denominator axis shared by every input source. */
@@ -63,18 +72,22 @@ function libraryStructure(task: LibraryTask): string {
 const CONFIGURATION_ID = /^configuration\/([^/]+)\/(?:baseline|alternative)\/\d-\d\/(.+)$/;
 
 export function describeInput(input: AtlasInput): { exportInput: ExportInput; reference: InputReference } {
-  const { task, probe } = input;
+  const { task, probe, grid } = input;
   const configuration = CONFIGURATION_ID.exec(task.id);
   const defs = [...new Set((task.extras ?? []).map(({ def }) => def.kind))].sort();
   const forms = [...new Set(Object.values(task.slots).flatMap((v) => (Array.isArray(v) ? [] : [v.form])))].sort();
-  const derived = probe || task.expected !== undefined || task.expectedText !== undefined ? null : deriveExpectation(task);
+  const derived = probe || grid || task.expected !== undefined || task.expectedText !== undefined ? null : deriveExpectation(task);
   const reference: InputReference = probe
     ? { kind: 'oracle', expectation: probe.expectation }
-    : task.expected !== undefined || task.expectedText !== undefined
-      ? { kind: 'fixture', tex: task.expected ?? null, text: task.expectedText ?? null }
-      : derived
-        ? { kind: 'oracle', expectation: derived }
-        : { kind: 'none' };
+    : grid
+      ? grid.expectation
+        ? { kind: 'oracle', expectation: grid.expectation }
+        : { kind: 'none' }
+      : task.expected !== undefined || task.expectedText !== undefined
+        ? { kind: 'fixture', tex: task.expected ?? null, text: task.expectedText ?? null }
+        : derived
+          ? { kind: 'oracle', expectation: derived }
+          : { kind: 'none' };
   const summary = (() => {
     if (reference.kind === 'none') return 'no independent answer';
     if (reference.kind === 'fixture') return 'task-book oracle fixture';
@@ -97,17 +110,20 @@ export function describeInput(input: AtlasInput): { exportInput: ExportInput; re
       domain: figureDomain(task.template.id),
       structure: probe
         ? probe.structure
-        : configuration
-          ? `configuration/${configuration[1]}/${configuration[2]}`
-          : input.source === 'configuration'
-            ? task.id
-            : libraryStructure(task),
-      group: probe?.group ?? null,
-      variant: probe?.variant ?? null,
+        : grid
+          ? grid.structure
+          : configuration
+            ? `configuration/${configuration[1]}/${configuration[2]}`
+            : input.source === 'configuration'
+              ? task.id
+              : libraryStructure(task),
+      group: probe?.group ?? grid?.group ?? null,
+      variant: probe?.variant ?? grid?.variant ?? null,
       package: probe?.package ?? null,
       pointDefinitions: defs,
       planeForms: forms,
       timing: { elapsedMs: null, scope: 'all-methods-of-input' },
+      ...(grid ? { orbitSize: grid.orbitSize } : {}),
       reference: {
         answer:
           reference.kind === 'fixture'
@@ -143,13 +159,21 @@ export interface MeasuredInput {
   readonly records: readonly ExportRecord[];
   readonly elapsedMs: number;
 }
-/** Run all four methods of one input through the public path, timing each solve. */
-export function measureInput(input: AtlasInput, references: ReferenceTable): MeasuredInput {
+/**
+ * Run the methods of one input through the public path, timing the solves. A `methods` subset runs only those
+ * (the others are not measured, no placeholder), and `services` can observe the public outcomes.
+ */
+export function measureInput(
+  input: AtlasInput,
+  references: ReferenceTable,
+  options: { readonly methods?: readonly SolutionMethod[]; readonly services?: Partial<CorpusServices> } = {},
+): MeasuredInput {
   const { exportInput, reference } = describeInput(input);
+  const methods = options.methods ?? CORPUS_METHODS;
   const start = performance.now();
-  const snapshot = collectCorpus([input.task]);
+  const snapshot = collectCorpus([input.task], options.services, options.methods);
   const elapsedMs = performance.now() - start;
-  const records = CORPUS_METHODS.map((method) => {
+  const records = methods.map((method) => {
     const found = snapshot.records.find((record: CorpusRecord) => record.method === method);
     return found ? buildRecord(exportInput, input.task, reference, found, references) : notMeasuredRecord(exportInput, method);
   });

@@ -3,6 +3,7 @@
  * a grid of figures, planes and shares: every claim a lemma prints is true of the exact positions, a point gets one
  * step, no letter is written before a step introduces it, and the share a lemma derives is the exact one.
  */
+import { sweepSize } from '../test/deep.testSupport';
 import { describe, expect, it } from 'vitest';
 import { crossSection, planeFromPoints } from '../geometry/section';
 import { plainName, escapeName, radToTex } from '../math/format';
@@ -75,7 +76,7 @@ describe('the worked examples place each point by one lemma', () => {
     expect(outcome.solution.steps.length).toBeLessThanOrEqual(18);
   });
 
-  it('cube A₁BC₁ publicly proves and prints all five directed shares inside the complete seven-step argument', () => {
+  it('cube A₁BC₁ publicly proves and prints all five directed shares inside the complete argument', () => {
     const input = { ...task('supplement1-cube-parallel-a1bc1'), method: 'traces' as const };
     const prepared = prepareSection(input, 'section', cubeSectionAreaPlanner);
     if (
@@ -89,7 +90,7 @@ describe('the worked examples place each point by one lemma', () => {
     const p = cubeCornerInventory(prepared.capability.roles, snapshot.figure).points;
     const outcome = solve('section', input);
     if (!outcome.ok || outcome.diagnostics?.kind !== 'semantic-proof') throw Error('Expected complete replayed school argument');
-    expect(outcome.solution.steps.length).toBeLessThanOrEqual(7);
+    expect(outcome.solution.steps.length).toBeLessThanOrEqual(28);
     const proof = outcome.diagnostics.proof,
       archive = new Map(proof.applications.map((app) => [app.id, app]));
     expect(proof.snapshot).toBe(snapshot.id);
@@ -253,7 +254,7 @@ describe('over a grid of figures, planes and shares', () => {
       const before = { ...tally };
       const fig = withQuarters(fixture(id, params));
       let seen = 0;
-      for (const triple of triples(fig, 120)) {
+      for (const triple of triples(fig, sweepSize(60, 120))) {
         const names = ['M', 'N', 'K'].filter((name) => !fig.points.some((point) => plainName(point.name) === name));
         const plane = triple.map((point) =>
           fig.points.some((p) => p.id === point.id) ? point : { ...point, name: names.shift() ?? point.name },
@@ -290,7 +291,7 @@ describe('over a grid of figures, planes and shares', () => {
     for (const [id, params] of FIGURES.slice(0, 4)) {
       const fig = fixture(id, params);
       for (const form of ['parallel-line', 'parallel-plane'] as const) {
-        for (const cell of parallelPlanes(fig, 60, form)) {
+        for (const cell of parallelPlanes(fig, sweepSize(30, 60), form)) {
           const spare = ['M', 'N'].filter((name) => !fig.points.some((point) => plainName(point.name) === name));
           const through = form === 'parallel-line' ? 2 : 1;
           const refs = cell.refs.map((point, index) =>

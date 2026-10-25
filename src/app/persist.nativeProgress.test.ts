@@ -90,7 +90,7 @@ describe('native progress uses one forward-compatible durable document boundary'
     expect(cloudDraft(account)?.payload.solutionProgress).toEqual(saved.solutionProgress);
   });
 
-  it('migrates an actual version26 APQ argument without changing its intent bytes, source basis or fresh restoration', () => {
+  it('migrates an actual version26 school-proof argument without changing its intent bytes, source basis or fresh restoration', () => {
     const original = progressTask('2,5'),
       completed = completedProgress(original);
     const saved = toDocumentState({ ...original, solutionProgress: completed.progress });
@@ -105,7 +105,7 @@ describe('native progress uses one forward-compatible durable document boundary'
       walked = parsed.document.solutionProgress!.walkthrough!;
     expect(solutionSourceFingerprint(current)).toBe(completed.progress.basis);
     expect(solutionProgressCompatibility(parsed.document.solutionProgress, current)).toBe('ready');
-    if (walked.selection.kind !== 'exploration') throw new Error('Expected the saved APQ selection');
+    if (walked.selection.kind !== 'exploration') throw new Error('Expected the saved school-proof selection');
     for (const locale of ['ru', 'en'] as const) {
       setAppLocale(locale);
       const fresh = replayIntent(current, walked.selection.exploration);

@@ -8,7 +8,6 @@ import {
   RAD_ONE,
   RAD_ZERO,
   radAdd,
-  radAsRat,
   radDiv,
   radEq,
   radFromInt,
@@ -428,23 +427,67 @@ function recognizeDegrees(fn: AngleFunction, value: Rad): Rat | null {
   return null;
 }
 
+/** An angle written as one inverse trigonometric function of an exact value. */
+export interface AngleForm {
+  fn: AngleFunction;
+  value: Rad;
+}
+
+/** Ties between equally short forms go to arctg, then arccos, then arcsin. */
+const FUNCTION_RANK: Record<AngleFunction, number> = { arctg: 0, arccos: 1, arcsin: 2 };
+
+/** How long a value is to write: its irrational summands first, then every decimal digit of every integer in its notation. */
+function writtenLength(value: Rad): { radicals: number; digits: number } {
+  return {
+    radicals: value.terms.filter((term) => term.r !== 1n).length,
+    digits: (radToTex(value).match(/[0-9]/g) ?? []).length,
+  };
+}
+
 /**
- * The function an acute non-table angle is written with. A teacher writes arctg(2), not
- * arcsin(2√5/5), whenever the tangent is rational and the sine or cosine is not: the form is a
- * property of the exact value, never of the method that found it, so every method of one task
- * prints the same answer (the task-book test compares them with `expected`). A rational sine or
- * cosine keeps its own function, and so does an irrational tangent (arcsin(√3/3), tg = √2/2).
+ * The order in which the forms of one angle are preferred (negative when `first` is the simpler): fewer radical summands
+ * (a rational value beats any irrational one), then fewer decimal digits over all the integers written, then arctg, arccos,
+ * arcsin. It reads only the written exact value, so it is the same for every method.
  */
-export function preferredAngle(fn: AngleFunction, value: Rad): { fn: AngleFunction; value: Rad } {
+export function compareAngleForms(first: AngleForm, second: AngleForm): number {
+  const a = writtenLength(first.value),
+    b = writtenLength(second.value);
+  return a.radicals - b.radicals || a.digits - b.digits || FUNCTION_RANK[first.fn] - FUNCTION_RANK[second.fn];
+}
+
+/**
+ * The function an acute non-table angle is written with: of arcsin, arccos and arctg the one whose exact value is the
+ * shortest to write (`compareAngleForms`). A teacher writes arctg 2, not arcsin(2√5/5), and arccos(1/3), not arctg(2√2).
+ * The form is a property of the exact value, never of the method that found it, so every method of one task prints the same
+ * answer (the task-book test compares them with `expected`). An obtuse or non-positive value keeps its function.
+ */
+export function preferredAngle(fn: AngleFunction, value: Rad): AngleForm {
   const unchanged = { fn, value };
-  if (fn === 'arctg' || radSign(value) <= 0 || radSign(radSub(value, radFromInt(1))) >= 0) return unchanged;
-  if (recognizeDegrees(fn, value) !== null || radAsRat(value) !== null) return unchanged;
+  if (radSign(value) <= 0 || (fn !== 'arctg' && radSign(radSub(value, radFromInt(1))) >= 0)) return unchanged;
+  if (recognizeDegrees(fn, value) !== null) return unchanged;
+  const one = radFromInt(1);
   const square = radMul(value, value);
-  const sineSquared = fn === 'arcsin' ? square : radSub(radFromInt(1), square);
-  const cosineSquared = radSub(radFromInt(1), sineSquared);
+  let sineSquared: Rad, cosineSquared: Rad;
+  if (fn === 'arctg') {
+    const denominator = radAdd(one, square);
+    cosineSquared = radDiv(one, denominator)!;
+    sineSquared = radDiv(square, denominator)!;
+  } else {
+    sineSquared = fn === 'arcsin' ? square : radSub(one, square);
+    cosineSquared = radSub(one, sineSquared);
+  }
   const tangentSquared = radDiv(sineSquared, cosineSquared);
-  const tangent = tangentSquared && radSqrt(tangentSquared);
-  return tangent && radAsRat(tangent) !== null ? { fn: 'arctg', value: tangent } : unchanged;
+  const roots: Record<AngleFunction, Rad | null> = {
+    arcsin: fn === 'arcsin' ? value : radSqrt(sineSquared),
+    arccos: fn === 'arccos' ? value : radSqrt(cosineSquared),
+    arctg: fn === 'arctg' ? value : tangentSquared && radSqrt(tangentSquared),
+  };
+  let best = unchanged;
+  for (const candidate of Object.keys(roots) as AngleFunction[]) {
+    const root = roots[candidate];
+    if (root && compareAngleForms({ fn: candidate, value: root }, best) < 0) best = { fn: candidate, value: root };
+  }
+  return best;
 }
 
 /** An angle answer: exact degrees if the angle is a table one, otherwise arccos(…) ≈ …°…′ (arctg where `preferredAngle` says so). */

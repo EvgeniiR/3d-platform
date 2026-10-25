@@ -5,7 +5,7 @@ import { describeRemovalOf, dropMissingFromSlots, removalOf } from '../removal';
 import { capitalize, displayName } from '../../math/format';
 import { constructCircle, ensureCircleCenter, type CircleConstruction } from '../circleConstructions';
 import { updatePolyhedron, withoutPolyhedron, withPolyhedron } from '../../model/polyhedra';
-import { planPolyhedron } from '../polyhedronConstructions';
+import { planBox, planPolyhedron, type BoxRequest } from '../polyhedronConstructions';
 import { constructCircleIntersections } from '../circleIntersections';
 import { computeFigure } from '../../model/figure';
 import { resolveScene } from '../../model/resolveScene';
@@ -48,6 +48,8 @@ export type ObjectAction =
   | { type: 'add-face-circle'; kind: SceneCircle['kind']; refs: string[] }
   | { type: 'remove-circle'; id: string }
   | { type: 'add-polyhedron'; refs: readonly string[] }
+  /** A cube or a cuboid on a rectangle of the scene: four dependent points and the polyhedron on the eight. */
+  | { type: 'add-box'; request: BoxRequest }
   | { type: 'remove-polyhedron'; id: string }
   | { type: 'set-polyhedron-color'; id: string; color: SegmentColor }
   | { type: 'toggle-polyhedron-bold'; id: string }
@@ -421,6 +423,19 @@ export const objectHandlers: Handlers<ObjectAction> = {
       return { ...state, created: selection, message: note(tr('Многогранник {{0}} уже построен', [plan.letters])) };
     }
     return builtObject(state, withPolyhedron(state.scene, plan.refs), selection, tr('Многогранник {{0}} построен', [plan.letters]));
+  },
+
+  /*
+   * A cube or a cuboid on a rectangle: one step of history holds the four new points and the
+   * polyhedron. The planner is the one behind the form (D-072); the name of the body is the
+   * classifier's, so a request that asked for a cube and built something else says what it built.
+   */
+  'add-box': (state, action) => {
+    const plan = planBox(state.scene, resolveScene(state.scene), action.request);
+    if (!plan.ok) return { ...state, message: note(plan.reason) };
+    const selection = { kind: 'polyhedron', id: plan.id } as const;
+    if (plan.existing) return { ...state, created: selection, message: note(tr('{{0}} уже построен', [capitalize(plan.title)])) };
+    return builtObject(state, plan.scene, selection, tr('{{0}} построен', [capitalize(plan.title)]));
   },
 
   /*

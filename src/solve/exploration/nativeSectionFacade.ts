@@ -9,6 +9,7 @@ import {
   resourceOptimizationContextView,
   resourceOptimizationQualifiedNativeSectionCapabilities,
   resourceOptimizationRunContext,
+  resourceOptimizationRunFailure,
   resourceOptimizationRunAccounting,
   runQualifiedNativeSectionContinuation,
   runResourceOptimizationPhase,
@@ -78,6 +79,7 @@ const helperFrame = () => [
   resourceOptimizationContextView,
   resourceOptimizationQualifiedNativeSectionCapabilities,
   resourceOptimizationRunContext,
+  resourceOptimizationRunFailure,
   runQualifiedNativeSectionContinuation,
   runResourceOptimizationPhase,
   qualifiedNativeSectionCapabilities,
@@ -161,13 +163,29 @@ export type NativeSectionExplorationJobAdmission =
   | { readonly status: 'unsupported'; readonly reason: 'task' | 'method' | 'route' | 'input' | 'constraints' | 'profile' }
   | { readonly status: 'inconclusive'; readonly reason: string };
 
-const operationFailure = (frame: OperationFrame): ExplorationFailure => {
+const isIssuedBudgetFailure = (frame: OperationFrame, error: unknown): boolean => {
+  if (!helpersCurrent()) return false;
+  switch (resourceOptimizationRunFailure(frame.run, error)?.code) {
+    case 'source-budget':
+    case 'acquisition-budget':
+    case 'domain-budget':
+    case 'initial-witness-budget':
+    case 'compilation-budget':
+    case 'native-budget':
+    case 'publication-budget':
+    case 'decision-budget':
+      return true;
+    default:
+      return false;
+  }
+};
+const operationFailure = (frame: OperationFrame, error?: unknown): ExplorationFailure => {
   const view = resourceOptimizationContextView(resourceOptimizationRunContext(frame.run));
   return view.status === 'cancelled'
     ? 'cancelled'
     : view.status === 'binding-changed'
       ? 'binding-changed'
-      : view.status === 'deadline'
+      : view.status === 'deadline' || isIssuedBudgetFailure(frame, error)
         ? 'capacity'
         : 'no-continuation';
 };
@@ -290,7 +308,7 @@ export async function createNativeSectionExplorationJob(request: {
       }
       reason = !resourceOptimizationCheckpoint(resourceOptimizationRunContext(frame.run))
         ? operationFailure(frame)
-        : error instanceof NativeSectionProviderAdmissionFailure && error.status === 'inconclusive'
+        : (error instanceof NativeSectionProviderAdmissionFailure && error.status === 'inconclusive') || isIssuedBudgetFailure(frame, error)
           ? 'capacity'
           : 'binding-changed';
     }
@@ -314,14 +332,14 @@ export async function createNativeSectionExplorationJob(request: {
         control.run(accepted.value.run, () => action(accepted.value.run)),
       );
       return delivered(operation, accepted.value, result);
-    } catch {
+    } catch (error) {
       // A response after its deadline exposes no newly performed facts or ordinary solution.
       // The worker's restore barrier retains the original intent and retries in a fresh session.
       if (operation === currentOperation) {
         cancelled = true;
         session.cancel();
       }
-      return fail(operation === currentOperation ? operationFailure(accepted.value) : 'stale-choice');
+      return fail(operation === currentOperation ? operationFailure(accepted.value, error) : 'stale-choice');
     }
   };
 

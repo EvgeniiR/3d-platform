@@ -11,12 +11,13 @@ import type { ResolvedBody } from '../model/bodies';
 import type { ResolvedCircle } from '../model/circles';
 import type { FigureFace } from '../model/figure';
 import type { ResolvedPolyhedron } from '../model/polyhedra';
+import { polyhedronTitle, type PolyhedronTask } from './polyhedronConstructions';
 import type { ResolvedSection } from '../model/sections';
 import { faceName, pointName } from '../model/sceneNames';
 import { canonicalEdgeKey } from '../model/sceneObjects';
-import { bodyWord, describeBody, describeCircle, describeDefinition, describePolyhedron, describeSection } from '../model/sceneWording';
+import { bodyWord, describeBody, describeCircle, describeDefinition, describeSection } from '../model/sceneWording';
 import type { ResolvedScene, Scene } from '../model/types';
-import { bodyColor, cssColor, PALETTE, segmentColor } from '../scene/palette';
+import { bodyColor, cssColor, PALETTE, polyhedronColor, segmentColor } from '../scene/palette';
 import { pointOffFace, unreachedLineWord } from './lineReach';
 import { selectionKey, type SceneObjectSelection } from './selection';
 import { edgeLine, lineNaming } from './segmentNames';
@@ -57,6 +58,8 @@ export interface CatalogInput {
   bodies: readonly ResolvedBody[];
   faces: readonly FigureFace[];
   edges: ReadonlySet<string>;
+  /** The task, so a kind the task asks stays unsaid (D-059); without it the neutral name stands. */
+  task?: PolyhedronTask;
 }
 
 /**
@@ -65,7 +68,7 @@ export interface CatalogInput {
  * vertices, edges and faces are the groups of its “Figure elements” disclosure — there are
  * always dozens of them (a cube has 26 rows against three built ones).
  */
-export function catalogGroups({ scene, resolved, circles, polyhedra, sections, bodies, faces, edges }: CatalogInput): CatalogGroup[] {
+export function catalogGroups({ scene, resolved, circles, polyhedra, sections, bodies, faces, edges, task }: CatalogInput): CatalogGroup[] {
   const nameOf = (id: string) => pointName(scene, id);
   const errorOf = (id: string) => resolved.byId.get(id)?.error ?? null;
 
@@ -111,13 +114,13 @@ export function catalogGroups({ scene, resolved, circles, polyhedra, sections, b
     return [
       {
         key: `polyhedron:${polyhedron.id}`,
-        title: describePolyhedron(scene, stored),
+        title: polyhedronTitle(scene, stored, task).label,
         detail:
           polyhedron.error === null
             ? tr('многогранник на точках · вершин: {{0}}, граней: {{1}}', [stored.refs.length, polyhedron.faces.length])
             : tr('многогранник на точках'),
         error: polyhedron.error,
-        color: cssColor(segmentColor('drawn', stored.color)),
+        color: cssColor(polyhedronColor(stored.color)),
         selection: { kind: 'polyhedron', id: polyhedron.id } as const,
         testId: 'polyhedron-row',
         titleTestId: 'polyhedron-def',

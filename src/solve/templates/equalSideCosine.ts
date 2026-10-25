@@ -39,10 +39,11 @@ export function createEqualSideCosineTemplate(snapshot: ProofSnapshot, proof: Re
         `\\cos\\theta=\\dfrac{2-1}{2}=${rootValue(angle.value.cosSquared).tex}`,
       ],
       notes: [
-        tr(
-          'Равенство {{0}} = {{1}} = {{2}} доказано. В теореме косинусов объединяем равные слагаемые и сокращаем на квадрат общей длины.',
-          [plainLine(at, a), plainLine(at, b), plainLine(a, b)],
-        ),
+        tr('Так как {{0}} = {{1}} = {{2}}, в теореме косинусов объединяем равные слагаемые и сокращаем на квадрат общей длины.', [
+          plainLine(at, a),
+          plainLine(at, b),
+          plainLine(a, b),
+        ]),
       ],
       segments: [
         [at, a],

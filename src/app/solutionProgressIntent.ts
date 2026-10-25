@@ -1,10 +1,10 @@
 /** Lightweight durable intent capture; no scene, storage, proof or rendering imports. */
-import type { ApqExplorationLanguage, ExplorationLanguage, ExplorationView } from '../solve/exploration/types';
+import type { ExplorationLanguage, ExplorationView } from '../solve/exploration/types';
 import type { NativeSectionExplorationLanguage } from '../solve/sections/nativeSectionExplorationVocabulary';
 import type { StoredExplorationProgress, StoredNativeExplorationProgress } from './solutionProgressTypes';
 
 /** A whitelist copy of public mathematical intent: no handles, values or rendered wording survive. */
-export function captureExplorationProgress<L extends ExplorationLanguage = ApqExplorationLanguage>(
+export function captureExplorationProgress<L extends ExplorationLanguage = ExplorationLanguage>(
   view: ExplorationView<L>,
 ): StoredExplorationProgress<L> {
   const activeGoal = view.openGoals.find((goal) => goal.ref === view.activeGoal)?.quantity;
@@ -18,7 +18,7 @@ export function captureExplorationProgress<L extends ExplorationLanguage = ApqEx
   });
 }
 
-/** Explicit native entry keeps APQ-default callers and their stored payload unchanged. */
+/** The native entry fixes the language so its stored payload is typed. */
 export function captureNativeExplorationProgress(view: ExplorationView<NativeSectionExplorationLanguage>): StoredNativeExplorationProgress {
   return captureExplorationProgress<NativeSectionExplorationLanguage>(view);
 }

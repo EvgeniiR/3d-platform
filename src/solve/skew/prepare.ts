@@ -1,6 +1,8 @@
 import { constructionGenerationStages } from '../planning/goalConstructions';
 import { radIsZero } from '../../math/rad';
 import { recipeAlternatives } from '../planning/recipeAlternatives';
+import { withoutDisabledRecipes } from '../planning/techniques/legacy';
+import { NO_TECHNIQUES, planTechniques } from '../planning/techniques/plan';
 import {
   budgetConstructionSources,
   constructSkewGoals,
@@ -125,10 +127,14 @@ export function prepareSkew(input: SolveInput): SkewPreparation {
     context.method === 'synthetic' && !input.route
       ? supportedGoalConstructions(constructSkewGoals(base, question.first, question.second), SKEW_RULES)
       : undefined;
-  const specialized = planSkew(immutable({ question, base, context, route: input.route }));
+  const specialized = withoutDisabledRecipes(planSkew(immutable({ question, base, context, route: input.route })));
   if (new Set(specialized.map((recipe) => recipe.id)).size !== specialized.length)
     throw new Error('Skew planner must declare uniquely named recipes');
-  let recipes: readonly DistanceRecipe[] = recipeAlternatives([...specialized, ...(generation?.plans ?? [])]);
+  // A native planner that matched keeps its reviewed derivation: a further plan would take a share of the search budget it needs.
+  const techniques = input.route || specialized.length
+    ? NO_TECHNIQUES
+    : planTechniques({ kind: 'distance-lines', first: question.first, second: question.second }, base, context, SKEW_RULES);
+  let recipes: readonly DistanceRecipe[] = recipeAlternatives([...specialized, ...techniques.plans, ...(generation?.plans ?? [])]);
   if (input.route) recipes = recipes.filter((recipe) => recipe.route && routeKey(recipe.route) === routeKey(input.route!));
   const sourceBudget = budgetConstructionSources(recipes, generation?.diagnostics);
   recipes = sourceBudget.plans;
@@ -156,7 +162,7 @@ export function prepareSkew(input: SolveInput): SkewPreparation {
     return {
       status: 'outside-framework',
       reason: input.route ? 'route' : sourceBudget.diagnostics.unsearched ? 'generation-budget' : 'configuration',
-      ...(input.route ? {} : { generation: constructionGenerationStages(sourceBudget.diagnostics) }),
+      ...(input.route ? {} : { generation: [...constructionGenerationStages(sourceBudget.diagnostics), ...techniques.stages] }),
     };
   const primary = material(recipes.length ? recipes : projection),
     secondary = recipes.length && projection.length ? material(projection) : [];
@@ -177,7 +183,7 @@ export function prepareSkew(input: SolveInput): SkewPreparation {
   const recipeIds = recipes.map((recipe) => recipe.id).sort(compare);
   return immutable({
     status: 'ready',
-    generation: constructionGenerationStages(sourceBudget.diagnostics),
+    generation: [...constructionGenerationStages(sourceBudget.diagnostics), ...techniques.stages],
     question,
     originalSkewQuestion: question,
     context,

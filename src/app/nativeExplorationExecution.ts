@@ -21,6 +21,7 @@ import { resolveNativeExplorationChoice } from './solutionProgressNative';
 import { captureNativeExplorationProgress } from './solutionProgressIntent';
 import type { StoredNativeExplorationChoice, StoredNativeExplorationProgress } from './solutionProgressTypes';
 import type { ExplorationResponse, NativeExplorationCommand } from './explorationProtocol';
+import { CHAIN_STOPS, FORCED_EVENT_LIMIT, forcedChoice, readyPerform, type IssuedChoice } from './explorationChain';
 
 type Language = NativeSectionExplorationLanguage;
 type View = ExplorationView<Language>;
@@ -58,11 +59,15 @@ export function createNativeExplorationExecutor(facade: Facade) {
   const states = new Map<string, ExplorationState>();
   const goals = new Map<string, ExplorationGoal>();
   const choices = new Map<string, ExplorationChoice>();
+  const issued = new Map<string, IssuedChoice>();
   const remember = (view: View): View => {
     states.set(view.state.id, view.state);
     for (const event of view.history) states.set(event.state.id, event.state);
     for (const goal of view.openGoals) goals.set(goal.ref.id, goal.ref);
-    for (const choice of view.choices) choices.set(choice.ref.id, choice.ref);
+    for (const choice of view.choices) {
+      choices.set(choice.ref.id, choice.ref);
+      issued.set(choice.ref.id, { goal: choice.targetGoal, kind: choice.kind });
+    }
     return view;
   };
   const reset = () => {
@@ -71,9 +76,39 @@ export function createNativeExplorationExecutor(facade: Facade) {
     states.clear();
     goals.clear();
     choices.clear();
+    issued.clear();
   };
   const read = async (operation: NativeSectionExplorationOperation, state?: ExplorationState, goal?: ExplorationGoal): Promise<View> =>
     remember(checked(await job!.view(operation, state, goal)));
+
+  /**
+   * A press that chooses a method and finds only its step left performs the step too. Both moves spend the one operation
+   * of the command: a native move costs well under a tenth of its allowance, so a chain stays inside it.
+   */
+  const performAfter = async (operation: NativeSectionExplorationOperation, chosen: View, goal: ExplorationGoal): Promise<View> => {
+    const focused = await job!.view(operation, chosen.state, goal);
+    const perform = focused.ok ? readyPerform(remember(focused.value), goal) : undefined;
+    if (!focused.ok || !perform) return chosen;
+    const performed = await job!.choose(operation, focused.value.state, perform.ref);
+    if (performed.ok) return remember(performed.value);
+    if (CHAIN_STOPS.includes(performed.reason)) return chosen;
+    throw new Refusal(performed.reason);
+  };
+  /** Every move that needs no decision, in one operation; the path stays a plain history. */
+  const forced = async (operation: NativeSectionExplorationOperation, from: ExplorationState): Promise<View> => {
+    let view = await read(operation, from);
+    for (let events = 0; events < FORCED_EVENT_LIMIT; events++) {
+      const choice = forcedChoice(view);
+      if (!choice) break;
+      const next = await job!.choose(operation, view.state, choice.ref);
+      if (!next.ok) {
+        if (CHAIN_STOPS.includes(next.reason) && events > 0) break;
+        throw new Refusal(next.reason);
+      }
+      view = remember(next.value);
+    }
+    return view;
+  };
 
   const replay = async (
     operation: NativeSectionExplorationOperation,
@@ -209,6 +244,12 @@ export function createNativeExplorationExecutor(facade: Facade) {
           const choice = choices.get(action.choice);
           if (!choice) return reject('foreign-handle');
           view = remember(checked(await job.choose(operation, state, choice)));
+          const meant = issued.get(action.choice);
+          if (action.through === 'perform' && meant?.kind === 'choose-method') view = await performAfter(operation, view, meant.goal);
+          break;
+        }
+        case 'forced': {
+          view = await forced(operation, state);
           break;
         }
         case 'backtrack': {

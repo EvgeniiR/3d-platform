@@ -200,7 +200,9 @@ function pointDefinitionText(state: StatementSource, point: ScenePoint, validFac
   const edges = new Set(
     scene.segments.filter((segment) => segment.kind === 'edge').map((segment) => canonicalEdgeKey(segment.a, segment.b)),
   );
-  const description = describeDefinition(scene, edges, def, point.id);
+  // A given length is stated in the answer's magnitude, like a coordinate (`docs/architecture/model.md`, Dimensions).
+  const lengthText = def.kind === 'normal-offset' && def.length.kind === 'expr' ? dimensionalPlain(def.length.value, 1, state.scale) : undefined;
+  const description = describeDefinition(scene, edges, def, point.id, lengthText);
   const name = (id: string): string => displayName(scene.points.find((candidate) => candidate.id === id)!.name);
   if (
     def.kind === 'face-center' ||
@@ -376,6 +378,7 @@ export function resolveStatementReference(
           type: reference.kind,
         };
       }
+      // The neutral name: a derived kind is never promoted into the problem's givens (D-012).
       const text = describePolyhedron(state.scene, polyhedron);
       return {
         text,

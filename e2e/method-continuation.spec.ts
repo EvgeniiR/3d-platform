@@ -1,7 +1,15 @@
 import { expect, test } from './fixtures';
 import { createInitialState, reducer } from '../src/app/store';
 import { LIBRARY } from '../src/tasks/library';
-import { chooseMethod, openDocumentState, openWalkthrough, waitForScene, waitForStoredWork, walkthroughCard } from './helpers';
+import {
+  chooseMethod,
+  exitWalkthrough,
+  openDocumentState,
+  openWalkthrough,
+  waitForScene,
+  waitForStoredWork,
+  walkthroughCard,
+} from './helpers';
 import { controlWorkerMessages, type WorkerWindow } from './solver-worker-control';
 
 for (const retainedRoute of [false, true]) {
@@ -64,6 +72,16 @@ for (const retainedRoute of [false, true]) {
         )
         .toBe(true);
       await page.evaluate((command) => (window as unknown as WorkerWindow).solverWorkerMessages.release(command), id);
+      if (reload) {
+        // The walkthrough opened before the reload returns, at its saved step, once the held proof
+        // has been validated; its own method line carries the same name and continuation.
+        const restored = walkthroughCard(page);
+        await expect(restored).toBeVisible();
+        await expect(restored.locator('.method-line strong')).toHaveText('Метод следов');
+        await expect(restored.locator('.method-continuation')).toHaveText(continuation);
+        await expect(restored.locator('.answer__value, .steps > li')).toHaveCount(0);
+        await exitWalkthrough(page);
+      }
       await expect(chooser.locator('.method-line strong')).toHaveText('Метод следов');
       await expect(chooser.locator('.method-continuation')).toHaveText(continuation);
       await chooser.getByRole('button', { name: /^Сменить/ }).click();

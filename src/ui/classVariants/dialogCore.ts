@@ -52,6 +52,11 @@ export interface DialogCore {
   latest: RefObject<Latest>;
   /** The task the dialog works on, held steady while it means the same (`taskKey`). */
   task: ClassVariantsTask;
+  /**
+   * Whether the task last changed only because the dialog's own first write gave the set its preservation policy.
+   * That is not another question: what was under way, offered or said stays.
+   */
+  adopted: boolean;
   basis: string;
   cache: VariantCache;
   stored: ClassVariantsSet | null;
@@ -70,13 +75,22 @@ export function useDialogCore(liveTask: ClassVariantsTask, stored: ClassVariants
     [liveTask, policy, legacy],
   );
   const key = useMemo(() => taskKey(effective), [effective, locale]);
-  const held = useRef({ key, task: effective });
-  if (held.current.key !== key) held.current = { key, task: effective };
+  const [state, dispatch] = useReducer(dialogReducer, stored, initialDialogState);
+  const held = useRef({ key, task: effective, adopted: false });
+  if (held.current.key !== key) {
+    // The first write of a set found by the search stores its policy, so the effective task gains `preservation`.
+    const own =
+      stored !== null &&
+      state.expectedStored === stored &&
+      held.current.task.preservation === undefined &&
+      !held.current.task.legacyVariants &&
+      taskKey({ ...effective, preservation: undefined, legacyVariants: undefined }) === held.current.key;
+    held.current = { key, task: effective, adopted: own };
+  }
   const task = held.current.task;
   const cache = useMemo(() => createVariantCache(), [task]);
   const basis = useMemo(() => classVariantsBasis(task), [task]);
 
-  const [state, dispatch] = useReducer(dialogReducer, stored, initialDialogState);
   const settings = stored ? settingsOf(stored) : state.local;
   const latest = useRef<Latest>({ state, stored, settings, task });
   latest.current.task = task;
@@ -88,5 +102,5 @@ export function useDialogCore(liveTask: ClassVariantsTask, stored: ClassVariants
     return latest.current.state;
   }, []);
 
-  return { state, send, latest, task, basis, cache, stored, settings };
+  return { state, send, latest, task, adopted: held.current.adopted, basis, cache, stored, settings };
 }

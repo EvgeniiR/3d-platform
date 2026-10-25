@@ -4,15 +4,16 @@ import { parseExact } from '../math/parse';
 import { v3int } from '../math/vec3';
 import { vApprox } from '../math/vec3';
 import { solve } from '../solve/solvers';
-import { libraryInput } from '../tasks/libraryCorpus.testSupport';
-import { LIBRARY } from '../tasks/library';
+import { libraryInput, sampledBook } from '../tasks/libraryCorpus.testSupport';
+import { sweepSize } from '../test/deep.testSupport';
 import { cueFramePoints, cueFrameRadius, OPENING_REACH, openingFramePoints } from './cueFrame';
 import { fitDistance } from './frame';
 
 describe('prepared explanation camera bounds', () => {
   it('fits every finite angular cue over catalogue methods, neighbouring directions and viewport shapes', () => {
     let cases = 0;
-    for (const task of LIBRARY.filter((task) => task.kind.startsWith('angle-') || task.kind === 'dihedral-edge')) {
+    // The default tier reads the sampled book (`sampledBook`); `DEEP=1` reads every task.
+    for (const task of sampledBook().filter((task) => task.kind.startsWith('angle-') || task.kind === 'dihedral-edge')) {
       const { input } = libraryInput(task);
       const points = input.allPoints!;
       const native = points.map((point) => new THREE.Vector3(...vApprox(point.position)));
@@ -44,7 +45,7 @@ describe('prepared explanation camera bounds', () => {
         cases++;
       }
     }
-    expect(cases).toBeGreaterThan(40);
+    expect(cases).toBeGreaterThan(sweepSize(10, 40));
   });
   it('encloses complete circles at displaced centres for every plane orientation', () => {
     for (const offset of [
@@ -78,7 +79,7 @@ describe('prepared explanation camera bounds', () => {
   });
   let far = 0,
     solutions = 0;
-  it.each(LIBRARY)('$id keeps its opening frame readable and widens for each far step', (task) => {
+  it.each(sampledBook())('$id keeps its opening frame readable and widens for each far step', (task) => {
     const { input } = libraryInput(task);
     const points = input.allPoints!;
     const native = points.map((point) => new THREE.Vector3(...vApprox(point.position)));
@@ -109,9 +110,9 @@ describe('prepared explanation camera bounds', () => {
     }
   });
   afterAll(() => {
-    expect(solutions).toBeGreaterThan(40);
+    expect(solutions).toBeGreaterThan(sweepSize(20, 40));
     // The library does contain solutions with a step far outside the figure; the sweep is not vacuous.
-    expect(far).toBeGreaterThan(5);
+    expect(far).toBeGreaterThan(sweepSize(1, 5));
     // Solves every method of every library task, a geometric section also against the coordinate-vector method's length: well over the default 5 s on a loaded machine.
   });
 });

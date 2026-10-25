@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { yieldSweep } from '../../test/sweep';
 import { setAppLocale } from '../../i18n/locale';
 import { LIBRARY, type LibraryTask } from '../../tasks/library';
-import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
+import { inSampledBook, libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { DEEP } from '../../test/deep.testSupport';
 import { observeCompetitions, type CompetitionPool } from '../claim/competition';
 import { TEACHING_DOMAINS, TEACHING_ENROLLMENT, withTeachingActivation, type TeachingDomain } from '../claim/teachingEnrollment';
@@ -81,16 +82,22 @@ function measure(task: LibraryTask, method: SolutionMethod): Measured | null {
 }
 
 describe('teaching enrollment is gated by complete measurement of the declared candidate domain', () => {
-  const sampled = (tasks: readonly LibraryTask[]) => (DEEP ? tasks : tasks.filter((_, index) => index % 3 === 0));
+  // The default tier reads the sampled tasks of a domain (`inSampledBook`), or its first task when none is sampled.
+  const sampled = (tasks: readonly LibraryTask[]) => {
+    if (DEEP) return tasks;
+    const chosen = tasks.filter(inSampledBook);
+    return chosen.length ? chosen : tasks.slice(0, 1);
+  };
   for (const domain of TEACHING_DOMAINS) {
     const kinds = DOMAIN_KINDS[domain];
     const tasks = LIBRARY.filter((task) => kinds.includes(task.kind) && !/cylinder|cone|sphere/.test(task.id));
     if (!tasks.length) continue;
     const gaps = MEASUREMENT_GAPS[domain];
-    it(`${domain}: every searched rival of ${DEEP ? 'every' : 'a third of the'} library tasks has complete teaching features${gaps ? ' except the recorded gap' : ''}`, () => {
+    it(`${domain}: every searched rival of ${DEEP ? 'every' : 'the sampled'} library tasks has complete teaching features${gaps ? ' except the recorded gap' : ''}`, async () => {
       let searched = 0;
       for (const task of sampled(tasks))
         for (const method of METHODS.filter((m) => (task.methods ?? []).includes(m))) {
+          await yieldSweep();
           const found = measure(task, method);
           if (!found) continue;
           searched++;

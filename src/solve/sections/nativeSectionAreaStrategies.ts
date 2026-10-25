@@ -3,6 +3,7 @@ import { factKey, immutable, stableKey } from '../claim/identity';
 import type { Cycle, LineRef, ProofContext, ProofSnapshot, Square, Triple } from '../claim/types';
 import type { ClaimDemand } from '../planning/demandTypes';
 import { MetricSpine, lengthDemand as length, metricLine as line, orthogonalDemand as orthogonal } from '../planning/metricDemands';
+import { appendIsoscelesBaseAltitudeArea, isoscelesApex } from '../planning/isoscelesArea';
 import { appendNativeTriangleArea } from '../measures/recipes';
 import { SECTION_AUTHORITY, sectionCapability } from '../rules/sectionSources';
 import type { SectionPlanRecipe } from './types';
@@ -67,11 +68,14 @@ export function extendNativeSectionAreaRecipes(
     const triangle: Triple = [cycle[0], cycle[1], cycle[2]];
     if (cap.orbit === 'box-edge-point-triangle') {
       if (!appendNativeTriangleMetrics(s, triangle)) return [];
-      for (const kind of ['area.equilateral', 'area.heron'] as const)
-        s.add(
-          { kind, triangle },
-          triangle.map((p, at) => length(p, triangle[(at + 1) % 3])),
-        );
+      const apex = isoscelesApex(s, triangle);
+      // The median of an isosceles triangle is its altitude: Heron is the last resort for the other triangles.
+      if (!apex || !appendIsoscelesBaseAltitudeArea(s, triangle, apex))
+        for (const kind of ['area.equilateral', 'area.heron'] as const)
+          s.add(
+            { kind, triangle },
+            triangle.map((p, at) => length(p, triangle[(at + 1) % 3])),
+          );
     } else if (!(cap.orbit === 'pyramid12-axial-triangle' ? axialArea(s, triangle) : appendNativeTriangleArea(s, triangle, 'sides')))
       return [];
     s.add({ kind: 'section.area-fan', cycle, triangles: [triangle] }, [convex(cycle), { kind: 'triangle-area-sq', triangle }]);

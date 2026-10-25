@@ -42,10 +42,12 @@ import {
   lineSpans,
   runsOf,
   sceneVisibility,
+  shellSideSpans,
   solidOutline,
   faceCirclePieces,
   surfaceCirclePieces,
   CIRCLE_STEPS,
+  type PolyhedronShell,
   type SceneVisibility,
   type Span,
 } from './sceneVisibility';
@@ -100,6 +102,8 @@ export interface ProjectionInput {
     b: Vec;
     /** Whether the line is continued past its ends — see `ProjectedContinuation`. */
     extend?: boolean;
+    /** A side of this polyhedron on points: an edge of that body, dashed by its own faces. */
+    polyhedron?: string;
   }[];
   faces: readonly { ids: readonly string[]; corners: readonly Vec[]; color?: number }[];
   circles: readonly {
@@ -117,7 +121,12 @@ export interface ProjectionInput {
     circle?: { solid: Solid; center: Vec; normal: Vec; radius: number };
   }[];
   bodies: readonly { id: string; solid: Solid }[];
+  /** The polyhedra on points: bodies of their own, drawn through what contains them (D-070). */
+  polyhedra?: readonly ProjectionPolyhedron[];
 }
+
+/** A polyhedron on points for the drawing: the visibility shell, and the colour of its fill. */
+export type ProjectionPolyhedron = PolyhedronShell & { fill?: number };
 
 export interface ProjectedPoint {
   id: string;
@@ -136,6 +145,8 @@ interface ProjectedEdge {
   aId: string;
   bId: string;
   kind: 'edge' | 'drawn';
+  /** A side of this polyhedron on points: drawn as an edge of that body, never as a construction. */
+  polyhedron?: string;
   a: Pt2;
   b: Pt2;
   /** The edge is hidden by the solid — drawn dashed, as in a technical drawing. */
@@ -262,6 +273,11 @@ export interface Projection {
   bodies: ProjectedBody[];
   /** The solids as the visibility rule sees them: they are asked about occlusion as well. */
   solids: Solid[];
+  /** The polyhedra on points and the ids of the round bodies, for the same occlusion questions. */
+  shells: readonly PolyhedronShell[];
+  bodyIds: readonly string[];
+  /** The polyhedra on points as flat regions: every face, in the drawing's frame, with its fill. */
+  polyhedra: { id: string; faces: Pt2[][]; fill: number | undefined }[];
   /** The index of the base face in `faces`, if the drawing is built relative to a face. */
   baseFace: number | null;
   /** The radius of the sphere around the figure in space — the scene's own measure of size, from which cue marks are capped. */
@@ -424,6 +440,9 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
     sections: [],
     bodies: [],
     solids: [],
+    shells: [],
+    bodyIds: [],
+    polyhedra: [],
     baseFace: null,
     radius: 1,
     bounds: { min: [0, 0], max: [0, 0] },
@@ -457,7 +476,9 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
   // Facing the viewer is computed by the shared rule: the edges in the 3D scene are dashed
   // by it too, so the two drawings cannot diverge.
   const solids = input.bodies.map((body) => body.solid);
-  const visibility = sceneVisibility({ faces: input.faces, centre: center, solids }, { kind: 'parallel', direction: view });
+  const bodyIds = input.bodies.map((body) => body.id);
+  const shells: readonly ProjectionPolyhedron[] = input.polyhedra ?? [];
+  const visibility = sceneVisibility({ faces: input.faces, centre: center, solids }, { kind: 'parallel', direction: view }, { bodyIds, shells });
   const faces: ProjectedFace[] = input.faces.map((face, index) => {
     const normal = outwardNormal(face.corners, center);
     return {
@@ -510,6 +531,13 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
     sections,
     bodies,
     solids,
+    shells,
+    bodyIds,
+    polyhedra: shells.map((shell) => ({
+      id: shell.id,
+      faces: shell.faces.map((face) => face.corners.map(flat)),
+      fill: shell.fill,
+    })),
     baseFace: setup.baseFace,
     radius: boxRadius(
       figureBox(
@@ -660,6 +688,7 @@ export function projectVisibilitySpans(projection: Projection, from: Vec, to: Ve
     sceneVisibility(
       { faces: projection.faces, centre: projection.centre, solids: projection.solids },
       { kind: 'parallel', direction: projection.view },
+      { bodyIds: projection.bodyIds, shells: projection.shells },
     ),
     from,
     to,
@@ -685,7 +714,9 @@ function projectEdges(input: ProjectionInput, visibility: SceneVisibility, flat:
     const spans =
       segment.kind === 'edge'
         ? edgeSpans(visibility, segment.aId, segment.bId, segment.a, segment.b)
-        : lineSpans(visibility, segment.a, segment.b);
+        : segment.polyhedron !== undefined
+          ? shellSideSpans(visibility, segment.polyhedron, segment.aId, segment.bId, segment.a, segment.b)
+          : lineSpans(visibility, segment.a, segment.b);
     const labelAt = flat([(segment.a[0] + segment.b[0]) / 2, (segment.a[1] + segment.b[1]) / 2, (segment.a[2] + segment.b[2]) / 2]);
 
     for (const [index, piece] of spans.entries()) {
@@ -698,6 +729,7 @@ function projectEdges(input: ProjectionInput, visibility: SceneVisibility, flat:
         aId: segment.aId,
         bId: segment.bId,
         kind: segment.kind,
+        ...(segment.polyhedron === undefined ? {} : { polyhedron: segment.polyhedron }),
         a,
         b,
         hidden: piece.hidden,

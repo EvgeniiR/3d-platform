@@ -3,6 +3,7 @@ import { expect, test } from './fixtures';
 import {
   chooseMethod,
   chooseScale,
+  exitWalkthrough,
   expectMethod,
   expectMethodAvailable,
   expectOpenedTask,
@@ -15,6 +16,7 @@ import {
   showAnswer,
   waitForScene,
   waitForStoredWork,
+  walkthroughCard,
   walkthroughEntry,
 } from './helpers';
 
@@ -54,23 +56,33 @@ test('switching explanations preserves the question and camera while hiding the 
   }
 });
 
-test('the chosen volume proof survives storage and reload while class progress resets', async ({ page }) => {
+test('the chosen volume proof and its deliberate disclosure survive storage and reload', async ({ page }) => {
   await openTaskbookTask(page, 'Куб: расстояние от A до плоскости BDC₁');
   await chooseMethod(page, 'volume');
   await showSolution(page);
   await expect(page.locator('.steps')).not.toContainText('Смешанное произведение');
+  const titles = await page.locator('.step__title').allTextContents();
+  const answer = await page.locator('.answer__value').textContent();
   const title = (await page.getByLabel('Название задачи', { exact: true }).getAttribute('placeholder')) ?? '';
   await waitForStoredWork(page);
   await page.reload();
   await waitForScene(page);
   await expectOpenedTask(page, title);
+  // The matching saved disclosure returns once the proof is validated afresh: the same walkthrough,
+  // open at the same steps and showing the same answer.
+  await expect(walkthroughCard(page)).toBeVisible();
   await expectMethod(page, 'volume');
+  await expect(page.locator('.step__title')).toHaveText(titles);
+  await expect(page.locator('.answer__value')).toHaveText(answer!);
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
+  await exitWalkthrough(page);
+  await expect(walkthroughEntry(page)).toBeEnabled();
+  // A fresh open of the same task starts with its answer hidden.
+  await openTaskbookTask(page, 'Куб: расстояние от A до плоскости BDC₁');
+  await chooseMethod(page, 'volume');
+  await openWalkthrough(page);
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await expect(page.locator('.step')).toHaveCount(0);
-  await expect(page.locator('.capture-bar')).toHaveCount(0);
-  await expect(walkthroughEntry(page)).toBeEnabled();
-  await showSolution(page);
-  await expect(page.locator('.answer__value')).toBeVisible();
 });
 
 test('an unsupported method explains its boundary and changes only by explicit choice', async ({ page }) => {

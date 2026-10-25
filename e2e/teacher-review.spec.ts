@@ -7,6 +7,7 @@ import {
   waitForScene,
   waitForStoredWork,
   openWalkthrough,
+  walkthroughCard,
   walkthroughEntry,
 } from './helpers';
 
@@ -28,8 +29,10 @@ for (const template of ['cylinder', 'cone', 'sphere'] as const) {
     await waitForStoredWork(page);
     await page.reload();
     await page.waitForSelector('.viewport canvas');
-    // A reopened lesson goes straight to teaching: the walkthrough prepares the same hidden solution.
-    const reopened = await openWalkthrough(page, { tap: true });
+    // A reopened lesson goes straight to teaching: the walkthrough returns as it was left, and prepares the
+    // same hidden solution once the saved progress is checked again.
+    const reopened = walkthroughCard(page);
+    await expect(reopened).toBeVisible({ timeout: 60_000 });
     await expect(reopened.locator('.statement--linked-view')).toHaveText(text);
     await expect(page.locator('.answer__value')).toHaveCount(0);
     await expect(page.locator('.step')).toHaveCount(0);

@@ -17,7 +17,6 @@ import {
   radMulRat,
   radNeg,
   radSign,
-  radSub,
   radToNumber,
 } from '../math/rad';
 import { rat, type Rat } from '../math/rational';
@@ -40,7 +39,7 @@ import {
 } from '../math/format';
 import { type V3, vCross, vEq, vLenSq, vSub } from '../math/vec3';
 import { polygonAreaVector } from '../geometry/section';
-import type { Cue, Pt, SolutionStep } from './types';
+import { NOTE_BUDGET, type Cue, type Pt, type SolutionStep } from './types';
 
 /** A quantity known exactly, or only symbolically (when a root cannot be extracted). */
 export interface ExactOrApprox {
@@ -206,30 +205,45 @@ export function angleFromValue(fn: AngleFunction, value: ExactOrApprox): { tex: 
 }
 
 /**
- * The two lines that bring an acute angle given by its sine or cosine to the tangent, when the
- * answer is written with `arctg` (`preferredAngle`): the other function from the Pythagorean
- * identity, then their quotient. Empty when the answer keeps its function or is in degrees.
+ * The lines that bring an acute angle given by one of its functions to the function its answer is written with
+ * (`preferredAngle`): the other function from the Pythagorean identity (`1 + tg² = 1/cos²` for a tangent), or the tangent as
+ * the quotient of the two. One line; empty when the answer keeps its function or is in degrees.
  */
-export function tangentLines(fn: 'arcsin' | 'arccos', value: ExactOrApprox): string[] {
+export function conversionLines(fn: AngleFunction, value: ExactOrApprox): string[] {
   const exact = value.exact;
-  if (!exact || preferredAngle(fn, exact).fn !== 'arctg') return [];
-  const known = fn === 'arcsin' ? 'sin' : 'cos';
-  const other = fn === 'arcsin' ? 'cos' : 'sin';
-  const complement = rootValue(radSub(RAD_ONE, radMul(exact, exact)));
-  const tangent = preferredAngle(fn, exact).value;
+  if (!exact) return [];
+  const chosen = preferredAngle(fn, exact);
+  if (chosen.fn === fn) return [];
+  const result = radToTex(chosen.value);
+  const sine = '\\sin\\varphi',
+    cosine = '\\cos\\varphi',
+    tangent = '\\operatorname{tg}\\varphi';
+  if (fn === 'arctg') {
+    // One line: cos φ = 1/√(1 + tg² φ), or sin φ = tg φ/√(1 + tg² φ).
+    const root = '\\sqrt{1+\\operatorname{tg}^2\\varphi}';
+    return chosen.fn === 'arccos'
+      ? [`${cosine}=\\dfrac{1}{${root}}=${result}`]
+      : [`${sine}=\\dfrac{\\operatorname{tg}\\varphi}{${root}}=${result}`];
+  }
+  const identity = fn === 'arcsin' ? `${cosine}=\\sqrt{1-\\sin^2\\varphi}` : `${sine}=\\sqrt{1-\\cos^2\\varphi}`;
+  if (chosen.fn !== 'arctg') return [`${identity}=${result}`];
+  // One line: tg φ = √(1 − cos² φ)/cos φ, or sin φ/√(1 − sin² φ).
   return [
-    `\\${other}\\varphi=\\sqrt{1-\\${known}^2\\varphi}=${complement.tex}`,
-    `\\operatorname{tg}\\varphi=\\dfrac{\\sin\\varphi}{\\cos\\varphi}=${radToTex(tangent)}`,
+    fn === 'arcsin'
+      ? `${tangent}=\\dfrac{${sine}}{\\sqrt{1-\\sin^2\\varphi}}=${result}`
+      : `${tangent}=\\dfrac{\\sqrt{1-\\cos^2\\varphi}}{${cosine}}=${result}`,
   ];
 }
 
 /**
- * The sentence that justifies `tangentLines` in the closing note (with a leading space): the angle is acute, so the
- * function found from the identity is positive and the answer goes through the tangent.
+ * The sentence that justifies `conversionLines` in the closing note (with a leading space): the angle is acute, so the
+ * function found from the identity is positive. Empty when there is nothing to justify or when it would push the note
+ * (the text already written, `preceding`, plus this sentence) over `NOTE_BUDGET`.
  */
-export function tangentNote(fn: 'arcsin' | 'arccos', value: ExactOrApprox): string {
-  if (tangentLines(fn, value).length === 0) return '';
-  return ' ' + tr('Угол острый, поэтому {{0}} > 0; ответ записываем через тангенс.', [fn === 'arcsin' ? 'cos φ' : 'sin φ']);
+export function conversionNote(fn: AngleFunction, value: ExactOrApprox, preceding = ''): string {
+  if (conversionLines(fn, value).length === 0) return '';
+  const sentence = tr('Угол острый, поэтому {{0}} > 0.', [fn === 'arccos' ? 'sin φ' : 'cos φ']);
+  return preceding.length + 1 + sentence.length > NOTE_BUDGET ? '' : ' ' + sentence;
 }
 
 /** The absolute value of a number, formatted: |x| = value. */
@@ -250,6 +264,12 @@ const NAMED_CORNERS = 6;
 export function abbreviatedName(corners: readonly string[]): string {
   if (corners.length <= NAMED_CORNERS) return corners.join('');
   return `${corners[0]}${corners[1]}\\ldots ${corners[corners.length - 1]}`;
+}
+
+/** The title of a step that computes segment lengths: «Длина отрезка AB» for one segment, «Длины отрезков AB, CD» for several. */
+export function segmentLengthsTitle(labels: readonly string[]): string {
+  const unique = [...new Set(labels)];
+  return tr(unique.length === 1 ? 'Длина отрезка {{0}}' : 'Длины отрезков {{0}}', [unique.join(', ')]);
 }
 
 /** The same name for a label on the drawing, where an ellipsis is a character, not a command. */
@@ -377,7 +397,9 @@ export function approximateWidth(tex: string): number {
  * the narrowest panel on a row of its own.
  */
 export const CHAIN_GLYPHS = 30;
-export function equalityChainTex(parts: readonly string[], glyphs = CHAIN_GLYPHS): string {
+export function equalityChainTex(written: readonly string[], glyphs = CHAIN_GLYPHS): string {
+  // A substitution that already reads as the value is not repeated: `=\\dfrac{12}{13}=\\dfrac{12}{13}`.
+  const parts = written.filter((part, at) => at === 0 || part !== written[at - 1]);
   if (parts.length < 3 || approximateWidth(parts.join('=')) <= glyphs) return parts.join('=');
   const [first, second, ...rest] = parts;
   return `\\begin{aligned}${first}&=${second}${rest.map((part) => `\\\\&=${part}`).join('')}\\end{aligned}`;
@@ -474,7 +496,14 @@ function isOneFraction(tex: string): boolean {
   }
   return false;
 }
-function dividedSubstitutionTex(numeratorTex: string, denominatorTex: string): string {
+/**
+ * The divisor of a colon division: a whole number or one fraction stands as it is, anything else is bracketed,
+ * because `a\\cdot b : 4\\sqrt2` would read as dividing by four and multiplying by the root.
+ */
+export function colonDivisorTex(divisor: string): string {
+  return /^\d+$/.test(divisor) || isOneFraction(divisor) ? divisor : `\\left(${divisor}\\right)`;
+}
+export function dividedSubstitutionTex(numeratorTex: string, denominatorTex: string): string {
   if (!numeratorTex.includes('\\dfrac') && !denominatorTex.includes('\\dfrac')) {
     return `\\dfrac{${numeratorTex}}{${denominatorTex}}`;
   }
@@ -484,8 +513,7 @@ function dividedSubstitutionTex(numeratorTex: string, denominatorTex: string): s
   // `AH₁=\dfrac{12}{5}\cdot 12 : \left(\dfrac{12\sqrt{26}}{5}\right)` eight pixels over
   // the 309 px column.
   // A whole number divides as it stands: `… : 2`, not `… : \left(2\right)`.
-  const below = isOneFraction(denominatorTex) || /^\d+$/.test(denominatorTex) ? denominatorTex : `\\left(${denominatorTex}\\right)`;
-  return `${above} : ${below}`;
+  return `${above} : ${colonDivisorTex(denominatorTex)}`;
 }
 
 /**

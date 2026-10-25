@@ -2,7 +2,7 @@
 import { tr } from '../../i18n/messages';
 import { rootValue } from '../../math/format';
 import { RAD_ONE, radAbs, radSub } from '../../math/rad';
-import { productSubstitutionTex } from '../helpers';
+import { productSubstitutionTex, segmentLengthsTitle } from '../helpers';
 import { createMathNames } from './math';
 import type { AngleTemplateFactory } from './angleTypes';
 
@@ -22,7 +22,7 @@ export const createSimilarityDivisionTemplate: AngleTemplateFactory = (snapshot,
     const actual = names.line([b.point, b.image]),
       original = names.line([b.first, b.second]);
     return {
-      title: context.title || tr('Длины отрезков {{0}}', [names.plainLine(b.point, b.image)]),
+      title: context.title || segmentLengthsTitle([names.plainLine(b.point, b.image)]),
       lines: [
         `${actual}\\parallel ${original},\\quad ${actual}=${productSubstitutionTex([radAbs(t), rootValue(base.value)])}=${rootValue(measured.value).tex}`,
       ],

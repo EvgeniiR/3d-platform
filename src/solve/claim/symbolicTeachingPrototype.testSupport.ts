@@ -6,7 +6,7 @@ import {
 } from '../bench/originalSectionDrawingBound';
 import { PROOF_QUALITY_MANIFEST } from './proofQuality';
 import { compoundWork } from './compoundWork';
-import { teachingRuleCoverage, TEACHING_WEIGHTS, type TeachingIdea } from './teachingQuality';
+import { teachingRuleCoverage, SECTION_TEACHING_WEIGHTS, type TeachingIdea } from './teachingQuality';
 import { TEACHING_OBJECTIVE_VERSION } from './teachingObjective';
 import type { Application, RuleId } from './types';
 import {
@@ -307,8 +307,8 @@ export function compileTeachingFeatureLowerBounds(
       );
     cnf.reserve(32 + 48 * (ideas.length + transitions.length));
     const terms = Object.freeze([
-      ...ideas.map(({ literal }) => Object.freeze({ literal, weight: TEACHING_WEIGHTS.ideas })),
-      ...transitions.map(({ literal }) => Object.freeze({ literal, weight: TEACHING_WEIGHTS.transitions })),
+      ...ideas.map(({ literal }) => Object.freeze({ literal, weight: SECTION_TEACHING_WEIGHTS.ideas })),
+      ...transitions.map(({ literal }) => Object.freeze({ literal, weight: SECTION_TEACHING_WEIGHTS.transitions })),
     ]);
     return {
       status: 'compiled',
@@ -400,7 +400,7 @@ export function compileSectionSymbolicProfile(
     currentDrawingBound();
     if (
       rootProfile.objectiveVersion !== TEACHING_OBJECTIVE_VERSION ||
-      Object.entries(TEACHING_WEIGHTS).some(([key, value]) => rootProfile.weights[key as keyof typeof TEACHING_WEIGHTS] !== value)
+      Object.entries(SECTION_TEACHING_WEIGHTS).some(([key, value]) => rootProfile.weights[key as keyof typeof SECTION_TEACHING_WEIGHTS] !== value)
     )
       throw Error('Unsupported current teaching feature weights');
     const result = compileSymbolicArena(rootProfile.arena, limits);
@@ -414,7 +414,7 @@ export function compileSectionSymbolicProfile(
       currentIncumbent();
       const bound = currentDrawingBound(),
         drawing = bound?.minimum ?? 0,
-        weightedDrawing = drawing * TEACHING_WEIGHTS.construction;
+        weightedDrawing = drawing * SECTION_TEACHING_WEIGHTS.construction;
       // Re-authenticate at bound construction; no cached numeric evidence or original-domain cut.
       result.compiled.cnf.reserve(96 + 48 * (features.terms.length + 1));
       // Accounting is an exposed method: validate again after any caller wrapper executes.

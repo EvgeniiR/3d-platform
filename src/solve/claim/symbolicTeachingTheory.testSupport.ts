@@ -11,7 +11,7 @@ import { factKey, immutable, stableKey } from './identity';
 import { createQualitativeArithmeticProjection, type QualitativeArithmeticProjection } from './qualitativeArithmeticProjection.testSupport';
 import { replay } from './replay';
 import { sectionGoalPolicy } from '../sections/goalPolicy';
-import { teachingRuleCoverage, TEACHING_WEIGHTS } from './teachingQuality';
+import { teachingRuleCoverage, SECTION_TEACHING_WEIGHTS } from './teachingQuality';
 import type { InferenceWorkspace } from './inferenceWorkspace';
 import type { Application, Claim, ReplayedProof, RuleBinding, RuleId, SearchLimits, SourceAuthority } from './types';
 import { SymbolicLimit, literalValue, type SymbolicAssignment } from './boundedCnf';
@@ -259,7 +259,7 @@ function tapeMeasurements(
       // The existing evaluator owns ALL expression/alias/node writes and partial rollback.
       // No state transaction or arithmetic rule implementation is reproduced here.
       const arithmetic = immutable(checkedTeachingArithmeticWork(compiled.source.snapshot, checked.proof.applications, checked.proof.root));
-      if (!Number.isSafeInteger(arithmetic.work * TEACHING_WEIGHTS.arithmetic) || arithmetic.work < 0)
+      if (!Number.isSafeInteger(arithmetic.work * SECTION_TEACHING_WEIGHTS.arithmetic) || arithmetic.work < 0)
         throw Error('Unsafe arithmetic measurement');
       keyOf(compiled, { arithmetic, proof: checked.proof });
       compiled.cnf.reserve(128 + 8 * arithmetic.unknown.length);
@@ -275,7 +275,7 @@ function tapeMeasurements(
       return classes().flatMap((member) => {
         const value = retained.get(member.key);
         return value && !value.arithmetic.unknown.length
-          ? [{ literal: member.guard, weight: value.arithmetic.work * TEACHING_WEIGHTS.arithmetic }]
+          ? [{ literal: member.guard, weight: value.arithmetic.work * SECTION_TEACHING_WEIGHTS.arithmetic }]
           : [];
       });
     },
@@ -422,7 +422,7 @@ export function rootIdeaLowerBounds(compiled: CompiledSymbolicArena): readonly {
         const coverage = teachingRuleCoverage(primitive);
         return coverage !== 'definition' && coverage !== 'identity' && coverage !== 'unmapped';
       });
-      if (event) terms.push({ literal: choice.literal, weight: TEACHING_WEIGHTS.ideas });
+      if (event) terms.push({ literal: choice.literal, weight: SECTION_TEACHING_WEIGHTS.ideas });
     }
   return Object.freeze(terms);
 }

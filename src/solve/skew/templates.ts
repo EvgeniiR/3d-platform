@@ -34,6 +34,7 @@ import type { AngleFragmentRenderer, AngleMathFragment } from '../templates/angl
 
 import { createSkewDistanceTemplate } from '../templates/skewDistance';
 import { createSectionShapesTemplate } from '../templates/sectionShapes';
+import { createRightTriangleOffsetAltitudeTemplate } from '../templates/rightTriangleOffsetAltitude';
 import { createLinearAngleTemplate } from '../templates/linearAngle';
 import { createParallelPropertiesTemplate } from '../templates/parallelProperties';
 import { createPointPlaneTemplate } from '../pointPlane/templates';
@@ -50,6 +51,7 @@ import {
   skewIsoscelesCalculations,
   sharedMidpointRow,
 } from './renderPolicy';
+import { segmentLengthsTitle } from '../helpers';
 
 /** Assembly supplies labels and cues; every theorem sentence and formula comes from its shared owner. */
 export function createSkewTemplate(snapshot: ProofSnapshot, proof: ReplayedProof, question: SkewQuestion): BlockTemplate {
@@ -63,6 +65,7 @@ export function createSkewTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
     createEqualSideCosineTemplate(snapshot, proof),
     createSkewDistanceTemplate(snapshot, proof, math),
     createSectionShapesTemplate(snapshot, proof, math),
+    createRightTriangleOffsetAltitudeTemplate(snapshot, proof, math),
     createLinearAngleTemplate(snapshot, proof, math),
     createDistanceReadingsTemplate(snapshot, proof, math),
     createDivisionPairTemplate(snapshot, proof, math),
@@ -164,7 +167,7 @@ export function createSkewTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
     for (const [calculation, collected] of displayed) {
       lines[collected.index] = sharedPythagoreanResult(calculation, (segment) => collected.names.get(stableKey(segment))!);
       notes[collected.note] = tr(
-        'В прямоугольных треугольниках {{0}} доказаны одинаковые длины катетов. По Пифагору подстановка одинакова, поэтому указанные гипотенузы имеют найденную длину.',
+        'В прямоугольных треугольниках {{0}} катеты имеют одинаковые длины. По Пифагору подстановка одинакова, поэтому указанные гипотенузы имеют найденную длину.',
         [collected.triangles.join(', ')],
       );
     }
@@ -203,9 +206,7 @@ export function createSkewTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
       lines.unshift(...givenLengthLines(given, names.line));
       for (const segment of given.flatMap((group) => group.segments)) segments.set(stableKey(canonicalLine(segment)), segment);
       if (standaloneSkewGivens(block.applications))
-        title = tr('Длины отрезков {{0}}', [
-          given.flatMap((group) => group.segments.map((segment) => names.plainLine(...segment))).join(', '),
-        ]);
+        title = segmentLengthsTitle(given.flatMap((group) => group.segments.map((segment) => names.plainLine(...segment))));
     }
     // Name the actual measurements and criteria in this block, including repeated theorems.
     const isMeasurement =
@@ -220,8 +221,7 @@ export function createSkewTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
       );
     if (isMeasurement) {
       const lengths = block.applications.flatMap((app) => math.neededOutputs(app)).filter((claim) => claim.kind === 'length-sq');
-      if (lengths.length)
-        title = tr('Длины отрезков {{0}}', [[...new Set(lengths.map((claim) => names.plainLine(...claim.segment)))].join(', ')]);
+      if (lengths.length) title = segmentLengthsTitle(lengths.map((claim) => names.plainLine(...claim.segment)));
     }
     if (!title) {
       const criterion = block.applications.find((app) => app.binding.kind === 'perpendicular.two-directions')?.binding;

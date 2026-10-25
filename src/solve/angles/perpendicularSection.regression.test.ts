@@ -8,6 +8,10 @@ import { solve } from '../solvers';
 import { BOX_VERTEX_BITS } from '../planning/pointPlaneRecipes';
 import { reviewedTraceInput } from '../traceOptimization.testSupport';
 import { yieldSweep } from '../../test/sweep';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 afterEach(() => setAppLocale('ru'));
 it('replays all cube axis permutations, reflections, reversed carriers and plane orders', async () => {
   const vertices = ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1'];
@@ -46,7 +50,7 @@ it('replays all cube axis permutations, reflections, reversed carriers and plane
     }
 }, 120000);
 it('restores positive scales and both locales with the entire right triangle and both carriers', () => {
-  for (const locale of ['ru', 'en'] as const)
+  for (const locale of localesFor(localeTurn++))
     for (const a of ['1/3', '7', 'sqrt(2)']) {
       setAppLocale(locale);
       const { input } = reviewedTraceInput('cube-line-plane', (task) => {

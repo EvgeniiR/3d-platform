@@ -2,6 +2,9 @@ import type { V3 } from '../math/vec3';
 import type { SegmentColor } from '../scene/palette';
 import type { PlaneForm } from './planeRef';
 
+/** How far `normal-offset` raises a point: a typed value, or the distance between two points of the scene. */
+export type OffsetLength = { kind: 'expr'; value: string } | { kind: 'to-point'; from: string; to: string };
+
 /** The way a point is specified. Everything except 'coords' is computed from other points. */
 export type PointDef =
   | { kind: 'coords'; x: string; y: string; z: string }
@@ -77,6 +80,13 @@ export type PointDef =
   | { kind: 'reflect-point'; point: string; center: string }
   /** The point symmetric to the given one about the plane of a face; the plane is as in `foot-plane`. */
   | { kind: 'reflect-plane'; point: string; refs: string[]; form?: PlaneForm }
+  /**
+   * `point` raised perpendicular to the plane (`refs` read with `form`, as in `foot-plane`) by
+   * `length`, on the side of `toward` — or on the other side with `opposite`: the top vertex of
+   * a right prism standing on a base. Exact: the length is an expression or the distance of two
+   * points, and the step along the normal needs a root the field of radicals holds.
+   */
+  | { kind: 'normal-offset'; point: string; refs: string[]; form?: PlaneForm; length: OffsetLength; toward: string; opposite?: true }
   /**
    * A point on the base circle of a round body at a given angle.
    *

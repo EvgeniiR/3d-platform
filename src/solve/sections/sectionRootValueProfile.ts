@@ -3,7 +3,7 @@ import { radEq, type Rad } from '../../math/rad';
 import type { MeasureScale } from '../../math/dimension';
 import { finiteSupportArenaView, type FiniteSupportArena, type FiniteSupportArenaView } from '../claim/finiteSupportArena';
 import { TEACHING_OBJECTIVE_VERSION, type TeachingObjectivePlan } from '../claim/teachingObjective';
-import { TEACHING_WEIGHTS } from '../claim/teachingQuality';
+import { SECTION_TEACHING_WEIGHTS } from '../claim/teachingQuality';
 import type { Claim, CompleteProofObjective, Cycle, GoalProofPolicy } from '../claim/types';
 import type { SolveInput } from '../types';
 
@@ -42,7 +42,7 @@ export interface SectionRootValueProfileView {
   readonly equalValues: typeof radEq;
   readonly objective: CompleteProofObjective;
   readonly objectiveVersion: typeof TEACHING_OBJECTIVE_VERSION;
-  readonly weights: typeof TEACHING_WEIGHTS;
+  readonly weights: typeof SECTION_TEACHING_WEIGHTS;
   readonly incomplete: 'measured-first';
   readonly value: {
     readonly status: 'certified-all-captured-matching-roots';

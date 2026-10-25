@@ -104,7 +104,7 @@ test('the English geometric method proves the angle between a cube edge and a pl
   await page.getByRole('button', { name: t('Показать все шаги'), exact: true }).click();
   await expect(page.locator('.steps')).not.toContainText(/[А-Яа-яЁё]/);
   await page.getByRole('button', { name: t('Показать ответ'), exact: true }).click();
-  await expect(page.locator('.answer__value')).toContainText('arcsin');
+  await expect(page.locator('.answer__value')).toContainText('arctg');
 });
 
 test('the English problem library recognizes rectangular prism as a synonym for cuboid', async ({ page }) => {

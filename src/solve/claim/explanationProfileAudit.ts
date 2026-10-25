@@ -72,13 +72,20 @@ function prose(app: Application, locale: 'ru' | 'en', snapshot: ProofSnapshot, p
         note: english ? 'Given' : 'По условию',
       };
     }
-    case 'definition.box':
+    case 'definition.box': {
+      const figure = snapshot.figure,
+        cube = figure?.kind === 'box' && figure.edges.every((edge) => radEq(edge, figure.edges[0]));
       return {
-        title: english ? 'Cuboid' : 'Прямоугольный параллелепипед',
+        title: english ? (cube ? 'Cube' : 'Cuboid') : cube ? 'Куб' : 'Прямоугольный параллелепипед',
         note: english
-          ? 'Adjacent edges of a rectangular prism are perpendicular; opposite edges are equal and parallel.'
-          : 'В прямоугольном параллелепипеде смежные рёбра перпендикулярны; противоположные равны и параллельны.',
+          ? cube
+            ? 'In a cube, adjacent edges are perpendicular; opposite edges are equal and parallel.'
+            : 'Adjacent edges of a rectangular prism are perpendicular; opposite edges are equal and parallel.'
+          : cube
+            ? 'В кубе смежные рёбра перпендикулярны; противоположные равны и параллельны.'
+            : 'В прямоугольном параллелепипеде смежные рёбра перпендикулярны; противоположные равны и параллельны.',
       };
+    }
     case 'incidence.definition':
       return {
         title:
@@ -116,8 +123,8 @@ function prose(app: Application, locale: 'ru' | 'en', snapshot: ProofSnapshot, p
         note:
           b.kind === 'metric.pythagoras'
             ? english
-              ? 'Apply Pythagoras with the established right angle.'
-              : 'При доказанном прямом угле применяем теорему Пифагора.'
+              ? 'The triangle is right-angled; by the Pythagorean theorem.'
+              : 'Треугольник прямоугольный; по теореме Пифагора.'
             : english
               ? 'The sum of the squares of two side lengths equals the square of the third, so the converse of Pythagoras gives a right angle between the first two sides.'
               : 'Сумма квадратов двух сторон равна квадрату третьей, поэтому по обратной теореме Пифагора угол между ними прямой.',
@@ -126,8 +133,8 @@ function prose(app: Application, locale: 'ru' | 'en', snapshot: ProofSnapshot, p
       return {
         title: `${english ? 'Distance to a plane' : 'Расстояние до плоскости'} · ${point(b.point)}`,
         note: english
-          ? 'The distance to the plane is the length of the established perpendicular with its foot in the plane.'
-          : 'Расстояние до плоскости равно длине доказанного перпендикуляра с основанием в этой плоскости.',
+          ? 'The distance to the plane is the length of the perpendicular with its foot in the plane.'
+          : 'Расстояние до плоскости равно длине перпендикуляра с основанием в этой плоскости.',
       };
     default:
       throw Error(`Explanation artifact: unsupported prose rule ${b.kind}`);

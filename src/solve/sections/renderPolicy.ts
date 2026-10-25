@@ -5,7 +5,7 @@ import { parallelogramTraceNoteProfile } from '../templates/parallelogramTrace';
 import { regularHexagonNoteProfile } from '../templates/regularHexagon';
 import { perpendicularOffsetLengthNoteProfile } from '../templates/perpendicularOffsetLength';
 /** Finite semantic contractions; ranking and display use this same immutable snapshot-bound policy. */
-import { RAD_ONE, radEq } from '../../math/rad';
+import { RAD_ONE, radDiv, radEq, radFromInt, type Rad } from '../../math/rad';
 import { radToPlain, radToTex } from '../../math/format';
 import { formatPlane, readPlaneRef } from '../../model/planeRef';
 import { planeReference, planeTriple } from '../claim/planes';
@@ -192,7 +192,7 @@ const SHARED_NOTES: Readonly<Record<string, readonly [prose: number, pointSlots?
   'perpendicular.plane-section': [163],
   'perpendicular.three': [160],
   'projection.foot-plane': [147],
-  'metric.pythagoras': [54],
+  'metric.pythagoras': [57],
   'metric.pythagoras-leg': [111],
   'metric.right-triangle-altitude': [151],
   'metric.equal-segment': [110],
@@ -257,8 +257,17 @@ function sharedNoteEnvelope(app: Application, snapshot: ProofSnapshot, proof: Re
   const b = app.binding;
   if (b.kind === 'source.admit') {
     const divisions = app.outputs.filter((c) => c.kind === 'division');
+    // A midpoint is told in one short sentence; any other share names its ratio.
+    const midpoint = (t: Rad) => radEq(t, radDiv(radFromInt(1), radFromInt(2))!);
     return divisions.length
-      ? divisions.reduce((sum, c) => sum + 79 + point(c.point) + 2 * point(c.a) + point(c.b) + radToPlain(c.t).length + 1, 0)
+      ? divisions.reduce(
+          (sum, c) =>
+            sum +
+            (midpoint(c.t)
+              ? 41 + point(c.point) + point(c.a) + point(c.b)
+              : 79 + point(c.point) + 2 * point(c.a) + point(c.b) + radToPlain(c.t).length + 1),
+          0,
+        )
       : 47;
   }
   if (b.kind === 'definition.octahedron') {
@@ -301,10 +310,11 @@ function sharedNoteEnvelope(app: Application, snapshot: ProofSnapshot, proof: Re
     return b.kind === 'relation.divided-chords-unequal' ? 190 : b.kind === 'relation.plane-nonorthogonal' ? 180 : 145;
   if (
     b.kind === 'section.kind-goal' &&
-    b.value === 'trapezoid' &&
-    app.premises.some((ref) => proof.applications.find((a) => a.id === ref.app)?.outputs[ref.output].kind === 'unequal-length')
+    b.value !== 'square' &&
+    b.value !== 'equilateral-triangle' &&
+    app.premises.some((ref) => proof.applications.find((a) => a.id === ref.app)?.outputs[ref.output].kind === 'shape')
   )
-    return 135 + b.cycle.reduce((n, p) => n + point(p), 0);
+    return 45 + b.cycle.reduce((n, p) => n + point(p), 0);
   if (b.kind === 'section.kind-goal')
     return (
       (b.value === 'square' ? 24 : b.value === 'equilateral-triangle' ? 45 : b.value === 'isosceles-triangle' ? 170 : 220) +

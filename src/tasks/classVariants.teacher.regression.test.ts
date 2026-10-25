@@ -411,7 +411,7 @@ describe('the basis of a set', () => {
       basis,
     );
     // The method of the solution.
-    expect(classVariantsBasis({ ...own, solutionMethod: 'synthetic' })).not.toBe(basis);
+    expect(classVariantsBasis({ ...own, solutionMethod: 'coordinate' })).not.toBe(basis);
   });
 
   it('differs when a parameter that is not a length changes', () => {

@@ -19,6 +19,10 @@ import { createSectionRenderPolicy } from './renderPolicy';
 import { solveSection } from './solve';
 import { renderSectionSolution } from './templates';
 import { prepareSection } from './prepare';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 afterEach(() => setAppLocale('ru'));
 
@@ -76,7 +80,7 @@ describe('standalone section source acceptance', () => {
       expect(independentlyChecked.proof).toEqual(outcome.proof);
       const recipe = selected.recipe;
       const policy = createSectionRenderPolicy(prepared.plans.map((p) => p.snapshot));
-      for (const locale of ['ru', 'en'] as const) {
+      for (const locale of localesFor(localeTurn++)) {
         setAppLocale(locale);
         const { solution, rendered } = renderSectionSolution(
           outcome.snapshot,

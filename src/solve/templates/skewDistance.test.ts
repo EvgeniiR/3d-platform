@@ -406,7 +406,7 @@ describe('checked skew distance fragments', () => {
       const result = replay(f.snapshot, graph.candidate, graph.store, f.rules, undefined, FIGURE_AUTHORITY, { context });
       if (!result.ok) throw new Error(result.error);
       const adapted = rendered({ ...f, root, graph, proof: result.proof });
-      if (mode === 'parallel') expect(adapted.fragment.notes[0]).toContain('равенство направленных отрезков');
+      if (mode === 'parallel') expect(adapted.fragment.notes[0]).toContain('Равенство направленных отрезков');
       expect(adapted.fragment.lines.at(-1)).toContain('=5');
     }
   });

@@ -360,7 +360,7 @@
       "status": "ok",
       "stepCount": 6,
       "answer": {
-        "tex": "\\varphi = \\operatorname{arcsin}\\left(\\dfrac{\\sqrt{3}}{3}\\right) \\approx 35^\\circ16^{\\prime}",
+        "tex": "\\varphi = \\operatorname{arctg}\\left(\\dfrac{\\sqrt{2}}{2}\\right) \\approx 35^\\circ16^{\\prime}",
         "text": null
       },
       "oneDimensionSteps": 0,
@@ -373,7 +373,7 @@
       "status": "ok",
       "stepCount": 6,
       "answer": {
-        "tex": "\\varphi = \\operatorname{arcsin}\\left(\\dfrac{\\sqrt{3}}{3}\\right) \\approx 35^\\circ16^{\\prime}",
+        "tex": "\\varphi = \\operatorname{arctg}\\left(\\dfrac{\\sqrt{2}}{2}\\right) \\approx 35^\\circ16^{\\prime}",
         "text": null
       },
       "oneDimensionSteps": 0,
@@ -400,7 +400,7 @@
       "status": "ok",
       "stepCount": 9,
       "answer": {
-        "tex": "\\varphi = \\operatorname{arcsin}\\left(\\dfrac{\\sqrt{3}}{3}\\right) \\approx 35^\\circ16^{\\prime}",
+        "tex": "\\varphi = \\operatorname{arctg}\\left(\\dfrac{\\sqrt{2}}{2}\\right) \\approx 35^\\circ16^{\\prime}",
         "text": null
       },
       "oneDimensionSteps": 0,
@@ -507,7 +507,7 @@
       "status": "ok",
       "stepCount": 6,
       "answer": {
-        "tex": "\\varphi = \\operatorname{arccos}\\left(\\dfrac{\\sqrt{3}}{3}\\right) \\approx 54^\\circ44^{\\prime}",
+        "tex": "\\varphi = \\operatorname{arctg}\\left(\\sqrt{2}\\right) \\approx 54^\\circ44^{\\prime}",
         "text": null
       },
       "oneDimensionSteps": 0,
@@ -520,7 +520,7 @@
       "status": "ok",
       "stepCount": 4,
       "answer": {
-        "tex": "\\varphi = \\operatorname{arccos}\\left(\\dfrac{\\sqrt{3}}{3}\\right) \\approx 54^\\circ44^{\\prime}",
+        "tex": "\\varphi = \\operatorname{arctg}\\left(\\sqrt{2}\\right) \\approx 54^\\circ44^{\\prime}",
         "text": null
       },
       "oneDimensionSteps": 0,
@@ -1265,7 +1265,7 @@
       "status": "ok",
       "stepCount": 6,
       "answer": {
-        "tex": "\\varphi = \\operatorname{arcsin}\\left(\\dfrac{12}{13}\\right) \\approx 67^\\circ23^{\\prime}",
+        "tex": "\\varphi = \\operatorname{arctg}\\left(\\dfrac{12}{5}\\right) \\approx 67^\\circ23^{\\prime}",
         "text": null
       },
       "oneDimensionSteps": 0,
@@ -1278,7 +1278,7 @@
       "status": "ok",
       "stepCount": 3,
       "answer": {
-        "tex": "\\varphi = \\operatorname{arcsin}\\left(\\dfrac{12}{13}\\right) \\approx 67^\\circ23^{\\prime}",
+        "tex": "\\varphi = \\operatorname{arctg}\\left(\\dfrac{12}{5}\\right) \\approx 67^\\circ23^{\\prime}",
         "text": null
       },
       "oneDimensionSteps": 0,
@@ -2606,7 +2606,7 @@
       "status": "ok",
       "stepCount": 7,
       "answer": {
-        "tex": "\\varphi = \\operatorname{arcsin}\\left(\\dfrac{4}{5}\\right) \\approx 53^\\circ08^{\\prime}",
+        "tex": "\\varphi = \\operatorname{arctg}\\left(\\dfrac{4}{3}\\right) \\approx 53^\\circ08^{\\prime}",
         "text": null
       },
       "oneDimensionSteps": 0,
@@ -2619,7 +2619,7 @@
       "status": "ok",
       "stepCount": 3,
       "answer": {
-        "tex": "\\varphi = \\operatorname{arcsin}\\left(\\dfrac{4}{5}\\right) \\approx 53^\\circ08^{\\prime}",
+        "tex": "\\varphi = \\operatorname{arctg}\\left(\\dfrac{4}{3}\\right) \\approx 53^\\circ08^{\\prime}",
         "text": null
       },
       "oneDimensionSteps": 0,
@@ -3576,7 +3576,7 @@
       "status": "ok",
       "stepCount": 6,
       "answer": {
-        "tex": "\\varphi = \\operatorname{arccos}\\left(\\dfrac{\\sqrt{13}}{13}\\right) \\approx 73^\\circ54^{\\prime}",
+        "tex": "\\varphi = \\operatorname{arctg}\\left(2\\sqrt{3}\\right) \\approx 73^\\circ54^{\\prime}",
         "text": null
       },
       "oneDimensionSteps": 0,
@@ -3589,7 +3589,7 @@
       "status": "ok",
       "stepCount": 5,
       "answer": {
-        "tex": "\\varphi = \\operatorname{arccos}\\left(\\dfrac{\\sqrt{13}}{13}\\right) \\approx 73^\\circ54^{\\prime}",
+        "tex": "\\varphi = \\operatorname{arctg}\\left(2\\sqrt{3}\\right) \\approx 73^\\circ54^{\\prime}",
         "text": null
       },
       "oneDimensionSteps": 0,
@@ -3835,7 +3835,7 @@
       "status": "ok",
       "stepCount": 6,
       "answer": {
-        "tex": "\\varphi = \\operatorname{arccos}\\left(\\dfrac{3}{5}\\right) \\approx 53^\\circ08^{\\prime}",
+        "tex": "\\varphi = \\operatorname{arctg}\\left(\\dfrac{4}{3}\\right) \\approx 53^\\circ08^{\\prime}",
         "text": null
       },
       "oneDimensionSteps": 0,
@@ -3848,7 +3848,7 @@
       "status": "ok",
       "stepCount": 6,
       "answer": {
-        "tex": "\\varphi = \\operatorname{arccos}\\left(\\dfrac{3}{5}\\right) \\approx 53^\\circ08^{\\prime}",
+        "tex": "\\varphi = \\operatorname{arctg}\\left(\\dfrac{4}{3}\\right) \\approx 53^\\circ08^{\\prime}",
         "text": null
       },
       "oneDimensionSteps": 0,
@@ -4081,7 +4081,7 @@
       "status": "ok",
       "stepCount": 7,
       "answer": {
-        "tex": "\\varphi = \\operatorname{arcsin}\\left(\\dfrac{2\\sqrt{34}}{17}\\right) \\approx 43^\\circ19^{\\prime}",
+        "tex": "\\varphi = \\operatorname{arctg}\\left(\\dfrac{2\\sqrt{2}}{3}\\right) \\approx 43^\\circ19^{\\prime}",
         "text": null
       },
       "oneDimensionSteps": 0,
@@ -4094,7 +4094,7 @@
       "status": "ok",
       "stepCount": 4,
       "answer": {
-        "tex": "\\varphi = \\operatorname{arcsin}\\left(\\dfrac{2\\sqrt{34}}{17}\\right) \\approx 43^\\circ19^{\\prime}",
+        "tex": "\\varphi = \\operatorname{arctg}\\left(\\dfrac{2\\sqrt{2}}{3}\\right) \\approx 43^\\circ19^{\\prime}",
         "text": null
       },
       "oneDimensionSteps": 0,
@@ -7420,7 +7420,7 @@
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 16,
+      "stepCount": 30,
       "answer": {
         "tex": "S = 8\\sqrt{2} \\approx 11,3137",
         "text": null
@@ -10261,7 +10261,7 @@
       "method": "synthetic",
       "kind": "section",
       "status": "ok",
-      "stepCount": 13,
+      "stepCount": 27,
       "answer": {
         "tex": "S = \\dfrac{5\\sqrt{51}}{4} \\approx 8,9268",
         "text": null
@@ -10274,7 +10274,7 @@
       "method": "traces",
       "kind": "section",
       "status": "ok",
-      "stepCount": 13,
+      "stepCount": 28,
       "answer": {
         "tex": "S = \\dfrac{5\\sqrt{51}}{4} \\approx 8,9268",
         "text": null

@@ -299,6 +299,13 @@
   fill-opacity: 0.22;
 }
 
+/* The fill of a polyhedron on points: as translucent as a face, and no press target of its own (the hit test asks the areas). */
+.proj-polyhedron-fill {
+  fill-opacity: 0.2;
+  stroke: none;
+  pointer-events: none;
+}
+
 /* The face for the sake of which the drawing is detached: it alone is seen in true size. */
 .proj-face--base {
   fill-opacity: 0.42;

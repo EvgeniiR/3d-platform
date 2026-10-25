@@ -17,7 +17,7 @@
 export interface AnswerShape {
   /**
    * A structural code: `rational`, `radical`, `pi`, `fraction·pi`,
-   * `sum(integer+radical)`, `arccos(fraction)`, `degrees`, `ratio`, `plane-equation`, `words` …
+   * `sum(integer+radical)`, `angle(rational)`, `degrees`, `ratio`, `plane-equation`, `words` …
    * A negative value carries the prefix `neg:`. `unknown` — outside the grammar.
    */
   kind: string;
@@ -174,8 +174,8 @@ function digitHeight(text: string): number {
 /**
  * The classes a student does not tell apart: a whole number and a fraction are both a rational answer, and
  * `k√m` and `p√m/q` are both a rational multiple of one root (the radicand may differ). Applied to the
- * answer itself, and to the tangent inside arctg; the argument of an inverse sine or cosine, a multiple of π and the terms of a
- * sum keep the finer classes.
+ * answer itself, and to the value inside an inverse trigonometric function; a multiple of π and the terms of a sum keep the
+ * finer classes.
  */
 function merged(label: string): string {
   if (label === 'integer' || label === 'fraction') return 'rational';
@@ -312,11 +312,11 @@ export function answerShape(tex: string, words?: string): AnswerShape {
 
   const angle = ANGLE_FUNCTIONS.exec(right);
   if (angle) {
-    // The tangent of an angle is the one function whose argument a student reads as «a rational number»: arctg 2 and
-    // arctg 3/4 are equally easy (the answer form of `preferredAngle` picks arctg exactly when the tangent is rational,
-    // and a whole tangent is rare). The sine and the cosine keep the finer classes: arcsin 1/2 and arcsin 3/5 differ.
-    const inner = parseValue(angle[2], angle[1] === 'arctg');
-    return inner ? plain(`${angle[1]}(${inner.kind})`, inner.height) : plain('unknown');
+    // The function is chosen by the digits of the value (`preferredAngle` writes the shortest of arcsin, arccos and arctg), so it
+    // is not a property of the task: arcsin 6/7 and arctg 12/5 are equally easy, as are arctg √2/2 and arcsin √3/3. The class is
+    // the merged class of the value inside the function.
+    const inner = parseValue(angle[2], true);
+    return inner ? plain(`angle(${inner.kind})`, inner.height) : plain('unknown');
   }
 
   return parseValue(right, true) ?? plain('unknown');

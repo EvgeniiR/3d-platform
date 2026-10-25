@@ -12,8 +12,8 @@ import type { Action, AppState } from './store';
 import {
   captureSolutionSource,
   captureWalkthroughProgress,
-  isStoredApqExplorationProgress,
   isStoredNativeExplorationProgress,
+  isStoredSchoolProofExplorationProgress,
   restoreWalkthroughProgress,
   solutionProgressCompatibility,
   solutionSourceFingerprint,
@@ -47,8 +47,8 @@ export function hasNativeExplorationIntent(progress: StoredSolutionProgress | nu
   const selection = progress?.walkthrough?.selection;
   const selected = selection?.kind === 'exploration' ? selection.exploration : undefined;
   return Boolean(
-    (progress?.exploration && !isStoredApqExplorationProgress(progress.exploration)) ||
-    (selected && !isStoredApqExplorationProgress(selected)),
+    (progress?.exploration && isStoredNativeExplorationProgress(progress.exploration)) ||
+    (selected && isStoredNativeExplorationProgress(selected)),
   );
 }
 
@@ -111,7 +111,7 @@ export function useSavedSolutionProgress(options: Options) {
   const argumentIntent = savedSelection?.kind === 'argument' ? savedSelection.argument : undefined;
   const storedSelectionIntent = savedSelection?.kind === 'exploration' ? savedSelection.exploration : undefined;
   const selectionIntent =
-    storedSelectionIntent && isStoredApqExplorationProgress(storedSelectionIntent) ? storedSelectionIntent : undefined;
+    storedSelectionIntent && isStoredSchoolProofExplorationProgress(storedSelectionIntent) ? storedSelectionIntent : undefined;
   const nativeSelectionIntent =
     storedSelectionIntent && isStoredNativeExplorationProgress(storedSelectionIntent) ? storedSelectionIntent : undefined;
   // A selected argument and the editable exploration prefix may diverge. Their live sessions

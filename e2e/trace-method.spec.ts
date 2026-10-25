@@ -118,7 +118,11 @@ test('the trace method joins known vertices into the complete face traces of a d
     'Площадь прямоугольника сечения',
   ]);
   const boundary = await openStep(page, 'Полный контур сечения');
-  await expect(boundary).toContainText('На каждой пересечённой грани получаем полный отрезок пересечения.');
+  // The step writes out the memberships that put every corner in the plane, then closes the contour with it.
+  await expect(boundary).toContainText('Полные отрезки пересечения граней замыкают контур всего сечения выпуклого многогранника.');
+  expect((await boundary.locator('annotation[encoding="application/x-tex"]').allTextContents()).join(' ')).toContain(
+    '\\Sigma=ACC_{1}A_{1}',
+  );
   await expect(cueLabel(page, 'AC')).toBeVisible();
   await expect(cueLabel(page, 'CC₁')).toBeVisible();
   await expect(page.getByTestId('walkthrough').locator('.method-line__route')).toContainText('следами по граням');
@@ -177,13 +181,15 @@ test('the trace method builds a section through two points parallel to a line fr
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
   const parallels = page.locator('.step__title').filter({ hasText: /^Параллель через точку/ });
   await expect(parallels).toHaveCount(2);
-  const throughK = await openStep(page, 'Параллель через точку');
+  // The proof draws the parallel through L first, to the base edge BC, and then the one through K.
+  const throughL = await openStep(page, 'Параллель через точку');
+  await expect(throughL).toContainText('SC');
+  await expect(cueLabel(page, 'SC')).toBeVisible();
+  await expect(cueLabel(page, 'LP₁')).toBeVisible();
+  const throughK = await openStep(page, 'Параллель через точку (2)');
   await expect(throughK).toContainText('SC');
   await expect(cueLabel(page, 'SC')).toBeVisible();
   await expect(cueLabel(page, 'KP₂')).toBeVisible();
-  const throughL = await openStep(page, 'Параллель через точку (2)');
-  await expect(throughL).toContainText('SC');
-  await expect(cueLabel(page, 'LP₁')).toBeVisible();
   await expect(page.locator('.step__title').filter({ hasText: 'Полный контур сечения' })).toHaveCount(1);
   await expect(page.locator('.step__title').last()).toHaveText('Площадь по параллельным основаниям: KLP₁P₂');
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();

@@ -1,9 +1,12 @@
 import type { RenderPolicy } from '../claim/types';
+import { techniquePartition } from '../planning/techniques/presentation';
 import { perpendicularFragmentProfile } from './fragments';
 
 /** One short criterion with its actual premises; the kernel checks coverage and topology. */
 export const PERPENDICULAR_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>({
   id: 'native-perpendicular-criteria-v1',
+  partition: (proof) =>
+    techniquePartition(proof, { rows: (apps) => apps.reduce((sum, app) => sum + perpendicularFragmentProfile(app, proof).rows, 0) }),
   group: (blocks) => [blocks.flatMap((block) => block.applications.map((app) => app.id))],
   split(block, proof) {
     const groups: string[][] = [];

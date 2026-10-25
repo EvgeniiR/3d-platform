@@ -20,6 +20,7 @@ import { MEASURE_RULES } from './registry';
 import { measureBlockRows } from './renderPolicy';
 import { residualMeasureAssembly } from './residualPresentation';
 import type { MeasureKind, PreparedMeasurePlan, PreparedMeasureTask } from './types';
+import { withTechniques } from '../planning/techniques/registry';
 
 function book(id: string) {
   const source = findLibraryTask(id)!,
@@ -30,7 +31,7 @@ function book(id: string) {
     taskKind: source.kind,
     statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false, generator: { kind: 'library', taskId: id } },
   });
-  return { input, source, task: prepareMeasure(source.kind as MeasureKind, input) };
+  return { input, source, task: withTechniques([], () => prepareMeasure(source.kind as MeasureKind, input)) };
 }
 
 /** Executes only the declared bindings to test the original proposers. This is not a solver search or a cost-ranking gate. */
@@ -253,7 +254,7 @@ describe('bounded native residual declarations', () => {
       [tetra, ['B', 'M', 'D']],
     ] as const) {
       for (const tri of [[...triangle], [...triangle].reverse()]) {
-        const task = prepareMeasure('triangle-area', assembleSolveInput({ scene, taskKind: 'triangle-area', slots: { tri } }));
+        const task = withTechniques([], () => prepareMeasure('triangle-area', assembleSolveInput({ scene, taskKind: 'triangle-area', slots: { tri } })));
         if (task.status !== 'ready') throw Error(task.reason);
         expect(task.plans.filter((plan) => !plan.recipe.id.startsWith('goal.'))).toHaveLength(2);
         expect(task.plans.filter((plan) => plan.recipe.id.startsWith('goal.')).map((plan) => plan.recipe.id)).toEqual([

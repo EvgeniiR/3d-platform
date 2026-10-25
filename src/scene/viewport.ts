@@ -60,7 +60,7 @@ export interface ViewportCallbacks extends PointerCallbacks {
   fitCover?: () => SideCover;
 }
 
-const EMPTY_FIGURE: RenderFigure = { points: [], segments: [], faces: [], circles: [], sections: [], bodies: [] };
+const EMPTY_FIGURE: RenderFigure = { points: [], segments: [], faces: [], circles: [], sections: [], bodies: [], polyhedra: [] };
 
 export class Viewport {
   private readonly renderer: THREE.WebGLRenderer;
@@ -803,11 +803,39 @@ export class Viewport {
       this.groups.pick.add(pickMesh);
     }
 
+    // A polyhedron on points is drawn as a body: translucent faces in `groups.faces`, so that
+    // "Fill surfaces" and folding treat them like the figure's. The pickers are one region per
+    // face that selects the whole object; `picker.ts` lets them in only while the fill is shown.
+    for (const polyhedron of this.figure.polyhedra) {
+      for (const face of polyhedron.faces) {
+        if (face.corners.length < 3) continue;
+        const geometry = fanGeometry(face.corners);
+        this.groups.faces.add(
+          new THREE.Mesh(
+            geometry,
+            new THREE.MeshStandardMaterial({
+              color: polyhedron.fill,
+              transparent: true,
+              opacity: 0.2,
+              side: THREE.DoubleSide,
+              roughness: 0.9,
+              metalness: 0,
+              depthWrite: false,
+            }),
+          ),
+        );
+        const area = new THREE.Mesh(geometry.clone(), new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }));
+        area.userData = { kind: 'polyhedron', id: polyhedron.id };
+        this.groups.pick.add(area);
+      }
+    }
+
     for (const segment of this.figure.segments) {
       const from = new THREE.Vector3(...segment.a);
       const to = new THREE.Vector3(...segment.b);
       const isDrawn = segment.kind === 'drawn';
-      const width = (isDrawn ? 4.4 : 2.4) * (segment.bold ? 1.85 : 1);
+      // A side of a polyhedron on points is a body's edge: the thin line of the figure's own.
+      const width = (isDrawn && segment.polyhedron === undefined ? 4.4 : 2.4) * (segment.bold ? 1.85 : 1);
 
       // A vector ends in an arrowhead, so the line does not reach the end. For an edge it
       // does: the edge's end is a vertex where other edges meet, and a shortened line would

@@ -206,6 +206,19 @@ export function segmentColor(kind: 'edge' | 'drawn', color?: SegmentColor): numb
   }
 }
 
+/**
+ * A polyhedron on chosen points is drawn as a body: its sides in the ink of the figure's edges
+ * (a teacher colour tints them), its faces in the face fill.
+ */
+export function polyhedronColor(color?: SegmentColor): number {
+  return segmentColor('edge', color);
+}
+
+/** The translucent fill of a polyhedron on points: the face fill, or the teacher's colour. */
+export function polyhedronFill(color?: SegmentColor): number {
+  return !color || color === 'default' ? PALETTE.face : segmentColor('drawn', color);
+}
+
 /** Default bodies have their own colour; an explicit teacher choice still wins. */
 export function bodyColor(color?: SegmentColor): number {
   if (!color || color === 'default') return PALETTE.solid;

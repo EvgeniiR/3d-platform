@@ -5,9 +5,10 @@ import type { ReactNode } from 'react';
 import type { ResolvedPolyhedron } from '../../model/polyhedra';
 import { faceName } from '../../model/sceneNames';
 import { canonicalFaceKey } from '../../model/sceneObjects';
-import { bodyWord, describeBody, describeCircle, describePolyhedron } from '../../model/sceneWording';
+import { bodyWord, describeBody, describeCircle } from '../../model/sceneWording';
 import { bodyMeasures, circleMeasures, faceMeasures } from '../../model/measures';
-import { bodyColor } from '../../scene/palette';
+import { bodyColor, polyhedronColor } from '../../scene/palette';
+import { polyhedronTitle } from '../../app/polyhedronConstructions';
 import { Callout } from '../atoms';
 import type { SceneObjectSelection } from '../../app/selection';
 import { ObjectStyleEditor } from './ObjectStyleEditor';
@@ -98,7 +99,8 @@ export function inspectPolyhedron(ctx: InspectorContext, selection: Extract<Scen
       {appearance(
         <ObjectStyleEditor
           current={polyhedron.color ?? 'default'}
-          label={describePolyhedron(scene, polyhedron)}
+          label={polyhedronTitle(scene, polyhedron, props.state).label}
+          colorOf={polyhedronColor}
           onColor={(color) => dispatch({ type: 'set-polyhedron-color', id: polyhedron.id, color })}
         />,
       )}

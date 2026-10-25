@@ -10,6 +10,7 @@ import { createMathNames } from './math';
 export const distanceReadingsFormulaProfile: AngleFragmentProfile = (app) => {
   switch (app.binding.kind) {
     case 'projection.foot-line':
+    case 'projection.common-foot':
       return 2;
     case 'distance.to-line':
       return app.binding.point === app.binding.foot ? 2 : 1;
@@ -24,6 +25,24 @@ export const createDistanceReadingsTemplate: AngleTemplateFactory = (snapshot, p
   return (app, context) => {
     if (archive.get(app.id) !== app) throw new Error('Distance template received an application outside its checked proof');
     const binding = app.binding;
+    if (binding.kind === 'projection.common-foot') {
+      const names = createMathNames(context.naming, context.onUse),
+        { plain, line, plainLine } = names;
+      const [a, b] = binding.line;
+      return {
+        title: context.title ?? tr('Общее основание перпендикуляров на прямой {{0}}', [plainLine(a, b)]),
+        lines: [`${line([binding.point, binding.foot])}\\perp ${line(binding.line)}`],
+        notes: [
+          tr(
+            'Точки {{0}} и {{1}} одинаково удалены от {{2}} и {{3}}, поэтому основания их перпендикуляров на прямую {{4}} совпадают: {{5}} — основание перпендикуляра и из {{1}}.',
+            [plain(binding.other), plain(binding.point), plain(a), plain(b), plainLine(a, b), plain(binding.foot)],
+          ),
+        ],
+        segments: [binding.line, [binding.point, binding.foot]],
+        planes: [],
+        uses: names.uses(),
+      };
+    }
     if (binding.kind !== 'projection.foot-line' && binding.kind !== 'distance.to-line') return null;
     const names = createMathNames(context.naming, context.onUse),
       { tex, plain, line, plainLine } = names;
@@ -69,7 +88,7 @@ export const createDistanceReadingsTemplate: AngleTemplateFactory = (snapshot, p
       } else {
         // The theorem owns the reading; its foot and positive measurement were replayed.
         lines.push(`${distance}=${line([binding.point, binding.foot])}=${rootValue(output.value).tex}`);
-        notes.push(tr('Расстояние до прямой равно длине доказанного перпендикуляра к ней.'));
+        notes.push(tr('Расстояние до прямой равно длине перпендикуляра к ней.'));
       }
     }
     if (outside)

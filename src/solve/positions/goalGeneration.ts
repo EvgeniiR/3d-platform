@@ -25,7 +25,7 @@ interface Midline {
   readonly authored: LineRef;
   readonly target: LineRef;
 }
-function proveParallel(s: MetricSpine, first: LineRef, second: LineRef): boolean {
+export function proveParallel(s: MetricSpine, first: LineRef, second: LineRef): boolean {
   return parallelRoute(s, first, second) !== null;
 }
 function parallelRoute(s: MetricSpine, first: LineRef, second: LineRef): { readonly midline?: Midline } | null {
@@ -67,7 +67,7 @@ function parallelRoute(s: MetricSpine, first: LineRef, second: LineRef): { reado
   }
   return null;
 }
-function outside(s: MetricSpine, point: string, face: Cycle, plane: string): boolean {
+export function outside(s: MetricSpine, point: string, face: Cycle, plane: string): boolean {
   const vertices = new Set(sectionNativeFaces(s.base.figure!).flat());
   if (vertices.has(point) && !face.includes(point)) {
     s.add({ kind: 'position.native-outside', point, face, plane });

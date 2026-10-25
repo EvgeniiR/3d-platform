@@ -1,7 +1,8 @@
+import { competeTiered } from '../planning/techniques/tiers';
 import { constructionSchedule } from '../planning/constructionSchedule';
 /** Registry-injected distance assembly; the production boundary owns final views and scale. */
 import { radEq, type Rad } from '../../math/rad';
-import { compete, ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
 import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import { factKey } from '../claim/identity';
 import type { Claim, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
@@ -69,7 +70,7 @@ function searchSkew(task: PreparedSkewTask, plans: PreparedSkewTask['plans'], op
     )
   )
     return { status: 'invalid-input', reason: 'definitions' };
-  const searched = compete<Rad>({
+  const searched = competeTiered<Rad>('skew', {
     plans: plans.map((prepared) => ({
       id: prepared.recipe.id,
       ...(prepared.recipe.argument === 'volume' ? { requiredChapters: ['volumes' as const] } : {}),

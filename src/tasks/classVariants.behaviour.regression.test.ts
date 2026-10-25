@@ -37,7 +37,7 @@ vi.setConfig({ testTimeout: LONG });
 
 /** The generator's behaviour on chosen tasks: determinism, progress, own tasks, balance, range, editing a set. */
 /** A sample across the figures and kinds: the search is deterministic and does not depend on the language. */
-/** The default tier checks the first four of these; `DEEP=1` checks all of them. */
+/** The default tier checks the first two of these; `DEEP=1` checks all of them. */
 const FULL_SAMPLE = [
   'cube-distance-point-plane',
   'cube-tetra-volume',
@@ -53,7 +53,7 @@ const FULL_SAMPLE = [
   'cube-plane-equation',
 ];
 
-const SAMPLE = FULL_SAMPLE.slice(0, sweepSize(4, FULL_SAMPLE.length));
+const SAMPLE = FULL_SAMPLE.slice(0, sweepSize(2, FULL_SAMPLE.length));
 
 function paramsOf(result: Awaited<ReturnType<typeof generateClassVariants>>): Record<string, string>[] {
   expect(result.ok).toBe(true);
@@ -66,7 +66,7 @@ describe('determinism', () => {
     async () => {
       const before = new Map<string, Record<string, string>[]>();
       for (const id of SAMPLE)
-        before.set(id, paramsOf(await generateClassVariants(coordinateFixture(LIBRARY.find((t) => t.id === id)!), { count: 8 })));
+        before.set(id, paramsOf(await generateClassVariants(coordinateFixture(LIBRARY.find((t) => t.id === id)!), { count: sweepSize(4, 8) })));
       vi.resetModules();
       const fresh = await import('./classVariants');
       const freshLibrary = (await import('./library')).LIBRARY;
@@ -77,7 +77,7 @@ describe('determinism', () => {
           task: freshLibrary.find((t) => t.id === id)!,
         });
         const active = freshStore.reducer(state, { type: 'set-solution-method', method: 'coordinate' });
-        expect(paramsOf(await fresh.generateClassVariants({ ...active, legacyVariants: true }, { count: 8 })), id).toEqual(before.get(id));
+        expect(paramsOf(await fresh.generateClassVariants({ ...active, legacyVariants: true }, { count: sweepSize(4, 8) })), id).toEqual(before.get(id));
       }
     },
     LONG,
@@ -89,9 +89,9 @@ describe('determinism', () => {
       for (const id of SAMPLE) {
         const task = LIBRARY.find((t) => t.id === id)!;
         setAppLocale('ru');
-        const ru = paramsOf(await generateClassVariants(coordinateFixture(task), { count: 8 }));
+        const ru = paramsOf(await generateClassVariants(coordinateFixture(task), { count: sweepSize(4, 8) }));
         setAppLocale('en');
-        const en = paramsOf(await generateClassVariants(coordinateFixture(task), { count: 8 }));
+        const en = paramsOf(await generateClassVariants(coordinateFixture(task), { count: sweepSize(4, 8) }));
         setAppLocale('ru');
         expect(en, id).toEqual(ru);
       }
@@ -398,13 +398,17 @@ const PYTHAGOREAN = [
   'school-prism3-point-face-diagonal',
 ];
 
+/** Their search for eight variants takes 20 to 55 seconds, so the default tier leaves them to `DEEP=1`; the other eight stand for the rule. */
+const SLOW_PYTHAGOREAN = new Set(['school-prism3-skew-diagonals-angle', 'school-box-triangular-section']);
+
 describe('the difficulty of the solution, not only of the answer', () => {
-  it.each(PYTHAGOREAN)('%s keeps its whole intermediate values whole in every variant', async (id) => {
+  it.each(PYTHAGOREAN.filter((id) => DEEP || !SLOW_PYTHAGOREAN.has(id)))('%s keeps its whole intermediate values whole in every variant', async (id) => {
     const task = LIBRARY.find((t) => t.id === id)!;
     const state = variantFixture(task);
     const original = solveAnswer(state, state.solutionMethod);
     if (!original.ok) throw new Error(original.error);
-    const result = await generateClassVariants(state, { count: 30 });
+    // The default tier asks for 8 variants of each task (a section task costs seconds per variant); `DEEP=1` asks for 30.
+    const result = await generateClassVariants(state, { count: sweepSize(8, 30) });
     const variants = result.ok ? result.variants : (result.variants ?? []);
     let checked = 0;
     for (const variant of variants) {
@@ -451,7 +455,7 @@ describe('the difficulty of the solution, not only of the answer', () => {
     let compared = 0;
     let skipped = 0;
     for (const id of SAMPLE) {
-      const result = await generateClassVariants(variantFixture(LIBRARY.find((t) => t.id === id)!), { count: 8 });
+      const result = await generateClassVariants(variantFixture(LIBRARY.find((t) => t.id === id)!), { count: sweepSize(4, 8) });
       compared += result.stats.stepValuesCompared;
       skipped += result.stats.stepValuesSkipped;
     }
@@ -468,7 +472,8 @@ describe('the difficulty of the solution, not only of the answer', () => {
 
 describe('the lengths of the figure keep their aspect', () => {
   it('lets no two lengths of a box 3 × 4 × 12 drift further than 6 : 1', async () => {
-    const result = await generateClassVariants(variantFixture(LIBRARY.find((t) => t.id === 'school-box-triangular-section')!), {
+    // The aspect is a property of the generator, read here on the cheapest task of this figure.
+    const result = await generateClassVariants(variantFixture(LIBRARY.find((t) => t.id === 'school-box-diagonal-base')!), {
       count: 30,
     });
     expect(result.ok).toBe(true);
@@ -498,9 +503,10 @@ describe('the lengths of the figure keep their aspect', () => {
 
 describe('too few variants', () => {
   it('carries the variants that were found when there is one, with their numbers and answers', async () => {
-    const result = await generateClassVariants(variantFixture(LIBRARY.find((t) => t.id === 'school-pyramid4-base-dihedral')!), {
-      count: 30,
-    });
+    // A sphere of radius 1 has one variant: a whole multiple of π needs a radius no longer than one more digit.
+    const sphere = LIBRARY.find((t) => t.id === 'sphere-volume')!;
+    const unit = { ...sphere, template: { ...sphere.template, params: { ...sphere.template.params, r: '1' } } };
+    const result = await generateClassVariants(variantFixture(unit), { count: 30 });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.code).toBe('too-few');

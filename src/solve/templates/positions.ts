@@ -44,7 +44,7 @@ const PRESENTATION = {
   },
   'position.plane-directions': {
     title: 'Направления двух плоскостей',
-    note: 'В обеих плоскостях доказаны два непараллельных направления. Поэтому плоскости параллельны или совпадают.',
+    note: 'В обеих плоскостях есть два непараллельных направления. Поэтому плоскости параллельны или совпадают.',
     rows: 5,
     noteBound: 104,
   },
@@ -53,6 +53,12 @@ const PRESENTATION = {
     note: 'Плоскости имеют параллельные направления. Точка первой плоскости вне второй исключает совпадение, поэтому плоскости параллельны.',
     rows: 4,
     noteBound: 132,
+  },
+  'position.parallel-apart': {
+    title: 'Точка параллельной прямой вне данной',
+    note: 'Параллельные прямые, одна из которых имеет точку вне плоскости другой, различны и не имеют общих точек. Поэтому точка первой не лежит на второй.',
+    rows: 6,
+    noteBound: 150,
   },
   'position.intersection': {
     title: 'Пересечение прямых',
@@ -92,9 +98,16 @@ export function createPositionTemplate(snapshot: ProofSnapshot, proof: ReplayedP
     const renderClaim = (c: Claim) => {
       switch (c.kind) {
         case 'noncollinear': {
-          const witness = b.kind === 'position.skew' ? b.intersection : b.kind === 'position.parallel-lines' ? b.witness.point : null;
-          if (witness && (b.kind === 'position.skew' || b.kind === 'position.parallel-lines'))
-            g.add(`${g.names.tex(witness)}\\notin (${g.segment(b.second)})`);
+          const witness =
+            b.kind === 'position.skew'
+              ? b.intersection
+              : b.kind === 'position.parallel-lines'
+                ? b.witness.point
+                : b.kind === 'position.parallel-apart'
+                  ? b.point
+                  : null;
+          if (witness && (b.kind === 'position.skew' || b.kind === 'position.parallel-lines' || b.kind === 'position.parallel-apart'))
+            g.add(`${g.names.tex(witness)}\\notin ${g.segment(b.second)}`);
           else g.claim(c);
           break;
         }
@@ -128,9 +141,9 @@ export function createPositionTemplate(snapshot: ProofSnapshot, proof: ReplayedP
             second = g.segment(c.second);
           if (c.value === 'parallel') g.add(`${first}\\parallel ${second}`);
           if (c.value === 'coincident') g.add(`(${first})=(${second})`);
-          if (c.value === 'intersecting') g.add(`(${first})\\cap (${second})=\\{${g.names.tex(c.point)}\\}`);
+          if (c.value === 'intersecting') g.add(`${first}\\cap ${second}=\\{${g.names.tex(c.point)}\\}`);
           if (c.value === 'skew') {
-            g.add(`(${first})\\cap (${second})=\\varnothing`);
+            g.add(`${first}\\cap ${second}=\\varnothing`);
             g.add(`${first}\\nparallel ${second}`);
           }
           break;

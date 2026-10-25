@@ -9,8 +9,7 @@ import { MetricSpine, metricLine as line, lengthDemand as length, orthogonalDema
 import { appendBoxLateralVolume, BOX_VERTEX_BITS } from '../planning/pointPlaneRecipes';
 import type { RouteCode } from '../routes';
 import type { SkewQuestion } from './types';
-import { boxAxisEdges, squarePyramidEdges } from './nativeEdgeStrategies';
-import { prismBaseChordLateralEdge } from './nativePrismStrategies';
+import { squarePyramidEdges } from './nativeEdgeStrategies';
 
 interface SkewStrategyInput {
   readonly base: ProofSnapshot;
@@ -348,9 +347,7 @@ export function planSkew({ base, context, question, route }: SkewStrategyInput):
   for (const [first, second] of [pair, [...pair].reverse()]) {
     if (context.method !== 'volume')
       recipes.push(
-        boxAxisEdges(base, first, second),
         squarePyramidEdges(base, first, second),
-        prismBaseChordLateralEdge(base, first, second),
         boxPlane(base, first, second),
         triangularPyramid(base, first, second),
         tetrahedron(base, first, second),

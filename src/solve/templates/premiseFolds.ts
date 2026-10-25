@@ -28,11 +28,13 @@ export const premiseOnly = (applications: readonly Application[]): boolean =>
 
 /**
  * The notes of the restated premises, in the order they give way when the joined note of a step does not fit:
- * the consumer says why a foot holds, then why a perpendicular to a plane is perpendicular to its lines.
+ * the consumer says why a foot holds, then why a perpendicular to a plane is perpendicular to its lines, then that a
+ * hypotenuse proved equal to another is already known (the congruence that proved it says so).
  */
 export const FOLDED_NOTE_TIERS: readonly ReadonlySet<string>[] = [
   new Set(['projection.foot-line', 'projection.foot-plane']),
   new Set(['perpendicular.plane-direction']),
+  new Set(['metric.equal-segment']),
 ];
 
 /** Join each premise-only group to the first group that consumes it, wherever the joined step stays within one introduction. */
@@ -52,6 +54,58 @@ export function foldPremiseGroups(groups: readonly (readonly AppId[])[], proof: 
     }
     result[consumer] = [...group, ...result[consumer]];
     result.splice(at, 1);
+  }
+  return result;
+}
+
+/** Whether joining groups leaves the dependencies between the remaining groups acyclic. */
+function acyclicGroups(groups: readonly (readonly AppId[])[], apps: ReadonlyMap<AppId, Application>): boolean {
+  const owners = new Map(groups.flatMap((group, index) => group.map((id) => [id, index] as const)));
+  const state = new Map<number, 'active' | 'done'>();
+  const visit = (index: number): boolean => {
+    if (state.get(index) === 'done') return true;
+    if (state.get(index) === 'active') return false;
+    state.set(index, 'active');
+    for (const id of groups[index])
+      for (const ref of apps.get(id)!.premises) {
+        const owner = owners.get(ref.app)!;
+        if (owner !== index && !visit(owner)) return false;
+      }
+    state.set(index, 'done');
+    return true;
+  };
+  return groups.every((_, index) => visit(index));
+}
+
+/** What a step that equates right triangles may also hold: the lengths it takes, calculates and transfers. */
+const CONGRUENCE_COMPANIONS = new Set(['metric.congruent-right-triangles', 'metric.equal-segment', 'metric.pythagoras']);
+
+/**
+ * The steps that equate right triangles join into one while the joined step fits: "A₁B = BD = A₁D" is one remark of a
+ * teacher, however many pairs of triangles it rests on. A group joins only when all its arguments are congruences, the
+ * lengths they transfer and the Pythagorean calculations beside them, and only if the joined step has one introduction at most.
+ */
+export function foldCongruenceGroups(
+  groups: readonly (readonly AppId[])[],
+  proof: ReplayedProof,
+  fits: (applications: readonly Application[]) => boolean,
+): AppId[][] {
+  const apps = new Map(proof.applications.map((app) => [app.id, app]));
+  const equates = (group: readonly AppId[]) =>
+    group.some((id) => apps.get(id)!.rule === 'metric.congruent-right-triangles') &&
+    group.every((id) => restates(apps.get(id)!) || CONGRUENCE_COMPANIONS.has(apps.get(id)!.rule));
+  let result = groups.map((group) => [...group]);
+  const introductions = (group: readonly AppId[]) => group.reduce((sum, id) => sum + apps.get(id)!.introduces.length, 0);
+  const members = result.filter(equates);
+  let target = members[0];
+  for (const source of members.slice(1)) {
+    const joined = [...target, ...source];
+    const next = result.filter((group) => group !== target && group !== source);
+    next.splice(result.indexOf(target), 0, joined);
+    if (introductions(joined) <= 1 && fits(joined.map((id) => apps.get(id)!)) && acyclicGroups(next, apps)) {
+      result = next;
+      target = joined;
+    } else target = source;
   }
   return result;
 }

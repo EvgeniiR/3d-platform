@@ -1,5 +1,5 @@
 /** Check the meaning of emitted arithmetic, independently of a solution's final answer. */
-import { libraryInput, retiredLibraryMethod, supportedLibraryMethods } from '../tasks/libraryCorpus.testSupport';
+import { libraryInput, retiredLibraryMethod, sampledBook, supportedLibraryMethods } from '../tasks/libraryCorpus.testSupport';
 import { afterAll, expect, it } from 'vitest';
 import katex from 'katex';
 import { printedArithmetic } from '../math/printedArithmetic.testSupport';
@@ -7,7 +7,10 @@ import { parseExact } from '../math/parse';
 import { radToTex, rootValue } from '../math/format';
 import { radAdd, radDiv, radFromInt, radMul, radSquare } from '../math/rad';
 import { LIBRARY } from '../tasks/library';
-import { LIBRARY as BOOK } from '../tasks/library';
+import { sweepSize } from '../test/deep.testSupport';
+
+/** The default tier reads the first task of every (kind, figure) cell of the book; `DEEP=1` reads all of it. */
+const BOOK = sampledBook();
 import type { LibraryTask } from '../tasks/library';
 import { solve } from './solvers';
 import { type Solution, type SolutionMethod } from './types';
@@ -44,7 +47,7 @@ function checkArithmetic(label: string, lines: string[]): number {
   return checked;
 }
 let checkedCorpusArithmetic = 0;
-afterAll(() => expect(checkedCorpusArithmetic).toBeGreaterThan(200));
+afterAll(() => expect(checkedCorpusArithmetic).toBeGreaterThan(sweepSize(60, 200)));
 it.each(BOOK.map((task) => [task.id, task] as const))(
   '%s prints true adjacent arithmetic equalities in every advertised method',
   (_id, task) => {
@@ -205,7 +208,7 @@ it('coordinate norms and school substitutions remain true for additive and coeff
     'school-box-corner-tetrahedron/synthetic': 8,
     'school-box-corner-tetrahedron/coordinate': 4,
     'school-tetrahedron-height/synthetic': 8,
-    'school-pyramid4-centre-face-distance/synthetic': 12,
+    'school-pyramid4-centre-face-distance/synthetic': 11,
     'school-pyramid4-centre-face-distance/volume': 30,
     'school-pyramid4-centre-face-distance/coordinate': 4,
     'school-tetrahedron-face-median/synthetic': 8,

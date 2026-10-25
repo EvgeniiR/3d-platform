@@ -481,46 +481,15 @@ function classificationEvidence(cycle: Cycle, value: SectionKindValue, facts: re
         const right = corner(facts, cycle, at, true);
         if (right) return unique([iso, ...right]);
       }
-    if (value === 'isosceles-triangle') {
-      const edge = sides(cycle),
-        x = measured(facts, edge[0]),
-        y = measured(facts, edge[1]),
-        z = measured(facts, edge[2]);
-      const noRight = cycle.map((_, at) => corner(facts, cycle, at, false));
-      if (x && y && z && (!radEq(x.value, y.value) || !radEq(y.value, z.value)) && noRight.every((proof) => proof))
-        return unique([iso, x, y, z, ...noRight.flatMap((proof) => proof!)]);
-    }
-    return null;
+    return value === 'isosceles-triangle' ? [iso] : null;
   }
   if (cycle.length !== 4) return null;
-  const edge = sides(cycle);
-  if (value === 'rectangle' || value === 'rhombus' || value === 'parallelogram') {
-    const property = shape(value);
-    if (!property) return null;
-    let unequal: Claim[] | null = null,
-      nonright: Claim[] | null = null;
-    for (let at = 0; at < 4; at++) {
-      unequal ??= unequalSides(facts, edge[at], edge[(at + 1) % 4]);
-      nonright ??= corner(facts, cycle, at, false);
-    }
-    if (value === 'rectangle') return unequal ? unique([property, ...unequal]) : null;
-    if (value === 'rhombus') return nonright ? unique([property, ...nonright]) : null;
-    return unequal && nonright ? unique([property, ...unequal, ...nonright]) : null;
-  }
-  if (value === 'right-trapezoid' || value === 'isosceles-trapezoid') {
-    const property = shape(value);
+  // A kind is proved by its definition. Exclusions are part of it only where the definition says so (a trapezoid has
+  // exactly one pair of parallel sides, and that is already in its shape evidence); the more specific kinds
+  // (a square, a rhombus, an isosceles or right trapezoid) are not ruled out one by one.
+  if (['rectangle', 'rhombus', 'parallelogram', 'right-trapezoid', 'isosceles-trapezoid', 'trapezoid'].includes(value)) {
+    const property = shape(value as SectionShapeProperty);
     return property ? [property] : null;
-  }
-  if (value === 'trapezoid') {
-    const property = shape(value);
-    if (!property) return null;
-    for (let base = 0; base < 2; base++) {
-      const bases = lookup(facts, parallel(edge[base], edge[base + 2]));
-      const unequal = unequalSides(facts, edge[(base + 1) % 4], edge[(base + 3) % 4]);
-      const first = corner(facts, cycle, base, false),
-        second = corner(facts, cycle, (base + 1) % 4, false);
-      if (bases && unequal && first && second) return unique([property, bases, ...unequal, ...first, ...second]);
-    }
   }
   return null;
 }

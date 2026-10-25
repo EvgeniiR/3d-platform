@@ -20,6 +20,8 @@ export interface DistanceRecipe {
   readonly route?: RouteCode;
   /** Reserved for the named generic point-plane projection; other recipes retain three. */
   readonly auxiliaryAllowance?: 4;
+  /** The proposal budget a larger recipe asks for; the competition raises that plan's share to it and no other plan's. */
+  readonly proposalAllowance?: number;
 }
 
 interface DistanceStrategyInput {

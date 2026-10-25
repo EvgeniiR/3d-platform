@@ -5,6 +5,7 @@ import {
   addPointByCoords,
   canvas,
   clickScene,
+  exitWalkthrough,
   displaySwitch,
   nextFrames,
   openFigureEditor,
@@ -97,7 +98,7 @@ test('the polyhedron on the six face centres of a cube is named on the drawing a
   // The object is built, chosen, and named by the letters in the order they were named.
   await expect(bar).toHaveCount(0);
   await expect(inspector(page)).toHaveAttribute('data-inspects', 'polyhedron');
-  await expect(inspector(page).locator('.context-panel__head')).toContainText(/^.*Многогранник /);
+  await expect(inspector(page).locator('.context-panel__head')).toContainText(/Правильный октаэдр /);
   await expect(inspector(page)).toContainText('вершин 6, граней 8');
   await nextFrames(page);
   const after = await canvasPicture(page);
@@ -111,7 +112,7 @@ test('the polyhedron on the six face centres of a cube is named on the drawing a
   await openObjectCatalog(page);
   const row = page.locator('[data-testid="polyhedron-row"]');
   await expect(row).toHaveCount(1);
-  await expect(row.locator('[data-testid="polyhedron-def"]')).toContainText('многогранник ');
+  await expect(row.locator('[data-testid="polyhedron-def"]')).toContainText('правильный октаэдр ');
 
   // It comes back after a reload.
   // The draft always has a `polyhedra` list, so its mere presence proves nothing: wait for the stored revision.
@@ -170,7 +171,7 @@ test('points that span no body are refused with the reason, and the request stay
 });
 
 /** The polyhedron on the six face centres, built the way a teacher builds it; leaves it selected. */
-async function buildOctahedron(page: Page): Promise<void> {
+async function buildOctahedron(page: Page): Promise<string[]> {
   const centres = await cubeWithFaceCentres(page);
   await wireframe(page);
   const spots = await pointCentres(page, centres.slice(1));
@@ -179,7 +180,56 @@ async function buildOctahedron(page: Page): Promise<void> {
   for (const spot of spots) await clickScene(page, spot);
   await page.locator('.capture-bar').getByRole('button', { name: 'Готово' }).click();
   await expect(inspector(page)).toHaveAttribute('data-inspects', 'polyhedron');
+  return centres;
 }
+
+test('a press inside the filled polyhedron selects it, and the same press does not once the fill is off', async ({ page }) => {
+  // `buildOctahedron` leaves "Fill surfaces" off: the polyhedron has no area then.
+  const names = await buildOctahedron(page);
+  const spots = await pointCentres(page, names);
+  // The six centres are three opposite pairs; a face of the octahedron takes one of each pair.
+  const candidates: [number, number][] = [];
+  for (const a of [0, 1])
+    for (const b of [2, 3])
+      for (const c of [4, 5]) {
+        const corners = [spots[a], spots[b], spots[c]];
+        for (let turn = 0; turn < 3; turn += 1) {
+          const weights = [0.6, 0.2, 0.2].map((_, index, all) => all[(index + turn) % 3]);
+          candidates.push([
+            corners.reduce((sum, corner, index) => sum + corner[0] * weights[index], 0),
+            corners.reduce((sum, corner, index) => sum + corner[1] * weights[index], 0),
+          ]);
+        }
+      }
+  // The first spot where a press selects nothing at all: away from every line and from the faces' fill.
+  let chosen: [number, number] | null = null;
+  for (const spot of candidates) {
+    await clickScene(page, [0.02, 0.02]);
+    await clickScene(page, spot);
+    if ((await page.locator('.column--left [data-inspects]').count()) === 0) {
+      chosen = spot;
+      break;
+    }
+  }
+  expect(chosen, 'a spot inside the octahedron where the unfilled drawing has nothing to press').not.toBeNull();
+
+  await (await displaySwitch(page, 'Заливка поверхностей')).click();
+  await nextFrames(page);
+  await clickScene(page, [0.02, 0.02]);
+  await clickScene(page, chosen as [number, number]);
+  await expect(inspector(page)).toHaveAttribute('data-inspects', 'polyhedron');
+});
+
+test('the sides of the polyhedron are edges of a body in the orthographic drawing, never constructions', async ({ page }) => {
+  await buildOctahedron(page);
+  await page.getByRole('button', { name: 'Проекция', exact: true }).click();
+  const drawing = page.getByTestId('projection');
+  await expect(drawing).toBeVisible();
+  // Only the sides of the polyhedron could be drawn lines in this scene: they carry the ink of the
+  // figure's edges, and none is a construction. A view onto a face shows a bare square for the cube.
+  await expect(drawing.locator('.proj-drawn')).toHaveCount(0);
+  expect(await drawing.locator('.proj-edge').count(), 'the inner sides are drawn beside the cube square').toBeGreaterThan(4);
+});
 
 test('the kind, then the volume of the polyhedron are asked from its inspector and answered', async ({ page }, testInfo) => {
   await buildOctahedron(page);
@@ -195,19 +245,25 @@ test('the kind, then the volume of the polyhedron are asked from its inspector a
   await expect(page.getByTestId('answer-words')).toHaveText(/^Многогранник \S+ — правильный октаэдр$/);
   await testInfo.attach('polyhedron-kind-answer.png', { body: await page.screenshot(), contentType: 'image/png' });
 
-  // The question survives a reload; the answer does not.
+  // The question survives a reload, and so does the walkthrough with the answer shown, once the proof is checked again.
   await waitForStoredWork(page);
   await page.reload();
   await waitForScene(page);
+  await expect(page.getByTestId('answer-words')).toHaveText(/^Многогранник \S+ — правильный октаэдр$/);
+  await exitWalkthrough(page);
   await expect(page.getByLabel('Что найти')).toHaveValue('polyhedron-kind');
-  await expect(page.getByTestId('answer-words')).toHaveCount(0);
 
   // The volume: replacing a prepared task asks first, and then the answer is V = 36.
   await openObjectCatalog(page);
+  // While the task asks the kind of this polyhedron, the list and the inspector do not say it.
+  await expect(page.locator('[data-testid="polyhedron-row"] [data-testid="polyhedron-def"]')).toContainText('многогранник ');
   await page.locator('[data-testid="polyhedron-row"]').click();
+  await expect(inspector(page).locator('.context-panel__head strong')).toContainText(/^Многогранник /);
   await inspector(page).getByRole('button', { name: 'Найти объём этого многогранника' }).click();
   await page.getByRole('button', { name: 'Заменить условие и данные' }).click();
   await expect(page.getByLabel('Что найти')).toHaveValue('solid-volume');
+  // Once the question is another one, the kind is a plain property of the body and is named.
+  await expect(inspector(page).locator('.context-panel__head')).toContainText(/Правильный октаэдр /);
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__value annotation')).toHaveText(/^V = 36/);

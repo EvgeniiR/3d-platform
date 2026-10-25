@@ -1,5 +1,6 @@
 /** One common bounded competition; presentation failure retains the independently checked certificate. */
-import { compete, ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { competeTiered } from '../planning/techniques/tiers';
+import { ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
 import { factKey, immutable, stableKey } from '../claim/identity';
 import type { GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
 import { focusRules } from '../planning/focus';
@@ -64,7 +65,7 @@ export function solvePreparedPosition(task: PreparedPositionTask, options: Posit
     )
   )
     return { status: 'invalid-input', reason: 'definitions' };
-  const searched = compete<PositionConclusion>({
+  const searched = competeTiered<PositionConclusion>('positions', {
     plans: task.plans.map(({ recipe, snapshot }) => ({
       id: recipe.id,
       snapshot,

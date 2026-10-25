@@ -3,7 +3,11 @@ import { buildSolveInput } from '../app/solveInput';
 import { createInitialState, reducer } from '../app/store';
 import { getMethodOptions } from './methods';
 import type { SolutionMethod } from './types';
-import { LIBRARY as BOOK } from '../tasks/library';
+import { sampledBook } from '../tasks/libraryCorpus.testSupport';
+import { sweepSize } from '../test/deep.testSupport';
+
+/** The default tier reads the first task of every (kind, figure) cell of the book; `DEEP=1` reads all of it. */
+const BOOK = sampledBook();
 
 /**
  * The list of methods says which ones cannot answer a task and why. A reason that ends «Выберите
@@ -41,6 +45,6 @@ describe('the methods a refusal recommends', () => {
     120_000,
   );
   afterAll(() => {
-    expect(recommendations, 'the sweep met no refusal that recommends a method').toBeGreaterThan(20);
+    expect(recommendations, 'the sweep met no refusal that recommends a method').toBeGreaterThan(sweepSize(5, 20));
   });
 });

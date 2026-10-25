@@ -8,7 +8,7 @@ import { createInferenceWorkspace } from './inferenceWorkspace';
 import { PILOT_PROOF_CONTEXT } from './policy';
 import { finalizePresentation, presentationGaps } from './presentationFinalize';
 import { renderProof } from './render';
-import { TEACHING_WEIGHTS } from './teachingQuality';
+import { SECTION_TEACHING_WEIGHTS } from './teachingQuality';
 import { freezeConstructorCatalogue } from '../planning/constructorCatalogue';
 import type { PointRecord, RuleBinding } from './types';
 
@@ -108,7 +108,7 @@ export function sessionFixture(
     authority,
     registry: rules,
     renderPolicy,
-    teaching: { domain: 'distance-point-plane', weights: TEACHING_WEIGHTS, incomplete: 'measured-first' },
+    teaching: { domain: 'distance-point-plane', weights: SECTION_TEACHING_WEIGHTS, incomplete: 'measured-first' },
     readValue: (_plan, claim) => (claim.kind === 'distance-sq' && factKey(claim) === factKey(GOAL) ? claim.value : null),
     equalValues: radEq,
     finalize(plan, proof, current) {

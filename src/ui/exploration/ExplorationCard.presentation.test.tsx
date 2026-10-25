@@ -3,7 +3,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { v3int } from '../../math/vec3';
 import { idleExploration, type ExplorationSnapshot } from '../../app/explorationService';
-import { readyExploration } from '../../app/solutionProgress.testSupport';
 import {
   EXPLORATION_LIMITS,
   type ExplorationHandle,
@@ -13,7 +12,7 @@ import {
 } from '../../solve/exploration/types';
 import type { Pt } from '../../solve/types';
 import { ExplorationCard } from './ExplorationCard';
-import { explorationActionText, explorationCues, explorationPresentationReady, explorationQuantityText } from './presentation';
+import { explorationCues, explorationPresentationReady } from './presentation';
 
 // This closed fixture tests presentation only. It is neither a native provider nor checked evidence.
 interface PresentedLanguage extends ExplorationLanguage {
@@ -79,6 +78,8 @@ function presentedView(): ExplorationView<PresentedLanguage> {
         requiresPresentation: [{ title: 'The side lies in the section plane' }],
         produces: [{ kind: 'renderer-goal', object: 'polygon' }],
         producesPresentation: [{ title: 'Area of polygon ABCD' }],
+        way: 'divide-way',
+        requiresKnown: [false],
       },
     ],
     continuation: { status: 'verified', witnesses: 1, stops: [] },
@@ -100,6 +101,8 @@ function render(view: ExplorationView<PresentedLanguage>): string {
       onClose={vi.fn()}
       onFocus={vi.fn()}
       onChoose={vi.fn()}
+      onForced={vi.fn()}
+      onStepBack={vi.fn()}
       onBacktrack={vi.fn()}
       onComplete={vi.fn()}
       onCancel={vi.fn()}
@@ -119,7 +122,6 @@ it('uses issued goal, strategy and requirement titles without interpreting a pro
   expect(markup).toContain('Area of polygon ABCD');
   expect(markup).toContain('Divide the polygon into triangles');
   expect(markup).toContain('The side lies in the section plane');
-  expect(markup).toContain('Choosing an approach does not yet prove its result.');
   expect(markup).not.toContain('renderer-action');
   expect(markup).not.toContain('private-choice');
 });
@@ -129,8 +131,8 @@ it('keeps checked actions available while explaining partial coverage in both la
     setAppLocale(locale);
     const message =
       locale === 'ru'
-        ? 'Доступны проверенные подходы. Проверка других подходов пока не завершена.'
-        : 'Checked approaches are available. Other approaches have not been fully checked.';
+        ? 'Доступны проверенные способы. Проверка других способов пока не завершена.'
+        : 'Checked ways are available. Other ways have not been fully checked.';
     for (const status of ['ready', 'complete'] as const) {
       const original = presentedView();
       const view: ExplorationView<PresentedLanguage> =
@@ -139,7 +141,8 @@ it('keeps checked actions available while explaining partial coverage in both la
       const markup = render({ ...view, continuation: { ...view.continuation, stops: ['closure:bytes'] } });
       expect(markup).toContain(message);
       expect(markup).not.toContain('closure:bytes');
-      expect(markup).not.toContain('disabled=""');
+      // A proved root waits for its argument, so only the open path has every control ready.
+      if (status === 'ready') expect(markup.replace(/<div class="segmented".*?<\/div>/s, '')).not.toContain('disabled=""');
       if (status === 'ready') expect(markup).toContain('Divide the polygon into triangles');
     }
   }
@@ -164,11 +167,11 @@ it('labels qualitative forward work as establishing a step and displays the exac
   };
   const markup = render(forward);
   expect(markup).toContain('Use the two defining points');
-  expect(markup).toContain('Establish this step');
-  expect(markup).toContain('All required statements are established.');
-  expect(markup).not.toContain('Perform the calculation');
+  expect(markup).toContain('Write the conclusion');
+  expect(markup).toContain('Known: The side lies in the section plane');
+  expect(markup).not.toContain('Calculate</button>');
   setAppLocale('ru');
-  expect(render(forward)).toContain('Обосновать шаг');
+  expect(render(forward)).toContain('Записать вывод');
 });
 
 it('blocks mathematical actions when a provider omits a readable description', () => {
@@ -178,11 +181,11 @@ it('blocks mathematical actions when a provider omits a readable description', (
   expect(explorationPresentationReady(broken)).toBe(false);
   const markup = render(broken);
   expect(markup).toContain('Could not continue exploring');
-  expect(markup).toMatch(/class="exploration__choice[^\"]*"[^>]*disabled/);
+  expect(markup).toMatch(/class="exploration__way-head"[^>]*disabled/);
   expect(markup).toMatch(/class="btn[^\"]*btn--primary[^\"]*"[^>]*disabled/);
 });
 
-it('requires an explicit operation for non-APQ forward actions and preserves actual calculations', () => {
+it('requires an explicit operation for forward actions and preserves actual calculations', () => {
   setAppLocale('en');
   const view = presentedView();
   const forward: ExplorationView<PresentedLanguage> = {
@@ -192,14 +195,14 @@ it('requires an explicit operation for non-APQ forward actions and preserves act
   expect(explorationPresentationReady(forward)).toBe(false);
   const refused = render(forward);
   expect(refused).toContain('Could not continue exploring');
-  expect(refused).not.toContain('Perform the calculation');
+  expect(refused).not.toContain('Calculate</button>');
   const calculated: ExplorationView<PresentedLanguage> = {
     ...forward,
     choices: [{ ...forward.choices[0], presentation: { title: 'Compute the polygon area', operation: 'calculate' } }],
   };
   expect(explorationPresentationReady(calculated)).toBe(true);
   const markup = render(calculated);
-  expect(markup).toContain('Perform the calculation');
+  expect(markup).toContain('Calculate</button>');
   expect(markup).not.toContain('Could not continue exploring');
 });
 
@@ -208,7 +211,7 @@ it('does not call an empty pending or inconclusive view an established result', 
   for (const status of ['pending', 'inconclusive'] as const) {
     const markup = render({ ...presentedView(), status, openGoals: [], activeGoal: undefined, choices: [] });
     expect(markup).not.toContain('The requested quantity is established');
-    expect(markup).toContain('No proof steps have been performed yet.');
+    expect(markup).toContain(status === 'pending' ? 'Preparing ways to solve' : 'Checking has not yet established an available path');
   }
 });
 
@@ -249,15 +252,4 @@ it('draws only performed typed geometry, retaining the entire ordered polygon an
       points,
     ),
   ).toEqual([]);
-});
-
-it('preserves the existing APQ vocabulary and defaults without provider presentation fields', () => {
-  setAppLocale('en');
-  const { view } = readyExploration();
-  const choice = view.choices.find((candidate) => candidate.action.kind === 'common-height-area')!;
-  expect(choice.presentation).toBeUndefined();
-  expect(explorationPresentationReady(view)).toBe(true);
-  expect(explorationActionText(choice.action, view)).toBe('Area ratio of APQ and ABQ with a common altitude');
-  expect(explorationQuantityText({ kind: 'triangle-area', triangle: ['A', 'P', 'Q'] }, view)).toBe('Area of triangle APQ');
-  expect(explorationCues(view, [])).toEqual([]);
 });

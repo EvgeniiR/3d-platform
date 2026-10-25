@@ -72,14 +72,14 @@ describe('the prepared solution method', () => {
   it('preserves a newer method when an earlier save acknowledges the document', () => {
     const state = shownLesson();
     const saved = toDocumentState(state);
-    const changed = reducer(state, { type: 'set-solution-method', method: 'synthetic' });
+    const changed = reducer(state, { type: 'set-solution-method', method: 'coordinate' });
     const acknowledged = reducer(changed, {
       type: 'apply-saved',
       document: saved,
       base: state.revision,
       sourceDocumentId: state.documentId,
     });
-    expect(acknowledged.solutionMethod).toBe('synthetic');
+    expect(acknowledged.solutionMethod).toBe('coordinate');
     expect(acknowledged.revision).toBeGreaterThan(saved.revision);
     expect(acknowledged.hideAnswer).toBe(true);
   });
@@ -103,4 +103,28 @@ describe('the prepared solution method', () => {
       if (!parsed.ok) expect(parsed.errors.map((error) => error.path)).toContain('solutionMethod');
     },
   );
+
+  it('opens a fresh task with the geometric method where its kind has one, and the first method otherwise', () => {
+    let state = createInitialState();
+    expect(state).toMatchObject({ solutionMethod: 'synthetic', methodDefaulted: true });
+    state = reducer(state, { type: 'set-task-kind', kind: 'plane-equation' });
+    expect(state.solutionMethod).toBe('coordinate');
+    state = reducer(state, { type: 'set-task-kind', kind: 'segment-length' });
+    expect(state.solutionMethod).toBe('synthetic');
+  });
+
+  it('keeps a replacement of the default a default and a teacher choice a choice', () => {
+    const replaced = reducer(createInitialState(), { type: 'set-solution-method', method: 'coordinate', fallback: true });
+    expect(replaced).toMatchObject({ solutionMethod: 'coordinate', methodDefaulted: true });
+    expect(reducer(replaced, { type: 'set-task-kind', kind: 'segment-length' }).solutionMethod).toBe('synthetic');
+    const chosen = reducer(createInitialState(), { type: 'set-solution-method', method: 'coordinate' });
+    expect(chosen.methodDefaulted).toBe(false);
+    expect(reducer(chosen, { type: 'set-task-kind', kind: 'segment-length' }).solutionMethod).toBe('coordinate');
+  });
+
+  it('opens a saved document with the method it stores, never as a default', () => {
+    const stored = toDocumentState(reducer(createInitialState(), { type: 'set-solution-method', method: 'coordinate' }));
+    const opened = applyDocumentState(createInitialState(), stored);
+    expect(opened).toMatchObject({ solutionMethod: 'coordinate', methodDefaulted: false });
+  });
 });

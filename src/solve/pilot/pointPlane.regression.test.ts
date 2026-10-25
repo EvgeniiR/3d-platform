@@ -23,6 +23,10 @@ import type { SolveInput } from '../types';
 import { NOTE_BUDGET } from '../types';
 import { solvePointPlanePilot, type PointPlanePilotOutcome } from './pointPlane';
 import { referenceRuleAliases } from './referenceRuleAliases';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 type Proved = Extract<PointPlanePilotOutcome, { status: 'proved' }>;
 const CASES = ['school-pyramid4-centre-face-distance', 'school-pyramid4-far-vertex-face-distance'] as const;
@@ -265,7 +269,7 @@ describe('standalone square-pyramid point-plane pilot', () => {
   it('keeps proof IDs and exact values across RU/EN, plain numbers, common scale and ordinary units', () => {
     const scales: MeasureScale[] = [PLAIN_SCALE, SYMBOL_SCALE, ...(['mm', 'cm', 'dm', 'm'] as const).map(unitScale)];
     const baseline = prove(custom());
-    for (const locale of ['ru', 'en'] as const)
+    for (const locale of localesFor(localeTurn++))
       for (const scale of scales) {
         setAppLocale(locale);
         const proved = prove({ ...custom(), scale });

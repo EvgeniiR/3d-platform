@@ -4,6 +4,8 @@ import { extendTriangleTrace } from './sourceTriangleTraceClosure';
 import { extendNativeDirectionTrace } from './sourceNativeDirectionClosure';
 import { extendRegularFaceTrace } from './sourceRegularFaceClosure';
 import { extendTriangleParallelTrace } from './sourceTriangleParallelClosure';
+import { extendParallelogramDirectionTrace } from './sourceParallelogramDirectionClosure';
+import { extendKnownChordTrace } from './sourceKnownChordClosure';
 /** Source-face trace closure from checked Menelaus and parallelogram share theorems. */
 import { vEq } from '../../math/vec3';
 import { planeAnchors } from '../claim/planes';
@@ -75,6 +77,10 @@ export function sourceTraceSectionBoundaries(
         return extendParallelPlaneTrace(g, known, candidateInventory, index);
       case 6:
         return extendGivenDirectionFaceTrace(g, known, candidateInventory, index);
+      case 8:
+        return extendParallelogramDirectionTrace(g, known, candidateInventory, index);
+      case 9:
+        return extendKnownChordTrace(g, known, candidateInventory, index);
       default:
         return null;
     }
@@ -116,7 +122,7 @@ export function sourceTraceSectionBoundaries(
       if (path.length >= new Set(g.native.flat()).size + inventory.auxiliaries + inventory.goalCorners) continue;
       const children: Pending[] = [];
       const targets = new Set<string>();
-      for (let kind = 0; kind <= 7; kind++)
+      for (let kind = 0; kind <= 9; kind++)
         for (let index = 0; index <= limits.transitionAlternatives; index++) {
           try {
             const probe = state(path);

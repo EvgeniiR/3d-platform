@@ -74,7 +74,7 @@ describe('checked plane-separation fragments', () => {
       expect(fragment.lines).toHaveLength(incidenceSeparationProfile(f.root, new Map())!);
       expect(fragment.lines[0]).toMatch(/^P,Q\\in/);
       expect(fragment.lines[1]).toMatch(/^R\\notin/);
-      expect(fragment.lines[2]).toBe('R\\notin (PQ)');
+      expect(fragment.lines[2]).toBe('R\\notin PQ');
       fragment.lines.forEach((line) => expect(() => renderToString(line, { throwOnError: true })).not.toThrow());
       expect(fragment.notes.join(' ').length).toBeLessThanOrEqual(incidenceSeparationNoteProfile(f.root)!);
       expect(fragment.notes.join(' ').length).toBeLessThanOrEqual(340);

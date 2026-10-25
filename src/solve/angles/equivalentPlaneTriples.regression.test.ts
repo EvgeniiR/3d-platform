@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
+import { DEEP, sweepSize } from '../../test/deep.testSupport';
 import { setAppLocale } from '../../i18n/locale';
 import { templateScene } from '../../test/scenes';
 import { addPoint } from '../../model/sceneObjects';
@@ -26,9 +27,10 @@ afterEach(() => setAppLocale('ru'));
 it.each(definitions)(
   'derives native incidence from the authored $kind plane triple',
   async (def) => {
-    for (const scale of ['1/3', '4', 'sqrt(2)'])
+    // The default tier takes the scales 1/3 and sqrt(2) and every second order of the plane's points; `DEEP=1` takes all.
+    for (const scale of sweepSize(['1/3', 'sqrt(2)'], ['1/3', '4', 'sqrt(2)']))
       for (const renamed of [false, true])
-        for (const plane of orders)
+        for (const plane of orders.filter((_order, at) => DEEP || at % 2 === 0))
           for (const reverse of [false, true]) {
             await yieldSweep();
             let scene = templateScene('cube', { a: scale });

@@ -1,6 +1,8 @@
 import { observePhase } from '../observation';
 import { constructionGenerationStages } from '../planning/goalConstructions';
 import { recipeAlternatives } from '../planning/recipeAlternatives';
+import { withoutDisabledRecipes } from '../planning/techniques/legacy';
+import { NO_TECHNIQUES, planTechniques } from '../planning/techniques/plan';
 import {
   budgetConstructionSources,
   constructPointLineGoals,
@@ -99,10 +101,17 @@ export function preparePointLine(input: SolveInput): PointLinePreparation {
       allowBeyondSyllabus: false,
     });
     const generation = supportedGoalConstructions(constructPointLineGoals(base, question.point, question.line), POINT_LINE_RULES);
-    const specialized = planPointLine(immutable({ question, base, context, route: input.route }));
+    const specialized = withoutDisabledRecipes(planPointLine(immutable({ question, base, context, route: input.route })));
     if (new Set(specialized.map((recipe) => recipe.id)).size !== specialized.length)
       throw new Error('Point-line planner must declare uniquely named recipes');
-    let recipes: readonly DistanceRecipe[] = recipeAlternatives([...specialized, ...(!input.route ? generation.plans : [])]);
+    const techniques = input.route
+      ? NO_TECHNIQUES
+      : planTechniques({ kind: 'distance-point-line', point: question.point, line: question.line }, base, context, POINT_LINE_RULES);
+    let recipes: readonly DistanceRecipe[] = recipeAlternatives([
+      ...specialized,
+      ...techniques.plans,
+      ...(!input.route ? generation.plans : []),
+    ]);
     if (input.route) recipes = recipes.filter((recipe) => recipe.route && routeKey(recipe.route) === routeKey(input.route!));
     const sourceBudget = budgetConstructionSources(recipes, generation?.diagnostics);
     recipes = sourceBudget.plans;
@@ -110,7 +119,7 @@ export function preparePointLine(input: SolveInput): PointLinePreparation {
       return {
         status: 'outside-framework',
         reason: input.route ? 'route' : sourceBudget.diagnostics.unsearched ? 'generation-budget' : 'configuration',
-        ...(input.route ? {} : { generation: constructionGenerationStages(sourceBudget.diagnostics) }),
+        ...(input.route ? {} : { generation: [...constructionGenerationStages(sourceBudget.diagnostics), ...techniques.stages] }),
       };
     if (new Set(recipes.map((recipe) => recipe.id)).size !== recipes.length)
       throw new Error('Point-line planner must declare uniquely named recipes');
@@ -146,7 +155,7 @@ export function preparePointLine(input: SolveInput): PointLinePreparation {
     const recipeIds = recipes.map((recipe) => recipe.id).sort(compare);
     return immutable({
       status: 'ready',
-      generation: constructionGenerationStages(sourceBudget.diagnostics),
+      generation: [...constructionGenerationStages(sourceBudget.diagnostics), ...techniques.stages],
       question,
       context,
       plans,

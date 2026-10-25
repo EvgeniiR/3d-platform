@@ -63,7 +63,7 @@ export interface CorpusSnapshot {
 }
 
 /** Injectable boundaries let small failure tests exercise the same collector as the CLI. */
-interface CorpusServices {
+export interface CorpusServices {
   load: typeof loadLibraryTask;
   input: typeof taskSolveInput;
   options: typeof getMethodOptions;
@@ -156,8 +156,16 @@ function emptyRecord(task: LibraryTask, method: SolutionMethod, status: CorpusSt
 
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** All four methods, including off-scope refusals; never drops a task that fails to load. */
-export function collectCorpus(tasks: readonly LibraryTask[] = LIBRARY, overrides: Partial<CorpusServices> = {}): CorpusSnapshot {
+/**
+ * All four methods, including off-scope refusals; never drops a task that fails to load. A `methods` subset
+ * solves only those methods, each once and without the method registry (which solves all four to word its refusals),
+ * the way the measurement grid runs the synthetic method alone.
+ */
+export function collectCorpus(
+  tasks: readonly LibraryTask[] = LIBRARY,
+  overrides: Partial<CorpusServices> = {},
+  methods: readonly SolutionMethod[] = CORPUS_METHODS,
+): CorpusSnapshot {
   const api = { ...services, ...overrides };
   const previousLocale = appLocale();
   setAppLocale('ru');
@@ -179,14 +187,31 @@ export function collectCorpus(tasks: readonly LibraryTask[] = LIBRARY, overrides
         });
         if (!input) throw new Error('Task scene does not resolve to a solver input');
         stage = 'error';
-        const options = api.options(task.kind, input);
+        const solved = new Map<SolutionMethod, ReturnType<typeof solve>>();
+        const options: Pick<ReturnType<typeof getMethodOptions>[number], 'method' | 'available' | 'reason' | 'failure' | 'search'>[] =
+          methods === CORPUS_METHODS
+            ? api.options(task.kind, input)
+            : methods.map((method) => {
+                const outcome = api.solve(task.kind, { ...input, method, scale: null });
+                solved.set(method, outcome);
+                if (outcome.ok) return { method, available: true, ...(outcome.search ? { search: outcome.search } : {}) };
+                return {
+                  method,
+                  available: false,
+                  reason: outcome.error,
+                  ...(outcome.reason === 'internal-error'
+                    ? { failure: { reason: outcome.reason, ...(outcome.detail ? { detail: outcome.detail } : {}) } }
+                    : {}),
+                  ...(outcome.search ? { search: outcome.search } : {}),
+                };
+              });
         const scope = (method: SolutionMethod): NonNullable<CorpusRecord['scope']> =>
           !KIND_METHODS[task.kind].includes(method)
             ? 'kind-outside-method'
             : method !== 'coordinate' && usesBodyFormulas(task.kind, input.targets?.[task.kind] ?? FIGURE_TARGET)
               ? 'body-formulas'
               : 'in-scope';
-        for (const method of CORPUS_METHODS) {
+        for (const method of methods) {
           try {
             const option = options.find((candidate) => candidate.method === method);
             if (!option) throw new Error(`Method registry omitted ${method}`);
@@ -203,7 +228,7 @@ export function collectCorpus(tasks: readonly LibraryTask[] = LIBRARY, overrides
               });
               continue;
             }
-            const result = api.solve(task.kind, { ...input, method, scale: null });
+            const result = solved.get(method) ?? api.solve(task.kind, { ...input, method, scale: null });
             // A failure after the registry advertised support is an error, not a refusal.
             if (!result.ok) throw new Error(result.error);
             const solution = result.solution;
@@ -244,13 +269,13 @@ export function collectCorpus(tasks: readonly LibraryTask[] = LIBRARY, overrides
           }
         }
       } catch (error) {
-        for (const method of CORPUS_METHODS) records.push(emptyRecord(task, method, stage, errorMessage(error)));
+        for (const method of methods) records.push(emptyRecord(task, method, stage, errorMessage(error)));
       }
     }
     return {
       schemaVersion: 1,
       locale: 'ru',
-      methods: CORPUS_METHODS,
+      methods,
       records,
       tuples: records.map((r) => [r.task, r.method, r.kind, r.status, r.stepCount]),
     };

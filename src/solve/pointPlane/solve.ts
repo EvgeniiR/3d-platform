@@ -1,8 +1,9 @@
+import { competeTiered } from '../planning/techniques/tiers';
 import { publishPointPlaneArgument } from './publish';
 import { constructionSchedule } from '../planning/constructionSchedule';
 /** Registry-injected point-plane adapter. Semantic output is finished once by the production boundary. */
 import { radEq, type Rad } from '../../math/rad';
-import { compete, type CandidateAccounting, type ProofSelection } from '../claim/competition';
+import type { CandidateAccounting, ProofSelection } from '../claim/competition';
 import { presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import { planeTriple } from '../claim/planes';
 import { stableKey } from '../claim/identity';
@@ -27,7 +28,6 @@ import { preparePointPlane, type PointPlanePreparation, type PreparedPointPlaneT
 import { pointPlaneMethodPolicy } from './pointPlaneMethodPolicy';
 import { POINT_PLANE_RENDER_POLICY, renderPointPlaneSolution } from './templates';
 import { DISTANCE_RENDER_POLICY } from '../templates/distanceMath';
-import { recipeFamily } from '../planning/recipeAlternatives';
 import { focusRules } from '../planning/focus';
 import { focusPointPlaneRules } from './ruleDemands';
 import { rulesForPointPlaneStrategy, type PointPlaneArgumentPlan } from './strategies';
@@ -39,7 +39,6 @@ export interface PointPlaneSolveOptions {
 }
 interface PlanDiagnostic {
   readonly recipe?: string;
-  readonly auxiliaryAllowance?: 4;
   readonly argumentPlan: PointPlaneArgumentPlan;
   readonly allocatedLimits: SearchLimits;
   readonly execution?: SearchExecution;
@@ -131,7 +130,7 @@ export function solvePreparedPointPlane(task: PreparedPointPlaneTask, options: P
     return { status: 'invalid-input', reason: 'definitions' };
   // Preserve this adapter's existing invalid-budget argument behavior.
   searchLimits(options.limits);
-  const searched = compete<Rad>({
+  const searched = competeTiered<Rad>('pointPlane', {
     plans: plans.map((prepared) => {
       const { snapshot, roles, strategy, argumentPlan } = prepared;
       return {
@@ -149,11 +148,6 @@ export function solvePreparedPointPlane(task: PreparedPointPlaneTask, options: P
               rulesForPointPlaneStrategy(strategy, argumentPlan, options.rules, snapshot.figure),
               options.rules,
             ),
-        ...(prepared.recipe &&
-        recipeFamily(prepared.recipe.id) === 'point-plane.generic-projection' &&
-        prepared.recipe.auxiliaryAllowance === 4
-          ? { auxiliaryAllowance: 4 as const }
-          : {}),
         goalPolicy: pointPlaneMethodPolicy(snapshot, { point: roles.target, plane: roles.targetPlane }, argumentPlan),
         goal: (claim) => claim.kind === 'distance-sq' && claim.point === roles.target && claim.plane === roles.targetPlane,
       };
@@ -208,9 +202,7 @@ export function solvePreparedPointPlane(task: PreparedPointPlaneTask, options: P
             checkedProof,
           }
         : { reason: found.reason }),
-      ...(prepared.recipe
-        ? { recipe: prepared.recipe.id, ...(prepared.recipe.auxiliaryAllowance === 4 ? { auxiliaryAllowance: 4 as const } : {}) }
-        : {}),
+      ...(prepared.recipe ? { recipe: prepared.recipe.id } : {}),
     };
   });
   if (result.status === 'not-found')

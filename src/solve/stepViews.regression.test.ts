@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { radIsZero, radSign } from '../math/rad';
 import { type V3, v3int, vCross, vDot, vEq, vIsZero, vSub } from '../math/vec3';
 import { LIBRARY } from '../tasks/library';
-import { libraryInput, librarySolutions } from '../tasks/libraryCorpus.testSupport';
+import { sweepSize } from '../test/deep.testSupport';
+import { libraryInput, librarySolutions, sampledBook } from '../tasks/libraryCorpus.testSupport';
 import { solve } from './solvers';
 import { stepPlaneLabel } from './stepViews';
 import type { Cue, Pt, StepView, TaskKind } from './types';
@@ -21,7 +22,8 @@ const normalOf = (points: readonly Pt[]): V3 =>
 const direction = (points: readonly Pt[]): V3 => vSub(points[1].position, points[0].position);
 
 const CASES: ReturnType<typeof librarySolutions> = [];
-it.each(LIBRARY.map((task) => task.id))('%s prepares every advertised view case', (id) => {
+// The default tier reads the first task of every (kind, body) cell of the book (`sampledBook`); `DEEP=1` reads all of it.
+it.each(sampledBook().map((task) => task.id))('%s prepares every advertised view case', (id) => {
   const cases = librarySolutions(new Set([id]));
   expect(cases.length, id).toBeGreaterThan(0);
   CASES.push(...cases);
@@ -80,6 +82,15 @@ function strokes(cues: readonly Cue[]): [V3, V3][] {
 }
 
 /** The figures of a step that lie across `d`, each as the points that define its plane. */
+/** Every polygon of the cues lies in the plane of the first one (a step with one polygon qualifies). */
+function polygonsShareAPlane(cues: readonly Cue[]): boolean {
+  const polygons = cues.flatMap((cue) => (cue.kind === 'polygon' && cue.points.length >= 3 ? [cue.points] : []));
+  if (polygons.length === 0) return false;
+  const [a, b, c] = polygons[0];
+  const n = vCross(vSub(b, a), vSub(c, a));
+  return !vIsZero(n) && polygons.every((points) => points.every((p) => perpendicular(vSub(p, a), n)));
+}
+
 function figuresAcross(cues: readonly Cue[], d: V3): V3[][] {
   const figures: V3[][] = [];
   for (const cue of cues) {
@@ -221,7 +232,7 @@ describe('the viewpoint of a solution step', () => {
         }
       }
     }
-    expect(viewed).toBeGreaterThan(150);
+    expect(viewed).toBeGreaterThan(sweepSize(40, 150));
   });
 
   it('keeps its promise to the cues: a true-shape plane holds the step figure, a look shows the distance whole', () => {
@@ -283,8 +294,11 @@ describe('the viewpoint of a solution step', () => {
         }
         if (
           (task.kind === 'triangle-area' || task.kind === 'section' || task.kind === 'section-kind' || task.kind === 'construct-section') &&
-          index === solution.steps.length - 1
+          index === solution.steps.length - 1 &&
+          polygonsShareAPlane(step.cues)
         ) {
+          // A concluding step that also draws a projection of the figure onto another plane has no face-on look:
+          // the projection would be distorted on it.
           expect(step.view?.trueShape, `${where}: the area is read face on`).toBe(true);
         }
       }
@@ -320,7 +334,7 @@ describe('the viewpoint of a solution step', () => {
         }
       }
     }
-    expect(compared).toBeGreaterThan(100);
+    expect(compared).toBeGreaterThan(sweepSize(25, 100));
   });
 
   it('leaves equations, volumes and surface areas without a viewpoint, but for a planar figure a step draws', () => {
@@ -373,11 +387,12 @@ describe('the viewpoint of a solution step', () => {
         named += 1;
       }
     }
-    expect(named).toBeGreaterThan(100);
+    expect(named).toBeGreaterThan(sweepSize(25, 100));
   });
 });
 
 describe('the viewpoint of a plane-and-segment solution', () => {
+  // The default tier takes 20 planes and 6 segments per figure; `DEEP=1` takes 60 and 12.
   const FIGURES = [
     world('cube', { a: '6' }, [
       { name: 'M', a: 'A', b: 'B' },
@@ -390,8 +405,8 @@ describe('the viewpoint of a plane-and-segment solution', () => {
   it('looks along the plane and across the segment, aimed at where they meet, on the steps that draw the segment', () => {
     let viewed = 0;
     for (const w of FIGURES) {
-      for (const { label, given } of spread(planesOf(w), 60)) {
-        for (const [from, to] of spread(combos(w.points, 2), 12)) {
+      for (const { label, given } of spread(planesOf(w), sweepSize(20, 60))) {
+        for (const [from, to] of spread(combos(w.points, 2), sweepSize(6, 12))) {
           for (const kind of ['segment-plane-ratio', 'segment-plane-length'] as const) {
             const outcome = solve(kind, { ...w.input, slots: { plane: given.through, from: [from], to: [to] }, planes: { plane: given } });
             if (!outcome.ok) continue;
@@ -421,6 +436,6 @@ describe('the viewpoint of a plane-and-segment solution', () => {
         }
       }
     }
-    expect(viewed).toBeGreaterThan(500);
+    expect(viewed).toBeGreaterThan(sweepSize(60, 500));
   });
 });

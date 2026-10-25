@@ -177,9 +177,10 @@ test('keeping what was built ends the offer and leaves the drawing as it is', as
   await expect(offer(page)).toHaveCount(0);
   await openObjectCatalog(page);
   await expect(page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row')).toHaveCount(1);
-  // The question as read outside the walkthrough changed with the segment: the next walkthrough
-  // starts afresh, and the column says it was the drawing, not the task, that changed.
-  await expect(page.getByTestId('walkthrough-hint')).toContainText('Чертёж изменился — разбор начнётся с первого шага.');
+  // The segment is a construction the task does not name: the solution stays with the original
+  // question (D-024, D-099), so the next walkthrough goes on from the step reached, as after Remove.
+  await expect(page.getByTestId('walkthrough-hint')).toContainText('Разбор продолжится с шага 3 из');
+  await expect(page.getByTestId('walkthrough-hint')).not.toContainText('Чертёж изменился');
 });
 
 test('an unchanged drawing leaves no row on the card and no offer on the strip', async ({ page }) => {

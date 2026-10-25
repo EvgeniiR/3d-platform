@@ -1,15 +1,16 @@
 /**
  * The orthographic drawing built along a solution step's own direction (“Show in a plane”), checked over every step of the library that promises a plane in true shape.
  */
+import { sweepSize } from '../test/deep.testSupport';
 import { describe, expect, it } from 'vitest';
 import { vApprox, type V3 } from '../math/vec3';
 import { projectionLabels } from '../model/projection';
-import { librarySolutions } from '../tasks/libraryCorpus.testSupport';
+import { sampledLibrarySolutionsYielding } from '../tasks/libraryCorpus.testSupport';
 import type { Cue } from '../solve/types';
 import { project, spaceToFlat, type DirectionBase } from './project';
 import { cross, dot, length, sub, type Vec } from './vec';
 
-const CASES = librarySolutions();
+const CASES = await sampledLibrarySolutionsYielding();
 
 /** The points of the figures a step draws in its own plane: its angles and its polygons. */
 function figurePoints(cues: readonly Cue[]): V3[][] {
@@ -58,7 +59,7 @@ describe('the drawing along a step direction', () => {
         steps += 1;
       }
     }
-    expect(steps).toBeGreaterThan(80);
+    expect(steps).toBeGreaterThan(sweepSize(20, 80));
   });
 
   it('labels exactly as a face base does: lines in the plane keep their length, points in it have no height', () => {
@@ -78,6 +79,6 @@ describe('the drawing along a step direction', () => {
         checked += 1;
       }
     }
-    expect(checked).toBeGreaterThan(20);
+    expect(checked).toBeGreaterThan(sweepSize(5, 20));
   });
 });

@@ -1,6 +1,10 @@
 import { tetrahedronRegularityPremises, figureCapabilities } from '../rules/figureCapabilities';
-import { appendNativeAltitude, appendNativeChord, appendDivisionRightTriangle } from './nativeMetric';
-import { appendGeneralNativeLength, appendGeneralOrthogonal } from './generalMetric';
+import { appendNativeAltitude, appendNativeChord, appendDivisionRightTriangle, appendStructuralLength, regularBases } from './nativeMetric';
+import { figureStructure } from './structure/figureStructure';
+import { structuralIndex } from './structure/index';
+import type { StructuralIndex } from './structure/types';
+import { appendGeneralHeight, appendGeneralNativeLength, appendGeneralOrthogonal } from './generalMetric';
+import { appendParallelNormal, appendStructuralOrthogonal, appendTwoDirectionsNormal } from './schoolConstructions';
 import { inverseBoxDemands } from './inverseDimensionDemands';
 import { figureFaces, figureVertices, tetrahedronEdges } from '../claim/sectionTruth';
 import { directedScaleValue } from '../rules/sectionRatios';
@@ -8,7 +12,7 @@ import { planeTriple } from '../claim/planes';
 /** Finite school metric spines shared by bounded theorem planners; this module never executes proof search. */
 import { RAD_ONE, radEq, radIsZero, radFromRat, radSub, radMul, type Rad } from '../../math/rad';
 import { rat } from '../../math/rational';
-import { vDot, vCross, vEq, vIsZero, vLenSq, vSub } from '../../math/vec3';
+import { vDot, vCross, vEq, vIsZero, vLenSq, vSub, type V3 } from '../../math/vec3';
 import { auxiliaryId, compare, factKey, immutable, planeId, stableKey } from '../claim/identity';
 import { resolvePoint } from '../claim/truth';
 import type {
@@ -34,8 +38,20 @@ export const orthogonalDemand = (first: LineRef, second: LineRef): ClaimDemand =
   first: metricLine(...first),
   second: metricLine(...second),
 });
+const orthogonalKey = (first: LineRef, second: LineRef) =>
+  stableKey([metricLine(...first), metricLine(...second)].sort((a, b) => compare(stableKey(a), stableKey(b))));
 const sameLine = (first: LineRef, second: LineRef) => stableKey(metricLine(...first)) === stableKey(metricLine(...second));
 type Division = Extract<ClaimDemand, { kind: 'division' }>;
+
+const vEqOrNull = (a: V3 | null, b: V3 | null): boolean => !!a && !!b && vEq(a, b);
+/** Makes `target` hold exactly the entries of `source`. */
+function replaceAll<K, V>(target: Map<K, V>, source: ReadonlyMap<K, V>): void;
+function replaceAll<K>(target: Set<K>, source: ReadonlySet<K>): void;
+function replaceAll(target: Map<unknown, unknown> | Set<unknown>, source: ReadonlyMap<unknown, unknown> | ReadonlySet<unknown>): void {
+  target.clear();
+  if (target instanceof Map) for (const [key, value] of source as ReadonlyMap<unknown, unknown>) target.set(key, value);
+  else for (const key of source as ReadonlySet<unknown>) target.add(key);
+}
 
 export class MetricSpine {
   readonly auxiliaries: Record<string, Omit<PointRecord, 'origin'> & { readonly origin: 'auxiliary' }> = {};
@@ -48,11 +64,30 @@ export class MetricSpine {
   private readonly activeOrthogonals = new Set<string>();
   private readonly constructed = new Set<string>();
   private readonly divisions = new Map<string, Division>();
+  private readonly normalMemo = new Map<string, 'active' | boolean>();
+  /** How many fact techniques of `schoolConstructions` are open on this spine; they stop at a small depth. */
+  techniqueDepth = 0;
+  /** Probes the structural techniques may still spend on the claim they are deciding; forks share it. */
+  techniqueBudget: { left: number } | null = null;
+  /** Perpendicularity claims open on this spine, including the one being decided. */
+  get openOrthogonals(): number {
+    return this.activeOrthogonals.size;
+  }
   private readonly native: ReadonlySet<string>;
 
+  /**
+   * `structural` adds the fact techniques that derive from the structural index (planar right angles, normals of planes,
+   * three perpendiculars, parallel transfers, right corners, isosceles altitudes) after the figure-specific derivations.
+   * They emit rules that not every family registers, so a family opts in with the rules it registers, and as a second
+   * attempt after a plan on a plain spine fails: inside the older derivations a technique can displace a shorter route.
+   * `rules` (the ids a family registers) makes a structural fact technique whose derivation uses an unregistered rule fail
+   * and leave nothing behind, so the next technique is tried instead of the plan being refused afterwards.
+   */
   constructor(
     readonly base: ProofSnapshot,
     readonly reuseMeasuredTriangles = false,
+    readonly structural = false,
+    readonly rules: ReadonlySet<string> | null = null,
   ) {
     this.planes = { ...base.planes };
     if (base.figure?.kind === 'six-edge-tetrahedron' && figureCapabilities(base.figure)?.kind === 'regular-tetrahedron') {
@@ -77,7 +112,7 @@ export class MetricSpine {
   }
   /** A competing construction owns its caches, points and theorem requests. */
   fork(reuseMeasuredTriangles = this.reuseMeasuredTriangles): MetricSpine {
-    const result = new MetricSpine(this.base, reuseMeasuredTriangles);
+    const result = new MetricSpine(this.base, reuseMeasuredTriangles, this.structural, this.rules);
     Object.assign(result.auxiliaries, this.auxiliaries);
     Object.assign(result.planes, this.planes);
     result.demands.length = 0;
@@ -88,7 +123,50 @@ export class MetricSpine {
     for (const key of this.members) result.members.add(key);
     for (const key of this.constructed) result.constructed.add(key);
     for (const [key, value] of this.divisions) result.divisions.set(key, value);
+    for (const [key, value] of this.normalMemo) result.normalMemo.set(key, value);
+    // A fork continues the claims that are open, so its own justification cannot lean on them.
+    for (const key of this.activeOrthogonals) result.activeOrthogonals.add(key);
+    result.techniqueDepth = this.techniqueDepth;
+    result.techniqueBudget = this.techniqueBudget;
     return result;
+  }
+  /** Runs `attempt` on a fork: its value and the number of demands it added; this spine is untouched. */
+  probe<T>(attempt: (spine: MetricSpine) => T): { readonly value: T; readonly cost: number } {
+    const fork = this.fork(),
+      before = fork.demands.length;
+    const value = attempt(fork);
+    return { value, cost: fork.demands.length - before };
+  }
+  /**
+   * Runs a structural fact technique: with a rule set the attempt runs on a fork that this spine adopts only if it succeeded
+   * and every theorem it added is registered; otherwise (and always without a rule set) it runs on this spine as it is.
+   */
+  guarded(attempt: (spine: MetricSpine) => boolean): boolean {
+    const rules = this.rules;
+    if (!rules) return attempt(this);
+    const fork = this.fork(),
+      start = fork.demands.length;
+    if (!attempt(fork) || fork.demands.slice(start).some(({ binding }) => !rules.has(binding.kind))) return false;
+    this.adopt(fork);
+    return true;
+  }
+  /** Takes over the state of a fork of this spine. */
+  private adopt(fork: MetricSpine): void {
+    Object.assign(this.auxiliaries, fork.auxiliaries);
+    Object.assign(this.planes, fork.planes);
+    this.demands.length = 0;
+    this.demands.push(...fork.demands);
+    this.reindexDemands();
+    replaceAll(this.measuredSegments, fork.measuredSegments);
+    replaceAll(this.metrics, fork.metrics);
+    replaceAll(this.divisions, fork.divisions);
+    replaceAll(this.normalMemo, fork.normalMemo);
+    replaceAll(this.members, fork.members);
+    replaceAll(this.constructed, fork.constructed);
+  }
+  /** Runs `attempt` on a fork first and on this spine only when it succeeds, so a failed attempt leaves no demands. */
+  commit(attempt: (spine: MetricSpine) => boolean): boolean {
+    return attempt(this.fork()) && attempt(this);
   }
   get snapshot(): ProofSnapshot {
     return { ...this.base, points: { ...this.base.points, ...this.auxiliaries }, planes: this.planes };
@@ -224,19 +302,17 @@ export class MetricSpine {
     this.constructed.add(point);
     return true;
   }
+  /** What the figure's definition states: faces, regular rings, lateral edges and normals. */
+  get structure() {
+    return figureStructure(this.base.figure);
+  }
+  /** Exact truth over the given points of the base snapshot and the canonical constructible points. */
+  get index(): StructuralIndex {
+    return structuralIndex(this.base);
+  }
+  /** The cycles whose regularity the figure's definition states. */
   private cycles(): readonly Cycle[] {
-    const f = figureCapabilities(this.base.figure);
-    return !f
-      ? []
-      : f.kind === 'regular-prism'
-        ? [f.bottom, f.top]
-        : f.kind === 'regular-pyramid'
-          ? [f.base]
-          : f.kind === 'regular-tetrahedron'
-            ? f.vertices.map((omitted) => f.vertices.filter((point) => point !== omitted))
-            : f.kind === 'regular-octahedron'
-              ? [f.equator, [f.poles[0], f.equator[0], f.poles[1], f.equator[2]], [f.poles[0], f.equator[1], f.poles[1], f.equator[3]]]
-              : [];
+    return this.structure.rings.filter((ring) => ring.stated).map((ring) => ring.cycle);
   }
   noncollinear(a: string, b: string, c: string): boolean {
     const points = [a, b, c].map((point) => resolvePoint(this.snapshot, point));
@@ -304,16 +380,10 @@ export class MetricSpine {
     return true;
   }
   private face(plane: string): Cycle | null {
-    const triple = planeTriple(this, plane),
-      f = figureCapabilities(this.base.figure);
-    if (!triple || !f) return null;
-    const faces: readonly Cycle[] =
-      f.kind === 'general-prism' || f.kind === 'general-pyramid'
-        ? figureFaces(f)
-        : f.kind === 'box' || f.kind === 'regular-prism'
-          ? [f.bottom, f.top, ...f.bottom.map((a, i) => [a, f.bottom[(i + 1) % f.bottom.length], f.top[(i + 1) % f.top.length], f.top[i]])]
-          : [...this.cycles()];
-    return faces.find((cycle) => triple.every((point) => cycle.includes(point))) ?? null;
+    const triple = planeTriple(this, plane);
+    if (!triple) return null;
+    const { faces, rings } = this.structure;
+    return [...faces, ...rings.map((ring) => ring.cycle)].find((cycle) => triple.every((point) => cycle.includes(point))) ?? null;
   }
   contained(carrier: LineRef, plane: string): boolean {
     if (!carrier.every((point) => this.membership(point, { kind: 'plane', plane }))) return false;
@@ -322,6 +392,91 @@ export class MetricSpine {
       ...this.evidence(carrier),
     ]);
     return true;
+  }
+  /**
+   * `line` is perpendicular to `plane` (a through-points record), by the first technique that applies: a normal the
+   * figure's definition states, a parallel to a justified normal, two intersecting lines of the plane perpendicular to
+   * it. The demands of the justification are appended; a failed claim may leave some, so callers try it on a fork.
+   */
+  normal(line: LineRef, plane: string): boolean {
+    line = metricLine(...line);
+    const key = stableKey([line, plane]);
+    if (this.normalMemo.has(key)) return this.normalMemo.get(key) === true;
+    this.normalMemo.set(key, 'active');
+    const success =
+      this.definedNormal(metricLine(...line), plane) ||
+      (this.structural &&
+        (this.guarded((s) => appendParallelNormal(s, line, plane)) || this.guarded((s) => appendTwoDirectionsNormal(s, line, plane))));
+    if (success) this.normalMemo.set(key, true);
+    else this.normalMemo.delete(key);
+    return success;
+  }
+  /** A normal the figure's definition states (or the height of a regular tetrahedron), with the demands that admit it. */
+  definedNormal(line: LineRef, plane: string): boolean {
+    const triple = planeTriple(this, plane),
+      f = figureCapabilities(this.base.figure);
+    if (!triple) return false;
+    for (const n of this.structure.normals) {
+      if (!sameLine(n.line, line) || !triple.every((point) => n.ring.includes(point))) continue;
+      if (n.source === 'box-edge' || n.source === 'prism-lateral') return true;
+      if (n.source === 'pyramid-axis' && f?.kind === 'regular-pyramid' && plane === f.basePlane && line.includes(f.apex)) {
+        const centre = this.centre(
+          n.ring,
+          line.find((end) => end !== f.apex),
+        );
+        if (!sameLine(line, [f.apex, centre])) continue;
+        if (f.mode === 'side-height') this.pyramidHeight(centre);
+        else this.heightDirection(centre);
+        return true;
+      }
+      if (n.source === 'general-height') {
+        const height = appendGeneralHeight(this);
+        if (height && height.plane === plane && sameLine(line, [height.apex, height.foot])) return true;
+      }
+    }
+    // The height of a regular tetrahedron falls on the centre of the opposite face.
+    if (f?.kind === 'regular-tetrahedron')
+      for (const apex of f.vertices) {
+        const face = f.vertices.filter((point) => point !== apex);
+        if (!line.includes(apex) || !triple.every((point) => face.includes(point))) continue;
+        const centre = this.centre(face);
+        if (!sameLine(line, [apex, centre])) continue;
+        this.add({ kind: 'pyramid.height-direction', apex, centre, base: plane }, [{ kind: 'polygon-centre', point: centre, cycle: face }]);
+        return true;
+      }
+    return false;
+  }
+  /**
+   * The foot of the perpendicular from `point` to `plane` when it is a point of the index (a given point, an edge
+   * midpoint or a centre), with the demands that make it the foot; `null` when it is not derivable. `as` is the point's other
+   * name when the caller built it from other points.
+   */
+  foot(point: string, plane: string, as?: string): string | null {
+    const triple = planeTriple(this, plane),
+      at = triple ? this.index.foot(point, triple) : null,
+      // `as` names the foot by another construction of the same point (a centre built from a side midpoint).
+      named = as && at && vEqOrNull(this.index.position(as), this.index.position(at)) ? as : null,
+      foot = named ?? (at ? this.indexPoint(at) : null);
+    if (!foot) return null;
+    if (!this.membership(foot, { kind: 'plane', plane })) return null;
+    if (foot === point) return foot;
+    const carrier = metricLine(point, foot);
+    if (!this.normal(carrier, plane)) return null;
+    this.add({ kind: 'projection.foot-plane', point, plane, foot }, [
+      { kind: 'in-plane', point: foot, plane },
+      { kind: 'line-perp-plane', line: carrier, plane },
+    ]);
+    return foot;
+  }
+  /** The id of an index point in this spine: a given point, or the auxiliary built from its canonical definition. */
+  indexPoint(id: string): string | null {
+    const { virtual, canonical } = this.index;
+    id = canonical(id);
+    const definition = virtual.get(id);
+    if (!definition) return this.base.points[id] ? id : null;
+    if (definition.kind === 'division' && virtual.has(canonical(definition.b)) && !this.indexPoint(definition.b)) return null;
+    const point = this.addAux(definition, 'M');
+    return this.construct(point) ? point : null;
   }
   /** A subcarrier needs two proved memberships, never a coordinate direction match. */
   parallelOnLine(first: LineRef, second: LineRef): boolean {
@@ -336,11 +491,14 @@ export class MetricSpine {
     return true;
   }
   orthogonal(first: LineRef, second: LineRef): boolean {
-    const key = stableKey([metricLine(...first), metricLine(...second)].sort((a, b) => compare(stableKey(a), stableKey(b))));
-    if (this.activeOrthogonals.has(key)) return false;
+    return !this.activeOrthogonals.has(orthogonalKey(first, second)) && this.claiming(first, second, () => this.orthogonalSpine(first, second));
+  }
+  /** Runs `attempt` with the perpendicularity of the two lines open, so that its justification cannot lean on the claim itself. */
+  claiming<T>(first: LineRef, second: LineRef, attempt: () => T): T {
+    const key = orthogonalKey(first, second);
     this.activeOrthogonals.add(key);
     try {
-      return this.orthogonalSpine(first, second);
+      return attempt();
     } finally {
       this.activeOrthogonals.delete(key);
     }
@@ -400,13 +558,14 @@ export class MetricSpine {
         }
       }
     }
-    if (f.kind === 'regular-prism')
+    const prismNormals = this.structure.normals.filter((n) => n.source === 'prism-lateral');
+    if (prismNormals.length > 0)
       for (const [normal, inPlane] of [
         [first, second],
         [second, first],
       ] as const) {
-        if (!f.bottom.some((point, i) => sameLine(normal, [point, f.top[i]]))) continue;
-        for (const cycle of [f.bottom, f.top]) {
+        if (!prismNormals.some((n) => sameLine(normal, n.line))) continue;
+        for (const cycle of regularBases(this.base)) {
           const plane = this.carrier(cycle.slice(0, 3) as unknown as Triple);
           if (this.contained(inPlane, plane)) {
             this.add({ kind: 'perpendicular.plane-direction', normal, line: inPlane, plane }, [
@@ -453,7 +612,7 @@ export class MetricSpine {
       }
     }
     // A square source supplies the right angle between its adjacent native sides.
-    return this.cycles().some(
+    const adjacent = this.cycles().some(
       (cycle) =>
         cycle.length === 4 &&
         cycle.some(
@@ -462,31 +621,58 @@ export class MetricSpine {
             (sameLine(second, [point, cycle[(i + 1) % 4]]) && sameLine(first, [cycle[(i + 1) % 4], cycle[(i + 2) % 4]])),
         ),
     );
+    // Where no derivation above applies, the structural fact techniques decide.
+    return adjacent || (this.structural && this.guarded((s) => appendStructuralOrthogonal(s, first, second)));
   }
+  /**
+   * The corners of a box as bit tuples, one bit per class of parallel edges (the figure's `parallelClasses`): a vertex
+   * flips the bit of the class of every edge walked from the first vertex. Empty unless the definition makes the edge
+   * classes mutually perpendicular.
+   */
   private boxBits(): Map<string, readonly number[]> {
-    const f = figureCapabilities(this.base.figure);
-    if (f?.kind !== 'box') return new Map();
-    const ring = [
-      [0, 0],
-      [1, 0],
-      [1, 1],
-      [0, 1],
-    ];
-    return new Map<string, readonly number[]>([
-      ...f.bottom.map((point, i) => [point, [...ring[i], 0]] as const),
-      ...f.top.map((point, i) => [point, [...ring[i], 1]] as const),
-    ]);
+    const { normals, parallelClasses } = this.structure,
+      vertices = [...this.native];
+    if (!normals.some((normal) => normal.source === 'box-edge') || parallelClasses.length !== 3 || vertices.length === 0) return new Map();
+    const edges = parallelClasses.flatMap((edges, axis) => edges.map((edge) => ({ edge, axis })));
+    const bits = new Map<string, number[]>([[vertices[0], [0, 0, 0]]]);
+    for (const at of bits.keys())
+      for (const { edge, axis } of edges) {
+        const next = edge[0] === at ? edge[1] : edge[1] === at ? edge[0] : null;
+        if (next === null || bits.has(next)) continue;
+        bits.set(
+          next,
+          bits.get(at)!.map((value, i) => (i === axis ? 1 - value : value)),
+        );
+      }
+    return new Map(vertices.map((vertex) => [vertex, bits.get(vertex)!] as const));
   }
-  centre(cycle: Cycle): string {
+  /** The centre of a regular polygon; `preferred` is the point that must be it when it is a division of a vertex and a side midpoint (the index names a triangle's centre so). */
+  centre(cycle: Cycle, preferred?: string): string {
     let medianMidpoint: string | undefined;
-    const existing =
+    const given = cycle.length === 3 && preferred ? this.division(preferred) : null,
+      named = given && radEq(given.t, radFromRat(rat(2, 3))) ? this.division(given.b) : null,
+      preferredMidpoint = named && radEq(named.t, HALF) && cycle.includes(given!.a) && !cycle.includes(given!.b) ? given!.b : undefined;
+    // A centre already built keeps its median: a second one would be the same point under another name.
+    const builtMidpoint =
       cycle.length === 3
         ? Object.keys(this.snapshot.points)
+            .sort(compare)
+            .flatMap((point) => {
+              const d = this.division(point),
+                m = d && radEq(d.t, radFromRat(rat(2, 3))) && cycle.includes(d.a) ? this.division(d.b) : null;
+              return m && radEq(m.t, HALF) && cycle.includes(m.a) && cycle.includes(m.b) && ![m.a, m.b].includes(d!.a) ? [d!.b] : [];
+            })[0]
+        : undefined;
+    const existing =
+      cycle.length === 3
+        ? (preferredMidpoint ??
+          builtMidpoint ??
+          Object.keys(this.snapshot.points)
             .sort(compare)
             .find((point) => {
               const d = this.division(point);
               return !!d && cycle.includes(d.a) && cycle.includes(d.b) && radEq(d.t, HALF);
-            })
+            }))
         : Object.keys(this.snapshot.points)
             .sort(compare)
             .find((point) => {
@@ -613,12 +799,26 @@ export class MetricSpine {
       state = this.metrics.get(id);
     if (state === 'active' || state === 'proved') return state === 'proved';
     this.metrics.set(id, 'active');
-    const success = this.lengthSpine(a, b);
+    const success = this.lengthSpine(a, b) || (this.structural && this.guarded((s) => appendStructuralLength(s, a, b)));
     this.metrics.set(id, success ? 'proved' : 'unsupported');
     if (success) this.measuredSegments.set(id, metricLine(a, b));
     return success;
   }
   /** Only a requested segment explores this finite relation frontier; checked rules still own every transfer. */
+  /**
+   * The segment through equal shares of two sides of a triangle of one native face is parallel to the third side: the face
+   * holds the triangle, and the converse of Thales' theorem reads the two divisions. False when no face holds the triangle.
+   */
+  thalesConverse(apex: string, first: LineRef, second: LineRef, left: Division, right: Division): boolean {
+    const triangle: Triple = [apex, first[0], first[1]];
+    const face = this.base.figure && figureFaces(this.base.figure).find((c) => triangle.every((p) => c.includes(p)));
+    if (!face) return false;
+    const plane = this.carrier([face[0], face[1], face[2]]);
+    this.add({ kind: 'section.native-face', cycle: face, plane });
+    this.add({ kind: 'section.noncollinear', cycle: face, triangle }, [{ kind: 'convex-polygon', cycle: face }]);
+    this.add({ kind: 'section.thales-converse', apex, first, second }, [{ kind: 'noncollinear', triangle }, left, right]);
+    return true;
+  }
   private structuralLength(a: string, b: string): boolean {
     const target = metricLine(a, b);
     const relations: Extract<ClaimDemand, { kind: 'directed-scale' | 'equal-directed-segments' | 'equal-length' }>[] = [];
@@ -677,12 +877,7 @@ export class MetricSpine {
         if (x === y || radIsZero(t) || !radEq(t, u) || !this.construct(a) || !this.construct(b) || !this.noncollinear(apex, x, y)) continue;
         const first: LineRef = [x, y],
           second: LineRef = [a, b];
-        const face = this.base.figure && figureFaces(this.base.figure).find((c) => [apex, x, y].every((p) => c.includes(p)));
-        if (!face) continue;
-        const plane = this.carrier([face[0], face[1], face[2]]);
-        this.add({ kind: 'section.native-face', cycle: face, plane });
-        this.add({ kind: 'section.noncollinear', cycle: face, triangle: [apex, x, y] }, [{ kind: 'convex-polygon', cycle: face }]);
-        this.add({ kind: 'section.thales-converse', apex, first, second }, [{ kind: 'noncollinear', triangle: [apex, x, y] }, left, right]);
+        if (!this.thalesConverse(apex, first, second, left, right)) continue;
         relations.unshift({ kind: 'directed-scale', first: second, second: first, scale: t });
       }
     }
@@ -901,32 +1096,34 @@ export class MetricSpine {
       ]);
       return true;
     }
-    const f = figureCapabilities(this.base.figure);
-    if (!f) return false;
-    if (f.kind === 'box') return false;
-    if (f.kind === 'regular-prism') {
-      for (const cycle of [f.bottom, f.top]) if (cycle.includes(a) && cycle.includes(b)) return this.chord(cycle, a, b);
-      const ia = f.bottom.includes(a) ? f.bottom.indexOf(a) : f.top.indexOf(a),
-        ib = f.bottom.includes(b) ? f.bottom.indexOf(b) : f.top.indexOf(b);
-      if (ia < 0 || ib < 0) return false;
-      const at = f.bottom.includes(a) ? f.top[ia] : f.bottom[ia];
-      return this.pythagoras(at, a, b);
+    const { rings, laterals, normals } = this.structure;
+    // Both bases of a prism, the base of a pyramid: a chord of the regular polygon.
+    const bases = rings.filter((ring) => ring.base && ring.stated);
+    const shared = bases.find((ring) => ring.cycle.includes(a) && ring.cycle.includes(b));
+    if (shared) return this.chord(shared.cycle, a, b);
+    if (normals.some((normal) => normal.source === 'prism-lateral')) {
+      // A segment between the two bases closes a right triangle with the lateral edge through its first end.
+      const lateral = laterals.find((ends) => ends.includes(a));
+      if (!lateral || !laterals.some((ends) => ends.includes(b))) return false;
+      return this.pythagoras(lateral[0] === a ? lateral[1] : lateral[0], a, b);
     }
-    if (f.kind === 'regular-pyramid') {
-      if (f.base.includes(a) && f.base.includes(b)) return this.chord(f.base, a, b);
-      const vertex = a === f.apex ? b : b === f.apex ? a : undefined;
-      if (!vertex || !f.base.includes(vertex)) return false;
-      const centre = this.radius(f.base, vertex);
+    const axis = normals.find((normal) => normal.source === 'pyramid-axis');
+    if (axis) {
+      const apex = axis.line.find((point) => this.native.has(point)),
+        vertex = a === apex ? b : b === apex ? a : undefined;
+      if (!apex || !vertex || !axis.ring.includes(vertex)) return false;
+      const centre = this.radius(axis.ring, vertex);
       if (!this.pyramidHeight(centre)) return false;
-      return this.pythagoras(centre, f.apex, vertex);
+      return this.pythagoras(centre, apex, vertex);
     }
-    if (f.kind === 'regular-octahedron') {
-      const square = this.cycles().find((cycle) => cycle.includes(a) && cycle.includes(b));
-      if (!square) return false;
-      const at = square.find((point) => point !== a && point !== b)!;
-      return this.pythagoras(at, a, b);
-    }
-    return false;
+    // A square through two poles of an octahedron.
+    const square = rings.find((ring) => ring.stated && !ring.base && ring.square && ring.cycle.includes(a) && ring.cycle.includes(b));
+    if (!square) return false;
+    return this.pythagoras(
+      square.cycle.find((point) => point !== a && point !== b)!,
+      a,
+      b,
+    );
   }
   private chord(cycle: Cycle, a: string, b: string): boolean {
     if (appendNativeChord(this, cycle, a, b)) return true;

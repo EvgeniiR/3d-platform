@@ -1,5 +1,6 @@
 /** Complete checked fragments use the same physical row envelopes in ranking and display. */
 import { factKey } from '../claim/identity';
+import { techniquePartition } from '../planning/techniques/presentation';
 import { equalIsoscelesCalculations, equalIsoscelesProfile } from '../templates/equalIsosceles';
 import { rootValue } from '../../math/format';
 import { equalityChainTex } from '../helpers';
@@ -12,6 +13,7 @@ import { distanceFormulaProfile } from '../templates/distanceMath';
 import { givenLengthRows } from '../templates/givenLengths';
 import { skewDistanceFormulaProfile } from '../templates/skewDistance';
 import { sectionShapesProfile } from '../templates/sectionShapes';
+import { rightTriangleOffsetAltitudeProfile } from '../templates/rightTriangleOffsetAltitude';
 import { linearAngleProfile } from '../templates/linearAngle';
 import { equalSideCosineProfile } from '../templates/equalSideCosine';
 import { parallelPropertiesProfile } from '../templates/parallelProperties';
@@ -21,6 +23,7 @@ import { faceDiagonalTeaching, isFaceDiagonalBlock } from './faceDiagonalTeachin
 import { tetrahedronTeaching, tetrahedronBlock } from './tetrahedronTeaching';
 import { sectionIncidenceProfile } from '../templates/sectionIncidence';
 import { sectionRatiosProfile } from '../templates/sectionRatios';
+import { sharedRowSavings } from '../templates/sectionCongruence';
 
 /** The parallel-plane projection reduction is recognized by the theorem that reads its distance. */
 const projectionProof = (proof: ReplayedProof): boolean =>
@@ -56,6 +59,7 @@ function skewFormulaProfile(app: Application, consumed: ReadonlyMap<string, Read
     sectionRatiosProfile(app, consumed) ??
     parallelPropertiesProfile(app, consumed) ??
     skewDistanceFormulaProfile(app, consumed) ??
+    rightTriangleOffsetAltitudeProfile(app) ??
     sectionShapesProfile(app, consumed) ??
     linearAngleProfile(app, consumed) ??
     distanceFormulaProfile(app, consumed)
@@ -97,6 +101,7 @@ export function skewBlockProfile(applications: readonly Application[], proof: Re
   // equalityChainTex wraps to at most one equality per result, including arbitrary long labels.
   return (
     raw -
+    sharedRowSavings(applications) -
     medians.reduce(
       (saved, group) =>
         saved + group.reduce((rows, app) => rows + skewFormulaProfile(app, consumed), 0) - equalIsoscelesProfile(group, proof)!,
@@ -169,6 +174,9 @@ function semanticGroups(blocks: readonly RenderBlock[], proof: ReplayedProof): s
   return groups;
 }
 
+/** The rules that equate right triangles and transfer the equal lengths: they print beside the calculation that uses them. */
+const EQUAL_RIGHT_TRIANGLES = new Set(['metric.congruent-right-triangles', 'metric.equal-segment']);
+
 /** Mathematical stages depend on checked rule structure, never task IDs or source coordinates. */
 function stages(applications: readonly Application[], proof: ReplayedProof): Application[][] {
   const volume = proof.applications.some((app) => app.rule === 'distance.lines-volume');
@@ -197,7 +205,8 @@ function stages(applications: readonly Application[], proof: ReplayedProof): App
       if (r.startsWith('construction.') || r === 'regular.centre' || r === 'metric.division-length') return 0;
       if (b.kind === 'metric.isosceles-altitude')
         return initialMedian?.kind === 'metric.isosceles-altitude' && b.midpoint === initialMedian.midpoint ? 0 : 1;
-      if (r === 'pyramid.stated-height' || r === 'pyramid.height-direction' || r === 'metric.pythagoras') return 1;
+      if (r === 'pyramid.stated-height' || r === 'pyramid.height-direction' || r === 'metric.pythagoras' || EQUAL_RIGHT_TRIANGLES.has(r))
+        return 1;
       if (r === 'metric.foot-line-lengths') return 2;
       if (r === 'perpendicular.two-directions' || r.startsWith('distance.lines-')) return foot ? 3 : 2;
       if (projection && (r.startsWith('perpendicular.') || r.startsWith('projection.') || r === 'distance.from-foot'))
@@ -234,11 +243,15 @@ function stages(applications: readonly Application[], proof: ReplayedProof): App
 
 export const SKEW_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>({
   id: 'skew-school-fragments-v2',
-  partition: (proof) =>
-    squarePyramidTeaching(proof)?.groups ??
-    faceDiagonalTeaching(proof)?.groups ??
-    tetrahedronTeaching(proof)?.groups ??
-    prismTeaching(proof),
+  // A reviewed teaching of a family of figures keeps its proof unless a technique teaches it in fewer steps.
+  partition(proof) {
+    const rows = (applications: readonly Application[]) => skewBlockProfile(applications, proof);
+    const curated =
+      squarePyramidTeaching(proof)?.groups ?? faceDiagonalTeaching(proof)?.groups ?? tetrahedronTeaching(proof)?.groups ?? prismTeaching(proof);
+    const technique = techniquePartition(proof, { rows, note: (applications) => noteLength(applications, proof) });
+    if (!curated || !technique) return curated ?? technique;
+    return curated.length <= technique.length ? curated : technique;
+  },
   group: semanticGroups,
   split(block, proof) {
     if (isFaceDiagonalBlock(block.applications, proof) || tetrahedronBlock(block.applications, proof))

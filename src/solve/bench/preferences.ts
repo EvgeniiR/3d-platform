@@ -5,7 +5,7 @@
  * The rows are the expected winners: the argument the printed solution stands on, the most
  * steps it may print, and a refusal where the method must not answer. A price of a rule or a
  * route is not calibrated to enforce these rows: a changed mathematical winner requires review
- * of the checked argument. Printed-step ceilings are independent readability requirements.
+ * of the checked argument. Printed-step ceilings are independent readability requirements, checked at twice their length.
  * `preferences.regression.test.ts` checks every row through the application path (`solve()` on the shared
  * library input); `references.ts` enrolls matching default-chapter success bounds in the ordinary benchmark.
  */
@@ -29,7 +29,7 @@ export type Preference = {
   | { readonly refused: PreferredRefusal }
   | {
       readonly argument: PreferredArgument | readonly PreferredArgument[];
-      /** Final printed teaching steps, including any separate method introduction. */
+      /** Final printed teaching steps, including any separate method introduction; the test allows twice this length. */
       readonly maxSteps: number;
       /** A printed step title the solution contains: the textbook step that names the argument. */
       readonly step?: string;

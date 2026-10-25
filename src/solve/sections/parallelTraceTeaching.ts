@@ -1,6 +1,6 @@
 /** Parallel-face similarity events keep all nontrivial signed scalar work beside their meeting. */
 import { RAD_ONE, radAbs, radEq, radMul, radSub } from '../../math/rad';
-import { radToTex } from '../../math/format';
+import { radToTex, valueInContextTex } from '../../math/format';
 import { factKey } from '../claim/identity';
 import { localTeachingClosure } from '../claim/teachingGroups';
 import type { Application, LineRef, ProofSnapshot, ReplayedProof } from '../claim/types';
@@ -85,7 +85,7 @@ export function parallelTraceTeachingStages(snapshot: ProofSnapshot, proof: Repl
       row(
         meet,
         (n) =>
-          `${n.tex(d.point)}\\in (${n.line(meeting.carrier)}),\\quad ${n.line([meeting.through, d.point])}\\parallel ${n.line(meeting.direction)}`,
+          `${n.tex(d.point)}\\in ${n.line(meeting.carrier)},\\quad ${n.line([meeting.through, d.point])}\\parallel ${n.line(meeting.direction)}`,
       ),
     );
     const triangle = similarity.binding;
@@ -112,7 +112,10 @@ export function parallelTraceTeachingStages(snapshot: ProofSnapshot, proof: Repl
       // The final conversion merely reads this same ratio as a division on its carrier.
       const final = b.first[0] === d.a && b.first[1] === d.point && b.second[0] === d.a && b.second[1] === d.b;
       rows.push(
-        row(final ? app : a, (n) => `${quotient(n, b.first, b.second)}=${radToTex(first)}\\cdot ${radToTex(second)}=${radToTex(product)}`),
+        row(
+          final ? app : a,
+          (n) => `${quotient(n, b.first, b.second)}=${radToTex(first)}\\cdot ${valueInContextTex(second, 'factor')}=${radToTex(product)}`,
+        ),
       );
     }
     const usedScales = consumed(similarity).filter((c) => c.kind === 'directed-scale' || c.kind === 'equal-directed-segments');

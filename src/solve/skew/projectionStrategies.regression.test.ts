@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { radToNumber } from '../../math/rad';
 import { resolveScene } from '../../model/resolveScene';
-import { DEEP } from '../../test/deep.testSupport';
+import { DEEP, localesFor } from '../../test/deep.testSupport';
 import { yieldSweep } from '../../test/sweep';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { loadLibraryTask, type LibraryTask } from '../../tasks/library';
@@ -16,6 +16,9 @@ import { NOTE_BUDGET } from '../types';
 import { prepareSkew } from './prepare';
 import { solveSkew } from './solve';
 import { SKEW_RULES } from './registry';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 interface Case {
   readonly name: string;
@@ -244,7 +247,7 @@ describe('skew distance through the plane of one line and a parallel to the othe
   });
 
   it('states the reduction in both locales within the note budget', () => {
-    for (const locale of ['ru', 'en'] as const)
+    for (const locale of localesFor(localeTurn++))
       for (const name of ['box AD-BD1', 'prism-3 AA1-BC1', 'pyramid-4 AM-CS']) {
         setAppLocale(locale);
         const result = run(

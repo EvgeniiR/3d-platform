@@ -27,6 +27,7 @@ import {
 } from '../planning/schoolConstructions';
 import { trapezoidStripLayouts } from '../rules/trapezoidStrip';
 import { appendPolygonShapeDemands } from '../planning/polygonShapeDemands';
+import { appendIsoscelesBaseAltitudeArea } from '../planning/isoscelesArea';
 import { readsByTangent } from '../rules/angleMetric';
 import { TriangleCandidateGeometryMemo } from './triangleCandidateGeometry';
 import { DEFAULT_SECTION_AUXILIARIES, type SectionPlanRecipe } from './types';
@@ -178,9 +179,22 @@ function* triangleMethods(seed: MetricSpine, t: Triple, geometry: TriangleCandid
     }
   }
   const equilateral = candidates.equilateral();
+  // Equal sides: the median to the base is the altitude, so the midpoint of the base is constructed and Heron stays unused.
+  let median = false;
+  for (const vertex of t) {
+    yield AREA_INSPECTION;
+    if (equilateral || candidates.right(vertex) || !candidates.isosceles(vertex)) continue;
+    if (!(yield AREA_CONSTRUCTION)) return;
+    yield areaState(1);
+    const s = seed.fork();
+    if (!appendIsoscelesBaseAltitudeArea(s, t, vertex)) continue;
+    median = true;
+    yield { kind: 'value', value: s };
+  }
   for (const kind of ['area.equilateral', 'area.heron'] as const) {
     yield AREA_INSPECTION;
     if (kind === 'area.equilateral' && !equilateral) continue;
+    if (kind === 'area.heron' && median) continue;
     if (!(yield AREA_CONSTRUCTION)) return;
     yield areaState(1);
     const s = seed.fork();

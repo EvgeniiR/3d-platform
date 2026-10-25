@@ -1,14 +1,9 @@
+import { competeTiered } from '../planning/techniques/tiers';
 import { constructionSchedule } from '../planning/constructionSchedule';
 /** Standalone semantic angle adapter; a bounded failure never invokes a legacy solver. */
 import { RAD_ZERO, radEq } from '../../math/rad';
 import { factKey } from '../claim/identity';
-import {
-  compete,
-  ordinaryRenderPlan,
-  type CompetitionCertificate,
-  type CompetitionEngine,
-  type CompetitionResult,
-} from '../claim/competition';
+import { ordinaryRenderPlan, type CompetitionCertificate, type CompetitionEngine, type CompetitionResult } from '../claim/competition';
 import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import type { AngleValue, Claim, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
 import { planeTriple } from '../claim/planes';
@@ -90,12 +85,14 @@ export function solvePreparedAngle(task: PreparedAngleTask, options: AngleSolveO
   const identity = factKey({ kind: 'angle', target: task.question.target, value: { cosSquared: RAD_ZERO, cosSign: 0 } });
   const goal = (claim: Claim): claim is Extract<Claim, { kind: 'angle' }> =>
     claim.kind === 'angle' && factKey({ ...claim, value: { cosSquared: RAD_ZERO, cosSign: 0 } }) === identity;
-  const searched = compete<AngleValue>({
+  const searched = competeTiered<AngleValue>('angles', {
     ...(options.engine !== undefined ? { engine: options.engine } : {}),
     plans: task.plans.map((prepared) => ({
       id: prepared.recipe.id,
       ...(prepared.recipe.argument === 'volume' ? { requiredChapters: ['volumes' as const] } : {}),
       ...constructionSchedule(prepared.recipe),
+      ...(prepared.recipe.auxiliaryAllowance === 4 ? { auxiliaryAllowance: 4 as const } : {}),
+      ...(prepared.recipe.proposalAllowance ? { proposalAllowance: prepared.recipe.proposalAllowance } : {}),
       snapshot: prepared.snapshot,
       rules: focusAngleRules(prepared, options.rules),
       goal,

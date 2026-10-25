@@ -18,7 +18,7 @@ import { run } from '../test/storeHarness';
 
 afterEach(cleanup);
 
-const TASK = LIBRARY.find((task) => task.id === 'school-prism3-quarter-edge')!;
+const TASK = LIBRARY.find((task) => task.id === 'school-prism3-oblique-plane-distance')!;
 
 async function text(element: React.ReactElement): Promise<string> {
   const host = document.createElement('div');

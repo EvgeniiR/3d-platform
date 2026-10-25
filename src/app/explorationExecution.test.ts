@@ -1,7 +1,9 @@
 import { expect, it, vi } from 'vitest';
-import type { ExplorationHandle, ExplorationView, SolutionExploration } from '../solve/exploration/types';
+import type { ExplorationHandle, SolutionExploration } from '../solve/exploration/types';
+import type { SchoolProofExplorationLanguage } from '../solve/exploration/schoolProofLanguage';
 import { createExplorationExecutor } from './explorationExecution';
-import type { ExplorationClientRequest } from './explorationProtocol';
+import type { ExplorationClientRequest, SchoolProofExplorationView } from './explorationProtocol';
+import { areaGoal as quantity, heronAction as action } from './explorationSchoolProof.testSupport';
 
 const ref = <K extends ExplorationHandle<'state' | 'goal' | 'choice' | 'world'>['kind']>(kind: K, id: string) =>
   ({ kind, id }) as ExplorationHandle<K>;
@@ -10,17 +12,15 @@ const root = ref('state', 'root'),
   completed = ref('state', 'completed');
 const goal = ref('goal', 'goal'),
   choice = ref('choice', 'choice');
-const quantity = { kind: 'triangle-area', triangle: ['A', 'P', 'Q'] } as const;
-const action = { kind: 'heron-area', triangle: ['A', 'P', 'Q'] } as const;
 const binding = {
   version: 'guided-solution-exploration-v1',
   session: 'test',
   epoch: 1,
   locale: 'ru',
-  profile: 'regular-tetrahedron-area-subdivision-v1',
+  profile: 'checked-school-proof-v1',
   method: 'synthetic',
 } as const;
-function view(state = root): ExplorationView {
+function view(state = root): SchoolProofExplorationView {
   return {
     binding,
     state,
@@ -37,11 +37,11 @@ function view(state = root): ExplorationView {
     capabilities: {},
     continuation: {},
     accounting: {},
-  } as unknown as ExplorationView;
+  } as unknown as SchoolProofExplorationView;
 }
 
 it('resolves cloned addresses to original issued handles and restores the interactive prefix after completion', () => {
-  const session: SolutionExploration = {
+  const session: SolutionExploration<SchoolProofExplorationLanguage> = {
     binding,
     root,
     view: vi.fn(() => ({ ok: true as const, value: view() })),

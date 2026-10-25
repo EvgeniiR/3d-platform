@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
+  exitWalkthrough,
   chooseMethod,
   canvas,
   clickScene,
@@ -86,10 +87,14 @@ test('the mutual position of two lines: edges fill the fields, the answer is a s
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText('Прямые AB и CC₁ скрещиваются');
 
-  // The board after a reload: the kind and both fields are there, and the answer is not.
+  // The board after a reload: the walkthrough returns with the answer the teacher had shown, and
+  // once it is left the kind and both fields are there with no answer on the task column.
   await waitForStoredWork(page);
   await page.reload();
   await waitForScene(page);
+  await expect(walkthroughCard(page)).toBeVisible();
+  await expect(page.getByTestId('answer-words')).toHaveText('Прямые AB и CC₁ скрещиваются');
+  await exitWalkthrough(page);
   await expect(page.getByLabel('Что найти')).toHaveValue('lines-position');
   await openTaskFields(page);
   await expect(slot(page, 'Первая прямая').locator('.chip')).toHaveCount(2);

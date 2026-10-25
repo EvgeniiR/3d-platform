@@ -16,18 +16,24 @@ import { GENERAL_SOURCE_REFERENCES } from './bench/references.general-source';
 import { routeKey } from './routes';
 import { solve } from './solvers';
 import { traceConstruction } from './traces';
+import { localesFor } from '../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 // Full construction and measurement ceilings inherited from the independently drafted references.
-// The arithmetic follows max(referenceSteps+1, referenceSteps*1.25), rounded down for whole steps.
+// The arithmetic follows max(referenceSteps+1, referenceSteps*1.25), rounded down for whole steps; the traces method
+// also prints the face-by-face walk of its section (one step per face trace, one to close), which the references fold into
+// one paragraph, so a section source adds that walk to its ceiling.
 const sources = [
-  { task: 'supplement1-cube-klm', paragraphs: 4, ceiling: 5, general: false },
-  { task: 'supplement1-cube-parallel-bc1', paragraphs: 4, ceiling: 5, general: false },
-  { task: 'supplement1-prism-parallel-a1n-mb', paragraphs: 4, ceiling: 5, general: false },
-  { task: 'supplement1-cube-parallel-d1cek', paragraphs: 5, ceiling: 6, general: false },
+  { task: 'supplement1-cube-klm', paragraphs: 4, ceiling: 10, general: false },
+  { task: 'supplement1-cube-parallel-bc1', paragraphs: 4, ceiling: 12, general: false },
+  { task: 'supplement1-prism-parallel-a1n-mb', paragraphs: 4, ceiling: 9, general: false },
+  { task: 'supplement1-cube-parallel-d1cek', paragraphs: 5, ceiling: 12, general: false },
   { task: 'supplement1-parallelogram-pyramid-abk', paragraphs: 4, ceiling: 5, general: true },
   { task: 'supplement1-parallelepiped-a1d1-midpoint', paragraphs: 3, ceiling: 4, general: true },
   { task: 'supplement1-prism-kb1c1-oblique-base', paragraphs: 4, ceiling: 5, general: true },
-  { task: 'supplement1-tetrahedron-mnk', paragraphs: 5, ceiling: 6, general: true },
+  { task: 'supplement1-tetrahedron-mnk', paragraphs: 5, ceiling: 9, general: true },
 ] as const;
 
 afterEach(() => {
@@ -46,7 +52,7 @@ describe('retained section source proofs through public traces', () => {
       expect(reference.expected.quantity).toBe('area');
       if (reference.expected.quantity !== 'area') throw Error('Reference must carry an independent squared area');
       const task = LIBRARY.find((entry) => entry.id === source.task)!;
-      for (const locale of ['ru', 'en'] as const) {
+      for (const locale of localesFor(localeTurn++)) {
         setAppLocale(locale);
         const input = { ...libraryInput(task).input, method: 'traces' as const };
         const result = solve('section', input);
@@ -112,7 +118,7 @@ describe('retained section source proofs through public traces', () => {
 describe('symbolic public trace section finish', () => {
   it.each([
     ['supplement1-parallelogram-pyramid-abk', 5],
-    ['supplement1-tetrahedron-mnk', 6],
+    ['supplement1-tetrahedron-mnk', 9],
   ] as const)(
     '%s normalizes and restores area once while retaining authored names',
     (id, ceiling) => {

@@ -9,7 +9,7 @@ function setup(overrides: Partial<Parameters<typeof drawingPicks>[0]> = {}) {
     state: createInitialState(),
     dispatch: calls.dispatch,
     practice: false,
-    figure: { points: [], segments: [], faces: [], sections: [], circles: [], bodies: [] },
+    figure: { points: [], segments: [], faces: [], sections: [], circles: [], bodies: [], polyhedra: [] },
     bodies: [],
     topologyEdges: new Set(['A|B']),
     lookups: {
@@ -102,6 +102,17 @@ describe('drawingPicks', () => {
     const { scenePicks, calls } = setup();
     scenePicks.onPickSegment?.(['A', 'B'], [0, 0, 0], true, 'poly1');
     expect(calls.selectObject).toHaveBeenCalledWith({ kind: 'polyhedron', id: 'poly1' }, true, true);
+  });
+
+  it('takes a press inside the fill of a polyhedron as the whole object, as a press on its side does', () => {
+    const { scenePicks, calls } = setup();
+    scenePicks.onPickPolyhedron?.('poly1', false);
+    expect(calls.selectObject).toHaveBeenCalledWith({ kind: 'polyhedron', id: 'poly1' }, true, false);
+    expect(calls.dispatch).not.toHaveBeenCalled();
+    const reference = setup({ statementPickActive: true });
+    reference.scenePicks.onPickPolyhedron?.('poly1', false);
+    expect(reference.calls.pickStatementReference).toHaveBeenCalledWith({ kind: 'polyhedron', polyhedronId: 'poly1' });
+    expect(reference.calls.selectObject).not.toHaveBeenCalled();
   });
 
   it('does not open the object menu in the guided lesson', () => {

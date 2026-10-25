@@ -129,6 +129,9 @@ lines and to the flat drawing; `sceneVisibility.regression.test.ts` sweeps both 
   is classified separately; a point is checked by a ray against the half-spaces of the convex body.
 - The scene asks with a point eye in perspective and a parallel eye in parallel projection, the same
   kind of eye the orthographic drawing uses. Dashing is a presentation choice, on by default.
+- A polyhedron on points is a convex shell: its sides are decided by its own faces and hidden by another body
+  in front only when that body does not contain it (`PolyhedronShell.within`, D-070). It hides other lines
+  only when the figure does not contain it: an inner one can only hide what the figure already hides.
 - Round solids answer the same questions with quadratics (`src/geometry/quadric.ts`): ray,
   shadow boundary, silhouette. The visible generators of the outline are always visible; base
   circles are split into pieces and sampled on the circle itself (a chord midpoint lies inside the body).
@@ -163,7 +166,7 @@ vertex is rejected, since the figure is defined by its vertices (D-030).
 
 What is selected is what is drawn (D-073). Thin targets (point, segment, circle, a section's
 outline, a round solid's silhouette) keep priority at any depth; area targets (a face, a round
-solid's surface, a section's fill) compete by depth and the nearest wins. A face turned away has
+solid's surface, a section's fill, a polyhedron on points' fill) compete by depth and the nearest wins. A face turned away has
 no screen area; its vertices and edges stay reachable through it, and the face is in the object
 list. A round solid's silhouette is searched on screen with the point radius (10 px mouse, 20 px
 touch) over the pieces drawn now, and the hover/selection halo follows that same silhouette.

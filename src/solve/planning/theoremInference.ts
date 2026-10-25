@@ -1,6 +1,6 @@
 /** Audited discovery dependencies, not theorem hypotheses: replay still checks every application. */
 import { factShape } from '../claim/factShape';
-import { canonicalLine } from '../claim/identity';
+import { canonicalLine, isImmutableData } from '../claim/identity';
 import { planeDependencies } from '../claim/planes';
 import type { Claim, ClaimPattern, ProofSnapshot, RuleBinding, RuleId, RuleRegistry } from '../claim/types';
 import type { RuleDemand } from './demandTypes';
@@ -208,6 +208,13 @@ export function schoolInference(
 
 /** Value-free output roles for the audited profile, used before a proposal reaches proof search. */
 export function bindingOutputs(binding: RuleBinding): readonly ClaimPattern[] | undefined {
+  // The same frozen demand binding is asked for its outputs by every plan and every filter pass.
+  if (!isImmutableData(binding)) return computeBindingOutputs(binding);
+  if (!outputMemo.has(binding)) outputMemo.set(binding, computeBindingOutputs(binding));
+  return outputMemo.get(binding);
+}
+const outputMemo = new WeakMap<object, readonly ClaimPattern[] | undefined>();
+function computeBindingOutputs(binding: RuleBinding): readonly ClaimPattern[] | undefined {
   const length = (a: string, b: string): ClaimPattern => ({ kind: 'length-sq', segment: canonicalLine([a, b]) });
   switch (binding.kind) {
     case 'regular.chord':

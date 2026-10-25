@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { vApprox } from '../math/vec3';
+import { v3int, vApprox } from '../math/vec3';
 import { computeFigure, faceBoundaryEdges } from '../model/figure';
 import { resolveScene } from '../model/resolveScene';
 import { sceneFromTemplate } from '../model/sceneTemplate';
@@ -12,6 +12,7 @@ import {
   hitAt,
   project,
   spaceToFlat,
+  type DrawingBase,
   type ProjectionBase,
   type ProjectionInput,
 } from './project';
@@ -500,5 +501,83 @@ describe('lines that coincide on the drawing', () => {
     const projection = project(cube, { kind: 'face', ids: bottom });
     expect(projection.edges).toHaveLength(4);
     expect(projection.edges.every((edge) => !edge.hidden)).toBe(true);
+  });
+});
+
+describe('the sides of a polyhedron on points in the projection', () => {
+  /** The cube with the octahedron on its face centres: sides are edges of the inner body (D-070). */
+  function withOctahedron(): ProjectionInput {
+    const cube = templateFigure('cube', { a: '6' });
+    const centres = cube.faces.map((face, index) => {
+      const sum = face.corners.reduce<Vec>((acc, corner) => [acc[0] + corner[0], acc[1] + corner[1], acc[2] + corner[2]], [0, 0, 0]);
+      return { id: `O${index}`, xyz: sum.map((value) => value / face.corners.length) as unknown as Vec, ids: face.ids };
+    });
+    // The octahedron's faces: one centre of each pair of opposite faces per axis, three per corner of the cube.
+    const octahedronFaces = cube.points
+      .filter((point) => point.role === 'vertex')
+      .map((vertex) => centres.filter((centre) => centre.ids.includes(vertex.id)).map((centre) => centre.id));
+    const sides: [string, string][] = [];
+    for (const ids of octahedronFaces) {
+      ids.forEach((id, index) => {
+        const next = ids[(index + 1) % ids.length];
+        if (!sides.some(([a, b]) => (a === id && b === next) || (a === next && b === id))) sides.push([id, next]);
+      });
+    }
+    const at = (id: string) => centres.find((centre) => centre.id === id)!.xyz;
+    return {
+      ...cube,
+      points: [...cube.points, ...centres.map((centre) => ({ id: centre.id, name: centre.id, role: 'aux' as const, xyz: centre.xyz }))],
+      segments: [
+        ...cube.segments,
+        ...sides.map(([a, b]) => ({ id: `side-${a}-${b}`, aId: a, bId: b, kind: 'drawn' as const, a: at(a), b: at(b), polyhedron: 'oct' })),
+      ],
+      polyhedra: [
+        {
+          id: 'oct',
+          faces: octahedronFaces.map((ids) => ({ ids, corners: ids.map(at) })),
+          centre: [3, 3, 3],
+          within: { figure: true, bodies: [], shells: [] },
+        },
+      ],
+    };
+  }
+
+  it('flattens every face of the polyhedron into the drawing frame, with its fill', () => {
+    const input = withOctahedron();
+    const filled: ProjectionInput = { ...input, polyhedra: input.polyhedra?.map((shell) => ({ ...shell, fill: 0x123456 })) };
+    const projection = project(filled, { kind: 'direction', direction: v3int(3, 2, 1), through: v3int(3, 3, 3) });
+    expect(projection.polyhedra).toHaveLength(1);
+    const [flat] = projection.polyhedra;
+    expect(flat.id).toBe('oct');
+    expect(flat.fill).toBe(0x123456);
+    expect(flat.faces).toHaveLength(8);
+    filled.polyhedra?.[0].faces.forEach((face, index) => {
+      face.corners.forEach((corner, place) => expect(flat.faces[index][place]).toEqual(spaceToFlat(projection, corner)));
+    });
+    expect(project(input, { kind: 'direction', direction: v3int(3, 2, 1), through: v3int(3, 3, 3) }).polyhedra[0].fill).toBeUndefined();
+    expect(
+      project({ ...input, polyhedra: undefined }, { kind: 'direction', direction: v3int(3, 2, 1), through: v3int(3, 3, 3) }).polyhedra,
+    ).toEqual([]);
+  });
+
+  it('splits visible from hidden by its own faces and keeps the figure edges as they were', () => {
+    const input = withOctahedron();
+    const bare = { ...input, polyhedra: undefined };
+    let hidden = 0;
+    let shown = 0;
+    for (const direction of [v3int(3, 2, 1), v3int(-2, 3, 1), v3int(1, -3, -2), v3int(2, 1, -3), v3int(-1, -2, 3), v3int(-3, 1, 2)]) {
+      const base: DrawingBase = { kind: 'direction', direction, through: v3int(3, 3, 3) };
+      const projection = project(input, base);
+      expect(projection.warning).toBeNull();
+      const sides = projection.edges.filter((edge) => edge.polyhedron === 'oct');
+      expect(sides.length).toBeGreaterThan(0);
+      // Both kinds of side occur: a side is dashed only where its own faces turn away.
+      for (const side of sides) side.hidden ? (hidden += 1) : (shown += 1);
+      const edgesOf = (drawing: typeof projection) =>
+        drawing.edges.filter((edge) => edge.polyhedron === undefined).map((edge) => [edge.id, edge.hidden]);
+      expect(edgesOf(projection)).toEqual(edgesOf(project(bare, base)));
+    }
+    expect(hidden).toBeGreaterThan(0);
+    expect(shown).toBeGreaterThan(0);
   });
 });

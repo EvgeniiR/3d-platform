@@ -16,6 +16,7 @@ import {
   lineSpans,
   pointHidden,
   sceneVisibility,
+  shellSideSpans,
   solidOutline,
   surfaceArcHidden,
   type SceneVisibility,
@@ -174,7 +175,9 @@ export class DashedLines {
       const spans =
         segment.kind === 'edge'
           ? edgeSpans(visibility, segment.aId, segment.bId, line.from, line.to)
-          : lineSpans(visibility, line.from, line.to);
+          : segment.polyhedron !== undefined
+            ? shellSideSpans(visibility, segment.polyhedron, segment.aId, segment.bId, line.from, line.to)
+            : lineSpans(visibility, line.from, line.to);
       this.host.kit.setLineSegments(line.solid, toPairs(spans, false));
       this.host.kit.setLineSegments(line.dashed, toPairs(spans, true));
       if (line.arrow) line.arrow.material.opacity = pointHidden(visibility, segment.b) ? 0.45 : 1;
@@ -215,7 +218,11 @@ export class DashedLines {
         .points.filter((p) => p.role === 'vertex')
         .map((p) => p.xyz as Vec),
     );
-    return sceneVisibility({ faces, centre, solids: this.host.figure().bodies.map((body) => body.solid) }, eye);
+    const { bodies, polyhedra } = this.host.figure();
+    return sceneVisibility({ faces, centre, solids: bodies.map((body) => body.solid) }, eye, {
+      bodyIds: bodies.map((body) => body.id),
+      shells: polyhedra,
+    });
   }
 
   /**

@@ -19,12 +19,15 @@ import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
 import { type V3, vEq } from '../math/vec3';
 import { crossSection, planeFromPoints } from '../geometry/section';
 import { loadLibraryTask, type LibraryTask } from '../tasks/library';
-import { libraryInput, supportedLibraryMethods } from '../tasks/libraryCorpus.testSupport';
+import { libraryInput, sampledBook, supportedLibraryMethods } from '../tasks/libraryCorpus.testSupport';
 import { solve } from './solvers';
 import { answerKey, NOTE_BUDGET, type Solution, type SolutionMethod } from './types';
-import { LIBRARY as BOOK } from '../tasks/library';
+
+/** The default tier reads the first task of every (kind, figure) cell of the book; `DEEP=1` reads all of it. */
+const BOOK = sampledBook();
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { templateScene } from '../test/scenes';
+import { sweepSize } from '../test/deep.testSupport';
 
 function solution(task: LibraryTask, method: SolutionMethod) {
   const result = solve(task.kind, { ...libraryInput(task).input, method });
@@ -34,7 +37,7 @@ function solution(task: LibraryTask, method: SolutionMethod) {
 }
 
 let explainedSteps = 0;
-afterAll(() => expect(explainedSteps).toBeGreaterThan(500));
+afterAll(() => expect(explainedSteps).toBeGreaterThan(sweepSize(150, 500)));
 it.each(BOOK.map((task) => [task.id, task] as const))('%s explains every advertised step in words', (_id, task) => {
   for (const method of supportedLibraryMethods(task))
     for (const step of solution(task, method).steps) {
@@ -93,7 +96,7 @@ it('derives every polygon area the coordinate method prints instead of stating i
     }
   }
   expect(bare).toEqual([]);
-  expect(measured).toBeGreaterThan(10);
+  expect(measured).toBeGreaterThan(sweepSize(3, 10));
 });
 
 /**
@@ -228,7 +231,10 @@ it('states where a constructed point lies before any step names it', () => {
       const names = new Set(steps.flatMap(stepDefinedLabels));
       for (const name of names) {
         defined += 1;
-        const built = steps.findIndex((step) => stepDefinedLabels(step).includes(name));
+        // A trace step builds a point by declaring it or by writing its meeting: `P_{2}P_{3}\\cap A_{1}B_{1}=P_{3}`.
+        const tex = name.replace(/[₀-₉]/g, (d) => `_\\{${'₀₁₂₃₄₅₆₇₈₉'.indexOf(d)}\\}`);
+        const meeting = new RegExp(String.raw`\\cap [^=]*=${tex}$`);
+        const built = steps.findIndex((step) => stepDefinedLabels(step).includes(name) || step.lines.some((line) => meeting.test(line)));
         const used = steps.findIndex((step) => step.cues.some((cue) => cue.kind === 'point' && cue.label === name));
         if (used >= 0 && used < built) {
           early.push(`${task.id}/${method}: ${name} named at step ${used + 1}, built at ${built + 1}`);
@@ -237,7 +243,7 @@ it('states where a constructed point lies before any step names it', () => {
     }
   }
   expect(early).toEqual([]);
-  expect(defined).toBeGreaterThan(20);
+  expect(defined).toBeGreaterThan(sweepSize(8, 20));
 });
 
 /**
@@ -294,7 +300,7 @@ it('numbers the auxiliary points it shows without leaving a gap', () => {
     }
   }
   expect(gaps).toEqual([]);
-  expect(families).toBeGreaterThan(200);
+  expect(families).toBeGreaterThan(sweepSize(60, 200));
 });
 
 /*
@@ -356,7 +362,7 @@ it('names the vertices of a section the same way in both arguments', () => {
     }
   }
   expect(differing).toEqual([]);
-  expect(numbered).toBeGreaterThan(5);
+  expect(numbered).toBeGreaterThan(sweepSize(2, 5));
 });
 
 /**

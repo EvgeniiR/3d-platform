@@ -3,6 +3,7 @@ import { test, expect } from './fixtures';
 import {
   chooseMethod,
   expectMethod,
+  exitWalkthrough,
   expectOpenedTask,
   libraryButton,
   libraryDialog,
@@ -12,6 +13,7 @@ import {
   useCoarsePointer,
   waitForScene,
   waitForStoredWork,
+  walkthroughCard,
   walkthroughEntry,
 } from './helpers';
 
@@ -82,9 +84,15 @@ for (const profile of ['desktop', 'touch-board'] as const) {
         await expect
           .poll(() => page.locator('.viewport-labels .scene-label__name').count())
           .toBeGreaterThanOrEqual(label === 'obtuse-dihedral' ? 6 : 8);
+        // The saved walkthrough comes back open at its saved step, its answer still hidden, once the
+        // saved progress has been validated; the task panel under it is replaced at that moment, so
+        // nothing is pressed before the card is there. Leaving it returns the single entry press.
+        await expect(walkthroughCard(page)).toBeVisible();
         await expectMethod(page, 'synthetic');
         await expect(page.locator('.answer__value')).toHaveCount(0);
         await expect(page.locator('.scene-label--cue')).toHaveCount(0);
+        await expect(page.locator('.answer__hidden')).toBeVisible();
+        await exitWalkthrough(page);
         await expect(walkthroughEntry(page)).toBeEnabled();
         expect(errors).toEqual([]);
       });

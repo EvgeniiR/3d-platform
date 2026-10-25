@@ -4,6 +4,8 @@ import { tr } from '../../i18n/messages';
 import { otherMethodsTail } from '../methodSupport';
 import type { MethodSolveOutcome, SolveInput, TaskKind } from '../types';
 import { retainedEvidence } from '../claim/presentationFinalize';
+import { checkedFigureSource } from '../rules/figureSources';
+import { solidOutcome } from '../solids/publicAdapter';
 import { prepareMeasure } from './prepare';
 import { MEASURE_ACTIVATION_ENABLED, MEASURE_RULES } from './registry';
 import { solvePreparedMeasure } from './solve';
@@ -13,8 +15,21 @@ function isMeasureKind(kind: TaskKind): kind is MeasureKind {
   return kind === 'segment-length' || kind === 'segment-ratio' || kind === 'triangle-area' || kind === 'tetrahedron-volume';
 }
 
+/** The four vertices of the figure itself, when it is a regular tetrahedron: its volume is the volume of the solid. */
+function wholeRegularTetrahedron(input: SolveInput): boolean {
+  const selected = input.slots.tetra?.map((point) => point.id);
+  if (!input.scene || selected?.length !== 4 || input.route || Object.keys(input.planes ?? {}).length) return false;
+  const source = checkedFigureSource(structuredClone(input.scene), {});
+  return source?.kind === 'regular-tetrahedron' && source.vertices.length === 4 && source.vertices.every((id) => selected.includes(id));
+}
+
 export function measureOutcome(kind: TaskKind, input: SolveInput, enabled = MEASURE_ACTIVATION_ENABLED): MethodSolveOutcome | null {
   if (!enabled || !isMeasureKind(kind) || input.method !== 'synthetic') return null;
+  // The whole regular tetrahedron is measured by the argument of its solid volume, not by a second plan of the same proof.
+  if (kind === 'tetrahedron-volume' && wholeRegularTetrahedron(input)) {
+    const whole = solidOutcome('solid-volume', { ...input, slots: {}, targets: undefined });
+    if (whole?.ok) return whole;
+  }
   const prepared = prepareMeasure(kind, input);
   if (prepared.status === 'outside-framework') {
     const tail = otherMethodsTail(kind, input.method);

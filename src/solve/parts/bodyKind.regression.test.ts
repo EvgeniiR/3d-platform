@@ -11,10 +11,13 @@ import { setAppLocale } from '../../i18n/locale';
 import { polyhedronId, withPolyhedron } from '../../model/polyhedra';
 import { resolveScene } from '../../model/resolveScene';
 import type { Scene } from '../../model/types';
-import { DEEP } from '../../test/deep.testSupport';
+import { DEEP, localesFor } from '../../test/deep.testSupport';
 import { templateScene } from '../../test/scenes';
 import { classificationOutcome } from '../classificationPublic';
 import { combos, spread } from '../worlds.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 afterEach(() => setAppLocale('ru'));
 
@@ -148,13 +151,14 @@ describe('a selected right prism or pyramid is named by its certificate', () => 
   }
 
   it('names the two tetrahedra on alternate vertices of a cube regular, and never those of a box that is not a cube', () => {
-    for (const [template, params, regular] of [
+    // The default tier leaves out the fractional cube and the box of three equal edges (they stand for the cube); `DEEP=1` takes all five.
+    for (const [template, params, regular] of ([
       ['cube', { a: '3' }, true],
       ['cube', { a: '7/3' }, true],
       ['box', { a: '3', b: '3', c: '3' }, true],
       ['box', { a: '2', b: '3', c: '5' }, false],
       ['box', { a: '3', b: '3', c: '4' }, false],
-    ] as const)
+    ] as const).filter((_case, at) => DEEP || at === 0 || at >= 3))
       for (const vertices of [
         ['A', 'C', 'B1', 'D1'],
         ['B', 'D', 'A1', 'C1'],
@@ -181,7 +185,7 @@ describe('a selected right prism or pyramid is named by its certificate', () => 
 
   it('prints a classroom argument in both languages', () => {
     const scene = templateScene('box', { a: '2', b: '3', c: '5' });
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       const { outcome } = named(scene, ['A', 'B', 'C', 'A1', 'B1', 'C1']);
       if (!outcome?.ok) throw Error(`${locale}: ${outcome ? outcome.error : 'no school answer'}`);

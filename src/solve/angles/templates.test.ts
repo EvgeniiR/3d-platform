@@ -629,7 +629,7 @@ describe('native angle grouping from checked rule applications', () => {
     expect(equalPythagoreanCalculations(input.proof.applications, input.proof)[0]).toHaveLength(3);
     expect(rendered.plan.blocks).toHaveLength(3);
     expect(rendered.plan.blocks.every((block) => block.grouped)).toBe(true);
-    const compact = rendered.solution.steps[2].lines.filter((line) => line.startsWith('\\cos\\theta='));
+    const compact = rendered.solution.steps[1].lines.filter((line) => line.startsWith('\\cos\\theta='));
     expect(compact).toEqual([
       '\\cos\\theta=\\dfrac{2AB_{1}^{2}-B_{1}D_{1}^{2}}{2AB_{1}^{2}}',
       '\\cos\\theta=\\dfrac{2-1}{2}=\\dfrac{1}{2}',
@@ -648,7 +648,7 @@ describe('native angle grouping from checked rule applications', () => {
       expect(terms).toBeLessThanOrEqual(2);
     }
     expect(rendered.solution.answerTex).toBe('\\varphi = 60^\\circ');
-    expect(rendered.solution.steps[2].note).toContain('AB₁ = AD₁ = B₁D₁');
+    expect(rendered.solution.steps[1].note).toContain('AB₁ = AD₁ = B₁D₁');
     expect(rendered.solution.steps[1].lines.join(' ')).toContain('AD_{1}=B_{1}D_{1}=AB_{1}');
     expect(rendered.solution.steps[1].note).toContain('ADD₁, B₁A₁D₁, ABB₁');
   });
@@ -657,7 +657,7 @@ describe('native angle grouping from checked rule applications', () => {
       rendered = checkRender(input);
     const step = rendered.solution.steps.at(-1)!;
     expect(step.lines[0]).toBe('A_{1}B_{1}\\parallel AB');
-    expect(step.note).toContain('A₁B₁ ∥ AB доказано');
+    expect(step.note).toContain('A₁B₁ ∥ AB. Замена прямой параллельной сохраняет угол с плоскостью.');
     expect(rendered.solution.answerTex).toBe('\\varphi = 0^\\circ');
   });
   it('assembles native pyramid incidence, positive transport and angle fragments completely', () => {

@@ -126,9 +126,15 @@ for (const profile of ['desktop', 'touch-board'] as const)
       await waitForStoredWork(page);
       await page.reload();
       await page.waitForSelector('.viewport canvas');
-      await expectMethod(page, 'coordinate');
-      await expect(page.locator('.scene-label--cue')).toHaveCount(0);
+      // The saved step returns after the proof is validated again: the same step in focus with its own
+      // cues, and the answer still hidden.
+      const restored = stepRows(page, /^Длины векторов$/);
+      await expect(restored.locator('button.step')).toHaveAttribute('aria-current', 'step');
+      await expect(page.locator('.scene-label--cue').filter({ hasText: /^AB₁$/ })).toBeVisible();
+      await expect(page.locator('.scene-label--cue').filter({ hasText: /^BC$/ })).toBeVisible();
       await expect(page.locator('.answer__value')).toHaveCount(0);
+      await expect(page.getByTestId('walkthrough').locator('.answer__hidden')).toBeVisible();
+      await expectMethod(page, 'coordinate');
       if (profile === 'desktop') {
         await libraryButton(page).click();
         await page.getByRole('button', { name: 'Скачать архив', exact: true }).click();
@@ -145,9 +151,12 @@ for (const profile of ['desktop', 'touch-board'] as const)
         await recipient.getByRole('button', { name: 'Открыть файл', exact: true }).click();
         await (await chooser).setFiles(path);
         await expectOpenedTask(recipient, title);
-        await expectMethod(recipient, 'coordinate');
-        await expect(recipient.locator('.scene-label--cue')).toHaveCount(0);
+        // The file carries the saved step, not the answer: the same step returns once the proof is validated.
+        await expect(stepRows(recipient, /^Длины векторов$/).locator('button.step')).toHaveAttribute('aria-current', 'step');
+        await expect(recipient.locator('.scene-label--cue').filter({ hasText: /^AB₁$/ })).toBeVisible();
         await expect(recipient.locator('.answer__value')).toHaveCount(0);
+        await expect(recipient.getByTestId('walkthrough').locator('.answer__hidden')).toBeVisible();
+        await expectMethod(recipient, 'coordinate');
         await context.close();
       }
     });

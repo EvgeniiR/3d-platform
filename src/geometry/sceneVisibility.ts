@@ -16,12 +16,25 @@
  *   first, then the other solids. The faces of a polyhedron around a round solid never dash a
  *   curve on it, as they never dash its outline: the solid is a mathematical object drawn through
  *   its container, the front half of its equator is solid and only its own far half is dashed.
+ * - A side of a polyhedron on points is an edge of its own body: visible where its own faces show
+ *   it, and hidden by a body in front only when that body does not contain it (D-070). A polyhedron
+ *   on points hides other lines only when the figure does not contain it; an inner one can only
+ *   hide what the figure already hides.
  */
 
 import { arcMidpoint, circlePath } from './circle';
 import { hiddenOnOwnSurface, occludedBySolid, solidCircles, solidSilhouette, sphereEquator, type Solid, type SolidCircle } from './quadric';
 import type { Eye, Vec } from './vec';
-import { edgeKey, frontFaces, occluded, splitByVisibility, visibleEdgeKeys, type Occluders, type VisibilitySpan } from './visible';
+import {
+  edgeKey,
+  frontFaces,
+  occluded,
+  splitByVisibility,
+  visibleEdgeKeys,
+  type ConvexShell,
+  type Occluders,
+  type VisibilitySpan,
+} from './visible';
 
 export type Span = VisibilitySpan;
 
@@ -33,6 +46,13 @@ export function faceKey(ids: readonly string[]): string {
   return [...ids].sort().join('|');
 }
 
+/** A polyhedron on points as the visibility rule sees it: its faces and the bodies it is drawn through. */
+export interface PolyhedronShell extends ConvexShell {
+  id: string;
+  /** The bodies it lies in: it is drawn through them (D-070), as a round solid is drawn through its container. */
+  within: { figure: boolean; bodies: readonly string[]; shells: readonly string[] };
+}
+
 /** The scene seen from one eye: the occluders, the eye and the facing of the faces, worked out once. */
 export interface SceneVisibility {
   readonly occluders: Occluders;
@@ -42,16 +62,31 @@ export interface SceneVisibility {
   readonly frontByKey: ReadonlyMap<string, boolean>;
   /** Edges with at least one face turned toward the viewer. */
   readonly visibleEdges: ReadonlySet<string>;
+  /** The polyhedra on points, all of them (`occluders.shells` keeps the ones that hide other lines). */
+  readonly shells: readonly PolyhedronShell[];
+  /** Ids of the round bodies, parallel to `occluders.solids`: a shell is drawn through the ones that contain it. */
+  readonly bodyIds: readonly string[];
+  /** Per shell, the sides with at least one of its own faces turned toward the viewer. */
+  readonly shellEdges: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
-export function sceneVisibility(occluders: Occluders, eye: Eye): SceneVisibility {
+export function sceneVisibility(
+  occluders: Occluders,
+  eye: Eye,
+  extra: { bodyIds?: readonly string[]; shells?: readonly PolyhedronShell[] } = {},
+): SceneVisibility {
   const front = frontFaces(occluders.faces, occluders.centre, eye);
+  const shells = extra.shells ?? [];
+  const hiding = shells.filter((shell) => !shell.within.figure);
   return {
-    occluders,
+    occluders: hiding.length > 0 ? { ...occluders, shells: [...(occluders.shells ?? []), ...hiding] } : occluders,
     eye,
     front,
     frontByKey: new Map(occluders.faces.map((face, index) => [faceKey(face.ids), front[index]])),
     visibleEdges: visibleEdgeKeys(occluders.faces, front),
+    shells,
+    bodyIds: extra.bodyIds ?? [],
+    shellEdges: new Map(shells.map((shell) => [shell.id, visibleEdgeKeys(shell.faces, frontFaces(shell.faces, shell.centre, eye))])),
   };
 }
 
@@ -70,10 +105,27 @@ export function lineSpans(visibility: SceneVisibility, from: Vec, to: Vec): Span
  * cut by the general rule as well, since a sphere can stand in front of an edge.
  */
 export function edgeSpans(visibility: SceneVisibility, aId: string, bId: string, from: Vec, to: Vec): Span[] {
-  const { faces, solids } = visibility.occluders;
-  if (solids.length > 0) return lineSpans(visibility, from, to);
+  const { faces, solids, shells } = visibility.occluders;
+  if (solids.length > 0 || (shells?.length ?? 0) > 0) return lineSpans(visibility, from, to);
   const shown = faces.length === 0 || visibility.visibleEdges.has(edgeKey(aId, bId));
   return [{ from, to, hidden: !shown }];
+}
+
+/**
+ * A side of a polyhedron on points. Not facing the viewer by its own faces it is hidden; facing,
+ * it is hidden only by the bodies in front of it that do not contain it: the figure, round solids
+ * and other polyhedra on points, except the ones it lies in (D-070).
+ */
+export function shellSideSpans(visibility: SceneVisibility, shellId: string, aId: string, bId: string, from: Vec, to: Vec): Span[] {
+  const shell = visibility.shells.find((candidate) => candidate.id === shellId);
+  if (!shell) return lineSpans(visibility, from, to);
+  if (!visibility.shellEdges.get(shellId)?.has(edgeKey(aId, bId))) return [{ from, to, hidden: true }];
+  const { occluders, bodyIds } = visibility;
+  const faces = shell.within.figure ? [] : occluders.faces;
+  const solids = occluders.solids.filter((_, index) => !shell.within.bodies.includes(bodyIds[index]));
+  const shells = visibility.shells.filter((other) => other.id !== shellId && !shell.within.shells.includes(other.id));
+  if (faces.length === 0 && solids.length === 0 && shells.length === 0) return [{ from, to, hidden: false }];
+  return splitByVisibility({ faces, centre: occluders.centre, solids, shells }, visibility.eye, from, to);
 }
 
 /**

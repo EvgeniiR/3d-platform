@@ -14,7 +14,7 @@ export function appendGeneralGivens(plan: MetricSpine): void {
   for (const [source, record] of Object.entries(plan.base.sources))
     if (record.origin.kind === 'template') plan.add({ kind: 'source.admit', source });
   plan.add({ kind: 'definition.general-base', source: 'figure' });
-  plan.add({ kind: 'definition.general-extrusion', source: 'figure' });
+  if (plan.base.figure?.kind === 'general-prism') plan.add({ kind: 'definition.general-extrusion', source: 'figure' });
 }
 
 export function appendGeneralHeight(plan: MetricSpine): { apex: string; foot: string; plane: string } | null {
@@ -53,7 +53,7 @@ export function appendGeneralNativeLength(plan: MetricSpine, a: string, b: strin
   for (const [source, record] of Object.entries(plan.base.sources))
     if (record.origin.kind === 'template') plan.add({ kind: 'source.admit', source });
   plan.add({ kind: 'definition.general-base', source: 'figure' });
-  plan.add({ kind: 'definition.general-extrusion', source: 'figure' });
+  if (plan.base.figure?.kind === 'general-prism') plan.add({ kind: 'definition.general-extrusion', source: 'figure' });
   const cycle = f.base.cycle;
   const transfer = (target: LineRef, reference: LineRef): boolean => {
     if (!plan.ensureLength(...reference)) return false;

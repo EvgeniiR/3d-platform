@@ -18,6 +18,10 @@ import { prepareSolid } from '../solids/prepare';
 import { SOLID_RULES } from '../solids/registry';
 import { solidGoalPolicy, solveSolid } from '../solids/solve';
 import { inTaskPlaneOrder } from '../planeNameOrder';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 const activation = vi.hoisted(() => ({ enabled: false }));
 vi.mock('./registry', async (original) => {
   const actual = await original<typeof import('./registry')>();
@@ -53,7 +57,7 @@ for (const reference of references)
     const kind = reference.fixture.kind;
     if (kind !== 'segment-length' && kind !== 'triangle-area' && kind !== 'tetrahedron-volume' && kind !== 'solid-volume')
       throw Error('Unexpected probe');
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       activation.enabled = true;
       const outcome = kind === 'solid-volume' ? solveSolid(kind, input) : solveMeasure(kind, input);
@@ -143,7 +147,7 @@ it('proves renamed centroid tetrahedra over independently calculated rational an
     ['sqrt(3)', '2*sqrt(3)', '5*sqrt(3)'],
     ['7', '11/3', '2'],
   ])
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       const loaded = loadLibraryTask({
         ...reference.fixture,

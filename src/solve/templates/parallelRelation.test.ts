@@ -23,10 +23,10 @@ describe('the words of a parallel relation between two segments', () => {
   });
 
   it('says that the free point lies on the line for segments with a common point, never that a line is parallel to itself', () => {
-    expect(parallelRelationTex(['S', 'P'], ['S', 'B'], names)).toBe('P\\in (SB)');
-    expect(parallelRelationTex(['K', 'S'], ['C', 'S'], names)).toBe('K\\in (CS)');
-    expect(directedEqualityTex(['S', 'P'], ['S', 'B'], names, '\\dfrac{1}{3}')).toBe('P\\in (SB),\\quad SP=\\dfrac{1}{3}\\,SB');
-    expect(directedEqualityTex(['P', 'B'], ['S', 'B'], names, null)).toBe('P\\in (SB),\\quad PB=SB');
+    expect(parallelRelationTex(['S', 'P'], ['S', 'B'], names)).toBe('P\\in SB');
+    expect(parallelRelationTex(['K', 'S'], ['C', 'S'], names)).toBe('K\\in CS');
+    expect(directedEqualityTex(['S', 'P'], ['S', 'B'], names, '\\dfrac{1}{3}')).toBe('P\\in SB,\\quad SP=\\dfrac{1}{3}\\,SB');
+    expect(directedEqualityTex(['P', 'B'], ['S', 'B'], names, null)).toBe('P\\in SB,\\quad PB=SB');
   });
 
   it('writes nothing for the same segment, in either direction', () => {
@@ -133,7 +133,7 @@ describe('the note of a right angle carried along a direction on one line', () =
   it.each(['ru', 'en'] as const)('speaks of the points it shows, or of the segments that coincide (%s)', (locale) => {
     setAppLocale(locale);
     const longer = transfer(['A', 'E']);
-    expect(longer.lines).toContain('E\\in (AB)');
+    expect(longer.lines).toContain('E\\in AB');
     expect(longer.notes.join(' ')).toContain(locale === 'ru' ? 'Указанные точки' : 'displayed points');
     const same = transfer(['A', 'E'], ['B', 'A']);
     expect(same.lines.some((row) => row.includes('\\in ('))).toBe(false);

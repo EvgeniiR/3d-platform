@@ -30,6 +30,10 @@ import { SKEW_RULES } from '../skew/registry';
 import { solveSkew } from '../skew/solve';
 import { solve } from '../solvers';
 import { NOTE_BUDGET, type SemanticProofDiagnostics, type Solution } from '../types';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 // Exercise the real public adapter with its activation gate opened only in this test module.
 // Search, its candidate archive and winner are never mocked or replaced.
@@ -114,7 +118,7 @@ describe('held-out inverse pyramid source to public proof', () => {
       ['sqrt(2)', '56448/625'],
     ] as const)
       it(`${mode}, scale ${scale}: admits only original dimensions`, () => {
-        for (const locale of ['ru', 'en'] as const) {
+        for (const locale of localesFor(localeTurn++)) {
           setAppLocale(locale);
           const scene = templateScene('pyramid', {
             n: '4',
@@ -238,7 +242,7 @@ function checkSection(
     // (this one or an earlier one) and not repeated by a later card. The compact theorem card of the congruent-fan proof
     // names the transfer in its note instead of a row.
     if (kind === 'section' && other) {
-      const row = `${escapeName(names[other])}\\in (${line(first)})`,
+      const row = `${escapeName(names[other])}\\in ${line(first)}`,
         upTo = outcome.solution.steps.slice(0, outcome.solution.steps.indexOf(owner) + 1),
         shown = upTo.find((step) => step.lines.includes(row));
       if (shown) expect(shown.note).toContain(english ? 'points lie on one line' : 'точки лежат на одной прямой');
@@ -276,7 +280,7 @@ function checkSection(
 }
 describe('held-out cuboid section source proofs', () => {
   it.each(areaReferences)('derives area from $a,$b,$c and authored share $t', (reference) => {
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       checkSection(
         sectionInput(reference.a, reference.b, reference.c, reference.t, 'section', locale === 'en'),
@@ -292,7 +296,7 @@ describe('held-out cuboid section source proofs', () => {
     ['7', 'equilateral-triangle'],
     ['701/100', 'isosceles-triangle'],
   ] as const)('keeps the strongest label across exact side transition $0', (b, expected) => {
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       checkSection(sectionInput('7', b, '21', '1/3', 'section-kind', locale === 'en'), 'section-kind', expected, 8, locale === 'en');
     }

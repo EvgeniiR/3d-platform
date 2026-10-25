@@ -56,8 +56,9 @@ describe('skew distances after projection-route retirement', () => {
     // Registration evaluates only exact incidence predicates; solver work stays in individual tests.
     const figures = FIGURES().map((item) => {
       const lines = pairs(item.points);
-      // The default tier takes one pair in three of the small figures; `DEEP=1` takes every pair.
-      const stride = item.points.length > 12 ? 4 : sweepSize(3, 1);
+      // The default tier takes one pair in 25 of the small figures and one in 40 of the large one (about 170 of the 4 000 pairs);
+      // `DEEP=1` takes one in 1 and one in 4. Each pair is solved by two methods and the geometric search is the cost.
+      const stride = item.points.length > 12 ? sweepSize(40, 4) : sweepSize(25, 1);
       const cells = pairs(lines).flatMap(([l1, l2], index) => {
         if (index % stride !== 0) return [];
         const cross = vCross(vSub(l1[1].position, l1[0].position), vSub(l2[1].position, l2[0].position));

@@ -1,7 +1,8 @@
+import { competeTiered } from '../planning/techniques/tiers';
 import { constructionSchedule } from '../planning/constructionSchedule';
 /** Registry-injected distance assembly; the production boundary owns final views and scale. */
 import { radEq, type Rad } from '../../math/rad';
-import { compete, ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
 import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import { canonicalLine, factKey, immutable, stableKey } from '../claim/identity';
 import type { Claim, GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
@@ -78,7 +79,7 @@ export function solvePreparedPointLine(task: PreparedPointLineTask, options: Poi
     )
   )
     return { status: 'invalid-input', reason: 'definitions' };
-  const searched = compete<Rad>({
+  const searched = competeTiered<Rad>('pointLine', {
     plans: task.plans.map((prepared) => ({
       id: prepared.recipe.id,
       ...constructionSchedule(prepared.recipe),

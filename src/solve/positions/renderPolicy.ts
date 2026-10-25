@@ -1,4 +1,5 @@
 import { generalDefinitionsProfile, generalDefinitionsNoteProfile } from '../templates/generalDefinitions';
+import { techniquePartition } from '../planning/techniques/presentation';
 /** Group checked direction evidence separately from the strict exclusion criterion. */
 import { concurrencyPresentation } from './concurrencyPresentation';
 import { factKey } from '../claim/identity';
@@ -162,6 +163,7 @@ function bounds(applications: readonly Application[], proof: ReplayedProof, snap
 export function positionRenderPolicy(snapshot?: ProofSnapshot): RenderPolicy {
   return Object.freeze<RenderPolicy>({
     id: 'native-position-criteria-v1',
+    partition: (proof) => techniquePartition(proof, { rows: (apps) => bounds(apps, proof, snapshot).rows }),
     group(blocks) {
       return [blocks.flatMap((block) => block.applications.map((app) => app.id))];
     },

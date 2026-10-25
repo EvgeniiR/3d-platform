@@ -131,6 +131,27 @@ function solidAxis(solid: Solid): { origin: Vec; direction: Vec; height: number 
   return { origin: solid.base, direction, height: length(span) };
 }
 
+/**
+ * Whether a point lies in the solid, within `tolerance` (a point on the surface is inside).
+ * A containment test for a drawing decision (D-003), never a mathematical statement.
+ */
+export function solidContains(solid: Solid, at: Vec, tolerance: number): boolean {
+  if (solid.kind === 'sphere') {
+    const reach = solid.radius + tolerance;
+    const offset = sub(at, solid.center);
+    return dot(offset, offset) <= reach * reach;
+  }
+  const axis = solidAxis(solid);
+  if (!axis) return false;
+  const offset = sub(at, axis.origin);
+  const along = dot(offset, axis.direction);
+  if (along < -tolerance || along > axis.height + tolerance) return false;
+  const across = length(reject(offset, axis.direction));
+  const radius =
+    solid.kind === 'cylinder' ? solid.radius : solid.radius * (1 - Math.min(Math.max(along, 0), axis.height) / axis.height);
+  return across <= radius + tolerance;
+}
+
 /** The piece of the line `from + t·direction` that lies inside the solid, or null. */
 export function solidSpan(solid: Solid, from: Vec, direction: Vec): [number, number] | null {
   const reach = length(direction);

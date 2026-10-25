@@ -1,5 +1,5 @@
 /** Checked length events absorb their incidence and perpendicularity support, never another computation. */
-import { RAD_ONE, radAbs, radSub } from '../../math/rad';
+import { RAD_ONE, radAbs, radEq, radSub } from '../../math/rad';
 import { radToTex, rootValue } from '../../math/format';
 import { factKey } from '../claim/identity';
 import { relatedTeachingGroups } from '../claim/teachingMotifs';
@@ -72,7 +72,7 @@ export function metricTraceTeachingStages(snapshot: ProofSnapshot, proof: Replay
       segments.push({ line: [d.at, d.a], color: 'a' }, { line: [d.at, d.b], color: 'a' }, { line: [d.a, d.b], color: 'b' });
       title = 'Теорема Пифагора';
       note =
-        'Прямые углы следуют из перпендикулярности рёбер и плоскостей граней; принадлежность прямых и параллельный перенос сохраняют эту перпендикулярность. В указанных прямоугольных треугольниках применяем теорему Пифагора, подставляя доказанные длины катетов.';
+        'Прямые углы следуют из перпендикулярности рёбер и плоскостей граней; принадлежность прямых и параллельный перенос сохраняют эту перпендикулярность. В указанных прямоугольных треугольниках применяем теорему Пифагора, подставляя длины катетов.';
     } else if (d.kind === 'metric.division-length') {
       const c = inputs(app).find((c) => c.kind === 'division' && c.point === d.point);
       if (!c || c.kind !== 'division') continue;
@@ -91,9 +91,9 @@ export function metricTraceTeachingStages(snapshot: ProofSnapshot, proof: Replay
           segments.push({ line: out.segment, color: 'b' });
         }
       segments.push({ line: [d.a, d.b], color: 'a' });
-      title = 'Длины по доказанным долям';
+      title = 'Длины по долям';
       note =
-        'Каждая длина равна длине всего отрезка, умноженной на доказанную долю; для оставшейся части берём дополнительную долю. Длины положительны, поэтому для направленного коэффициента используем его абсолютное значение.';
+        'Каждая длина равна длине всего отрезка, умноженной на долю; для оставшейся части берём дополнительную долю. Длины положительны, поэтому для направленного коэффициента используем его абсолютное значение.';
     } else if (d.kind === 'section.scale-length') {
       const relation = inputs(app).find(
         (c) => (c.kind === 'directed-scale' || c.kind === 'equal-directed-segments') && directedScaleValue(c, d.first, d.second),
@@ -102,17 +102,18 @@ export function metricTraceTeachingStages(snapshot: ProofSnapshot, proof: Replay
       const k = radAbs(directedScaleValue(relation, d.first, d.second)!),
         source = length(inputs(app), d.second),
         value = length(app.outputs, d.first);
+      // Equal lengths (a shift keeps them) are not multiplied by one.
       rows.push(
-        row(
-          app,
-          (n) =>
-            `${n.line(d.first)}=${radToTex(k)}\\cdot ${n.line(d.second)}=${radToTex(k)}\\cdot ${rootValue(source).tex}=${rootValue(value).tex}`,
+        row(app, (n) =>
+          radEq(k, RAD_ONE)
+            ? `${n.line(d.first)}=${n.line(d.second)}=${rootValue(value).tex}`
+            : `${n.line(d.first)}=${radToTex(k)}\\cdot ${n.line(d.second)}=${radToTex(k)}\\cdot ${rootValue(source).tex}=${rootValue(value).tex}`,
         ),
       );
       segments.push({ line: d.first, color: 'b' }, { line: d.second, color: 'a' });
       title = 'Длины по подобию';
       note =
-        'Доказанные равные доли или подобие задают отношение соответствующих сторон. Умножаем известную длину на абсолютное значение направленного коэффициента; параллельный перенос сохраняет длину.';
+        'Равные доли или подобие задают отношение соответствующих сторон. Умножаем известную длину на абсолютное значение направленного коэффициента; параллельный перенос сохраняет длину.';
     } else if (d.kind === 'metric.equal-segment') {
       const congruences = apps.filter((a) => a.binding.kind === 'metric.congruent-right-triangles');
       if (congruences.length !== 1 || apps.some((a) => a.id !== app.id && a.rule.startsWith('metric.') && a !== congruences[0])) continue;
@@ -121,20 +122,24 @@ export function metricTraceTeachingStages(snapshot: ProofSnapshot, proof: Replay
       if (b.kind !== 'metric.congruent-right-triangles') continue;
       const [o, a, c] = b.first,
         [p, u, v] = b.second,
-        known = length(inputs(app), d.first),
         out = length(app.outputs, d.second);
+      // A leg the triangles share is one segment: its length is stated once, not as an equality with itself.
+      const legEquality = (n: Parameters<TeachingRow['emit']>[0], x: LineRef, y: LineRef) => {
+        const value = rootValue(length(inputs(congruence), x)).tex;
+        return same(x, y) ? `${n.line(x)}=${value}` : `${n.line(x)}=${n.line(y)}=${value}`;
+      };
       rows.push(
         row(congruence, (n) => `${n.line([o, a])}\\perp ${n.line([o, c])},\\quad ${n.line([p, u])}\\perp ${n.line([p, v])}`),
-        row(congruence, (n) => `${n.line([o, a])}=${n.line([p, u])}=${rootValue(length(inputs(congruence), [o, a])).tex}`),
-        row(congruence, (n) => `${n.line([o, c])}=${n.line([p, v])}=${rootValue(length(inputs(congruence), [o, c])).tex}`),
+        row(congruence, (n) => legEquality(n, [o, a], [p, u])),
+        row(congruence, (n) => legEquality(n, [o, c], [p, v])),
         row(congruence, (n) => `\\triangle ${[o, a, c].map(n.tex).join('')}=\\triangle ${[p, u, v].map(n.tex).join('')}`),
-        row(app, (n) => `${n.line(d.second)}=${n.line(d.first)}=${rootValue(known).tex}=${rootValue(out).tex}`),
+        row(app, (n) => `${n.line(d.second)}=${n.line(d.first)}=${rootValue(out).tex}`),
       );
       for (const triangle of [b.first, b.second])
         for (let i = 0; i < 3; i++) segments.push({ line: [triangle[i], triangle[(i + 1) % 3]], color: triangle === b.first ? 'a' : 'b' });
       title = 'Равные прямоугольные треугольники';
       note =
-        'В двух прямоугольных треугольниках доказаны равенства соответствующих катетов. Треугольники равны по двум катетам, поэтому их гипотенузы равны; переносим уже вычисленную длину.';
+        'В двух прямоугольных треугольниках соответствующие катеты равны. Треугольники равны по двум катетам, поэтому их гипотенузы равны; переносим уже вычисленную длину.';
     } else continue;
     if (!rows.length || rows.length > 9) continue;
     ids.forEach((id) => assigned.add(id));

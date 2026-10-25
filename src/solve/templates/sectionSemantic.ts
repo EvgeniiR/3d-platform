@@ -58,7 +58,7 @@ const NOTES: Readonly<Record<string, string>> = {
   'section.direction-transfer': 'Параллельные векторы имеют одно направление относительно плоскости.',
   'section.parallel-membership': 'Эта параллель через точку плоскости лежит в ней.',
   'parallel.transitive': 'Если два ненулевых направления параллельны одному и тому же направлению, то они параллельны между собой.',
-  'parallel.on-line': 'Две доказанные различные точки на прямой определяют её направление.',
+  'parallel.on-line': 'Две различные точки на прямой определяют её направление.',
   'perpendicular.parallel-normal': 'Прямая, параллельная перпендикуляру к плоскости, также перпендикулярна этой плоскости.',
   'projection.foot-plane':
     'Точка лежит в плоскости, а соединяющая её с исходной точкой прямая перпендикулярна плоскости. Значит, это основание перпендикуляра.',
@@ -217,7 +217,7 @@ export function createSectionSemanticTemplate(snapshot: ProofSnapshot, proof: Re
         title = tr('Перпендикулярные направления');
         {
           const other = transferCollinear(app);
-          if (other) g.add(`${g.names.tex(other)}\\in (${g.segment(binding.first)})`);
+          if (other) g.add(`${g.names.tex(other)}\\in ${g.segment(binding.first)}`);
         }
         g.add(`${g.segment(binding.normal)}\\perp ${g.segment(binding.second)}`);
         break;

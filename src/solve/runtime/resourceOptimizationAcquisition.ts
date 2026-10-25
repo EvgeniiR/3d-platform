@@ -63,11 +63,7 @@ export interface ResourceOptimizationAcquisitionLedgerView {
   readonly components: ResourceOptimizationAcquisitionComponents;
   readonly stop?: { readonly code: ResourceOptimizationAcquisitionFailure; readonly reason: string; readonly limit?: keyof Counters };
   readonly bytes: 'logical-input-and-wire-estimates-not-VM-heap';
-  readonly unmeasured: readonly [
-    'source-and-seed-admission-work',
-    'outer-original-guard-work',
-    'display-snapshot-copy-work-and-bytes',
-  ];
+  readonly unmeasured: readonly ['source-and-seed-admission-work', 'outer-original-guard-work', 'display-snapshot-copy-work-and-bytes'];
 }
 type ResourceOptimizationAcquisitionFailure =
   | 'foreign-ledger'
@@ -115,15 +111,29 @@ interface Record {
 const ledgers = new WeakMap<ResourceOptimizationAcquisitionLedger, Record>();
 const keys = Object.keys(RESOURCE_OPTIMIZATION_ACQUISITION_LIMITS) as (keyof Counters)[];
 const componentKeys: (keyof Components)[] = [
-  'inspections', 'staging', 'materialization', 'constructorReuses',
-  'snapshotBytesPeakEstimate', 'auditBytesPeakEstimate', 'producerWorkingBytesPeakEstimate',
+  'inspections',
+  'staging',
+  'materialization',
+  'constructorReuses',
+  'snapshotBytesPeakEstimate',
+  'auditBytesPeakEstimate',
+  'producerWorkingBytesPeakEstimate',
 ];
 const peaks = new Set<keyof Counters>([
-  'factorWorlds', 'factorBlocks', 'factorPrefixes', 'factorHeaders', 'factorCompositions', 'factorBytes',
-  'snapshotWorlds', 'constructorWorlds', 'worldCacheBytes',
+  'factorWorlds',
+  'factorBlocks',
+  'factorPrefixes',
+  'factorHeaders',
+  'factorCompositions',
+  'factorBytes',
+  'snapshotWorlds',
+  'constructorWorlds',
+  'worldCacheBytes',
 ]);
 const componentPeaks = new Set<keyof Components>([
-  'snapshotBytesPeakEstimate', 'auditBytesPeakEstimate', 'producerWorkingBytesPeakEstimate',
+  'snapshotBytesPeakEstimate',
+  'auditBytesPeakEstimate',
+  'producerWorkingBytesPeakEstimate',
 ]);
 const zero = (): Counters => Object.fromEntries(keys.map((key) => [key, 0])) as Counters;
 const zeroComponents = (): Components => Object.fromEntries(componentKeys.map((key) => [key, 0])) as Components;
@@ -133,7 +143,8 @@ const diagnostic = (error: unknown) => String(error).slice(0, 1024);
 function plainData(value: unknown, allowed: readonly string[]): PropertyDescriptorMap {
   if (!value || typeof value !== 'object' || Array.isArray(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value)))
     throw Error('Expected plain accounting data');
-  const descriptors = Object.getOwnPropertyDescriptors(value), own = Reflect.ownKeys(descriptors);
+  const descriptors = Object.getOwnPropertyDescriptors(value),
+    own = Reflect.ownKeys(descriptors);
   if (own.length > allowed.length) throw Error('Unknown accounting field');
   for (let index = 0; index < own.length; index++) {
     const key = own[index];
@@ -145,7 +156,8 @@ function plainData(value: unknown, allowed: readonly string[]): PropertyDescript
 export function createResourceOptimizationAcquisitionLedger(
   overrides: Partial<ResourceOptimizationAcquisitionLimits> = {},
 ): ResourceOptimizationAcquisitionLedger {
-  const descriptors = plainData(overrides, keys), limits: Counters = { ...RESOURCE_OPTIMIZATION_ACQUISITION_LIMITS };
+  const descriptors = plainData(overrides, keys),
+    limits: Counters = { ...RESOURCE_OPTIMIZATION_ACQUISITION_LIMITS };
   for (const key of keys) {
     const descriptor = descriptors[key];
     if (!descriptor) continue;
@@ -155,7 +167,11 @@ export function createResourceOptimizationAcquisitionLedger(
   }
   const ledger = Object.freeze({}) as ResourceOptimizationAcquisitionLedger;
   ledgers.set(ledger, {
-    limits: Object.freeze(limits), counters: zero(), components: zeroComponents(), acquisitions: new WeakMap(), retentions: new WeakMap(),
+    limits: Object.freeze(limits),
+    counters: zero(),
+    components: zeroComponents(),
+    acquisitions: new WeakMap(),
+    retentions: new WeakMap(),
   });
   return ledger;
 }
@@ -163,12 +179,27 @@ function snapshot(record: Record): ResourceOptimizationAcquisitionLedgerView {
   const remaining = zero();
   for (const key of keys) remaining[key] = Math.max(0, record.limits[key] - record.counters[key]);
   return Object.freeze({
-    profile: 'resource-optimization-acquisition-v1', status: record.stop?.status ?? 'active',
-    limits: record.limits, totals: Object.freeze({ ...record.counters }), remaining: Object.freeze(remaining),
+    profile: 'resource-optimization-acquisition-v1',
+    status: record.stop?.status ?? 'active',
+    limits: record.limits,
+    totals: Object.freeze({ ...record.counters }),
+    remaining: Object.freeze(remaining),
     components: Object.freeze({ ...record.components }),
-    ...(record.stop ? { stop: Object.freeze({ code: record.stop.code, reason: record.stop.reason, ...(record.stop.limit ? { limit: record.stop.limit } : {}) }) } : {}),
+    ...(record.stop
+      ? {
+          stop: Object.freeze({
+            code: record.stop.code,
+            reason: record.stop.reason,
+            ...(record.stop.limit ? { limit: record.stop.limit } : {}),
+          }),
+        }
+      : {}),
     bytes: 'logical-input-and-wire-estimates-not-VM-heap',
-    unmeasured: Object.freeze(['source-and-seed-admission-work', 'outer-original-guard-work', 'display-snapshot-copy-work-and-bytes'] as const),
+    unmeasured: Object.freeze([
+      'source-and-seed-admission-work',
+      'outer-original-guard-work',
+      'display-snapshot-copy-work-and-bytes',
+    ] as const),
   });
 }
 /** Authentic private counters only; a proxy/copy cannot cause a property read or a callback. */
@@ -188,9 +219,16 @@ function add(first: number, second: number): number {
   return result;
 }
 function producerSnapshot(progress: SectionPlanAcquisitionProgress): Snapshot {
-  if (!isImmutableData(progress) || progress.area.profile !== 'section-area-cooperative-factors-v1' || progress.guard.scope !== 'per-comparison')
+  if (
+    !isImmutableData(progress) ||
+    progress.area.profile !== 'section-area-cooperative-factors-v1' ||
+    progress.guard.scope !== 'per-comparison'
+  )
     throw Error('Unowned or foreign producer accounting profile');
-  const counters = zero(), components = zeroComponents(), paid = progress.area.paid, memory = progress.constructors;
+  const counters = zero(),
+    components = zeroComponents(),
+    paid = progress.area.paid,
+    memory = progress.constructors;
   components.inspections = number(paid.inspections);
   components.staging = number(paid.staging);
   components.materialization = number(paid.materialization);
@@ -204,8 +242,7 @@ function producerSnapshot(progress: SectionPlanAcquisitionProgress): Snapshot {
   for (let row = 0; row < rows.length; row++) {
     if (!Object.hasOwn(rows, row)) throw Error('Sparse construction counter rows');
     const values = rows[row];
-    if (!Array.isArray(values) || Object.getPrototypeOf(values) !== Array.prototype)
-      throw Error('Invalid construction counter row');
+    if (!Array.isArray(values) || Object.getPrototypeOf(values) !== Array.prototype) throw Error('Invalid construction counter row');
     cells = add(cells, values.length);
     if (cells > FINITE_CATALOGUE_LIMITS.fields) throw Error('Construction counter field envelope');
     for (let column = 0; column < values.length; column++) {
@@ -214,13 +251,19 @@ function producerSnapshot(progress: SectionPlanAcquisitionProgress): Snapshot {
     }
   }
   const factors = progress.area.retention;
-  counters.factorWorlds = number(factors.worlds); counters.factorBlocks = number(factors.blocks);
-  counters.factorPrefixes = number(factors.prefixes); counters.factorHeaders = number(factors.headers);
-  counters.factorCompositions = number(factors.compositions); counters.factorBytes = number(factors.encodedBytes);
-  counters.constructorRequests = number(memory.requests); counters.constructorEnumerations = number(memory.examined);
-  counters.snapshotWorlds = number(memory.worlds); counters.constructorWorlds = number(memory.constructorWorlds);
+  counters.factorWorlds = number(factors.worlds);
+  counters.factorBlocks = number(factors.blocks);
+  counters.factorPrefixes = number(factors.prefixes);
+  counters.factorHeaders = number(factors.headers);
+  counters.factorCompositions = number(factors.compositions);
+  counters.factorBytes = number(factors.encodedBytes);
+  counters.constructorRequests = number(memory.requests);
+  counters.constructorEnumerations = number(memory.examined);
+  counters.snapshotWorlds = number(memory.worlds);
+  counters.constructorWorlds = number(memory.constructorWorlds);
   counters.worldCacheBytes = number(memory.retainedPeakBytes);
-  counters.producerGuardWork = number(progress.guard.work); counters.producerGuardBytes = number(progress.guard.bytes);
+  counters.producerGuardWork = number(progress.guard.work);
+  counters.producerGuardBytes = number(progress.guard.bytes);
   components.constructorReuses = number(memory.reused);
   components.snapshotBytesPeakEstimate = number(memory.snapshotPeakBytesEstimate);
   components.auditBytesPeakEstimate = number(memory.auditPeakBytesEstimate);
@@ -228,15 +271,18 @@ function producerSnapshot(progress: SectionPlanAcquisitionProgress): Snapshot {
   return { counters, components };
 }
 function delta(next: Snapshot, previous: Snapshot | undefined): Snapshot {
-  const counters = zero(), components = zeroComponents();
+  const counters = zero(),
+    components = zeroComponents();
   for (const key of keys) {
-    const before = previous?.counters[key] ?? 0, observed = next.counters[key];
+    const before = previous?.counters[key] ?? 0,
+      observed = next.counters[key];
     if (!natural(observed) || (!peaks.has(key) && observed < before)) throw Error(`Nonmonotone ${key} accounting`);
     next.counters[key] = peaks.has(key) ? Math.max(before, observed) : observed;
     counters[key] = next.counters[key] - before;
   }
   for (const key of componentKeys) {
-    const before = previous?.components[key] ?? 0, observed = next.components[key];
+    const before = previous?.components[key] ?? 0,
+      observed = next.components[key];
     if (!natural(observed) || (!componentPeaks.has(key) && observed < before)) throw Error(`Nonmonotone ${key} component`);
     next.components[key] = componentPeaks.has(key) ? Math.max(before, observed) : observed;
     components[key] = next.components[key] - before;
@@ -255,25 +301,38 @@ export function chargeResourceOptimizationAcquisitionLedger(
 ): ResourceOptimizationAcquisitionChargeResult {
   const record = ledgers.get(ledger);
   if (!record) return Object.freeze({ status: 'unsupported', code: 'foreign-ledger', reason: 'Foreign acquisition ledger' });
-  const result = (sourceFrame?: SectionAcquisitionSourceFrame): ResourceOptimizationAcquisitionChargeResult => Object.freeze({
-    ...(record.stop ? { status: record.stop.status, code: record.stop.code, reason: record.stop.reason } : { status: 'charged' as const }),
-    view: snapshot(record), ...(sourceFrame ? { sourceFrame } : {}),
-  });
+  const result = (sourceFrame?: SectionAcquisitionSourceFrame): ResourceOptimizationAcquisitionChargeResult =>
+    Object.freeze({
+      ...(record.stop
+        ? { status: record.stop.status, code: record.stop.code, reason: record.stop.reason }
+        : { status: 'charged' as const }),
+      view: snapshot(record),
+      ...(sourceFrame ? { sourceFrame } : {}),
+    });
   if (record.stop) return result();
   const fail = (status: 'inconclusive' | 'unsupported', code: ResourceOptimizationAcquisitionFailure, reason: string) => {
     record.stop = Object.freeze({ status, code, reason });
     return result();
   };
-  let acquisition: SectionPlanAcquisition | undefined, retention: FiniteCandidateRetentionLedger | undefined, checkpoint: (() => boolean) | undefined;
+  let acquisition: SectionPlanAcquisition | undefined,
+    retention: FiniteCandidateRetentionLedger | undefined,
+    checkpoint: (() => boolean) | undefined;
   try {
-    const fields = plainData(handles, ['acquisition', 'retention']), configuration = plainData(options, ['checkpoint']);
-    acquisition = fields.acquisition?.value; retention = fields.retention?.value;
+    const fields = plainData(handles, ['acquisition', 'retention']),
+      configuration = plainData(options, ['checkpoint']);
+    acquisition = fields.acquisition?.value;
+    retention = fields.retention?.value;
     checkpoint = configuration.checkpoint?.value;
     if (checkpoint !== undefined && typeof checkpoint !== 'function') throw Error('Expected checkpoint callback');
-  } catch (error) { return fail('unsupported', 'invalid-charge', diagnostic(error)); }
+  } catch (error) {
+    return fail('unsupported', 'invalid-charge', diagnostic(error));
+  }
   let checkpointStop: string | undefined;
-  try { if (checkpoint && checkpoint() !== true) checkpointStop = 'The owning checkpoint stopped acquisition accounting'; }
-  catch (error) { checkpointStop = diagnostic(error); }
+  try {
+    if (checkpoint && checkpoint() !== true) checkpointStop = 'The owning checkpoint stopped acquisition accounting';
+  } catch (error) {
+    checkpointStop = diagnostic(error);
+  }
   let sourceFrame: SectionAcquisitionSourceFrame | undefined, producer: Snapshot | undefined, retained: Snapshot | undefined;
   let refusal: { readonly code: ResourceOptimizationAcquisitionFailure; readonly reason: string } | undefined;
   if (retention !== undefined) {
@@ -295,15 +354,21 @@ export function chargeResourceOptimizationAcquisitionLedger(
         try {
           sourceFrame = sectionPlanAcquisitionSourceFrame(acquisition);
           if (!isImmutableData(sourceFrame)) throw Error('Unowned source-frame accounting reference');
-        } catch (error) { refusal = { code: 'acquisition-not-current', reason: diagnostic(error) }; }
+        } catch (error) {
+          refusal = { code: 'acquisition-not-current', reason: diagnostic(error) };
+        }
         accounting = sectionPlanAcquisitionAccounting(acquisition) ?? observed;
       }
-      try { producer = producerSnapshot(accounting); }
-      catch (error) { return fail('unsupported', 'invalid-accounting', diagnostic(error)); }
+      try {
+        producer = producerSnapshot(accounting);
+      } catch (error) {
+        return fail('unsupported', 'invalid-accounting', diagnostic(error));
+      }
     }
   }
   try {
-    const next = zero(), components = zeroComponents();
+    const next = zero(),
+      components = zeroComponents();
     const accumulate = (change: Snapshot) => {
       for (const key of keys) next[key] = add(next[key], change.counters[key]);
       for (const key of componentKeys) components[key] = add(components[key], change.components[key]);
@@ -318,17 +383,27 @@ export function chargeResourceOptimizationAcquisitionLedger(
       accumulate(delta(retained, before));
       if (!before) next.retentionHandles++;
     }
-    const totals = zero(), allComponents = zeroComponents();
+    const totals = zero(),
+      allComponents = zeroComponents();
     for (const key of keys) totals[key] = add(record.counters[key], next[key]);
     for (const key of componentKeys) allComponents[key] = add(record.components[key], components[key]);
     // Commit complete observations together; neither a failed cap nor a later cancellation refunds spent resources.
-    Object.assign(record.counters, totals); Object.assign(record.components, allComponents);
+    Object.assign(record.counters, totals);
+    Object.assign(record.components, allComponents);
     if (producer && acquisition) record.acquisitions.set(acquisition, producer);
     if (retained && retention) record.retentions.set(retention, retained);
     const exceeded = keys.find((key) => record.counters[key] > record.limits[key]);
     if (checkpointStop !== undefined) record.stop = Object.freeze({ status: 'inconclusive', code: 'checkpoint', reason: checkpointStop });
     else if (refusal) record.stop = Object.freeze({ status: 'unsupported', code: refusal.code, reason: refusal.reason });
-    else if (exceeded) record.stop = Object.freeze({ status: 'inconclusive', code: 'capacity', reason: `Shared acquisition ${exceeded} capacity`, limit: exceeded });
+    else if (exceeded)
+      record.stop = Object.freeze({
+        status: 'inconclusive',
+        code: 'capacity',
+        reason: `Shared acquisition ${exceeded} capacity`,
+        limit: exceeded,
+      });
     return result(refusal || checkpointStop !== undefined ? undefined : sourceFrame);
-  } catch (error) { return fail('unsupported', 'invalid-accounting', diagnostic(error)); }
+  } catch (error) {
+    return fail('unsupported', 'invalid-accounting', diagnostic(error));
+  }
 }

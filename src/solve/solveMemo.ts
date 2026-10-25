@@ -1,4 +1,5 @@
 import { appLocale } from '../i18n/locale';
+import { scopedMemoRoots } from './claim/competitionScope';
 import { routeKey } from './routes';
 
 import type { TaskKind, SolveInput } from './types';
@@ -18,7 +19,8 @@ import type { TaskKind, SolveInput } from './types';
  * which keeps these objects, so the copies find each other's answers. Everything else that decides
  * what a solver writes is a part of the key as a value: the kind, the method, the route, the
  * interface language, the surface error and whether the scale is a symbol (the one thing the
- * solvers read of it: the names of the coordinates). `PARTS` lists every field of an input, so a
+ * solvers read of it: the names of the coordinates). A competition scope (`claim/competitionScope.ts`) keeps its
+ * own answers, so a constrained solve neither reads nor leaves an ordinary one. `PARTS` lists every field of an input, so a
  * field added to `SolveInput` does not compile until it is decided which way it keys.
  */
 
@@ -51,7 +53,7 @@ const roots = new WeakMap<object, unknown>();
 
 /** The answers kept for the input, as a map from what else decides the answer to the answer. */
 function answersFor(input: SolveInput): Map<string, unknown> {
-  let node: WeakMap<object, unknown> = roots;
+  let node: WeakMap<object, unknown> = scopedMemoRoots() ?? roots;
   let leaf: Map<string, unknown> | undefined;
   OBJECTS.forEach((field, index) => {
     const key = (input[field] as object | undefined) ?? ABSENT;
@@ -68,7 +70,17 @@ function answersFor(input: SolveInput): Map<string, unknown> {
 
 /** The value `stage` of this solve gives for `kind` and `input`, computed once. */
 export function memoized<T>(stage: string, kind: TaskKind, input: SolveInput, compute: () => T): T {
-  const values = FIELDS.filter((field) => PARTS[field] !== 'object').map((field) => {
+  return keyed(stage, kind, input, compute, true);
+}
+/**
+ * As `memoized`, for a stage whose value is the same under every method (the caller proves it): the synthetic and the
+ * trace method of one input share it. The method is the only part of the key that differs.
+ */
+export function memoizedAcrossMethods<T>(stage: string, kind: TaskKind, input: SolveInput, compute: () => T): T {
+  return keyed(stage, kind, input, compute, false);
+}
+function keyed<T>(stage: string, kind: TaskKind, input: SolveInput, compute: () => T, byMethod: boolean): T {
+  const values = FIELDS.filter((field) => PARTS[field] !== 'object' && (byMethod || field !== 'method')).map((field) => {
     if (field === 'curriculum') return input.curriculum ? JSON.stringify(input.curriculum) : '';
     switch (PARTS[field]) {
       case 'route':

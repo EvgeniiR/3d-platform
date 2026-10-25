@@ -709,8 +709,14 @@ class ResourceExecutionFailure extends Error {
     super(failure.diagnostic ?? failure.code);
   }
 }
+const issuedExecutionFailures = new WeakMap<object, ResourceOptimizationFailure>();
+function issuedResourceExecutionFailure(failure: ResourceOptimizationFailure): ResourceExecutionFailure {
+  const error = new ResourceExecutionFailure(failure);
+  issuedExecutionFailures.set(error, failure);
+  return error;
+}
 function executionFailure(code: ResourceOptimizationFailure['code'], diagnostic?: string): never {
-  throw new ResourceExecutionFailure(Object.freeze({ code, ...(diagnostic ? { diagnostic } : {}) }));
+  throw issuedResourceExecutionFailure(Object.freeze({ code, ...(diagnostic ? { diagnostic } : {}) }));
 }
 function tighten<T extends object>(
   defaults: T,
@@ -1209,7 +1215,7 @@ async function executeResourceOptimizationPipeline(
   function recordFailure(code: ResourceOptimizationFailure['code'], diagnostic?: string): never {
     if (code === 'binding-changed') invalidateResourceOptimizationContext(context);
     failure = Object.freeze({ code, ...(diagnostic ? { diagnostic } : {}) });
-    throw new ResourceExecutionFailure(failure);
+    throw issuedResourceExecutionFailure(failure);
   }
   const withinNative = () =>
     nativeStats.work <= limits.native.work &&
@@ -1661,10 +1667,12 @@ async function executeResourceOptimizationPipeline(
     status = failure.code.startsWith('unsupported-') ? 'unsupported' : 'inconclusive';
   }
   const view = snapshot();
+  // A stop that only reports the search's own outcome leaves the checked world observable by the same run.
   if (
     view.stop &&
     ![
       'decision-budget',
+      'runtime-inconclusive',
       'unsupported-request',
       'unsupported-task',
       'unsupported-profile',
@@ -1770,6 +1778,14 @@ export async function runNativeSectionOptimizationWorld(
 }
 
 /** Cumulative data only; false retains the last observed context without checking time or authority. */
+/** A historical error description only: neither a foreign exception nor a stop alone issues this run's failure. */
+export function resourceOptimizationRunFailure(run: ResourceOptimizationRun, error: unknown): ResourceOptimizationFailure | undefined {
+  const wallet = resourceRuns.get(run);
+  if (!wallet || !error || typeof error !== 'object') return undefined;
+  const failure = issuedExecutionFailures.get(error);
+  return failure && failure === wallet.halted ? immutable(failure) : undefined;
+}
+
 export function resourceOptimizationRunAccounting(run: ResourceOptimizationRun, observeTime = true): ResourceOptimizationAccounting {
   const wallet = ownedRun(run);
   return immutable({
@@ -1826,13 +1842,13 @@ export function chargeResourceOptimizationAcquisition(
 export async function runResourceOptimizationAcquisition<T>(run: ResourceOptimizationRun, operation: () => T | Promise<T>): Promise<T> {
   const wallet = ownedRun(run);
   if (!resourceOptimizationRunCheckpoint(run)) {
-    if (wallet.halted) throw new ResourceExecutionFailure(wallet.halted);
+    if (wallet.halted) throw issuedResourceExecutionFailure(wallet.halted);
     throw new ResourceOptimizationInterruption(resourceOptimizationContextView(wallet.context).status as ResourceOptimizationStop);
   }
   return runResourceOptimizationPhase(wallet.context, 'acquisition', async () => {
     const value = await operation();
     if (!resourceOptimizationRunCheckpoint(run)) {
-      if (wallet.halted) throw new ResourceExecutionFailure(wallet.halted);
+      if (wallet.halted) throw issuedResourceExecutionFailure(wallet.halted);
       throw new ResourceOptimizationInterruption(resourceOptimizationContextView(wallet.context).status as ResourceOptimizationStop);
     }
     return value;
@@ -2096,7 +2112,7 @@ function qualifiedWallet(run: ResourceOptimizationRun): ResourceRunWallet {
     executionFailure('unsupported-constraints', 'A consumed-method operation requires its qualified execution run');
   const state = resourceOptimizationContextView(wallet.context);
   if (state.status !== 'active') throw new ResourceOptimizationInterruption(state.status);
-  if (wallet.halted) throw new ResourceExecutionFailure(wallet.halted);
+  if (wallet.halted) throw issuedResourceExecutionFailure(wallet.halted);
   return wallet;
 }
 function chargeQualifiedAttempt(wallet: ResourceRunWallet, kind: keyof QualifiedNativeSectionAttemptLimits): void {
@@ -2107,7 +2123,7 @@ function chargeQualifiedAttempt(wallet: ResourceRunWallet, kind: keyof Qualified
 function stopQualified(wallet: ResourceRunWallet, code: ResourceOptimizationFailure['code'], diagnostic: string): never {
   if (code === 'binding-changed') invalidateResourceOptimizationContext(wallet.context);
   wallet.halted ??= Object.freeze({ code, diagnostic });
-  throw new ResourceExecutionFailure(wallet.halted);
+  throw issuedResourceExecutionFailure(wallet.halted);
 }
 function addWorkPair(target: { work: number; bytes: number }, after: WorkPair, before: WorkPair = { work: 0, bytes: 0 }): void {
   addNumbers(target, after, before);
@@ -2161,7 +2177,7 @@ function assertQualifiedActive(wallet: ResourceRunWallet): void {
   if (qualifiedCheckpoint(wallet)) return;
   const state = resourceOptimizationContextView(wallet.context);
   if (state.status !== 'active') throw new ResourceOptimizationInterruption(state.status);
-  throw new ResourceExecutionFailure(wallet.halted!);
+  throw issuedResourceExecutionFailure(wallet.halted!);
 }
 function attachQualifiedSource(wallet: ResourceRunWallet, source: NativeBoxProgramSource): void {
   const current = nativeBoxProgramSourceStats(source);

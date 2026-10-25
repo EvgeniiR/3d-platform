@@ -9,9 +9,9 @@ import type { AngleFragmentProfile, AngleFragmentRenderer, MathRuntime } from '.
 import { createSectionGeometry } from './sectionIncidence';
 
 const NOTES = {
-  'measure.ratio-lengths': 'Обе длины положительны. Квадрат их отношения равен отношению доказанных квадратов длин.',
+  'measure.ratio-lengths': 'Обе длины положительны. Квадрат их отношения равен отношению квадратов длин.',
   'measure.ratio-scale':
-    'Доказанное равенство направленных отрезков задаёт отношение положительных длин: оно равно модулю коэффициента с учётом порядка отрезков.',
+    'Равенство направленных отрезков задаёт отношение положительных длин: оно равно модулю коэффициента с учётом порядка отрезков.',
 } as const;
 
 /** Conservative envelope includes scalar definitions and the shared exact-sum wrapping. */

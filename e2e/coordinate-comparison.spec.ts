@@ -13,6 +13,7 @@ import {
   useCoarsePointer,
   waitForScene,
   waitForStoredWork,
+  walkthroughCard,
 } from './helpers';
 const evidence = '.runs/walkthrough/2026-09-13-school-kernel6';
 async function snapshot(page: Page, file: string) {
@@ -66,6 +67,9 @@ for (const profile of ['desktop', 'touch-board'] as const)
         await waitForStoredWork(page);
         await page.reload();
         await page.waitForSelector('.viewport canvas');
+        // The walkthrough returns once the saved progress is validated, and the task panel under it
+        // is replaced at that moment: nothing is pressed before the card is there.
+        await expect(walkthroughCard(page)).toBeVisible();
         await expectMethod(page, 'coordinate');
         await expect(page.locator('.answer__value')).toHaveCount(0);
         await expect(page.locator('.scene-label--cue')).toHaveCount(0);

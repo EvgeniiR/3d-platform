@@ -1,4 +1,5 @@
 import { createSectionIncidenceTemplate, sectionIncidenceProfile } from './sectionIncidence';
+import { techniquePartition } from '../planning/techniques/presentation';
 import { createSectionShapesTemplate, sectionShapesProfile } from './sectionShapes';
 import { createSectionRatiosTemplate, sectionRatiosProfile } from './sectionRatios';
 import { createSimilarityDivisionTemplate } from './similarityDivision';
@@ -38,7 +39,8 @@ import { createAngleProjectionTemplate, angleProjectionProfile } from './anglePr
 import { createDistanceReadingsTemplate, distanceReadingsFormulaProfile } from './distanceReadings';
 import { createDivisionPairTemplate, divisionPairFormulaProfile } from './divisionPair';
 import { createBoxCornersVolumeTemplate, boxCornersVolumeFormulaProfile } from './boxCornersVolume';
-import { FOLDED_NOTE_TIERS, foldPremiseGroups, restates } from './premiseFolds';
+import { FOLDED_NOTE_TIERS, foldCongruenceGroups, foldPremiseGroups, restates } from './premiseFolds';
+import { isCongruence, sharedRowSavings } from './sectionCongruence';
 import {
   TEXTBOOK_UNPRINTED,
   createTextbookPerpendicularTemplate,
@@ -48,6 +50,7 @@ import {
   textbookPerpendiculars,
 } from './textbookPerpendicular';
 import type { AngleFragmentRenderer } from './angleTypes';
+import { segmentLengthsTitle } from '../helpers';
 
 /** Only these existing explanatory fragments deliberately have no formula rows of their own. */
 const EXPLANATORY_RULES = new Set([
@@ -194,7 +197,7 @@ function blockRows(applications: readonly Application[], proof: ReplayedProof): 
     .flatMap((fold) => [fold.similarity, fold.division, fold.foot])
     .filter((app) => applications.includes(app))
     .reduce((total, app) => total + TEXTBOOK_UNPRINTED[app.rule as keyof typeof TEXTBOOK_UNPRINTED], 0);
-  return rows - (sharesMedian ? 2 : 0) - folded;
+  return rows - (sharesMedian ? 2 : 0) - folded - sharedRowSavings(applications);
 }
 
 /** Final physical envelopes include only the two identical claims shared by the median reading. */
@@ -204,10 +207,15 @@ export function distanceBlockProfile(applications: readonly Application[], proof
 
 export const DISTANCE_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>({
   id: 'distance-school-fragments-v2',
+  partition: (proof) => techniquePartition(proof, { rows: (apps) => distanceBlockProfile(apps, proof) }),
   group(blocks, proof) {
     if (pointLinePresentation(proof)?.kind === 'median-distance')
       return [blocks.flatMap((block) => block.applications.map((app) => app.id))];
-    return mergeCubeEdges(foldPremiseGroups(groupTextbookBlocks(blocks, proof), proof), proof);
+    const folded = foldPremiseGroups(groupTextbookBlocks(blocks, proof), proof);
+    return mergeCubeEdges(
+      foldCongruenceGroups(folded, proof, (apps) => fittedRows(apps, blockRows(apps, proof), consumedSlots(proof)) <= 9),
+      proof,
+    );
   },
   split(block, proof) {
     const presentation = pointLinePresentation(proof);
@@ -229,8 +237,12 @@ export const DISTANCE_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>(
       members: Application[] = [];
     const given = (apps: readonly Application[]) => givenLengthRows(apps, consumed);
     for (const app of block.applications) {
-      const count = distanceFormulaProfile(app, consumed) + given([...members, app]) - given(members);
+      // The congruences and equal-segment transfers of one step share their rows (`sharedRowSavings`).
+      const shared = sharedRowSavings([...members, app]) - sharedRowSavings(members);
+      const count = distanceFormulaProfile(app, consumed) - shared + given([...members, app]) - given(members);
       if (count > 9) throw new Error('A distance mathematical fragment exceeds its physical row budget');
+      // Equal right triangles of one step are told by the first of them.
+      const sharesCongruence = (next: Application) => isCongruence(next) && members.some(isCongruence);
       const sharedCriterion =
         presentation?.kind === 'three-perpendiculars' &&
         ((app === presentation.baseFoot && current.includes(presentation.altitude.id)) ||
@@ -249,7 +261,7 @@ export const DISTANCE_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>(
         (projectionMeasurement ||
           measuredAfterCriterion ||
           fittedRows([...members, app], rows + count, consumed) > 9 ||
-          (worked > 0 && SEMANTIC_CRITERIA.has(app.rule) && !sharedCriterion && !members.every(restates)) ||
+          (worked > 0 && SEMANTIC_CRITERIA.has(app.rule) && !sharedCriterion && !sharesCongruence(app) && !members.every(restates)) ||
           app.rule === 'volume.box-corners')
       ) {
         groups.push(current);
@@ -260,8 +272,9 @@ export const DISTANCE_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>(
       }
       current.push(app.id);
       members.push(app);
-      rows += distanceFormulaProfile(app, consumed) + given(members) - given(members.slice(0, -1));
-      worked += distanceFormulaProfile(app, consumed);
+      const saved = sharedRowSavings(members) - sharedRowSavings(members.slice(0, -1));
+      rows += distanceFormulaProfile(app, consumed) - saved + given(members) - given(members.slice(0, -1));
+      worked += distanceFormulaProfile(app, consumed) - saved;
     }
     if (current.length) groups.push(current);
     return groups;
@@ -401,7 +414,7 @@ function createDistanceMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProo
       title = tr('Расстояние от {{0}} до прямой {{1}}', [names.plain(b.vertex), names.plainLine(b.a, b.b)]);
       notes.push(
         tr(
-          'Пусть {{0}} — середина {{1}}. В треугольнике {{2}} равенство боковых сторон доказано, поэтому медиана является высотой. По теореме Пифагора находим её длину. Основание высоты лежит на заданной прямой, значит, эта длина — искомое расстояние.',
+          'Пусть {{0}} — середина {{1}}. Треугольник {{2}} равнобедренный, поэтому медиана является высотой. По теореме Пифагора находим её длину. Основание высоты лежит на заданной прямой, значит, эта длина — искомое расстояние.',
           [names.plain(b.midpoint), names.plainLine(b.a, b.b), [b.a, b.vertex, b.b].map(names.plain).join('')],
         ),
       );
@@ -411,9 +424,7 @@ function createDistanceMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProo
       lines.unshift(...givenLengthLines(given, names.line));
       for (const segment of given.flatMap((group) => group.segments)) segments.set(stableKey(canonicalLine(segment)), segment);
       if (standaloneBoxGivens(block.applications))
-        title = tr('Длины отрезков {{0}}', [
-          given.flatMap((group) => group.segments.map((segment) => names.plainLine(...segment))).join(', '),
-        ]);
+        title = segmentLengthsTitle(given.flatMap((group) => group.segments.map((segment) => names.plainLine(...segment))));
     }
     if (!title) {
       // A step that only closes a criterion or reads the distance says so, whatever the figure.

@@ -125,9 +125,16 @@ export function focusRules(
   const uniqueTriangles = (triangles: readonly Triple[]) =>
     immutable([...new Map(triangles.map((triangle) => [stableKey([...triangle].sort(compare)), triangle])).values()]);
   const sharedTriangles = uniqueTriangles(inferredTriangles);
-  const requestedLines = [...carriers].sort(([a], [b]) => compare(a, b)).map(([, line]) => line);
+  // Copied once for the whole registry: every rule's hints share the same frozen list.
+  const requestedLines = immutable([...carriers].sort(([a], [b]) => compare(a, b)).map(([, line]) => line));
+  const demandsByRule = new Map<RuleId, RuleDemand[]>();
+  for (const demand of demands) {
+    const group = demandsByRule.get(demand.binding.kind);
+    if (group) group.push(demand);
+    else demandsByRule.set(demand.binding.kind, [demand]);
+  }
   return registry.map((rule) => {
-    const requestedDemands = demands.filter((demand) => (allowed.has(rule.id) || inferred.has(rule.id)) && demand.binding.kind === rule.id);
+    const requestedDemands = allowed.has(rule.id) || inferred.has(rule.id) ? (demandsByRule.get(rule.id) ?? []) : [];
     const requestedBindings = immutable(
       [...new Map(requestedDemands.map(({ binding }) => [bindingKey(binding), binding]))]
         .sort(([a], [b]) => compare(a, b))

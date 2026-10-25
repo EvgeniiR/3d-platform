@@ -6,7 +6,7 @@ import { stableKey } from '../solve/claim/identity';
 import { questionView, sourceSceneFromMembership } from './lessonAdditions';
 import { canonicalScene } from './persist';
 import { decodeSolutionProgress } from './solutionProgressCodec';
-import { isStoredApqExplorationProgress, isStoredNativeExplorationProgress } from './solutionProgressTypes';
+import { isStoredNativeExplorationProgress, isStoredSchoolProofExplorationProgress } from './solutionProgressTypes';
 import { questionScene } from './questionScene';
 import type { AppState } from './store/types';
 import type {
@@ -31,8 +31,8 @@ export type {
 export {
   SOLUTION_PROGRESS_LIMITS,
   SOLUTION_PROGRESS_VERSION,
-  isStoredApqExplorationProgress,
   isStoredNativeExplorationProgress,
+  isStoredSchoolProofExplorationProgress,
 } from './solutionProgressTypes';
 export { nativeExplorationAreaIntent, resolveNativeExplorationChoice } from './solutionProgressNative';
 export { captureExplorationProgress, captureNativeExplorationProgress } from './solutionProgressIntent';
@@ -254,7 +254,7 @@ export function solutionProgressCompatibility(
     [
       progress.exploration,
       progress.walkthrough?.selection.kind === 'exploration' ? progress.walkthrough.selection.exploration : undefined,
-    ].some((intent) => intent && !isStoredApqExplorationProgress(intent) && !isStoredNativeExplorationProgress(intent))
+    ].some((intent) => intent && !isStoredNativeExplorationProgress(intent) && !isStoredSchoolProofExplorationProgress(intent))
   )
     return 'unsupported';
   return progress.basis === solutionSourceFingerprint(state, scene) ? 'ready' : 'stale';

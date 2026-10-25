@@ -1,7 +1,7 @@
 /** Ephemeral guided proof exploration. Serialized views carry no authority to recreate a live session. */
 import type { AppLocale } from '../../i18n/locale';
 import type { Solution, SolveInput, SolutionMethod, SolveProofDiagnostics, TaskKind } from '../types';
-import type { ApqMathAction, ApqQuantity } from './apqProjection';
+import type { V3 } from '../../math/vec3';
 
 /** Each admitted provider supplies a closed, versioned mathematical vocabulary. */
 export interface ExplorationLanguage {
@@ -10,17 +10,11 @@ export interface ExplorationLanguage {
   readonly goal: object;
   readonly action: object;
 }
-/** The default preserves the existing APQ API and saved-intent grammar. */
-export interface ApqExplorationLanguage extends ExplorationLanguage {
-  readonly profile: 'regular-tetrahedron-area-subdivision-v1';
-  readonly actions: 'apq-school-macros-v1';
-  readonly goal: ApqQuantity;
-  readonly action: ApqMathAction;
-}
 /** Transient, value-free provider presentation; never part of saved mathematical intent. */
 export interface ExplorationPresentation {
   readonly title: string;
-  readonly operation?: 'calculate' | 'establish';
+  /** What pressing the step does: `construct` puts a point on the board, `establish` proves a claim, `calculate` computes a value. */
+  readonly operation?: 'calculate' | 'establish' | 'construct';
   readonly points?: readonly string[];
   readonly segments?: readonly (readonly [string, string])[];
   readonly planes?: readonly (readonly [string, string, string])[];
@@ -62,7 +56,7 @@ export interface ExplorationLimits {
 export const EXPLORATION_LIMITS: Readonly<ExplorationLimits> = Object.freeze({
   jobs: 4,
   witnesses: 3,
-  macros: 64,
+  macros: 128,
   states: 128,
   history: EXPLORATION_HISTORY_LIMIT,
   choices: 32,
@@ -72,7 +66,7 @@ export const EXPLORATION_LIMITS: Readonly<ExplorationLimits> = Object.freeze({
 export interface ExplorationOptions {
   readonly limits?: Partial<ExplorationLimits>;
 }
-export interface ExplorationBinding<L extends ExplorationLanguage = ApqExplorationLanguage> {
+export interface ExplorationBinding<L extends ExplorationLanguage = ExplorationLanguage> {
   readonly version: typeof EXPLORATION_VERSION;
   readonly session: string;
   readonly epoch: number;
@@ -80,7 +74,7 @@ export interface ExplorationBinding<L extends ExplorationLanguage = ApqExplorati
   readonly method: 'synthetic';
   readonly locale: AppLocale;
 }
-export interface ExplorationCapabilities<L extends ExplorationLanguage = ApqExplorationLanguage> {
+export interface ExplorationCapabilities<L extends ExplorationLanguage = ExplorationLanguage> {
   readonly coverage: 'retained-verified-continuations';
   readonly optimality: 'not-claimed';
   readonly actions: L['actions'];
@@ -91,13 +85,13 @@ export interface ExplorationCapabilities<L extends ExplorationLanguage = ApqExpl
   /** Live session/handle import is unsupported; a separate adapter may replay saved mathematical intent in a fresh session. */
   readonly persistence: 'unsupported';
 }
-export interface ExplorationKnown<L extends ExplorationLanguage = ApqExplorationLanguage> {
+export interface ExplorationKnown<L extends ExplorationLanguage = ExplorationLanguage> {
   readonly ref: ExplorationFact;
   readonly origin: 'given' | 'performed';
   readonly quantity?: L['goal'];
   readonly tex: string;
 }
-export interface ExplorationOpenGoal<L extends ExplorationLanguage = ApqExplorationLanguage> {
+export interface ExplorationOpenGoal<L extends ExplorationLanguage = ExplorationLanguage> {
   readonly ref: ExplorationGoal;
   readonly quantity: L['goal'];
   readonly presentation?: ExplorationPresentation;
@@ -105,7 +99,7 @@ export interface ExplorationOpenGoal<L extends ExplorationLanguage = ApqExplorat
   readonly committed?: L['action'];
   readonly committedPresentation?: ExplorationPresentation;
 }
-export interface ExplorationNextChoice<L extends ExplorationLanguage = ApqExplorationLanguage> {
+export interface ExplorationNextChoice<L extends ExplorationLanguage = ExplorationLanguage> {
   readonly ref: ExplorationChoice;
   readonly targetGoal: ExplorationGoal;
   readonly kind: 'choose-method' | 'perform';
@@ -114,9 +108,16 @@ export interface ExplorationNextChoice<L extends ExplorationLanguage = ApqExplor
   /** Value-free consequences; hidden completed witness values are never offered as already proved. */
   readonly produces: readonly L['goal'][];
   readonly requires: readonly L['goal'][];
-  /** Aligned with the value-free quantities above; omitted by the legacy APQ adapter. */
+  /** Aligned with the value-free quantities above. */
   readonly producesPresentation?: readonly ExplorationPresentation[];
   readonly requiresPresentation?: readonly ExplorationPresentation[];
+  /**
+   * Stable within the session for the same goal and method, unlike `ref`, which is reissued with every revision: a
+   * display can tell a way it has shown from a way a search added.
+   */
+  readonly way: string;
+  /** Aligned with `requires`: whether the requirement is already known on this path. */
+  readonly requiresKnown: readonly boolean[];
 }
 export interface ExplorationStepExplanation {
   readonly note: string;
@@ -124,8 +125,10 @@ export interface ExplorationStepExplanation {
   readonly premises: readonly string[];
   /** Checked formula, substitution and result for this action only. */
   readonly lines: readonly string[];
+  /** The points this step puts on the board, where the ordinary walkthrough draws them; display only. */
+  readonly drawing?: { readonly points: readonly { readonly id: string; readonly name: string; readonly position: V3 }[] };
 }
-interface ExplorationHistoryBase<L extends ExplorationLanguage = ApqExplorationLanguage> {
+interface ExplorationHistoryBase<L extends ExplorationLanguage = ExplorationLanguage> {
   readonly state: ExplorationState;
   readonly target: L['goal'];
   readonly action: L['action'];
@@ -133,9 +136,40 @@ interface ExplorationHistoryBase<L extends ExplorationLanguage = ApqExplorationL
   readonly targetPresentation?: ExplorationPresentation;
   readonly automatic: boolean;
 }
-export type ExplorationHistoryEvent<L extends ExplorationLanguage = ApqExplorationLanguage> = ExplorationHistoryBase<L> &
-  ({ readonly kind: 'choose-method' } | { readonly kind: 'perform'; readonly explanation: ExplorationStepExplanation });
-export interface ExplorationView<L extends ExplorationLanguage = ApqExplorationLanguage> {
+/** `offered` counts the distinct ways the goal had on the path when the method was chosen. */
+export type ExplorationHistoryEvent<L extends ExplorationLanguage = ExplorationLanguage> = ExplorationHistoryBase<L> &
+  (
+    | { readonly kind: 'choose-method'; readonly offered?: number }
+    | { readonly kind: 'perform'; readonly explanation: ExplorationStepExplanation }
+  );
+/**
+ * One goal of the active path's goal tree. Display only and value-free: nothing here is saved or confers proof
+ * authority, and every field is derived from the path and the retained ways.
+ */
+export interface ExplorationOutlineNode<L extends ExplorationLanguage = ExplorationLanguage> {
+  readonly goal: ExplorationGoal;
+  readonly quantity: L['goal'];
+  readonly presentation?: ExplorationPresentation;
+  readonly status: 'choose-method' | 'waiting-premises' | 'ready' | 'proved' | 'given';
+  /** The committed method of an open goal, or the method that proved it. */
+  readonly method?: ExplorationPresentation;
+  /** The requirements of the committed method in the order the method states them, known ones included. */
+  readonly children: readonly ExplorationGoal[];
+  /** The distinct retained ways at an uncommitted goal. */
+  readonly ways?: number;
+  /** The state before the method was chosen: the target of a backtrack that offers another way here. */
+  readonly chosenFrom?: ExplorationState;
+  /** The ways the goal had when the method was chosen. */
+  readonly offered?: number;
+  /** The index in `history` of the event that proved the goal. */
+  readonly step?: number;
+}
+export interface ExplorationOutline<L extends ExplorationLanguage = ExplorationLanguage> {
+  readonly root: ExplorationGoal;
+  /** Depth first from the root; a goal that several requirements share appears once. */
+  readonly nodes: readonly ExplorationOutlineNode<L>[];
+}
+export interface ExplorationView<L extends ExplorationLanguage = ExplorationLanguage> {
   readonly binding: ExplorationBinding<L>;
   readonly revision: number;
   readonly state: ExplorationState;
@@ -148,6 +182,8 @@ export interface ExplorationView<L extends ExplorationLanguage = ApqExplorationL
   readonly openGoals: readonly ExplorationOpenGoal<L>[];
   readonly activeGoal?: ExplorationGoal;
   readonly history: readonly ExplorationHistoryEvent<L>[];
+  /** The goal tree of the path; absent while no witness is retained. */
+  readonly outline?: ExplorationOutline<L>;
   readonly choices: readonly ExplorationNextChoice<L>[];
   readonly continuation: {
     readonly status: 'pending' | 'verified' | 'inconclusive';
@@ -174,14 +210,14 @@ export type ExplorationFailure =
   | 'binding-changed'
   | 'unsupported-operation';
 export type ExplorationResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: ExplorationFailure };
-export interface ExplorationCompletion<L extends ExplorationLanguage = ApqExplorationLanguage> {
+export interface ExplorationCompletion<L extends ExplorationLanguage = ExplorationLanguage> {
   readonly binding: ExplorationBinding<L>;
   readonly state: ExplorationState;
   readonly solution: Solution;
   readonly evidence: Extract<SolveProofDiagnostics, { kind: 'semantic-proof' }>;
   readonly automatic: readonly ExplorationHistoryEvent<L>[];
 }
-export interface SolutionExploration<L extends ExplorationLanguage = ApqExplorationLanguage> {
+export interface SolutionExploration<L extends ExplorationLanguage = ExplorationLanguage> {
   readonly binding: ExplorationBinding<L>;
   readonly root: ExplorationState;
   advance(supply?: number): ExplorationResult<ExplorationView<L>>;
@@ -191,7 +227,7 @@ export interface SolutionExploration<L extends ExplorationLanguage = ApqExplorat
   complete(state: ExplorationState): ExplorationResult<ExplorationCompletion<L>>;
   cancel(): void;
 }
-export type ExplorationAdmission<L extends ExplorationLanguage = ApqExplorationLanguage> =
+export type ExplorationAdmission<L extends ExplorationLanguage = ExplorationLanguage> =
   | { readonly status: 'ready'; readonly session: SolutionExploration<L> }
   | { readonly status: 'unsupported'; readonly reason: 'task' | 'method' | 'route' | 'input' | 'constraints' | 'profile' };
 export interface ExplorationRequest {

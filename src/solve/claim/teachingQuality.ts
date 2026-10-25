@@ -3,6 +3,7 @@ import { checkedTeachingArithmeticWork, type TeachingArithmeticWork } from './ar
 import { compoundWork } from './compoundWork';
 import { immutable, stableKey } from './identity';
 import { ruleAllowed } from './policy';
+import { structuralIndex } from '../planning/structure/index';
 import { describeTeachingMotifs, relatedTeachingGroups } from './teachingMotifs';
 import { teachingProofSignature } from './teachingSignature';
 import type { Claim, EvidenceRef, ProofSnapshot, ReplayedProof, RuleId, RuleRegistry, RuleSpec } from './types';
@@ -115,6 +116,7 @@ const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
     'perpendicular-projection',
     [
       'angle.line-plane-projection',
+      'angle.line-plane-parallel',
       'octahedron.central-axes',
       'angle.line-plane-normal',
       'angle.dihedral-realization',
@@ -241,14 +243,28 @@ const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
       'section.collinear-directions',
       'section.parallel-membership',
       'position.division-outside',
+      'position.parallel-apart',
       'position.parallel-carrier-outside',
       'position.parallel-line-plane',
+      'position.outside-spanned',
       'position.plane-directions',
       'section.noncollinear',
     ],
   ],
 ];
 const IDEAS = new Map(GROUPS.flatMap(([idea, rules]) => rules.map((rule) => [rule, idea] as const)));
+/**
+ * General-purpose tools: arguments that work on any triangle, so a teacher uses them only when no structure of the figure
+ * gives a shorter way (law of cosines for an angle or a length, Heron, the converse of Pythagoras used to show
+ * perpendicularity, the median-translation length). The feature counts their events; the weight decides their price.
+ */
+const GENERAL_TOOLS: ReadonlySet<RuleId> = new Set([
+  'angle.cosine',
+  'length.cosine',
+  'area.heron',
+  'metric.pythagoras-converse',
+  'metric.translation-length',
+]);
 const IDENTITIES: ReadonlySet<RuleId> = new Set(['area.triangle-polygon', 'section.area-goal']);
 /** How the ledger classifies a rule's technique: a teaching idea, a construction, a definition/identity without work, or unmapped. */
 export function teachingRuleCoverage(spec: Pick<RuleSpec, 'id' | 'family'>): TeachingIdea | 'definition' | 'identity' | 'unmapped' {
@@ -271,12 +287,21 @@ interface TeachingIdeaMotif {
   readonly applications: readonly string[];
 }
 export interface TeachingQuality {
-  readonly manifest: 'teaching-work-v4';
+  readonly manifest: 'teaching-work-v5';
   readonly status: 'measured' | 'incomplete';
   readonly events: readonly TeachingEvent[];
   readonly motifs: readonly TeachingIdeaMotif[];
   readonly arithmetic: TeachingArithmeticWork;
-  readonly features: { readonly ideas: number; readonly transitions: number; readonly arithmetic: number; readonly construction: number };
+  readonly features: {
+    readonly ideas: number;
+    readonly transitions: number;
+    readonly arithmetic: number;
+    readonly construction: number;
+    /** 1 when the proof has an event of a general-purpose tool (`GENERAL_TOOLS`), else 0: using one tool twice is not worse than once. */
+    readonly general: number;
+    /** 1 when the proof introduces an auxiliary point strictly outside the closed hull of the figure, else 0. */
+    readonly exterior: number;
+  };
   readonly sharedApplications: number;
   readonly unknown: readonly string[];
   readonly signature: string;
@@ -395,9 +420,16 @@ export function checkedTeachingQuality(snapshot: ProofSnapshot, proof: ReplayedP
     };
   }
   arithmetic.unknown.forEach((rule) => unknown.add('arithmetic:' + rule));
-  const features = { ideas: ideaMotifs.length, transitions, arithmetic: arithmetic.work, construction: proof.quality.drawingComplexity };
+  const features = {
+    ideas: ideaMotifs.length,
+    transitions,
+    arithmetic: arithmetic.work,
+    construction: proof.quality.drawingComplexity,
+    general: events.some((event) => GENERAL_TOOLS.has(event.technique)) ? 1 : 0,
+    exterior: exteriorPoints(snapshot, proof) > 0 ? 1 : 0,
+  };
   return immutable({
-    manifest: 'teaching-work-v4',
+    manifest: 'teaching-work-v5',
     status: unknown.size ? 'incomplete' : 'measured',
     events,
     motifs: ideaMotifs,
@@ -408,15 +440,38 @@ export function checkedTeachingQuality(snapshot: ProofSnapshot, proof: ReplayedP
     signature: teachingProofSignature(snapshot, proof),
   });
 }
+/** Auxiliary points introduced by the proof that lie strictly outside the closed hull of the figure (exact). */
+function exteriorPoints(snapshot: ProofSnapshot, proof: ReplayedProof): number {
+  const introduced = new Set(proof.applications.flatMap((app) => app.introduces));
+  const outside = [...introduced].filter((id) => snapshot.points[id]?.origin === 'auxiliary');
+  if (!outside.length) return 0;
+  const index = structuralIndex(snapshot);
+  return outside.filter((id) => index.outside(id)).length;
+}
 export type TeachingWeights = Readonly<Record<keyof TeachingQuality['features'], number>>;
 /**
- * Weights of `teaching-work-v4` for polyhedral sections, fitted to agent-reviewed preferences between complete
- * rivals (a rectangle recognised as a rectangle, an auxiliary-point proof over a median/cosine chain, one coherent
+ * Weights of `teaching-work-v5`. The first four were fitted to agent-reviewed preferences between complete rivals on
+ * polyhedral sections (a rectangle recognised as a rectangle, an auxiliary-point proof over a median/cosine chain, one coherent
  * argument over a long chain of unrelated ones). Every integer vector in 1..8 that reproduces all reviewed winners
  * weighs arithmetic at least twice the construction burden; this one sits well inside that region. The draft that
- * weighed arithmetic at 1 prefers the long arguments and is not the production objective.
+ * weighed arithmetic at 1 prefers the long arguments and is not the production objective. `general` and `exterior` are
+ * presence penalties fitted on the rival pairs of the measurement grid: a detour through a general tool must lose to a
+ * structural plan that prints at most one more step (the heaviest such margin is 28 points), so 30; an exterior point
+ * costs about a construction, an idea and a transition, so 8.
  */
-export const TEACHING_WEIGHTS: TeachingWeights = Object.freeze({ ideas: 4, transitions: 2, arithmetic: 6, construction: 2 });
+export const TEACHING_WEIGHTS: TeachingWeights = Object.freeze({
+  ideas: 4,
+  transitions: 2,
+  arithmetic: 6,
+  construction: 2,
+  general: 30,
+  exterior: 8,
+});
+/**
+ * Family profile of the polyhedral section domains (D-100): a section proof builds trace points outside the solid and
+ * closes in general triangles as a matter of course, so neither tool is priced; the other weights are the shared ones.
+ */
+export const SECTION_TEACHING_WEIGHTS: TeachingWeights = Object.freeze({ ...TEACHING_WEIGHTS, general: 0, exterior: 0 });
 export function scoreTeachingQuality(
   quality: TeachingQuality,
   weights: TeachingWeights,

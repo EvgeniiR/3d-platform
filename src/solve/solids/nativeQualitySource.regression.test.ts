@@ -25,6 +25,10 @@ import { solidOutcome } from './publicAdapter';
 import { SOLID_ACTIVATION_ENABLED, SOLID_RULES } from './registry';
 import { solidGoalPolicy } from './solve';
 import type { SolidValue } from './types';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 /** Addition order may differ; roots and their exact coefficients must match the independent answer. */
 function answerTerms(tex: string): string[] {
@@ -125,7 +129,7 @@ describe('native whole-solid source to public proof acceptance', () => {
       expect(SOLID_ACTIVATION_ENABLED).toBe(true);
       // This spy delegates unchanged to the real competition and only retains its receipt.
       const actualCompetition = vi.spyOn(competition, 'compete');
-      for (const locale of ['ru', 'en'] as const) {
+      for (const locale of localesFor(localeTurn++)) {
         setAppLocale(locale);
         actualCompetition.mockClear();
         const answer = solidOutcome(source.kind, request, true);

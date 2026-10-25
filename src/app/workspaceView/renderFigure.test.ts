@@ -5,6 +5,9 @@ import { cubeWithCylinder, modelOf, pointId } from './model.testSupport';
 import { pointCoordinateLabel } from './renderFigure';
 import { canonicalFaceKey } from '../../model/sceneObjects';
 import { PLAIN_SCALE } from '../../math/dimension';
+import { radToNumber } from '../../math/rad';
+import { polyhedronId, withPolyhedron } from '../../model/polyhedra';
+import { polyhedronColor, polyhedronFill, segmentColor } from '../../scene/palette';
 
 describe('the render model of a cube', () => {
   const state = createInitialState();
@@ -104,5 +107,71 @@ describe('the caption of a point', () => {
     const centimetres = pointCoordinateLabel(position!, { kind: 'unit', unit: 'cm' });
     expect(plain).not.toContain('см');
     expect(centimetres).toContain('см');
+  });
+});
+
+describe('the render model of a polyhedron on points', () => {
+  /** The cube with a point at the middle of every face and the polyhedron on those six. */
+  function octahedron() {
+    let state = createInitialState();
+    const faces = modelOf(state).geometry.faces;
+    const before = state.scene.points.length;
+    for (const face of faces) {
+      state = run(state, { type: 'add-derived-point', def: { kind: 'midpoint', a: face.ids[0], b: face.ids[2] } });
+    }
+    const refs = state.scene.points.slice(before).map((point) => point.id);
+    const id = polyhedronId(refs);
+    return { state: { ...state, scene: withPolyhedron(state.scene, refs) }, id };
+  }
+
+  it('draws its sides as edges of a body, carrying the polyhedron, in the ink of the figure', () => {
+    const { state, id } = octahedron();
+    const { figure } = modelOf(state);
+    const sides = figure.segments.filter((segment) => segment.polyhedron !== undefined);
+    expect(sides).toHaveLength(12);
+    for (const side of sides) {
+      expect(side.polyhedron).toBe(id);
+      expect(side.kind).toBe('drawn');
+      expect(side.color).toBe(segmentColor('edge'));
+    }
+    const recoloured = run(state, { type: 'set-polyhedron-color', id, color: 'red' });
+    expect(modelOf(recoloured).figure.segments.find((segment) => segment.polyhedron !== undefined)?.color).toBe(
+      segmentColor('edge', 'red'),
+    );
+  });
+
+  it('hands every drawing its eight faces, its fill, and that it is drawn through the figure', () => {
+    const { state, id } = octahedron();
+    const { polyhedra } = modelOf(state).figure;
+    expect(polyhedra).toHaveLength(1);
+    expect(polyhedra[0].id).toBe(id);
+    expect(polyhedra[0].faces).toHaveLength(8);
+    expect(polyhedra[0].within).toEqual({ figure: true, bodies: [], shells: [] });
+    expect(polyhedra[0].fill).toBe(polyhedronFill());
+    expect(polyhedra[0].color).toBe(polyhedronColor());
+  });
+
+  it('is not drawn through the figure when a vertex stands outside it', () => {
+    let state = createInitialState();
+    const { geometry } = modelOf(state);
+    const base = geometry.faces.find((face) => face.positions.every((position) => radToNumber(position.z) === 0));
+    expect(base).toBeDefined();
+    state = run(state, { type: 'add-derived-point', name: 'S', def: { kind: 'coords', x: '2', y: '2', z: '-3' } });
+    const apex = pointId(state, 'S');
+    const refs = [...(base?.ids ?? []), apex];
+    const built = { ...state, scene: withPolyhedron(state.scene, refs) };
+    const { polyhedra } = modelOf(built).figure;
+    expect(polyhedra).toHaveLength(1);
+    expect(polyhedra[0].within.figure).toBe(false);
+  });
+
+  it('contributes nothing while hidden or while it cannot be built', () => {
+    const { state, id } = octahedron();
+    const hidden = run(state, { type: 'set-object-hidden', object: { kind: 'polyhedron', id }, hidden: true });
+    expect(modelOf(hidden).figure.polyhedra).toEqual([]);
+    expect(modelOf(hidden).figure.segments.filter((segment) => segment.polyhedron !== undefined)).toEqual([]);
+    const bottom = modelOf(state).geometry.faces.find((face) => face.positions.every((position) => radToNumber(position.z) === 0));
+    const flat = { ...state, scene: withPolyhedron(state.scene, bottom?.ids ?? []) };
+    expect(modelOf(flat).figure.polyhedra.map((polyhedron) => polyhedron.id)).toEqual([id]);
   });
 });

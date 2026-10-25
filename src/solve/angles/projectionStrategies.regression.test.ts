@@ -7,13 +7,16 @@ import { setAppLocale } from '../../i18n/locale';
 import { radToNumber } from '../../math/rad';
 import { resolveScene } from '../../model/resolveScene';
 import type { Scene } from '../../model/types';
-import { DEEP } from '../../test/deep.testSupport';
+import { DEEP, localesFor } from '../../test/deep.testSupport';
 import { templateScene } from '../../test/scenes';
 import { yieldSweep } from '../../test/sweep';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { cross, dot, norm, type Vec } from '../bench/atlasOracle';
 import { solve } from '../solvers';
 import { NOTE_BUDGET } from '../types';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 type Frame = { readonly name: string; readonly template: string; readonly params: Record<string, string> };
 const PRISM3: Frame = { name: 'prism-3', template: 'prism', params: { n: '3', a: '3', h: '5' } };
@@ -85,8 +88,8 @@ describe('line–plane angle read from a constructed projection', () => {
   it('proves the vertex lines of vertical sections and lateral faces, in every order of the carriers', async () => {
     for (const [at, { frame, line, plane }] of ROWS.entries())
       for (const [scaleAt, scale] of SCALES.entries()) {
-        // The default tier samples the dimension sets and orders; DEEP=1 runs every combination.
-        if (!DEEP && (at + scaleAt) % 2 !== 0) continue;
+        // The default tier samples one combination in four of the dimension sets and rows; DEEP=1 runs every combination.
+        if (!DEEP && (at + scaleAt) % 4 !== 0) continue;
         const scene = templateScene(frame.template, scale(frame.params));
         const points = positions(scene);
         const expected = oracle(points, line, plane);
@@ -189,7 +192,7 @@ describe('line–plane angle read from a constructed projection', () => {
   }, 900000);
 
   it('states the projection and its angle in both locales within the note budget', () => {
-    for (const locale of ['ru', 'en'] as const)
+    for (const locale of localesFor(localeTurn++))
       for (const { frame, line, plane } of PICKED) {
         setAppLocale(locale);
         const result = solved(templateScene(frame.template, frame.params), line, plane);

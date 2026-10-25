@@ -5,16 +5,16 @@ import { lengthAnswer, rootValue } from '../../math/format';
 import { otherMethodsTail } from '../methodSupport';
 import { withDistinctTitles } from '../restatedLines';
 import type { MethodSolveOutcome, SolveInput, TaskKind } from '../types';
+import { scopedPreparation } from '../claim/competitionScope';
 import { retainedEvidence } from '../claim/presentationFinalize';
-import { prepareSection } from './prepare';
-import { SECTION_AREA_PLANNERS, SECTION_KIND_PLANNERS } from './registry';
+import { prepareSectionShared } from './sharedPreparation';
 import { solvePreparedSection } from './solve';
 
 export const SECTION_ACTIVATION_ENABLED: boolean = true;
 
 export function sectionOutcome(kind: TaskKind, input: SolveInput, enabled = SECTION_ACTIVATION_ENABLED): MethodSolveOutcome | null {
   if (!enabled || (kind !== 'section' && kind !== 'section-kind') || input.method !== 'synthetic') return null;
-  const prepared = prepareSection(input, kind, kind === 'section' ? SECTION_AREA_PLANNERS : SECTION_KIND_PLANNERS);
+  const prepared = scopedPreparation('section', { kind, input }, () => prepareSectionShared(input, kind));
   if (prepared.status === 'outside-framework') {
     const tail = otherMethodsTail(kind, input.method);
     return {

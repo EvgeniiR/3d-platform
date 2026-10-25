@@ -119,6 +119,8 @@ export interface FlatSurface {
   sectionStrokes: readonly { id: string; a: Pt2; b: Pt2 }[];
   /** The areas a section covers (the fill takes no press of its own); the net has none. */
   sectionAreas?: readonly { id: string; corners: readonly Pt2[] }[];
+  /** The faces of the polyhedra on points drawn filled, one area per face; the net has none (D-001). */
+  polyhedronAreas?: readonly { id: string; corners: readonly Pt2[] }[];
   /** Where the line stands on the drawing, once per place the drawing shows it. */
   segmentCandidates: (source: RenderFigure['segments'][number]) => {
     a: Pt2;
@@ -238,6 +240,13 @@ export function useFlatDrawingInteraction(
     return areaContaining(surface.sectionAreas ?? [], [event.clientX, event.clientY], toScreen);
   };
 
+  /** The polyhedron on points the pointer stands inside: an area like the section's, a press names the whole object. */
+  const polyhedronAreaAt = (event: Pick<PointerEvent, 'clientX' | 'clientY'>) => {
+    const toScreen = screenMap();
+    if (!toScreen || props.taskPickActive || props.referencePickActive) return null;
+    return areaContaining(surface.polyhedronAreas ?? [], [event.clientX, event.clientY], toScreen);
+  };
+
   const lineAt = (
     event: Pick<PointerEvent, 'clientX' | 'clientY'>,
     reference: Extract<StatementReference, { kind: 'line' }>,
@@ -266,6 +275,7 @@ export function useFlatDrawingInteraction(
       reference?.kind === 'line' ? lineAt(event, reference) : null,
       props.wantedOperands ?? null,
       sectionAreaAt(event),
+      polyhedronAreaAt(event),
     );
     if (!picked) return null;
     if (picked.kind === 'face') return { kind: 'face', ids: [...picked.refs] };

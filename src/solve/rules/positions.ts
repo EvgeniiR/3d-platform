@@ -344,6 +344,46 @@ export const positionParallelPlanes = makeRule({
   conclude: (_s, b) => result({ kind: 'planes-parallel', first: b.first, second: b.second }),
 });
 
+/**
+ * Distinct parallel lines have no common point. The witness `outside` point of the first line is off a plane through the second,
+ * so the lines differ, and every point of the first line is then off the second.
+ */
+export const positionParallelApart = makeRule({
+  id: 'position.parallel-apart',
+  family: 'stereometry',
+  chapter: 'parallelism',
+  cost: 1,
+  *bindings(view) {
+    const facts = evidence(view);
+    if (!facts) return;
+    const byLine = new Map<string, Of<'on-line'>[]>();
+    for (const c of facts('on-line')) {
+      const key = stableKey(line(...c.line));
+      byLine.set(key, [...(byLine.get(key) ?? []), c]);
+    }
+    const directions = [...facts('parallel-directions'), ...facts('directed-scale'), ...facts('equal-directed-segments')].filter(
+      isParallelEvidence,
+    );
+    for (const parallel of directions)
+      for (const [first, second] of orientations(parallel.first, parallel.second))
+        for (const exclusion of facts('not-in-plane'))
+          for (const witness of byLine.get(stableKey(first)) ?? []) {
+            if (!view.spend()) return;
+            if (witness.point !== exclusion.point) continue;
+            for (const c of byLine.get(stableKey(first)) ?? [])
+              yield { kind: 'position.parallel-apart', first, second, point: c.point, witness: witness.point, plane: exclusion.plane };
+          }
+  },
+  hypotheses(s, b, facts) {
+    if (!direction(s, b.first) || !direction(s, b.second) || !planeNormal(s, b.plane)) return null;
+    const relation = parallelEvidence(facts, b.first, b.second);
+    return relation
+      ? [relation, on(b.witness, b.first), on(b.point, b.first), contained(b.second, b.plane), outside(b.witness, b.plane)]
+      : null;
+  },
+  conclude: (_s, b) => result({ kind: 'noncollinear', triangle: [b.point, ...b.second] }),
+});
+
 export const positionIntersection = makeRule({
   id: 'position.intersection',
   family: 'definition',
@@ -451,6 +491,7 @@ export const POSITION_RULES = [
   positionParallelCarrierOutside,
   positionPlaneDirections,
   positionParallelPlanes,
+  positionParallelApart,
   positionIntersection,
   positionCoincident,
   positionSkew,

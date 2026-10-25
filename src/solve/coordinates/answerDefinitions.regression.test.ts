@@ -16,6 +16,10 @@ import * as admission from './sources';
 import * as presentationCompiler from './presentationScalars';
 import { renderCoordinateSection } from './sections';
 import { coordinateAreaTex, coordinatePhysicalRows, coordinateScalarNames } from './templates';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 type Retained = { id: string; input: Pick<SolveInput, 'scale'>; outcome: { diagnostics: CoordinateProofDiagnostics; solution: Solution } };
 // Acceptance consumes the frozen runtime cache; no fixture plans or replays are permitted here.
@@ -78,7 +82,7 @@ describe.skipIf(!cachePath)('retained coordinate answer definitions', () => {
     for (const entry of cached) {
       const { proof, presentation, blocks } = entry.outcome.diagnostics,
         before = stableKey({ proof, nodes: presentation.nodes, blocks });
-      for (const locale of ['ru', 'en'] as const) {
+      for (const locale of localesFor(localeTurn++)) {
         setAppLocale(locale);
         const r = renderCoordinateSection(proof, entry.input.scale, presentation),
           expected = build(entry.outcome.diagnostics);
@@ -195,7 +199,7 @@ describe.skipIf(!cachePath)('retained coordinate answer definitions', () => {
 
   it('retains numeric rows and unscaled evidence through plain, symbolic and unit finishing', () => {
     const d = fixture('three-term-symbolic-context');
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       for (const scale of [PLAIN_SCALE, SYMBOL_SCALE, unitScale('cm')]) {
         const r = renderCoordinateSection(d.proof, scale, d.presentation),

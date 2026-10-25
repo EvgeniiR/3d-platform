@@ -18,7 +18,7 @@ const parallel = (first: LineRef, second: LineRef): ClaimDemand => ({ kind: 'par
 const on = (point: string, line: LineRef): ClaimDemand => ({ kind: 'on-line', point, line });
 const member = (point: string, plane: string): ClaimDemand => ({ kind: 'in-plane', point, plane });
 
-function nativeTriangle(spine: MetricSpine, vertices: readonly string[]): Triple | null {
+export function nativeTriangle(spine: MetricSpine, vertices: readonly string[]): Triple | null {
   const cycle = sectionNativeFaces(spine.base.figure!).find((face) => vertices.every((point) => face.includes(point)));
   if (!cycle) return null;
   const triangle = cycle.filter((point) => vertices.includes(point)) as unknown as Triple;

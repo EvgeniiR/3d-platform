@@ -27,6 +27,7 @@ import {
   NativeSectionPublicationError,
   type NativeSectionRuleObligations,
 } from './nativeSectionRuleObligations';
+import { boxEdgesNote, isCubeFigure } from '../boxWording';
 
 export interface NativeSectionRuleFragment {
   readonly id: string;
@@ -138,14 +139,19 @@ export function nativeSectionRuleRelationRows(claim: Claim, naming: NamingContex
     case 'orthogonal-directions':
       return ['\\overrightarrow{' + line(claim.first) + '}\\perp\\overrightarrow{' + line(claim.second) + '}'];
     case 'noncollinear':
-      return [point(claim.triangle[2]) + '\\notin (' + line([claim.triangle[0], claim.triangle[1]]) + ')'];
+      return [point(claim.triangle[2]) + '\\notin ' + line([claim.triangle[0], claim.triangle[1]])];
     case 'length-sq':
       return [line(claim.segment) + '^2=' + radToTex(claim.value)];
     case 'triangle-area-sq':
       return ['S_{' + polygon(claim.triangle) + '}^2=' + radToTex(claim.value)];
     case 'polygon-area-sq':
-    case 'section-area-sq':
       return ['S_{' + polygon(claim.cycle) + '}^2=' + radToTex(claim.value)];
+    case 'section-area-sq':
+      // The section area itself is the answer: its root closes the squared form.
+      return [
+        'S_{' + polygon(claim.cycle) + '}^2=' + radToTex(claim.value),
+        'S_{' + polygon(claim.cycle) + '}=' + rootValue(claim.value).tex,
+      ];
     case 'convex-polygon':
       return [polygon(claim.cycle) + '\\;\\text{' + tr('выпуклый многоугольник') + '}'];
     case 'shape':
@@ -202,10 +208,7 @@ function fragments(
       reason = tr('Внутренние области указанных частей не пересекаются; вместе части составляют весь многоугольник.');
     if (app.rule === 'incidence.line-in-plane') reason = tr('Прямая через две точки плоскости лежит в этой плоскости.');
     const dimension = obligations.dimensions.get(owner);
-    if (dimension)
-      reason = dimension.equality
-        ? tr('Рёбра прямоугольного параллелепипеда при одной вершине перпендикулярны; противоположные рёбра равны и параллельны.')
-        : tr('По условию');
+    if (dimension) reason = dimension.equality ? boxEdgesNote(isCubeFigure(snapshot.figure)) : tr('По условию');
     const allPoints = [
       ...new Set([
         ...(dimension?.axis.segment ?? []),
@@ -259,11 +262,7 @@ function fragments(
       if (dimension.equality) {
         const edge = obligations.output(dimension.edge);
         if (edge.kind !== 'length-sq') throw new NativeSectionPublicationError('invalid', 'foreign source transfer');
-        append(
-          'edge-transfer',
-          [n.line(edge.segment) + '=' + n.line(dimension.axis.segment)],
-          tr('Рёбра прямоугольного параллелепипеда при одной вершине перпендикулярны; противоположные рёбра равны и параллельны.'),
-        );
+        append('edge-transfer', [n.line(edge.segment) + '=' + n.line(dimension.axis.segment)], boxEdgesNote(isCubeFigure(snapshot.figure)));
       }
     }
     if (sourceClaim)

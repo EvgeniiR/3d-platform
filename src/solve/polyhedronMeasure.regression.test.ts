@@ -318,24 +318,31 @@ describe('the method list follows the chosen object', () => {
 
 /**
  * The (side, height) pairs of an n-gonal prism and pyramid: an integer, a fraction and both roots in
- * four pairs in the default tier; `DEEP=1` takes the whole grid of nine.
+ * two pairs in the default tier; `DEEP=1` takes the whole grid of nine.
  */
+/** The first and the last of a list, or all of it with `DEEP=1`. */
+function endsUnlessDeep<T>(items: readonly T[]): T[] {
+  return DEEP || items.length <= 2 ? [...items] : [items[0], items[items.length - 1]];
+}
+
 const NGON_SIZES: [string, string][] = DEEP
   ? ['2', '5', '√2'].flatMap((a) => ['1/3', '4', '√3'].map((h): [string, string] => [a, h]))
   : [
-      ['2', '4'],
       ['√2', '1/3'],
       ['5', '√3'],
-      ['2', '1/3'],
     ];
 
 /** Every shape a template makes, over a grid of sizes rather than one lucky one. */
 const SWEEP: [string, Record<string, string>][] = [
-  ...['1', '3', '7/2', '√2'].map((a): [string, Record<string, string>] => ['cube', { a }]),
-  ...['1', '5'].flatMap((a) => ['2', '√3'].flatMap((b) => ['3', '1/2'].map((c): [string, Record<string, string>] => ['box', { a, b, c }]))),
-  ...['1', '4', '√6'].map((a): [string, Record<string, string>] => ['tetrahedron', { a }]),
-  ...SUPPORTED_NGONS.flatMap((n) =>
-    NGON_SIZES.flatMap(([a, h]): [string, Record<string, string>][] => [
+  // The default tier takes the first and the last size of each list below; `DEEP=1` takes them all.
+  ...endsUnlessDeep(['1', '3', '7/2', '√2']).map((a): [string, Record<string, string>] => ['cube', { a }]),
+  ...endsUnlessDeep(['1', '5'].flatMap((a) => ['2', '√3'].flatMap((b) => ['3', '1/2'].map((c): [string, string, string] => [a, b, c])))).map(
+    ([a, b, c]): [string, Record<string, string>] => ['box', { a, b, c }],
+  ),
+  ...endsUnlessDeep(['1', '4', '√6']).map((a): [string, Record<string, string>] => ['tetrahedron', { a }]),
+  // The default tier alternates the two sizes over the side counts, so each count and each size stays represented.
+  ...SUPPORTED_NGONS.flatMap((n, at) =>
+    (DEEP ? NGON_SIZES : [NGON_SIZES[at % NGON_SIZES.length]]).flatMap(([a, h]): [string, Record<string, string>][] => [
       ['prism', { n: String(n), a, h }],
       ['pyramid', { n: String(n), a, h }],
     ]),
@@ -346,11 +353,10 @@ const SWEEP: [string, Record<string, string>][] = [
  * A regular octahedron needs decomposition into pyramids for its volume and a sum of
  * equilateral face areas for its surface.
  */
-const OCTAHEDRA: [string, Record<string, string>][] = [
-  ['octahedron', { a: '1' }],
-  ['octahedron', { a: '5' }],
-  ['octahedron', { a: '√2' }],
-];
+const OCTAHEDRA: [string, Record<string, string>][] = endsUnlessDeep(['1', '5', '√2']).map((a): [string, Record<string, string>] => [
+  'octahedron',
+  { a },
+]);
 
 /** Independent textbook formulas, evaluated separately from the hull triangulation and solver. */
 function expectedMeasures(id: string, params: Record<string, string>): { volume: number; surface: number } {

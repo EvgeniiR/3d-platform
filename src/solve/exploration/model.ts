@@ -2,19 +2,16 @@
 import type { AppLocale } from '../../i18n/locale';
 import type { Claim, EvidenceRef } from '../claim/types';
 import type { Solution, SolveInput, SolveProofDiagnostics } from '../types';
-import type {
-  ApqExplorationLanguage,
-  ExplorationLanguage,
-  ExplorationLimits,
-  ExplorationPresentation,
-  ExplorationStepExplanation,
-} from './types';
+import type { ExplorationLanguage, ExplorationLimits, ExplorationPresentation, ExplorationStepExplanation } from './types';
+
+/** Whether the path has established a claim: it is given or an earlier step of the path performed it. */
+export type ExplorationKnownFacts = (claim: Claim) => boolean;
 
 export interface ExplorationPort {
   readonly ref: EvidenceRef;
   readonly claim: Claim;
 }
-export interface ExplorationMacro<L extends ExplorationLanguage = ApqExplorationLanguage> {
+export interface ExplorationMacro<L extends ExplorationLanguage = ExplorationLanguage> {
   /** Private checked identity, not a display label or serialized action handle. */
   readonly semanticKey: string;
   readonly target: string;
@@ -27,8 +24,12 @@ export interface ExplorationMacro<L extends ExplorationLanguage = ApqExploration
   readonly produces: readonly ExplorationPort[];
   readonly applications: readonly string[];
   readonly selectedOutput: EvidenceRef;
+  /** The points the macro puts on the board; each is announced by the construction claim the projection names for it. */
+  readonly introduces?: readonly string[];
+  /** Codes of the theorems that name the macro as a choice, the principal one first; display only. */
+  readonly basis?: readonly string[];
 }
-export interface ExplorationProjection<L extends ExplorationLanguage = ApqExplorationLanguage> {
+export interface ExplorationProjection<L extends ExplorationLanguage = ExplorationLanguage> {
   readonly status: 'projected';
   readonly profile: L['actions'];
   readonly world: string;
@@ -37,8 +38,13 @@ export interface ExplorationProjection<L extends ExplorationLanguage = ApqExplor
   readonly valuefreegoals: Readonly<Record<string, L['goal']>>;
   readonly givens: readonly Claim[];
   readonly macros: readonly ExplorationMacro<L>[];
+  /**
+   * For each point the proof builds, the claim that announces it: the output of the application that introduces it.
+   * A point is on the board of a path once that claim is known; the points the figure gives are never listed.
+   */
+  readonly constructions?: Readonly<Record<string, Claim>>;
 }
-export interface ExplorationWitness<L extends ExplorationLanguage = ApqExplorationLanguage> {
+export interface ExplorationWitness<L extends ExplorationLanguage = ExplorationLanguage> {
   readonly id: string;
   readonly projection: ExplorationProjection<L>;
   /** Presentation consumes this witness's checked action; it does not authorize the action. */
@@ -51,7 +57,7 @@ export interface ExplorationWitness<L extends ExplorationLanguage = ApqExplorati
 }
 /** The provider owns and authenticates these opaque persistent tokens in its own private registry. */
 export type ExplorationPrefix = object;
-interface ExplorationPrefixAuthority<L extends ExplorationLanguage = ApqExplorationLanguage> {
+interface ExplorationPrefixAuthority<L extends ExplorationLanguage = ExplorationLanguage> {
   readonly initial: ExplorationPrefix;
   /** Pure: facts already displayed as Known must have their actual required original witnesses. */
   compatible(prefix: ExplorationPrefix, witness: ExplorationWitness<L>): boolean;
@@ -60,7 +66,7 @@ interface ExplorationPrefixAuthority<L extends ExplorationLanguage = ApqExplorat
   /** Returns a new persistent prefix or refuses; never mutates the old prefix or public session. */
   extend(prefix: ExplorationPrefix, witness: ExplorationWitness<L>, macro: ExplorationMacro<L>): ExplorationPrefix | undefined;
 }
-export interface ExplorationProvider<L extends ExplorationLanguage = ApqExplorationLanguage> {
+export interface ExplorationProvider<L extends ExplorationLanguage = ExplorationLanguage> {
   readonly language: Pick<L, 'profile' | 'actions'>;
   /** Native asynchronous jobs install their checked results through the private continuation control. */
   readonly acquisition: 'root-only' | 'prefix-compatible';
@@ -79,8 +85,35 @@ export interface ExplorationProvider<L extends ExplorationLanguage = ApqExplorat
   /** Certified backward-choice equivalence; exact performed identity stays in the prefix authority. */
   choiceKey(macro: ExplorationMacro<L>): string;
   factText(claim: Claim): string;
-  goalPresentation?(goal: L['goal']): ExplorationPresentation;
-  actionPresentation?(action: L['action']): ExplorationPresentation;
+  goalPresentation?(goal: L['goal'], known?: ExplorationKnownFacts): ExplorationPresentation;
+  actionPresentation?(action: L['action'], known?: ExplorationKnownFacts): ExplorationPresentation;
+  /**
+   * The claims a requirement or consequence is shown through on a path: itself when everything it names is on the
+   * board, otherwise the construction claims it waits for. A consequence of `produced` is hidden when it would
+   * state what the macro's own construction yields. The result never names a point the path has not built, apart
+   * from the points of `produced`. A construction claim is offered only when `offered` says some retained proof of the
+   * path states it as a goal; a path without it shows the claim itself.
+   */
+  stated?(
+    claim: Claim,
+    context: {
+      readonly known: ExplorationKnownFacts;
+      readonly produced?: ExplorationMacro<L>;
+      readonly offered?: (claim: Claim) => boolean;
+    },
+  ): readonly Claim[];
+  /**
+   * Presentations of choices at one goal that share a title, in the same order, each told apart by what it uses.
+   * `requires` are the members' own requirement presentations on the path.
+   */
+  distinguish?(
+    members: readonly {
+      readonly action: L['action'];
+      readonly presentation: ExplorationPresentation;
+      readonly requires: readonly ExplorationPresentation[];
+    }[],
+    known?: ExplorationKnownFacts,
+  ): readonly ExplorationPresentation[];
   /** One bounded synchronous acquisition step; asynchronous jobs are not hidden in this method. */
   advance(): void;
   assertCurrent(): void;

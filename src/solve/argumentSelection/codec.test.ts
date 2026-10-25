@@ -19,6 +19,12 @@ describe('bounded closed argument data', () => {
     expect(validStoredBinding({ kind: 'regular.centre', cycle: ['A', 'B', 'C', 'D'], centre: 'O', medianMidpoint: 'M' })).toBe(true);
     expect(validStoredBinding({ kind: 'regular.centre', cycle: ['A', 'B', 'C', 'D'], centre: 'O', hiddenWitness: 'M' })).toBe(false);
   });
+  it('stores no geometric distance root, so no saved argument names a point-plane recipe whose proof ends in a foot', () => {
+    // Their proofs end in one of these theorems (the retired projection recipes in `distance.from-foot`); only the volume reading `distance.from-volume` is part of the stored language.
+    for (const kind of ['distance.from-foot', 'distance.zero', 'distance.share-scale'])
+      expect(validStoredBinding({ kind, point: 'A', foot: 'H', plane: 'p' })).toBe(false);
+    expect(validStoredBinding({ kind: 'distance.from-volume', point: 'A', plane: 'p', base: ['B', 'C', 'D'] })).toBe(true);
+  });
   it('keeps literal same-source choices in a canonical rational/radical codec', () => {
     const binding = { kind: 'construction.division', point: 'P', a: 'A', b: 'B', t: { terms: [{ r: '1', n: '1', d: '3' }] } };
     expect(validStoredBinding(binding)).toBe(true);

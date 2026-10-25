@@ -1,4 +1,5 @@
 /** The box plane-distance family needs qualitative directions and independent metric evidence. */
+import { sweepSize } from '../../test/deep.testSupport';
 import { afterEach, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { SYMBOL_SCALE } from '../../math/dimension';
@@ -10,8 +11,9 @@ import { reviewedTraceInput } from '../traceOptimization.testSupport';
 afterEach(() => setAppLocale('ru'));
 
 it('derives a²b²c²/(a²b²+a²c²+b²c²) over positive box dimensions and equivalent line orientations', async () => {
+  // The default tier takes one value of `b`; `DEEP=1` takes both.
   for (const a of ['1', '3/2'])
-    for (const b of ['2', '5/3'])
+    for (const b of sweepSize(['2'], ['2', '5/3']))
       for (const c of ['1', '7/2']) {
         const { task, input } = reviewedTraceInput('cube-distance-skew', (task) => {
           task.template = { id: 'box', params: { a, b, c } };

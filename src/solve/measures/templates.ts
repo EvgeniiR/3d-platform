@@ -25,6 +25,9 @@ import { createMathNames, createMathTemplate } from '../templates/math';
 import { createElementaryMetricTemplate } from '../templates/elementaryMetric';
 import { createRegularExtensionTemplate } from '../templates/regularExtension';
 import { createAngleMetricTemplate } from '../templates/angleMetric';
+import { createAngleProjectionTemplate } from '../templates/angleProjection';
+import { createRegularDiameterTemplate } from '../templates/regularDiameter';
+import { createDistanceReadingsTemplate } from '../templates/distanceReadings';
 import { createBoxCornersVolumeTemplate } from '../templates/boxCornersVolume';
 import type { AngleFragmentRenderer, AngleMathFragment } from '../templates/angleTypes';
 import { createSectionRatiosTemplate } from '../templates/sectionRatios';
@@ -36,7 +39,7 @@ import { createMeasureReadingTemplate } from '../templates/measureReadings';
 import { renderFaceCentres } from '../templates/faceCentres';
 import { createIncidenceSeparationTemplate } from '../templates/incidenceSeparation';
 import { createPositionTemplate } from '../templates/positions';
-import { ratioAnswerTex } from '../helpers';
+import { ratioAnswerTex, segmentLengthsTitle } from '../helpers';
 import { MEASURE_RENDER_POLICY } from './renderPolicy';
 import { equalHexagonAltitudes } from './renderFolds';
 import { compactMeasureStage } from './qualityAssemblies';
@@ -67,6 +70,9 @@ function createMeasureTemplate(snapshot: ProofSnapshot, proof: ReplayedProof): B
     createRegularExtensionTemplate(snapshot, proof, math),
     createElementaryMetricTemplate(snapshot, proof, math),
     createAngleMetricTemplate(snapshot, proof, math),
+    createAngleProjectionTemplate(snapshot, proof, math),
+    createRegularDiameterTemplate(snapshot, proof, math),
+    createDistanceReadingsTemplate(snapshot, proof, math),
     createBoxCornersVolumeTemplate(snapshot, proof, math),
     createSectionRatiosTemplate(snapshot, proof, math),
     createNativeSolidPropertiesTemplate(snapshot, proof, math),
@@ -302,10 +308,7 @@ function createMeasureTemplate(snapshot: ProofSnapshot, proof: ReplayedProof): B
         .filter((app) => app.rule === 'metric.pythagoras')
         .flatMap((app) => math.neededOutputs(app))
         .filter((claim): claim is Length => claim.kind === 'length-sq');
-      if (calculated.length)
-        title = tr(calculated.length === 1 ? 'Длина отрезка {{0}}' : 'Длины отрезков {{0}}', [
-          calculated.map((claim) => names.plainLine(...claim.segment)).join(', '),
-        ]);
+      if (calculated.length) title = segmentLengthsTitle(calculated.map((claim) => names.plainLine(...claim.segment)));
     }
     const givenGroups: Length[][] = [];
     for (const metric of measured) {

@@ -145,7 +145,7 @@ export function renderIntersectionRatioStage(proof: ReplayedProof, block: Render
       g.add(`\\dfrac{\\overline{${seg([B, C])}}}{\\overline{${seg([B, F])}}}=-2`);
       g.notes.push(
         tr(
-          'Проектируем середину второго отрезка. Два доказанных деления пополам задают порядок точек на прямой; складываем длины и учитываем противоположные направления.',
+          'Проектируем середину второго отрезка. Два деления пополам задают порядок точек на прямой; складываем длины и учитываем противоположные направления.',
         ),
       );
       [
@@ -181,7 +181,7 @@ export function renderIntersectionRatioStage(proof: ReplayedProof, block: Render
       title = tr('Пересечение прямых {{0}} и {{1}}', [g.names.plainLine(A, F), g.names.plainLine(C, M)]);
       g.add(`\\dfrac{\\overline{${seg([B, C])}}}{\\overline{${seg([B, F])}}}=-2\\ne\\dfrac{${seg([B, M])}}{${seg([B, A])}}=\\dfrac12`);
       g.add(`${seg([C, M])}\\nparallel ${seg([A, F])}`);
-      g.add(`${p(T)}=(${seg([A, F])})\\cap(${seg([C, M])})`);
+      g.add(`${p(T)}=${seg([A, F])}\\cap ${seg([C, M])}`);
       g.notes.push(
         tr(
           'В треугольнике точки делят прямые сторон в разных направленных долях. По теореме Фалеса эти направления непараллельны; их пересечение единственно.',
@@ -205,7 +205,7 @@ export function renderIntersectionRatioStage(proof: ReplayedProof, block: Render
       g.add(`${ratio([B, R], [C, T])}=${ratio([F, B], [F, C])}=\\dfrac13`);
       g.notes.push(
         tr(
-          'Середина стороны и параллель дают первое подобие с коэффициентом 1:2. Во втором треугольнике параллель даёт подобие с уже доказанным коэффициентом 1:3.',
+          'Середина стороны и параллель дают первое подобие с коэффициентом 1:2. Во втором треугольнике параллель даёт подобие с коэффициентом 1:3.',
         ),
       );
       [
@@ -232,7 +232,7 @@ export function renderIntersectionRatioStage(proof: ReplayedProof, block: Render
       g.add(ratioAnswerTex(seg(a.answer.numerator), seg(a.answer.denominator), rootValue(a.answer.value)));
       g.notes.push(
         tr(
-          'Доказанная направленная доля 1:6 помещает точку внутри отрезка, поэтому складываем положительные длины. Подставляем два отношения подобия и равенство противоположных сторон параллелограмма.',
+          'Направленная доля 1:6 помещает точку внутри отрезка, поэтому складываем положительные длины. Подставляем два отношения подобия и равенство противоположных сторон параллелограмма.',
         ),
       );
       [

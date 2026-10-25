@@ -1,6 +1,9 @@
 import { figureVertices } from '../claim/sectionTruth';
 import { boundConstructedPlans, constructionStages } from '../planning/sourceGoalGeneration';
 import { generatePositionGoals } from './goalGeneration';
+import { withoutDisabledRecipes } from '../planning/techniques/legacy';
+import { planTechniques } from '../planning/techniques/plan';
+import { POSITION_ADAPTER_RULES } from './registry';
 /** Native P0 capability is selected before search and retains its immutable source envelope. */
 import { planeFromPoints } from '../../geometry/section';
 import { vEq } from '../../math/vec3';
@@ -13,6 +16,9 @@ import type { Pt, SolveInput } from '../types';
 import { planPosition } from './strategies';
 import { planPositionClosure } from './closureStrategies';
 import { planHomotheticPlanes } from './homotheticPlanes';
+import { planCommonPoint } from './commonPoint';
+import { planSkewDiagonals } from './skewDiagonals';
+import { planDiagonalPlanes } from './diagonalPlanes';
 import { planPositionConcurrency } from './concurrencyRecipes';
 import type { PositionKind, PositionPreparation, PositionQuestion } from './types';
 
@@ -122,10 +128,18 @@ export function preparePosition(
       ? (options.concurrencyPlanners ?? [planPositionConcurrency]).flatMap((planner) =>
           planner(immutable({ base, segments: question.segments, context })),
         )
-      : (options.planners ?? [planPosition, planPositionClosure, planHomotheticPlanes]).flatMap((planner) =>
-          planner(immutable({ base, question, context })),
-        );
-  const bounded = boundConstructedPlans([...accelerated, ...generic.plans]),
+      : (
+          options.planners ?? [
+            planPosition,
+            planPositionClosure,
+            planHomotheticPlanes,
+            planCommonPoint,
+            planSkewDiagonals,
+            planDiagonalPlanes,
+          ]
+        ).flatMap((planner) => planner(immutable({ base, question, context })));
+  const techniques = planTechniques({ kind: 'position', question }, base, context, POSITION_ADAPTER_RULES);
+  const bounded = boundConstructedPlans(withoutDisabledRecipes([...accelerated, ...techniques.plans, ...generic.plans])),
     recipes = bounded.plans;
   const generation = {
     ...generic.generation,
@@ -149,7 +163,7 @@ export function preparePosition(
   });
   return immutable({
     status: 'ready',
-    generation: constructionStages('position-goals', generation),
+    generation: [...constructionStages('position-goals', generation), ...techniques.stages],
     question,
     context,
     plans,

@@ -1,11 +1,18 @@
-import { createSectionCongruenceTemplate } from './sectionCongruence';
+import { createBatchedCongruenceTemplate, createSectionCongruenceTemplate } from './sectionCongruence';
 /** Elementary school derivations from independently replayed metric applications. */
 import { tr } from '../../i18n/messages';
 import { radToPlain, radToTex, rootValue, valueInContextTex } from '../../math/format';
 import { RAD_ONE, radAbs, radAdd, radEq, radFromRat, radIsOne, radMul, radNeg, radSign, radSquare, radSub, type Rad } from '../../math/rad';
 import { rat } from '../../math/rational';
 import type { Application, Claim, LineRef, ProofSnapshot, ReplayedProof } from '../claim/types';
-import { equalityChainTex, quotientSubstitutionTex, substitutedTerm, substitutionLines, type SignedTerm } from '../helpers';
+import {
+  type SignedTerm,
+  equalityChainTex,
+  quotientSubstitutionTex,
+  segmentLengthsTitle,
+  substitutedTerm,
+  substitutionLines,
+} from '../helpers';
 import {
   createMathNames,
   divisionPlace,
@@ -50,7 +57,8 @@ export function createElementaryMetricTemplate(snapshot: ProofSnapshot, proof: R
   const archive = new Map(proof.applications.map((app) => [app.id, app]));
   return (app: Application, context: MathApplicationContext): MathFragment | null => {
     if (archive.get(app.id) !== app) throw new Error('Elementary template received an application outside its checked proof');
-    if (app.binding.kind === 'metric.congruent-right-triangles') return createSectionCongruenceTemplate()(app, context);
+    if (app.binding.kind === 'metric.congruent-right-triangles')
+      return (snapshot.section ? createSectionCongruenceTemplate() : createBatchedCongruenceTemplate())(app, context);
     const binding = app.binding;
     if (elementaryMetricFormulaProfile(app, new Map()) === null) return null;
     const names = createMathNames(context.naming, context.onUse),
@@ -99,7 +107,7 @@ export function createElementaryMetricTemplate(snapshot: ProofSnapshot, proof: R
           whole = rootValue(base);
         const lengths = needed.filter((c) => c.kind === 'length-sq');
         title ||= lengths.length
-          ? tr('Длины отрезков {{0}}', [lengths.map((c) => c.segment.map(plain).join('')).join(', ')])
+          ? segmentLengthsTitle(lengths.map((c) => c.segment.map(plain).join('')))
           : tr('Точка {{0}} на прямой {{1}}', [plain(point), plainLine(a, b)]);
         retain(a, b);
         const conclusions: string[] = [];
@@ -181,7 +189,7 @@ export function createElementaryMetricTemplate(snapshot: ProofSnapshot, proof: R
         retain(vertex, point);
         if (radSign(t) === 0 || radEq(t, RAD_ONE)) {
           const end = radSign(t) === 0 ? a : b;
-          title ||= tr('Длины отрезков {{0}}', [plainLine(vertex, point)]);
+          title ||= segmentLengthsTitle([plainLine(vertex, point)]);
           lines.push(`${vp}=${line([vertex, end])}=${rootValue(outputLength(vertex, point)).tex}`);
           notes.push(
             tr('Точка {{0}} совпадает с {{1}}; используем уже найденную длину {{2}}.', [plain(point), plain(end), plainLine(vertex, end)]),
@@ -275,8 +283,8 @@ export function createElementaryMetricTemplate(snapshot: ProofSnapshot, proof: R
             ]) + (context.presentation?.compactCalculations ? `,\\quad ${vm}=${rootValue(outputLength(vertex, midpoint)).tex}` : ''),
             ...(!context.presentation?.compactCalculations ? [`${vm}=${rootValue(outputLength(vertex, midpoint)).tex}`] : []),
           );
-        notes.push(tr('Равенство боковых сторон доказано. Медиана к основанию равнобедренного треугольника является высотой.'));
-        if (needed.some((c) => c.kind === 'length-sq')) notes.push(tr('При доказанном прямом угле применяем теорему Пифагора.'));
+        notes.push(tr('Треугольник равнобедренный, поэтому медиана к основанию является высотой.'));
+        if (needed.some((c) => c.kind === 'length-sq')) notes.push(tr('Треугольник прямоугольный; по теореме Пифагора.'));
         triangleCues(vertex, a, b);
         retain(vertex, midpoint);
         retain(a, midpoint);
@@ -351,13 +359,13 @@ export function createElementaryMetricTemplate(snapshot: ProofSnapshot, proof: R
               )
             : height
               ? tr(
-                  'Используем доказанный перпендикуляр и три найденные стороны. Проекцию {{0}} на прямую {{1}} находим по теореме косинусов, затем {{2}} — по теореме Пифагора.',
+                  'Используем перпендикуляр и три найденные стороны. Проекцию {{0}} на прямую {{1}} находим по теореме косинусов, затем {{2}} — по теореме Пифагора.',
                   [plainLine(point, a), plainLine(a, b), plainLine(point, foot)],
                 )
-              : tr(
-                  'Используем доказанный перпендикуляр и три найденные стороны. Проекцию {{0}} на прямую {{1}} находим по теореме косинусов.',
-                  [plainLine(point, a), plainLine(a, b)],
-                ),
+              : tr('Используем перпендикуляр и три найденные стороны. Проекцию {{0}} на прямую {{1}} находим по теореме косинусов.', [
+                  plainLine(point, a),
+                  plainLine(a, b),
+                ]),
         );
         if (side) notes[notes.length - 1] += ` ${side}`;
         triangleCues(point, a, b);

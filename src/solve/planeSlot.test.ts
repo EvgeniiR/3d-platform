@@ -107,21 +107,22 @@ describe('solve() for a plane given by parallelism', () => {
     }
   });
 
-  it('keeps coordinate and trace support while declining an unsupported geometric configuration', () => {
+  it('answers a plane through two base points parallel to a lateral edge by every method alike', () => {
     const { state, k, l, id } = cube();
     const built = run(state, { type: 'add-section', plane: { refs: [k, l, id('B'), id('B1')], form: 'parallel-line' } });
     const asked = run(built, { type: 'set-task-from-section', id: built.scene.sections[0].id });
     const options = getMethodOptions('section', inputOf(asked));
-    const reason = (method: string) => options.find((option) => option.method === method)?.reason;
     // K and L share the base; BB₁ lies in the planes of the side faces through them.
-    for (const method of ['coordinate', 'traces']) {
-      expect(reason(method), method).toBeUndefined();
+    for (const method of ['coordinate', 'synthetic', 'traces']) {
       expect(options.find((option) => option.method === method)?.available, method).toBe(true);
+      expect(options.find((option) => option.method === method)?.reason, method).toBeUndefined();
     }
-    expect(options.find((option) => option.method === 'synthetic')?.available).toBe(false);
-    expect(reason('synthetic')).toBeTruthy();
-    expect(solve('section', { ...inputOf(asked), method: 'synthetic' }).ok).toBe(false);
-    expect(solve('section', { ...inputOf(asked), method: 'coordinate' }).ok).toBe(true);
+    const answers = (['coordinate', 'synthetic', 'traces'] as const).map((method) => {
+      const result = solve('section', { ...inputOf(asked), method });
+      expect(result.ok, method).toBe(true);
+      return result.ok ? result.solution.answerTex.replace(/\\approx.*/, '').trim() : '';
+    });
+    expect(new Set(answers).size).toBe(1);
   });
 
   it('names the plane in the question as the field names it', () => {

@@ -8,6 +8,7 @@ import { sectionCapability, SECTION_AUTHORITY } from '../rules/sectionSources';
 import type { SectionTeachingModel } from './teachingModel';
 import { retainedBoundaryTeaching } from './retainedTraceBoundaryTeaching';
 import { checkedTraceTeaching, sameLine } from './retainedTraceTeachingCore';
+import { colonDivisorTex } from '../helpers';
 
 function prism(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingModel | null {
   const cap = sectionCapability(snapshot);
@@ -113,7 +114,7 @@ function prism(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingMo
   b.stage(
     'trace-area',
     'Площадь прямоугольного сечения',
-    'Две доказанные перпендикулярные стороны являются катетами треугольника. Его площадь равна половине их произведения; доказанный замкнутый контур определяет всё сечение.',
+    'Две перпендикулярные стороны являются катетами треугольника. Его площадь равна половине их произведения; замкнутый контур определяет всё сечение.',
     167,
     [finish],
     [
@@ -226,7 +227,7 @@ function trapezoid(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachi
   b.stage(
     'trace-trapezoid-bases',
     'Длины параллельных оснований',
-    'Заданные и доказанные доли рёбер определяют длины катетов. Стороны грани куба перпендикулярны. Две теоремы Пифагора дают длины параллельных оснований сечения.',
+    'Заданные и найденные доли рёбер определяют длины катетов. Стороны грани куба перпендикулярны. Две теоремы Пифагора дают длины параллельных оснований сечения.',
     195,
     [kl, pm],
     [...divisions.flatMap(b.divisionRows), b.pythagorasRow(kl), b.pythagorasRow(pm)],
@@ -276,7 +277,7 @@ function trapezoid(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachi
       row(
         ratio,
         (n) =>
-          `\\dfrac{\\overline{${n.line([D, K0])}}}{\\overline{${n.line([D, P])}}}=${literal(radSub(RAD_ONE, fromA))}:\\left(${literal(dp)}\\right)=${literal(share)}`,
+          `\\dfrac{\\overline{${n.line([D, K0])}}}{\\overline{${n.line([D, P])}}}=${literal(radSub(RAD_ONE, fromA))} : ${colonDivisorTex(literal(dp))}=${literal(share)}`,
       ),
       ...b.divisionRows(part),
       row(equalVertical, (n) => `${n.line([K, K0])}=${n.line([A, A1])}=${root(b.length(equalVertical, [K, K0]))}`),
@@ -294,7 +295,7 @@ function trapezoid(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachi
       row(offset, (n) => `\\dfrac{${n.line([K0, H])}}{${n.line([K0, P])}}=\\dfrac{${n.line([D, M])}}{${n.line([P, M])}}`),
       row(
         offset,
-        (n) => `${n.line([K0, H])}^{2}=${literal(small)}\\cdot ${literal(leg)}:\\left(${literal(base)}\\right)=${literal(square)}`,
+        (n) => `${n.line([K0, H])}^{2}=${literal(small)}\\cdot ${literal(leg)} : ${colonDivisorTex(literal(base))}=${literal(square)}`,
       ),
       b.pythagorasRow(height),
       row(normal, (n) => `${n.line([K, H])}\\perp ${n.line([P, M])}`),
@@ -320,7 +321,7 @@ function trapezoid(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachi
   b.stage(
     'trace-trapezoid-area',
     'Площадь трапеции сечения',
-    'Доказанная высота перпендикулярна двум параллельным основаниям. Площадь трапеции равна произведению полусуммы оснований на высоту; используем положительные длины.',
+    'Высота перпендикулярна двум параллельным основаниям. Площадь трапеции равна произведению полусуммы оснований на высоту; используем положительные длины.',
     190,
     [finish],
     [
@@ -424,11 +425,11 @@ function parallelogram(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTe
       row(area, () => `\\delta=a^2+b^2=${literal(a)}+${literal(c)}=${literal(adjacentSum)}`),
       row(area, () => `\\cos\\varphi=\\dfrac{\\delta-d^2}{2\\cdot a\\cdot b}`),
       row(area, () => `2\\cdot a\\cdot b\\cdot\\cos\\varphi=\\delta-d^2=${literal(adjacentSum)}-${literal(d)}=${literal(twiceDot)}`),
-      row(area, () => `S=a\\cdot b\\cdot\\sin\\varphi,\\quad S^2=a^2\\cdot b^2-(\\delta-d^2)^2:\\left(4\\right)`),
+      row(area, () => `S=a\\cdot b\\cdot\\sin\\varphi,\\quad S^2=a^2\\cdot b^2-(\\delta-d^2)^2 : 4`),
       row(
         area,
         () =>
-          `S^2=${literal(a)}\\cdot ${literal(c)}-(${literal(twiceDot)})^2:\\left(4\\right)=${literal(product)}-${literal(correction)}=${literal(answer.value)}`,
+          `S^2=${literal(a)}\\cdot ${literal(c)}-(${literal(twiceDot)})^2 : 4=${literal(product)}-${literal(correction)}=${literal(answer.value)}`,
       ),
       row(finish, () => `S=${root(answer.value)}`),
     ],

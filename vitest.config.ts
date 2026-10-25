@@ -22,7 +22,9 @@ export default defineConfig({
     // Importing the solver graph costs about a second per file and there are hundreds of files.
     // What would leak between files (the interface language) is reset by the first setup file.
     pool: 'forks',
-    poolOptions: { forks: { isolate: false } },
+    // A worker's live heap stays under about 1 GB, but V8 lets the heap of an unbounded process fill the machine's
+    // memory before a major collection, and a run of several workers then swaps and stalls the runner's messages.
+    poolOptions: { forks: { isolate: false, execArgv: ['--max-old-space-size=2048'] } },
     setupFiles: ['src/test/resetSharedState.ts', 'src/test/yieldBetweenTests.ts'],
     projects: [
       {

@@ -96,7 +96,7 @@ import { solutionProgressCompatibility, solutionSourceFingerprint, solutionSourc
 import { captureCompletedExplorationIntent, explorationResume } from './explorationIntent';
 import { ExplorationCard } from '../ui/exploration/ExplorationCard';
 import { ExplorationRemote } from '../ui/exploration/ExplorationRemote';
-import { explorationCues, explorationQuantityText } from '../ui/exploration/presentation';
+import { explorationCues, explorationNowText, explorationStepCues } from '../ui/exploration/presentation';
 import { StatementView } from '../ui/StatementEditor';
 import { statementParts } from '../tasks/statement';
 import { useProjectionModel } from './workspaceView/useProjectionModel';
@@ -297,6 +297,7 @@ function ScopedApp({
   });
   const catalog = useCatalogBackend(auth.user?.uid ?? null);
   const [explorationOpen, setExplorationOpen] = useState(false);
+  const [explorationPreview, setExplorationPreview] = useState<string | null>(null);
   const [explorationCollapsed, setExplorationCollapsed] = useState(false);
   const explorationExpandRef = useRef<HTMLButtonElement>(null);
   const [selectedExploration, setSelectedExploration] = useState<SelectedSolution | null>(null);
@@ -749,14 +750,30 @@ function ScopedApp({
   }, [selectedExploration, solverRequest?.key]);
   const checkedExplorationCues = useMemo(
     () =>
-      explorationOpen && exploration.status === 'supported' && !exploration.restoring ? explorationCues(exploration.view, points) : [],
+      explorationOpen && exploration.status === 'supported' && !exploration.restoring ? explorationStepCues(exploration.view, points) : [],
     // Immutable state identity fixes the performed facts. Focusing another open goal cannot refit the camera.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [explorationOpen, exploration.status, exploration.restoring, exploration.view?.state.id, points],
   );
-  const cues = explorationOpen ? checkedExplorationCues : solutionCues;
-  const explorationGoal = exploration.view?.openGoals.find((goal) => goal.ref.id === exploration.view?.activeGoal?.id);
-  let explorationHintMessage = tr('Проверяем доступные подходы…');
+  // The goal and the way being considered are drawn too, but only the performed step frames the camera.
+  const shownExplorationCues = useMemo(
+    () =>
+      explorationOpen && exploration.status === 'supported' && !exploration.restoring
+        ? explorationCues(exploration.view, points, explorationPreview)
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      explorationOpen,
+      exploration.status,
+      exploration.restoring,
+      exploration.view?.state.id,
+      exploration.view?.activeGoal?.id,
+      explorationPreview,
+      points,
+    ],
+  );
+  const cues = explorationOpen ? shownExplorationCues : solutionCues;
+  let explorationHintMessage = tr('Проверяем доступные способы…');
   if (exploration.status === 'unsupported') {
     explorationHintMessage = tr('Для этих данных исследование пока недоступно.');
   } else if (exploration.status === 'cancelled') {
@@ -765,10 +782,8 @@ function ScopedApp({
     explorationHintMessage = tr('Не удалось продолжить исследование');
   } else if (exploration.restoring) {
     explorationHintMessage = tr('Проверяем сохранённый путь…');
-  } else if (explorationGoal && exploration.view) {
-    explorationHintMessage = explorationQuantityText(explorationGoal.quantity, exploration.view, explorationGoal.presentation);
-  } else if (exploration.view?.status === 'complete') {
-    explorationHintMessage = tr('Искомая величина найдена');
+  } else if (exploration.view && explorationNowText(exploration.view)) {
+    explorationHintMessage = explorationNowText(exploration.view)!;
   } else if (exploration.view?.status === 'inconclusive') {
     explorationHintMessage = tr('Проверка пока не установила доступный путь для этих данных. Это не означает, что у задачи нет решения.');
   }
@@ -1896,12 +1911,12 @@ function ScopedApp({
                   !taskReady
                     ? undefined
                     : exploration.checking
-                      ? tr('Проверяем доступные подходы…')
+                      ? tr('Проверяем доступные способы…')
                       : exploration.status === 'unsupported'
                         ? exploration.unsupported === 'method'
                           ? tr('Для исследования выберите геометрический метод.')
                           : tr('Для этих данных исследование пока недоступно.')
-                        : undefined
+                        : tr('Класс выбирает способы, решение записывается по шагам')
                 }
                 onOpenClassVariants={() => setClassVariantsOpen(true)}
                 dispatch={dispatch}
@@ -1954,8 +1969,13 @@ function ScopedApp({
             }}
             onFocus={exploration.focus}
             onChoose={exploration.choose}
+            onForced={exploration.forced}
+            onStepBack={exploration.stepBack}
+            onPreview={setExplorationPreview}
             onBacktrack={exploration.backtrack}
             onComplete={exploration.complete}
+            onStopSearch={exploration.stopSearch}
+            onResumeSearch={exploration.resumeSearch}
             onCancel={exploration.cancel}
             onRetry={exploration.retry}
             onPresent={presentExploration}

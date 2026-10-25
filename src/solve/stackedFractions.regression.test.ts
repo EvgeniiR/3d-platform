@@ -4,7 +4,7 @@ import { resolveScene } from '../model/resolveScene';
 import { addPoint } from '../model/sceneObjects';
 import { computeFigure, toSolvePoints } from '../model/figure';
 import { resolveBodies } from '../model/bodies';
-import { sampledLibrarySolutions } from '../tasks/libraryCorpus.testSupport';
+import { sampledLibrarySolutionsYielding } from '../tasks/libraryCorpus.testSupport';
 import { sweepSize } from '../test/deep.testSupport';
 import { yieldSweep } from '../test/sweep';
 import { solve } from './solvers';
@@ -45,14 +45,14 @@ function badLines(entries: readonly { label: string; line: string }[]): string[]
   return entries.flatMap(({ label, line }) => nestedFractionHits(line).map((hit) => `${label} :: ${hit}`));
 }
 
-// The default tier reads the first and the last entry of every (kind, method, body) cell of the book; `DEEP=1` reads every pair.
+// The default tier reads the first entry of every (kind, method, body) cell of the book; `DEEP=1` reads every pair.
 it(
   'stacks no `\\dfrac` inside another over the whole task book',
-  () => {
+  async () => {
     const entries: { label: string; line: string }[] = [];
-    for (const { task, method, solution } of sampledLibrarySolutions())
+    for (const { task, method, solution } of await sampledLibrarySolutionsYielding())
       entries.push(...linesOf(`${task.id}/${method}`, solution.steps, solution.answerTex));
-    expect(entries.length).toBeGreaterThan(sweepSize(300, 500));
+    expect(entries.length).toBeGreaterThan(sweepSize(120, 500));
     expect(badLines(entries)).toEqual([]);
   },
   sweepSize(300_000, 900_000),

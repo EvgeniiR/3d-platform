@@ -11,10 +11,12 @@ import { tr } from '../i18n/messages';
  */
 
 import { convexHullFaces } from '../geometry/hull';
+import { classifyPolyhedron, type PolyhedronKind } from '../geometry/polyhedronKind';
 import { vCross, vIsZero, vSub, type V3 } from '../math/vec3';
 import { faceBoundaryEdges, type FigureFace } from './figure';
 import { pointName } from './sceneNames';
 import { canonicalEdgeKey } from './sceneObjects';
+import { resolveScene } from './resolveScene';
 import { POLYHEDRON_ID_PREFIX } from '../solve/types';
 import type { ResolvedScene, Scene, ScenePolyhedron } from './types';
 
@@ -78,6 +80,8 @@ export interface ResolvedPolyhedron {
   faces: FigureFace[];
   /** The sentence that says why there is no polyhedron; null when there is one. */
   error: string | null;
+  /** What the exact classifier calls it on the current coordinates (never the construction request); null with an error. */
+  kind: PolyhedronKind | null;
 }
 
 export interface PolyhedronEdge {
@@ -130,7 +134,7 @@ const LEAST_POINTS = 4;
  */
 export function resolvePolyhedra(scene: Scene, resolved: ResolvedScene): ResolvedPolyhedron[] {
   return scene.polyhedra.map((polyhedron) => {
-    const failure = (error: string): ResolvedPolyhedron => ({ id: polyhedron.id, faces: [], error });
+    const failure = (error: string): ResolvedPolyhedron => ({ id: polyhedron.id, faces: [], error, kind: null });
     const name = (id: string) => pointName(scene, id);
 
     const positions = new Map<string, V3>();
@@ -163,8 +167,38 @@ export function resolvePolyhedra(scene: Scene, resolved: ResolvedScene): Resolve
     if (inner !== undefined) {
       return failure(tr('Точка {{0}} лежит внутри многогранника (на его грани): вершиной она не будет', [name(inner)]));
     }
-    return { id: polyhedron.id, faces, error: null };
+    return { id: polyhedron.id, faces, error: null, kind: kindOf(faces) };
   });
+}
+
+const resolvedOfScene = new WeakMap<Scene, readonly ResolvedPolyhedron[]>();
+
+/** `resolvePolyhedra` for a caller that holds only the scene; one resolve per scene value. */
+export function resolvedPolyhedraOf(scene: Scene): readonly ResolvedPolyhedron[] {
+  let found = resolvedOfScene.get(scene);
+  if (!found) {
+    found = resolvePolyhedra(scene, resolveScene(scene));
+    resolvedOfScene.set(scene, found);
+  }
+  return found;
+}
+
+/** The exact school kind of the hull: vertices are the unique ids in face order (D-069). */
+function kindOf(faces: readonly FigureFace[]): PolyhedronKind {
+  const index = new Map<string, number>();
+  const vertices: V3[] = [];
+  for (const face of faces) {
+    face.ids.forEach((id, i) => {
+      if (!index.has(id)) {
+        index.set(id, vertices.length);
+        vertices.push(face.positions[i]);
+      }
+    });
+  }
+  return classifyPolyhedron(
+    vertices,
+    faces.map((face) => face.ids.map((id) => index.get(id) as number)),
+  );
 }
 
 /**

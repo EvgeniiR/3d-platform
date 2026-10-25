@@ -25,23 +25,37 @@ import {
 /**
  * The tasks a default-tier sweep generates variants for; `DEEP=1` keeps the whole book.
  *
- * Generating four variants and solving each with every method costs seconds per variant (a section task about ten),
- * so a sweep over the book is most of an hour. Every cell (task kind, method of the opener, body of the figure) keeps
- * its first and its last task in book order, and so does every task whose refusal or shortfall is stated by id: all
- * kinds, methods and bodies stay represented, and the tasks between are left to the deep tier.
+ * Generating four variants and solving each with every method costs seconds per variant (a section task about ten, and the
+ * geometric search is slower still), so a sweep over the book is most of an hour. The default tier keeps the first task of every
+ * cell (task kind, method of the opener) and every task whose refusal or shortfall is stated by id: all kinds and openers
+ * stay represented (except the cells that only slow searches open, `SLOW_SEARCH`), and the tasks between are left to the deep tier. It also solves each variant
+ * with the opener's method only, and asks for the least set (`MIN_VARIANTS`) unless the task states a shortfall by id; `DEEP=1`
+ * solves it with every method the task advertises and asks for four.
  */
 const NAMED = new Set([...Object.keys(REFUSED_BY_ID), ...Object.keys(FEWER_THAN_FOUR)]);
+/** Tasks whose search takes 7 to 55 seconds; the default tier leaves them out (a named shortfall stays covered by its siblings) and the next task of a cell represents it. */
+const SLOW_SEARCH = new Set([
+  'cube-distance-skew',
+  'cube-section-triangle',
+  'cube-section-hexagon',
+  'school-box-diagonal-section',
+  'school-prism3-skew-diagonals-angle',
+  'school-prism3-triangle-two-top-vertices',
+  'school-octahedron-volume',
+  'supplement1-box-plane-cm-b1d',
+  'supplement1-pyramid-abk',
+  'supplement1-box-a1d1k',
+]);
 const BOOK = (() => {
   if (DEEP) return LIBRARY;
-  const cells = new Map<string, typeof LIBRARY>();
-  for (const task of LIBRARY) {
-    const cell = `${task.kind}/${task.method ?? 'coordinate'}/${task.template.id}`;
-    cells.set(cell, [...(cells.get(cell) ?? []), task]);
-  }
-  const kept = new Set(
-    [...cells.values()].flatMap((tasks) => tasks.filter((task, at) => at === 0 || at === tasks.length - 1 || NAMED.has(task.id))),
-  );
-  return LIBRARY.filter((task) => kept.has(task));
+  const seen = new Set<string>();
+  return LIBRARY.filter((task) => {
+    if (SLOW_SEARCH.has(task.id)) return false;
+    const cell = `${task.kind}/${task.method ?? 'coordinate'}`;
+    const first = !seen.has(cell);
+    seen.add(cell);
+    return first || NAMED.has(task.id);
+  });
 })();
 
 /** The generator over every task of the task book: refusals, balance, methods and aspect of each variant. */
@@ -72,16 +86,17 @@ describe('problem variants over the task book', () => {
         return;
       }
       expect(eligibility.ok, eligibility.ok ? '' : `refused by ${eligibility.code}`).toBe(true);
-      const result = await generateClassVariants(state, { count: SAMPLE_COUNT });
+      const count = DEEP || id in FEWER_THAN_FOUR ? SAMPLE_COUNT : MIN_VARIANTS;
+      const result = await generateClassVariants(state, { count });
       expect(result.ok, result.ok ? '' : `refused by ${result.code} with ${result.found} found`).toBe(true);
       if (!result.ok) return;
-      expect(result.requested).toBe(SAMPLE_COUNT);
+      expect(result.requested).toBe(count);
       const short = FEWER_THAN_FOUR[id];
       if (short !== undefined) {
         expect(result.variants.length, short).toBeGreaterThanOrEqual(MIN_VARIANTS);
         expect(result.variants.length, short).toBeLessThan(SAMPLE_COUNT);
       } else {
-        expect(result.variants).toHaveLength(SAMPLE_COUNT);
+        expect(result.variants).toHaveLength(count);
       }
 
       const primary = task.method ?? 'coordinate';
@@ -99,7 +114,7 @@ describe('problem variants over the task book', () => {
       const originalStatement = statementText(state);
       const seen = new Set<string>([answerKey({ answerTex: original.answerTex, answerText: original.answerText })]);
 
-      for (const [variantIndex, variant] of result.variants.entries()) {
+      for (const variant of result.variants) {
         // A choice (n-gon side count, angle, coordinate origin) is not a dimension and is never touched (D-004).
         for (const key of choiceKeys)
           expect(variant.params[key]).toBe(state.scene.template!.params[key] ?? template.params.find((p) => p.key === key)!.default);
@@ -111,9 +126,8 @@ describe('problem variants over the task book', () => {
 
         const checkedAnswers = new Map<SolutionMethod, ReturnType<typeof solveAnswer>>();
         for (const method of methods) {
-          // The default tier solves every variant with the opener and the coordinate argument and the first two with
-          // every other method; `DEEP=1` solves every variant with every method.
-          if (!DEEP && variantIndex >= 2 && method !== primary && method !== 'coordinate') continue;
+          // The default tier solves every variant with the opener only; `DEEP=1` solves it with every method.
+          if (!DEEP && method !== primary) continue;
           const outcome = solveAnswer(variant.task, method);
           expect(outcome.ok, outcome.ok ? '' : `${id} ${JSON.stringify(variant.lengths)} / ${method}: ${outcome.error}`).toBe(true);
           checkedAnswers.set(method, outcome);

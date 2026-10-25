@@ -22,6 +22,10 @@ import { teachingPartitions } from './teachingModel';
 import { sectionGoalPolicy } from './goalPolicy';
 import { sectionTraceCertificate } from './traceCertificate';
 import type { SectionPlanner } from './types';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 const planner: SectionPlanner = (input) =>
   parallelFaceSectionCorners(input).flatMap((c) => {
@@ -82,7 +86,7 @@ describe('searched general-source complete area teaching', () => {
       };
       const plan = buildRenderPlan(snapshot, proof, SECTION_RULES, { policy });
       expect(plan.blocks.length).toBeLessThanOrEqual(limit);
-      for (const locale of ['ru', 'en'] as const) {
+      for (const locale of localesFor(localeTurn++)) {
         setAppLocale(locale);
         const rendered = renderProof(snapshot, proof, plan, createTeachingTemplate(snapshot, proof, model));
         expect(new Set(Object.values(rendered.diagnostics).flat())).toEqual(new Set(proof.applications.map((a) => a.id)));

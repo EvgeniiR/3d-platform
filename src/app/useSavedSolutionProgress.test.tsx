@@ -11,9 +11,11 @@ import type { SolverArgumentResult, SolverResponse } from './solverProtocol';
 import type { Solution, SolveProofDiagnostics } from '../solve/types';
 import { parseDocument } from './persist';
 import { idleExploration } from './explorationService';
+import type { SupportedExplorationLanguage } from './explorationProtocol';
 import { progressTask } from './solutionProgress.testSupport';
 import { nativeIntent, nativeMatchingView, nativeProgress, nativeProgressState } from './solutionProgress.native.testSupport';
-import type { ExplorationView } from '../solve/exploration/types';
+import type { SchoolProofExplorationView } from './explorationProtocol';
+import { areaGoal } from './explorationSchoolProof.testSupport';
 import {
   captureSolutionSource,
   captureWalkthroughProgress,
@@ -27,12 +29,16 @@ import { useSolutionExploration } from './useSolutionExploration';
 
 vi.mock('./useSolutionExploration', () => ({
   useSolutionExploration: vi.fn(() => ({
-    ...idleExploration(),
+    ...idleExploration<SupportedExplorationLanguage>(),
     checking: false,
     focus: vi.fn(),
     choose: vi.fn(),
     backtrack: vi.fn(),
     complete: vi.fn(),
+    forced: vi.fn(),
+    stepBack: vi.fn(),
+    stopSearch: vi.fn(),
+    resumeSearch: vi.fn(),
     resumePrefix: vi.fn(),
     cancel: vi.fn(),
     retry: vi.fn(),
@@ -58,12 +64,16 @@ const enterSurface = vi.fn();
 const retryOrdinary = vi.fn();
 const commands: Action[] = [];
 const exploration = {
-  ...idleExploration(),
+  ...idleExploration<SupportedExplorationLanguage>(),
   checking: false,
   focus: vi.fn(),
   choose: vi.fn(),
   backtrack: vi.fn(),
   complete: vi.fn(),
+  forced: vi.fn(),
+  stepBack: vi.fn(),
+  stopSearch: vi.fn(),
+  resumeSearch: vi.fn(),
   resumePrefix: vi.fn(),
   cancel: vi.fn(),
   retry: vi.fn(),
@@ -125,7 +135,7 @@ beforeEach(() => {
   resetExploration.mockClear();
   enterSurface.mockClear();
   retryOrdinary.mockClear();
-  Object.assign(exploration, idleExploration(), { checking: false });
+  Object.assign(exploration, idleExploration<SupportedExplorationLanguage>(), { checking: false });
   vi.mocked(useSolutionExploration).mockClear();
   state = progressTask();
   const saved = { ...state, solved: true, revealed: 1, hideAnswer: false, activeStepId: 'first', walkthrough: 'card' as const };
@@ -184,7 +194,7 @@ it('removes an ordinary-only stale argument rather than serializing rejected pro
   if (parsed.ok) expect(parsed.document.solutionProgress).toBeUndefined();
 });
 
-it('keeps native selected intent behind recovery instead of replaying it as APQ or adopting an ordinary answer', async () => {
+it('keeps native selected intent behind recovery instead of replaying it as a school proof or adopting an ordinary answer', async () => {
   state = nativeProgressState();
   const saved = { ...state, solved: true, revealed: 1, hideAnswer: false, activeStepId: 'first', walkthrough: 'card' as const };
   state.solutionProgress = {
@@ -288,26 +298,26 @@ it('keeps an ordinary proof and native prefix pending through a proof failure, t
   expect(state.solutionProgress?.walkthrough?.selection.kind).toBe('ordinary');
 });
 
-it('waits for a fresh APQ prefix before adopting a matching ordinary walkthrough while Explorer stays open', async () => {
-  const quantity = { kind: 'triangle-area', triangle: ['A', 'P', 'Q'] } as const;
+it('waits for a fresh school-proof prefix before adopting a matching ordinary walkthrough while Explorer stays open', async () => {
+  const quantity = areaGoal;
   const initial = nativeMatchingView(),
     goal = initial.openGoals[0].ref;
   const view = {
     ...initial,
-    binding: { ...initial.binding, profile: 'regular-tetrahedron-area-subdivision-v1' },
-    capabilities: { ...initial.capabilities, actions: 'apq-school-macros-v1' },
+    binding: { ...initial.binding, profile: 'checked-school-proof-v1' },
+    capabilities: { ...initial.capabilities, actions: 'school-proof-steps-v1' },
     openGoals: [{ ref: goal, quantity, status: 'choose-method' }],
     activeGoal: goal,
     history: [],
     choices: [],
-  } as unknown as ExplorationView;
+  } as unknown as SchoolProofExplorationView;
   state.solutionProgress = {
     ...state.solutionProgress!,
     surface: 'exploration',
     exploration: {
       version: 'guided-solution-exploration-v1',
-      profile: 'regular-tetrahedron-area-subdivision-v1',
-      actions: 'apq-school-macros-v1',
+      profile: 'checked-school-proof-v1',
+      actions: 'school-proof-steps-v1',
       method: 'synthetic',
       history: [],
       activeGoal: quantity,
@@ -381,8 +391,8 @@ it('resets disclosure when discarding a currently shown selected argument before
     evidence: {} as never,
     intent: {
       version: 'guided-solution-exploration-v1',
-      profile: 'regular-tetrahedron-area-subdivision-v1',
-      actions: 'apq-school-macros-v1',
+      profile: 'checked-school-proof-v1',
+      actions: 'school-proof-steps-v1',
       method: 'synthetic',
       history: [],
     },

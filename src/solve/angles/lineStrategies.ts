@@ -6,11 +6,11 @@ import { radEq, radFromRat } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { compare, stableKey } from '../claim/identity';
 import type { Cycle, LineRef, ProofSnapshot, Square } from '../claim/types';
-import { readsByTangent } from '../rules/angleMetric';
 import { vLenSq, vSub } from '../../math/vec3';
 import { resolvePoint } from '../claim/truth';
 import { direction } from '../rules/pilotIncidence';
 import { AngleMetricSpine, lengthDemand, metricLine, orthogonalDemand } from './metricDemands';
+import { angleInTriangle as triangle } from '../planning/angleInTriangle';
 import type { AnglePlanRecipe, AngleStrategyInput, ClaimDemand, RuleDemand } from './types';
 
 type RayRealization = {
@@ -100,6 +100,27 @@ function options(base: ProofSnapshot, target: LineRef): readonly RayRealization[
             },
           });
         }
+  // Chords of a regular base whose ends sum to the same index are parallel: sides with sides, diagonals with sides.
+  const f = figureCapabilities(base.figure);
+  const rings: readonly Cycle[] = f?.kind === 'regular-pyramid' ? [f.base] : [];
+  for (const cycle of rings) {
+    const n = cycle.length,
+      sum = target.map((id) => cycle.indexOf(id));
+    if (![4, 6].includes(n) || sum.some((i) => i < 0)) continue;
+    for (let i = 0; i < n; i++)
+      for (let j = i + 1; j < n; j++) {
+        const chord = metricLine(cycle[i], cycle[j]);
+        if (same(chord, target) || (i + j) % n !== (sum[0] + sum[1]) % n) continue;
+        supports.set(stableKey(chord), {
+          line: chord,
+          relation: parallel(target, chord),
+          transport: {
+            binding: { kind: 'regular.parallel-chords', cycle, first: target, second: chord },
+            facts: [{ kind: 'regular-polygon', cycle }],
+          },
+        });
+      }
+  }
   for (const point of target) {
     const d = spine.division(point);
     if (d && target.every((id) => spine.onLine(id, [d.a, d.b]))) {
@@ -141,52 +162,6 @@ function realize(spine: AngleMetricSpine, target: LineRef, ray: RayRealization):
       membership.push({ kind: 'on-line', point, line: ray.support });
     }
   return membership;
-}
-function triangle(spine: AngleMetricSpine, at: string, a: string, b: string): boolean {
-  [a, b] = [a, b].sort(compare);
-  if (new Set([at, a, b]).size !== 3) return false;
-  if (!spine.noncollinear(at, a, b)) {
-    const d = Object.keys(spine.snapshot.points)
-      .sort(compare)
-      .map((point) => spine.division(point))
-      .find((d) => d && [d.point, d.a, d.b].every((point) => [at, a, b].includes(point)));
-    if (!d || !spine.construct(d.point)) return false;
-    spine.add({ kind: 'angle.rays-directions', at, a, b }, [d]);
-    return true;
-  }
-  let proved = false;
-  for (const right of [at, a, b]) {
-    const [u, v] = [at, a, b].filter((point) => point !== right).sort(compare);
-    if (!spine.orthogonal(metricLine(right, u), metricLine(right, v))) continue;
-    if (spine.ensureLength(right, u) && spine.ensureLength(right, v)) {
-      // An angle the answer writes with arctg is read from the two legs by its tangent.
-      if (readsByTangent(spine.snapshot, at, a, b, right))
-        spine.add({ kind: 'angle.right-tangent', at, a, b, right }, [
-          orthogonalDemand([right, u], [right, v]),
-          lengthDemand(right, u),
-          lengthDemand(right, v),
-        ]);
-      else
-        spine.add({ kind: 'angle.right-ratio', at, a, b, right }, [
-          orthogonalDemand([right, u], [right, v]),
-          lengthDemand(right, u),
-          lengthDemand(right, v),
-          lengthDemand(u, v),
-        ]);
-      proved = true;
-    }
-  }
-  if (spine.ensureLength(at, a) && spine.ensureLength(at, b) && spine.ensureLength(a, b)) {
-    const [p, q, r] = [at, a, b].map((point) => resolvePoint(spine.snapshot, point)!);
-    const equilateral = radEq(vLenSq(vSub(p, q)), vLenSq(vSub(p, r))) && radEq(vLenSq(vSub(p, q)), vLenSq(vSub(q, r)));
-    spine.add({ kind: equilateral ? 'angle.equilateral' : 'angle.cosine', at, a, b }, [
-      lengthDemand(at, a),
-      lengthDemand(at, b),
-      lengthDemand(a, b),
-    ]);
-    proved = true;
-  }
-  return proved;
 }
 function merge(target: AngleMetricSpine, recipe: AnglePlanRecipe): void {
   Object.assign(target.auxiliaries, recipe.auxiliaries);
@@ -408,6 +383,36 @@ function tetrahedronPerpendicularReuse(base: ProofSnapshot, first: LineRef, seco
   return medianPlanePerpendicular(spine, diagonal, space, midpoint) ? spine.finish('lines.reuse') : null;
 }
 
+/**
+ * A lateral edge SV of a regular pyramid and a base chord bd whose ends are equidistant from V: both S and V lie on the
+ * perpendicular bisector of bd, so the two medians to its midpoint span a plane perpendicular to bd that holds SV.
+ */
+function pyramidPerpendicularReuse(base: ProofSnapshot, first: LineRef, second: LineRef): AnglePlanRecipe | null {
+  const f = figureCapabilities(base.figure);
+  if (f?.kind !== 'regular-pyramid') return null;
+  for (const [lateral, chord] of [
+    [first, second],
+    [second, first],
+  ]) {
+    if (!lateral.includes(f.apex) || !chord.every((point) => f.base.includes(point))) continue;
+    const vertex = lateral.find((point) => point !== f.apex)!;
+    if (!f.base.includes(vertex) || chord.includes(vertex)) continue;
+    const [p, b, d] = [vertex, ...chord].map((point) => resolvePoint(base, point));
+    if (!p || !b || !d || !radEq(vLenSq(vSub(p, b)), vLenSq(vSub(p, d)))) continue;
+    const spine = new AngleMetricSpine(base),
+      midpoint = spine.addAux({ kind: 'midpoint', a: chord[0], b: chord[1] }, 'M');
+    if (!spine.construct(midpoint)) continue;
+    if (
+      !spine.ensureLength(...chord) ||
+      ![vertex, f.apex].every((point) => chord.every((end) => spine.ensureLength(point, end))) ||
+      !medianPlanePerpendicular(spine, chord, [vertex, f.apex], midpoint)
+    )
+      continue;
+    return spine.finish('lines.reuse');
+  }
+  return null;
+}
+
 /** Two isosceles altitudes span the plane perpendicular to the native face diagonal. */
 function boxPerpendicularReuse(base: ProofSnapshot, first: LineRef, second: LineRef): AnglePlanRecipe | null {
   const f = figureCapabilities(base.figure);
@@ -560,6 +565,7 @@ export function planLines(input: AngleStrategyInput): readonly AnglePlanRecipe[]
     tetrahedronMedianReuse(base, first, second),
     tetrahedronPerpendicularReuse(base, first, second),
     boxPerpendicularReuse(base, first, second),
+    pyramidPerpendicularReuse(base, first, second),
   ]);
   const nativeDiameter = diameterReuse(reuse, first, second);
   hasReuse ||= nativeDiameter;
@@ -602,62 +608,5 @@ export function planLines(input: AngleStrategyInput): readonly AnglePlanRecipe[]
   if (diagonals) plans.push(diagonals);
   const reused = hasReuse ? reuse.finish('lines.reuse') : null;
   if (reused) plans.push(reused);
-  // The finite role orbit has eight choices; complete alternatives compete by checked proof cost.
-  const roles = [
-    [first, second],
-    [second, first],
-  ].flatMap(([one, two]) =>
-    [one, [one[1], one[0]] as LineRef].flatMap((line1) => [two, [two[1], two[0]] as LineRef].map((line2) => ({ line1, line2 }))),
-  );
-  for (const {
-    line1: [origin, vertex],
-    line2: [from, to],
-  } of roles) {
-    if (new Set([origin, vertex, from, to]).size !== 4) continue;
-    const spine = new AngleMetricSpine(base);
-    if (!spine.noncollinear(origin, from, to)) continue;
-    const point = spine.addAux({ kind: 'translation', origin, from, to }, 'X');
-    const midpoint = spine.addAux({ kind: 'midpoint', a: origin, b: to }, 'M');
-    if (
-      !spine.construct(point) ||
-      !spine.construct(midpoint) ||
-      !spine.noncollinear(vertex, from, point) ||
-      !spine.noncollinear(origin, vertex, point)
-    )
-      continue;
-    if (
-      ![
-        [vertex, midpoint],
-        [vertex, from],
-        [from, midpoint],
-        [origin, vertex],
-        [from, to],
-      ].every(([a, b]) => spine.ensureLength(a, b))
-    )
-      continue;
-    const equality: ClaimDemand = { kind: 'equal-directed-segments', first: [origin, point], second: [from, to] };
-    spine.add({ kind: 'metric.translation-length', point, origin, from, to, vertex, midpoint }, [
-      equality,
-      spine.division(midpoint)!,
-      lengthDemand(vertex, midpoint),
-      lengthDemand(vertex, from),
-      lengthDemand(from, midpoint),
-    ]);
-    spine.add({ kind: 'metric.equal-segment', first: metricLine(from, to), second: metricLine(origin, point) }, [
-      equality,
-      lengthDemand(from, to),
-    ]);
-    const [a, b] = [vertex, point].sort(compare);
-    spine.add({ kind: 'angle.cosine', at: origin, a, b }, [lengthDemand(origin, a), lengthDemand(origin, b), lengthDemand(a, b)]);
-    const [l1, l2] = a === vertex ? [metricLine(origin, vertex), metricLine(from, to)] : [metricLine(from, to), metricLine(origin, vertex)];
-    spine.add({ kind: 'angle.lines', first: l1, second: l2, at: origin, a, b }, [
-      equality,
-      { kind: 'angle', target: { kind: 'rays', at: origin, first: a, second: b } },
-    ]);
-    const recipe = spine.finish('lines.translate');
-    if (recipe) {
-      plans.push(recipe);
-    }
-  }
   return recipeAlternatives([...existingPointRealizations, ...plans]);
 }

@@ -281,7 +281,7 @@ export function createSolidMeasuresTemplate(snapshot: ProofSnapshot, proof: Repl
         title ||= tr('Площадь треугольника {{0}}', [abbreviatedLabel(binding.cycle.map(plain))]);
         if (!solidIdentityFold(app, proof, context.block.applications)) {
           lines.push(`${areaName(binding.cycle)}=${rootValue(outputArea().value).tex}`);
-          notes.push(tr('Контур является этим треугольником; его площадь уже доказана.'));
+          notes.push(tr('Контур является этим треугольником; его площадь найдена.'));
         }
         cue(binding.cycle);
         break;
@@ -296,11 +296,7 @@ export function createSolidMeasuresTemplate(snapshot: ProofSnapshot, proof: Repl
           `${name}=${productSubstitutionTex([exactValue(radFromInt(binding.cycle.length)), rootValue(triangle.value)])}`,
           `${name}=${rootValue(outputArea().value).tex}`,
         );
-        notes.push(
-          tr(
-            'Доказанный центр разбивает правильный многоугольник на равные треугольники. Умножаем доказанную площадь одного из них на число сторон.',
-          ),
-        );
+        notes.push(tr('Центр разбивает правильный многоугольник на равные треугольники. Умножаем площадь одного из них на число сторон.'));
         cue(binding.cycle);
         binding.cycle.forEach((p) => segments.push([binding.centre, p]));
         plain(binding.centre);
@@ -310,7 +306,7 @@ export function createSolidMeasuresTemplate(snapshot: ProofSnapshot, proof: Repl
         title ||= tr('Объём тетраэдра {{0}}', [abbreviatedLabel(binding.vertices.map(plain))]);
         if (!solidIdentityFold(app, proof, context.block.applications)) {
           lines.push(`V=${volume().tex}`);
-          notes.push(tr('Этот тетраэдр составляет всё тело; его объём уже доказан.'));
+          notes.push(tr('Этот тетраэдр составляет всё тело; его объём найден.'));
         }
         binding.vertices.forEach((p, i) => binding.vertices.slice(i + 1).forEach((q) => segments.push([p, q])));
         break;
@@ -343,7 +339,7 @@ export function createSolidMeasuresTemplate(snapshot: ProofSnapshot, proof: Repl
         );
         notes.push(
           tr(
-            'Сечение по экватору делит октаэдр на две пирамиды по разные стороны общей плоскости. Складываем их объёмы: площадь основания умножаем на сумму доказанных высот и делим на три.',
+            'Сечение по экватору делит октаэдр на две пирамиды по разные стороны общей плоскости. Складываем их объёмы: площадь основания умножаем на сумму высот и делим на три.',
           ),
         );
         cue(binding.equator);
@@ -383,7 +379,7 @@ export function createSolidMeasuresTemplate(snapshot: ProofSnapshot, proof: Repl
           notes.push(
             inputs.length === 4
               ? tr(
-                  'Три смежных ребра прямоугольного параллелепипеда доказанно равны, поэтому его грани — равные квадраты. Здесь S_i — площади остальных выделенных граней.',
+                  'Три смежных ребра прямоугольного параллелепипеда равны, поэтому его грани — равные квадраты. Здесь S_i — площади остальных выделенных граней.',
                 )
               : tr(
                   'Противоположные грани прямоугольного параллелепипеда — равные прямоугольники. Здесь S_i — площади остальных выделенных граней.',
@@ -438,10 +434,10 @@ export function createSolidMeasuresTemplate(snapshot: ProofSnapshot, proof: Repl
         notes.push(
           groups.length <= 3
             ? tr(
-                'Каждая грань учтена ровно один раз. Множители в буквенной сумме получены из доказанного равенства граней; числовая сумма использует все доказанные площади.',
+                'Каждая грань учтена ровно один раз. Множители в буквенной сумме получены из равенства граней; числовая сумма использует все найденные площади.',
               )
             : tr(
-                'Здесь S_i — доказанная площадь каждой грани. Все грани учтены ровно один раз; в числовой сумме собраны только одинаковые доказанные слагаемые.',
+                'Здесь S_i — площадь каждой грани. Все грани учтены ровно один раз; в числовой сумме собраны только одинаковые слагаемые.',
               ),
         );
         binding.faces.forEach(cue);

@@ -16,6 +16,11 @@ import { MEASURE_RULES } from './registry';
 import { measureGoal, measureGoalPolicy, solvePreparedMeasure } from './solve';
 import { renderMeasureSolution } from './templates';
 import type { MeasureKind } from './types';
+import { localesFor } from '../../test/deep.testSupport';
+import { withTechniques } from '../planning/techniques/registry';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 const activation = vi.hoisted(() => ({ enabled: false, production: false }));
 vi.mock('./registry', async (original) => {
@@ -92,7 +97,7 @@ describe('bounded native triangle subdivision metrics', () => {
       }
     }
     expect(outcome.proof.applications.some((app) => app.rule === 'section.thales-converse')).toBe(false);
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       const solution = renderMeasureSolution(
         outcome.snapshot,
@@ -216,7 +221,7 @@ describe('bounded native triangle subdivision metrics', () => {
   it('leaves exterior subdivisions, excessive depth and degeneracy to the goal-driven sides, or refuses them', () => {
     // Beyond the native boundary only the measured-sides construction applies; its answer is the exact area.
     const goalOnly = (input: ReturnType<typeof assembleSolveInput>) => {
-      const prepared = prepareMeasure('triangle-area', input);
+      const prepared = withTechniques([], () => prepareMeasure('triangle-area', input));
       if (prepared.status !== 'ready') throw Error(prepared.status);
       expect(prepared.plans.map((plan) => plan.recipe.id)).toEqual(['goal.measured-triangle']);
       const outcome = solvePreparedMeasure(prepared);

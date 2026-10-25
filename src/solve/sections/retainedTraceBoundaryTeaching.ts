@@ -5,6 +5,7 @@ import { directedScaleValue } from '../rules/sectionRatios';
 import type { TraceSectionCapability } from '../rules/sectionTraceSources';
 import type { TeachingRow } from './teachingModel';
 import { sameLine, type TraceTeaching } from './retainedTraceTeachingCore';
+import { colonDivisorTex } from '../helpers';
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((p) => b.includes(p));
 export function retainedBoundaryTeaching(
   snapshot: ProofSnapshot,
@@ -58,7 +59,7 @@ export function retainedBoundaryTeaching(
         row(triangles, (n) => `\\triangle ${[D, M, P].map(n.tex).join('')}\\sim\\triangle ${[D1, L, K].map(n.tex).join('')}`),
         row(
           triangles,
-          (n) => `\\dfrac{${n.line([D, M])}}{${n.line([D1, L])}}=${literal(dm)}:\\left(${literal(dl)}\\right)=${literal(coefficient)}`,
+          (n) => `\\dfrac{${n.line([D, M])}}{${n.line([D1, L])}}=${literal(dm)} : ${colonDivisorTex(literal(dl))}=${literal(coefficient)}`,
         ),
         row(
           triangles,
@@ -108,7 +109,7 @@ export function retainedBoundaryTeaching(
             `\\dfrac{\\overline{${n.line([D, X])}}}{\\overline{${n.line([D, D1])}}}=1+${literal(scaleValue(xTriangles, [D1, X], [C, C1]))}=${literal(radAdd(RAD_ONE, scaleValue(xTriangles, [D1, X], [C, C1])))}`,
         ),
         row(diagonals, (n) => `${n.line([D1, M])}=${n.line([M, C1])},\\quad ${n.line([X, M])}=${n.line([M, C])}`),
-        row(reached, (n) => `${n.tex(C)}\\in (${n.line([X, M])}),\\quad ${n.tex(C)}\\in\\alpha`),
+        row(reached, (n) => `${n.tex(C)}\\in ${n.line([X, M])},\\quad ${n.tex(C)}\\in\\alpha`),
       ],
     );
     b.stage(
@@ -241,7 +242,7 @@ export function retainedBoundaryTeaching(
         row(
           xTriangles,
           (n) =>
-            `\\dfrac{${n.line([C1, X])}}{${n.line([B1, C1])}}=1:\\left(${literal(b.division(E, [B, A]).t)}\\right)=${literal(coefficient)}`,
+            `\\dfrac{${n.line([C1, X])}}{${n.line([B1, C1])}}=1 : ${colonDivisorTex(literal(b.division(E, [B, A]).t))}=${literal(coefficient)}`,
         ),
         row(xShare, (n) => `\\dfrac{${n.line([B1, X])}}{${n.line([B1, C1])}}=1+${literal(coefficient)}=${literal(ratio)}`),
       ],
@@ -285,7 +286,7 @@ export function retainedBoundaryTeaching(
         row(
           pTriangles,
           (n) =>
-            `\\dfrac{${n.line([B1, P])}}{${n.line([B1, B])}}=\\dfrac{${n.line([C1, R])}}{${n.line([C1, C])}}\\cdot\\dfrac{${n.line([X, B1])}}{${n.line([X, C1])}}=${literal(rTop)}\\cdot(${literal(ratio)}:\\left(${literal(coefficient)}\\right))=${literal(pTop)}`,
+            `\\dfrac{${n.line([B1, P])}}{${n.line([B1, B])}}=\\dfrac{${n.line([C1, R])}}{${n.line([C1, C])}}\\cdot\\dfrac{${n.line([X, B1])}}{${n.line([X, C1])}}=${literal(rTop)}\\cdot(${literal(ratio)} : ${colonDivisorTex(literal(coefficient))})=${literal(pTop)}`,
         ),
         ...(faceMetrics?.rows ?? []),
       ],

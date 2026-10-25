@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { localesFor } from '../../test/deep.testSupport';
 import { setAppLocale } from '../../i18n/locale';
 import { findLibraryTask } from '../../tasks/library';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
@@ -34,14 +35,13 @@ const check = (c: Certificate, rendered: RenderedProof) => () => assertSectionPr
 const first = (c: Certificate, rule: string) => c.proof.applications.find((app) => app.rule === rule)!;
 
 describe('displayed derivation evidence over real replayed certificates', () => {
-  it.each([
-    'school-box-diagonal-section',
-    'supplement1-tetrahedron-mnk',
-    'supplement1-cube-hexagon',
-    'school-pyramid4-trapezoid-section',
-    'supplement1-box-a1d1k',
-  ])('accepts the complete explanation of %s in both languages', (task) => {
-    for (const locale of ['ru', 'en'] as const) {
+  // The default tier renders the first task in both languages and each other in one (`localesFor`).
+  it.each(
+    ['school-box-diagonal-section', 'supplement1-tetrahedron-mnk', 'supplement1-cube-hexagon', 'school-pyramid4-trapezoid-section', 'supplement1-box-a1d1k'].map(
+      (task, at) => [task, at] as const,
+    ),
+  )('accepts the complete explanation of %s in both languages', (task, at) => {
+    for (const locale of localesFor(at)) {
       const c = certificate(task, locale);
       expect(check(c, c.rendered)).not.toThrow();
     }

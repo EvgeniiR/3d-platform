@@ -25,7 +25,7 @@ const NOTES = {
   'construction.parallel-intersection': 'Через {{0}} проводим параллель {{1}} до встречи {{2}} с прямой {{3}}.',
   'section.parallel-membership': 'Эта параллель через точку плоскости лежит в ней.',
   'section.collinear-directions': 'Ненулевые отрезки на одной прямой имеют параллельные направления.',
-  'section.boundary': 'На каждой пересечённой грани доказан полный отрезок сечения. Их замкнутый контур даёт всё сечение Σ.',
+  'section.boundary': 'На каждой пересечённой грани лежит полный отрезок сечения. Их замкнутый контур даёт всё сечение Σ.',
 } as const;
 /** Fixed prose envelopes, before the explicitly counted labels; independent of active locale. */
 const NOTE_BASES: Readonly<Record<keyof typeof NOTES, number>> = {
@@ -159,7 +159,7 @@ export function createSectionGeometry(context: MathApplicationContext) {
         add(`${tex(c.point)}\\in (${plane(c.plane)})`);
         break;
       case 'on-line':
-        add(`${tex(c.point)}\\in (${segment(c.line)})`);
+        add(`${tex(c.point)}\\in ${segment(c.line)}`);
         break;
       case 'line-in-plane':
         add(`${segment(c.line)}\\subset (${plane(c.plane)})`);
@@ -169,7 +169,7 @@ export function createSectionGeometry(context: MathApplicationContext) {
         break;
       case 'noncollinear':
         contour(c.triangle);
-        add(`${tex(c.triangle[2])}\\notin (${line([c.triangle[0], c.triangle[1]])})`);
+        add(`${tex(c.triangle[2])}\\notin ${line([c.triangle[0], c.triangle[1]])}`);
         break;
       case 'parallel-directions':
         row(parallelRelationTex(c.first, c.second, relation));
@@ -312,7 +312,7 @@ export function createSectionIncidenceTemplate(snapshot: ProofSnapshot, proof: R
         break;
       case 'section.collinear-directions':
         title = tr('Отрезки на одной прямой');
-        g.add(`${[...new Set([...b.first, ...b.second])].map(g.names.tex).join(',')}\\in (${g.segment(b.carrier)})`);
+        g.add(`${[...new Set([...b.first, ...b.second])].map(g.names.tex).join(',')}\\in ${g.segment(b.carrier)}`);
         // The segments are on one line: their directions are parallel vectors, not two parallel lines.
         for (const claim of app.outputs)
           if (claim.kind === 'parallel-directions')

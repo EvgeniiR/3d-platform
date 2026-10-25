@@ -5,14 +5,14 @@ import { tr } from '../i18n/messages';
 import { displayName, lengthAnswer, rootValue } from '../math/format';
 import { routeKey, routeLabels, type RouteCode } from './routes';
 import { sectionNativeFaces } from './rules/sectionIncidence';
-import { prepareSection } from './sections/prepare';
-import { SECTION_AREA_PLANNERS, SECTION_KIND_PLANNERS } from './sections/registry';
+import { prepareSectionShared } from './sections/sharedPreparation';
 import { solvePreparedSection } from './sections/solve';
 import { sectionTraceCertificate } from './sections/traceCertificate';
 import type { SectionTraceEvent } from './sections/types';
 import type { ProofSnapshot } from './claim/types';
 import { solveSegmentPlaneByTraces, solveTraces } from './traces';
 import { measureTraceSection, proveTraceVertices } from './traceMeasurement';
+import { withCertifiedTraceWalk } from './traceCertifiedWalk';
 import type { MethodSolveOutcome, Solution, SolveInput, TaskKind } from './types';
 
 /** A proposal identifies which saved construction it can answer; replay still certifies it. */
@@ -43,7 +43,7 @@ export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): Metho
   }
   if (input.method !== 'traces' || (kind !== 'section' && kind !== 'section-kind')) return null;
   // Saved route selection happens after admission/search. A route never becomes a source fact.
-  const prepared = prepareSection({ ...input, route: undefined }, kind, kind === 'section' ? SECTION_AREA_PLANNERS : SECTION_KIND_PLANNERS);
+  const prepared = prepareSectionShared({ ...input, route: undefined }, kind);
   if (prepared.status !== 'ready') {
     const legacy = solveTraces(kind, input, measureTraceSection, proveTraceVertices);
     return {
@@ -108,16 +108,27 @@ export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): Metho
   // accepts a proof whose corners carry them and never renders or names it a second time.
   if (outcome.presentation !== 'task-order') return continuation('presentation');
   // The area is the trace method's own answer with its decimal companion; the classification is the shared one.
-  const schoolSolution: Solution =
+  const published: Solution =
     outcome.kind === 'section'
       ? { ...outcome.solution, answerTex: `S = ${lengthAnswer(rootValue(outcome.squaredArea))}` }
       : outcome.solution;
+  // The construction is shown as the trace walk of the certified section, each trace with its reason.
+  const walked = withCertifiedTraceWalk(published, {
+    input,
+    snapshot: outcome.snapshot,
+    proof: outcome.proof,
+    cycle: certificate.cycle,
+    route: code,
+    names: outcome.rendered.names,
+    blocks: outcome.rendered.diagnostics,
+  });
+  const schoolSolution = walked.solution;
   const semantic: MethodSolveOutcome = {
     ok: true,
     search: execution,
     finish: 'semantic-proof',
     solution: schoolSolution,
-    diagnostics: { kind: 'semantic-proof', proof: outcome.proof, blocks: outcome.rendered.diagnostics },
+    diagnostics: { kind: 'semantic-proof', proof: outcome.proof, blocks: walked.blocks },
   };
   // The replayed boundary is already checked against the exact cut by task-order
   // presentation. Re-running the legacy walk here adds no proof and can replace the

@@ -1,4 +1,5 @@
 /** Real source admission and inverse projection proof, with independently chosen held-out parameters. */
+import { DEEP, localesFor } from '../../test/deep.testSupport';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { RAD_ONE, radAdd, radDiv, radEq, radMul, radSquare, radSub } from '../../math/rad';
@@ -15,6 +16,9 @@ import { renderAngleSolution } from './templates';
 import { replay } from '../claim/replay';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { angleMethodPolicy } from './methodPolicy';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 const frames = [
   { cycle: ['A', 'B', 'C', 'D'], across: ['A1', 'B1', 'C1', 'D1'], width: '3', depth: '4', height: '12' },
@@ -62,12 +66,13 @@ describe('triangle area projection angle source acceptance', () => {
   const CEILING = 9;
   it('replays held-out face orientations, reversed authoring, signed and equal heights within the fixed ceiling', () => {
     for (const [at, frame] of frames.entries())
+      // The default tier takes the signed shares and the equal heights; `DEEP=1` takes the four share sets.
       for (const shares of [
         ['2/5', '4/5', '1/5'],
         ['-1/3', '1/2', '4/3'],
         ['1/3', '1/3', '1/3'],
         ['1/3', '1/3', '3/4'],
-      ]) {
+      ].filter((_shares, index) => DEEP || index === 1 || index === 2)) {
         const input = source(['3', '4', '12'], shares, at % 2 === 1, frame, at % 2 === 0);
         const prepared = prepareAngle('angle-planes', input);
         expect(prepared.status).toBe('ready');
@@ -115,7 +120,7 @@ describe('triangle area projection angle source acceptance', () => {
     expect(outcome.status, 'error' in outcome ? outcome.error : outcome.status).toBe('proved');
     if (outcome.status !== 'proved') return;
     expect(radEq(outcome.value.cosSquared, parseExact('2304/21401'))).toBe(true);
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       const publicResult = solve('angle-planes', { ...input });
       expect(publicResult.ok, !publicResult.ok ? publicResult.error : '').toBe(true);
@@ -152,7 +157,7 @@ describe('triangle area projection angle source acceptance', () => {
       if (outcome.status !== 'proved') continue;
       expect(radEq(outcome.value.cosSquared, parseExact('4/17'))).toBe(true);
       expect(outcome.proof.applications.some((app) => app.rule === 'inverse.box-edge')).toBe(true);
-      for (const locale of ['ru', 'en'] as const) {
+      for (const locale of localesFor(localeTurn++)) {
         setAppLocale(locale);
         const geometric = solve('angle-planes', { ...input });
         const coordinate = solve('angle-planes', { ...input, method: 'coordinate' });
@@ -201,7 +206,7 @@ describe('triangle area projection angle source acceptance', () => {
         goalPolicy: angleMethodPolicy(outcome.snapshot, prepared.question, 'geometry'),
       }).ok,
     ).toBe(true);
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       const rendered = renderAngleSolution(outcome.snapshot, outcome.proof, ANGLE_RULES, prepared.question, outcome.renderPlan);
       expect(rendered.solution.steps.length).toBeLessThanOrEqual(CEILING);

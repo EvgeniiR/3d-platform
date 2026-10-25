@@ -132,8 +132,9 @@ along the edge of a dihedral angle, face on to a triangle.
   prisms over an isosceles trapezoid; manually entered closed convex polyhedra;
 - cylinders, cones and spheres, including bodies defined relative to a polyhedron;
 - a **polyhedron on chosen points** (“vertices at the centres of the faces of a cube”): stored as its points,
-  drawn, coloured, hidden and deleted like any construction, and measured; it is not a second figure, so it is
-  never cut, unfolded or given points on its surface;
+  drawn with its own faces and named by its kind (“regular octahedron”), coloured, hidden and deleted like any
+  construction, and measured; a cube or a rectangular cuboid is added on a face from “Add construction” →
+  “Solid”; it is not a second figure, so it is never cut, unfolded or given points on its surface;
 - dependent points on segments, faces, circles and round-solid surfaces; face circles with tangency points, radii,
   antipodes and exact intersections with a line;
 - segments, vectors, perpendiculars, projections (also along a direction), symmetries, parallels, and a face

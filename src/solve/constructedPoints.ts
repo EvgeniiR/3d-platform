@@ -478,6 +478,55 @@ function simpleDerivation(
       'Перпендикуляр к плоскости направлен вдоль её нормали. Подставляем точку на этой прямой в уравнение плоскости; при отражении проходим за основание перпендикуляра на такое же расстояние.',
     );
     extraCues = [cutting.step.cues[0]];
+  } else if (def.kind === 'normal-offset') {
+    const p = at(def.point),
+      toward = at(def.toward);
+    if (!p || !toward) return null;
+    const given = givenPlane({ refs: def.refs, form: def.form }, byId);
+    if (typeof given === 'string') return null;
+    const cutting = cuttingPlaneStep(given, input.scale, undefined, {
+      id: 'cutting-plane',
+      title: tr('Плоскость {{0}}', [given.name.display]),
+      pointsNote: tr('Плоскость задаём уравнением — её нормаль задаёт направление перпендикуляра.'),
+    });
+    if (!cutting) return null;
+    const n = cutting.normal,
+      origin = given.through[0];
+    let heightSq: Rad;
+    const heightLines: string[] = [];
+    let heightRefs: Pt[] = [];
+    if (def.length.kind === 'expr') {
+      const height = parseExact(def.length.value);
+      heightSq = radMul(height, height);
+      heightLines.push(`h=${radToTex(height)},\quad h^2=${radToTex(heightSq)}`);
+    } else {
+      const from = at(def.length.from),
+        to = at(def.length.to);
+      if (!from || !to) return null;
+      heightRefs = [from, to];
+      heightSq = vLenSq(vSub(to.position, from.position));
+      heightLines.push(`h=|${vectorTex(from, to)}|,\quad h^2=${radToTex(heightSq)}`);
+    }
+    const normalSq = vLenSq(n);
+    const ratio = radDiv(heightSq, normalSq);
+    const k = ratio && radSqrt(ratio);
+    if (!k) return null;
+    const side = radSign(vDot(vSub(toward.position, origin.position), n));
+    if (side === 0) return null;
+    const sign = def.opposite === true ? -side : side;
+    position = vAdd(p.position, vScale(n, sign > 0 ? k : radMul(k, radFromInt(-1))));
+    refs = [p, toward, ...heightRefs, ...cutting.points];
+    before = cutting.steps.map((step, index) => ({ ...step, id: `derive-${point.id}-plane${index === 0 ? '-normal' : ''}` }));
+    lines = [
+      ...heightLines,
+      `k=\dfrac{h}{|\vec n|}=\sqrt{\dfrac{h^2}{|\vec n|^2}}=\sqrt{\dfrac{${radToTex(heightSq)}}{${radToTex(normalSq)}}}=${radToTex(k)}`,
+      `\vec n\cdot${vectorTex(origin, toward)}=${radToTex(vDot(vSub(toward.position, origin.position), n))}${side > 0 ? '>0' : '<0'}`,
+      `${name}=${text(p)}${sign > 0 ? '+' : '-'}k\vec n=${coord(point)}`,
+    ];
+    note = tr(
+      'Перпендикуляр к плоскости направлен вдоль её нормали, а его длина равна h. Знак скалярного произведения нормали и вектора к заданной точке показывает, с какой стороны от плоскости она лежит; по эту сторону (или по другую, если так сказано) откладываем k·n.',
+    );
+    extraCues = [cutting.step.cues[0]];
   }
   if (!position || !vEq(position, point.position)) return null;
   return {

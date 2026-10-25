@@ -6,6 +6,7 @@ import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import { ANGLE_METRIC_RULES } from '../rules/angleMetric';
 import { ELEMENTARY_METRIC_RULES } from '../rules/elementaryMetric';
 import { TRANSLATION_RULES } from '../rules/translation';
+import { LATERAL_FACE_RULES } from '../rules/lateralFaces';
 import { definitionOctahedron } from '../rules/definitionOctahedron';
 import { regularCentralAngle, regularChord } from '../rules/regularPolygon';
 import type { AngleKind, AnglePlanner } from './types';
@@ -49,6 +50,7 @@ const composedRules: RuleRegistry = [
   ...ELEMENTARY_METRIC_RULES,
   ...ANGLE_METRIC_RULES,
   ...TRANSLATION_RULES,
+  ...LATERAL_FACE_RULES,
   ...LINEAR_ANGLE_RULES,
   ...PARALLEL_PROPERTY_RULES,
   ...ANGLE_PROJECTION_RULES,

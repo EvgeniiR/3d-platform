@@ -4,7 +4,7 @@ import { appLocale, setAppLocale } from '../../i18n/locale';
 import { nativeTetrahedronAlternatives } from './episodeNativeAlternatives.testSupport';
 import { admitExplanationProfile, renderExplanationProfile } from './explanationProfile';
 import { auditExplanationProfile } from './explanationProfileAudit';
-import { TEACHING_WEIGHTS } from './teachingQuality';
+import { SECTION_TEACHING_WEIGHTS, TEACHING_WEIGHTS } from './teachingQuality';
 import { teachingObjective } from './teachingObjective';
 import { compete, ordinaryRenderPlan, type CompetitionPlan, type CompetitionRequest } from './competition';
 import { fixtureAuthority as authority, GOAL, graphRule, R, source, world } from './core.testSupport';
@@ -394,7 +394,7 @@ describe('finite original-plan competition', () => {
             authority: native.manifest.authority,
             registry: workspace.registry,
             renderPolicy,
-            teaching: { domain: 'distance-point-plane', weights: TEACHING_WEIGHTS },
+            teaching: { domain: 'distance-point-plane', weights: SECTION_TEACHING_WEIGHTS },
             finalize,
             gaps: presentationGaps,
             readValue: (_plan, claim) =>

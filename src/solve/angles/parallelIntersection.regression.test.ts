@@ -6,7 +6,7 @@ import { setAppLocale } from '../../i18n/locale';
 import { SYMBOL_SCALE } from '../../math/dimension';
 import { parseExact } from '../../math/parse';
 import { radAdd, radDiv, radEq, radMul } from '../../math/rad';
-import { DEEP } from '../../test/deep.testSupport';
+import { DEEP, localesFor } from '../../test/deep.testSupport';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { replay } from '../claim/replay';
@@ -20,6 +20,9 @@ import { renderAngleSolution } from './templates';
 import { checkedBoxNormalWitness } from './boxDihedralPresentation';
 import type { Scene } from '../../model/types';
 import type { Triple } from '../claim/types';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 const CEILING = 5;
 function input(scene: Scene, first: Triple, second: Triple) {
@@ -62,7 +65,7 @@ describe('native box parallel intersection angle source acceptance', () => {
     expect(checked.ok, !checked.ok ? checked.error : '').toBe(true);
     expect(outcome.proof.applications.some((a) => a.rule === 'section.parallel-membership')).toBe(true);
     expect(Object.values(outcome.snapshot.points).filter((p) => p.origin === 'auxiliary')).toEqual([]);
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       const rendered = renderAngleSolution(outcome.snapshot, outcome.proof, ANGLE_RULES, prepared.question, outcome.renderPlan);
       expect(
@@ -160,7 +163,7 @@ function assertSource(source: ReturnType<typeof input>, width: string, height: s
         `${app.rule} premise ${i}`,
       ).toBeNull();
   }
-  for (const locale of ['ru', 'en'] as const) {
+  for (const locale of localesFor(localeTurn++)) {
     setAppLocale(locale);
     const rendered = renderAngleSolution(outcome.snapshot, outcome.proof, ANGLE_RULES, prepared.question, outcome.renderPlan);
     expect(rendered.solution.steps.length).toBeLessThanOrEqual(CEILING);
@@ -290,7 +293,7 @@ describe('parallel intersection semantic orbit and exclusions', () => {
       },
     );
     expect(checked.ok, checked.ok ? '' : checked.error).toBe(true);
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       const publicOutcome = solve('angle-planes', { ...source });
       expect(publicOutcome.ok, publicOutcome.ok ? '' : publicOutcome.error).toBe(true);

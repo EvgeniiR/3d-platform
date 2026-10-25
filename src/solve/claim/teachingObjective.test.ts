@@ -3,9 +3,9 @@ import { application, ref, world, q, R, X } from './core.testSupport';
 import { freezeSnapshot } from './identity';
 import { PILOT_PROOF_CONTEXT as context } from './policy';
 import { checkedProofQuality } from './proofQuality';
-import { enrolledObjective, TEACHING_ENROLLMENT, TEACHING_DOMAINS, withTeachingActivation } from './teachingEnrollment';
+import { domainWeights, enrolledObjective, TEACHING_ENROLLMENT, TEACHING_DOMAINS, withTeachingActivation } from './teachingEnrollment';
 import { teachingObjective, TEACHING_OBJECTIVE_VERSION, type TeachingObjectivePlan } from './teachingObjective';
-import { TEACHING_WEIGHTS } from './teachingQuality';
+import { SECTION_TEACHING_WEIGHTS, TEACHING_WEIGHTS } from './teachingQuality';
 import { metricPythagoras } from '../rules/pilotMetric';
 import { areaRightTriangle } from '../rules/triangleArea';
 import { sectionAreaFan } from '../rules/sectionAreas';
@@ -131,6 +131,11 @@ describe('shared teaching objective', () => {
 });
 
 describe('teaching enrollment', () => {
+  it('ranks the section domains by their family profile and every other domain by the shared weights', () => {
+    expect(domainWeights('section')).toBe(SECTION_TEACHING_WEIGHTS);
+    expect(domainWeights('section-kind')).toBe(SECTION_TEACHING_WEIGHTS);
+    expect(domainWeights('angle-lines')).toBeUndefined();
+  });
   it('lists a reason for every domain and enrolls only the audited ones', () => {
     for (const domain of TEACHING_DOMAINS) expect(TEACHING_ENROLLMENT[domain].reason.length).toBeGreaterThan(10);
     const f = fixture();

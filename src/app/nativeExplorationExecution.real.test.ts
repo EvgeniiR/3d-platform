@@ -195,14 +195,13 @@ it('restores two genuine multi-step native histories in one command and continue
     freshJobs.forEach((job) => job.cancel());
     setAppLocale('ru');
   }
-});
+}, 180_000);
 
 it('freshly restores an identical completed fan selection and active history in one command', async () => {
   setAppLocale('ru');
   const original = request(),
     initial = operation(1),
-    freshJobs: NativeSectionExplorationJob[] = [],
-    operations: NativeSectionExplorationOperation[] = [];
+    freshJobs: NativeSectionExplorationJob[] = [];
   let oldJob: NativeSectionExplorationJob | undefined;
   try {
     const admitted = await nativeFacade.createNativeSectionExplorationJob({ request: original, operation: initial });
@@ -217,6 +216,7 @@ it('freshly restores an identical completed fan selection and active history in 
     view = checked(await oldJob.choose(next(), view.state, fan.ref));
     view = await twoFacts(oldJob, view, next);
     const prefix = view,
+      manualActive = captureNativeExplorationProgress(prefix),
       completionOperation = next(),
       completionResult = await oldJob.complete(completionOperation, view.state);
     expect(
@@ -231,68 +231,81 @@ it('freshly restores an identical completed fan selection and active history in 
       selected = captureCompletedExplorationIntent(prefix, completion);
     if (!selected || !isStoredNativeExplorationProgress(selected)) throw Error('The real completed fan has no durable native intent');
     view = checked(await oldJob.view(next(), completion.state));
-    const active = captureNativeExplorationProgress(view),
+    const completedActive = captureNativeExplorationProgress(view),
       oldSession = view.binding.session,
-      oldState = view.state,
-      restore = { kind: 'native' as const, selected, active },
-      saved = structuredClone(restore);
-    expect(active).toEqual(selected);
-    expect(active.history.some((event) => event.automatic)).toBe(true);
+      oldState = view.state;
+    expect(completedActive).toEqual(selected);
+    expect(completedActive.history.some((event) => event.automatic)).toBe(true);
     expect(view.status).toBe('complete');
     expect(completion.solution.answerTex).toBe('S = 25');
     expect(areaRule(completion)).toBe('section.area-fan');
     oldJob.cancel();
 
-    const execute = createNativeExplorationExecutor({
-      createNativeSectionExplorationOperation(options) {
-        const made = nativeFacade.createNativeSectionExplorationOperation(options);
-        if (made.status === 'ready') operations.push(made.operation);
-        return made;
-      },
-      async createNativeSectionExplorationJob(options) {
-        const made = await nativeFacade.createNativeSectionExplorationJob(options);
-        if (made.status === 'ready') freshJobs.push(made.job);
-        return made;
-      },
-    });
-    const restored = await execute({
-      type: 'native-create',
-      key: original.key,
-      epoch: 2,
-      sequence: 1,
-      request: original,
-      budget: budget(),
-      restore,
-    });
-    expect(
-      restored.type,
-      JSON.stringify({
-        phase: 'restore-identical-completed-fan',
-        result: restored.type === 'rejected' ? restored : { type: restored.type },
-        accounting: operations.map(nativeFacade.nativeSectionExplorationOperationAccounting),
-      }),
-    ).toBe('native-restored');
-    if (restored.type !== 'native-restored' || !restored.selected) throw Error('The real identical completed fan restore was refused');
-    expect(operations).toHaveLength(1);
-    expect(freshJobs).toHaveLength(1);
-    expect(restored.view.binding.session).not.toBe(oldSession);
-    expect(restored.view.state).not.toBe(oldState);
-    expect(restored.view.status).toBe('complete');
-    expect(captureNativeExplorationProgress(restored.view)).toEqual(active);
-    expect(restored.selected.solution).not.toBe(completion.solution);
-    expect(restored.selected.evidence).not.toBe(completion.evidence);
-    expect(restored.selected.solution.answerTex).toBe('S = 25');
-    expect(areaRule(restored.selected)).toBe('section.area-fan');
-    expect(solutionProofFingerprint(restored.selected.solution, restored.selected.evidence)).toBe(
-      solutionProofFingerprint(completion.solution, completion.evidence),
-    );
-    expect(restore).toEqual(saved);
-    console.log(
-      'NATIVE_COMPLETED_FAN_RESTORE_ACCOUNTING ' + JSON.stringify(nativeFacade.nativeSectionExplorationOperationAccounting(operations[0])),
-    );
+    // The ordinary UI keeps its manual prefix; the complete identical record is a separate valid intent.
+    for (const variant of [
+      { name: 'original-manual-prefix', active: manualActive, status: 'ready' },
+      { name: 'identical-completed-history', active: completedActive, status: 'complete' },
+    ] as const) {
+      const operations: NativeSectionExplorationOperation[] = [],
+        jobsBefore = freshJobs.length;
+      const execute = createNativeExplorationExecutor({
+        createNativeSectionExplorationOperation(options) {
+          const made = nativeFacade.createNativeSectionExplorationOperation(options);
+          if (made.status === 'ready') operations.push(made.operation);
+          return made;
+        },
+        async createNativeSectionExplorationJob(options) {
+          const made = await nativeFacade.createNativeSectionExplorationJob(options);
+          if (made.status === 'ready') freshJobs.push(made.job);
+          return made;
+        },
+      });
+      const restore = { kind: 'native' as const, selected, active: variant.active },
+        saved = structuredClone(restore),
+        restored = await execute({
+          type: 'native-create',
+          key: original.key,
+          epoch: 2,
+          sequence: 1,
+          request: original,
+          budget: budget(),
+          restore,
+        });
+      expect(
+        restored.type,
+        JSON.stringify({
+          phase: 'restore-completed-fan',
+          variant: variant.name,
+          result: restored.type === 'rejected' ? restored : { type: restored.type },
+          accounting: operations.map(nativeFacade.nativeSectionExplorationOperationAccounting),
+        }),
+      ).toBe('native-restored');
+      if (restored.type !== 'native-restored' || !restored.selected)
+        throw Error('The real completed fan restore was refused: ' + variant.name);
+      expect(operations).toHaveLength(1);
+      expect(freshJobs.length - jobsBefore).toBe(1);
+      expect(restored.view.binding.session).not.toBe(oldSession);
+      expect(restored.view.state).not.toBe(oldState);
+      expect(restored.view.state).not.toBe(prefix.state);
+      expect(restored.view.status).toBe(variant.status);
+      expect(captureNativeExplorationProgress(restored.view)).toEqual(variant.active);
+      if (variant.status === 'ready') expect(restored.view.proven).toHaveLength(2);
+      expect(restored.selected.solution).not.toBe(completion.solution);
+      expect(restored.selected.evidence).not.toBe(completion.evidence);
+      expect(restored.selected.solution.answerTex).toBe('S = 25');
+      expect(areaRule(restored.selected)).toBe('section.area-fan');
+      expect(solutionProofFingerprint(restored.selected.solution, restored.selected.evidence)).toBe(
+        solutionProofFingerprint(completion.solution, completion.evidence),
+      );
+      expect(restore).toEqual(saved);
+      console.log(
+        'NATIVE_COMPLETED_FAN_RESTORE_ACCOUNTING ' +
+          JSON.stringify({ variant: variant.name, accounting: nativeFacade.nativeSectionExplorationOperationAccounting(operations[0]) }),
+      );
+    }
   } finally {
     oldJob?.cancel();
     freshJobs.forEach((job) => job.cancel());
     setAppLocale('ru');
   }
-});
+}, 180_000);

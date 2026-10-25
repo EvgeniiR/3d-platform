@@ -122,6 +122,8 @@ export function nativeMatchingView(): ExplorationView<NativeSectionExplorationLa
         action: nativeAreaAction(),
         produces: [nativeRoot],
         requires: [],
+        way: 'unit-way',
+        requiresKnown: [],
         presentation: { title: 'Transient title', operation: 'establish' },
       },
     ],

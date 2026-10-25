@@ -39,6 +39,14 @@ export function useSolutionExploration(
     if (!open && (closing || !service.current?.getSnapshot().restoring)) service.current?.pause();
   }, [open]);
   useEffect(() => {
+    // The search for further ways runs while the teacher looks: it pauses when the exploration is left or the tab is
+    // hidden and goes on from where it stopped. A saved path still being restored searches whenever the tab is visible.
+    const attend = () => service.current?.attend(open, document.visibilityState !== 'hidden');
+    attend();
+    document.addEventListener('visibilitychange', attend);
+    return () => document.removeEventListener('visibilitychange', attend);
+  }, [open]);
+  useEffect(() => {
     if (open && snapshot.status === 'candidate') service.current?.prepare();
   }, [open, snapshot.status]);
   useEffect(() => {
@@ -59,9 +67,13 @@ export function useSolutionExploration(
     ...current,
     checking: Boolean(request) && (current.status === 'idle' || current.status === 'checking'),
     focus: (goal: string) => service.current?.focus(goal),
-    choose: (choice: string) => service.current?.choose(choice),
+    choose: (choice: string, options?: { readonly through?: 'perform' }) => service.current?.choose(choice, options),
+    forced: () => service.current?.forced(),
+    stepBack: () => service.current?.stepBack(),
     backtrack: (ancestor: string) => service.current?.backtrack(ancestor),
     complete: () => service.current?.complete(),
+    stopSearch: () => service.current?.stopSearch(),
+    resumeSearch: () => service.current?.resumeSearch(),
     resumePrefix: () => service.current?.resumePrefix(),
     cancel: () => service.current?.cancel(),
     retry: () => service.current?.retry(),

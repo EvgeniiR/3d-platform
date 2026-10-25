@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEEP } from '../test/deep.testSupport';
 import { lengthAnswer, rootValue } from '../math/format';
 import { parseExact } from '../math/parse';
 import { addPoint } from '../model/sceneObjects';
@@ -87,7 +88,10 @@ function expectArguedInOrder(steps: { title: string; lines: string[]; note?: str
   ).toEqual(order);
 }
 
-const interiorCases = FIGURES.flatMap(([label, id, params, base, [apex]]) =>
+// The default tier takes every fourth interior case and every second exterior one (they cycle through figures, planes, vertices and
+// directions, so each of those stays represented); `DEEP=1` takes all.
+const thin = <T>(cases: T[], every: number): T[] => cases.filter((_case, at) => DEEP || at % every === 0);
+const interiorCases = thin(FIGURES.flatMap(([label, id, params, base, [apex]]) =>
   runs(base).flatMap((plane) =>
     base.flatMap((vertex) =>
       [
@@ -96,15 +100,15 @@ const interiorCases = FIGURES.flatMap(([label, id, params, base, [apex]]) =>
       ].flatMap(([from, to]) => SHARES.map(([m, n]) => ({ label, id, params, plane, apex, from, to, m, n }))),
     ),
   ),
-);
-const exteriorCases = FIGURES.flatMap(([label, id, params, base, [apex]]) =>
+), 4);
+const exteriorCases = thin(FIGURES.flatMap(([label, id, params, base, [apex]]) =>
   base.flatMap((vertex) =>
     [
       [apex, vertex],
       [vertex, apex],
     ].flatMap(([from, to]) => ['-1/2', '3/2', '2'].map((t) => ({ label, id, params, plane: runs(base)[0], apex, from, to, t }))),
   ),
-);
+), 2);
 
 function expectRefusal(error: string): void {
   expect(error).toContain('перпендикуляр');

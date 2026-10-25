@@ -103,6 +103,18 @@ Default section allocation derives initial tranche capacity from eligible active
 preserving canonical order, explicit batches and the shared work envelope rather than guaranteeing
 repeated coverage of each technique.
 
+Techniques (`planning/techniques/`, D-101) are plan producers beside the family recipes. A technique names a
+teacher's move and finds its roles in the structural index of the source snapshot (`planning/structure/`): native
+faces and rings, the normals of planes with their feet, parallel and equal classes, edge midpoints and face centres as
+virtual points. Exact coordinates only propose a role; the plan justifies it with demanded theorems on a structural
+`MetricSpine`, which skips any fact technique whose rule the family does not register, and replay checks it like any
+other plan. The figure kind is read once, in the figure provider; a technique never reads a figure kind, base size,
+source mode or vertex index. Role search is bounded (`TECHNIQUE_LIMITS`: roles, plans per technique and per
+question, three constructions; a technique may declare a larger construction or proposal allowance for its own
+plans), and a technique plan enters the family's ordinary alternatives, so competition, publication, exploration and
+saved arguments treat it like a recipe. Recipes that a technique replaces without loss are retired; the remaining
+ones stay until a technique variant covers them.
+
 `claim/` extracts concrete supports from checked inference records. The support arena represents
 families by demanded fact and remaining depth; productions retain the original template, selected
 output and ordered child roles. Each repeated role can choose a different concrete producer. Full
@@ -122,10 +134,16 @@ its products. Explicit work, structural and byte ceilings therefore remain indep
 Ordinary competition uses the checked mathematical-work and construction objective, with stable
 semantic wiring and plan identity resolving ties. Enrolled domains use the shared teaching objective
 in `claim/`: connected instances of a teaching idea, transitions between ideas, operand arithmetic,
-construction burden and repeated derivations. Shared quantities count once; a compound rule retains
+construction burden, repeated derivations, and the presence of a general-purpose tool (law of cosines, Heron, converse of
+Pythagoras, translation length) or of an auxiliary point outside the solid; the section domains keep a profile that
+prices neither. Shared quantities count once; a compound rule retains
 its underlying work. The chapter context constrains admission separately from chapter preferences.
 The enrollment table and objective version bind the rating, whose cache includes the plan's goal
 obligations, source, proof, registry and context (D-100).
+
+Families can search their primary plans before the `goal.*` fallback plans and search the fallbacks only when no
+primary proof publishes (`planning/techniques/tiers.ts`); the mechanism exists but is off for every family, so today
+every complete candidate competes in one pool.
 
 Printed block count, macro count, application count and arithmetic-only weight are different measures.
 Packing equations into one stage does not reduce the proof's teaching score. Weights express
@@ -202,7 +220,9 @@ worlds, omitted constructors or unrestricted school arguments.
 Resource operations in `runtime/` own a common command deadline and cumulative allowances across
 source admission, compilation, runtime, decoding, replay and publication. Retries inside that command,
 new worlds and resumed acquisition do not reset spent capacity; tighter caller/per-operation ceilings
-remain effective. Inclusive phase times overlap and are not an additive total. Buffer reservations and
+remain effective. Native restoration alone derives one shared source-work allowance from preparation and
+admitted saved-history stages, retaining ordinary per-call ceilings, lower caller caps and all other
+limits; the event ceiling does not guarantee that every history restores. Inclusive phase times overlap and are not an additive total. Buffer reservations and
 encoded byte counts describe their stated storage boundary, not measured whole-VM memory or CPU
 speed. Observations are transient and stay outside proof certificates and memoized mathematical
 outcomes. Checked-archive observations bind at job creation and expose their owned archive only
@@ -234,8 +254,44 @@ performed facts and retained compatible continuations separately. A method is of
 consumed witness, not merely because an action label or unused theorem occurs in a catalogue. A
 shape probe permits an admission attempt; it is not a guarantee that a continuation exists.
 
-The regular-tetrahedron area-subdivision (APQ) and native section providers keep distinct closed
-profiles and action vocabularies. The native entry profile admits plain-scale cube/box vertex-plane section questions; the worker freshly admits the
+Two providers keep distinct closed profiles and action vocabularies. The generic school-proof
+provider serves every question the synthetic method answers with a checked school proof, including the
+cube/box section questions the native provider refuses (its profile is the box-diagonal rectangle frame); the app offers
+the native entry first and falls back to this one on a native refusal, never when a native saved path is restored. Its witnesses are complete proofs that the ordinary
+solve retains and publishes: a scoped seam (`claim/competitionScope.ts`) reads each competition's ranked pool
+and constrains its goal policies, so every published solution is the ordinary one. Admission is the first
+retained witness, found by the ordinary solve; a question none retains is refused as unsupported input. A macro
+is one printed step (at most the macro budget per witness). The retained pool is a bounded sample of proofs, not
+all of them. Goals and choices are value-free claims and rule bindings; titles come from
+`exploration/schoolProofNames.ts`, and the card enables controls only when every goal, choice, requirement,
+produced item and history entry has a title and every perform choice states whether it calculates or
+establishes. A path names only the points on its board, the scene's and those built by performed steps: a
+point the proof builds is announced by the claim that places it, building it is a choice of its own offered
+before any goal that mentions it, and a figure whose vertices are still to be built (the section polygon with
+its shape and centre) is titled by its plane alone. A choice is named by the theorem that concludes its goal
+under any definition or transfer (a second one when the same step concludes with it). Choices that show the
+teacher the same theorems, requirements and consequences are one choice, however their legs, lines or vertices are
+ordered; choices of one goal that would still read alike are named by their idea (a vector carried to a point, a
+perpendicular to a plane, a right triangle) or else told apart by what each uses.
+
+Further ways come from a search worker that is separate from the session worker, so a teacher's command never waits
+behind a search. It runs waves of the ordinary solve under the active path's performed conclusions and unperformed
+choices, each wave with a doubled budget (`scale` of the competition scope), reads the competition pools instead of
+re-solving per witness, and streams every wave's new distinct proofs as plain data (candidate, store, plan id). It
+stops after two consecutive waves add no method choice, after the last, still finite, wave, or when the exploration's
+own memory accounting (`schoolProofAccounting.ts`) reaches a ceiling; no wall-clock limit ends it, only the teacher.
+The session never trusts a found proof: adoption replays the candidate freshly against its own plan, rebuilds the
+render plan, and lets the family publish and audit it exactly as the ordinary solve does (the scope's `inject` makes the
+competition skip its search), so a tampered or stale proof is refused. Adoption keeps the revision, so issued choice
+refs stay valid, and appends choices without reordering. The search belongs to the active path: a path change restarts
+it, and it pauses while the exploration is left or the tab is hidden. The card shows a status line with a stop control
+and, after a stop or when the search ends, says only what the search showed, never that a way is impossible.
+The view also carries a value-free outline of the path's goal tree and, per choice, a session-stable way id and which
+requirements are known; the card's written solution and map are presentation of them. A press that chooses a way and
+performs its step, and a run of moves that need no decision, are single worker commands that add ordinary history events,
+so saved intent is unchanged; a proved root is completed at once.
+
+The native entry profile admits plain-scale cube/box vertex-plane section questions; the worker freshly admits the
 original three native dimensions and source geometry. Source-bound local choices fix the intended
 producer and demanded output role without freezing future premise witnesses. Performed facts keep
 their concrete producer at the Known boundary; internal support facts do not silently become Known.
@@ -263,6 +319,12 @@ state is reused in the same job and operation only when the complete current vie
 captured intent matches the saved active intent; distinct active history is replayed from the root.
 An ordinary selected walkthrough is published by the ordinary worker before joining the independent
 native restore. The app adopts matching disclosure only after both required providers validate, retaining recovery intent on failure.
+School-proof histories replay through one synchronous worker session; a saved choice the fresh session
+does not offer yet keeps the search running until it appears; when the teacher stops the search or it ends
+without that choice, the stale-path recovery shows and the saved intent is kept. The
+profile stores claims and rule bindings as bounded plain JSON, validated structurally only; the fresh
+provider decides whether they still apply. An entry is offered from a shape probe, the session is created
+when it is opened, and a search that finds nothing reads as not found by the search, never as impossible.
 There is one selected display authority for answer, steps, cues and names; background availability must
 not replace it with another optimizer result.
 

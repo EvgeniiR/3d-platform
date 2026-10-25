@@ -174,6 +174,8 @@ export function definitionRefs(def: PointDef): string[] {
       return [def.point, ...def.refs];
     case 'foot-line':
       return [def.point, def.a, def.b];
+    case 'normal-offset':
+      return [def.point, ...def.refs, def.toward, ...(def.length.kind === 'to-point' ? [def.length.from, def.length.to] : [])];
     case 'reflect-point':
       return [def.point, def.center];
     case 'rim-angle':
@@ -225,6 +227,14 @@ export function mapDefinitionRefs(def: PointDef, map: (ref: string) => string): 
       return { ...def, point: map(def.point), refs: def.refs.map(map) };
     case 'foot-line':
       return { ...def, point: map(def.point), a: map(def.a), b: map(def.b) };
+    case 'normal-offset':
+      return {
+        ...def,
+        point: map(def.point),
+        refs: def.refs.map(map),
+        toward: map(def.toward),
+        length: def.length.kind === 'expr' ? def.length : { kind: 'to-point', from: map(def.length.from), to: map(def.length.to) },
+      };
     case 'reflect-point':
       return { ...def, point: map(def.point), center: map(def.center) };
     default: {
@@ -270,6 +280,7 @@ export function definitionBodyId(def: PointDef): string | null {
     case 'cross-plane':
     case 'foot-plane':
     case 'foot-line':
+    case 'normal-offset':
     case 'reflect-point':
     case 'reflect-plane':
       return null;
@@ -373,6 +384,19 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
       return b.kind === a.kind && a.point === b.point && samePlaneOf(a, b);
     case 'foot-line':
       return b.kind === 'foot-line' && a.point === b.point && samePair(a.a, a.b, b.a, b.b);
+    case 'normal-offset':
+      // The same point raised by the same length to the same side of the same plane; the length is
+      // compared as it is written (a typed value as text, two points as the pair of ends).
+      return (
+        b.kind === 'normal-offset' &&
+        a.point === b.point &&
+        samePlaneOf(a, b) &&
+        a.toward === b.toward &&
+        (a.opposite === true) === (b.opposite === true) &&
+        (a.length.kind === 'expr'
+          ? b.length.kind === 'expr' && a.length.value === b.length.value
+          : b.length.kind === 'to-point' && samePair(a.length.from, a.length.to, b.length.from, b.length.to))
+      );
     case 'reflect-point':
       // Directed and not symmetric at all: the mirror image of P about C is not the mirror
       // image of C about P, and swapping the two names another point entirely.

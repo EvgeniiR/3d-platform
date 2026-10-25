@@ -100,6 +100,34 @@ function quotient<A extends RenderApplication>(
   return { owner, dependencies, order };
 }
 
+/**
+ * Whether the quotient has a topological order. `quotient` also keys and sorts the ready frontier to print that order;
+ * a merge only asks whether one exists, which a plain Kahn pass answers in time linear in the dependencies.
+ */
+function acyclicQuotient<A extends RenderApplication>(graph: RenderGraph<A>, groups: readonly Group[]): boolean {
+  const owner = new Map(groups.flatMap((group, index) => group.map((id) => [id, index] as const)));
+  const parents = groups.map(() => new Set<number>());
+  const children = groups.map(() => [] as number[]);
+  for (const [id, ids] of graph.dependencies) {
+    for (const parent of ids) {
+      const from = owner.get(parent)!,
+        to = owner.get(id)!;
+      if (from !== to && !parents[to].has(from)) {
+        parents[to].add(from);
+        children[from].push(to);
+      }
+    }
+  }
+  const pending = parents.map((set) => set.size);
+  const ready = pending.flatMap((count, index) => (count === 0 ? [index] : []));
+  let done = 0;
+  for (let at = 0; at < ready.length; at++) {
+    done++;
+    for (const child of children[ready[at]]) if (--pending[child] === 0) ready.push(child);
+  }
+  return done === groups.length;
+}
+
 /** Partition a checked method graph; no source admission, theorem checking or cost calculation. */
 export function buildGraphRenderPlan<A extends RenderApplication>(
   graph: RenderGraph<A>,
@@ -115,7 +143,7 @@ export function buildGraphRenderPlan<A extends RenderApplication>(
     if (merged.filter((id) => anchors.has(id)).length > 1) return false;
     if (merged.flatMap((id) => graph.applications.get(id)!.introduces).length > 1) return false;
     const candidate = [...groups.filter((group) => !chosen.includes(group)), merged];
-    if (!quotient(graph, candidate).order) return false;
+    if (!acyclicQuotient(graph, candidate)) return false;
     groups = candidate;
     return true;
   };

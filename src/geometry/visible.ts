@@ -30,6 +30,14 @@ export interface Occluders {
   /** An interior point of the polyhedron: the faces are oriented outward from it. */
   centre: Vec;
   solids: readonly Solid[];
+  /** Further convex polyhedra that hide what lies behind them (polyhedra on points not inside the figure). */
+  shells?: readonly ConvexShell[];
+}
+
+/** A convex polyhedron in numbers: its faces and an interior point they are oriented away from. */
+export interface ConvexShell {
+  faces: readonly VisibleFace[];
+  centre: Vec;
 }
 
 /** A face as the visibility rule sees it: vertices around and their coordinates. */
@@ -114,7 +122,25 @@ export function occluded(scene: Occluders, eye: Eye, at: Vec): boolean {
   for (const solid of scene.solids) {
     if (occludedBySolid(solid, eye, at)) return true;
   }
+  for (const shell of scene.shells ?? []) {
+    if (occludedByFaces(shell.faces, shell.centre, eye, at)) return true;
+  }
   return occludedByFaces(scene.faces, scene.centre, eye, at);
+}
+
+/**
+ * Whether every point lies in the convex shell, within `tolerance` (a point on a face counts as
+ * inside). A drawing decision (D-003): which body a polyhedron on points is drawn through.
+ */
+export function shellContains(shell: ConvexShell, points: readonly Vec[], tolerance: number): boolean {
+  for (const face of shell.faces) {
+    const normal = outwardNormal(face.corners, shell.centre);
+    if (!normal) continue;
+    for (const point of points) {
+      if (dot(normal, sub(point, face.corners[0])) > tolerance) return false;
+    }
+  }
+  return true;
 }
 
 function occludedByFaces(faces: readonly VisibleFace[], centre: Vec, eye: Eye, at: Vec): boolean {
@@ -185,9 +211,10 @@ function along(from: Vec, direction: Vec, t: number): Vec {
  */
 export function splitByVisibility(scene: Occluders, eye: Eye, from: Vec, to: Vec): VisibilitySpan[] {
   const { faces, centre } = scene;
+  const shells = scene.shells ?? [];
   const direction = sub(to, from);
   if (length(direction) < EPS) return [];
-  if (faces.length === 0 && scene.solids.length === 0) return [{ from, to, hidden: false }];
+  if (faces.length === 0 && scene.solids.length === 0 && shells.length === 0) return [{ from, to, hidden: false }];
 
   const cuts = [0, 1];
   const addPlaneCut = (normal: Vec | null, point: Vec) => {
@@ -198,24 +225,28 @@ export function splitByVisibility(scene: Occluders, eye: Eye, from: Vec, to: Vec
     if (t > 1e-8 && t < 1 - 1e-8) cuts.push(t);
   };
 
-  // The transition from "in front of the solid" to "inside/behind the solid" passes through a face plane.
-  for (const face of faces) addPlaneCut(outwardNormal(face.corners, centre), face.corners[0]);
+  const addShellCuts = (shellFaces: readonly VisibleFace[], shellCentre: Vec) => {
+    // The transition from "in front of the solid" to "inside/behind the solid" passes through a face plane.
+    for (const face of shellFaces) addPlaneCut(outwardNormal(face.corners, shellCentre), face.corners[0]);
 
-  // The transition across the edge of the solid's projection lies in the "viewer — edge" plane.
-  const usedEdges = new Set<string>();
-  for (const face of faces) {
-    for (let index = 0; index < face.corners.length; index += 1) {
-      const next = (index + 1) % face.corners.length;
-      const key = edgeKey(face.ids[index], face.ids[next]);
-      if (usedEdges.has(key)) continue;
-      usedEdges.add(key);
-      const a = face.corners[index];
-      const b = face.corners[next];
-      const edge = sub(b, a);
-      const towardEye = eye.kind === 'point' ? sub(eye.at, a) : eye.direction;
-      addPlaneCut(unit(cross(edge, towardEye)), a);
+    // The transition across the edge of the solid's projection lies in the "viewer — edge" plane.
+    const usedEdges = new Set<string>();
+    for (const face of shellFaces) {
+      for (let index = 0; index < face.corners.length; index += 1) {
+        const next = (index + 1) % face.corners.length;
+        const key = edgeKey(face.ids[index], face.ids[next]);
+        if (usedEdges.has(key)) continue;
+        usedEdges.add(key);
+        const a = face.corners[index];
+        const b = face.corners[next];
+        const edge = sub(b, a);
+        const towardEye = eye.kind === 'point' ? sub(eye.at, a) : eye.direction;
+        addPlaneCut(unit(cross(edge, towardEye)), a);
+      }
     }
-  }
+  };
+  addShellCuts(faces, centre);
+  for (const shell of shells) addShellCuts(shell.faces, shell.centre);
 
   // A round solid adds its own places where occlusion changes: the surface and the shadow boundary.
   for (const solid of scene.solids) {

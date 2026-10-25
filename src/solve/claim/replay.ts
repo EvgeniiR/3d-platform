@@ -245,6 +245,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [...plane(binding.first), ...plane(binding.second), ...binding.directions.flat()];
     case 'position.parallel-planes':
       return [...plane(binding.first), ...plane(binding.second), binding.witness];
+    case 'position.parallel-apart':
+      return [...binding.first, ...binding.second, binding.point, binding.witness, ...plane(binding.plane)];
     case 'position.intersection':
       return [...binding.first, ...binding.second, binding.point];
     case 'position.coincident':
@@ -358,6 +360,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [binding.point, binding.origin, binding.from, binding.to];
     case 'incidence.translation':
       return [binding.point, binding.origin, binding.from, binding.to, ...plane(binding.plane)];
+    case 'incidence.translation-direction':
+      return [binding.point, binding.origin, binding.from, binding.to, ...binding.along, ...plane(binding.plane)];
     case 'metric.division-pair':
       return [binding.first, binding.second, binding.a, binding.b];
     case 'metric.division-length':
@@ -445,6 +449,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
     case 'projection.foot-line':
     case 'distance.to-line':
       return [binding.point, ...binding.line, binding.foot];
+    case 'projection.common-foot':
+      return [binding.point, binding.other, ...binding.line, binding.foot];
     case 'regular.diameter-incidence':
       return [...binding.cycle, binding.centre, ...binding.diameter];
     case 'regular.inscribed-right-angle':

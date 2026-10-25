@@ -216,11 +216,13 @@ tier skips is checked with `DEEP=1`.
 
 Expensive grids run in setup hooks only when their suite is selected, and yield with
 `yieldSweep` (`src/test/sweep.ts`) between cells so the worker can deliver RPC messages;
-large domains use separate test parts that retain every cell.
+large domains use separate test parts.
 
 The explicit performance configuration runs `e2e/solver-runtime.spec.ts`, which fixes representative and independently assigned held-out public tasks, checks live camera rendering during native worker execution, and attaches raw cold/warm latency observations with context, per-method effective budgets, cap hits and explicit pre-search refusals; it establishes no machine-independent solve-time SLA. The runtime CLI exposes its fixed development corpus with `--manifest`, measures a small baseline with `--focused`, and enables nested inclusive/exclusive phase observations with `--profile on`; unexecuted phases remain explicitly unavailable; internal checked-goal, actually formatted proof and final selection milestones are scoped separately to the selected method and alternatives, while worker/UI delivery remains unmeasured.
 
 `npm run --silent solve:dump` collects deterministic printed solver records (or historical tuples with `-- --format tuples`), `npm run --silent solve:stats -- <dump.json>` summarizes either format, and `npm run solve:bench` checks the reference benchmark; `npm run --silent solve:coverage -- --help` describes source-labelled task and task–method coverage maps with explicit unmeasured cases, mathematical refusal boundaries and school-proof evidence, while `--source configurations --manifest` enumerates its declared finite domain without solving.
+
+`npm run solve:grid -- --tier core --out DIR` is the measurement grid (`src/solve/bench/grid.ts`): the orbit-reduced simple questions of the supported figures plus the reviewed task group, solved by the synthetic method in one child process per figure with a checkpoint per case (a rerun skips finished chunks; `--fresh` starts over). It writes the export, the headline and per-cell tables and, with `--compare src/solve/bench/grid-baseline.json`, the gate (no wrong answer, new refusal, lost success, extra unnatural proof or symmetry mismatch, and p95 within 25% per kind and 10% in total). `--write-baseline` replaces the baseline from a committed tree and is only for the whole `core` run; `--tier mid|full` and `--stride N` extend or sample the domain. `--disable-recipes id,id` drops named recipes from every plan pool and `--no-tier` searches fallbacks together with primaries; both compare a retirement or the tier policy against the baseline and are never baselines. It takes about ten minutes for `core`, keeps each process under 2.5 GB, writes outside the repository, and is manual (or `DEEP=1`): never run it together with vitest or a second grid.
 
 A worker reuses modules between files because importing the solver graph for every file costs
 more than many of the tests (Vitest takes the isolation from the root configuration, so
@@ -240,9 +242,7 @@ preferences; relative proof-quality assertions compare replayed mathematical wor
 construction burden, including work inside compound rules, instead of pinning a cost. Printed block
 counts check readability independently: regrouping formulas must not change the winning proof (D-100).
 
-The printed output of the section tasks is pinned as one readable text file per task and method
-(`src/solve/__snapshots__/sectionOutput/`; `vitest -u` rewrites them), so a changed wording
-shows in review as a changed sentence. The independent reason behind each exercise's
+The independent reason behind each exercise's
 expected answer is a test fixture (`src/tasks/book/oracleReasons.testSupport.ts`) and does not ship
 with the application.
 

@@ -212,7 +212,16 @@ export function renderPositionSolution(
     ));
   } else {
     if (root.kind !== 'line-position') throw new Error('Uncovered position verdict');
-    if (root.value === 'intersecting') {
+    if (root.value === 'intersecting' && snapshot.points[root.point]?.origin !== 'auxiliary') {
+      // The scene names the common point, so the verdict is the same sentence the coordinate argument prints.
+      questionText = tr('Взаимное расположение прямых {{0}} и {{1}}', [label(question.first), label(question.second)]);
+      answerText = tr('Прямые {{0}} и {{1}} пересекаются в точке {{2}}', [
+        label(question.first),
+        label(question.second),
+        label([root.point]),
+      ]);
+      answerTex = `${tex(question.first)}\\cap ${tex(question.second)}=${tex([root.point])}`;
+    } else if (root.value === 'intersecting') {
       const division = proof.applications
         .flatMap((app) => app.outputs)
         .find(

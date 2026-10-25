@@ -15,8 +15,9 @@ const footClaim = (point: string, line: LineRef, foot: string): ClaimDemand => (
 /** This helper only assembles requests around the shared native/affine metric planner. */
 export class DistanceComposition {
   readonly metric: MetricSpine;
-  constructor(base: ProofSnapshot) {
-    this.metric = new MetricSpine(base);
+  /** `metric` lets a technique compose on the spine it already owns. */
+  constructor(base: ProofSnapshot, metric: MetricSpine = new MetricSpine(base)) {
+    this.metric = metric;
   }
   get snapshot() {
     return this.metric.snapshot;
@@ -228,7 +229,7 @@ export class DistanceComposition {
   finish(id: string, argument: 'geometry' | 'volume' = 'geometry'): DistanceRecipe | null {
     const m = this.metric,
       count = Object.keys(m.auxiliaries).length;
-    if (count > (id === 'point-plane.generic-projection' ? 4 : 3)) return null;
+    if (count > 3) return null;
     return immutable({
       id,
       argument,
@@ -237,7 +238,6 @@ export class DistanceComposition {
       witnesses: [],
       ruleIds: [...new Set(m.demands.map((d) => d.binding.kind))].sort(compare),
       demands: m.demands.slice().sort((a, b) => compare(stableKey(a.binding), stableKey(b.binding))),
-      ...(count === 4 ? { auxiliaryAllowance: 4 as const } : {}),
     });
   }
 }

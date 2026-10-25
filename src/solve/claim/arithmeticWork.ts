@@ -17,6 +17,7 @@ const LEDGER_READINGS: ReadonlySet<string> = new Set([
   'angle.line-plane-projection',
   'centre.triangle-median',
   'structure.box-centre-frame',
+  'angle.line-plane-parallel',
 ]);
 export interface ArithmeticWork {
   readonly manifest: 'school-operation-dag-v1';
@@ -792,6 +793,17 @@ function auditArithmetic(
             b.ends.map((end) => length(b.vertex, end)).reduce((a, c) => operation('multiply', a, c)),
             constant(36),
           );
+          break;
+        case 'volume.box-corners': {
+          // V = abc / 6 from the three edges at a corner, kept in squares like the trirectangular rule.
+          const edges = premises.filter((claim) => claim.kind === 'length-sq');
+          if (edges.length !== 3) throw Error('Missing checked box edges');
+          result = operation('divide', edges.map(read).reduce((a, c) => operation('multiply', a, c)), constant(9));
+          break;
+        }
+        case 'solid.tetrahedron-volume':
+          // The solid's volume restates the established tetrahedron volume.
+          result = read(premises.find((claim) => claim.kind === 'tetra-volume-sq')!);
           break;
         case 'distance.from-volume':
           result = operation('divide', operation('multiply', constant(9), byKind('tetra-volume-sq')), byKind('triangle-area-sq'));

@@ -3,7 +3,7 @@ import { radEq } from '../../math/rad';
 import { factKey, immutable } from '../claim/identity';
 import { PROOF_QUALITY_MANIFEST } from '../claim/proofQuality';
 import { TEACHING_OBJECTIVE_VERSION } from '../claim/teachingObjective';
-import { TEACHING_WEIGHTS } from '../claim/teachingQuality';
+import { SECTION_TEACHING_WEIGHTS } from '../claim/teachingQuality';
 import { cycleKey } from '../sections/goalValue';
 import {
   inspectSectionDrawingCut,
@@ -141,7 +141,7 @@ export function certifyOriginalSectionDrawingBound(
     requireBound(sameIdentities(), 'Foreign archive/profile/source/context/namespace');
     requireBound(
       rootProfile.objectiveVersion === TEACHING_OBJECTIVE_VERSION &&
-        rootProfile.weights === TEACHING_WEIGHTS &&
+        rootProfile.weights === SECTION_TEACHING_WEIGHTS &&
         rootProfile.incomplete === 'measured-first' &&
         rootProfile.equalValues === radEq,
       'Unsupported section teaching policy',

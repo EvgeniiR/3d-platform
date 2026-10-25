@@ -26,7 +26,7 @@ export function parallelRelationTex(first: LineRef, second: LineRef, names: Rela
     b = names.line(second);
   const shared = oneLine(first, second);
   if (!shared) return `${a}\\parallel ${b}`;
-  return shared.extra === null ? null : `${names.tex(shared.extra)}\\in (${b})`;
+  return shared.extra === null ? null : `${names.tex(shared.extra)}\\in ${b}`;
 }
 
 /**
@@ -46,5 +46,5 @@ export function directedEqualityTex(
   const equality = `${a}=${factor ? `${factor}\\,` : ''}${b}`;
   const shared = opposite ? null : oneLine(first, second);
   if (!shared) return `${a}${opposite ? '\\uparrow\\downarrow ' : '\\parallel '}${b},\\quad ${equality}`;
-  return shared.extra === null ? null : `${names.tex(shared.extra)}\\in (${b}),\\quad ${equality}`;
+  return shared.extra === null ? null : `${names.tex(shared.extra)}\\in ${b},\\quad ${equality}`;
 }

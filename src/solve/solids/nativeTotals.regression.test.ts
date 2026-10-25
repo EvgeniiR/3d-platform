@@ -25,6 +25,10 @@ import { solidGoal, solidGoalPolicy, solvePreparedSolid } from './solve';
 import { renderSolidSolution } from './templates';
 import { triangularPyramidGroups, triangularPyramidProfile } from './triangularPyramidTeaching';
 import type { PreparedSolidTask, SolidKind, SolidValue } from './types';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -232,7 +236,7 @@ describe('native total measure proof partitions', () => {
             };
             expect(solidHexagonRadiusPairs(apps, changedProof)).toEqual([]);
           }
-          for (const locale of ['ru', 'en'] as const) {
+          for (const locale of localesFor(localeTurn++)) {
             setAppLocale(locale);
             const rendered = renderSolidSolution(snapshot, checked.proof, SOLID_RULES, task.question, policy, plan);
             expect(Object.values(rendered.rendered.diagnostics).flat().sort()).toEqual(
@@ -244,7 +248,7 @@ describe('native total measure proof partitions', () => {
               if (triangularPyramidGroups(snapshot, checked.proof))
                 for (const app of plan.blocks[at].applications)
                   if (app.binding.kind === 'metric.pythagoras' && triangularPyramidProfile(app, snapshot, checked.proof) === null) {
-                    expect(step.note).toContain(tr('При доказанном прямом угле применяем теорему Пифагора.'));
+                    expect(step.note).toContain(tr('Треугольник прямоугольный; по теореме Пифагора.'));
                     independentMetricReasons++;
                   }
               maxRows = Math.max(maxRows, rows);

@@ -1,5 +1,6 @@
+import { competeTiered } from '../planning/techniques/tiers';
 import { constructionSchedule } from '../planning/constructionSchedule';
-import { compete, ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
 import { factKey, hasSnapshotIdentity, immutable, stableKey } from '../claim/identity';
 import type { GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
 import { focusRules } from '../planning/focus';
@@ -81,7 +82,7 @@ export function solvePreparedPerpendicular(
     PERPENDICULAR_RULES.some((rule) => options.rules.find((r) => r.id === rule.id) !== rule)
   )
     return { status: 'invalid-input', reason: 'definitions' };
-  const searched = compete<PerpendicularConclusion>({
+  const searched = competeTiered<PerpendicularConclusion>('perpendicular', {
     plans: task.plans.map(({ recipe, snapshot }) => ({
       id: recipe.id,
       ...constructionSchedule(recipe),

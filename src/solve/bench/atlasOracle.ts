@@ -546,6 +546,12 @@ const numeric = (quantity: Extract<AtlasExpectation, { type: 'value' }>['quantit
   value: v,
   source: 'coordinate-oracle',
 });
+/** The angle in degrees whose cosine is `projection` over the product of the lengths. */
+const angleDegrees = (projection: number, a: Vec, b: Vec): number => {
+  const cosine = projection / (norm(a) * norm(b));
+  // Snap the rounding noise of a parallel pair: acos is ill-conditioned at 1.
+  return cosine > 1 - 1e-12 ? 0 : cosine < -1 + 1e-12 ? 180 : (Math.acos(cosine) * 180) / Math.PI;
+};
 const POSITION_WORDS = { parallel: 'параллельны', intersecting: 'пересекаются', skew: 'скрещиваются', coincident: 'совпадают' } as const;
 
 /**
@@ -605,6 +611,32 @@ export function deriveExpectation(task: LibraryTask): AtlasExpectation | null {
         return relation === 'skew'
           ? numeric('length', lineLineDistance(...l))
           : { type: 'contract-probe', note: `lines are ${relation}`, oracle: lineLineDistance(...l) };
+      }
+      case 'angle-lines': {
+        const l = lines();
+        if (!l) return null;
+        return numeric('angle-degrees', angleDegrees(Math.abs(dot(sub(l[1], l[0]), sub(l[3], l[2]))), sub(l[1], l[0]), sub(l[3], l[2])));
+      }
+      case 'angle-planes': {
+        const first = slotPlane(geometry, slots.plane1);
+        const second = slotPlane(geometry, slots.plane2);
+        if (!first || !second) return null;
+        return numeric('angle-degrees', angleDegrees(Math.abs(dot(first.normal, second.normal)), first.normal, second.normal));
+      }
+      case 'dihedral-edge': {
+        const edge = slotPoints(geometry, slots.edge, 2);
+        const first = slotPoints(geometry, slots.p1, 1);
+        const second = slotPoints(geometry, slots.p2, 1);
+        if (!edge || !first || !second) return null;
+        // The perpendiculars to the edge inside the two faces; the angle between them is the dihedral angle.
+        const along = sub(edge[1], edge[0]);
+        const away = (p: Vec): Vec => {
+          const v = sub(p, edge[0]);
+          return sub(v, mul(along, dot(v, along) / dot(along, along)));
+        };
+        const [u, v] = [away(first[0]), away(second[0])];
+        if (norm(u) < EPS || norm(v) < EPS) return null;
+        return numeric('angle-degrees', angleDegrees(dot(u, v), u, v));
       }
       case 'segment-length': {
         const s = slotPoints(geometry, slots.segment, 2);

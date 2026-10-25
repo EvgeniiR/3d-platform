@@ -201,8 +201,8 @@ export function readAnswer(tex: string): { value: number; unit: 'deg' | 'num' } 
   return integer ? { value: Number(integer[1]), unit: 'num' } : null;
 }
 
-/** Cells sampled per figure and kind; `section` has no numeric oracle and is sampled less. The deep tier takes 120 of each. */
-const printedCap = (kind: TaskKind): number => sweepSize(kind === 'section' ? 20 : 40, 120);
+/** Cells sampled per figure and kind (6, and 3 for `section`, which has no numeric oracle); the deep tier takes 120 of each. */
+const printedCap = (kind: TaskKind): number => sweepSize(kind === 'section' ? 3 : 6, 120);
 
 interface PrintedStats {
   disagreements: string[];

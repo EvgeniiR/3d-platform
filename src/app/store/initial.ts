@@ -3,6 +3,7 @@ import { emptyScene } from '../../model/sceneObjects';
 import { sceneFromTemplate } from '../../model/sceneTemplate';
 import { TEMPLATES, defaultParams, getTemplate } from '../../model/templates';
 import type { TaskKind } from '../../solve/types';
+import { defaultMethodFor } from '../../solve/methodSupport';
 import { DEFAULT_PRESENTATION, createDocumentId } from '../document';
 import { PLAIN_SCALE } from '../../math/dimension';
 import { createSceneStatement } from '../../tasks/statement';
@@ -35,7 +36,8 @@ export function createInitialState(): AppState {
     sketchDrawKind: 'segment',
     pendingSketchAnglePointIds: [],
     taskKind: kind,
-    solutionMethod: 'coordinate',
+    solutionMethod: defaultMethodFor(kind),
+    methodDefaulted: true,
     classVariants: null,
     solutionProgress: null,
     slots: emptySlots(kind),

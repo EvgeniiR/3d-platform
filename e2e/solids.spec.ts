@@ -176,7 +176,7 @@ test('a sphere is built from a scene point and stays inscribed when the size cha
   await addPointByCoords(page, '2', '2', '2');
 
   await openBodyForm(page);
-  await page.getByLabel('Вид круглого тела').selectOption('sphere');
+  await page.getByLabel('Вид тела').selectOption('sphere');
   await page.getByLabel('Центр').selectOption({ label: 'M' });
   await page.getByLabel('Способ задания радиуса').selectOption('to-point');
   await page.getByLabel('Точка на поверхности').selectOption({ label: 'A' });
@@ -199,7 +199,7 @@ test('a sphere inside a cube keeps its whole outline both on the scene and on th
   await addPointByCoords(page, '2', '2', '2');
 
   await openBodyForm(page);
-  await page.getByLabel('Вид круглого тела').selectOption('sphere');
+  await page.getByLabel('Вид тела').selectOption('sphere');
   await page.getByLabel('Центр').selectOption({ label: 'M' });
   await page.getByLabel('Радиус тела').fill('2');
   await page.getByRole('button', { name: 'Построить тело' }).click();
@@ -403,7 +403,7 @@ test('a click on a solid inserts it into the statement', async ({ page }) => {
   // name the sphere — so any text that appears can come only from the click.
   await addPointByCoords(page, '2', '2', '2');
   await openBodyForm(page);
-  await page.getByLabel('Вид круглого тела').selectOption('sphere');
+  await page.getByLabel('Вид тела').selectOption('sphere');
   await page.getByLabel('Центр').selectOption({ label: 'M' });
   await page.getByLabel('Радиус тела').fill('2');
   await page.getByRole('button', { name: 'Построить тело' }).click();
@@ -637,7 +637,7 @@ test('deleting a point that a construction depends on asks first', async ({ page
 async function addSphere(page: Page, centre: [string, string, string], radius: string): Promise<void> {
   await addPointByCoords(page, ...centre);
   await openBodyForm(page);
-  await page.getByLabel('Вид круглого тела').selectOption('sphere');
+  await page.getByLabel('Вид тела').selectOption('sphere');
   await page.getByLabel('Центр').selectOption({ label: 'M' });
   await page.getByLabel('Радиус тела').fill(radius);
   await page.getByRole('button', { name: 'Построить тело' }).click();

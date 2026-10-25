@@ -42,14 +42,16 @@ describe('native strict-position preparation', () => {
       ['prove-line-plane-parallel', { line: ['A', 'B'], plane: ['A', 'B', 'C'] }],
       ['prove-line-plane-parallel', { line: ['A', 'A1'], plane: ['A', 'B', 'C'] }],
       ['prove-planes-parallel', { plane1: ['A', 'B', 'C'], plane2: ['D', 'B', 'A'] }],
-      ['prove-planes-parallel', { plane1: ['A', 'B1', 'D1'], plane2: ['C1', 'B', 'D'] }],
+      ['prove-planes-parallel', { plane1: ['A', 'B1', 'D1'], plane2: ['C', 'B', 'D'] }],
       ['lines-position', { l1: ['A', 'B'], l2: ['B', 'A'] }],
-      ['lines-position', { l1: ['A', 'B'], l2: ['A', 'D'] }],
     ];
     for (const [kind, slots] of cases)
       expect(preparePosition(kind, input(slots))).toEqual({ status: 'outside-framework', reason: 'configuration' });
     for (const kind of ['lines-position', 'prove-lines-skew'] as const)
       expect(preparePosition(kind, input({ l1: ['A', 'B'], l2: ['C', 'C1'] })).status).toBe('ready');
+    // Lines through a common vertex and parallel planes through diagonal sections are supported.
+    expect(preparePosition('lines-position', input({ l1: ['A', 'B'], l2: ['A', 'D'] })).status).toBe('ready');
+    expect(preparePosition('prove-planes-parallel', input({ plane1: ['A', 'B1', 'D1'], plane2: ['C1', 'B', 'D'] })).status).toBe('ready');
     const authored = input({ l1: ['A', 'A1'], l2: ['B', 'B1'] });
     authored.scene!.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'B', b: 'B1' } });
     expect(

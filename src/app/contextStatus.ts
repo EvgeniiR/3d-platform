@@ -29,7 +29,7 @@ export function selectionContextStatus(
   const inColumn = (action: string): string =>
     column.open ? tr('в левой колонке «{{0}}»', [action]) : tr('откройте «{{0}}» → «{{1}}»', [column.entry, action]);
   const chooseAction = column.open ? tr('выберите действие в левой колонке') : tr('откройте «{{0}}» и выберите действие', [column.entry]);
-  const descriptions = selections.map((selection) => selectionDescription(context.state.scene, context.faces, selection));
+  const descriptions = selections.map((selection) => selectionDescription(context.state.scene, context.faces, selection, context.state));
   if (descriptions.some((description) => description === null)) return null;
 
   if (selections.length > 1) {

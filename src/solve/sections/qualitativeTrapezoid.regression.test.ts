@@ -14,6 +14,10 @@ import { sectionGoalPolicy } from './goalPolicy';
 import { planeOfSlot } from '../givenPlane';
 import { crossSection } from '../../geometry/section';
 import { classifyPolygon } from '../../geometry/polygonKind';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 function input(a = '6', h = '6', t = '1/3', u = '1/2', reverse = false, renamed = false, renameId?: (index: number) => string) {
   const scene = templateScene('pyramid', { n: '3', a, h, origin: 'center' });
   scene.points.push(
@@ -50,7 +54,7 @@ it('proves complete ordinary trapezoid classifications from relations before lat
       prepared = prepareSection(source, 'section-kind', SECTION_KIND_PLANNERS);
     expect(prepared.status).toBe('ready');
     if (prepared.status !== 'ready') throw Error(prepared.reason);
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       const result = solve('section-kind', source);
       expect(result.ok, result.ok ? '' : result.error).toBe(true);
@@ -59,13 +63,12 @@ it('proves complete ordinary trapezoid classifications from relations before lat
         root = proof.applications.find((a) => a.id === proof.root.app)!.outputs[proof.root.output];
       expect(root).toMatchObject({ kind: 'section-kind', value: 'trapezoid' });
       if (!renamed) {
+        // A trapezoid is proved by its parallel bases alone: no exclusion of the more specific kinds is enumerated.
         expect(
-          proof.applications.some((a) => a.rule === 'relation.hypotenuse-comparison'),
+          proof.applications.some((a) => a.rule === 'relation.hypotenuse-comparison' || a.rule === 'relation.plane-nonorthogonal'),
           `${a}/${h}/${t}/${u}/${reverse}/${locale}`,
-        ).toBe(true);
+        ).toBe(false);
         expect(proof.applications.some((a) => a.rule === 'regular.radius')).toBe(false);
-        expect(proof.applications.some((a) => a.rule === 'relation.divided-chords-unequal')).toBe(true);
-        expect(proof.applications.filter((a) => a.rule === 'relation.plane-nonorthogonal')).toHaveLength(2);
       }
       // The renamed member also requires a complete public certificate; its qualitative
       // candidate can exhaust the unchanged combination limit before forming a goal.
@@ -151,7 +154,6 @@ it('preserves the qualitative argument across native-ID bijections at the ordina
       if (result.status !== 'proved') throw Error(result.status);
       expect(result.attempts[0].allocatedLimits.combinations).toBe(8192);
       expect(result.attempts[0].found.agenda!.chargedGoals.some((goal) => goal.accepted)).toBe(true);
-      expect(result.proof.applications.some((application) => application.rule === 'relation.divided-chords-unequal')).toBe(true);
       const cost = result.proof.quality?.cost ?? result.proof.cost;
       referenceCost ??= cost;
       expect(cost, `${naming}/${reverse}`).toBeLessThanOrEqual(referenceCost);

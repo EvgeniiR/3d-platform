@@ -179,14 +179,20 @@ async function open(stored: ClassVariantsSet | null = null): Promise<void> {
   });
 }
 
-/** A real search for a few variants, to feed the stand-in with. */
-async function realVariants(count: number) {
+const searched = new Map<number, ReturnType<typeof search>>();
+async function search(count: number) {
   const actual = await vi.importActual<typeof import('../tasks/classVariants')>('../tasks/classVariants');
   const pending = actual.generateClassVariants(task, { count });
   await settleTimers();
   const result = await pending;
   if (!result.ok) throw new Error('the fixture task has variants');
   return result.variants;
+}
+
+/** A real search for a few variants, to feed the stand-in with; one search per count serves every test of the file. */
+function realVariants(count: number) {
+  if (!searched.has(count)) searched.set(count, search(count));
+  return searched.get(count)!;
 }
 
 const progressbar = () => query('[role="progressbar"]')[0];
@@ -416,7 +422,7 @@ describe('ClassVariantsModal', () => {
         throw Error('transport lost');
       })
       .mockImplementationOnce(async (_task, params, options) => {
-        expect(params).toEqual([found[1].params]);
+        expect(params).toEqual([{ params: found[1].params, source: 'generated' }]);
         options!.onChecked!(0, { ok: true, variant: found[1] });
         return [{ ok: true, variant: found[1] }];
       });
@@ -428,7 +434,7 @@ describe('ClassVariantsModal', () => {
     expect(query('.print-root')).toHaveLength(0);
     await click(button('Повторить')!);
     expect(validate).toHaveBeenCalledTimes(2);
-    expect(query('.class-variant')).toHaveLength(2);
+    await expectSettled(() => expect(query('.class-variant')).toHaveLength(2));
     expect(solve).not.toHaveBeenCalled();
     expect(check).not.toHaveBeenCalled();
     expect(button('Печать')?.disabled).toBe(false);
@@ -485,7 +491,7 @@ describe('ClassVariantsModal', () => {
       expect(board.classVariants).toEqual(set);
     });
 
-    it('has no way to search again outside the stale state, and no «fill up»', async () => {
+    it('searches again only for a stale set or one stored without a preservation policy, and has no «fill up»', async () => {
       const set = await storedSet(6, { count: 9 });
       await open(set);
       await expectSettled(() => expect(query('.class-variant')).toHaveLength(6));
@@ -494,7 +500,8 @@ describe('ClassVariantsModal', () => {
       expect(names).not.toContain('Подобрать варианты для изменённой задачи');
       expect(names.some((name) => name.startsWith('Добрать'))).toBe(false);
       // The buttons of a set with a shortfall: the row under the outcome, then the edits of each variant, then print.
-      expect(toolbar()).toEqual(['Повторить найденные (ещё 3)', 'Добавить свой вариант']);
+      // A set stored without a preservation policy also offers a search with the chosen route.
+      expect(toolbar()).toEqual(['Повторить найденные (ещё 3)', 'Добавить свой вариант', 'Подобрать заново с выбранным ходом']);
     });
 
     it('takes a set made for another question as stale, does not print it and replaces it on request', async () => {
@@ -697,12 +704,12 @@ describe('ClassVariantsModal', () => {
       expect(cardNumbers()).toEqual([1, 2]);
     });
 
-    it('offers a row of two actions under a shortfall: repeat the found variants, or add an own one that takes a place', async () => {
+    it('offers the actions under a shortfall: repeat the found variants, add an own one that takes a place, or search again for the chosen route', async () => {
       const set = await storedSet(3, { count: 6 });
       await open(set);
       await expectSettled(() => expect(query('.class-variant')).toHaveLength(3));
       expect(document.body.textContent).toContain(`${variantsCountText(3, 6)} ${variantsFewReasonText()}`);
-      expect(toolbar()).toEqual(['Повторить найденные (ещё 3)', 'Добавить свой вариант']);
+      expect(toolbar()).toEqual(['Повторить найденные (ещё 3)', 'Добавить свой вариант', 'Подобрать заново с выбранным ходом']);
       expect(cardNumbers()).toEqual([1, 2, 3]);
 
       await click(button('Повторить найденные (ещё 3)')!);

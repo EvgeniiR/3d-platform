@@ -8,6 +8,8 @@ import { holds, resolvePlane, resolvePoint } from '../claim/truth';
 import { planeTriple } from '../claim/planes';
 import type { Cycle, LineRef, ProofSnapshot, Triple } from '../claim/types';
 import { figureCapabilities } from '../rules/figureCapabilities';
+import { verticalSides } from './nativeMetric';
+import { figureStructure } from './structure/figureStructure';
 import { DistanceComposition } from './distanceComposition';
 import { MetricSpine, lengthDemand, metricLine, orthogonalDemand } from './metricDemands';
 import type { ClaimDemand } from './demandTypes';
@@ -76,14 +78,16 @@ interface Frame {
 }
 
 function frames(base: ProofSnapshot): readonly Frame[] {
-  const f = figureCapabilities(base.figure);
-  if (f?.kind === 'box' || f?.kind === 'regular-prism')
+  const sides = verticalSides(base);
+  if (sides)
     return [
-      { ring: f.bottom, axes: f.bottom.map((p, i) => ({ axis: line(p, f.top[i]), anchor: p })) },
-      { ring: f.top, axes: f.top.map((p, i) => ({ axis: line(p, f.bottom[i]), anchor: p })) },
+      { ring: sides.bottom, axes: sides.bottom.map((p, i) => ({ axis: line(p, sides.top[i]), anchor: p })) },
+      { ring: sides.top, axes: sides.top.map((p, i) => ({ axis: line(p, sides.bottom[i]), anchor: p })) },
     ];
-  if (f?.kind === 'regular-pyramid') return [{ ring: f.base, axes: [{ axis: line(f.apex, f.base[0]), anchor: 'centre' }] }];
-  return [];
+  // The axis of a pyramid is named by its apex and the centre of the base, which the caller constructs.
+  return figureStructure(base.figure).normals.flatMap((n) =>
+    n.source === 'pyramid-axis' ? [{ ring: n.ring, axes: [{ axis: n.line, anchor: 'centre' as const }] }] : [],
+  );
 }
 
 /**

@@ -101,11 +101,12 @@ export function ObjectInspector(
           bodies: props.bodies,
           faces: props.faces,
           edges: props.edges,
+          task: { taskKind: props.state.taskKind, slots: props.state.slots },
         }),
         scene.points.find((point) => selection.kind === 'point' && point.id === selection.id)?.role,
         selection,
       ),
-    [scene, props.resolved, props.circles, props.polyhedra, props.sections, props.bodies, props.faces, props.edges, selection],
+    [scene, props.resolved, props.circles, props.polyhedra, props.sections, props.bodies, props.faces, props.edges, props.state.taskKind, props.state.slots, selection],
   );
   // What is true of the object itself and says nothing about a refusal or a value: it has
   // no place of its own on the panel, so it opens with the "?".
@@ -126,7 +127,7 @@ export function ObjectInspector(
 
   const nameOf = (id: string) => pointName(scene, id);
   const positionOf = (id: string) => props.resolved.byId.get(id)?.position ?? null;
-  const title = describeSelection(scene, props.faces, selection) ?? tr('Объект');
+  const title = describeSelection(scene, props.faces, selection, props.state) ?? tr('Объект');
 
   const shell = (heading: string, body: ReactNode, measure: readonly Measurement[] = [], reserveMeasureSlot = false): ReactNode => (
     <div className="context-panel object-inspector" data-figure-route="inspector" data-inspects={selection.kind}>

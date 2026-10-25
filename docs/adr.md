@@ -126,7 +126,7 @@ model claim geometry it does not contain.
 A polyhedron on chosen points of the scene — “polyhedron with vertices at the centres of the faces of a cube” — is a
 second polyhedral body of the same kind: convex, stored as the points it is spanned by, its faces derived
 by the same exact hull (D-030). It is drawn and measured — its kind, volume and surface — and is not a
-figure: no sections, net, face picking or points on its surface. The rejected alternatives were a full
+figure: no sections, net, face selection or points on its surface; drawn as a body, its fill is one area that selects the object (D-073). The rejected alternatives were a full
 second figure, which multiplies every figure-level operation and its refusals by the number of such
 bodies, and drawing its edges as ordinary segments, which stores a snapshot of an answer (D-092). The
 accepted cost is that a teacher who wants to cut the inner body must build that body as the figure itself.
@@ -647,8 +647,11 @@ passes a fresh independent replay before presentation.
 
 Enrolled domains rank complete rivals by a teaching objective instead: the number of distinct
 teaching ideas (repeated instances of one technique join only along a real dependency or comparison),
-the transitions between ideas, the operand arithmetic of the school-operation ledger and the
-construction burden, under integer weights fitted to reviewed preferences between rivals. One shared
+the transitions between ideas, the operand arithmetic of the school-operation ledger, the
+construction burden, and the presence of a general-purpose tool (law of cosines, Heron, the converse of Pythagoras
+for perpendicularity, translation length) or of an auxiliary point outside the solid, under integer weights fitted to
+reviewed preferences between rivals. The tool and exterior prices make such a route win only where no structural
+argument completes; a lone detour still wins, and the section domains keep a profile without these two prices. One shared
 factory builds the objective for every family adapter; a rating is cached by plan, goal obligations,
 source snapshot, checked proof, registry, proof context and objective version, so it never depends on the
 engine, a focused rule subset or a rendering. The objective is applied to every complete candidate before
@@ -668,6 +671,19 @@ rejects a candidate; a content gap (an omitted conclusion, operand or witness) o
 complete rival, and when none exists the best-ranked formatted argument is published with its gaps recorded
 in the selection diagnostics. The accepted cost is that an incomplete explanation of a proved answer can
 reach the teacher instead of a refusal.
+
+## D-101. A school plan is a technique over structural facts
+
+A geometric-method plan producer finds its roles — which point has a known foot on which plane, which line is
+perpendicular to which plane, which lines are parallel or equal — in a structural index of the source snapshot, and
+never reads the figure kind, a base size, a source mode or a vertex index. Figure knowledge enters once, through one
+provider per figure kind, and every role is justified by demanded theorems that replay checks; coordinates only
+propose (D-091). The rejected alternative was a recipe per figure and question: each neighbour of a task-book problem
+needed another recipe, a relabelled question was solved differently, and the same argument printed differently on
+another figure. Remaining recipes are retired only when a technique reproduces their outputs without a longer text, a
+new detour or a refusal. The accepted cost is a bounded role search (a few roles and plans per technique, three
+constructions unless a technique declares more for its own plans), so an argument outside the technique catalogue
+still falls to a recipe, a general fallback or a refusal.
 
 The rejected alternatives are a shared mutable proof with partial rollback and treating more compact
 formula packaging as a simpler argument. A rival's leftover points or established lengths can enter a

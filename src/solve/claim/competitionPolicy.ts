@@ -1,5 +1,6 @@
 /** Shared objective enrollment, global value agreement, ranking and publication for every collector. */
 import { observePhase, observeProofEvent } from '../observation';
+import { activeCompetitionScope, competitionKey } from './competitionScope';
 import { compare, stableKey } from './identity';
 import { finiteInterruption, finiteReplayInterruption } from './finiteCompetition';
 import { compareProofRank, objectiveRejection } from './ranking';
@@ -219,29 +220,28 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
   const agreedValue = values[0];
   if (agreedValue === null || values.some((value) => value === null || !equalValues(value, agreedValue)))
     return { status: 'invalid-input', reason: 'inconsistent-plans', attempts: observedAttempts(), stats, candidates };
+  const poolOf = (attempts: readonly ProvedAttempt<Plan>[]): CompetitionPool<Plan> =>
+    Object.freeze({
+      context,
+      registry,
+      authority,
+      candidates: Object.freeze(
+        attempts.map((attempt) => {
+          const plan = plans.find((item) => item.id === attempt.id)!;
+          return Object.freeze({
+            plan,
+            candidate: attempt.found.candidate,
+            store: attempt.found.store,
+            proof: attempt.found.proof,
+            renderPlan: attempt.found.renderPlan,
+            limits: attempt.allocatedLimits,
+            ...(request.finalize ? { finalize: () => request.finalize!(plan, attempt.found.proof, attempt.found.renderPlan) } : {}),
+          });
+        }),
+      ),
+    });
   const observeCandidates = request.observeCandidates ?? observer;
-  if (observeCandidates)
-    observeCandidates(
-      Object.freeze({
-        context,
-        registry,
-        authority,
-        candidates: Object.freeze(
-          proved.map((attempt) => {
-            const plan = plans.find((item) => item.id === attempt.id)!;
-            return Object.freeze({
-              plan,
-              candidate: attempt.found.candidate,
-              store: attempt.found.store,
-              proof: attempt.found.proof,
-              renderPlan: attempt.found.renderPlan,
-              limits: attempt.allocatedLimits,
-              ...(request.finalize ? { finalize: () => request.finalize!(plan, attempt.found.proof, attempt.found.renderPlan) } : {}),
-            });
-          }),
-        ),
-      }),
-    );
+  if (observeCandidates) observeCandidates(poolOf(proved));
   const retainedCount = proved.length;
   const unknownRules = [
     ...new Set(proved.flatMap((attempt) => attempt.found.proof.quality?.arithmetic.unknown ?? ['missing-arithmetic-ledger'])),
@@ -322,6 +322,9 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
         },
       ) || compare(a.id, b.id),
   );
+  // The active scope sees the eligible candidates in final rank order, before any of them is finalized.
+  const scope = activeCompetitionScope();
+  if (scope?.collect) scope.collect(poolOf(proved) as unknown as CompetitionPool, competitionKey(request.plans));
   let finalizationAttempts = 0;
   const incomplete: { plan: string; gaps: readonly string[] }[] = [];
   let publishedGaps: { plan: string; gaps: readonly string[] } | undefined;

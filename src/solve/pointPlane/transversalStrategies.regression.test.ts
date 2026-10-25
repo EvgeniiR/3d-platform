@@ -1,5 +1,6 @@
 import { preparePointPlane } from './prepare';
 /** Agent-derived school references: exact formulas, not human-reviewed reference enrollment. */
+import { DEEP } from '../../test/deep.testSupport';
 import { expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { resolveScene } from '../../model/resolveScene';
@@ -68,7 +69,7 @@ function prove(request: SolveInput, expected: ReturnType<typeof schoolSquared>) 
     expect(rules.filter((id) => id === 'metric.right-triangle-altitude' || id === 'metric.isosceles-altitude')).toHaveLength(2);
     expect(rules).not.toContain('distance.from-volume');
     if (result.snapshot.figure?.kind === 'box')
-      expect(result.solution.steps.map((step) => step.note).join(' ')).toContain('прямоугольники');
+      expect(result.solution.steps.map((step) => step.note).join(' ')).toMatch(/прямоугольники|квадраты/);
   } else {
     expect(result.argumentPlan).toBe('volume');
     expect(rules).toContain('volume.base-height');
@@ -81,9 +82,12 @@ function prove(request: SolveInput, expected: ReturnType<typeof schoolSquared>) 
 }
 
 it('derives both distinct arguments throughout the 64 independent rectangular dimension triples', () => {
-  for (const a of ['2', '3', '4', '6'])
-    for (const b of ['2', '3', '4', '6'])
-      for (const c of ['2', '3', '4', '6']) {
+  // The default tier takes the triples whose indices sum to a multiple of 3 (21 of the 64), a spread over all three edges.
+  const sides = ['2', '3', '4', '6'];
+  for (const [i, a] of sides.entries())
+    for (const [j, b] of sides.entries())
+      for (const [k, c] of sides.entries()) {
+        if (!DEEP && (i + j + k) % 3 !== 0) continue;
         const scene = templateScene('box', { a, b, c });
         for (const method of ['synthetic', 'volume'] as const) prove(input(scene, method), schoolSquared(a, b, c));
       }

@@ -13,7 +13,7 @@ import { factKey } from '../claim/identity';
 import { buildRenderPlan, renderProof } from '../claim/render';
 import type { AngleTarget, BlockTemplate, Claim, LineRef, ProofSnapshot, RenderPlan, ReplayedProof, RuleRegistry } from '../claim/types';
 import { NOTE_BUDGET, type Cue, type CueColor, type Solution } from '../types';
-import { angleFromValue, tangentLines, tangentNote } from '../helpers';
+import { angleFromValue, segmentLengthsTitle, conversionLines, conversionNote } from '../helpers';
 import { renameAuxiliaryAngles } from './auxiliaryAngleSymbols';
 import { createEqualIsoscelesCalculation } from '../templates/equalIsosceles';
 import { createEqualSideCosineTemplate } from '../templates/equalSideCosine';
@@ -29,6 +29,7 @@ import { createParallelHeightsTemplate } from '../templates/parallelHeights';
 import { areaProjectionArgument } from './areaProjectionPresentation';
 import { createAreaProjectionAngleTemplate } from '../templates/areaProjectionAngle';
 import { createAngleProjectionTemplate } from '../templates/angleProjection';
+import { createSectionMetricDirectionTemplate } from '../templates/sectionMetricDirections';
 import { createBoxCornersVolumeTemplate } from '../templates/boxCornersVolume';
 import { createDistanceReadingsTemplate } from '../templates/distanceReadings';
 import { createDivisionPairTemplate } from '../templates/divisionPair';
@@ -63,6 +64,7 @@ import {
 } from './renderPolicy';
 import type { AngleQuestion } from './types';
 import { checkedBoxNormalWitness } from './boxDihedralPresentation';
+import { boxAdjacentNote, isCubeFigure } from '../boxWording';
 
 const targetKey = (target: AngleTarget) => factKey({ kind: 'angle', target, value: { cosSquared: RAD_ZERO, cosSign: 0 } });
 
@@ -76,6 +78,7 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
     angle = createAngleMetricTemplate(snapshot, proof, math),
     linear = createLinearAngleTemplate(snapshot, proof, math),
     projection = createAngleProjectionTemplate(snapshot, proof, math),
+    liftedPerpendicular = createSectionMetricDirectionTemplate(snapshot, proof, math),
     areaProjection = createAreaProjectionAngleTemplate(snapshot, proof, math),
     parallelHeights = createParallelHeightsTemplate(snapshot, proof, math),
     box = createBoxCornersVolumeTemplate(snapshot, proof, math),
@@ -172,6 +175,7 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
         angle(app, context) ??
         linear(app, context) ??
         projection(app, context) ??
+        liftedPerpendicular(app, context) ??
         areaProjection(app, context) ??
         parallelHeights(app, context) ??
         box(app, context) ??
@@ -254,10 +258,7 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
         const { line: carrier, at, far } = app.binding;
         lines.push(`${line(carrier)}\\parallel ${line([at, far])}`);
         notes.push(
-          tr('{{0}} ∥ {{1}} доказано. Замена прямой параллельной сохраняет угол с плоскостью.', [
-            plainLine(...carrier),
-            plainLine(at, far),
-          ]),
+          tr('{{0}} ∥ {{1}}. Замена прямой параллельной сохраняет угол с плоскостью.', [plainLine(...carrier), plainLine(at, far)]),
         );
       }
       const calculation = calculations.find((group) => group.includes(app));
@@ -347,7 +348,7 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
                     (note) =>
                       note !==
                       tr(
-                        'Доказанное основание перпендикуляра определяет проекцию прямой. Угол между прямой и плоскостью равен углу прямой с этой проекцией.',
+                        'Основание перпендикуляра определяет проекцию прямой. Угол между прямой и плоскостью равен углу прямой с этой проекцией.',
                       ),
                   )
                 : fragment.notes),
@@ -373,8 +374,7 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
             break;
           case 'definition.box':
             // The parallelogram step of the diagonals names the edges it needs itself.
-            if (!diagonals)
-              notes.push(tr('В прямоугольном параллелепипеде смежные рёбра перпендикулярны, противоположные равны и параллельны.'));
+            if (!diagonals) notes.push(boxAdjacentNote(isCubeFigure(snapshot.figure), ','));
             break;
           case 'definition.prism':
             notes.push(tr('В прямой призме перенос совмещает основания; боковые рёбра перпендикулярны основаниям.'));
@@ -614,11 +614,11 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
         const rootApp = block.applications.find((app) => app.id === proof.root.app)!;
         // An angle read from the legs of a right triangle is closed by its tangent, with no sine or cosine computed.
         const legs = legTangentProducer(proof.applications, rootApp),
-          byLegs = legs ? legTangentLine(legs, cosine, line) : [];
+          byLegs = legs ? legTangentLine(legs, cosine, line, block.applications.includes(legs)) : [];
         if (byLegs.length) lines.push(...byLegs);
         else {
-          lines.push(...tangentLines('arccos', cosine));
-          notes.push(tangentNote('arccos', cosine).trim());
+          lines.push(...conversionLines('arccos', cosine));
+          notes.push(conversionNote('arccos', cosine, [...new Set(notes.filter(Boolean))].join(' ')).trim());
         }
       }
       lines.push(`\\varphi=${root.target.kind === 'dihedral' ? '\\theta=' : ''}${angleFromValue('arccos', cosine).tex}`);
@@ -646,8 +646,7 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
       const lengths = block.applications
         .flatMap((app) => math.neededOutputs(app))
         .filter((claim): claim is Extract<Claim, { kind: 'length-sq' }> => claim.kind === 'length-sq');
-      if (lengths.length)
-        title = tr('Длины отрезков {{0}}', [[...new Set(lengths.map((claim) => claim.segment.map(plain).join('')))].join(', ')]);
+      if (lengths.length) title = segmentLengthsTitle(lengths.map((claim) => claim.segment.map(plain).join('')));
     }
     const intersection = nativeBoxIntersectionArgument(proof)
       ? block.applications.find((app) => app.binding.kind === 'section.parallel-membership')?.binding
@@ -655,11 +654,25 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
     if (intersection?.kind === 'section.parallel-membership')
       title = tr('Прямая {{0}} в плоскости ({{1}})', [plainLine(intersection.through, intersection.point), plainPlane(intersection.plane)]);
     if (!title) {
-      const contained = block.applications
-        .flatMap((app) => app.outputs)
-        .find((claim): claim is Extract<Claim, { kind: 'line-in-plane' }> => claim.kind === 'line-in-plane');
+      const outputs = block.applications.flatMap((app) => app.outputs);
+      const contained = outputs.find((claim): claim is Extract<Claim, { kind: 'line-in-plane' }> => claim.kind === 'line-in-plane');
+      // The title names the block's conclusion: a proved perpendicularity before the membership it rests on.
+      const orthogonal = outputs.find(
+        (claim): claim is Extract<Claim, { kind: 'orthogonal-directions' }> => claim.kind === 'orthogonal-directions',
+      );
+      const perpendicular = outputs.find((claim): claim is Extract<Claim, { kind: 'line-perp-plane' }> => claim.kind === 'line-perp-plane');
+      if (orthogonal)
+        title = tr('Перпендикулярные направления {{0}} и {{1}}', [
+          orthogonal.first.map(plain).join(''),
+          orthogonal.second.map(plain).join(''),
+        ]);
+      else if (perpendicular)
+        title = tr('Прямая {{0}} перпендикулярна плоскости ({{1}})', [
+          perpendicular.line.map(plain).join(''),
+          plainPlane(perpendicular.plane),
+        ]);
       if (contained) {
-        title = tr('Прямая {{0}} в плоскости ({{1}})', [contained.line.map(plain).join(''), plainPlane(contained.plane)]);
+        title ||= tr('Прямая {{0}} в плоскости ({{1}})', [contained.line.map(plain).join(''), plainPlane(contained.plane)]);
         lines.push(`${line(contained.line)}\\subset (${names.plane(contained.plane)})`);
       } else title = tr('Свойства заданной фигуры');
     }

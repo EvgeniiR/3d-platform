@@ -21,6 +21,10 @@ import { solveCoordinateSection } from './sections';
 import { replayCoordinate } from './replay';
 import { CoordinateBudget } from './budget';
 import { coordinatePhysicalRows } from './templates';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 const publicOutputs: { id: string; locale: string; solution: unknown; evidence: unknown; acceptance: unknown }[] = [];
 afterAll(() => {
@@ -40,7 +44,7 @@ afterAll(() => {
 afterEach(() => setAppLocale('ru'));
 describe('C2 checked public section consumer', () => {
   it.each(COORDINATE_C2_FIXTURES)('$id retains the independent area, ledger, and bounded final output', (f) => {
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       const out = solveCoordinateSection(coordinateFixtureInput(f), undefined, true);
       expect(
@@ -159,7 +163,7 @@ it.each(COORDINATE_C2_FIXTURES.filter((f) => ['prism', 'pyramid'].includes(f.tem
   '$id retains a non-monomial regular frame through scalar phases',
   (original) => {
     const fixture = { ...original, template: { ...original.template, params: { ...original.template.params, a: '1+sqrt(2)', h: '3' } } };
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       const out = solveCoordinateSection(coordinateFixtureInput(fixture), undefined, true);
       expect(out.status, out.status === 'render-error' ? out.error : out.status).toBe('proved');
@@ -198,7 +202,7 @@ it.each(COORDINATE_C2_FIXTURES.filter((f) => ['prism', 'pyramid'].includes(f.tem
 
 it('preserves the shared positive scale in public regular coordinate notation', () => {
   const fixture = COORDINATE_C2_FIXTURES.find((f) => f.id === 'c2-pyramid4-6-4-center')!;
-  for (const locale of ['ru', 'en'] as const) {
+  for (const locale of localesFor(localeTurn++)) {
     setAppLocale(locale);
     const out = solve('section', { ...coordinateFixtureInput(fixture), method: 'coordinate', scale: SYMBOL_SCALE });
     expect(out.ok).toBe(true);

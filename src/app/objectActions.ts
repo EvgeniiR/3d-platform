@@ -54,7 +54,8 @@ import { recognizeFaceCenter } from '../model/faceCenter';
 import { findPointAt, resolveScene } from '../model/resolveScene';
 import { faceEdges, faceName, faceRefsForDisplay, pointName } from '../model/sceneNames';
 import { findPointByDefinition, withoutBody, withoutCircle, withoutPoint } from '../model/sceneObjects';
-import { bodyWord, bodyWordOf, describeCircle, describePolyhedron, describeRemoval, describeSection } from '../model/sceneWording';
+import { bodyWord, bodyWordOf, describeCircle, describeRemoval, describeSection } from '../model/sceneWording';
+import { polyhedronTitle, type PolyhedronTask } from './polyhedronConstructions';
 import { sameProjectionBase, type ProjectionBase } from '../geometry/project';
 import type { FigureFace } from '../model/figure';
 import type { EdgeStyleOverride, PointDef, Scene, SceneBody } from '../model/types';
@@ -269,6 +270,7 @@ export function selectionDescription(
   scene: Scene,
   faces: readonly FigureFace[],
   selection: SceneObjectSelection,
+  task?: PolyhedronTask,
 ): SelectionDescription | null {
   switch (selection.kind) {
     case 'point': {
@@ -321,7 +323,7 @@ export function selectionDescription(
     case 'polyhedron': {
       const polyhedron = scene.polyhedra.find((candidate) => candidate.id === selection.id);
       if (!polyhedron) return null;
-      return { label: describePolyhedron(scene, polyhedron), gender: 'masculine' };
+      return polyhedronTitle(scene, polyhedron, task);
     }
     case 'section': {
       const section = scene.sections.find((candidate) => candidate.id === selection.id);
@@ -336,8 +338,13 @@ export function selectionDescription(
 }
 
 /** The capitalised form used as a standalone inspector or context-menu heading. */
-export function describeSelection(scene: Scene, faces: readonly FigureFace[], selection: SceneObjectSelection): string | null {
-  const description = selectionDescription(scene, faces, selection);
+export function describeSelection(
+  scene: Scene,
+  faces: readonly FigureFace[],
+  selection: SceneObjectSelection,
+  task?: PolyhedronTask,
+): string | null {
+  const description = selectionDescription(scene, faces, selection, task);
   return description ? capitalize(description.label) : null;
 }
 

@@ -22,6 +22,7 @@ import {
   positionParallelLinePlane,
   positionPlaneDirections,
   positionParallelPlanes,
+  positionParallelApart,
   positionIntersection,
   positionCoincident,
   positionSkew,
@@ -149,6 +150,17 @@ function cases(): readonly [RuleSpec, RuleBinding, readonly Claim[]][] {
       ],
     ],
     [
+      positionParallelApart,
+      { kind: 'position.parallel-apart', first: ['A1', 'B1'], second: ['A', 'B'], point: 'B1', witness: 'A1', plane: 'base' },
+      [
+        { kind: 'parallel-directions', first: ['A1', 'B1'], second: ['A', 'B'] },
+        { kind: 'on-line', point: 'A1', line: ['A1', 'B1'] },
+        { kind: 'on-line', point: 'B1', line: ['A1', 'B1'] },
+        { kind: 'line-in-plane', line: ['A', 'B'], plane: 'base' },
+        { kind: 'not-in-plane', point: 'A1', plane: 'base' },
+      ],
+    ],
+    [
       positionIntersection,
       { kind: 'position.intersection', first: ['A', 'C'], second: ['B', 'D'], point: 'O' },
       [
@@ -215,7 +227,7 @@ describe('strict position leaf theorems with isolated typed hypotheses', () => {
         }
         expect(stableKey(snapshot)).toBe(before);
       }
-    expect(POSITION_RULES).toHaveLength(10);
+    expect(POSITION_RULES).toHaveLength(11);
     for (const rule of POSITION_RULES)
       expect(rule.cost).toBe(['position.native-outside', 'position.intersection', 'position.coincident'].includes(rule.id) ? 0 : 1);
   });

@@ -1,5 +1,7 @@
 import { constructionGenerationStages } from '../planning/goalConstructions';
 import { recipeAlternatives } from '../planning/recipeAlternatives';
+import { NO_TECHNIQUES, planTechniques } from '../planning/techniques/plan';
+import { MEASURE_RULES } from './registry';
 import { constructMeasureGoals } from './goalConstructions';
 import { budgetConstructionSources } from '../planning/goalConstructions';
 /** Original direct-source admission and native-role capability precede bounded measure search. */
@@ -73,10 +75,25 @@ export function prepareMeasure(kind: MeasureKind, input: SolveInput): MeasurePre
     allowBeyondSyllabus: false,
   });
   const proposedRecipes = planMeasure(immutable({ question, base, context, route: input.route }));
+  const techniques =
+    input.route || (question.kind !== 'triangle-area' && question.kind !== 'tetrahedron-volume')
+      ? NO_TECHNIQUES
+      : planTechniques(
+          question.kind === 'triangle-area'
+            ? { kind: 'triangle-area', triangle: question.triangle }
+            : { kind: 'tetra-volume', tetra: question.tetra },
+          base,
+          context,
+          MEASURE_RULES,
+        );
   const generated = constructMeasureGoals(base, question, proposedRecipes.length === 0);
   const attempts = question.kind === 'tetrahedron-volume' ? question.tetra.length : 1;
   const sourceBudget = budgetConstructionSources(
-    recipeAlternatives([...proposedRecipes, ...generated]),
+    recipeAlternatives([
+      ...proposedRecipes,
+      ...techniques.plans.map((plan) => ({ ...plan, argument: 'technique' as const })),
+      ...generated,
+    ]),
     {
       attempted: attempts,
       emitted: generated.length,
@@ -91,7 +108,7 @@ export function prepareMeasure(kind: MeasureKind, input: SolveInput): MeasurePre
     return {
       status: 'outside-framework',
       reason: sourceBudget.diagnostics.unsearched ? 'generation-budget' : 'configuration',
-      generation: constructionGenerationStages(sourceBudget.diagnostics),
+      generation: [...constructionGenerationStages(sourceBudget.diagnostics), ...techniques.stages],
     };
   if (new Set(recipes.map((recipe) => recipe.id)).size !== recipes.length) throw Error('Measure recipes need distinct IDs');
   const plans = recipes.map((recipe) => {
@@ -108,7 +125,7 @@ export function prepareMeasure(kind: MeasureKind, input: SolveInput): MeasurePre
   });
   return immutable({
     status: 'ready',
-    generation: constructionGenerationStages(sourceBudget.diagnostics),
+    generation: [...constructionGenerationStages(sourceBudget.diagnostics), ...techniques.stages],
     question,
     context,
     plans,

@@ -387,7 +387,7 @@ settings — `count` (an integer from 2 to 40, never below the number of variant
 `drawing`, `nameLine` (absent means true), `repeat`, `print`, `basis`, variants and excluded numbers —
 with at most 40 rows and malformed legacy sets dropped with a warning. Version 26 adds bounded
 `solutionProgress`; version 27 protects its closed native exploration profile and action vocabulary
-from older APQ-only readers. Version 28 protects ordinary selected-argument intent and preserved
+from older readers, and version 29 the generic checked-school-proof profile. Version 28 protects ordinary selected-argument intent and preserved
 variant series: `classVariants.preservation` carries
 `{ profile: 'selected-argument-series-v1', original }`, and each preserved row requires its own
 `argument` selector. Selectors hold complete bounded semantic choices, never computed proofs;

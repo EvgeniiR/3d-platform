@@ -9,6 +9,10 @@ import { midpointSectionTeachingModel } from './midpointSectionTeaching';
 import { createSectionRenderPolicy } from './renderPolicy';
 import { renderSectionSolution } from './templates';
 import { structuralMidpointTeachingModel } from './structuralMidpointTeaching';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 afterEach(() => setAppLocale('ru'));
 it('keeps the cheaper structural hexagon argument complete and readable with teacher point names', () => {
@@ -38,7 +42,7 @@ it('keeps the cheaper structural hexagon argument complete and readable with tea
     ),
   ).toEqual(model.stages.map((s) => s.id));
   const recipe = prepared.plans.find((p) => p.recipe.id === out.planId)!.recipe;
-  for (const locale of ['ru', 'en'] as const) {
+  for (const locale of localesFor(localeTurn++)) {
     setAppLocale(locale);
     const rendered = renderSectionSolution(out.snapshot, out.proof, SECTION_RULES, recipe, createSectionRenderPolicy([out.snapshot]));
     expect(rendered.solution.steps.length).toBeLessThanOrEqual(9);

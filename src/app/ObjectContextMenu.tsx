@@ -62,7 +62,7 @@ export function ObjectContextMenu({
       {/* The menu names its object: the menu of vertex B₁ and the menu of vertex A must
               not look alike. The name is the one the inspector and the catalogue use. */}
       <p className="scene-context-menu__title" id="scene-context-menu-title">
-        {menu.selection ? (describeSelection(state.scene, faces, menu.selection) ?? tr('Объект')) : sceneMenuTitle(menu.source)}
+        {menu.selection ? (describeSelection(state.scene, faces, menu.selection, state) ?? tr('Объект')) : sceneMenuTitle(menu.source)}
       </p>
       {(menu.selection
         ? objectMenuActions({ state, faces: faces, hit: menu.hit, projectionBase: standingBase, sceneShown }, menu.selection)

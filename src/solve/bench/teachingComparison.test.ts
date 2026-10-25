@@ -7,7 +7,7 @@ const row = (signature: string, score: number): TeachingPoolRecord => ({
   root: { app: 'app', output: 0, fact: 'fact' },
   status: 'publishable',
   presentationSignature: 'presentation-' + signature,
-  score: { score, contributions: { ideas: score, transitions: 0, arithmetic: 0, construction: 0 } },
+  score: { score, contributions: { ideas: score, transitions: 0, arithmetic: 0, construction: 0, general: 0, exterior: 0 } },
   teaching: { signature, status: 'measured', unknown: [] } as unknown as TeachingQuality,
 });
 const records = [row('first', 1), row('second', 2), row('held-first', 1), row('held-second', 2)];

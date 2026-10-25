@@ -3,6 +3,7 @@ import { radAdd } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import { sameLine, type TraceTeaching } from './retainedTraceTeachingCore';
 import type { SectionTeachingModel } from './teachingModel';
+import { colonDivisorTex } from '../helpers';
 export function appendPrismProjectionTeaching(
   b: TraceTeaching,
   roles: Readonly<Record<'A' | 'B' | 'D' | 'E' | 'A1' | 'O', string>>,
@@ -119,7 +120,7 @@ export function appendPrismProjectionTeaching(
       row(
         ratio,
         () =>
-          `\\cos^{2}\\theta=${literal(horizontal)}:\\left(${literal(radAdd(horizontal, vertical))}\\right)=${literal(b.claim(ratio, 'angle').value.cosSquared)}`,
+          `\\cos^{2}\\theta=${literal(horizontal)} : ${colonDivisorTex(literal(radAdd(horizontal, vertical)))}=${literal(b.claim(ratio, 'angle').value.cosSquared)}`,
       ),
       row(planes, () => `\\cos\\varphi=|\\cos\\theta|=${root(cosine)}`),
     ],
@@ -127,7 +128,7 @@ export function appendPrismProjectionTeaching(
   b.stage(
     'prism-projection-area',
     'Площадь сечения через проекцию',
-    'Площадь ортогональной проекции равна площади исходного многоугольника, умноженной на положительный косинус угла между плоскостями. Проекция является всем основанием. Делим его доказанную площадь на косинус.',
+    'Площадь ортогональной проекции равна площади исходного многоугольника, умноженной на положительный косинус угла между плоскостями. Проекция является всем основанием. Делим его площадь на косинус.',
     340,
     [goal],
     [
@@ -136,7 +137,7 @@ export function appendPrismProjectionTeaching(
       row(
         projection,
         () =>
-          `S=${root(b.claim(fan, 'polygon-area-sq').value)}:\\left(${root(cosine)}\\right)=${root(b.claim(projection, 'polygon-area-sq').value)}`,
+          `S=${root(b.claim(fan, 'polygon-area-sq').value)} : ${colonDivisorTex(root(cosine))}=${root(b.claim(projection, 'polygon-area-sq').value)}`,
       ),
       row(goal, () => `S=${root(b.claim(goal, 'section-area-sq').value)}`),
     ],

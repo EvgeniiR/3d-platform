@@ -19,6 +19,7 @@ import { renderGraphProof } from './renderGraph';
 import type { GraphRenderPlan, RenderGraph } from './renderGraphTypes';
 import { schoolPresentationGraph } from './schoolPresentation';
 import type { Claim, ProofSnapshot, RenderBlock } from './types';
+import { boxAdjacentNote, isCubeFigure } from '../boxWording';
 
 export interface ExplanationProfileArtifact {
   readonly profile: typeof EXPLANATION_PROFILE;
@@ -103,8 +104,8 @@ export function renderCheckedExplanationProfile(
             .join(', ')}`;
           break;
         case 'definition.box':
-          note = tr('В прямоугольном параллелепипеде смежные рёбра перпендикулярны; противоположные равны и параллельны.');
-          title = tr('Прямоугольный параллелепипед');
+          note = boxAdjacentNote(isCubeFigure(snapshot.figure), ';');
+          title = isCubeFigure(snapshot.figure) ? tr('Куб') : tr('Прямоугольный параллелепипед');
           break;
         case 'incidence.definition':
           note = tr('Принадлежность точек и прямых следует из определений плоскостей и построенных точек.');
@@ -130,7 +131,7 @@ export function renderCheckedExplanationProfile(
           lines.push(...fragment.lines);
           note =
             b.kind === 'distance.perpendicular'
-              ? tr('Расстояние до плоскости равно длине доказанного перпендикуляра с основанием в этой плоскости.')
+              ? tr('Расстояние до плоскости равно длине перпендикуляра с основанием в этой плоскости.')
               : fragment.notes.join(' ');
           title =
             b.kind === 'distance.perpendicular'

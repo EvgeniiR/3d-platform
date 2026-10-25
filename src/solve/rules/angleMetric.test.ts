@@ -398,7 +398,7 @@ describe('elementary angle rules', () => {
 
   /** Legs `p` and `q` of a right triangle O, A, B with the right angle at O, over integer legs and radical scales. */
   describe('the tangent of an acute angle of a right triangle from its legs', () => {
-    const grid = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '12'];
+    const grid = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
     const printedWithArctg = (cosSquared: Rad) => {
       const cosine = radSqrt(cosSquared);
       return !!cosine && angleAnswer('arccos', cosine).tex.includes('operatorname{arctg}');

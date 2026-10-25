@@ -192,8 +192,7 @@ type FigureSectionHead =
 
 /**
  * The prefix of the area task and of the kind task on a polyhedron: the given points, the
- * plane step, the crossing itself. `section`'s printed output is pinned by a snapshot
- * (`sectionOutput.test.ts`) — this is one code path for both tasks, not a copy.
+ * plane step, the crossing itself. This is one code path for both tasks, not a copy.
  */
 function figureSectionHead(
   input: SolveInput,

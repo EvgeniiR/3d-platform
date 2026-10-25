@@ -157,6 +157,12 @@ export interface AppState {
   sketchDrawKind: NonNullable<SketchLine['kind']>;
   taskKind: TaskKind;
   solutionMethod: SolutionMethod;
+  /**
+   * The method is the default of a task nobody has chosen one for, not a teacher's choice. Only then a
+   * method that cannot answer is replaced by the first that can (`useSolution`). Workspace-only:
+   * a restored document keeps exactly the method it stores.
+   */
+  methodDefaulted?: boolean;
   /** The teacher's route of that method (`DocumentState.solutionRoute`); absent means the default. */
   solutionRoute?: RouteCode;
   /**

@@ -4,7 +4,7 @@ import { checkedArithmeticWork, checkedTeachingArithmeticWork } from './arithmet
 import { freezeSnapshot } from './identity';
 import { teachingProofSignature } from './teachingSignature';
 import { checkedProofQuality } from './proofQuality';
-import { checkedTeachingQuality, scoreTeachingQuality, TEACHING_WEIGHTS } from './teachingQuality';
+import { checkedTeachingQuality, scoreTeachingQuality, SECTION_TEACHING_WEIGHTS, teachingRuleCoverage, TEACHING_WEIGHTS } from './teachingQuality';
 import { PILOT_PROOF_CONTEXT as context } from './policy';
 import { metricPythagoras } from '../rules/pilotMetric';
 import { areaRightTriangle } from '../rules/triangleArea';
@@ -114,6 +114,32 @@ describe('experimental semantic teaching work', () => {
       f.registry,
     );
     expect(separate.features.ideas).toBe(2);
+  });
+  it('maps every position, parallel-angle and volume rule the control domains use to a teaching idea', () => {
+    for (const id of ['position.outside-spanned', 'angle.line-plane-parallel', 'volume.box-corners', 'solid.tetrahedron-volume'] as const)
+      expect(teachingRuleCoverage({ id, family: 'stereometry' }), id).not.toBe('unmapped');
+  });
+  it('marks a general-purpose tool once however often it is used, and prices it only by weight', () => {
+    const f = fixture();
+    const converse = (b: 'B' | 'C') =>
+      application(
+        f.snapshot,
+        { kind: 'metric.pythagoras-converse', at: 'A', a: b, b: b === 'B' ? 'C' : 'B' },
+        [ref(f.given, 2), ref(f.given, 0), ref(f.given, 1)],
+        [{ kind: 'orthogonal-directions', first: ['A', 'B'], second: ['A', 'C'] }],
+      );
+    const registry: RuleRegistry = [...f.registry, { ...metricPythagoras, id: 'metric.pythagoras-converse' }];
+    const plain = checkedTeachingQuality(f.snapshot, f.proof, registry);
+    expect(plain.features).toMatchObject({ general: 0, exterior: 0 });
+    const once = [f.given, f.computed, converse('B')],
+      twice = [...once, converse('C')];
+    const one = checkedTeachingQuality(f.snapshot, { ...f.proof, applications: once }, registry),
+      two = checkedTeachingQuality(f.snapshot, { ...f.proof, applications: twice }, registry);
+    expect([one.features.general, two.features.general]).toEqual([1, 1]);
+    expect(scoreTeachingQuality(one, TEACHING_WEIGHTS)!.score - scoreTeachingQuality(one, { ...TEACHING_WEIGHTS, general: 0 })!.score).toBe(
+      TEACHING_WEIGHTS.general,
+    );
+    expect(SECTION_TEACHING_WEIGHTS).toMatchObject({ general: 0, exterior: 0, ideas: TEACHING_WEIGHTS.ideas });
   });
   it('never rewards an identity wrapper or hides the summation work of a polygon fan', () => {
     const f = fixture(),

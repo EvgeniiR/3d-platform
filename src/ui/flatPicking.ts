@@ -32,6 +32,7 @@ export function segmentScreenHit(pointer: Pt2, from: Pt2, to: Pt2, a: Vec, b: Ve
 export type FlatPick =
   | { kind: 'circle'; id: string }
   | { kind: 'section'; id: string }
+  | { kind: 'polyhedron'; id: string }
   | { kind: 'point'; id: string }
   | { kind: 'body'; id: string }
   | { kind: 'face'; refs: readonly string[] }
@@ -52,6 +53,12 @@ export function chooseFlatObject(
    * at — the rule the spatial scene applies among its fills (D-092).
    */
   sectionArea: { id: string } | null = null,
+  /**
+   * The polyhedron on points whose fill the pointer stands inside. It comes right after the
+   * cut and ahead of the face under it, as in the spatial scene (D-073); it answers no request
+   * over several objects.
+   */
+  polyhedronArea: { id: string } | null = null,
 ): FlatPick | null {
   const wants = (kind: OperandKind): boolean => wanted === null || wanted.includes(kind);
   // A round solid answers no request over several objects, so while one is waiting it is
@@ -85,6 +92,7 @@ export function chooseFlatObject(
   // Nothing thin was hit: the press names the region it landed in, and the cut drawn over
   // the surface comes before the surface.
   if (sectionArea && wants('section')) return { kind: 'section', id: sectionArea.id };
+  if (polyhedronArea && free) return { kind: 'polyhedron', id: polyhedronArea.id };
   if (!reference) return null;
   if (reference.kind === 'body') return free ? { kind: 'body', id: reference.bodyId } : null;
   if (reference.kind === 'face') return wants('face') ? { kind: 'face', refs: reference.refs } : null;

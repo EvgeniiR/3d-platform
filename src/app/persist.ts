@@ -21,6 +21,7 @@ import { tr } from '../i18n/messages';
 
 import type { ProjectionBase } from '../geometry/project';
 import { canonicalExpression, tryParseExact } from '../math/parse';
+import { radSign } from '../math/rad';
 import type { MeasureScale } from '../math/dimension';
 import { LENGTH_UNITS } from '../i18n/locale';
 import { computeFigure, describeFacesMismatch } from '../model/figure';
@@ -45,6 +46,7 @@ import { PLANE_FORMS, readPlaneRef, type PlaneForm, type PlaneRef } from '../mod
 import { activeParams, getTemplate, type ParamDef } from '../model/templates';
 import type { RouteCode } from '../solve/routes';
 import type {
+  OffsetLength,
   BodyRadius,
   EdgeStyleOverride,
   FaceStyleOverride,
@@ -267,6 +269,22 @@ function definitionPlanePart(value: Record<string, unknown>, path: string, issue
   return { refs: list, form: form.form };
 }
 
+/** The height of a `normal-offset`: a positive value that parses, or two points. */
+function offsetLengthPart(value: unknown, path: string, issues: Issues): OffsetLength | null {
+  if (!isRecord(value)) return issues.error(path, tr('нужна длина: значение или две точки'));
+  if (value.kind === 'to-point') {
+    if (!isString(value.from) || !isString(value.to)) return issues.error(path, tr('нужны две точки, расстояние между которыми задаёт длину'));
+    return { kind: 'to-point', from: value.from, to: value.to };
+  }
+  if (value.kind !== 'expr') return issues.error(`${path}.kind`, tr('длина задаётся значением или двумя точками'));
+  if (!isString(value.value)) return issues.error(`${path}.value`, tr('нужно выражение строкой'));
+  const text = canonicalExpression(value.value);
+  const parsed = tryParseExact(text);
+  if (!parsed.ok) return issues.error(`${path}.value`, tr('«{{0}}» не вычисляется: {{1}}', [value.value, parsed.error]));
+  if (radSign(parsed.value) <= 0) return issues.error(`${path}.value`, tr('Длина перпендикуляра должна быть положительной'));
+  return { kind: 'expr', value: text };
+}
+
 function parsePointDef(value: unknown, path: string, issues: Issues): PointDef | null {
   if (!isRecord(value)) return issues.error(path, tr('нужен объект с полем kind'));
   const refs = (raw: unknown, at: string, least: number) => refsOf(raw, at, least, issues);
@@ -386,6 +404,23 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       if (!isString(value.point)) return issues.error(path, tr('нужна проецируемая точка'));
       const plane = definitionPlanePart(value, path, issues);
       return plane ? { kind: value.kind, point: value.point, ...plane } : null;
+    }
+    case 'normal-offset': {
+      if (!isString(value.point) || !isString(value.toward)) {
+        return issues.error(path, tr('нужны точка, плоскость, длина и сторона перпендикуляра'));
+      }
+      const plane = definitionPlanePart(value, path, issues);
+      if (!plane) return null;
+      const length = offsetLengthPart(value.length, `${path}.length`, issues);
+      if (!length) return null;
+      return {
+        kind: 'normal-offset',
+        point: value.point,
+        ...plane,
+        length,
+        toward: value.toward,
+        ...(value.opposite === true ? { opposite: true as const } : {}),
+      };
     }
     case 'foot-line': {
       if (!isString(value.point)) return issues.error(path, tr('нужна проецируемая точка'));
@@ -1684,9 +1719,22 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   24: (raw) => ({ ...raw, version: 25 }),
   // v26 carries bounded solution intent and disclosure; older lessons have no saved progress.
   25: (raw) => ({ ...raw, version: 26 }),
-  // v27 protects closed native exploration intent from older APQ-only progress readers (D-076).
+  // v27 protects closed native exploration intent from older progress readers (D-076).
   26: (raw) => ({ ...raw, version: 27 }),
   27: (raw) => ({ ...raw, version: 28 }),
+  // v29 protects generic checked-school-proof exploration intent from older progress readers (D-076).
+  28: (raw) => ({ ...raw, version: 29 }),
+  // v30 is an identity rewrite for the reason v19 and v21 were: a v29 client
+  // reads a point definition by its kind, so it would refuse a lesson holding the kind below and
+  // could not keep it (D-076). Every v29 document already is a v30 one.
+  //
+  // What v30 carries:
+  //   · the point definition `normal-offset` — a point raised perpendicular to a plane (`refs` and
+  //     `form` as in `foot-plane`) by a typed value or the distance of two points, on the side of
+  //     another point: the top vertex of a cube or cuboid built on a rectangle of the scene.
+  //
+  // A field added to this release joins that list, as with v18.
+  29: (raw) => ({ ...raw, version: 30 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
@@ -1925,6 +1973,10 @@ export function canonicalScene(scene: Scene): Scene {
             t: def.t === undefined ? undefined : canonicalExpression(def.t),
           },
         };
+      case 'normal-offset':
+        return def.length.kind === 'expr'
+          ? { ...item, def: { ...def, length: { kind: 'expr', value: canonicalExpression(def.length.value) } } }
+          : item;
       case 'rim-angle':
         return { ...item, def: { ...def, angle: canonicalExpression(def.angle) } };
       case 'sphere-angle':

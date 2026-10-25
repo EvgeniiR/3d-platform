@@ -1,7 +1,8 @@
 import { teachingGroups } from '../claim/teachingGroups';
 import { parallelProjectionProfile } from '../templates/parallelProjection';
 import { structuralDiagonalGroups } from './structuralDiagonalTeaching';
-import { pyramidDihedralGroups } from './pyramidDihedralTeaching';
+import { techniquePartition } from '../planning/techniques/presentation';
+import { pyramidLineGroups } from './footPerpendicularTeaching';
 import { parallelPropertiesProfile } from '../templates/parallelProperties';
 /** Semantic presentation partition shared by angle search ranking and final rendering. */
 import { equalIsoscelesCalculations, equalIsoscelesProfile } from '../templates/equalIsosceles';
@@ -9,11 +10,13 @@ import { conciseCosineProfile } from '../templates/cosineCalculation';
 import { checkedEqualSideCosine } from '../templates/equalSideCosine';
 import { RAD_ONE, radDiv, radEq, radFromInt, radIsZero, radSign, radSub } from '../../math/rad';
 import { rootValue } from '../../math/format';
-import { equalityChainTex, ratioSubstitutionTex, tangentLines } from '../helpers';
+import { equalityChainTex, ratioSubstitutionTex, conversionLines } from '../helpers';
 import type { Application, Claim, RenderBlock, RenderPolicy, ReplayedProof } from '../claim/types';
 import { NOTE_BUDGET } from '../types';
 import { consumedSlots, formulaProfile } from '../templates/math';
 import { compactCalculations } from '../templates/givenLengths';
+import { foldCongruenceGroups } from '../templates/premiseFolds';
+import { sharedRowSavings } from '../templates/sectionCongruence';
 import { elementaryMetricFormulaProfile } from '../templates/elementaryMetric';
 import { regularExtensionProfile } from '../templates/regularExtension';
 import { linearAngleProfile } from '../templates/linearAngle';
@@ -33,6 +36,7 @@ import { sectionShapesProfile } from '../templates/sectionShapes';
 import { nativeSolidPropertiesProfile } from '../templates/nativeSolidProperties';
 import { incidenceSeparationProfile } from '../templates/incidenceSeparation';
 import { positionProfile } from '../templates/positions';
+import { sectionMetricDirectionProfile } from '../templates/sectionMetricDirections';
 
 const SHARED = new Set([
   'inverse.box-edge',
@@ -48,6 +52,7 @@ const SHARED = new Set([
   'regular.side-altitude',
   'pyramid.height-direction',
   'pyramid.stated-height',
+  'pyramid.stated-apothem',
   'square.centre',
   'square.diagonal-directions',
   'square.midpoint-radius',
@@ -119,7 +124,7 @@ function rows(app: Application, consumed: ReadonlyMap<string, ReadonlySet<number
     return (
       3 +
       substitution.split('\\\\').length +
-      tangentLines('arcsin', value).length +
+      conversionLines('arcsin', value).length +
       Number(distanceAngleTransfer(app, proof)) +
       Number(!!app.binding.foot)
     );
@@ -140,6 +145,7 @@ function rows(app: Application, consumed: ReadonlyMap<string, ReadonlySet<number
     angleMetricProfile(app, consumed) ??
     linearAngleProfile(app, consumed) ??
     angleProjectionProfile(app, consumed) ??
+    (app.binding.kind === 'perpendicular.parallel-normal' ? sectionMetricDirectionProfile(app) : null) ??
     areaProjectionAngleProfile(app, consumed) ??
     parallelHeightsProfile(app, consumed) ??
     boxCornersVolumeFormulaProfile(app, consumed) ??
@@ -166,6 +172,17 @@ function stage(app: Application): number {
   )
     return 1;
   return 0;
+}
+
+/** A stated perpendicular's distance is read by the angle at the root alone, so the root step proves and uses it. */
+function foldedDistance(app: Application, proof: ReplayedProof): boolean {
+  const root = proof.applications.find((member) => member.id === proof.root.app);
+  return (
+    app.binding.kind === 'distance.perpendicular' &&
+    root?.binding.kind === 'angle.line-plane-distance' &&
+    !rightAreaVolumeArgument(proof) &&
+    proof.applications.every((member) => member.id === root.id || member.premises.every((ref) => ref.app !== app.id))
+  );
 }
 
 /** Presentation recognizes checked argument structure, never task IDs or coordinates. */
@@ -359,6 +376,9 @@ export function compactAngleCalculations(applications: readonly Application[], p
   );
 }
 function blockRows(applications: readonly Application[], proof: ReplayedProof): number {
+  return unsharedRows(applications, proof) - sharedRowSavings(applications);
+}
+function unsharedRows(applications: readonly Application[], proof: ReplayedProof): number {
   if (compactAngleCalculations(applications, proof)) {
     const consumed = consumedSlots(proof);
     return applications.reduce((sum, app) => sum + rows(app, consumed, proof) - Number(app.rule === 'metric.pythagoras'), 0);
@@ -423,12 +443,14 @@ function blockRows(applications: readonly Application[], proof: ReplayedProof): 
   );
 }
 
+/** The angle is read from a right triangle by its cosine or, where the answer is written with arctg, by its tangent. */
+const readsRightTriangle = (app: Application): boolean => app.rule === 'angle.right-ratio' || app.rule === 'angle.right-tangent';
 export function medianAngleArgument(proof: ReplayedProof): boolean {
   return (
     proof.applications.every((app) => !app.introduces.length) &&
     proof.applications.filter((app) => app.rule.startsWith('metric.')).length === 1 &&
     proof.applications.some((app) => app.binding.kind === 'metric.isosceles-altitude') &&
-    proof.applications.some((app) => app.binding.kind === 'angle.right-ratio') &&
+    proof.applications.some(readsRightTriangle) &&
     proof.applications.some((app) => app.binding.kind === 'angle.lines') &&
     proof.applications.some((app) => app.binding.kind === 'parallel.perpendicular-transfer')
   );
@@ -456,7 +478,7 @@ export function separateAltitudesArgument(proof: ReplayedProof): boolean {
     metric.length === 5 &&
     metric.filter((app) => app.binding.kind === 'metric.pythagoras').length === 3 &&
     metric.filter((app) => app.binding.kind === 'metric.isosceles-altitude').length === 2 &&
-    proof.applications.some((app) => app.binding.kind === 'angle.right-ratio')
+    proof.applications.some(readsRightTriangle)
   );
 }
 /** The centre and height are supported by their actual median and normal-direction applications. */
@@ -603,7 +625,7 @@ function schoolGroups(blocks: readonly RenderBlock[], proof: ReplayedProof): rea
       if (criterion) join([criterion.id, app.id]);
     }
   }
-  return groups;
+  return foldCongruenceGroups(groups, proof, (apps) => blockRows(apps, proof) <= 9);
 }
 /** The angle read from a distance that equals the whole segment or vanishes: 90° or 0°, with a note of its own. */
 function degenerateDistanceAngle(app: Application): boolean {
@@ -728,6 +750,8 @@ const NOTE_LENGTH: Readonly<Record<string, number>> = {
   'section.direction-transfer': 75,
   'section.direction-contained': 60,
   'position.native-outside': 105,
+  'incidence.translation-direction': 110,
+  'projection.common-foot': 140,
   'position.division-outside': 105,
 };
 export const noteLength = (applications: readonly Application[]): number =>
@@ -736,12 +760,14 @@ export const noteLength = (applications: readonly Application[]): number =>
 export const ANGLE_RENDER_POLICY: RenderPolicy = {
   id: 'angle-school-blocks-v2',
   partition(proof) {
+    const technique = techniquePartition(proof, { rows: (apps) => blockRows(apps, proof) });
+    if (technique) return technique;
     const carriers = authoredPlaneCarrierGroups(proof);
     if (carriers) return carriers;
     const structural = structuralDiagonalGroups(proof);
     if (structural) return structural;
-    const midpointSection = pyramidDihedralGroups(proof);
-    if (midpointSection) return midpointSection;
+    const pyramidLines = pyramidLineGroups(proof, (apps) => blockRows(apps, proof));
+    if (pyramidLines) return pyramidLines;
     if (areaProjectionArgument(proof)) return areaProjectionGroups(proof.applications, (apps) => blockRows(apps, proof));
     if (!regularPyramidAngleArgument(proof)) return null;
     const levels = new Map<string, number>(),
@@ -969,7 +995,9 @@ export const ANGLE_RENDER_POLICY: RenderPolicy = {
           ? 1
           : schema === 'perpendicular' && app.rule === 'perpendicular.two-directions'
             ? 2
-            : stage(app);
+            : foldedDistance(app, proof)
+              ? stage(proof.applications.find((member) => member.id === proof.root.app)!)
+              : stage(app);
       const level = Math.max(geometryStage, ...app.premises.map((ref) => levels.get(ref.app) ?? 0));
       levels.set(app.id, level);
       stages.set(level, [...(stages.get(level) ?? []), app]);

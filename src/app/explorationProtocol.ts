@@ -1,10 +1,11 @@
 import type { AppLocale } from '../i18n/locale';
-import type { ApqQuantity } from '../solve/exploration/apqProjection';
 import type { NativeSectionOptimizationRequest, ResourceOptimizationView } from '../solve/runtime/resourceOptimizationTypes';
+import type { SchoolProofExplorationLanguage } from '../solve/exploration/schoolProofLanguage';
+import type { SearchEnd } from '../solve/exploration/schoolProofSearchControl';
+import type { SchoolProofRetention, SchoolProofSearchJob, SchoolProofTransfer } from '../solve/exploration/schoolProofSearchTypes';
 import type { NativeSectionExplorationLanguage } from '../solve/sections/nativeSectionExplorationVocabulary';
 import type { StoredNativeExplorationProgress } from './solutionProgressTypes';
 import type {
-  ApqExplorationLanguage,
   ExplorationAdmission,
   ExplorationCompletion,
   ExplorationFailure,
@@ -13,7 +14,10 @@ import type {
   ExplorationView,
 } from '../solve/exploration/types';
 
-export type SupportedExplorationLanguage = ApqExplorationLanguage | NativeSectionExplorationLanguage;
+/** The school-proof session lives synchronously in the exploration worker; the native one needs its asynchronous facade. */
+export type SchoolProofExplorationView = ExplorationView<SchoolProofExplorationLanguage>;
+type SchoolProofExplorationCompletion = ExplorationCompletion<SchoolProofExplorationLanguage>;
+export type SupportedExplorationLanguage = SchoolProofExplorationLanguage | NativeSectionExplorationLanguage;
 export type SupportedExplorationView = ExplorationView<SupportedExplorationLanguage>;
 export type SupportedExplorationCompletion = ExplorationCompletion<SupportedExplorationLanguage>;
 
@@ -23,7 +27,7 @@ export interface ExplorationClientRequest extends ExplorationRequest {
   readonly locale: AppLocale;
 }
 
-export type ExplorationReplayAction = Pick<ExplorationHistoryEvent, 'kind' | 'target' | 'action'>;
+export type ExplorationReplayAction = Pick<ExplorationHistoryEvent<SchoolProofExplorationLanguage>, 'kind' | 'target' | 'action'>;
 
 interface CommandBinding {
   readonly key: string;
@@ -31,12 +35,18 @@ interface CommandBinding {
   readonly sequence: number;
 }
 
-export type ExplorationClientOperation =
+/** `through: 'perform'` also performs the chosen method's step when nothing but the step is left of it. */
+type ExplorationClientOperation =
   | { readonly type: 'advance' }
   | { readonly type: 'focus'; readonly state: string; readonly goal: string }
-  | { readonly type: 'choose'; readonly state: string; readonly choice: string }
+  | { readonly type: 'choose'; readonly state: string; readonly choice: string; readonly through?: 'perform' }
+  /** Takes every move that needs no decision, up to the next choice between ways, completion or a refusal. */
+  | { readonly type: 'forced'; readonly state: string }
   | { readonly type: 'backtrack'; readonly state: string; readonly ancestor: string }
   | { readonly type: 'complete'; readonly state: string };
+
+/** The operations a teacher performs on a synchronous session; searching for further ways is the search worker's, not an operation. */
+export type ExplorationSessionOperation = ExplorationClientOperation;
 
 /** Each teacher command owns one allowance; reading an idle cached view owns no run. */
 export interface ExplorationCommandBudget {
@@ -59,16 +69,24 @@ export type ExplorationSessionCommand = CommandBinding &
         readonly type: 'create';
         readonly request: ExplorationClientRequest;
         readonly resume?: readonly ExplorationReplayAction[];
-        readonly focus?: ApqQuantity;
+        readonly focus?: SchoolProofExplorationLanguage['goal'];
       }
     | ({
         readonly session: string;
       } & (
         | { readonly type: 'advance' }
         | { readonly type: 'focus'; readonly state: string; readonly goal: string }
-        | { readonly type: 'choose'; readonly state: string; readonly choice: string }
+        | { readonly type: 'choose'; readonly state: string; readonly choice: string; readonly through?: 'perform' }
+        | { readonly type: 'forced'; readonly state: string }
         | { readonly type: 'backtrack'; readonly state: string; readonly ancestor: string }
         | { readonly type: 'complete'; readonly state: string }
+        /** Proofs a search found for the state, as plain data the session replays and finalizes itself before it adopts any. */
+        | {
+            readonly type: 'adopt';
+            readonly state: string;
+            readonly job: number;
+            readonly proofs: readonly SchoolProofTransfer[];
+          }
       ))
   );
 
@@ -100,8 +118,33 @@ export type ExplorationUnsupportedReason = Extract<ExplorationAdmission, { statu
 
 export type ExplorationResponse = CommandBinding &
   (
-    | { readonly type: 'view'; readonly view: ExplorationView; readonly restoring: boolean }
-    | { readonly type: 'completed'; readonly completion: ExplorationCompletion; readonly view: ExplorationView }
+    | {
+        readonly type: 'view';
+        readonly view: SchoolProofExplorationView;
+        /** The session's root state: a partly restored path is already below it. */
+        readonly root?: string;
+        readonly restoring: boolean;
+        /** What a search needs for the active state; null or absent when no search is relevant (complete, pending). */
+        readonly search?: SchoolProofSearchJob | null;
+      }
+    | {
+        readonly type: 'completed';
+        readonly completion: SchoolProofExplorationCompletion;
+        readonly view: SchoolProofExplorationView;
+        readonly search?: SchoolProofSearchJob | null;
+      }
+    | {
+        readonly type: 'adopted';
+        readonly job: number;
+        /** The state the proofs were found for is no longer the active one; nothing was adopted. */
+        readonly stale: boolean;
+        readonly adopted: number;
+        /** The session's own accounting reached a ceiling: no further proof can join. */
+        readonly saturated: boolean;
+        readonly restoring: boolean;
+        readonly view?: SchoolProofExplorationView;
+        readonly search?: SchoolProofSearchJob | null;
+      }
     | { readonly type: 'unsupported'; readonly reason: ExplorationUnsupportedReason }
     | { readonly type: 'rejected'; readonly reason: ExplorationFailure }
     | { readonly type: 'error'; readonly error: string }
@@ -124,3 +167,33 @@ export type ExplorationResponse = CommandBinding &
         readonly selected: ExplorationCompletion<NativeSectionExplorationLanguage> | null;
       }
   );
+
+/** A search for further ways runs in its own worker, so that a teacher's move never waits behind it. */
+export type ExplorationSearchCommand = {
+  readonly type: 'search';
+  readonly key: string;
+  readonly epoch: number;
+  /** Identifies one run; results of any other run are stale. */
+  readonly job: number;
+  readonly request: ExplorationClientRequest;
+  readonly spec: SchoolProofSearchJob;
+  /** The first wave to run and the consecutive quiet waves before it; a resumed search continues where it was left. */
+  readonly wave: number;
+  readonly quiet: number;
+};
+export type ExplorationSearchResponse = {
+  readonly key: string;
+  readonly epoch: number;
+  readonly job: number;
+} & (
+  | {
+      readonly type: 'wave';
+      /** The next wave and quiet count, to resume from. */
+      readonly wave: number;
+      readonly quiet: number;
+      readonly found: readonly SchoolProofTransfer[];
+      readonly retention: SchoolProofRetention;
+    }
+  | { readonly type: 'finished'; readonly end: SearchEnd; readonly wave: number; readonly quiet: number }
+  | { readonly type: 'error'; readonly error: string }
+);

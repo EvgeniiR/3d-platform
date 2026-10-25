@@ -84,6 +84,7 @@ const ROWS: Record<string, Row> = {
   'supplement1-cube-kind-kl-parallel-bd1': { method: 'traces', firstTitle: 'След на диагональном сечении BDD₁B₁ параллелен BD₁' },
   'supplement1-cube-mc1-parallel-bd1': { method: 'traces' },
   'supplement1-cube-plane-c1m-bd1': { method: 'synthetic' },
+  'supplement1-cube-proof-planes-ab1d1-c1bd': { method: 'synthetic' },
   'supplement1-box-plane-cm-b1d': { method: 'traces' },
   'supplement1-pyramid-plane-bn-ac': { method: 'synthetic' },
   'supplement1-tetrahedron-plane-l-ac-bk': { method: 'synthetic' },

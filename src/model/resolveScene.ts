@@ -6,8 +6,8 @@
 import { tr } from '../i18n/messages';
 import { displayName } from '../math/format';
 import { parseExact } from '../math/parse';
-import { radFromRat } from '../math/rad';
-import { type V3, vAdd, vCentroid, vCross, vDivide, vEq, vIsZero, vMid, vScale, vSub } from '../math/vec3';
+import { radDiv, radFromRat, radMul, radNeg, radSign, radSqrt } from '../math/rad';
+import { type V3, vAdd, vCentroid, vCross, vDivide, vEq, vIsZero, vLenSq, vMid, vScale, vSub, vDot } from '../math/vec3';
 import { crossFailureText, crossLines, crossPlane } from '../geometry/cross';
 import { footOnLine, footOnPlane, planeSweep, shiftPlane, type Plane } from '../geometry/section';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
@@ -17,7 +17,7 @@ import { intersectLineCircle } from './circleIntersection';
 import { circlePointFrame, pointOnCircle } from './onCircle';
 import { bodySurfacePoint } from './bodySurface';
 import { recognizePolyhedronCenter } from './polyhedronCenter';
-import { readPlaneRef, resolvePlaneDef, type PlaneDef, type PlaneForm } from './planeRef';
+import { formatPlane, readPlaneRef, resolvePlaneDef, type PlaneDef, type PlaneForm } from './planeRef';
 import { type PointDef, type ResolvedPoint, type ResolvedScene, type Scene, type ScenePoint } from './types';
 import { definitionPlaneRef, parseRatioParts, planeShare } from './definitions';
 import { planeNames } from './sceneNames';
@@ -313,6 +313,46 @@ export function resolveScene(scene: Scene): ResolvedScene {
           // The reflection is the same projection, continued by the same distance beyond the plane.
           const position = def.kind === 'foot-plane' ? foot : vSub(vAdd(foot, foot), from.position);
           return { position, error: null };
+        }
+        case 'normal-offset': {
+          const from = dependency(def.point);
+          if ('error' in from) return { position: null, error: from.error };
+          const toward = dependency(def.toward);
+          if ('error' in toward) return { position: null, error: toward.error };
+          const read = definitionPlane(def);
+          if (typeof read === 'string') return { position: null, error: read };
+          const resolvedPlane = resolvePlaneDef(read, dependency, nameOf, planeNames(scene));
+          if (!resolvedPlane.ok) return { position: null, error: resolvedPlane.reason };
+          const { plane } = resolvedPlane;
+          // The squared height: a typed value, or the squared distance of two points of the scene.
+          let heightSq;
+          if (def.length.kind === 'expr') {
+            const height = parseExact(def.length.value);
+            heightSq = radSign(height) > 0 ? radMul(height, height) : null;
+          } else {
+            const ends = [dependency(def.length.from), dependency(def.length.to)];
+            for (const end of ends) if ('error' in end) return { position: null, error: end.error };
+            const [first, second] = ends as { position: V3 }[];
+            const squared = vLenSq(vSub(second.position, first.position));
+            heightSq = radSign(squared) > 0 ? squared : null;
+          }
+          if (!heightSq) return { position: null, error: tr('Длина перпендикуляра должна быть положительной') };
+          // |h·n/|n|| = h: the step along the normal is k = √(h²/|n|²), which the field may not hold.
+          const ratio = radDiv(heightSq, vLenSq(plane.normal));
+          const step = ratio && radSqrt(ratio);
+          if (!step) return { position: null, error: tr('Этот перпендикуляр не выражается точно') };
+          const side = radSign(vDot(vSub(toward.position, plane.point), plane.normal));
+          if (side === 0) {
+            return {
+              position: null,
+              error: tr('Точка {{0}} лежит в плоскости {{1}}: сторона не определена', [
+                nameOf(def.toward),
+                formatPlane(read, planeNames(scene), 'field'),
+              ]),
+            };
+          }
+          const sign = def.opposite === true ? -side : side;
+          return { position: vAdd(from.position, vScale(plane.normal, sign > 0 ? step : radNeg(step))), error: null };
         }
         case 'foot-line': {
           const from = dependency(def.point);

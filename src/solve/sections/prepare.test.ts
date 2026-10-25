@@ -428,9 +428,12 @@ describe('finite section preparation', () => {
     });
     expect(prepareSection(input, 'section', []).status).toBe('ready');
     for (const t of ['-1', '2']) expect(prepareSection(sectionInput('cube', t), 'section', inventoryFixture).status).not.toBe('ready');
+  });
+  it('searches a plane parallel to a plane of three points through a reached point', () => {
+    const input = sectionInput();
     const other = assembleSolveInput({ scene: input.scene!, slots: { plane: { form: 'parallel-plane', refs: ['K', 'A', 'B', 'C'] } } });
     const genericPlanner = vi.fn(() => []);
-    expect(prepareSection(other, 'section', genericPlanner)).toMatchObject({ status: 'outside-framework', reason: 'configuration' });
+    expect(prepareSection(other, 'section', genericPlanner)).toMatchObject({ status: 'ready' });
     expect(genericPlanner).toHaveBeenCalledOnce();
   });
   it('admits only the selected original closure and keeps unrelated authored metrics out', () => {

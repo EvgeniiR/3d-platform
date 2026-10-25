@@ -23,6 +23,10 @@ import { along, answer, length, parallel } from './references.fixtures';
 import { centreBodyDraft } from './references.solver-development';
 import { validateReference } from './references.validation';
 import { caseKey, parseBaseline, referenceCeiling, scoreCorpus, type ReferenceYardstick, type ScorerRecord } from './scorer';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 afterEach(() => setAppLocale('ru'));
 const baseline = parseBaseline(baselineJson);
@@ -40,7 +44,7 @@ type AcceptedReference = TeacherReference & ReferenceYardstick;
 
 function accept(reference: AcceptedReference, source: LibraryTask, inBook: boolean) {
   expect(validateReference(reference, source).filter((check) => !check.holds)).toEqual([]);
-  for (const locale of ['ru', 'en'] as const) {
+  for (const locale of localesFor(localeTurn++)) {
     setAppLocale(locale);
     const loaded = loadLibraryTask(source);
     if (!loaded.ok) throw Error(loaded.error);

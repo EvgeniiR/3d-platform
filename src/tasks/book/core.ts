@@ -73,7 +73,7 @@ const ENTRIES: BookEntry[] = [
     slots: { line: ['A', 'A1'], plane: ['B', 'D', 'C1'] },
     method: 'synthetic',
     methods: ['synthetic', 'volume', 'coordinate'],
-    expected: '\\varphi = \\operatorname{arcsin}\\left(\\dfrac{\\sqrt{3}}{3}\\right) \\approx 35^\\circ16^{\\prime}',
+    expected: '\\varphi = \\operatorname{arctg}\\left(\\dfrac{\\sqrt{2}}{2}\\right) \\approx 35^\\circ16^{\\prime}',
   },
   {
     id: 'cube-planes-angle',
@@ -93,7 +93,7 @@ const ENTRIES: BookEntry[] = [
     slots: { plane1: ['A', 'B', 'C'], plane2: ['B', 'D', 'C1'] },
     method: 'synthetic',
     methods: ['synthetic', 'coordinate'],
-    expected: '\\varphi = \\operatorname{arccos}\\left(\\dfrac{\\sqrt{3}}{3}\\right) \\approx 54^\\circ44^{\\prime}',
+    expected: '\\varphi = \\operatorname{arctg}\\left(\\sqrt{2}\\right) \\approx 54^\\circ44^{\\prime}',
   },
   {
     id: 'cube-dihedral-abc1',

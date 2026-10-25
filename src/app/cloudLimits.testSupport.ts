@@ -8,7 +8,8 @@ import { createInitialState, toDocumentState } from './store';
  * This is a measuring reference point, not a formal maximum of the open JSON format.
  */
 export function heavySupportedDocument(idSuffix = '') {
-  const base = toDocumentState(createInitialState());
+  // The coordinate method answers a figure of this size; the geometric default refuses it.
+  const base = { ...toDocumentState(createInitialState()), solutionMethod: 'coordinate' as const };
   const points: ScenePoint[] = Array.from({ length: 40 }, (_, index) => {
     const polygonIndex = index % 20;
     return {

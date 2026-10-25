@@ -18,6 +18,10 @@ import { prepareSection } from './prepare';
 import { solveSection } from './solve';
 import { SECTION_KIND_PLANNERS, SECTION_RULES } from './registry';
 import { sectionGoalPolicy } from './goalPolicy';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 vi.mock('./publicAdapter', async (original) => {
   const actual = await original<typeof import('./publicAdapter')>();
@@ -29,15 +33,20 @@ vi.mock('./publicAdapter', async (original) => {
 afterEach(() => setAppLocale('ru'));
 const references = SECTION_MIGRATION_REFERENCES.filter((r) => r.expected.quantity === 'polygon-kind');
 // Six angle transfers and the independent side/congruence work retain their complete paragraphs.
+// A kind is proved by its shape theorem alone, so a prism section kind carries the shape's own construction paragraphs.
 const reviewedCeiling = (reference: (typeof references)[number]) =>
-  reference.task === 'supplement1-cube-kind-klm' ? 9 : reference.teacherSteps.length + 1;
+  reference.task === 'supplement1-cube-kind-klm'
+    ? 9
+    : ['supplement1-box-kind-a1d1k', 'migration-nonrectangular-parallelogram'].includes(reference.task)
+      ? 8
+      : reference.teacherSteps.length + 1;
 describe('retained section classifications through the enabled public boundary', () => {
   for (const reference of references)
     it(
       reference.task,
       () => {
         const { input } = libraryInput(reference.source ?? findLibraryTask(reference.task)!);
-        for (const locale of ['ru', 'en'] as const) {
+        for (const locale of localesFor(localeTurn++)) {
           setAppLocale(locale);
           const original = { ...input, method: 'synthetic' as const, chapter: 'polyhedra' as const };
           const prepared = prepareSection(original, 'section-kind', SECTION_KIND_PLANNERS);
@@ -145,7 +154,7 @@ function varied(
   });
   return { ...input, faces: [...input.faces!].reverse(), method: 'synthetic' as const, chapter: 'polyhedra' as const };
 }
-function strongest(input: SolveInput, value: SectionKindValue, ceiling = 3) {
+function strongest(input: SolveInput, value: SectionKindValue, ceiling = 8) {
   const result = solveSection(input, 'section-kind', { planners: SECTION_KIND_PLANNERS });
   expect(
     result.status,

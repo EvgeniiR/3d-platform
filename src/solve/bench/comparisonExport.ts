@@ -17,6 +17,7 @@ import type { LibraryTask } from '../../tasks/library';
 import { argumentEvidence } from './coverage';
 import { CORPUS_METHODS, type CorpusRecord } from './corpus';
 import { checkAnswer, type AnswerCheck, type AtlasExpectation } from './atlasOracle';
+import type { GridFields } from './gridRecord';
 
 export const COMPARISON_EXPORT_SCHEMA = 1;
 
@@ -30,7 +31,7 @@ export function identityHash(value: unknown): string {
   return hash.toString(16).padStart(16, '0');
 }
 
-export type InputSource = 'library' | 'configuration' | 'probe';
+export type InputSource = 'library' | 'configuration' | 'probe' | 'grid';
 /**
  * Authored data that defines an input, without titles or statements: two inputs with the same
  * canonical content have the same identity whatever they are called.
@@ -70,6 +71,8 @@ export interface ExportInput {
    * availability is decided by the search itself, and the later solve call is a memo hit.
    */
   readonly timing: { readonly elapsedMs: number | null; readonly scope: 'all-methods-of-input' };
+  /** Grid inputs only: the number of questions the input stands for under the symmetry group of its figure. */
+  readonly orbitSize?: number;
 }
 
 type ExportOutcome = 'success' | 'refused' | 'error' | 'not-measured';
@@ -149,6 +152,8 @@ export interface ExportRecord {
   /** Readability needs a reviewer; the exporter never claims it. */
   readonly readability: 'not-assessed';
   readonly budget: ExportBudget | null;
+  /** Grid records only: the measurement of `grid.md` section 3. */
+  readonly grid?: GridFields;
 }
 export interface ExportRevision {
   readonly role: 'atlas' | 'baseline' | 'candidate';
@@ -464,9 +469,14 @@ export function validateComparisonExport(value: unknown): asserts value is Compa
     if ((row.outcome === 'success') !== (row.failure === null) && row.outcome !== 'not-measured') bad(`failure/outcome mismatch ${key}`);
     if (row.outcome === 'success' && row.proofIdentity !== null && typeof row.proofIdentity !== 'string') bad(`proof identity ${key}`);
   }
+  // A policy that names the measured methods (the grid measures the synthetic one alone) needs no placeholders for the rest.
+  const declared = (doc.policy as { selection?: { methods?: unknown } }).selection?.methods;
+  const required =
+    Array.isArray(declared) && declared.every((m) => CORPUS_METHODS.includes(m as SolutionMethod))
+      ? (declared as SolutionMethod[])
+      : CORPUS_METHODS;
   for (const id of inputs.keys())
-    for (const method of CORPUS_METHODS)
-      if (!seen.has(`${id}/${method}`)) bad(`missing record ${id}/${method}; use a not-measured placeholder`);
+    for (const method of required) if (!seen.has(`${id}/${method}`)) bad(`missing record ${id}/${method}; use a not-measured placeholder`);
 }
 
 type Transition =

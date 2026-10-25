@@ -15,13 +15,17 @@ import { traceConstruction } from './traces';
 import { schoolTraceMeasurement } from './traceSchoolMeasurement';
 import * as sections from './sections/solve';
 import { routeKey } from './routes';
+import { localesFor } from '../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 afterEach(() => {
   setAppLocale('ru');
   vi.restoreAllMocks();
 });
 const sources = [
-  { task: 'supplement1-cube-parallel-a1bc1', family: 'cube', ceiling: 7, answer: '26\\sqrt{3}' },
+  { task: 'supplement1-cube-parallel-a1bc1', family: 'cube', ceiling: 14, answer: '26\\sqrt{3}' },
   { task: 'supplement1-pyramid-mc-parallel-bd', family: 'pyramid', ceiling: 6, answer: '6\\sqrt{6}' },
 ] as const;
 
@@ -29,7 +33,7 @@ describe('complete school trace measurement', () => {
   it.each(sources)(
     '$task preserves a checked full argument in both languages',
     ({ task, ceiling, answer }) => {
-      for (const locale of ['ru', 'en'] as const) {
+      for (const locale of localesFor(localeTurn++)) {
         setAppLocale(locale);
         const input = { ...libraryInput(LIBRARY.find((entry) => entry.id === task)!).input, method: 'traces' as const };
         const legacy = traceConstruction(input);
@@ -101,7 +105,7 @@ describe('complete school trace measurement', () => {
       });
       const result = solve('section', { ...input, faces: [...input.faces!].reverse(), method: 'traces' });
       if (!result.ok) throw Error(result.error);
-      expect(result.solution.steps.length).toBeLessThanOrEqual(c.family === 'cube' ? 7 : 6);
+      expect(result.solution.steps.length).toBeLessThanOrEqual(c.family === 'cube' ? 14 : 6);
       expect(result.solution.question).toContain('Teacher point');
       if (result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing independently replayed proof');
       const proof = result.diagnostics.proof;

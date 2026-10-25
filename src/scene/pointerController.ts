@@ -55,6 +55,8 @@ export interface PointerCallbacks {
   onPickSegment(pointIds: [string, string], at: [number, number, number], additive: boolean, polyhedronId?: string): void;
   onPickCircle(id: string, at: [number, number, number], additive: boolean): void;
   onPickSection(id: string, additive: boolean): void;
+  /** A press inside the fill of a polyhedron on points: the whole object. */
+  onPickPolyhedron(id: string, additive: boolean): void;
   onPickFace(pointIds: string[], hit: FacePickHit, additive: boolean): void;
   /** A click on a round body: it can be inserted into the statement or into a task field. */
   onPickBody(id: string, hit: BodyPickHit, additive: boolean): void;
@@ -389,6 +391,7 @@ export class PointerController {
     else if (hit.kind === 'body') this.host.callbacks.onPickBody(hit.id, { at: hit.at }, additive);
     else if (hit.kind === 'circle') this.host.callbacks.onPickCircle(hit.id, hit.at, additive);
     else if (hit.kind === 'section') this.host.callbacks.onPickSection(hit.id, additive);
+    else if (hit.kind === 'polyhedron') this.host.callbacks.onPickPolyhedron(hit.id, additive);
     else if (hit.kind === 'segment') {
       this.host.callbacks.onPickSegment(hit.pointIds as [string, string], hit.at, additive, polyhedronOfEdgeId(hit.segmentId) ?? undefined);
     } else this.host.callbacks.onPickFace(hit.pointIds, { corners: hit.corners, at: hit.at }, additive);
@@ -448,7 +451,9 @@ export class PointerController {
             ? { kind: 'circle', id: hit.id }
             : hit.kind === 'section'
               ? { kind: 'section', id: hit.id }
-              : hit.kind === 'body'
+              : hit.kind === 'polyhedron'
+                ? { kind: 'polyhedron', id: hit.id }
+                : hit.kind === 'body'
                 ? { kind: 'body', id: hit.id }
                 : { kind: 'face', ids: hit.pointIds };
     // The context action keeps the same location as ordinary placement, including

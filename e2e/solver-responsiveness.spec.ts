@@ -128,9 +128,11 @@ test(
     await page.reload();
     await waitForScene(page);
     await expectOpenedTask(page, currentTitle);
-    await expect(walkthroughCard(page)).toHaveCount(0);
-    await expect(page.locator('.answer__value, .scene-label--cue, .capture-bar')).toHaveCount(0);
-    await expect(walkthroughEntry(page)).toBeEnabled();
+    // The walkthrough returns as the lesson left it — steps shown, answer shown — once the proof is checked again.
+    await expect(walkthroughCard(page)).toBeVisible({ timeout: 60_000 });
+    await expect(walkthroughCard(page).locator('.solution__question')).toContainText('AB₁');
+    await expect(walkthroughCard(page).locator('.answer__value')).toBeVisible();
+    await expect(walkthroughCard(page).locator('.steps > li').first()).toBeVisible();
 
     // A new English worker must install its locale before importing static method metadata.
     await (await languageSelect(page)).selectOption('en');
@@ -144,10 +146,11 @@ test(
         ),
       )
       .toEqual(['Geometric', 'Trace method', 'Volume method', 'Coordinate and vector']);
-    await page.getByRole('button', { name: 'Solution walkthrough', exact: true }).click();
-    await expect(walkthroughCard(page)).toBeVisible();
+    // The saved disclosure is language-independent: the same step and answer return in English.
+    await expect(walkthroughCard(page)).toBeVisible({ timeout: 60_000 });
     await expect(walkthroughCard(page).locator('.solution__question')).toContainText('Angle between');
-    await expect(walkthroughCard(page).locator('.answer__value, .steps > li')).toHaveCount(0);
+    await expect(walkthroughCard(page).locator('.answer__value')).toBeVisible();
+    await expect(walkthroughCard(page).locator('.steps > li').first()).toBeVisible();
     expect(errors).toEqual([]);
   },
 );

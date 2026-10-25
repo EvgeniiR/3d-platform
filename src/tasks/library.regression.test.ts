@@ -9,7 +9,7 @@ import { loadLibraryTask } from './library';
 import { isPlaneSlotValue } from '../solve/types';
 import { armsAlike, libraryInput, retiredLibraryMethod, sampledLibraryPairs } from './libraryCorpus.testSupport';
 
-// The default tier solves the first and the last entry of every (kind, method, body) cell; `DEEP=1` solves every pair.
+// The default tier solves the first entry of every (kind, method, body) cell; `DEEP=1` solves every pair.
 const PAIRS = sampledLibraryPairs().map(({ task, method }) => [`${task.id} / ${method}`, task, method] as const);
 
 describe('authored task collection', () => {

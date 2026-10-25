@@ -1,4 +1,5 @@
 /** Frozen retained references exercise actual source admission, search, replay and public presentation. */
+import { DEEP, localesFor } from '../../test/deep.testSupport';
 import { appendFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'katex';
@@ -19,6 +20,9 @@ import { prepareSection } from './prepare';
 import { sectionOutcome, SECTION_ACTIVATION_ENABLED } from './publicAdapter';
 import { SECTION_AREA_PLANNERS, SECTION_RULES } from './registry';
 
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
+
 afterEach(() => {
   setAppLocale('ru');
   vi.restoreAllMocks();
@@ -27,8 +31,11 @@ const drafts = [
   { task: 'school-box-diagonal-section', paragraphs: 2, published: 3, squared: '3600' },
   { task: 'school-prism6-short-diagonal-section', paragraphs: 3, published: 8, squared: '432' },
 ] as const;
+// The default tier takes the source as authored and the renamed, reordered one at scale 7/2; `DEEP=1` adds the scales 1/3 and sqrt(2).
 const sources = drafts.flatMap((draft) =>
-  ['1', '1/3', 'sqrt(2)', '7/2'].map((scale, at) => ({ ...draft, scale, rename: at > 0, reorder: at % 2 === 1 })),
+  ['1', '1/3', 'sqrt(2)', '7/2']
+    .map((scale, at) => ({ ...draft, scale, rename: at > 0, reorder: at % 2 === 1, at }))
+    .filter(({ at }) => DEEP || at === 0 || at === 3),
 );
 describe('retained native diagonal sections keep their original school ceilings', () => {
   it.each(sources)(
@@ -69,7 +76,7 @@ describe('retained native diagonal sections keep their original school ceilings'
       const prepared = prepareSection(request, 'section', SECTION_AREA_PLANNERS);
       if (prepared.status !== 'ready') throw Error(prepared.reason);
       const observed = vi.spyOn(competition, 'compete');
-      for (const locale of ['ru', 'en'] as const) {
+      for (const locale of localesFor(localeTurn++)) {
         setAppLocale(locale);
         observed.mockClear();
         const answer = sectionOutcome('section', request, true);

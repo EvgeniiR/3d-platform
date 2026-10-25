@@ -59,7 +59,7 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
         ) : kind === 'section' ? (
           <SectionForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={props.dispatch} />
         ) : (
-          <BodyForm scene={props.state.scene} faces={props.faces} dispatch={props.dispatch} />
+          <BodyForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={props.dispatch} />
         )}
         <div className="context-panel__footer add-object-panel__footer">
           <div className="add-object-panel__submit" ref={setSubmitTarget} />

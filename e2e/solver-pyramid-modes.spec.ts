@@ -42,11 +42,17 @@ async function chooseGeometricMethod(page: Page) {
   await expect(change).toHaveAttribute('aria-expanded', 'false');
 }
 
-async function inspectProof(page: Page, source: RegExp) {
+/**
+ * Reads the whole proof. A fresh walkthrough starts with its answer hidden and the steps folded; a
+ * restored one (`restored`) comes back as the teacher left it, steps shown and answer shown.
+ */
+async function inspectProof(page: Page, source: RegExp, restored = false) {
   const card = walkthroughCard(page);
-  await expect(card.locator('.answer__hidden')).toBeVisible();
-  await expect(card.locator('.answer__value')).toHaveCount(0);
-  await press(card.getByRole('button', { name: 'Показать все шаги', exact: true }));
+  if (!restored) {
+    await expect(card.locator('.answer__hidden')).toBeVisible();
+    await expect(card.locator('.answer__value')).toHaveCount(0);
+    await press(card.getByRole('button', { name: 'Показать все шаги', exact: true }));
+  }
   const rows = card.locator('.steps > li');
   const count = await rows.count();
   expect(count).toBeGreaterThan(0);
@@ -74,8 +80,10 @@ async function inspectProof(page: Page, source: RegExp) {
   expect(notes.join('\n')).toMatch(/Пифагор/);
   expect(formulas.findIndex((line) => line.includes('\\dfrac{12}{5}'))).toBeGreaterThan(derived);
   expect(notes.join('\n')).not.toContain('Длина высоты задана');
-  await expect(card.locator('.answer__value')).toHaveCount(0);
-  await press(card.getByRole('button', { name: 'Показать ответ', exact: true }));
+  if (!restored) {
+    await expect(card.locator('.answer__value')).toHaveCount(0);
+    await press(card.getByRole('button', { name: 'Показать ответ', exact: true }));
+  }
   await expect(card.getByTestId('answer-refusal')).toHaveCount(0);
   expect((await card.locator(`.answer__value ${texSelector}`).textContent())!.replace(/\s/g, '')).toContain('\\dfrac{12}{5}');
 }
@@ -100,12 +108,13 @@ for (const source of sources) {
           .then((names) => names.sort()),
       )
       .toEqual(['A', 'B', 'C', 'D', 'O', 'S']);
-    await expect(page.getByTestId('walkthrough')).toHaveCount(0);
-    await expect(page.locator('.answer__value')).toHaveCount(0);
+    // The walkthrough returns as the teacher left it once its proof is validated afresh, and the
+    // restored derivation reads exactly as it did.
+    const card = walkthroughCard(page);
+    await expect(card).toBeVisible();
     await expect(page.locator('.step-remote, .capture-bar')).toHaveCount(0);
-    const card = await openWalkthrough(page, { tap: test.info().project.name === 'board' });
-    await expect(card.locator('.steps > li')).toHaveCount(0);
-    await inspectProof(page, source.source);
+    await expect(card.locator('.steps > li')).not.toHaveCount(0);
+    await inspectProof(page, source.source, true);
     await nextFrames(page);
     await page.screenshot({ path: test.info().outputPath(`pyramid-${source.mode}-after-reload.png`), fullPage: true });
   });

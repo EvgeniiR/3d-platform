@@ -278,10 +278,10 @@ describe('direction lane certified finite-demand discovery', () => {
     });
   }
 
-  it('keeps all three right-triangle side pairs and both compatible direction witnesses', () => {
+  it('keeps the right-triangle side pairs that are not the two legs of an arctg answer, and both compatible direction witnesses', () => {
+    // The angle at B of the 3-4-5 triangle is written arctg(4/3): its two legs are read by `angle.right-tangent`.
     expect(collect(cases[0]).proposals.map((p) => p.premises)).toEqual(
       [
-        [orthogonal, sides[0], sides[1]],
         [orthogonal, sides[0], sides[2]],
         [orthogonal, sides[1], sides[2]],
       ].map((list) => list.map(factKey)),
@@ -341,7 +341,8 @@ describe('direction lane certified finite-demand discovery', () => {
     const facts = [orthogonal, falseMetric, ...sides.slice(1)];
     const proposals = collect(c, facts).proposals;
     const affected = proposals.filter((p) => p.premises.includes(factKey(falseMetric)));
-    expect(affected).toHaveLength(2);
+    // The pair of the two legs is read by `angle.right-tangent`, so the rule proposes the other pairs only.
+    expect(affected).toHaveLength(1);
     for (const p of affected) expect(c.rule.check(snapshot, p.binding, actual(p, facts))).toBeNull();
   });
 

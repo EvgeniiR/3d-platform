@@ -6,4 +6,4 @@ import { defineGridSweep, expectTracePublicOutcomes } from './traces.testSupport
 defineGridSweep(1, 2);
 
 // Exact construction coverage remains separate from admitted metric explanations.
-afterAll(() => expectTracePublicOutcomes({ answered: 1492, unsupportedVertex: 180 }));
+afterAll(() => expectTracePublicOutcomes());

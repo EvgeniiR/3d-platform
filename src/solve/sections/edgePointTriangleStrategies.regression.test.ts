@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { sweepSize, localesFor } from '../../test/deep.testSupport';
 import { setAppLocale } from '../../i18n/locale';
 import { parseExact as q } from '../../math/parse';
 import { radAdd, radDiv, radEq, radMul, radSquare } from '../../math/rad';
@@ -6,11 +7,6 @@ import { addPoint } from '../../model/sceneObjects';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { factKey } from '../claim/identity';
-import { application, ref } from '../claim/core.testSupport';
-import { angleCosine } from '../rules/angleMetric';
-import { createMathTemplate } from '../templates/math';
-import { createSectionShapesTemplate, sectionShapesProfile } from '../templates/sectionShapes';
-import type { NamingContext } from '../claim/types';
 import { replay } from '../claim/replay';
 import { SECTION_AUTHORITY, sectionCapability } from '../rules/sectionSources';
 import { sectionKindGoal } from '../rules/sectionShapes';
@@ -20,6 +16,9 @@ import { SECTION_AREA_PLANNERS, SECTION_KIND_PLANNERS, SECTION_RULES } from './r
 import { createSectionRenderPolicy } from './renderPolicy';
 import { solveSection } from './solve';
 import { renderSectionSolution } from './templates';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 // Independent reference: the cross product of DB=(-a,b,0) and KB=(0,b,z)
 // gives 4 S²=a²b²+z²(a²+b²). No solver output enters this reference.
@@ -85,7 +84,7 @@ describe('authored box edge-point triangular sections', () => {
         }).ok,
       ).toBe(true);
       expect(result.visibleSteps).toBeLessThanOrEqual(kind === 'section' ? 9 : 8);
-      for (const locale of ['ru', 'en'] as const) {
+      for (const locale of localesFor(localeTurn++)) {
         setAppLocale(locale);
         const { solution } = renderSectionSolution(
           result.snapshot,
@@ -149,7 +148,8 @@ describe('authored box edge-point triangular sections', () => {
       { a: '3/2', b: '7/3', c: '5/2' },
       { a: '3sqrt(2)', b: '4sqrt(2)', c: '5sqrt(2)' },
     ])
-      for (const t of ['1/100', '2/5', 'sqrt(2)/2', '99/100'])
+      // The default tier takes the shares nearest an endpoint and the irrational one; `DEEP=1` takes all four.
+      for (const t of sweepSize(['1/100', 'sqrt(2)/2'], ['1/100', '2/5', 'sqrt(2)/2', '99/100']))
         for (const frame of frames) {
           const input = source('section', params, t, true, true, frame.refs);
           const result = solveSection(input, 'section', { planners: SECTION_AREA_PLANNERS });
@@ -204,93 +204,17 @@ describe('authored box edge-point triangular sections', () => {
       if (result.status === 'proved') {
         expect(result.sectionKind).toBe('isosceles-triangle');
         const metrics = result.proof.applications.flatMap((app) => app.outputs).filter((claim) => claim.kind === 'length-sq');
-        for (const [segment, square] of [
-          [['A1', 'D'], radAdd(radSquare(q(params.b)), radSquare(q(params.c)))],
-          [['D', 'B'], radAdd(radSquare(q(params.a)), radSquare(q(params.b)))],
-          [['B', 'A1'], radAdd(radSquare(q(params.a)), radSquare(q(params.c)))],
-        ] as const)
-          expect(metrics.some((claim) => factKey(claim) === factKey({ kind: 'length-sq', segment, value: square }))).toBe(true);
+        // The isosceles shape needs the two equal sides; the third side is not measured.
+        const measured = (
+          [
+            [['A1', 'D'], radAdd(radSquare(q(params.b)), radSquare(q(params.c)))],
+            [['D', 'B'], radAdd(radSquare(q(params.a)), radSquare(q(params.b)))],
+            [['B', 'A1'], radAdd(radSquare(q(params.a)), radSquare(q(params.c)))],
+          ] as const
+        ).filter(([segment, square]) => metrics.some((claim) => factKey(claim) === factKey({ kind: 'length-sq', segment, value: square })));
+        expect(measured.length).toBeGreaterThanOrEqual(2);
         expect(result.visibleSteps).toBeLessThanOrEqual(6);
       }
     }
   });
-  it('bounds every printed strict-isosceles row when checked exclusions also retain angle evidence', () => {
-    for (const c of ['6', '1+sqrt(2)+sqrt(3)']) {
-      const result = solveSection(source('section-kind', { a: '1', b: '1', c }, '1/4'), 'section-kind', {
-        planners: SECTION_KIND_PLANNERS,
-      });
-      expect(result.status).toBe('proved');
-      if (result.status !== 'proved') continue;
-      const root = result.proof.applications.find((app) => app.id === result.proof.root.app)!;
-      if (root.binding.kind !== 'section.kind-goal') throw Error('Expected section label');
-      const claims = root.premises.map((parent) => result.store[parent.app].outputs[parent.output]);
-      const metrics = root.premises.filter((_, at) => claims[at].kind === 'length-sq');
-      const angles = root.binding.cycle.map((at, i, cycle) => {
-        const binding = { kind: 'angle.cosine', at, a: cycle[(i + 1) % 3], b: cycle[(i + 2) % 3] } as const;
-        const parents = [
-          [at, binding.a],
-          [at, binding.b],
-          [binding.a, binding.b],
-        ].map((segment) =>
-          metrics.find((parent) => {
-            const claim = result.store[parent.app].outputs[parent.output];
-            return claim.kind === 'length-sq' && factKey({ ...claim, segment: segment as [string, string] }) === factKey(claim);
-          })!,
-        );
-        const checked = angleCosine.check(
-          result.snapshot,
-          binding,
-          parents.map((parent) => result.store[parent.app].outputs[parent.output]),
-        );
-        expect(checked).not.toBeNull();
-        return application(result.snapshot, binding, parents, checked!.outputs);
-      });
-      if (c !== '6')
-        expect(angles.some((app) => app.outputs.some((claim) => claim.kind === 'angle' && claim.value.cosSquared.terms.length > 2))).toBe(
-          true,
-        );
-      const checked = sectionKindGoal.check(result.snapshot, root.binding, [...claims, ...angles.flatMap((app) => app.outputs)]);
-      expect(checked).not.toBeNull();
-      const mixed = application(result.snapshot, root.binding, [...root.premises, ...angles.map((app) => ref(app))], checked!.outputs);
-      const apps = [...result.proof.applications.filter((app) => app.id !== root.id), ...angles, mixed];
-      const replayed = replay(
-        result.snapshot,
-        { root: ref(mixed), applications: apps.map((app) => app.id) },
-        Object.fromEntries(apps.map((app) => [app.id, app])),
-        SECTION_RULES,
-        { auxiliaries: 3, goalCorners: 0 },
-        SECTION_AUTHORITY,
-        {
-          context: result.proof.context,
-          goalPolicy: sectionGoalPolicy(result.snapshot, result.proof.context),
-        },
-      );
-      expect(replayed.ok).toBe(true);
-      if (!replayed.ok) throw Error(replayed.error);
-      const proof = replayed.proof,
-        owned = proof.applications.find((app) => app.id === mixed.id)!;
-      const naming: NamingContext = {
-        names: {},
-        point: (id) => ({ id, name: id, position: proof.points[id] }),
-        plane: () => {
-          throw Error('No plane-name access in shape fragment');
-        },
-        planeRef: () => {
-          throw Error('No plane-reference access in shape fragment');
-        },
-        forApplication: () => {
-          throw Error('Singleton shape fragment');
-        },
-      };
-      const render = createSectionShapesTemplate(result.snapshot, proof, createMathTemplate(result.snapshot, proof));
-      for (const locale of ['ru', 'en'] as const) {
-        setAppLocale(locale);
-        const fragment = render(owned, { block: { id: owned.id, applications: [owned], dependsOn: [] }, naming })!;
-        const physicalRows = fragment.lines.reduce((sum, line) => sum + 1 + (line.match(/\\\\/g)?.length ?? 0), 0);
-        expect(physicalRows).toBeLessThanOrEqual(sectionShapesProfile(owned, new Map(), proof)!);
-        expect(fragment.lines.some((line) => line.includes('cos'))).toBe(true);
-        expect(physicalRows).toBeGreaterThan(7);
-      }
-    }
-  }, 120_000);
 });

@@ -25,7 +25,7 @@ type SceneLookups = Pick<
 /** The scene's pick handlers, spread into `ScenePanel`. */
 export type ScenePicks = Pick<
   ScenePanelProps,
-  'onPickPoint' | 'onPickSegment' | 'onPickCircle' | 'onPickSection' | 'onPickFace' | 'onPickBody' | 'onPickNothing' | 'onContextObject'
+  'onPickPoint' | 'onPickSegment' | 'onPickPolyhedron' | 'onPickCircle' | 'onPickSection' | 'onPickFace' | 'onPickBody' | 'onPickNothing' | 'onContextObject'
 >;
 
 export function drawingPicks({
@@ -70,6 +70,21 @@ export function drawingPicks({
   planeFieldWaiting: boolean;
 }): { scenePicks: ScenePicks; flatDrawing: FlatDrawingProps } {
   const { cornersOf, lengthOf, crossingsOn, segmentBetween, previewFace, previewSegment, previewCircle } = lookups;
+  /**
+   * A press that names a polyhedron on points, by a side or by its fill: the object a statement
+   * reference or a body field is waiting for, otherwise the selection in `select` mode.
+   */
+  const pickPolyhedron = (polyhedronId: string, additive: boolean): void => {
+    if (statementPickActive) {
+      pickStatementReference({ kind: 'polyhedron', polyhedronId });
+    } else if (bodyTargetPickActive && activeSlotSpec) {
+      if (targetTakes(activeSlotSpec.target, 'polyhedron')) {
+        dispatch({ type: 'set-slot-target', key: activeSlotSpec.key, value: polyhedronId });
+      }
+    } else if (state.mode === 'select' && state.activeSlot === null) {
+      selectObject({ kind: 'polyhedron', id: polyhedronId }, true, additive);
+    }
+  };
   const scenePicks: ScenePicks = {
     onPickPoint: (id, additive) => {
       if (statementPickActive) {
@@ -81,14 +96,8 @@ export function drawingPicks({
     },
     onPickSegment: (ids, at, additive, polyhedronId) => {
       // A side of a polyhedron on points names the polyhedron, wherever a press is waiting for an object.
-      if (polyhedronId !== undefined && statementPickActive) {
-        pickStatementReference({ kind: 'polyhedron', polyhedronId });
-        return;
-      }
-      if (polyhedronId !== undefined && bodyTargetPickActive && activeSlotSpec) {
-        if (targetTakes(activeSlotSpec.target, 'polyhedron')) {
-          dispatch({ type: 'set-slot-target', key: activeSlotSpec.key, value: polyhedronId });
-        }
+      if (polyhedronId !== undefined && (statementPickActive || (bodyTargetPickActive && activeSlotSpec))) {
+        pickPolyhedron(polyhedronId, additive);
         return;
       }
       if (statementPickActive) {
@@ -109,7 +118,7 @@ export function drawingPicks({
         // A side of a polyhedron on points is not a line of the scene: the press is on
         // the polyhedron, which is what the class sees there.
         if (polyhedronId !== undefined) {
-          selectObject({ kind: 'polyhedron', id: polyhedronId }, true, additive);
+          pickPolyhedron(polyhedronId, additive);
           return;
         }
         if (segment) {
@@ -120,6 +129,9 @@ export function drawingPicks({
         }
       }
       dispatch({ type: 'pick-segment', ids, at, crossings: crossingsOn(ids) });
+    },
+    onPickPolyhedron: (id, additive) => {
+      pickPolyhedron(id, additive);
     },
     onPickCircle: (id, at, additive) => {
       if (state.mode === 'points' || state.mode === 'draw') dispatch({ type: 'pick-circle', id, at });

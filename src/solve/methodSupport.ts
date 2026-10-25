@@ -53,6 +53,15 @@ export const KIND_METHODS: Record<TaskKind, readonly SolutionMethod[]> = {
   'construct-projection': ['coordinate', 'traces'],
 };
 
+/**
+ * The argument a new task opens with: the geometric one wherever the kind has it, else the
+ * kind's first. Whether it answers the data in hand is decided later, with the fallback in
+ * `useSolution` for a task nobody has chosen a method for.
+ */
+export function defaultMethodFor(kind: TaskKind): SolutionMethod {
+  return KIND_METHODS[kind].includes('synthetic') ? 'synthetic' : KIND_METHODS[kind][0];
+}
+
 /** How a method is named inside “Choose …”, and in which order the arguments are offered. */
 const OFFERED: readonly { method: SolutionMethod; name: () => string }[] = [
   { method: 'synthetic', name: () => tr('геометрический') },

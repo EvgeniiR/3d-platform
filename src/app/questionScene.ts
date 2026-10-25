@@ -94,6 +94,10 @@ export function definitionShape(def: PointDef): object {
     case 'reflect-point':
     case 'reflect-plane':
       return def;
+    case 'normal-offset':
+      // The height typed is a value, and a value is not part of the question (D-024); a height taken
+      // from two points keeps them, as they are part of the construction.
+      return { ...def, length: def.length.kind === 'expr' ? { kind: 'expr' } : def.length };
     case 'on-body':
     case 'rim-angle':
     case 'sphere-angle':

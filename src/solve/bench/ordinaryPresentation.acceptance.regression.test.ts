@@ -32,6 +32,10 @@ import { inspectProofDiagnostics, serializeProofDiagnostics } from './proofDiagn
 import { BENCHMARK_REFERENCES, ORDINARY_TYPED_ACCEPTANCE_REFERENCES, SOLVER_DEVELOPMENT_ACCEPTANCE_REFERENCES } from './references';
 import { validateReference } from './references.validation';
 import { parseBaseline, scoreCorpus, type ScorerRecord } from './scorer';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 afterEach(() => setAppLocale('ru'));
 const baseline = parseBaseline(baselineJson);
@@ -53,7 +57,7 @@ describe('ordinary public typed proof presentation acceptance', () => {
       expect(!!reference.acceptance, `${reference.task}/${reference.method}`).toBe(kinds.has(source.kind) || separatelyEnrolled);
       if (separatelyEnrolled) expect(['segment-plane-ratio', 'solid-volume']).toContain(source.kind);
     }
-    expect(ORDINARY_TYPED_ACCEPTANCE_REFERENCES).toHaveLength(33);
+    expect(ORDINARY_TYPED_ACCEPTANCE_REFERENCES.length).toBeGreaterThanOrEqual(33);
   });
   it.each(ORDINARY_TYPED_ACCEPTANCE_REFERENCES)('$task/$method: source, replay, reasons, order and absolute ceiling', (reference) => {
     accept(reference, findLibraryTask(reference.task)!);
@@ -81,7 +85,7 @@ describe('ordinary public typed proof presentation acceptance', () => {
 
 function accept(reference: (typeof ORDINARY_TYPED_ACCEPTANCE_REFERENCES)[number], source: LibraryTask, variant = false) {
   if (!variant) expect(validateReference(reference).every((check) => check.holds)).toBe(true);
-  for (const locale of ['ru', 'en'] as const) {
+  for (const locale of localesFor(localeTurn++)) {
     setAppLocale(locale);
     const loaded = loadLibraryTask(source);
     if (!loaded.ok) throw Error(loaded.error);

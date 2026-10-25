@@ -423,7 +423,7 @@ describe('section shape theorem hypotheses', () => {
       { kind: 'orthogonal-directions', first: ['A', 'D'], second: ['A', 'B'] },
     ]);
   });
-  it('checks every final rectangle exclusion even when the coordinate verdict is already true', () => {
+  it('proves a rectangle from its shape property without excluding the square', () => {
     const snapshot = createFigureSnapshot(templateScene('box', { a: '4', b: '3', c: '5' }), [], { base: { triple: ['A', 'B', 'C'] } }, {})!;
     const cycle = ['A', 'B', 'C', 'D'];
     const b: RuleBinding = { kind: 'section.kind-goal', plane: 'base', cycle, value: 'rectangle' };
@@ -431,16 +431,15 @@ describe('section shape theorem hypotheses', () => {
       { kind: 'section-boundary', plane: 'base', cycle },
       { kind: 'convex-polygon', cycle },
       shape(cycle, 'rectangle'),
-      length('A', 'B', '16'),
-      length('B', 'C', '9'),
     ];
     checkedTheorem(sectionKindGoal, snapshot, b, premises);
-    expect(sectionKindGoal.check(snapshot, b, premises.slice(0, 3))).toBeNull();
+    expect(sectionKindGoal.check(snapshot, b, premises.slice(0, 2))).toBeNull();
+    expect(sectionKindGoal.check(snapshot, b, [...premises, length('A', 'B', '16')])).toBeNull();
     expect(sectionKindGoal.check(snapshot, { ...b, plane: 'foreign' }, premises)).toBeNull();
     expect(sectionKindGoal.check(snapshot, { ...b, cycle: ['A', 'B', 'D', 'C'] }, premises)).toBeNull();
     expect(sectionKindGoal.check(snapshot, { ...b, value: 'square' }, premises)).toBeNull();
   });
-  it('rejects an inclusive isosceles property as an exact label until both exclusions are proved', () => {
+  it('proves an isosceles label from its shape property and rejects the right-triangle label on it', () => {
     const scene = templateScene('cube', { a: '4' });
     scene.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'C', b: 'C1' } });
     const snapshot = createFigureSnapshot(scene, ['M'], { cut: { triple: ['B', 'D', 'M'] } }, {})!;
@@ -450,13 +449,9 @@ describe('section shape theorem hypotheses', () => {
       { kind: 'section-boundary', plane: 'cut', cycle },
       { kind: 'convex-polygon', cycle },
       shape(cycle, 'isosceles-triangle'),
-      length('B', 'D', '32'),
-      length('D', 'M', '20'),
-      length('M', 'B', '20'),
     ];
-    // Metric evidence is reused in ordered Pythagorean exclusions for all three vertices.
     checkedTheorem(sectionKindGoal, snapshot, b, facts);
-    expect(sectionKindGoal.check(snapshot, b, facts.slice(0, 3))).toBeNull();
+    expect(sectionKindGoal.check(snapshot, b, facts.slice(0, 2))).toBeNull();
     expect(sectionKindGoal.check(snapshot, { ...b, value: 'isosceles-right-triangle' }, facts)).toBeNull();
   });
   it('charges all shape and final-kind candidates and independently checks each proposal', () => {
@@ -486,14 +481,17 @@ describe('section shape theorem hypotheses', () => {
         }),
       ];
       expect(spent).toBeGreaterThanOrEqual(facts.length);
-      for (const proposal of proposals)
-        expect(
-          rule.check(
-            snapshot,
-            proposal.binding,
-            proposal.premises.map((key) => facts.find((claim) => factKey(claim) === key)!),
-          ),
-        ).not.toBeNull();
+      for (const proposal of proposals) {
+        const checked = rule.check(
+          snapshot,
+          proposal.binding,
+          proposal.premises.map((key) => facts.find((claim) => factKey(claim) === key)!),
+        );
+        // A shape proves its own label only: the rectangle is not a true exact "parallelogram" label.
+        const falseLabel = proposal.binding.kind === 'section.kind-goal' && proposal.binding.value === 'parallelogram';
+        if (falseLabel) expect(checked).toBeNull();
+        else expect(checked).not.toBeNull();
+      }
       let refused = 0;
       expect([...rule.propose({ snapshot, facts: indexed, spend: () => ++refused <= 1 })]).toEqual([]);
       expect(refused).toBe(2);
@@ -555,7 +553,7 @@ describe('native section kind theorem witnesses, pending boundary integration', 
     expect(sectionKindGoal.check(snapshot, binding, facts.slice(0, 8))).toBeNull();
     expect(sectionKindGoal.check(snapshot, binding, [...facts.slice(0, -1), length('R', 'L', '53')])).toBeNull();
   });
-  it('excludes rectangle and rhombus from a native oblique parallelogram using exact metrics', () => {
+  it('proves a native oblique parallelogram from its shape property alone', () => {
     const scene = templateScene('cube', { a: '8' }),
       cycle = ['K', 'L', 'M', 'N'];
     const vertices = ['A', 'B', 'C', 'D'],
@@ -579,15 +577,11 @@ describe('native section kind theorem witnesses, pending boundary integration', 
       { kind: 'section-boundary', plane: 'cut', cycle },
       { kind: 'convex-polygon', cycle },
       shape(cycle, 'parallelogram'),
-      length('K', 'L', '68'),
-      length('L', 'M', '73'),
-      length('K', 'N', '73'),
-      length('N', 'L', '129'),
     ];
     checkedTheorem(sectionKindGoal, snapshot, binding, facts);
-    expect(sectionKindGoal.check(snapshot, binding, facts.slice(0, 5))).toBeNull();
+    expect(sectionKindGoal.check(snapshot, binding, facts.slice(0, 2))).toBeNull();
   });
-  it('excludes square from the native reached-vertex rhombus', () => {
+  it('proves the native reached-vertex rhombus from its shape property alone', () => {
     const scene = templateScene('cube', { a: '4' });
     scene.points.push(
       { id: 'P', name: 'P', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } },
@@ -596,18 +590,11 @@ describe('native section kind theorem witnesses, pending boundary integration', 
     const cycle = ['A1', 'P', 'C', 'M'],
       snapshot = createFigureSnapshot(scene, ['P', 'M'], { cut: { triple: ['A1', 'P', 'C'] } }, {})!;
     const binding: RuleBinding = { kind: 'section.kind-goal', plane: 'cut', cycle, value: 'rhombus' };
-    const facts: Claim[] = [
-      { kind: 'section-boundary', plane: 'cut', cycle },
-      { kind: 'convex-polygon', cycle },
-      shape(cycle, 'rhombus'),
-      length('A1', 'M', '20'),
-      length('A1', 'P', '20'),
-      length('M', 'P', '32'),
-    ];
+    const facts: Claim[] = [{ kind: 'section-boundary', plane: 'cut', cycle }, { kind: 'convex-polygon', cycle }, shape(cycle, 'rhombus')];
     checkedTheorem(sectionKindGoal, snapshot, binding, facts);
-    expect(sectionKindGoal.check(snapshot, binding, facts.slice(0, 3))).toBeNull();
+    expect(sectionKindGoal.check(snapshot, binding, facts.slice(0, 2))).toBeNull();
   });
-  it('proves the general trapezoid exclusions on the native KLM cut rather than from absence of subtypes', () => {
+  it('proves the general trapezoid on the native KLM cut from its shape property', () => {
     const scene = templateScene('cube', { a: '6' });
     for (const [id, a, b, m, n] of [
       ['K', 'A1', 'D1', '2', '1'],
@@ -623,15 +610,9 @@ describe('native section kind theorem witnesses, pending boundary integration', 
       { kind: 'section-boundary', plane: 'cut', cycle },
       { kind: 'convex-polygon', cycle },
       shape(cycle, 'trapezoid'),
-      { kind: 'parallel-directions', first: ['K', 'L'], second: ['M', 'P'] },
-      length('L', 'M', '37'),
-      length('P', 'K', '145/4'),
-      length('K', 'L', '20'),
-      length('P', 'L', '217/4'),
-      length('K', 'M', '49'),
     ];
     checkedTheorem(sectionKindGoal, snapshot, binding, facts);
-    expect(sectionKindGoal.check(snapshot, binding, facts.slice(0, 6))).toBeNull();
+    expect(sectionKindGoal.check(snapshot, binding, facts.slice(0, 2))).toBeNull();
   });
   it('distinguishes square and equilateral cases using affirmative properties', () => {
     const snapshot = createFigureSnapshot(

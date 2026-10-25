@@ -171,6 +171,28 @@ export function useSolution(
     !selectedSolution &&
     taskReady &&
     computation.methods?.some((option) => option.method === state.solutionMethod && !option.available) === true;
+  // A task nobody has chosen a method for never ends in a refusal while another method answers it:
+  // the coordinate method, else the first that does, takes over and the message says so. A method the
+  // teacher chose, or a saved document stores, stays and says why it cannot answer (`MethodChooser`).
+  const fallbackMethod =
+    !state.methodDefaulted || !selectedMethodUnavailable || computation.pending || state.dragging
+      ? undefined
+      : (['coordinate', ...SOLUTION_METHODS.map(({ method }) => method)] as const).find((method) =>
+          computation.methods?.some((option) => option.method === method && option.available),
+        );
+  useEffect(() => {
+    if (fallbackMethod === undefined) return;
+    dispatch({ type: 'set-solution-method', method: fallbackMethod, fallback: true });
+    dispatch({
+      type: 'set-message',
+      message: tr('Метод «{{0}}» не решает эту задачу; решение построено методом «{{1}}».', [
+        getSolutionMethodSpec(state.solutionMethod, state.taskKind, bodyFormulas).label,
+        getSolutionMethodSpec(fallbackMethod, state.taskKind, bodyFormulas).label,
+      ]),
+    });
+    // The pair is dispatched once for the method that has just been found unable to answer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fallbackMethod]);
   const outcome = state.solved || opening ? currentOutcome : null;
   const incomingSolution = currentOutcome?.ok ? currentOutcome.solution : null;
   const incomingLabels = useMemo(() => [...solutionPointLabels(incomingSolution)].sort(), [incomingSolution]);

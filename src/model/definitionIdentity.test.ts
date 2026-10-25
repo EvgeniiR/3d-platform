@@ -234,6 +234,22 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
         { kind: 'foot-line', point: c, a, b: d },
       ],
     },
+    'normal-offset': {
+      // The plane keeps its cyclic order out of the identity; the side, the point and the length are the point.
+      base: { kind: 'normal-offset', point: c, refs: face, length: { kind: 'expr', value: '2' }, toward: d },
+      same: [
+        { kind: 'normal-offset', point: c, refs: rotated, length: { kind: 'expr', value: '2' }, toward: d },
+        { kind: 'normal-offset', point: c, refs: reversed, length: { kind: 'expr', value: '2' }, toward: d },
+      ],
+      other: [
+        { kind: 'normal-offset', point: a, refs: face, length: { kind: 'expr', value: '2' }, toward: d },
+        { kind: 'normal-offset', point: c, refs: face, length: { kind: 'expr', value: '3' }, toward: d },
+        { kind: 'normal-offset', point: c, refs: face, length: { kind: 'expr', value: '2' }, toward: a },
+        { kind: 'normal-offset', point: c, refs: face, length: { kind: 'expr', value: '2' }, toward: d, opposite: true },
+        { kind: 'normal-offset', point: c, refs: face, length: { kind: 'to-point', from: a, to: b }, toward: d },
+        { kind: 'foot-plane', point: c, refs: face },
+      ],
+    },
     'reflect-point': {
       // Not symmetric at all: the mirror image of P about C is not the image of C about P.
       base: { kind: 'reflect-point', point: c, center: d },

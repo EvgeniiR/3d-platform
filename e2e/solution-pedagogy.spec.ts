@@ -125,8 +125,9 @@ for (const profile of [
       await page.waitForSelector('.viewport canvas');
       await expect(page.locator('.viewport-labels .scene-label__name')).toHaveCount(6);
       await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', 'Октаэдр: объём двух пирамид');
-      await press(walkthroughEntry(page), profile.touch);
-      await press(page.getByRole('button', { name: 'Показать все шаги', exact: true }), profile.touch);
+      // The walkthrough returns with every step shown, as the lesson left it, once the proof is checked again.
+      await expect(page.getByTestId('walkthrough')).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole('button', { name: 'Все шаги показаны', exact: true })).toBeVisible();
       await press(page.locator('.step').filter({ hasText: 'Высоты двух пирамид' }), profile.touch);
 
       await expect(page.getByTestId('walkthrough')).toBeVisible();
@@ -190,8 +191,9 @@ for (const profile of [
       await page.reload();
       await page.waitForSelector('.viewport canvas');
       await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', 'Шар: сечение на широте 30°');
-      await press(walkthroughEntry(page), profile.touch);
-      await press(page.getByRole('button', { name: 'Показать все шаги', exact: true }), profile.touch);
+      // The walkthrough returns with every step shown, as the lesson left it, once the proof is checked again.
+      await expect(page.getByTestId('walkthrough')).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole('button', { name: 'Все шаги показаны', exact: true })).toBeVisible();
       await press(
         page
           .locator('.step')

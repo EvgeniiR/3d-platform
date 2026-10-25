@@ -8,8 +8,8 @@ import { type V3, vAdd, vDot, vIsZero, vScale, vSub, vCentroid, vEq } from '../m
 import {
   absTex,
   angleFromValue,
-  tangentLines,
-  tangentNote,
+  conversionLines,
+  conversionNote,
   divideByRoot,
   dotSubstitutionLines,
   lengthDerivation,
@@ -129,7 +129,7 @@ export function solveAngleLines(input: SolveInput): SolveOutcome {
         a2,
       )}\\right| \\cdot \\left|${vectorTex(b1, b2)}\\right|} = ${dividedTex(absTex(dot), productTex)} = ${cos.tex}`,
       ...(collinear ? ['\\varphi = \\arccos 1 = 0^\\circ'] : []),
-      ...tangentLines('arccos', cos),
+      ...conversionLines('arccos', cos),
     ],
     note:
       tr('Угол между прямыми не больше 90°, поэтому в числителе модуль. ') +
@@ -145,7 +145,7 @@ export function solveAngleLines(input: SolveInput): SolveOutcome {
           : tr('Вектор {{0}} переносим к началу первого; его направление сохраняется, исходная прямая показана пунктиром.', [
               transferredName,
             ])) +
-      tangentNote('arccos', cos),
+      conversionNote('arccos', cos),
     cues: [
       { kind: 'vector', from: a1.position, to: a2.position, color: 'a', label: `${displayName(a1.name)}${displayName(a2.name)}` },
       { kind: 'vector', from: a1.position, to: translated, color: 'b', label: transferredName },
@@ -386,7 +386,7 @@ export function solveAngleLinePlane(input: SolveInput): SolveOutcome {
       `\\sin\\varphi = ${dividedTex(absTex(dot), productTex)} = ${sin.tex}`,
       ...(parallelToPlane ? ['\\varphi = \\arcsin 0 = 0^\\circ'] : []),
       ...(perpendicularToPlane ? ['\\varphi = \\arcsin 1 = 90^\\circ'] : []),
-      ...tangentLines('arcsin', sin),
+      ...conversionLines('arcsin', sin),
     ],
     note:
       tr('Нормаль перпендикулярна плоскости, поэтому угол между прямой и нормалью дополняет искомый угол до 90°. ') +
@@ -397,7 +397,7 @@ export function solveAngleLinePlane(input: SolveInput): SolveOutcome {
             displayName(planeDirection[1].name),
           ])
         : tr('На чертеже φ — угол между направляющим вектором и его ненулевой проекцией на плоскость.')) +
-      tangentNote('arcsin', sin),
+      conversionNote('arcsin', sin),
     cues: [
       { kind: 'plane', plane, outline, color: 'b' },
       { kind: 'segment', from: a1.position, to: a2.position, color: 'a' },
@@ -538,7 +538,7 @@ export function solveAnglePlanes(input: SolveInput): SolveOutcome {
     lines: [
       `\\cos\\varphi = \\dfrac{\\left|\\vec{n_1} \\cdot \\vec{n_2}\\right|}{\\left|\\vec{n_1}\\right| \\cdot \\left|\\vec{n_2}\\right|} = ${dividedTex(absTex(dot), productTex)} = ${cos.tex}`,
       ...(parallelPlanes ? ['\\varphi = \\arccos 1 = 0^\\circ'] : []),
-      ...tangentLines('arccos', cos),
+      ...conversionLines('arccos', cos),
     ],
     note:
       tr('Угол между плоскостями не больше 90°. ') +
@@ -548,7 +548,7 @@ export function solveAnglePlanes(input: SolveInput): SolveOutcome {
             'Скалярное произведение отрицательно: вместо n₂ берём противоположную нормаль −n₂ — она перпендикулярна той же плоскости; угол φ между n₁ и −n₂ соответствует модулю в формуле.',
           )
         : tr('Нормали перенесены к общему началу; угол φ между ними равен углу между плоскостями.')) +
-      tangentNote('arccos', cos),
+      conversionNote('arccos', cos),
     cues: [
       { kind: 'plane', plane: planeA, outline: planeOutline(p1, q1, r1), color: 'a' },
       { kind: 'plane', plane: planeB, outline: planeOutline(p2, q2, r2), color: 'b' },
@@ -721,7 +721,7 @@ export function solveDihedralEdge(input: SolveInput): SolveOutcome {
       `\\cos\\varphi = \\dfrac{\\vec{u} \\cdot \\vec{v}}{\\left|\\vec{u}\\right| \\cdot \\left|\\vec{v}\\right|} = ${dividedTex(radToTex(dot), productTex)} = ${cos.tex}`,
       ...(coincidentFaces ? ['\\varphi = \\arccos 1 = 0^\\circ'] : []),
       ...(straightAngle ? ['\\varphi = \\arccos(-1) = 180^\\circ'] : []),
-      ...tangentLines('arccos', cos),
+      ...conversionLines('arccos', cos),
     ],
     note:
       tr('Здесь модуль не ставим: знак косинуса и должен показать, тупой угол или острый. ') +
@@ -738,7 +738,7 @@ export function solveDihedralEdge(input: SolveInput): SolveOutcome {
             : radSign(dot) < 0
               ? tr('Косинус отрицательный — двугранный угол тупой.')
               : tr('Косинус положительный — угол острый.')) +
-      tangentNote('arccos', cos),
+      conversionNote('arccos', cos),
     cues: [
       { kind: 'vector', from: anchor, to: uTip, color: 'a', label: 'u' },
       { kind: 'vector', from: anchor, to: vTip, color: 'b', label: 'v' },

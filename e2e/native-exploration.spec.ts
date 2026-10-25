@@ -4,7 +4,8 @@ import { nativeProgressState } from '../src/app/solutionProgress.native.testSupp
 import { openDocumentState, readDraft, waitForScene, waitForStoredWork } from './helpers';
 
 const card = (page: Page) => page.getByTestId('exploration');
-const known = (page: Page) => card(page).locator('.exploration__known li');
+/** The steps written down so far, in order. */
+const steps = (page: Page) => card(page).locator('.exploration__steps > li');
 const walkthrough = (page: Page) => page.getByTestId('walkthrough');
 interface NativeCommandObservation {
   worker: number;
@@ -62,30 +63,37 @@ async function prepare(page: Page): Promise<void> {
 }
 async function openExplorer(page: Page): Promise<void> {
   await press(page.getByRole('button', { name: 'Explore the solution', exact: true }));
-  await expect(card(page).locator('.exploration__choice')).toHaveCount(2, { timeout: 35_000 });
+  await expect(card(page).locator('.exploration__way')).toHaveCount(2, { timeout: 35_000 });
 }
-async function apply(page: Page): Promise<void> {
-  await press(card(page).locator('.exploration__footer > .btn--primary'));
+/** Opens the first way when none is open, then presses its button. */
+async function advance(page: Page): Promise<void> {
+  const panel = card(page).locator('.exploration__move');
+  if ((await panel.locator('.btn--primary').count()) === 0) await press(panel.locator('.exploration__way-head').first());
+  await press(panel.locator('.btn--primary').first());
 }
 async function performFirst(page: Page, method: 'rectangle' | 'fan'): Promise<void> {
   await press(
     card(page)
-      .locator('.exploration__choice')
+      .locator('.exploration__way-head')
       .filter({
-        hasText: method === 'rectangle' ? 'Section area using the rectangle area formula' : 'Section area using triangle areas',
+        hasText: method === 'rectangle' ? 'section area using the rectangle area formula' : 'section area using triangle areas',
       }),
   );
-  await apply(page);
-  await expect(known(page)).toHaveCount(0);
-  for (let turn = 0; turn < 32 && (await known(page).count()) === 0; turn++) await apply(page);
-  await expect(known(page)).toHaveCount(1);
-  await expect(card(page).locator('.exploration__active-proof .katex-mathml annotation')).not.toHaveCount(0);
+  await press(card(page).locator('.exploration__move .btn--primary'));
+  await expect(steps(page)).toHaveCount(0);
+  for (let turn = 0; turn < 32 && (await steps(page).count()) === 0; turn++) await advance(page);
+  await expect(steps(page)).toHaveCount(1);
+  await expect(card(page).locator('.exploration__step.is-latest .katex-mathml annotation')).not.toHaveCount(0);
 }
 async function complete(page: Page): Promise<void> {
-  await press(card(page).getByRole('button', { name: 'Complete this path', exact: true }));
+  await press(card(page).getByRole('button', { name: 'Finish the solution', exact: true }));
   await press(page.getByRole('dialog').getByRole('button', { name: 'Complete this path', exact: true }));
-  await expect(card(page).getByText('The chosen solution is ready to present', { exact: true })).toBeVisible({ timeout: 35_000 });
-  await press(card(page).getByRole('button', { name: 'Present this argument', exact: true }));
+  await expect(card(page).locator('.exploration__end')).toBeVisible({ timeout: 35_000 });
+  await press(card(page).getByRole('button', { name: "Use as the lesson's solution", exact: true }));
+}
+async function startOver(page: Page): Promise<void> {
+  await press(card(page).getByRole('button', { name: 'Start over', exact: true }));
+  await press(page.getByRole('dialog').getByRole('button', { name: 'Start over', exact: true }));
 }
 async function reveal(page: Page): Promise<void> {
   await expect(walkthrough(page)).toBeVisible();
@@ -108,10 +116,10 @@ test('reopens a freshly checked native selection and an independent active path,
   await reveal(page);
   await expect(walkthrough(page).getByTestId('walkthrough-answer').locator('.katex-mathml annotation')).toHaveText(/^S\s*=\s*25$/);
   await press(walkthrough(page).getByRole('button', { name: 'Return to exploration', exact: true }));
-  await press(card(page).getByRole('button', { name: 'Change approach', exact: true }));
-  await expect(known(page)).toHaveCount(0);
+  await startOver(page);
+  await expect(steps(page)).toHaveCount(0);
   await performFirst(page, 'fan');
-  const prefix = await card(page).locator('.exploration__history').textContent();
+  const prefix = await card(page).locator('.exploration__steps').textContent();
   await press(card(page).getByRole('button', { name: 'Back to the problem', exact: true }));
   await press(page.getByRole('button', { name: 'Solution walkthrough', exact: true }));
   await expect(walkthrough(page).getByRole('button', { name: 'Hide answer', exact: true })).toBeVisible();
@@ -131,8 +139,8 @@ test('reopens a freshly checked native selection and an independent active path,
   await expect(walkthrough(page).locator('.step.is-current')).toHaveCount(1);
   await expect(walkthrough(page).getByTestId('walkthrough-answer').locator('.katex-mathml annotation')).toHaveText(/^S\s*=\s*25$/);
   await press(walkthrough(page).getByRole('button', { name: 'Return to exploration', exact: true }));
-  await expect(known(page)).toHaveCount(1, { timeout: 35_000 });
-  await expect(card(page).locator('.exploration__history')).toHaveText(prefix!);
+  await expect(steps(page)).toHaveCount(1, { timeout: 35_000 });
+  await expect(card(page).locator('.exploration__steps')).toHaveText(prefix!);
   await page.screenshot({ path: test.info().outputPath('native-restored-independent-prefix.png') });
   await complete(page);
   await expect(walkthrough(page).getByRole('button', { name: 'Show answer', exact: true })).toBeVisible();
@@ -154,7 +162,7 @@ test('cold recovery checks an ordinary selected walkthrough and native prefix be
   await press(walkthrough(page).getByRole('button', { name: 'Back to the problem', exact: true }));
   await openExplorer(page);
   await performFirst(page, 'rectangle');
-  const prefix = await card(page).locator('.exploration__history').textContent();
+  const prefix = await card(page).locator('.exploration__steps').textContent();
   await waitForStoredWork(page);
   const saved = JSON.parse(await readDraft(page)).find((row: { key: string }) => row.key === 'current').value.payload;
   expect(saved.solutionProgress.walkthrough.selection.kind).toBe('ordinary');
@@ -162,8 +170,8 @@ test('cold recovery checks an ordinary selected walkthrough and native prefix be
   await page.reload();
   await waitForScene(page, false, ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1']);
   await expect(card(page)).toBeVisible({ timeout: 35_000 });
-  await expect(known(page)).toHaveCount(1, { timeout: 35_000 });
-  await expect(card(page).locator('.exploration__history')).toHaveText(prefix!);
+  await expect(steps(page)).toHaveCount(1, { timeout: 35_000 });
+  await expect(card(page).locator('.exploration__steps')).toHaveText(prefix!);
   await expect(card(page).locator('.exploration__pending')).toHaveCount(0);
   await press(card(page).getByRole('button', { name: 'Back to the problem', exact: true }));
   await press(page.getByRole('button', { name: 'Solution walkthrough', exact: true }));

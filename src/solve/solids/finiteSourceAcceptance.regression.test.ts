@@ -24,6 +24,10 @@ import { solidBlockProfile } from './renderPolicy';
 import { solidGoalPolicy } from './solve';
 import { triangularPyramidGroups, triangularPyramidProfile } from './triangularPyramidTeaching';
 import type { SolidValue } from './types';
+import { DEEP, localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 // Frozen from complete independent school arguments before observing the actual public outputs.
 // Earlier source ceilings stay stricter where stated.
@@ -208,8 +212,12 @@ const LEGACY_COST_CEILINGS: Readonly<Record<string, number>> = {
   'pyramid-native-volume': 8,
 };
 
+// The two slowest fixtures (9 to 16 seconds a case) run at scale 7/2 only in the default tier; `DEEP=1` runs every scale.
+const SLOW = new Set(['tetra-volume', 'pyramid3-surface']);
 const cases = fixtures.flatMap((fixture) =>
-  (fixture.id === 'pyramid3-surface' ? ['1', '7/2', '1/3'] : ['1', '7/2']).map((scale) => ({ fixture, id: fixture.id, scale })),
+  (fixture.id === 'pyramid3-surface' ? ['1', '7/2', '1/3'] : ['1', '7/2'])
+    .filter((scale) => DEEP || !SLOW.has(fixture.id) || scale === '7/2')
+    .map((scale) => ({ fixture, id: fixture.id, scale })),
 );
 afterEach(() => {
   vi.restoreAllMocks();
@@ -264,7 +272,7 @@ describe('finite retained whole-solid source acceptance', () => {
       if (prepared.status !== 'ready') throw Error(`${fixture.id}: ${prepared.status}`);
       expect(prepared.context.chapter).toBe(fixture.id === 'school-pyramid8-volume' ? 'volumes' : 'perpendicularity');
       const actualCompetition = vi.spyOn(competition, 'compete');
-      for (const locale of ['ru', 'en'] as const) {
+      for (const locale of localesFor(localeTurn++)) {
         setAppLocale(locale);
         actualCompetition.mockClear();
         const outcome = solidOutcome(kind, input, true);

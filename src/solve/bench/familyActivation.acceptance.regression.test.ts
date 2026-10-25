@@ -29,6 +29,10 @@ import { PERPENDICULAR_REFERENCES } from './references.perpendicular';
 import { PART_FIXTURES, PERPENDICULAR_FIXTURES, type Phase4Fixture } from './references.phase4-fixtures';
 import { validatePartReference, validatePerpendicularReference } from './references.phase4-validation';
 import type { PartReference, PerpendicularReference } from './references.future';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 const gates = vi.hoisted(() => ({ enabled: false, perpendicularProduction: true, partsProduction: true }));
 vi.mock('../perpendicularPublic', async (original) => {
@@ -137,7 +141,7 @@ describe('family actual source activation acceptance', () => {
   it.each(PERPENDICULAR_REFERENCES)('$task: real source, search, fresh replay and enabled public RU/EN', (reference) => {
     const fixture = PERPENDICULAR_FIXTURES.find((f) => f.id === reference.fixture)!;
     expect(validatePerpendicularReference(reference, fixture).every((check) => check.holds)).toBe(true);
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       const input = perpendicularInput(reference),
         task = preparePerpendicular(reference.question.kind, input);
@@ -171,7 +175,7 @@ describe('family actual source activation acceptance', () => {
     const fixture = PART_FIXTURES.find((f) => f.id === reference.fixture)!;
     expect(validatePartReference(reference, fixture).every((check) => check.holds)).toBe(true);
     for (const { context, ceiling } of reference.cost.contexts)
-      for (const locale of ['ru', 'en'] as const) {
+      for (const locale of localesFor(localeTurn++)) {
         setAppLocale(locale);
         const input = { ...partInput(reference), chapter: context.chapter },
           task = preparePartVolume(reference.question.kind, input);

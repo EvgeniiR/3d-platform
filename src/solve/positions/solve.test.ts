@@ -279,7 +279,8 @@ describe('native strict-position certificates', () => {
     expect(result.stats.caps).toContain('proposals');
     const outside = solvePosition(
       'lines-position',
-      assembleSolveInput({ scene: templateScene('cube'), slots: { l1: ['A', 'B'], l2: ['A', 'D'] } }),
+      // Opposite faces of a hexagonal prism: the translated diagonal does not land on vertices.
+      assembleSolveInput({ scene: templateScene('prism', { n: '6', a: '4', h: '8' }), slots: { l1: ['A', 'B1'], l2: ['D', 'E1'] } }),
       { rules: POSITION_ADAPTER_RULES },
     );
     expect(outside.status).toBe('outside-framework');

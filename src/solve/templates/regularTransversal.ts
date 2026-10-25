@@ -6,6 +6,7 @@ import type { Application, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { regularTransversalFactors } from '../rules/regularTransversal';
 import type { AngleFragmentRenderer, MathRuntime } from './angleTypes';
 import { createSectionGeometry } from './sectionIncidence';
+import { colonDivisorTex } from '../helpers';
 
 export function regularTransversalProfile(app: Application): number | null {
   if (app.binding.kind === 'regular.transversal-direction') return 2;
@@ -70,7 +71,7 @@ export function createRegularTransversalTemplate(snapshot: ProofSnapshot, proof:
       g.add(`u=${radToTex(u)},\\quad r=${radToTex(r)}`);
       g.add(`v=${radToTex(v)},\\quad s=${radToTex(s)}`);
       g.add(
-        `${ratio}=${valueInContextTex(factors.numerator, 'factor')}:\\left(${radToTex(factors.denominator)}\\right)=${radToTex(factors.t)}`,
+        `${ratio}=${valueInContextTex(factors.numerator, 'factor')} : ${colonDivisorTex(radToTex(factors.denominator))}=${radToTex(factors.t)}`,
       );
       g.notes.push(
         tr(

@@ -96,7 +96,7 @@ describe('original native-box section artifact coverage', () => {
       const model = nativeSectionTeachingModel(fixture.snapshot, fixture.proof)!;
       expect(model).not.toBeNull();
       const note = model.stages.find((stage) => stage.id === 'native-lengths')!.note;
-      expect(note).toBe('При доказанном прямом угле применяем теорему Пифагора.');
+      expect(note).toBe('Треугольник прямоугольный; по теореме Пифагора.');
     }
   });
 

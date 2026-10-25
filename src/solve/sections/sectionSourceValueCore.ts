@@ -5,7 +5,7 @@ import type { FiniteSupportArena, FiniteSupportArenaView } from '../claim/finite
 import { factKey, hasSnapshotIdentity, immutable, stableKey } from '../claim/identity';
 import { enrolledObjective, teachingActivation } from '../claim/teachingEnrollment';
 import { TEACHING_OBJECTIVE_VERSION, type TeachingObjectivePlan } from '../claim/teachingObjective';
-import { TEACHING_WEIGHTS } from '../claim/teachingQuality';
+import { SECTION_TEACHING_WEIGHTS } from '../claim/teachingQuality';
 import { holds } from '../claim/truth';
 import type { Claim, CompleteProofObjective, Cycle, GoalProofPolicy, RuleSpec } from '../claim/types';
 import { boundaryInventoryCycle, sectionBoundaryInventory } from '../rules/sectionBoundaryInventory';
@@ -52,7 +52,7 @@ export interface SectionSourceValueView {
   readonly equalValues: typeof radEq;
   readonly objective: CompleteProofObjective;
   readonly objectiveVersion: typeof TEACHING_OBJECTIVE_VERSION;
-  readonly weights: typeof TEACHING_WEIGHTS;
+  readonly weights: typeof SECTION_TEACHING_WEIGHTS;
   readonly incomplete: 'measured-first';
   readonly value: {
     readonly status: 'certified-all-captured-matching-roots';
@@ -376,7 +376,7 @@ export function prepareSectionSourceValue(
       equalValues: radEq,
       objective,
       objectiveVersion: TEACHING_OBJECTIVE_VERSION,
-      weights: TEACHING_WEIGHTS,
+      weights: SECTION_TEACHING_WEIGHTS,
       incomplete: 'measured-first',
       value: immutable({ status: 'certified-all-captured-matching-roots' as const, common, roots: rows, rawAliases }),
       reachability: 'not-certified',

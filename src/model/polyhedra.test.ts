@@ -9,6 +9,7 @@ import {
   polyhedronId,
   polyhedronOfEdgeId,
   polyhedronOnPoints,
+  resolvedPolyhedraOf,
   resolvePolyhedra,
   updatePolyhedron,
   withoutPolyhedron,
@@ -16,7 +17,8 @@ import {
 } from './polyhedra';
 import { resolveScene } from './resolveScene';
 import { canonicalEdgeKey, withoutPoint } from './sceneObjects';
-import { describePolyhedron, describeRemoval } from './sceneWording';
+import { describePolyhedron, describeRemoval, polyhedronKindGender } from './sceneWording';
+import { templateScene } from '../test/scenes';
 import { aux, cubeWithCentres, MID_NAMES, subsetsOf, tetrahedronWithMidpoints } from './polyhedra.testSupport';
 import type { Scene } from './types';
 
@@ -234,5 +236,42 @@ describe('polyhedron on chosen points', () => {
     const own = withPolyhedron(cubeWithCentres(), vertices);
     const topology = faceBoundaryEdges(figure.faces).map(([a, b]) => canonicalEdgeKey(a, b));
     expect(polyhedronEdges(own, resolvePolyhedra(own, resolveScene(own)), new Set(), topology)).toEqual([]);
+  });
+});
+
+describe('the kind of a polyhedron on points', () => {
+  const kindOf = (scene: Scene, refs: string[]) => {
+    const built = withPolyhedron(scene, refs);
+    return resolvedPolyhedraOf(built).find((found) => found.id === polyhedronId(refs))?.kind ?? null;
+  };
+
+  it('is what the exact classifier says of the hull, never of the request', () => {
+    expect(kindOf(cubeWithCentres(), ['K', 'L', 'M', 'N', 'P', 'Q'])?.code).toBe('regular-octahedron');
+    const cube = templateScene('cube', { a: '6' });
+    expect(kindOf(cube, ['A', 'C', 'B1', 'D1'])?.code).toBe('regular-tetrahedron');
+    const box = templateScene('box', { a: '2', b: '3', c: '5' });
+    expect(kindOf(box, ['A', 'B', 'D', 'A1', 'B1', 'D1'])?.code).toBe('right-prism');
+    expect(kindOf(box, ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1'])?.code).toBe('rectangular-parallelepiped');
+    expect(kindOf(cube, ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1'])?.code).toBe('cube');
+  });
+
+  it('is null where there is no polyhedron, and the cache returns one resolve per scene', () => {
+    const flat = withPolyhedron(cubeWithCentres(), ['A', 'B', 'C', 'D']);
+    const found = resolvedPolyhedraOf(flat)[0];
+    expect(found.error).not.toBeNull();
+    expect(found.kind).toBeNull();
+    expect(resolvedPolyhedraOf(flat)).toBe(resolvedPolyhedraOf(flat));
+  });
+
+  it('names the body by its kind, the plain polyhedron by its points, and agrees on the gender', () => {
+    const scene = withPolyhedron(cubeWithCentres(), ['K', 'L', 'M', 'N', 'P', 'Q']);
+    const [found] = resolvedPolyhedraOf(scene);
+    expect(describePolyhedron(scene, scene.polyhedra[0], found.kind)).toBe('правильный октаэдр KLMNPQ');
+    expect(describePolyhedron(scene, scene.polyhedra[0])).toBe('многогранник KLMNPQ');
+    expect(polyhedronKindGender(null)).toBe('masculine');
+    expect(polyhedronKindGender(found.kind)).toBe('masculine');
+    const pyramid = kindOf(templateScene('cube', { a: '6' }), ['A', 'B', 'C', 'D', 'A1']);
+    expect(pyramid?.code).toBe('pyramid');
+    expect(polyhedronKindGender(pyramid)).toBe('feminine');
   });
 });

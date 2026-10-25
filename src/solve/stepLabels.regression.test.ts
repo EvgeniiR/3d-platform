@@ -4,8 +4,11 @@ import { createInitialState, reducer } from '../app/store';
 import { vEq, type V3 } from '../math/vec3';
 import { solve } from './solvers';
 import type { Cue, Solution } from './types';
-import { LIBRARY as BOOK } from '../tasks/library';
-import { supportedLibraryMethods } from '../tasks/libraryCorpus.testSupport';
+import { sweepSize } from '../test/deep.testSupport';
+import { sampledBook, supportedLibraryMethods } from '../tasks/libraryCorpus.testSupport';
+
+/** The default tier reads the first task of every (kind, figure) cell of the book; `DEEP=1` reads all of it. */
+const BOOK = sampledBook();
 
 /**
  * A letter the solution names must stand on the drawing wherever the step draws through its point.
@@ -41,7 +44,7 @@ function unlettered(solution: Solution, stored: readonly V3[]): string[] {
 
 describe('the letters of built points', () => {
   let solutions = 0;
-  afterAll(() => expect(solutions, 'the sweep met no solution').toBeGreaterThan(200));
+  afterAll(() => expect(solutions, 'the sweep met no solution').toBeGreaterThan(sweepSize(60, 200)));
   it.each(BOOK.map((task) => [task.id, task] as const))('%s letters built points in every step, route and method', (_id, task) => {
     const missing: string[] = [];
     const state = reducer(createInitialState(), { type: 'load-library-task', task });

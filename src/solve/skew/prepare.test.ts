@@ -99,6 +99,7 @@ describe('skew source preparation without search', () => {
       generation: [
         { id: 'goal-constructions', examined: 6, generated: 0, capHit: false },
         { id: 'construction-sources', capHit: false },
+        { id: 'techniques', examined: 1, generated: 0, capHit: false, reasons: { 'not-derivable': 1 } },
       ],
     });
     scene.points.find((p) => p.id === 'M')!.def = { kind: 'midpoint', a: 'M', b: 'B' };

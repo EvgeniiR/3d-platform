@@ -2,12 +2,14 @@ import { repeatedProofLines } from './repeatedProofLines.testSupport';
 import { stepDefinedLabels } from './solutionLabels';
 import { describe, expect, it } from 'vitest';
 import { plainName } from '../math/format';
-import { libraryInput } from '../tasks/libraryCorpus.testSupport';
+import { libraryInput, sampledBook } from '../tasks/libraryCorpus.testSupport';
 import { getMethodOptions } from './methods';
 import { solve } from './solvers';
 import { lettersBeforeIntroduction, pointNamesIn } from './tracePrimitives';
 import type { SolutionMethod, SolutionStep } from './types';
-import { LIBRARY as BOOK } from '../tasks/library';
+
+/** The default tier reads the first task of every (kind, figure) cell of the book; `DEEP=1` reads all of it. */
+const BOOK = sampledBook();
 
 /**
  * The words of every generated solution, held to a list of wordings that a mathematics
@@ -36,6 +38,9 @@ interface Text {
   text: string;
   /** For a refusal: the methods that do answer this task. */
   answering?: ReadonlySet<SolutionMethod>;
+  /** For a line: every line of its step, and the lines of the steps before it. */
+  step?: readonly string[];
+  earlier?: readonly string[];
 }
 
 interface Rule {
@@ -273,7 +278,14 @@ const RULES: readonly Rule[] = [
     stage: 'T1',
     where: 'line',
     methods: ['traces', 'synthetic'],
-    pattern: /^P(?:_\{\d\})?\\in [A-Z](?:_\{\d\})?[A-Z](?:_\{\d\})?$/,
+    // A point put on an edge's line is justified by the parallel through a point in the lines of the same step; a point
+    // that an earlier step already placed is only restated.
+    check: ({ text, step, earlier }) => {
+      const point = /^(P(?:_\{\d\})?)\\in [A-Z](?:_\{\d\})?[A-Z](?:_\{\d\})?$/.exec(text)?.[1];
+      if (point === undefined) return false;
+      const named = (line: string) => new RegExp(`${point.replace(/[{}]/g, '\\$&')}(?![_0-9{])`).test(line);
+      return !(step ?? []).some((line) => line.includes('\\parallel') && named(line)) && !(earlier ?? []).some(named);
+    },
     allowed: 0,
   },
   // The answer line of a regular polygon states the equal angles beside the equal sides: equal sides alone do not make it regular.
@@ -362,7 +374,8 @@ function sweep(task: (typeof BOOK)[number]): void {
     solution.steps.forEach((step, index) => {
       const at = `${where}/step ${index + 1}`;
       texts.push({ tag: `${at}/title`, field: 'title', text: step.title });
-      step.lines.forEach((line, i) => texts.push({ tag: `${at}/line ${i + 1}`, field: 'line', text: line }));
+      const earlier = solution.steps.slice(0, index).flatMap((previous) => previous.lines);
+      step.lines.forEach((line, i) => texts.push({ tag: `${at}/line ${i + 1}`, field: 'line', text: line, step: step.lines, earlier }));
       if (step.note) texts.push({ tag: `${at}/note`, field: 'note', text: step.note });
     });
   }
@@ -508,6 +521,9 @@ describe('the steps of a section solution, read as a whole', () => {
           if (!match) continue;
           const [, point, edge] = match;
           const ends = pointNamesIn(edge);
+          // A vertex of the solid on its own edge is a true premise (an endpoint belongs to the segment); the defect is a
+          // constructed point (X, P₁, …) said to lie on a segment it only extends.
+          if (/^[A-H](?:_\{\d\})?$/.test(point)) continue;
           if (ends.length === 2 && ends.includes(plainName(point.replace(/_\{(\d)\}/, '$1'))))
             found.push(`${entry.tag}/${index + 1}: ${line}`);
         }
@@ -554,9 +570,9 @@ const REPEATED_LINES_ALLOWED = 0;
 /** The rules read what they are meant to read: each wording is caught, and its corrected form is not. */
 describe('the patterns of the lint', () => {
   const rule = (id: string) => RULES.find((candidate) => candidate.id === id)!;
-  const hits = (id: string, text: string, field: Text['field'] = 'line', answering?: ReadonlySet<SolutionMethod>) => {
+  const hits = (id: string, text: string, field: Text['field'] = 'line', answering?: ReadonlySet<SolutionMethod>, step?: readonly string[]) => {
     const r = rule(id);
-    return r.pattern ? r.pattern.test(text) : r.check!({ tag: 'sample', field, text, answering });
+    return r.pattern ? r.pattern.test(text) : r.check!({ tag: 'sample', field, text, answering, step });
   };
 
   it('catches a doubled letter of a degenerate segment or vector and nothing else', () => {
@@ -725,6 +741,7 @@ describe('the patterns of the lint', () => {
     expect(hits('extension-membership-circular', 'X\\in\\overleftrightarrow{DD_{1}}\\subset(AA_{1}D_{1}D)')).toBe(false);
     expect(hits('extension-membership-circular', 'KX\\cap AD=P_{1}')).toBe(false);
     expect(hits('trace-meeting-asserted', 'P_{2}\\in AD')).toBe(true);
+    expect(hits('trace-meeting-asserted', 'P_{2}\\in AD', 'line', undefined, ['P_{2}\\in AD', 'KP_{2}\\parallel A_{1}A'])).toBe(false);
     expect(hits('trace-meeting-asserted', 'P_{2}\\in AD\\subset(ABD)')).toBe(false);
     expect(hits('trace-meeting-asserted', 'LP_{2}\\cap AD=P_{2}')).toBe(false);
   });

@@ -1,11 +1,11 @@
 import { templateScene } from '../test/scenes';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { createSolutionExploration } from '../solve/exploration';
-import type { ExplorationResult, ExplorationView, SolutionExploration } from '../solve/exploration';
+import type { ExplorationResult, ExplorationView, SchoolProofExplorationLanguage, SolutionExploration } from '../solve/exploration';
 import { createInitialState, type AppState } from './store';
 import {
   captureExplorationProgress,
-  isStoredApqExplorationProgress,
+  isStoredSchoolProofExplorationProgress,
   captureSolutionSource,
   captureWalkthroughProgress,
   resolveExplorationChoice,
@@ -37,7 +37,10 @@ export function value<T>(result: ExplorationResult<T>): T {
   return result.value;
 }
 
-export function readyExploration(state = progressTask()): { session: SolutionExploration; view: ExplorationView } {
+export function readyExploration(state = progressTask()): {
+  session: SolutionExploration<SchoolProofExplorationLanguage>;
+  view: ExplorationView<SchoolProofExplorationLanguage>;
+} {
   const admitted = createSolutionExploration({
     kind: state.taskKind,
     input: { ...assembleSolveInput(state), method: 'synthetic', scale: state.scale },
@@ -48,7 +51,8 @@ export function readyExploration(state = progressTask()): { session: SolutionExp
 }
 
 export function replayIntent(state: AppState, intent: StoredAnyExplorationProgress) {
-  if (!isStoredApqExplorationProgress(intent)) throw new Error('The APQ fixture cannot replay another exploration language');
+  if (!isStoredSchoolProofExplorationProgress(intent))
+    throw new Error('The school-proof fixture cannot replay another exploration language');
   let { session, view } = readyExploration(state);
   for (const event of intent.history) {
     const goals = view.openGoals.filter((goal) => stableKey(goal.quantity) === stableKey(event.target));
@@ -69,8 +73,8 @@ export function initialProgress(state = progressTask()): StoredSolutionProgress 
     surface: 'exploration',
     exploration: {
       version: 'guided-solution-exploration-v1',
-      profile: 'regular-tetrahedron-area-subdivision-v1',
-      actions: 'apq-school-macros-v1',
+      profile: 'checked-school-proof-v1',
+      actions: 'school-proof-steps-v1',
       method: 'synthetic',
       history: [],
     },
@@ -79,7 +83,7 @@ export function initialProgress(state = progressTask()): StoredSolutionProgress 
 
 export function completedProgress(state = progressTask()) {
   const { session, view } = readyExploration(state);
-  const choice = view.choices.find((candidate) => candidate.action.kind === 'common-height-area')!;
+  const choice = view.choices[0];
   const prefix = value(session.choose(view.state, choice.ref));
   const completed = value(session.complete(prefix.state));
   const completionView = value(session.view(completed.state));

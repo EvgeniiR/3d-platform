@@ -205,7 +205,7 @@ describe('checked regular figure render extension', () => {
         setAppLocale(locale);
         const rendered = bounded(f);
         expect(rendered.lines.join(' ')).not.toContain('\\theta');
-        expect(rendered.lines[0]).toContain(`\\dfrac{${gap}\\cdot360^\\circ}{${n}}`);
+        expect(rendered.lines[0]).toContain(`\\dfrac{${gap === 1 ? '' : `${gap}\\cdot`}360^\\circ}{${n}}`);
         expect(rendered.lines[1]).toContain(`${degrees}^\\circ`);
         expect(rendered.lines[2]).toContain(degrees > 90 ? '=-' : degrees === 90 ? '=0' : '=');
         expect(rendered.angles).toEqual([
@@ -231,7 +231,7 @@ describe('checked regular figure render extension', () => {
         expect(rendered.lines[1]).toContain('(1-\\cos \\angle');
         expect(rendered.lines[2]).toContain('1-\\left(-');
         expect(rendered.lines[3]).toContain(radToTex(parseExact(n === 8 ? '9+6*sqrt(2)' : '21+12*sqrt(3)')));
-        expect(rendered.notes[0]).toContain(locale === 'ru' ? 'найденным радиусом' : 'established radius');
+        expect(rendered.notes[0]).toContain(locale === 'ru' ? 'найденным радиусом' : 'radius found');
         const radius = f.math.premises(f.app).find((claim) => claim.kind === 'length-sq')!;
         expect(
           radius.kind === 'length-sq' && radius.segment.includes(f.app.binding.kind === 'regular.chord' ? f.app.binding.second : ''),
@@ -263,7 +263,7 @@ describe('checked regular figure render extension', () => {
             expect(rendered.lines[1]).toContain('(1-\\cos \\angle');
             expect(rendered.lines[2]).toContain('\\dfrac{');
             expect(rendered.lines[3]).toContain(radToTex(parseExact(n === 8 ? '(2+sqrt(2))/18' : '4+2*sqrt(3)')));
-            expect(rendered.notes[0]).toContain(locale === 'ru' ? 'доказанным' : 'proved');
+            expect(rendered.notes[0]).toContain(locale === 'ru' ? 'центральным углом' : 'central angle');
             if (slot === 'both') expect(rendered.lines).toHaveLength(9);
           }
         }

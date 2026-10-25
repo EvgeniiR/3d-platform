@@ -4,7 +4,7 @@ import { radToTex, rootValue } from '../../math/format';
 import { RAD_ONE, radSub } from '../../math/rad';
 import { canonicalLine, stableKey } from '../claim/identity';
 import type { Application, Claim, LineRef, ReplayedProof } from '../claim/types';
-import { createMathNames, type MathApplicationContext, type MathFragment } from '../templates/math';
+import { closedOn, createMathNames, type MathApplicationContext, type MathFragment } from '../templates/math';
 import type { CompactMeasureStage } from './qualityAssemblies';
 import { directedScaleValue } from '../rules/sectionRatios';
 
@@ -37,7 +37,7 @@ export function createCompactMeasureStage(stage: CompactMeasureStage | null, pro
         }
         if (b.kind === 'regular.radius') {
           if (!output) throw Error('Compact radius omits its checked length');
-          lines = [fragment.lines[0], `${fragment.lines[1]}=${radToTex(output.value)}`];
+          lines = [fragment.lines[0], closedOn(fragment.lines[1], radToTex(output.value))];
         }
       } else if (stage === 'three-midlines') {
         if (b.kind === 'section.thales-converse') {

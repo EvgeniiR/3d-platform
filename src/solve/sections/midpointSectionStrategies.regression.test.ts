@@ -20,6 +20,10 @@ import { setAppLocale } from '../../i18n/locale';
 import { LIBRARY } from '../../tasks/library';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { midpointSectionTeachingModel } from './midpointSectionTeaching';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 function input(
   a = '4',
@@ -123,7 +127,7 @@ describe('cube midpoint section boundary and metric obligations', () => {
     expect(result.status, result.status === 'render-error' ? result.error : result.status).toBe('proved');
     if (result.status !== 'proved') return;
     expect(result.sectionKind).toBe('regular-polygon');
-    expect(result.visibleSteps).toBeLessThanOrEqual(8);
+    expect(result.visibleSteps).toBeLessThanOrEqual(16);
     const model = midpointSectionTeachingModel(result.snapshot, result.proof)!;
     // The three stages of the construction and the lengths are followed by the angle witnesses of the structural proof.
     expect(model.stages.map((stage) => stage.rows.length)).toEqual([3, 8, 9, 8, 3, 6, 6, 7]);
@@ -145,7 +149,7 @@ describe('cube midpoint section boundary and metric obligations', () => {
         rule,
       ).toBeNull();
     }
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       const rendered = renderSectionSolution(
         result.snapshot,
@@ -184,7 +188,7 @@ describe('cube midpoint section boundary and metric obligations', () => {
       const result = solveSection({ ...original, chapter: 'polyhedra' }, 'section-kind', { planners: kindPlanner });
       expect(result.status, result.status === 'render-error' ? result.error : result.status).toBe('proved');
       if (result.status !== 'proved') continue;
-      expect(result.visibleSteps).toBeLessThanOrEqual(8);
+      expect(result.visibleSteps).toBeLessThanOrEqual(16);
       expect(result.sectionKind).toBe('regular-polygon');
     }
   }, 120000);

@@ -1,4 +1,5 @@
 import { congruentTriangleStages } from './congruentTriangleTeaching';
+import { techniquePartition } from '../planning/techniques/presentation';
 import { affineVolumeStages, affineVolumeComparisonStage } from './affineVolumeTeaching';
 import { intersectionRatioAssembly, intersectionRatioRows } from './intersectionRatioPresentation';
 import { parallelProjectionProfile } from '../templates/parallelProjection';
@@ -15,6 +16,7 @@ import { sectionRatiosProfile } from '../templates/sectionRatios';
 import { nativeSolidPropertiesProfile } from '../templates/nativeSolidProperties';
 import { sectionIncidenceProfile } from '../templates/sectionIncidence';
 import { distanceFormulaProfile } from '../templates/distanceMath';
+import { regularDiameterProfile } from '../templates/regularDiameter';
 import { measureReadingProfile } from '../templates/measureReadings';
 import { faceCentresProfile } from '../templates/faceCentres';
 import { incidenceSeparationProfile } from '../templates/incidenceSeparation';
@@ -100,6 +102,7 @@ export function measureBlockRows(applications: readonly Application[], proof: Re
         sectionRatiosProfile(app, consumed) ??
         sectionIncidenceProfile(app, consumed) ??
         nativeSolidPropertiesProfile(app, consumed) ??
+        regularDiameterProfile(app) ??
         distanceFormulaProfile(app, consumed)) +
       (app.rule === 'perpendicular.plane-direction' ? 1 : 0)
     );
@@ -129,6 +132,8 @@ function crossingStageOf(proof: ReplayedProof): ((app: Application) => number) |
 export const MEASURE_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>({
   id: 'native-measure-school-v1',
   partition(proof) {
+    const technique = techniquePartition(proof, { rows: (apps) => measureBlockRows(apps, proof) });
+    if (technique) return technique;
     const congruent = congruentTriangleStages(proof);
     if (congruent) return congruent.map((stage) => stage.map((app) => app.id));
     const affine = affineVolumeStages(proof);

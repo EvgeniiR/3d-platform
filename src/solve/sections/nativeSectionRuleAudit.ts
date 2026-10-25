@@ -64,25 +64,20 @@ const REASONS: Readonly<Record<string, readonly [string, string][]>> = {
       'The line through two points of a plane lies in that plane. A third point outside the plane cannot lie on this line.',
     ],
   ],
-  'metric.pythagoras': [['При доказанном прямом угле применяем теорему Пифагора.', 'Apply Pythagoras with the established right angle.']],
+  'metric.pythagoras': [['Треугольник прямоугольный; по теореме Пифагора.', 'The triangle is right-angled; by the Pythagorean theorem.']],
   'metric.pythagoras-leg': [
     [
-      'При доказанном прямом угле по Пифагору вычитаем квадрат известного катета из квадрата гипотенузы.',
-      'With the established right angle, use Pythagoras to subtract the known leg squared from the hypotenuse squared.',
+      'Треугольник прямоугольный; по теореме Пифагора вычитаем квадрат известного катета из квадрата гипотенузы.',
+      'The triangle is right-angled; by Pythagoras, subtract the known leg squared from the hypotenuse squared.',
     ],
   ],
   'metric.congruent-right-triangles': [
     [
-      'В двух прямоугольных треугольниках соответствующие катеты доказанно равны. Треугольники равны по двум сторонам и углу между ними, поэтому их гипотенузы равны.',
-      'The corresponding legs of two right triangles are proved equal. The triangles are congruent by two sides and the included angle, so their hypotenuses are equal.',
+      'Прямоугольные треугольники равны по двум катетам, поэтому равны и их гипотенузы.',
+      'The right triangles are congruent by their two legs, so their hypotenuses are equal too.',
     ],
   ],
-  'metric.equal-segment': [
-    [
-      'Равенство длин отрезков уже доказано; используем известную длину одного из них.',
-      'The segment lengths are already proved equal; use the known length of one of them.',
-    ],
-  ],
+  'metric.equal-segment': [['Отрезки равны, поэтому их длины совпадают.', 'The segments are equal, so their lengths coincide.']],
   'perpendicular.plane-direction': [
     [
       'Перпендикуляр к плоскости перпендикулярен направлениям прямых в ней.',
@@ -126,8 +121,8 @@ const REASONS: Readonly<Record<string, readonly [string, string][]>> = {
   'section.shape': [],
   'section.boundary': [
     [
-      'На каждой пересечённой грани доказан полный отрезок сечения. Их замкнутый контур даёт всё сечение Σ.',
-      'Each intersected face has a proved complete section segment. Their closed contour gives the whole section Σ.',
+      'На каждой пересечённой грани лежит полный отрезок сечения. Их замкнутый контур даёт всё сечение Σ.',
+      'Each intersected face carries a complete section segment. Their closed contour gives the whole section Σ.',
     ],
     [
       'Секущая плоскость проходит через три неколлинеарные вершины указанной грани и совпадает с её плоскостью. Выпуклость многогранника гарантирует, что сечение является всей этой гранью.',
@@ -136,40 +131,56 @@ const REASONS: Readonly<Record<string, readonly [string, string][]>> = {
   ],
   'area.right-triangle': [
     [
-      'Доказанная перпендикулярность катетов позволяет вычислить площадь как половину их произведения.',
-      'The established perpendicular legs give the triangle’s area as half their product.',
+      'Катеты перпендикулярны, поэтому площадь треугольника равна половине их произведения.',
+      'The legs are perpendicular, so the triangle’s area is half their product.',
     ],
   ],
   'area.heron': [],
   'section.polygon-partition': [
     [
-      'Диагонали выпуклого многоугольника разбивают его на указанные выпуклые части без перекрытий и пропусков; площадь многоугольника равна сумме их доказанных площадей.',
-      'Diagonals partition the convex polygon into the indicated convex pieces without overlaps or gaps; its area is the sum of their proved areas.',
+      'Диагонали выпуклого многоугольника разбивают его на указанные выпуклые части без перекрытий и пропусков; площадь многоугольника равна сумме их площадей.',
+      'Diagonals partition the convex polygon into the indicated convex pieces without overlaps or gaps; its area is the sum of their areas.',
     ],
   ],
   'section.area-fan': [
     [
-      'Диагонали выпуклого многоугольника разбивают его на указанные треугольники без перекрытий и пропусков; складываем их доказанные площади.',
-      'Diagonals partition the convex polygon into the indicated triangles without overlaps or gaps; add their proved areas.',
+      'Диагонали выпуклого многоугольника разбивают его на указанные треугольники без перекрытий и пропусков; складываем их площади.',
+      'Diagonals partition the convex polygon into the indicated triangles without overlaps or gaps; add their areas.',
     ],
-    ['Контур является этим треугольником; его площадь уже доказана.', 'The outline is this triangle; its area is already proved.'],
+    ['Контур является этим треугольником; его площадь найдена.', 'The outline is this triangle; its area is found.'],
   ],
   'section.area-partition': [
     [
-      'Диагонали выпуклого многоугольника разбивают его на указанные выпуклые части без перекрытий и пропусков; площадь многоугольника равна сумме их доказанных площадей.',
-      'Diagonals partition the convex polygon into the indicated convex pieces without overlaps or gaps; its area is the sum of their proved areas.',
+      'Диагонали выпуклого многоугольника разбивают его на указанные выпуклые части без перекрытий и пропусков; площадь многоугольника равна сумме их площадей.',
+      'Diagonals partition the convex polygon into the indicated convex pieces without overlaps or gaps; its area is the sum of their areas.',
     ],
   ],
   'section.area-rectangle': [
     [
-      'Площадь доказанного прямоугольника равна произведению длин двух смежных сторон.',
-      'The area of the proved rectangle equals the product of two adjacent side lengths.',
+      'Площадь прямоугольника равна произведению длин двух смежных сторон.',
+      'The area of a rectangle equals the product of two adjacent side lengths.',
     ],
   ],
   'section.area-goal': [
     [
-      'Доказанный замкнутый контур является полным сечением; найденная площадь многоугольника даёт площадь сечения.',
-      'The proved closed outline is the complete section; the polygon area found is therefore the section area.',
+      'Замкнутый контур является полным сечением; найденная площадь многоугольника даёт площадь сечения.',
+      'The closed outline is the complete section; the polygon area found is therefore the section area.',
+    ],
+  ],
+};
+
+/* The same box reasons worded for a cube; accepted only when the three authored edges are equal. */
+const CUBE_EDGES: [string, string] = [
+  'Рёбра куба при одной вершине перпендикулярны; противоположные рёбра равны и параллельны.',
+  'The edges of a cube at one vertex are perpendicular; opposite edges are equal and parallel.',
+];
+const CUBE_REASONS: Readonly<Record<string, readonly [string, string][]>> = {
+  'source.admit': [CUBE_EDGES],
+  'definition.box': [
+    CUBE_EDGES,
+    [
+      'Грани куба — квадраты; боковые рёбра перпендикулярны плоскостям оснований.',
+      'The faces of a cube are squares; the lateral edges are perpendicular to the planes of its bases.',
     ],
   ],
 };
@@ -395,6 +406,9 @@ export function readNativeSectionRuleFrame(
       relationClauses++;
     };
     const acceptedNotes = (REASONS[app.rule] ?? []).map((pair) => pair[localeIndex]);
+    const figure = snapshot.figure;
+    if (figure?.kind === 'box' && figure.edges.every((edge) => radEq(edge, figure.edges[0])))
+      acceptedNotes.push(...(CUBE_REASONS[app.rule] ?? []).map((pair) => pair[localeIndex]));
     if (app.rule === 'section.polygon-partition' || app.rule === 'section.area-partition')
       acceptedNotes.push(
         locale === 'ru'
@@ -437,14 +451,14 @@ export function readNativeSectionRuleFrame(
               labels[1] +
               '², z=' +
               labels[2] +
-              '². Записываем формулу Герона через квадраты длин сторон и подставляем доказанные значения.'
+              '². Записываем формулу Герона через квадраты длин сторон и подставляем найденные значения.'
           : 'Let x=' +
               labels[0] +
               '², y=' +
               labels[1] +
               '², z=' +
               labels[2] +
-              '². Write Heron’s formula in terms of squared side lengths and substitute the established values.',
+              '². Write Heron’s formula in terms of squared side lengths and substitute the values found.',
       );
       ['x', 'y', 'z'].forEach((symbol, at) => {
         const key = texLine([triangle[at], triangle[(at + 1) % 3]]),
@@ -578,14 +592,19 @@ export function readNativeSectionRuleFrame(
         record(claim);
         continue;
       }
+      // A point off a line is written bare, `C\notin AB`; membership of a plane keeps its brackets.
+      const offLine = /^(.+?)\\notin\s*([^()\s]+)$/.exec(clause);
+      if (offLine) {
+        const ids = points(offLine[2]),
+          left = points(offLine[1]);
+        requireArtifact(ids.length === 2 && left.length === 1, 'noncollinearity needs one excluded point and a named line');
+        record({ kind: 'noncollinear', triangle: [ids[0], ids[1], left[0]] });
+        continue;
+      }
       const relation = /^(.+?)\\(subset|perp|notin|in)\s*\((.+)\)$/.exec(clause);
       if (relation) {
         const ids = points(relation[3]);
-        if (relation[2] === 'notin' && ids.length === 2) {
-          const left = points(relation[1]);
-          requireArtifact(left.length === 1, 'noncollinearity needs one excluded point');
-          record({ kind: 'noncollinear', triangle: [ids[0], ids[1], left[0]] });
-        } else if (relation[2] === 'in' || relation[2] === 'notin') {
+        if (relation[2] === 'in' || relation[2] === 'notin') {
           const left = points(relation[1]);
           requireArtifact(left.length === 1, 'membership needs one point');
           record({ kind: relation[2] === 'in' ? 'in-plane' : 'not-in-plane', point: left[0], plane: plane(relation[3]) });
@@ -786,8 +805,9 @@ export function readNativeSectionRuleFrame(
         [p, u, v] = b.second;
       requireArtifact(
         congruentAngles &&
-          hasLaw(texLine([o, a]) + '=' + texLine([p, u])) &&
-          hasLaw(texLine([o, c]) + '=' + texLine([p, v])) &&
+          // A leg the triangles share is one segment; no row says that it equals itself.
+          (lineKey([o, a]) === lineKey([p, u]) || hasLaw(texLine([o, a]) + '=' + texLine([p, u]))) &&
+          (lineKey([o, c]) === lineKey([p, v]) || hasLaw(texLine([o, c]) + '=' + texLine([p, v]))) &&
           hasLaw(texLine([a, c]) + '=' + texLine([u, v])),
         'missing actual SAS leg, angle or hypotenuse correspondence',
       );

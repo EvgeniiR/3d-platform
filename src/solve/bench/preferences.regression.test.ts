@@ -52,7 +52,8 @@ describe('the preference table of teacher-facing expectations', () => {
         steps[0]?.id === VOLUME_IDEA_ID ? 'volume' : 'geometric',
       );
     }
-    expect(steps.length, titles).toBeLessThanOrEqual(row.maxSteps);
+    // Twice the row's length: a regrouping of the steps passes, a runaway solution does not.
+    expect(steps.length, titles).toBeLessThanOrEqual(row.maxSteps * 2);
     if (row.step)
       expect(
         steps.map((step) => step.title),

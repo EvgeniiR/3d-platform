@@ -8,6 +8,7 @@ import { createExactInferenceJob, type ExactInferenceCompletion } from './exactI
 import { retainFiniteCandidate, type FiniteCandidateRetentionState } from './finiteCandidateAccumulator';
 import { searchLimits } from './replay';
 import { TEACHING_WEIGHTS, type TeachingWeights } from './teachingQuality';
+import { domainWeights } from './teachingEnrollment';
 import type { CompleteProofObjective, CompletedGoal, SearchLimits, SearchResult, SearchStats } from './types';
 
 /** A callback uses this to distinguish interrupted work from a permanent mathematical/presentation refusal. */
@@ -750,5 +751,5 @@ export function resolveFiniteObjective(
 ): void {
   state.objectiveAuthority = request.completeObjective ? 'declared-callback' : objective ? 'enrolled-teaching' : 'base';
   state.objectiveId = objective?.id;
-  if (state.objectiveAuthority === 'enrolled-teaching') state.weights = immutable(request.teaching?.weights ?? TEACHING_WEIGHTS);
+  if (state.objectiveAuthority === 'enrolled-teaching') state.weights = immutable(request.teaching?.weights ?? (request.teaching && domainWeights(request.teaching.domain)) ?? TEACHING_WEIGHTS);
 }

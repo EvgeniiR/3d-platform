@@ -3,9 +3,11 @@ import type { ExplorationView } from '../solve/exploration/types';
 import type { ResourceOptimizationView } from '../solve/runtime/resourceOptimizationTypes';
 import type { NativeSectionExplorationLanguage } from '../solve/sections/nativeSectionExplorationVocabulary';
 import { v3int } from '../math/vec3';
+import { templateScene } from '../test/scenes';
 import { nativeIntent, nativeMatchingView, nativeProgressState } from './solutionProgress.native.testSupport';
 import type { ExplorationClientRequest, ExplorationCommand, ExplorationResponse } from './explorationProtocol';
 import { createExplorationService, type ExplorationWorker } from './explorationService';
+import { areaGoal as quantity, heronAction as action, type SchoolView } from './explorationSchoolProof.testSupport';
 
 type Payload = ExplorationResponse extends infer Response
   ? Response extends ExplorationResponse
@@ -30,16 +32,14 @@ class ControlledWorker implements ExplorationWorker {
   }
 }
 
-const quantity = { kind: 'triangle-area', triangle: ['A', 'P', 'Q'] } as const;
-const action = { kind: 'heron-area', triangle: ['A', 'P', 'Q'] } as const;
-function view(session = 'one', state = 'root', status: ExplorationView['status'] = 'ready'): ExplorationView {
+function view(session = 'one', state = 'root', status: SchoolView['status'] = 'ready'): SchoolView {
   return {
     binding: {
       version: 'guided-solution-exploration-v1',
       session,
       epoch: 1,
       locale: 'ru',
-      profile: 'regular-tetrahedron-area-subdivision-v1',
+      profile: 'checked-school-proof-v1',
       method: 'synthetic',
     },
     state: { kind: 'state', id: state },
@@ -65,13 +65,13 @@ function view(session = 'one', state = 'root', status: ExplorationView['status']
     capabilities: {},
     continuation: { status: 'verified', witnesses: 1, stops: [] },
     accounting: {},
-  } as unknown as ExplorationView;
+  } as unknown as SchoolView;
 }
 function request(key = 'A'): ExplorationClientRequest {
   return {
     key,
     kind: 'triangle-area',
-    input: { slots: {}, faces: [], method: 'synthetic' },
+    input: { scene: templateScene('tetrahedron', { a: '6' }), slots: {}, faces: [], method: 'synthetic' },
     constraints: { method: 'synthetic' },
     locale: 'ru',
   };
@@ -90,6 +90,7 @@ describe('exploration client lifetime', () => {
   it('does only cheap admission until requested and blocks duplicate actions while a command runs', () => {
     const { service, workers } = harness();
     service.bind(request());
+    service.prepare();
     expect(workers[0].commands.map((command) => command.type)).toEqual(['create']);
     service.pause();
     expect(workers[0].terminate).not.toHaveBeenCalled();
@@ -107,10 +108,13 @@ describe('exploration client lifetime', () => {
   it('terminates source replacement and refuses late replies even after A to B to A', () => {
     const { service, workers } = harness();
     service.bind(request());
+    service.prepare();
     const late = workers[0].onmessage!;
     const command = workers[0].commands[0];
     service.bind(request('B'));
+    service.prepare();
     service.bind(request());
+    service.prepare();
     const current = service.getSnapshot();
     late({
       data: { key: command.key, epoch: command.epoch, sequence: command.sequence, type: 'view', view: view('old'), restoring: false },
@@ -126,10 +130,11 @@ describe('exploration client lifetime', () => {
   it('restores checked intent behind a barrier and never sends old handles to the new session', () => {
     const { service, workers } = harness();
     service.bind(request());
+    service.prepare();
     const original = {
       ...view(),
       history: [{ state: { kind: 'state', id: 'chosen' }, kind: 'choose-method', target: quantity, action, automatic: false }],
-    } as unknown as ExplorationView;
+    } as unknown as SchoolView;
     workers[0].respond({ type: 'view', view: original, restoring: false });
     workers[0].onerror?.({ message: 'Stopped transport' } as ErrorEvent);
     service.retry();
@@ -152,6 +157,7 @@ describe('exploration client lifetime', () => {
   it('cancels actual busy work and cannot publish or reopen a cancelled surface', () => {
     const { service, workers } = harness();
     service.bind(request());
+    service.prepare();
     workers[0].respond({ type: 'view', view: view('one', 'root', 'pending'), restoring: false });
     service.advance();
     const late = workers[0].onmessage!;
@@ -179,6 +185,7 @@ describe('exploration client lifetime', () => {
     const late = workers[1].onmessage!;
     const command = workers[1].commands[0];
     service.reset();
+    service.prepare();
     expect(workers[1].terminate).toHaveBeenCalledOnce();
     expect(workers[2].commands[0]).toMatchObject({ type: 'create', resume: undefined });
     const reset = service.getSnapshot();
@@ -201,10 +208,11 @@ describe('exploration client lifetime', () => {
   it('resumes the exact interactive step after reviewing a separate completion without removing a fact', () => {
     const { service, workers } = harness();
     service.bind(request());
+    service.prepare();
     const prefix = {
       ...view('one', 'prefix'),
       proven: [{ ref: { kind: 'fact', id: 'area-ABC' }, origin: 'performed', tex: 'S_{ABC}=9\\sqrt3' }],
-    } as unknown as ExplorationView;
+    } as unknown as SchoolView;
     workers[0].respond({ type: 'view', view: prefix, restoring: false });
     service.complete();
     workers[0].respond({
@@ -470,10 +478,11 @@ describe('finite optimization in the existing exploration worker', () => {
     ).toBe(false);
     expect(workers).toHaveLength(0);
     service.bind(request());
+    service.prepare();
     const prefix = {
       ...view(),
       history: [{ state: { kind: 'state', id: 'chosen' }, kind: 'choose-method', target: quantity, action, automatic: false }],
-    } as unknown as ExplorationView;
+    } as unknown as SchoolView;
     workers[0].respond({ type: 'view', view: prefix, restoring: false });
     expect(service.optimizeSection(sectionRequest())).toBe(false);
     expect(service.getSnapshot().view).toBe(prefix);
@@ -532,6 +541,25 @@ describe('native exploration lifetime in the same client', () => {
     service.dispose();
   });
 
+  it('answers a native section question the native entry refuses with the generic provider, unless a native path is being restored', () => {
+    vi.useFakeTimers();
+    const { service, workers } = finiteHarness();
+    service.bind(nativeRequest());
+    service.prepare();
+    expect(workers[0].commands[0]).toMatchObject({ type: 'native-create' });
+    workers[0].respond({ type: 'unsupported', reason: 'profile' });
+    expect(service.getSnapshot().status).not.toBe('unsupported');
+    expect(workers.at(-1)!.commands.at(-1)).toMatchObject({ type: 'create' });
+    service.dispose();
+
+    const restoring = finiteHarness();
+    restoring.service.bind(nativeRequest('restoring'), { kind: 'native', active: nativeIntent('fan') });
+    restoring.workers[0].respond({ type: 'unsupported', reason: 'profile' });
+    expect(restoring.service.getSnapshot()).toMatchObject({ status: 'unsupported', unsupported: 'profile' });
+    expect(restoring.workers[0].commands.map((command) => command.type)).toEqual(['native-create']);
+    restoring.service.dispose();
+  });
+
   it('keeps both original restore intents through a fault and publishes only a complete atomic recovery', () => {
     vi.useFakeTimers();
     const { service, workers } = finiteHarness();
@@ -587,14 +615,6 @@ describe('native exploration lifetime in the same client', () => {
     expect(service.getSnapshot()).toBe(clean);
     service.prepare();
     expect(workers[2].commands[0]).toMatchObject({ type: 'native-create', restore: undefined });
-    service.dispose();
-  });
-
-  it('refuses a native saved language on an APQ request before creating an APQ worker', () => {
-    const { service, workers } = harness();
-    service.bind(request(), { kind: 'native', active: nativeIntent() });
-    expect(workers).toHaveLength(0);
-    expect(service.getSnapshot()).toMatchObject({ status: 'unsupported', unsupported: 'profile', view: null });
     service.dispose();
   });
 });

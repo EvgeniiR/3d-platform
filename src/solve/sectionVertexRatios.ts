@@ -436,7 +436,7 @@ export function constructionRatios(
  * place of the corner on its edge. The proof's step id keeps it unique per corner.
  */
 function closingStep(corner: Pt, ends: [Pt, Pt], lines: string[], dependsOn: SolutionStep[]): SolutionStep {
-  const note = tr('Из подобия и доказанных параллельностей находим, в каком отношении вершина {{0}} делит ребро {{1}}.', [
+  const note = tr('Из подобия и параллельностей находим, в каком отношении вершина {{0}} делит ребро {{1}}.', [
     displayName(corner.name),
     segmentTitle(ends[0], ends[1]),
   ]);

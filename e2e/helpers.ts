@@ -431,7 +431,7 @@ export async function openCircleForm(page: Page): Promise<void> {
 export async function openBodyForm(page: Page): Promise<void> {
   await openFigureRoute(page, 'add');
   await page.locator('.add-object-panel').getByRole('button', { name: 'Тело', exact: true }).click();
-  await expect(page.getByLabel('Вид круглого тела')).toBeVisible();
+  await expect(page.getByLabel('Вид тела')).toBeVisible();
 }
 
 /** Descriptions of additional points — they show by which method each was defined. */
@@ -1016,12 +1016,20 @@ export function methodLine(page: Page): Locator {
 }
 
 /**
- * The method list of the task panel: one radio per method, behind «Сменить ▾» of the line
- * «Метод решения: …». Opens it when it is folded and returns the radio group.
+ * «Сменить ▾» of the method line that is on screen. The task panel stays in the document, inert, while the
+ * walkthrough is open, and the walkthrough carries the same line; only the one a person can press counts.
+ */
+function methodChange(page: Page): Locator {
+  return page.getByRole('button', { name: /^Сменить/ }).filter({ visible: true });
+}
+
+/**
+ * The method list of the task panel (or of the walkthrough, which carries the same line): one radio per
+ * method, behind «Сменить ▾» of the line «Метод решения: …». Opens it when it is folded and returns the radio group.
  */
 export async function openMethodChoice(page: Page): Promise<Locator> {
-  const group = page.getByRole('group', { name: 'Метод решения', exact: true });
-  const change = page.getByRole('button', { name: /^Сменить/ });
+  const group = page.getByRole('group', { name: 'Метод решения', exact: true }).filter({ visible: true });
+  const change = methodChange(page);
   await expect(change.or(group).first()).toBeVisible();
   if (!(await group.isVisible())) await change.click();
   await expect(group).toBeVisible();
@@ -1030,7 +1038,7 @@ export async function openMethodChoice(page: Page): Promise<Locator> {
 
 /** Folds the method list again, when it is open. */
 async function closeMethodChoice(page: Page): Promise<void> {
-  const change = page.getByRole('button', { name: /^Сменить/ });
+  const change = methodChange(page);
   if ((await change.getAttribute('aria-expanded')) === 'true') await change.click();
 }
 
@@ -1044,7 +1052,7 @@ export async function chooseMethod(page: Page, code: string): Promise<void> {
   const radio = methodRadio(await openMethodChoice(page), code);
   if (await radio.isChecked()) await closeMethodChoice(page);
   else await radio.click(); // not check(): choosing folds the list, so the radio is gone before check() could verify it
-  await expect(page.getByRole('button', { name: /^Сменить/ })).toHaveAttribute('aria-expanded', 'false');
+  await expect(methodChange(page)).toHaveAttribute('aria-expanded', 'false');
 }
 
 /** Which method the line names: opens the list, reads the checked radio, folds it. */

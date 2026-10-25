@@ -263,6 +263,11 @@ export function suggestAuxName(scene: Scene): string {
   return nextAuxName(new Set(scene.points.map((p) => p.name)));
 }
 
+/** Whether a letter is free for a new point: no point of the scene has it and no solution step reserves it. */
+export function isFreePointName(scene: Scene, name: string): boolean {
+  return !reservedPointNames.has(name) && !scene.points.some((point) => point.name === name);
+}
+
 /**
  * Letters that no new auxiliary point may take, set for the duration of one call.
  *

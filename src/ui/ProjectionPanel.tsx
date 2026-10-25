@@ -246,6 +246,15 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   );
 
   const sectionAreas = useMemo(() => projection.sections.map((section) => ({ id: section.id, corners: section.at })), [projection]);
+  // The fill of a polyhedron on points is one region per face that selects the whole object; without
+  // "Fill surfaces" there is no fill and so no region (D-073).
+  const polyhedronAreas = useMemo(
+    () =>
+      props.filled
+        ? projection.polyhedra.flatMap((polyhedron) => polyhedron.faces.map((corners) => ({ id: polyhedron.id, corners })))
+        : [],
+    [projection, props.filled],
+  );
 
   const interaction = useFlatDrawingInteraction(svgRef, view, props, {
     kind: 'projection',
@@ -256,6 +265,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     circleSpaceToFlat: (_id, space) => spaceToFlat(projection, space),
     sectionStrokes,
     sectionAreas,
+    polyhedronAreas,
     segmentCandidates: (source) => {
       // A continued line's ends are the ends of its dashes: a point is placed along the whole
       // of what is drawn, and a share past the end reaches the model exactly as it does from
@@ -493,6 +503,20 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                   fill={cssColor(face.color ?? PALETTE.face)}
                 />
               ) : null,
+            )}
+          </g>
+
+          {/* A polyhedron on points is a body: its faces are translucent, and the sides drawn over them are its edges. */}
+          <g data-testid="projection-polyhedra">
+            {(props.filled ? projection.polyhedra : []).flatMap((polyhedron) =>
+              polyhedron.faces.map((corners, index) => (
+                <polygon
+                  key={`${polyhedron.id}:${index}`}
+                  className="proj-polyhedron-fill"
+                  points={corners.map((p) => toSvg(p).join(',')).join(' ')}
+                  fill={cssColor(polyhedron.fill ?? PALETTE.face)}
+                />
+              )),
             )}
           </g>
 
@@ -742,7 +766,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                   )}
                 >
                   <FlatSegment
-                    className={`${edge.kind === 'drawn' ? 'proj-drawn' : 'proj-edge'}${props.dashed && edge.hidden ? ' proj-hidden' : ''}`}
+                    className={`${edge.kind === 'drawn' && edge.polyhedron === undefined ? 'proj-drawn' : 'proj-edge'}${props.dashed && edge.hidden ? ' proj-hidden' : ''}`}
                     a={toSvg(edge.a)}
                     b={toSvg(edge.b)}
                     style={style}

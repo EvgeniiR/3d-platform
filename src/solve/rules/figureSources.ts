@@ -526,17 +526,49 @@ function admission(snapshot: ProofSnapshot): CheckedAdmission | null {
   if (isImmutableData(snapshot)) checked.set(snapshot, result);
   return result;
 }
+/**
+ * The scene-only part of an admission check. Frozen scenes and selections are immutable data, so the
+ * result is a pure function of their identity (plus the plane registry and figure key it is indexed by);
+ * the many snapshots of one task, each with its own auxiliaries, share it.
+ */
+interface SceneAdmission {
+  readonly closure: ReadonlySet<string> | null;
+  resolved?: ReturnType<typeof resolveScene>;
+  readonly rebuiltKeys: Map<string, string | null>;
+  readonly sources: Map<string, { readonly table: Readonly<Record<string, SourceFact>>; readonly key: string }>;
+}
+const sceneAdmissions = new WeakMap<object, WeakMap<object, SceneAdmission>>();
+function sceneAdmission(original: NonNullable<ProofSnapshot['admission']>): SceneAdmission {
+  const frozen = isImmutableData(original.scene) && isImmutableData(original.selected);
+  const bySelection = frozen ? (sceneAdmissions.get(original.scene) ?? new WeakMap<object, SceneAdmission>()) : null;
+  if (bySelection) sceneAdmissions.set(original.scene, bySelection);
+  const known = bySelection?.get(original.selected);
+  if (known) return known;
+  const made: SceneAdmission = {
+    closure: selectedDefinitionClosure(original.scene, original.selected),
+    rebuiltKeys: new Map(),
+    sources: new Map(),
+  };
+  bySelection?.set(original.selected, made);
+  return made;
+}
 function checkAdmission(snapshot: ProofSnapshot): CheckedAdmission | null {
   const original = snapshot.admission,
     figure = snapshot.figure;
   if (!original || !figure) return null;
-  const rebuilt = checkedFigureSource(original.scene, snapshot.planes);
-  if (!rebuilt || stableKey(rebuilt) !== stableKey(figure)) return null;
-  const closure = selectedDefinitionClosure(original.scene, original.selected);
+  const common = sceneAdmission(original),
+    planesKey = stableKey(snapshot.planes);
+  if (!common.rebuiltKeys.has(planesKey)) {
+    const rebuilt = checkedFigureSource(original.scene, snapshot.planes);
+    common.rebuiltKeys.set(planesKey, rebuilt ? stableKey(rebuilt) : null);
+  }
+  const figureKey = stableKey(figure);
+  if (common.rebuiltKeys.get(planesKey) !== figureKey) return null;
+  const closure = common.closure;
   if (!closure) return null;
   const native = new Set(figureVertices(figure)),
     allowed = new Set([...native, ...closure]);
-  const resolved = resolveScene(structuredClone(original.scene));
+  const resolved = (common.resolved ??= resolveScene(structuredClone(original.scene)));
   for (const [point, record] of Object.entries(snapshot.points)) {
     if (record.origin !== 'given') continue;
     if (!allowed.has(point)) return null;
@@ -585,9 +617,15 @@ function checkAdmission(snapshot: ProofSnapshot): CheckedAdmission | null {
     const base = snapshot.planes[figure.basePlane];
     if (!base || !('triple' in base) || !base.triple.every((point) => figure.base.cycle.includes(point))) return null;
   }
-  const sources = sourceTable(original.scene, closure, figure);
+  let offered = common.sources.get(figureKey);
+  if (!offered) {
+    const table = sourceTable(original.scene, closure, figure);
+    offered = { table, key: stableKey(table) };
+    common.sources.set(figureKey, offered);
+  }
+  const sources = offered.table;
   // Every offered source is independently authorized, even if the selected proof never reads it.
-  if (stableKey(sources) !== stableKey(snapshot.sources)) return null;
+  if (offered.key !== stableKey(snapshot.sources)) return null;
   for (const source of Object.values(sources))
     if (
       source.origin.kind === 'point-definition' &&

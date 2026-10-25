@@ -157,10 +157,14 @@ describe('native section area recipes through original sources and independent r
     expect(unequal.proof.applications.some((a) => a.rule === 'area.heron')).toBe(true);
   });
 
-  it('uses the actual authored midpoint and all three derived lengths without introducing a point', () => {
+  it('offers the median of the base of the isosceles triangle on the authored midpoint beside its three derived lengths', () => {
     const result = run(input('cube', { a: '4' }, ['B', 'D', 'M'], true));
     expect(radEq(result.claim.value, q('96'))).toBe(true);
-    expect(result.recipe.auxiliaries).toEqual({});
+    // The only auxiliary point is the midpoint of the base BD, whose median is the altitude.
+    expect(Object.values(result.recipe.auxiliaries).map((record) => record.definition)).toEqual([{ kind: 'midpoint', a: 'B', b: 'D' }]);
+    const kinds = result.recipe.demands.map((demand) => demand.binding.kind);
+    expect(kinds).toEqual(expect.arrayContaining(['metric.isosceles-altitude', 'area.base-altitude']));
+    expect(kinds).not.toContain('area.heron');
     expect(result.proof.applications.some((a) => a.rule === 'position.division-outside')).toBe(true);
     rejectDeletedPremises(result, ['metric.affine-length', 'position.division-outside', 'area.heron']);
   });

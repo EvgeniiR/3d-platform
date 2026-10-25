@@ -188,3 +188,29 @@ describe('point in polygon', () => {
     expect(pointInPolygon([8, 8], ell)).toBe(false);
   });
 });
+
+/**
+ * Inside the fill of a polyhedron on points, the whole object comes after the cut and before the
+ * face under it, and answers no request over several objects (D-073).
+ */
+describe('a press inside a polyhedron on points', () => {
+  const face: StatementReference = { kind: 'face', refs: ['A', 'B', 'C', 'D'] };
+  const cut = { id: 'cut' };
+  const inner = { id: 'poly' };
+
+  it('order: point, line, circle, section outline, section area, polyhedron area, face', () => {
+    expect(chooseFlatObject(face, null, null, null, null, null, inner)).toEqual({ kind: 'polyhedron', id: 'poly' });
+    expect(chooseFlatObject(face, null, null, null, null, null, null)).toEqual({ kind: 'face', refs: ['A', 'B', 'C', 'D'] });
+    expect(chooseFlatObject(face, null, null, null, null, cut, inner)).toEqual({ kind: 'section', id: 'cut' });
+    expect(chooseFlatObject({ kind: 'point', pointId: 'M' }, null, null, null, null, null, inner)).toEqual({ kind: 'point', id: 'M' });
+    const line: StatementReference = { kind: 'line', a: 'A', b: 'B' };
+    expect(chooseFlatObject(line, null, null, { distance: 4 }, null, null, inner)).toEqual({ kind: 'line', a: 'A', b: 'B' });
+    expect(chooseFlatObject(face, { id: 'c', distance: 2 }, null, null, null, null, inner)).toEqual({ kind: 'circle', id: 'c' });
+  });
+
+  it('answers nothing while a request over several objects waits, and works with no reference under it', () => {
+    expect(chooseFlatObject(face, null, null, null, ['face'], null, inner)).toEqual({ kind: 'face', refs: ['A', 'B', 'C', 'D'] });
+    expect(chooseFlatObject(null, null, null, null, ['line'], null, inner)).toBeNull();
+    expect(chooseFlatObject(null, null, null, null, null, null, inner)).toEqual({ kind: 'polyhedron', id: 'poly' });
+  });
+});

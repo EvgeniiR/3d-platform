@@ -26,6 +26,7 @@ import {
   sectionCollinearDirections,
   sectionNoncollinearTransfer,
   sectionNonparallelTransfer,
+  sectionParallelMembership,
 } from '../rules/sectionIncidence';
 
 const composed: RuleRegistry = [
@@ -59,6 +60,7 @@ const composed: RuleRegistry = [
   sectionDirectionTransfer,
   sectionPlaneDirectionTransfer,
   sectionPlaneDefinition,
+  sectionParallelMembership,
   ...PARALLEL_PROPERTY_RULES,
   ...POSITION_RULES,
   positionOutsideSpanned,

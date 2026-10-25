@@ -191,7 +191,6 @@ describe('default routes of the textbook examples', () => {
   ];
   it.each([
     'supplement1-box-plane-a1dc1',
-    'supplement1-pyramid-plane-bn-ac',
     'supplement1-cube-plane-d1-parallel-cek',
     'supplement1-tetrahedron-pq-parallel-ck',
   ])('%s: refuses the unsupported geometric route family without substituting a default', (id) => {

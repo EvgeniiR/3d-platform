@@ -346,7 +346,7 @@ describe('checked elementary metric fragments', () => {
     })!;
     expect(compact.lines).toHaveLength(height.lines.length - 1);
     expect(compact.lines.at(-1)).toBe('VP^{2}=2-\\dfrac{4}{4}=1,\\quad VP=1');
-    expect(height.notes.join(' ')).toContain('теорему Пифагора');
+    expect(height.notes.join(' ')).toContain('теореме Пифагора');
     expect(perpendicular.notes.join(' ')).not.toContain('Пифагора');
   });
   it('derives the projection of a side by the cosine law before the perpendicular, including external and zero feet', () => {

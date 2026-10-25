@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { LIBRARY } from '../../tasks/library';
-import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
+import { inSampledBook, libraryInput, retiredLibraryMethod } from '../../tasks/libraryCorpus.testSupport';
 import type { CompetitionPool } from '../claim/competition';
 import { checkedTeachingQuality } from '../claim/teachingQuality';
-import { DEEP } from '../../test/deep.testSupport';
+import { DEEP, sweepSize } from '../../test/deep.testSupport';
 import { canonicalFaces } from '../solveInputFaces';
 import { prepareSection } from './prepare';
 import { SECTION_AREA_PLANNERS, SECTION_KIND_PLANNERS } from './registry';
@@ -13,7 +13,11 @@ import { solvePreparedSection } from './solve';
 afterEach(() => setAppLocale('ru'));
 
 /** The declared domain of the semantic contract: every polyhedral section task of the library, every searched rival. */
-const tasks = LIBRARY.filter((task) => (task.kind === 'section' || task.kind === 'section-kind') && !/cylinder|cone|sphere/.test(task.id));
+// A pair with a recorded engine retirement has no searched rival to measure.
+// The default tier searches the sampled tasks of the domain (`inSampledBook`).
+const tasks = LIBRARY.filter(
+  (task) => (task.kind === 'section' || task.kind === 'section-kind') && !/cylinder|cone|sphere/.test(task.id) && !retiredLibraryMethod(task, 'synthetic'),
+).filter(inSampledBook);
 const OURS =
   /^Error: (Conclusion is not stated|Operand is not displayed|Missing finite displayed witness|Missing unique theorem owner|Missing theorem stage|Missing displayed name|Displayed (equation is false|relation uses a quantity|dependency order))/;
 
@@ -78,9 +82,9 @@ describe('derivation evidence and teaching-work coverage over the declared secti
     expect(incomplete.sort()).toEqual(KNOWN_INCOMPLETE);
   });
   it('is not vacuous: most of the library is ready and searched', () => {
-    expect(covered.tasks).toBeGreaterThanOrEqual(40);
-    expect(covered.candidates).toBeGreaterThanOrEqual(350);
-    expect(teaching.tasks).toBeGreaterThanOrEqual(40);
-    expect(teaching.candidates).toBeGreaterThanOrEqual(350);
+    expect(covered.tasks).toBeGreaterThanOrEqual(sweepSize(5, 40));
+    expect(covered.candidates).toBeGreaterThanOrEqual(sweepSize(40, 350));
+    expect(teaching.tasks).toBeGreaterThanOrEqual(sweepSize(5, 40));
+    expect(teaching.candidates).toBeGreaterThanOrEqual(sweepSize(40, 350));
   });
 });

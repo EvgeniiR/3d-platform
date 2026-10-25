@@ -104,15 +104,16 @@ test('point-plane explanations keep named cues, one scale boundary and deliberat
   }
   expect(namedConstructions).toBeGreaterThan(0);
 
-  // The language switch reloads the saved lesson; it also resets deliberate answer reveal.
   await waitForSavedDraft(page, 'school-pyramid3-vertex-face-distance');
   await (await languageSelect(page)).selectOption('en');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.locator('.viewport canvas')).toBeVisible();
   await page.getByRole('button', { name: catalog['Разбор решения'], exact: true }).click();
   const card = walkthroughCard(page);
-  await expect(card.locator('.answer__hidden')).toBeVisible();
-  await card.getByRole('button', { name: catalog['Показать все шаги'], exact: true }).click();
+  // The language switch reloads the saved lesson: the matching disclosure the teacher left (every
+  // step and the answer shown) returns once the proof is validated afresh, now in English.
+  await expect(card.locator('.answer__value')).toBeVisible();
+  await expect(card.locator('.answer__hidden')).toHaveCount(0);
   const rows = card.locator('.steps > li');
   await expect(rows).not.toHaveCount(0);
   expect(await rows.count()).toBeLessThanOrEqual(4);
@@ -121,7 +122,5 @@ test('point-plane explanations keep named cues, one scale boundary and deliberat
     'Find the volume independently of the required distance',
   );
   await expect(card.getByTestId('walkthrough-step').locator('.step__note')).not.toContainText(/[А-Яа-яЁё]/);
-  await card.getByRole('button', { name: catalog['Показать ответ'], exact: true }).click();
-  await expect(card.locator('.answer__value')).toBeVisible();
   await expect(card.getByTestId('answer-refusal')).toHaveCount(0);
 });

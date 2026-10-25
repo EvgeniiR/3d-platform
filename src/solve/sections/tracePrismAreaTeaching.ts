@@ -133,7 +133,7 @@ export function tracePrismAreaTeachingModel(snapshot: ProofSnapshot, proof: Repl
               `${n.line(c.first)}\\parallel ${n.line(otherBase)},\\quad ${n.line(c.first)}\\subset (${n.plane(boundary.binding.plane)})`,
           ),
         );
-      baseRows.push(row(meet, (n) => `|\\sin ${s}^\\circ|>0,\\quad ${n.tex(c.point)}=(${n.line(c.first)})\\cap(${n.line(c.second)})`));
+      baseRows.push(row(meet, (n) => `|\\sin ${s}^\\circ|>0,\\quad ${n.tex(c.point)}=${n.line(c.first)}\\cap ${n.line(c.second)}`));
       baseRows.push(
         row(chord, () => `u_{${i + 1}}=\\sin(${a}^\\circ)=${literal(uVal)},\\quad r_{${i + 1}}=\\sin(${r}^\\circ)=${literal(rVal)}`),
       );

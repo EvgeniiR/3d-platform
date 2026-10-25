@@ -59,7 +59,7 @@
 
 .exploration__scroll {
   flex: 1;
-  min-height: 0;
+  min-height: 96px;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -78,38 +78,129 @@
   line-height: 1.35;
 }
 
-.exploration p,
-.exploration__event,
-.exploration__choice-hint {
+.exploration p {
   font-size: var(--fs-secondary);
   line-height: 1.45;
   color: var(--text-secondary);
 }
 
-.exploration__eyebrow,
-.exploration__event-kind {
+.exploration__eyebrow {
   font-weight: 650;
   color: var(--text-secondary);
 }
 
-.exploration__goal,
-.exploration__choices,
-.exploration__known,
-.exploration__obligations {
+.exploration__move {
+  flex: none;
+  max-height: 58%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 20px;
+  border-top: 2px solid var(--accent);
+  background: var(--panel);
 }
-.exploration__goal h3 {
+.exploration__move h3 {
   font-size: calc(24px * var(--exploration-scale));
 }
-
-.exploration__choice {
+.exploration__ways-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.exploration__ways,
+.exploration__crumbs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.exploration__crumbs {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.exploration__way {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+.exploration__way.is-selected {
+  border-color: var(--accent);
+  box-shadow: inset 4px 0 var(--accent);
+  background: var(--accent-soft);
+}
+.exploration__way-head {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 48px;
+  padding: 10px 12px;
+  text-align: start;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.exploration__way-head:disabled {
+  color: var(--text-disabled);
+  cursor: default;
+}
+.exploration__way-title {
+  font-weight: 650;
+  line-height: 1.35;
+}
+.exploration__way-needs {
+  font-size: var(--fs-secondary);
+  color: var(--text-secondary);
+}
+.exploration__way-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+.exploration__needs li {
+  padding: 4px 0;
+  font-size: var(--fs-secondary);
+}
+.exploration__need-state {
+  color: var(--text-secondary);
+}
+.exploration__new {
+  margin-inline-start: 8px;
+  padding: 2px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  font-size: var(--fs-secondary);
+  font-weight: 650;
+  color: var(--accent);
+}
+.exploration__outline,
+.exploration__tree,
+.exploration__tree ul {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  min-height: var(--target);
-  padding: 12px;
+}
+.exploration__tree ul {
+  margin-inline-start: 18px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--border);
+}
+.exploration__node-row {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px 10px;
   text-align: start;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -118,42 +209,94 @@
   font: inherit;
   cursor: pointer;
 }
-
-.exploration__choice.is-selected {
+li.exploration__node-row {
+  min-height: 0;
+  cursor: default;
+  border-style: dashed;
+}
+.exploration__node-row:disabled {
+  color: var(--text-secondary);
+  cursor: default;
+}
+.exploration__node--again > .exploration__node-row {
+  border-style: dashed;
+  color: var(--text-secondary);
+  cursor: default;
+}
+.exploration__node.is-target > .exploration__node-row,
+.exploration__node.is-fork > .exploration__node-row {
   border-color: var(--accent);
   box-shadow: inset 4px 0 var(--accent);
   background: var(--accent-soft);
 }
-
-.exploration__choice:disabled {
-  color: var(--text-disabled);
-  cursor: default;
-}
-.exploration__choice-title {
+.exploration__node-title {
   font-weight: 650;
-  line-height: 1.35;
 }
-
+.exploration__node-method {
+  font-size: var(--fs-secondary);
+  color: var(--text-secondary);
+}
+.exploration__chip {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: var(--fs-secondary);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.exploration__node-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.exploration__statement {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+}
+.exploration__notebook,
+.exploration__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.exploration__steps {
+  margin: 0;
+  padding-inline-start: 24px;
+  list-style: decimal;
+}
+.exploration__step > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-height: var(--target);
+  padding: 8px 4px;
+  cursor: pointer;
+}
+.exploration__step.is-latest {
+  padding: 4px 10px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+}
+.exploration__step-title {
+  font-weight: 650;
+}
 .exploration__goal-list,
 .exploration__footer-secondary,
+.exploration__search,
 .exploration__pending {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
-.exploration__count {
-  margin-inline-start: 6px;
-  color: var(--text-secondary);
-  font-size: var(--fs-secondary);
-}
 .exploration ul {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-.exploration__known li {
-  padding: 6px 0;
 }
 .exploration .formula--block {
   --formula-fit: 1;
@@ -185,23 +328,12 @@
   cursor: pointer;
 }
 
-.exploration__history {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin: 4px 0 0;
-  padding-inline-start: 24px;
-}
-.exploration__event > span {
-  display: block;
-}
-.exploration__event--perform > span:last-child {
-  color: var(--text);
-}
 .exploration__footer {
   border-top: 1px solid var(--border);
 }
-.exploration__footer > .btn,
+.exploration__footer > .btn {
+  flex: 1 1 auto;
+}
 .exploration__footer-secondary {
   width: 100%;
 }

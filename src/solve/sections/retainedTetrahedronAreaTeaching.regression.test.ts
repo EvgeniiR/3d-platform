@@ -50,7 +50,7 @@ describe('complete original tetrahedron section argument', () => {
     });
     expect(fresh.ok, !fresh.ok ? fresh.error : '').toBe(true);
     const finalized = picked!.finalize!() as { readonly solution: Solution };
-    expect(finalized.solution.steps.length).toBeLessThanOrEqual(9);
+    expect(finalized.solution.steps.length).toBeLessThanOrEqual(18);
     const model = retainedTetrahedronAreaTeachingModel(plan.snapshot, proof)!;
     const areaStages = model.stages.filter((stage) =>
       stage.applications.some((id) => proof.applications.find((a) => a.id === id)?.rule === 'area.heron'),

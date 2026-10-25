@@ -1,4 +1,5 @@
 import { teachingGroups } from '../claim/teachingGroups';
+import { techniquePartition } from '../planning/techniques/presentation';
 import { FACE_CENTRE_NOTES, faceCentreProfile } from '../templates/faceCentreBodies';
 import { generalDefinitionsProfile, generalDefinitionsNoteProfile } from '../templates/generalDefinitions';
 import { cosineLengthNoteProfile } from '../templates/cosineLength';
@@ -361,8 +362,10 @@ export function createSolidRenderPolicy(snapshots: readonly ProofSnapshot[]): Re
   return Object.freeze<RenderPolicy>({
     id: 'native-solid-base-height-v1',
     partition(proof) {
-      const snapshot = selected(proof),
-        groups = triangularPyramidGroups(snapshot, proof) ?? nativeSolidGroups(snapshot, proof),
+      const snapshot = selected(proof);
+      const technique = techniquePartition(proof, { rows: (apps) => solidBlockProfile(apps, snapshot, proof).rows });
+      if (technique) return technique;
+      const groups = triangularPyramidGroups(snapshot, proof) ?? nativeSolidGroups(snapshot, proof),
         archive = new Map(proof.applications.map((app) => [app.id, app]));
       if (proof.applications.some((app) => app.rule === 'volume.bipyramid-sum')) {
         const owner = teachingGroups(proof),

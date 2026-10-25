@@ -8,6 +8,7 @@ import { getMethodOptions } from './methods';
 import { solve } from './solvers';
 import type { Pt, Solution, SolveInput } from './types';
 import { templateScene } from '../test/scenes';
+import { sweepSize } from '../test/deep.testSupport';
 
 /**
  * The angle of a line with a plane by the volume method: `sin φ = d : PQ`, `d` by volumes.
@@ -66,6 +67,13 @@ const text = (solution: Solution): string => solution.steps.flatMap((step) => [.
 const sample = <T>(items: T[], limit: number): T[] =>
   items.length <= limit ? items : Array.from({ length: limit }, (_, index) => items[Math.floor((index * items.length) / limit)]);
 
+/**
+ * Lines and planes drawn per figure. The volume method searches a proof for every pair, so the 980 pairs of the deep tier
+ * (`DEEP=1`) take minutes; the default tier spreads 5 lines and 4 planes over the same lists, 140 pairs.
+ */
+const LINES = sweepSize(3, 14);
+const PLANES = sweepSize(3, 10);
+
 describe('the angle of a line with a plane by volumes', () => {
   it('answers like the coordinate method wherever it answers, and refuses with a reason elsewhere', () => {
     let answered = 0,
@@ -74,11 +82,11 @@ describe('the angle of a line with a plane by volumes', () => {
       const named = item.points.filter((point) => /^[A-Z]/.test(point.name));
       const lines = sample(
         named.flatMap((first, index) => named.slice(index + 1).map((second): Pt[] => [first, second])),
-        14,
+        LINES,
       );
       const planes = sample(
         named.flatMap((a, i) => named.slice(i + 1).flatMap((b, j) => named.slice(i + j + 2).map((c): Pt[] => [a, b, c]))),
-        10,
+        PLANES,
       );
       for (const line of lines)
         for (const plane of planes) {
@@ -100,9 +108,9 @@ describe('the angle of a line with a plane by volumes', () => {
           }
         }
     }
-    expect(answered).toBeGreaterThan(40);
+    expect(answered).toBeGreaterThan(sweepSize(5, 40));
     expect(refused).toBeGreaterThan(0);
-  }, 120_000);
+  }, sweepSize(120_000, 900_000));
 
   it('offers the volume method in the list for a task it answers and words the refusal for one it does not', () => {
     const cube = figure('cube', 'cube', { definition: 'edge', a: '4' }, []);

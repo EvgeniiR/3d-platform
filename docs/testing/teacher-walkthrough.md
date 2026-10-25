@@ -290,7 +290,7 @@ expects, by every method it offers, from the task book to the answer.
 2. Solve each by every method the task offers; compare the certificate under the words.
 3. Reveal the steps and the answer of each; open “Construct … in the drawing” for the
    construction and check that the sections and traces appear on the figure.
-4. On the polyhedron task, look at its edges inside the cube and at the words naming its kind.
+4. On the polyhedron task, look at its edges inside the cube (solid in front, dashed behind) and at its name in the list.
 5. Repeat one task of each kind on the classroom board profile without the keyboard.
 
 Look for: the words above the formula (the verdict, the ratios, the kind) at 1366×768 and

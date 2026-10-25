@@ -37,7 +37,7 @@ export function useClassVariantEdits(
   entries: SetEntry[] | null,
   onStore: (set: ClassVariantsSet | null, options?: { settings?: true }) => void | { payloadBytes: number; cloudFits: boolean },
 ) {
-  const { state, send, latest, task, cache, stored, settings } = core;
+  const { state, send, latest, task, adopted, cache, stored, settings } = core;
   const { count: field, operation: running } = state;
   const busy = running && running.kind !== 'again' ? running.kind : null;
   const again = running?.kind === 'again' ? running : null;
@@ -94,6 +94,7 @@ export function useClassVariantEdits(
 
   // What was under way, offered or said belongs to the task it was done for.
   useEffect(() => {
+    if (adopted) return;
     controller.current?.abort();
     send({ type: 'task-changed' });
   }, [task]);

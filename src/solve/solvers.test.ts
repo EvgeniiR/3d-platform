@@ -39,9 +39,9 @@ describe('angles', () => {
   });
 
   it('the angle between AB and AC₁ in a cube', () => {
-    // cos φ = 4·4/(4·4√3) = 1/√3 = √3/3
+    // cos φ = 4·4/(4·4√3) = 1/√3 = √3/3, tg φ = √2: the answer is written with the shortest function, arctg √2
     const tex = answer('angle-lines', { l1: [A, B], l2: [A, C1] });
-    expect(tex).toContain('\\operatorname{arccos}\\left(\\dfrac{\\sqrt{3}}{3}\\right)');
+    expect(tex).toContain('\\operatorname{arctg}\\left(\\sqrt{2}\\right) \\approx 54^\\circ44^{\\prime}');
   });
 
   it('parallel lines end the cosine step with the conclusion φ = 0°, not with cos φ = 1', () => {
@@ -102,14 +102,14 @@ describe('angles', () => {
   });
 
   it('the angle between the line AA₁ and the plane BDC₁', () => {
-    // n = (1;1;−1), sin φ = 4/(4√3) = √3/3
+    // n = (1;1;−1), sin φ = 4/(4√3) = √3/3, tg φ = √2/2: the answer is written with arctg
     const tex = answer('angle-line-plane', { line: [A, A1], plane: [B, D, C1] });
-    expect(tex).toContain('\\operatorname{arcsin}\\left(\\dfrac{\\sqrt{3}}{3}\\right)');
+    expect(tex).toContain('\\operatorname{arctg}\\left(\\dfrac{\\sqrt{2}}{2}\\right) \\approx 35^\\circ16^{\\prime}');
   });
 
   it('the angle between the base and the plane BDC₁', () => {
     const tex = answer('angle-planes', { plane1: [A, B, C], plane2: [B, D, C1] });
-    expect(tex).toContain('\\operatorname{arccos}\\left(\\dfrac{\\sqrt{3}}{3}\\right)');
+    expect(tex).toContain('\\operatorname{arctg}\\left(\\sqrt{2}\\right) \\approx 54^\\circ44^{\\prime}');
   });
 
   it('the dihedral angle at the edge AB between the base and a lateral face is 90°', () => {

@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
   chooseMethod,
+  exitWalkthrough,
   clickScene,
   expectMethod,
   expectMethodAvailable,
@@ -13,6 +14,7 @@ import {
   stepRows,
   waitForScene,
   waitForStoredWork,
+  walkthroughCard,
   walkthroughEntry,
 } from './helpers';
 
@@ -77,10 +79,14 @@ test('a line parallel to a plane: the claim is proved, the answer stays hidden u
     /^\\overrightarrow\{AA_\{1\}\}=1\\cdot \\overrightarrow\{DD_\{1\}\}\+0\\cdot \\overrightarrow\{DC_\{1\}\},\\ A\\notin DD_\{1\}C_\{1\}/,
   );
 
-  // The board after a reload: the kind and both fields are there, and the answer is not.
+  // The board after a reload: the walkthrough returns with the answer the teacher had shown, and
+  // once it is left the kind and both fields are there with no answer on the task column.
   await waitForStoredWork(page);
   await page.reload();
   await waitForScene(page);
+  await expect(walkthroughCard(page)).toBeVisible();
+  await expect(page.getByTestId('answer-words')).toHaveText('Прямая AA₁ параллельна плоскости DD₁C₁');
+  await exitWalkthrough(page);
   await expect(page.getByLabel('Что найти')).toHaveValue('prove-line-plane-parallel');
   await openTaskFields(page);
   await expect(slot(page, 'Прямая').locator('.chip')).toHaveCount(2);

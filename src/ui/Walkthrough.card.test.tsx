@@ -15,7 +15,7 @@ import { run } from '../test/storeHarness';
 
 afterEach(cleanup);
 
-const PRISM = LIBRARY.find((task) => task.id === 'school-prism3-quarter-edge')!;
+const PRISM = LIBRARY.find((task) => task.id === 'school-prism3-oblique-plane-distance')!;
 
 function solvedPrism(): AppState {
   return run(createInitialState(), { type: 'load-library-task', task: PRISM }, { type: 'solve' });

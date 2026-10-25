@@ -31,7 +31,7 @@ export function SeveralObjectsInspector(
   const [confirm, setConfirm] = useState<ObjectAction | null>(null);
   const help = useExplanation();
   const actions = multiObjectActions({ state, faces: props.faces, projectionBase: props.projectionBase }, selections);
-  const names = selections.map((selection) => describeSelection(state.scene, props.faces, selection) ?? tr('Недоступный объект'));
+  const names = selections.map((selection) => describeSelection(state.scene, props.faces, selection, state) ?? tr('Недоступный объект'));
   const run = (action: ObjectAction): void => {
     if (action.confirm) {
       setConfirm(action);

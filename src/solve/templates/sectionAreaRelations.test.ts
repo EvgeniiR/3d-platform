@@ -118,7 +118,7 @@ describe('area relation fragments from closed actual typed hypotheses', () => {
     const f = fragmentFixture(snapshot, inputs, binding, sectionAreaParallelBases),
       fragment = verify(f);
     expect(fragment.lines).toHaveLength(9);
-    expect(fragment.lines[1]).toBe('H\\in (AB)');
+    expect(fragment.lines[1]).toBe('H\\in AB');
     expect(fragment.lines[2]).toBe('DH\\perp BA');
     expect(fragment.lines.at(-1)).toBe(`S_{ABCD}=${((4 + width) * 3) / 2}`);
     if (width === 4) expect(fragment.lines[7]).not.toContain('4+4');

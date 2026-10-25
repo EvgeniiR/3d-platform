@@ -9,6 +9,10 @@ import { createSectionRenderPolicy } from './renderPolicy';
 import { sectionTeachingModel } from './teachingModel';
 import { renderSectionSolution } from './templates';
 import { teachingFixture } from './teaching.testSupport';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 afterEach(() => setAppLocale('ru'));
 
@@ -29,7 +33,7 @@ describe('checked section teaching stages', () => {
     expect(plan.cost).toBe(f.proof.cost);
     expect(plan.cost).toBe(cost);
     const before = JSON.stringify(f.proof.applications, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       const { solution, rendered } = renderSectionSolution(f.snapshot, f.proof, SECTION_RULES, f.recipe, policy, plan);
       expect(new Set(Object.values(rendered.diagnostics).flat())).toEqual(new Set(f.proof.applications.map((a) => a.id)));

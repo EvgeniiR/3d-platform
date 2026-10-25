@@ -134,7 +134,7 @@ export const createRegularExtensionTemplate: AngleTemplateFactory = (snapshot, p
       );
       title ||= tr('Центральный угол {{0}}', [[binding.first, binding.centre, binding.second].map(plain).join('')]);
       lines.push(
-        `${named ? '\\theta=' : ''}${label}=\\dfrac{${k}\\cdot360^\\circ}{${n}}`,
+        `${named ? '\\theta=' : ''}${label}=\\dfrac{${k === 1 ? '' : `${k}\\cdot`}360^\\circ}{${n}}`,
         `${label}=${angleAnswer('arccos', cos).tex}`,
         `\\cos ${label}=${radToTex(cos)}`,
       );
@@ -170,9 +170,7 @@ export const createRegularExtensionTemplate: AngleTemplateFactory = (snapshot, p
           `${chord}^{2}=${radToTex(output.value)}`,
           `${chord}=${rootValue(output.value).tex}`,
         );
-        notes.push(
-          tr('Радиусы к концам хорды равны; применяем теорему косинусов с уже доказанным центральным углом и найденным радиусом.'),
-        );
+        notes.push(tr('Радиусы к концам хорды равны; применяем теорему косинусов с центральным углом и найденным радиусом.'));
       }
     } else if (binding.kind === 'regular.radius') {
       const used = radiusUse(app, needed);
@@ -196,7 +194,7 @@ export const createRegularExtensionTemplate: AngleTemplateFactory = (snapshot, p
           `${r}^{2}=${radToTex(radius.value)}`,
         );
         if (used.radius) lines.push(`${r}=${rootValue(radius.value).tex}`);
-        notes.push(tr('Радиусы к вершинам равны. Теорема косинусов с доказанным центральным углом выражает радиус через сторону.'));
+        notes.push(tr('Радиусы к вершинам равны. Теорема косинусов с центральным углом выражает радиус через сторону.'));
         segments.push(side.segment, [binding.centre, binding.vertex]);
       }
       if (binding.sideMidpoint && (used.inradius || used.perpendicular)) {

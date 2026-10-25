@@ -33,6 +33,9 @@ export interface AnglePlanRecipe {
   readonly ruleIds: readonly RuleId[];
   readonly demands: readonly RuleDemand[];
   readonly route?: RouteCode;
+  /** Set by a technique whose argument needs a fourth constructed point or a larger proposal share; the other plans keep the defaults. */
+  readonly auxiliaryAllowance?: 4;
+  readonly proposalAllowance?: number;
 }
 export interface AngleStrategyInput {
   readonly question: AngleQuestion;

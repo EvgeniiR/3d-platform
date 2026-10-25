@@ -16,6 +16,7 @@ import { prepareMeasure } from './prepare';
 import { measureGoal, measureGoalPolicy, solveMeasure, solvePreparedMeasure } from './solve';
 import { renderMeasureSolution } from './templates';
 import type { MeasureKind } from './types';
+import { withTechniques } from '../planning/techniques/registry';
 
 function book(id: string) {
   const task = findLibraryTask(id)!;
@@ -48,7 +49,7 @@ describe('native measure proof roots and shared presentation', () => {
     ['school-box-corner-tetrahedron', '576', 3],
   ] as const)('proves and independently replays the actual %s target', (id, squared, maxBlocks) => {
     const { input, kind, task } = book(id),
-      prepared = prepareMeasure(kind, input);
+      prepared = withTechniques([], () => prepareMeasure(kind, input));
     expect(prepared.status).toBe('ready');
     if (prepared.status !== 'ready') throw Error(prepared.reason);
     const outcome = solvePreparedMeasure(prepared);

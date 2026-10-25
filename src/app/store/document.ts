@@ -23,6 +23,7 @@ import { defaultModeFor, modeForView } from './modes';
 import { hasProvisionalConstructionPoint } from './pending';
 import { emptySlots, firstIncompleteSlot } from './slots';
 import { settledTransientState } from './transactions';
+import { defaultMethodFor } from '../../solve/methodSupport';
 import type { AppState, Handlers } from './types';
 
 export type DocumentAction =
@@ -133,6 +134,7 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     templateError: null,
     taskKind: kind,
     solutionMethod: document.solutionMethod,
+    methodDefaulted: false,
     solutionRoute: document.solutionRoute,
     classVariants: document.classVariants ?? null,
     solutionProgress: document.solutionProgress ?? null,
@@ -222,6 +224,7 @@ export const documentHandlers: Handlers<DocumentAction> = {
       templateError: null,
       taskKind: action.task.kind,
       solutionMethod: loaded.loaded.method,
+      methodDefaulted: true,
       // A task of the book may pin the route its textbook argument takes.
       solutionRoute: loaded.loaded.route,
       classVariants: null,
@@ -261,7 +264,8 @@ export const documentHandlers: Handlers<DocumentAction> = {
       documentId: createDocumentId(),
       revision: 1,
       scene,
-      solutionMethod: 'coordinate',
+      solutionMethod: defaultMethodFor(state.taskKind),
+      methodDefaulted: true,
       solutionRoute: undefined,
       classVariants: null,
       solutionProgress: null,

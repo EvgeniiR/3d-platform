@@ -22,6 +22,7 @@ import type {
 import { equalityChainTex, productSubstitutionTex, ratioSubstitutionTex } from '../helpers';
 import { planeWritingOrder, writtenOrderOf } from '../claim/planes';
 import { consumedSlots } from '../claim/replay';
+import { boxEdgesNote, boxFacesNote, isCubeFigure } from '../boxWording';
 
 export { consumedSlots };
 
@@ -232,7 +233,7 @@ export function createMathNames(naming: NamingContext, onUse?: (point: PointId) 
  * A substituted formula ends with its value: the class reads `OD^{2}=36-12=24` and checks the
  * subtraction on the board instead of trusting the root that follows.
  */
-function closedOn(substituted: string, value: string): string {
+export function closedOn(substituted: string, value: string): string {
   return substituted.endsWith(`=${value}`) ? substituted : `${substituted}=${value}`;
 }
 
@@ -427,7 +428,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         notes.push(
           tr(
             binding.vertex === o
-              ? 'Сторона, лежащая против прямого угла, была бы гипотенузой и превышала бы боковую сторону. Доказанное неравенство это исключает.'
+              ? 'Сторона, лежащая против прямого угла, была бы гипотенузой и превышала бы боковую сторону. Неравенство это исключает.'
               : 'Прямой угол при основании сделал бы одну из равных боковых сторон гипотенузой, а другую — катетом. Гипотенуза строго больше катета, поэтому это невозможно.',
           ),
         );
@@ -456,7 +457,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         title = tr('Исключение прямого угла');
         add(`${line([binding.at, binding.a])}^2+${line([binding.at, binding.b])}^2\\ne ${line([binding.a, binding.b])}^2`);
         add(`${line([binding.at, binding.a])}\\not\\perp ${line([binding.at, binding.b])}`);
-        notes.push(tr('Для прямого угла необходимо равенство Пифагора. Доказанные квадраты сторон этому равенству не удовлетворяют.'));
+        notes.push(tr('Для прямого угла необходимо равенство Пифагора. Квадраты сторон этому равенству не удовлетворяют.'));
         break;
       }
       case 'relation.equidistant-axis': {
@@ -531,11 +532,9 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
       case 'definition.regular-base':
         if (binding.kind === 'definition.box')
           notes.push(
-            tr(
-              neededOutputs(app).some((claim) => claim.kind === 'line-perp-plane')
-                ? 'Грани прямоугольного параллелепипеда — прямоугольники; боковые рёбра перпендикулярны плоскостям оснований.'
-                : 'Рёбра прямоугольного параллелепипеда при одной вершине перпендикулярны; противоположные рёбра равны и параллельны.',
-            ),
+            neededOutputs(app).some((claim) => claim.kind === 'line-perp-plane')
+              ? boxFacesNote(isCubeFigure(snapshot.figure))
+              : boxEdgesNote(isCubeFigure(snapshot.figure)),
           );
         if (binding.kind === 'definition.prism')
           notes.push(tr('Прямая призма: боковые рёбра ⟂ основаниям; основания совмещаются переносом.'));
@@ -698,7 +697,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
       case 'pyramid.height-direction':
         title ||= tr('Высота {{0}} к плоскости ({{1}})', [plainLine(binding.apex, binding.centre), plainPlane(binding.base)]);
         add(`${line([binding.apex, binding.centre])}\\perp (${plane(binding.base)})`);
-        notes.push(tr('Высота правильной пирамиды проходит через доказанный центр основания.'));
+        notes.push(tr('Высота правильной пирамиды проходит через центр основания.'));
         break;
       case 'parallel.midpoint-transfer':
         add(
@@ -715,7 +714,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         const common = binding.first.some((point) => binding.second.includes(point));
         if (common) {
           const other = binding.second.find((point) => !binding.first.includes(point));
-          if (other) add(`${tex(other)}\\in (${line(binding.first)})`);
+          if (other) add(`${tex(other)}\\in ${line(binding.first)}`);
           // The note speaks of the points the row shows; a second segment that is the first shows none.
           notes.push(
             other
@@ -729,10 +728,27 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         add(`${line(binding.normal)}\\perp ${line(binding.second)}`);
         break;
       }
-      case 'metric.equal-segment':
-        add(equalityChainTex([line(binding.second), line(binding.first), rootValue(squared(...binding.second)).tex]));
-        notes.push(tr('Равенство длин отрезков уже доказано; используем известную длину одного из них.'));
+      case 'metric.equal-segment': {
+        // Several transfers of one step print as one chain per length: `A₁D=A₁B=BD=6√2`.
+        const batch = snapshot.section ? [] : block.applications.filter((member) => member.binding.kind === 'metric.equal-segment');
+        if (batch.length > 1) {
+          if (batch[0] !== app) break;
+          const chains: { names: string[]; value: string }[] = [];
+          for (const member of batch) {
+            if (member.binding.kind !== 'metric.equal-segment') continue;
+            const value = rootValue(squared(...member.binding.second)).tex,
+              pair = [line(member.binding.second), line(member.binding.first)];
+            const chain = chains.find((entry) => entry.value === value && pair.some((name) => entry.names.includes(name)));
+            if (chain) chain.names.push(...pair.filter((name) => !chain.names.includes(name)));
+            else chains.push({ names: pair, value });
+          }
+          for (const chain of chains) add(`${chain.names.join('=')}=${chain.value}`);
+        } else add(equalityChainTex([line(binding.second), line(binding.first), rootValue(squared(...binding.second)).tex]));
+        // Beside another length argument of the step the sentence repeats what that argument already says.
+        if (!block.applications.some((other) => other !== app && other.rule.startsWith('metric.') && other.rule !== app.rule))
+          notes.push(tr('Отрезки равны, поэтому их длины совпадают.'));
         break;
+      }
       case 'distance.parallel-line':
         add(
           `${line(binding.line)}\\parallel ${line(binding.carrier)}\\subset (${plane(binding.plane)})`,
@@ -787,7 +803,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
             rootValue(output.value).tex,
           ]),
         );
-        notes.push(tr('Используем доказанное равенство расстояний до одной и той же плоскости.'));
+        notes.push(tr('Используем равенство расстояний до одной и той же плоскости.'));
         break;
       }
       case 'projection.foot-plane':
@@ -803,7 +819,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         add(
           equalityChainTex([distanceName(binding.point, binding.plane), line([binding.point, binding.foot]), rootValue(output.value).tex]),
         );
-        notes.push(tr('Расстояние до плоскости равно длине доказанного перпендикуляра с основанием в этой плоскости.'));
+        notes.push(tr('Расстояние до плоскости равно длине перпендикуляра с основанием в этой плоскости.'));
         break;
       }
       case 'area.right-triangle': {
@@ -824,7 +840,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
             rootValue(value).tex,
           ]),
         );
-        notes.push(tr('Доказанная перпендикулярность катетов позволяет вычислить площадь как половину их произведения.'));
+        notes.push(tr('Катеты перпендикулярны, поэтому площадь треугольника равна половине их произведения.'));
         break;
       }
       case 'area.base-altitude': {
@@ -851,8 +867,8 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         );
         notes.push(
           binding.triangle.includes(binding.foot)
-            ? tr('Доказанная перпендикулярность катетов позволяет вычислить площадь как половину их произведения.')
-            : tr('Площадь треугольника равна половине произведения основания на доказанную высоту к прямой основания.'),
+            ? tr('Катеты перпендикулярны, поэтому площадь треугольника равна половине их произведения.')
+            : tr('Площадь треугольника равна половине произведения основания на высоту к прямой основания.'),
         );
         break;
       }
@@ -874,7 +890,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         );
         notes.push(
           tr(
-            'Три доказанные длины сторон {{0}} равны, поэтому треугольник равносторонний. Его высота находится по Пифагору; площадь равна √3/4 квадрата стороны.',
+            'Длины сторон {{0}} равны, поэтому треугольник равносторонний. Его высота находится по Пифагору; площадь равна √3/4 квадрата стороны.',
             [binding.triangle.map(plain).join('')],
           ),
         );
@@ -892,9 +908,11 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
           `\\begin{aligned}16${name}^{2}&=2\\cdot ${x}\\cdot ${y}+2\\cdot ${y}\\cdot ${z}\\\\&\\quad+2\\cdot ${z}\\cdot ${x}-${powers[0]}\\\\&\\quad-${powers[1]}-${powers[2]}=${radToTex(radMul(radFromInt(16), areaValue(binding.triangle)))}\\end{aligned}`,
           `${name}^{2}=${radToTex(areaValue(binding.triangle))}`,
         );
+        // A triangle whose area is the answer is not left at the square.
+        if (app.id === proof.root.app) add(`${name}=${rootValue(areaValue(binding.triangle)).tex}`);
         notes.push(
           tr(
-            'Обозначим x={{0}}², y={{1}}², z={{2}}². Записываем формулу Герона через квадраты длин сторон и подставляем доказанные значения.',
+            'Обозначим x={{0}}², y={{1}}², z={{2}}². Записываем формулу Герона через квадраты длин сторон и подставляем найденные значения.',
             [plainLine(a, b), plainLine(b, c), plainLine(c, a)],
           ),
         );
@@ -940,7 +958,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         );
         notes.push(
           tr(
-            'К плоскости основания {{0}} проведена доказанная высота {{1}}. Объём пирамиды равен трети произведения площади основания на эту высоту.',
+            'К плоскости основания {{0}} проведена высота {{1}}. Объём пирамиды равен трети произведения площади основания на эту высоту.',
             [binding.base.map(plain).join(''), plainLine(binding.apex, binding.foot)],
           ),
         );
@@ -1019,7 +1037,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         );
         notes.push(
           tr(
-            'Берём основание в заданной плоскости. Объём того же тетраэдра и площадь основания уже доказаны; выражаем искомую высоту из формулы объёма.',
+            'Берём основание в заданной плоскости. Объём того же тетраэдра и площадь основания найдены; выражаем искомую высоту из формулы объёма.',
           ),
         );
         break;
@@ -1121,7 +1139,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
           ),
         );
         if (needsLengthRoot()) add(`${leg}=${rootValue(squared(binding.at, binding.b)).tex}`);
-        notes.push(tr('При доказанном прямом угле по Пифагору вычитаем квадрат известного катета из квадрата гипотенузы.'));
+        notes.push(tr('Треугольник прямоугольный; по теореме Пифагора вычитаем квадрат известного катета из квадрата гипотенузы.'));
         break;
       }
       case 'metric.pythagoras': {
@@ -1137,7 +1155,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         else if (presentation.compactCalculations) add(letters, `${substituted},\\quad ${root}`);
         else add(letters, substituted, root);
         title ||= tr('Теорема Пифагора');
-        if (!has('metric.right-triangle-altitude')) notes.push(tr('При доказанном прямом угле применяем теорему Пифагора.'));
+        if (!has('metric.right-triangle-altitude')) notes.push(tr('Треугольник прямоугольный; по теореме Пифагора.'));
         break;
       }
       case 'metric.right-triangle-altitude': {

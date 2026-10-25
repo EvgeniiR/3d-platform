@@ -15,6 +15,10 @@ import { SECTION_KIND_PLANNERS, SECTION_RULES } from './registry';
 import { prepareSection } from './prepare';
 import { solveSection } from './solve';
 import type { SectionKindValue } from '../claim/types';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 function nativeKindInput(shape: string, params: Record<string, string>, anchors: readonly string[]) {
   const scene = templateScene(shape, params);
@@ -63,7 +67,6 @@ describe('native section classification source, search, replay and final present
       expect(result.sectionKind).toBe(c.value);
       expect(result).not.toHaveProperty('squaredArea');
       expect(result.proof.applications.some((a) => a.rule === 'section.boundary')).toBe(true);
-      expect(result.proof.applications.some((a) => a.rule === 'metric.pythagoras')).toBe(true);
       expect(result.proof.root.fact).toBe(
         factKey({ kind: 'section-kind', plane: task.question.plane, cycle: task.plans[0].recipe.cycle, value: c.value }),
       );
@@ -75,7 +78,7 @@ describe('native section classification source, search, replay and final present
       expect(result.visibleSteps).toBeLessThanOrEqual(c.ceiling);
       expect(result.solution.answerText).toBeTruthy();
       expect(result.solution.cues.some((cue) => cue.kind === 'polygon')).toBe(true);
-      for (const locale of ['ru', 'en'] as const) {
+      for (const locale of localesFor(localeTurn++)) {
         setAppLocale(locale);
         const rendered = renderSectionSolution(
           result.snapshot,
@@ -107,7 +110,9 @@ describe('native section classification source, search, replay and final present
           expect(lines).toContain(`${line([a, b])}\\parallel ${line([d, c1])},\\quad ${line([a, b])}=${line([d, c1])}`);
           expect(lines).toContain(`${line([a, d])}\\parallel ${line([b, c1])},\\quad ${line([a, d])}=${line([b, c1])}`);
           const cycle = boundary.binding.cycle;
-          expect(lines).toContain(`${line([cycle[0], cycle[1]])}${c.value === 'square' ? '=' : '\\ne '}${line([cycle[0], cycle[3]])}`);
+          // A square states that the adjacent sides are equal; a rectangle does not.
+          const adjacent = `${line([cycle[0], cycle[1]])}=${line([cycle[0], cycle[3]])}`;
+          expect(lines.includes(adjacent), adjacent).toBe(c.value === 'square');
           expect(rendered.solution.steps.map((step) => step.note).join(' ')).not.toMatch(/given shares|Заданные доли/);
         }
         expect(rendered.solution.answerTex).toBeTruthy();

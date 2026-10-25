@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { ScenePicker, hoverKey, type PickedHit } from './picker';
+import { ANY_PICK, ScenePicker, hoverKey, type PickedHit } from './picker';
 import type { RenderFigure } from './renderFigure';
 import type { PickKind } from './view';
 
@@ -22,7 +22,7 @@ const figure = {
   bodies: [],
 } as unknown as RenderFigure;
 
-function setup(options: { folded?: boolean; fill?: boolean } = {}) {
+function setup(options: { folded?: boolean; fill?: boolean; shell?: boolean; cut?: boolean } = {}) {
   const camera = new THREE.PerspectiveCamera(40, WIDTH / HEIGHT, 0.1, 100);
   camera.position.set(1, -4, 5);
   camera.lookAt(1, 1, 0);
@@ -35,6 +35,16 @@ function setup(options: { folded?: boolean; fill?: boolean } = {}) {
   face.userData = { kind: 'face', ids: ['A', 'B', 'C', 'D'], corners: [] };
   face.updateMatrixWorld();
   pickGroup.add(face);
+  // The fill of a polyhedron on points lies behind the face, as an inner body does; a section's fill in front of it.
+  const area = (userData: Record<string, unknown>, z: number) => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }));
+    mesh.position.set(1, 1.5, z);
+    mesh.userData = userData;
+    mesh.updateMatrixWorld();
+    pickGroup.add(mesh);
+  };
+  if (options.shell) area({ kind: 'polyhedron', id: 'oct' }, -1);
+  if (options.cut) area({ kind: 'section', id: 'cut', area: true }, 0.5);
   const picker = new ScenePicker({
     element,
     pickGroup,
@@ -89,6 +99,23 @@ describe('ScenePicker', () => {
     expect(off.picker.pick(off.screen(1, 1.2), ['face'])).toBeNull();
   });
 
+  it('takes the fill of a polyhedron on points ahead of the face in front of it, and only while the fill is shown', () => {
+    const on = setup({ shell: true });
+    expect(on.picker.pick(on.screen(1, 1.2), ['polyhedron', 'face'])).toMatchObject({ kind: 'polyhedron', id: 'oct' });
+    expect(on.picker.pick(on.screen(1, 1.2), ANY_PICK)).toMatchObject({ kind: 'polyhedron', id: 'oct' });
+    // The modes that place points do not list it, so a point can still be put on the face over the inner body.
+    expect(on.picker.pick(on.screen(1, 1.2), ['point', 'segment', 'circle', 'face', 'body'])).toMatchObject({ kind: 'face' });
+    const off = setup({ shell: true, fill: false });
+    expect(off.picker.pick(off.screen(1, 1.2), ['polyhedron'])).toBeNull();
+    expect(off.picker.pick(off.screen(1, 1.2), ANY_PICK)).toBeNull();
+  });
+
+  it('lets a section fill in front of it win, and a line over it stay a line', () => {
+    const { picker, screen } = setup({ shell: true, cut: true });
+    expect(picker.pick(screen(1, 1.2), ANY_PICK)).toMatchObject({ kind: 'section', id: 'cut' });
+    expect(setup({ shell: true }).picker.pick(setup({ shell: true }).screen(1, 0), ANY_PICK)).toMatchObject({ kind: 'segment' });
+  });
+
   it('hits nothing while the figure is unfolded', () => {
     const { picker, screen } = setup({ folded: true });
     expect(picker.pick(screen(2, 2), ALL)).toBeNull();
@@ -103,6 +130,7 @@ describe('hoverKey', () => {
     expect(hoverKey(segment, null)).toEqual({ kind: 'segment', id: 'AB' });
     expect(hoverKey({ kind: 'circle', id: 'c1', at }, null)).toEqual({ kind: 'circle', id: 'c1' });
     expect(hoverKey({ kind: 'point', id: 'A' }, null)).toEqual({ kind: 'point', id: 'A' });
+    expect(hoverKey({ kind: 'polyhedron', id: 'oct', at }, null)).toEqual({ kind: 'polyhedron', id: 'oct' });
   });
 
   it('names a face by its vertices in any order', () => {

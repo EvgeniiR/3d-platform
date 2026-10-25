@@ -1,4 +1,5 @@
 import { cubeEdgesTitle } from '../templates/inverseDimensions';
+import { techniquePartition } from '../planning/techniques/presentation';
 import { createSimilarityDivisionTemplate } from '../templates/similarityDivision';
 import { createSectionMetricDirectionTemplate, sectionMetricDirectionProfile } from '../templates/sectionMetricDirections';
 import { axialGeometryTeaching, axialGeometryParagraph } from './axialGeometryTeaching';
@@ -29,7 +30,7 @@ import type {
   Application,
 } from '../claim/types';
 import type { Cue, CueColor } from '../types';
-import { productSubstitutionTex } from '../helpers';
+import { productSubstitutionTex, segmentLengthsTitle } from '../helpers';
 import { createMathTemplate, createMathNames, consumedSlots } from '../templates/math';
 import {
   groupPointPlaneBlocks,
@@ -52,6 +53,7 @@ import { buildRenderPlan, renderProof } from '../claim/render';
 import type { RuleRegistry } from '../claim/types';
 import type { Solution } from '../types';
 import type { PointPlaneRoles } from './strategies';
+import { boxAdjacentNote, isCubeFigure } from '../boxWording';
 
 /** Labels are assigned from semantic point identities before any sentence is rendered. */
 function pointPlaneWording(locale: AppLocale = appLocale()) {
@@ -113,7 +115,7 @@ interface SquareSection {
 /** A locale-independent presentation partition, also used to rank partial proof DAGs. */
 export const POINT_PLANE_RENDER_POLICY: RenderPolicy = {
   id: 'point-plane-school-blocks-v2',
-  partition: (proof) => axialGeometryTeaching(proof)?.stages ?? lateralVolumeTeaching(proof)?.stages ?? null,
+  partition: (proof) => techniquePartition(proof) ?? axialGeometryTeaching(proof)?.stages ?? lateralVolumeTeaching(proof)?.stages ?? null,
   group: groupPointPlaneBlocks,
   split(block, proof) {
     const axial = axialGeometryTeaching(proof);
@@ -431,7 +433,7 @@ export function createPointPlaneTemplate(
       add(...fragment.lines);
       const trihedron = block.applications.map((member) => member.binding).find((binding) => binding.kind === 'volume.trirectangular');
       if (binding.kind === 'definition.box' && trihedron?.kind === 'volume.trirectangular')
-        notes.push(tr('В прямоугольном параллелепипеде смежные рёбра перпендикулярны; противоположные равны и параллельны.'));
+        notes.push(boxAdjacentNote(isCubeFigure(snapshot.figure), ';'));
       else notes.push(...fragment.notes);
       return fragment;
     });
@@ -529,8 +531,7 @@ export function createPointPlaneTemplate(
         .filter((app) => app.rule.startsWith('metric.') || app.rule === 'regular.radius' || app.rule === 'regular.side-altitude')
         .flatMap((app) => neededOutputs(app))
         .filter((claim) => claim.kind === 'length-sq');
-      if (segments.length)
-        title = tr('Длины отрезков {{0}}', [[...new Set(segments.map((claim) => claim.segment.map(plain).join('')))].join(', ')]);
+      if (segments.length) title = segmentLengthsTitle(segments.map((claim) => claim.segment.map(plain).join('')));
     }
     // A construction block explains its geometric descendants once, in mathematical sentences.
     const elementarySection = block.applications.every(
@@ -603,7 +604,7 @@ export function createPointPlaneTemplate(
           (app) => app.rule === 'source.admit' || app.rule.startsWith('definition.') || app.rule.startsWith('incidence.'),
         )
       )
-        title = tr('Длины отрезков {{0}}', [given.flatMap((group) => group.segments.map((segment) => plainLine(...segment))).join(', ')]);
+        title = segmentLengthsTitle(given.flatMap((group) => group.segments.map((segment) => plainLine(...segment))));
     }
     // A step that only reads the distance from a proved foot says so, whatever the figure.
     if (!title && (has('distance.from-foot') || has('distance.perpendicular'))) title = tr('Расстояние до плоскости');

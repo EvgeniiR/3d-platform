@@ -8,6 +8,7 @@ import { prepareMeasure } from './prepare';
 import { solveMeasure } from './solve';
 import * as searchModule from '../claim/search';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
+import { withTechniques } from '../planning/techniques/registry';
 
 // Preparation properties use semantic definitions; no solver search is needed.
 describe('finite authored-division measure admission', () => {
@@ -62,7 +63,7 @@ describe('finite authored-division measure admission', () => {
         ['w', 'v', 'u'],
       ]) {
         const input = assembleSolveInput({ scene, taskKind: 'triangle-area', slots: { tri: vertices } });
-        const prepared = prepareMeasure('triangle-area', { ...input, chapter: 'volumes' });
+        const prepared = withTechniques([], () => prepareMeasure('triangle-area', { ...input, chapter: 'volumes' }));
         expect(prepared.status).toBe('ready');
         if (prepared.status !== 'ready') throw Error(prepared.reason);
         expect(prepared.context.chapter).toBe('volumes');
@@ -90,7 +91,7 @@ describe('finite authored-division measure admission', () => {
       // Unequal shares have no native division recipe; only the goal-driven measured sides (Heron) serve them,
       // and the answer is the exact area of the coordinates.
       const unequal = assembleSolveInput({ scene, taskKind: 'triangle-area', slots: { tri: ['u', 'v', 'w'] } });
-      const prepared = prepareMeasure('triangle-area', unequal);
+      const prepared = withTechniques([], () => prepareMeasure('triangle-area', unequal));
       if (prepared.status !== 'ready') throw Error(prepared.status);
       expect(prepared.plans.map((plan) => plan.recipe.id)).toEqual(['goal.measured-triangle']);
       const outcome = solveMeasure('triangle-area', unequal);

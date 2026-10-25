@@ -36,6 +36,7 @@ import { HEXAGON_RADIUS_NOTE, solidCentreUsesPrintedMidpoint, solidHexagonRadius
 import type { SolidQuestion } from './types';
 import { compactNativeFragment, nativeMathPresentation } from './nativePresentation';
 import { compactTriangularPyramid, triangularPyramidPresentation } from './triangularPyramidTeaching';
+import { segmentLengthsTitle } from '../helpers';
 
 /** Whole-body perpendicular rows keep their elementary wording; only a sub-segment of a normal needs its own row. */
 const parallelNormalTemplate: typeof createSectionMetricDirectionTemplate = (snapshot, proof, math) => {
@@ -201,7 +202,7 @@ export function createSolidMathTemplate(snapshot: ProofSnapshot, proof: Replayed
         if (app.binding.kind !== 'metric.equal-segment') throw Error('Missing equal-length transfer');
         return names.plainLine(...app.binding.second);
       });
-      title = tr('Длины отрезков {{0}}', [[...new Set(lengths)].join(', ')]);
+      title = segmentLengthsTitle(lengths);
     }
     for (const fragment of fragments) {
       fragment.segments.forEach((line) => segments.set(stableKey(canonicalLine(line)), line));

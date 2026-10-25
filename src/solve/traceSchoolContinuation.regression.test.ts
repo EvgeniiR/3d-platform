@@ -19,7 +19,7 @@ describe('public trace continuation acceptance', () => {
       if (!result.ok) throw Error(result.error);
       expect(result.solution.argument).toBe('school');
       expect(result.diagnostics?.kind).toBe('semantic-proof');
-      expect(result.solution.steps.length).toBeLessThanOrEqual(id === 'cube-section-hexagon' ? 11 : 5);
+      expect(result.solution.steps.length).toBeLessThanOrEqual(id === 'cube-section-hexagon' ? 17 : 5);
       expect(result.search?.outcome).toBe('proved');
     },
   );

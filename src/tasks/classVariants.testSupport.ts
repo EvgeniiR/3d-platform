@@ -210,10 +210,6 @@ export const REFUSED_BY_ID: Record<string, Expected> = Object.fromEntries([
   ...refuse('too-few', 'the answer is a table angle (60°) for the original proportions only; the others give arccos(…)', [
     'pyramid-dihedral-base',
   ]),
-  // The comparison of the solution steps: a value that is rational in the original must stay rational.
-  ...refuse('too-few', 'the cosine is rational (or a table angle) only for special proportions; the others give arccos of a root', [
-    'school-pyramid4-base-dihedral',
-  ]),
 ]);
 
 /**

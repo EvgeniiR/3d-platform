@@ -8,7 +8,7 @@ import type { SlotValue, SolutionMethod, TaskKind } from '../solve/types';
 import type { StoredSolutionProgress } from './solutionProgressTypes';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 28 as const;
+export const DOCUMENT_VERSION = 30 as const;
 
 /**
  * What the central column shows. How many panels is a separate question, `withFigure`.

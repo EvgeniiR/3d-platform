@@ -1,11 +1,13 @@
 /** Deduplicate a finite mathematical candidate set before allocating its shared search budget. */
 import { compare, immutable, stableKey } from '../claim/identity';
+import { disabledRecipe, planMeaning } from './techniques/legacy';
 
 export function recipeAlternatives<T extends { readonly id: string }>(candidates: readonly (T | null | undefined)[]): readonly T[] {
   const distinct = new Map<string, T>();
   for (const candidate of candidates) {
-    if (!candidate) continue;
-    const { id, ...meaning } = candidate;
+    if (!candidate || disabledRecipe(candidate.id)) continue;
+    const { id } = candidate,
+      meaning = planMeaning(candidate);
     const key = stableKey(meaning),
       existing = distinct.get(key);
     if (!existing || compare(id, existing.id) < 0) distinct.set(key, candidate);
@@ -13,7 +15,8 @@ export function recipeAlternatives<T extends { readonly id: string }>(candidates
   const groups = new Map<string, Map<string, T>>();
   for (const candidate of distinct.values()) {
     if (!candidate) continue;
-    const { id, ...meaning } = candidate;
+    const { id } = candidate,
+      meaning = planMeaning(candidate);
     const alternatives = groups.get(id) ?? new Map<string, T>();
     alternatives.set(stableKey(meaning), candidate);
     groups.set(id, alternatives);

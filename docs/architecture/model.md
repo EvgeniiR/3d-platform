@@ -53,9 +53,14 @@ derived from the sorted set (D-039), and its faces are recomputed by the same ex
 pass (D-030). An object that spans no body stays in the document with the reason, like a section
 that misses the figure (D-092, D-069). It is drawn and measured and is not a figure: no sections,
 net, face picking or points on its surface (D-001), and the figure's own capabilities never read
-it. Its sides join the render model as derived segments so every drawing and the hit test take
-them with the other lines. Its kind, volume and surface area are answered from its own inspector
-(see «Solvers and visualization» in [solver.md](solver.md)). A transverse section can construct both side polyhedra from the exact section corners and the original hull vertices as one undoable action; a contact or a supporting face does not create a body of zero volume.
+it. It is drawn as a body: its sides join the render model as derived segments with its own colour and are
+dashed by its own faces (and by a body that contains it), and its faces are a translucent fill that
+follows "Fill surfaces". It is named by its exact kind except where a task asks the kind. A cube or
+a rectangular cuboid is built on a rectangle of the scene from "Add construction" → "Solid": four
+`normal-offset` points (one definition, the same planner behind button and reducer, D-072) plus the
+polyhedron. Its kind, volume and surface area are answered from its own inspector
+(see «Solvers and visualization» in [solver.md](solver.md)).
+A transverse section can construct both side polyhedra from the exact section corners and the original hull vertices as one undoable action; a contact or a supporting face does not create a body of zero volume.
 
 The model is `src/model/`, exact operations are in `src/geometry/`, and the scene representation
 is built by `src/app/workspaceView/renderFigure.ts`.

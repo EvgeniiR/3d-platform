@@ -141,6 +141,12 @@ describe('checked native section Explorer enrollment', () => {
     check(JSON.stringify(view.choices)).not.toContain('"value"');
     check(JSON.stringify(view.choices)).not.toContain('section.area-rectangle');
     check(view.openGoals[0].presentation?.title).toContain('плоскостью');
+    // Titles open with a lower-case word like the generic provider's; a goal says whether it calculates or establishes.
+    check(view.openGoals[0].presentation).toMatchObject({ operation: 'calculate', title: expect.stringMatching(/^площадь /) });
+    check(view.choices.every((choice) => choice.presentation?.operation === 'calculate')).toBe(true);
+    check(new Set(view.choices.map((choice) => choice.way)).size).toBe(view.choices.length);
+    check(view.choices.map((choice) => choice.requiresKnown.length)).toEqual(view.choices.map((choice) => choice.requires.length));
+    check(view.outline?.nodes.map((node) => node.status)).toEqual(['choose-method']);
     const root = view.state,
       staleRootChoice = view.choices[0].ref;
     let sequence = 1;
@@ -304,6 +310,33 @@ describe('checked native section Explorer enrollment', () => {
       expect(admitted.job.session.view()).toEqual({ ok: false, reason: 'cancelled' });
     } finally {
       admitted.job.cancel();
+    }
+  });
+
+  it('reports an exhausted capture allowance as capacity but lets cancellation outrank it', async () => {
+    const exhausted = (sequence: number, signal?: AbortSignal) => {
+      const limited = createNativeSectionExplorationOperation({
+        binding: { requestKey: 'fresh-box-section', workerEpoch: 1, sequence, locale: 'ru' },
+        wallMilliseconds: 30_000,
+        deadlineAt: performance.timeOrigin + performance.now() + 30_000,
+        limits: { qualification: { capture: { work: 0, bytes: 0 } } },
+        signal,
+      });
+      if (limited.status !== 'ready') throw Error(limited.reason);
+      return limited.operation;
+    };
+    for (const cancelled of [false, true]) {
+      const abort = new AbortController(),
+        admitted = await createNativeSectionExplorationJob({ request: request(), operation: operation(1) });
+      expect(admitted.status, admitted.status === 'ready' ? '' : admitted.reason).toBe('ready');
+      if (admitted.status !== 'ready') return;
+      try {
+        const limited = exhausted(2, abort.signal);
+        if (cancelled) abort.abort();
+        expect(await admitted.job.advance(limited)).toEqual({ ok: false, reason: cancelled ? 'cancelled' : 'capacity' });
+      } finally {
+        admitted.job.cancel();
+      }
     }
   });
 

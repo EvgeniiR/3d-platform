@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { rat, ratToNumber, simplifySqrtInt } from './rational';
 import {
+  type Rad,
   RAD_ONE,
   radAdd,
   radDiv,
@@ -21,6 +22,7 @@ import {
   reducedNormal,
   simplifyDirection,
   angleAnswer,
+  compareAngleForms,
   preferredAngle,
   degMinTex,
   exactValue,
@@ -321,15 +323,82 @@ describe('formatting of the result', () => {
     }
     // t = 1 is a table angle.
     expect(angleAnswer('arcsin', radDiv(sqrt(2), int(2))!).tex).toBe('45^\\circ');
-    // An irrational tangent (√2, 2√3, √2/2) keeps the function the kind uses.
-    expect(angleAnswer('arcsin', radDiv(sqrt(3), int(3))!).tex).toContain('\\operatorname{arcsin}');
-    expect(angleAnswer('arccos', radDiv(sqrt(3), int(3))!).tex).toContain('\\operatorname{arccos}');
-    expect(angleAnswer('arccos', radDiv(sqrt(13), int(13))!).tex).toContain('\\operatorname{arccos}');
-    // An obtuse angle keeps arccos; a rational sine or cosine keeps its function.
+    // An obtuse angle keeps arccos.
     expect(angleAnswer('arccos', radDiv(int(-1), int(3))!).tex).toContain('\\operatorname{arccos}');
-    expect(angleAnswer('arccos', radDiv(int(1), int(3))!).tex).toContain('\\operatorname{arccos}');
-    expect(angleAnswer('arcsin', radDiv(int(3), int(5))!).tex).toContain('\\operatorname{arcsin}');
     expect(preferredAngle('arctg', int(2))).toEqual({ fn: 'arctg', value: int(2) });
+  });
+
+  it('writes a non-table acute angle with the shortest of arcsin, arccos and arctg', () => {
+    const r = (c: number, radicand: number, d: number) => radDiv(radMul(int(c), radSqrt(int(radicand))!), int(d))!;
+    // [sin, cos, tg, expected function, expected value]: the table of the owner's decision, each function asked for in turn.
+    const table: [Rad | null, Rad | null, Rad, string, Rad][] = [
+      [r(1, 3, 3), r(1, 6, 3), r(1, 2, 2), 'arctg', r(1, 2, 2)],
+      [r(1, 6, 3), r(1, 3, 3), r(1, 2, 1), 'arctg', r(1, 2, 1)],
+      [null, r(3, 129, 43), r(4, 3, 9), 'arctg', r(4, 3, 9)],
+      [null, radDiv(int(1), int(3))!, r(2, 2, 1), 'arccos', radDiv(int(1), int(3))!],
+      [null, radDiv(int(1), int(5))!, r(2, 6, 1), 'arccos', radDiv(int(1), int(5))!],
+      [radDiv(int(4), int(5))!, radDiv(int(3), int(5))!, radDiv(int(4), int(3))!, 'arctg', radDiv(int(4), int(3))!],
+      [null, r(1, 3, 6), r(1, 11, 1), 'arctg', r(1, 11, 1)],
+      [r(1, 21, 7), r(2, 7, 7), r(1, 3, 2), 'arctg', r(1, 3, 2)],
+    ];
+    for (const [sine, cosine, tangent, fn, value] of table)
+      for (const [asked, given] of [
+        ['arcsin', sine],
+        ['arccos', cosine],
+        ['arctg', tangent],
+      ] as const) {
+        if (!given) continue;
+        const form = preferredAngle(asked, given);
+        expect(form.fn, `${asked} ${radToTex(given)}`).toBe(fn);
+        expect(radEq(form.value, value), `${asked} ${radToTex(given)}`).toBe(true);
+      }
+    // An obtuse or non-positive value keeps its function.
+    expect(preferredAngle('arccos', radDiv(int(-1), int(3))!).fn).toBe('arccos');
+    expect(preferredAngle('arctg', int(-2)).fn).toBe('arctg');
+    // A rational value beats an irrational one; with the same number of radicals the fewer digits win; a tie goes to arctg, arccos, arcsin.
+    const form = (fn: 'arcsin' | 'arccos' | 'arctg', value: Rad) => ({ fn, value });
+    expect(compareAngleForms(form('arcsin', int(5)), form('arctg', r(1, 2, 2)))).toBeLessThan(0);
+    expect(compareAngleForms(form('arcsin', r(1, 2, 2)), form('arctg', r(1, 3, 3)))).toBeGreaterThan(0);
+    expect(compareAngleForms(form('arccos', r(1, 2, 2)), form('arctg', r(1, 3, 3)))).toBeGreaterThan(0);
+    expect(compareAngleForms(form('arcsin', r(1, 2, 2)), form('arccos', r(1, 3, 3)))).toBeGreaterThan(0);
+    expect(compareAngleForms(form('arctg', r(1, 2, 2)), form('arctg', r(1, 2, 2)))).toBe(0);
+  });
+
+  it('writes every acute angle the same way from its sine, its cosine and its tangent, in the shortest form', () => {
+    const used = new Set<string>();
+    let compared = 0;
+    // The angle is given by a rational sine, cosine or tangent; the other two functions follow when they are expressible.
+    for (const given of ['arcsin', 'arccos', 'arctg'] as const)
+      for (let p = 1; p <= 12; p += 1)
+        for (let q = 1; q <= 12; q += 1) {
+          const x = radDiv(int(p), int(q))!;
+          if ((given !== 'arctg' && p >= q) || radEq(x, RAD_ONE)) continue;
+          const square = radMul(x, x);
+          const one = RAD_ONE;
+          const sineSquared = given === 'arcsin' ? square : given === 'arccos' ? radSub(one, square) : radDiv(square, radAdd(one, square))!;
+          const cosineSquared = radSub(one, sineSquared);
+          const sine = radSqrt(sineSquared),
+            cosine = radSqrt(cosineSquared),
+            tangent = radSqrt(radDiv(sineSquared, cosineSquared)!);
+          const all = [
+            ['arcsin', sine],
+            ['arccos', cosine],
+            ['arctg', tangent],
+          ] as const;
+          const forms = all.flatMap(([fn, value]) => (value ? [preferredAngle(fn, value)] : []));
+          // A table angle is written in degrees whatever function found it.
+          if (all.some(([fn, value]) => value && angleAnswer(fn, value).exactDegrees)) continue;
+          const chosen = forms[0];
+          for (const form of forms)
+            expect([form.fn, radToTex(form.value)], `${given} ${p}/${q}`).toEqual([chosen.fn, radToTex(chosen.value)]);
+          // No other function writes the angle shorter.
+          for (const [fn, value] of all)
+            if (value) expect(compareAngleForms(chosen, { fn, value }), `${given} ${p}/${q} ${fn}`).toBeLessThanOrEqual(0);
+          used.add(chosen.fn);
+          compared += 1;
+        }
+    expect(compared).toBeGreaterThan(200);
+    expect([...used].sort()).toEqual(['arccos', 'arcsin', 'arctg']);
   });
 
   it('a label gives an unreadable exact fraction in favour of the approximation', () => {

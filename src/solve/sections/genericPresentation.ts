@@ -61,6 +61,21 @@ function category(app: Application): string {
   if (app.rule === 'regular.radius' || app.rule === 'area.equilateral' || app.rule === 'area.regular-fan') return 'regular-area';
   return app.rule;
 }
+/**
+ * Facts that only prepare a later theorem: incidence, a face's convexity, a vertex off a face, a stated datum and the
+ * perpendicular directions a plane's normal gives.
+ */
+function bookkeeping(app: Application): boolean {
+  return (
+    category(app) === 'support' ||
+    app.rule === 'section.native-face' ||
+    app.rule === 'pyramid.stated-height' ||
+    app.rule === 'perpendicular.plane-direction' ||
+    app.rule === 'parallel.perpendicular-transfer' ||
+    category(app) === 'nondegeneracy' ||
+    app.rule === 'source.admit'
+  );
+}
 function acyclic(groups: readonly Group[]): boolean {
   const owners = new Map(groups.flatMap((group, i) => group.map((app) => [app.id, i] as const)));
   const dependencies = groups.map(
@@ -137,9 +152,10 @@ export function genericSectionPartitions(
   }
   groups.sort((a, b) => Math.min(...a.map((app) => order.get(app.id)!)) - Math.min(...b.map((app) => order.get(app.id)!)));
 
-  const mergeMany = (indices: readonly number[]) => {
+  const mergeMany = (indices: readonly number[], prepared = false) => {
     const at = [...new Set(indices)].sort((a, b) => a - b);
-    if (at.some((i) => groups[i].some((app) => fixed.has(app.id)))) return false;
+    // A stage the face-trace model fixed keeps its members, until preparatory facts are folded into the theorem they serve.
+    if (!prepared && at.some((i) => groups[i].some((app) => fixed.has(app.id)))) return false;
     const joined = at.flatMap((index) => groups[index]).sort((a, b) => order.get(a.id)! - order.get(b.id)!);
     if (!fit(joined)) return false;
     const next = groups.flatMap((group, index) => (index === at[0] ? [joined] : at.includes(index) ? [] : [group]));
@@ -147,7 +163,7 @@ export function genericSectionPartitions(
     groups = next;
     return true;
   };
-  const merge = (first: number, second: number) => mergeMany([first, second]);
+  const merge = (first: number, second: number, prepared = false) => mergeMany([first, second], prepared);
   // A qualitative conclusion and its immediate geometric reason form one paragraph
   // only when the complete theorem rows, notes and dependency quotient fit.
   const qualitativeParents: Readonly<Record<string, readonly string[]>> = {
@@ -251,13 +267,41 @@ export function genericSectionPartitions(
       .sort()
       .join('|');
   };
+  // Repeated measurements of one kind that serve the same kind of later step are one remark: the radii OA, OB, OC of a base.
+  const consumedBy = (group: Group) => {
+    const ids = new Set(group.map((app) => app.id));
+    return [
+      ...new Set(
+        groups.flatMap((other) =>
+          other === group ? [] : other.filter((app) => app.premises.some((ref) => ids.has(ref.app))).map((app) => app.rule),
+        ),
+      ),
+    ]
+      .sort()
+      .join();
+  };
+  const ruleSet = (group: Group) => [...new Set(group.map((app) => app.rule))].sort().join();
+  const sameService = (first: Group, second: Group) =>
+    !first.some((app) => app.introduces.length) &&
+    !second.some((app) => app.introduces.length) &&
+    ruleSet(first) === ruleSet(second) &&
+    consumedBy(first) !== '' &&
+    consumedBy(first) === consumedBy(second);
   for (let i = 0; i < groups.length; i++) {
     const motif = signature(groups[i]);
     if (!motif || motif.startsWith('construction:')) continue;
     for (let j = i + 1; j < groups.length; j++) {
-      if (signature(groups[j]) !== motif || !relatedTeachingGroups(proof, groups[i], groups[j])) continue;
+      if (signature(groups[j]) !== motif || !(relatedTeachingGroups(proof, groups[i], groups[j]) || sameService(groups[i], groups[j])))
+        continue;
       if (merge(i, j)) j--;
     }
+  }
+  // The stated height of a pyramid and the direction of that height are one remark: "SO = 4, SO ⟂ (ABC)".
+  const heightFacts = (group: Group) =>
+    group.every((app) => app.rule === 'pyramid.stated-height' || app.rule === 'pyramid.height-direction');
+  for (let i = 0; i < groups.length; i++) {
+    if (!heightFacts(groups[i])) continue;
+    for (let j = i + 1; j < groups.length; j++) if (heightFacts(groups[j]) && merge(i, j)) j--;
   }
   // Zero-row conclusions still belong to an explicit explanatory step, never an empty screen.
   for (let i = groups.length - 1; i >= 0; i--) {
@@ -276,6 +320,30 @@ export function genericSectionPartitions(
         ),
       );
     for (const at of candidates) if (merge(Math.min(i, at), Math.max(i, at))) break;
+  }
+  // Preparatory facts that serve the same kind of step are told together before they join it.
+  for (let i = 0; i < groups.length; i++) {
+    if (!groups[i].every(bookkeeping) || groups[i].some((app) => app.introduces.length)) continue;
+    for (let j = i + 1; j < groups.length; j++) {
+      const together =
+        groups[j].every(bookkeeping) &&
+        !groups[j].some((app) => app.introduces.length) &&
+        consumedBy(groups[i]) !== '' &&
+        consumedBy(groups[i]) === consumedBy(groups[j]);
+      if (together && merge(i, j, true)) j--;
+    }
+  }
+  // Last, so that the steps which must stay attached keep the room they need: preparatory facts join the theorem that uses them.
+  for (let i = groups.length - 1; i >= 0; i--) {
+    if (!groups[i].every(bookkeeping)) continue;
+    const ids = new Set(groups[i].map((app) => app.id));
+    const consumers = groups
+      .map((_, at) => at)
+      .filter((at) => at !== i && groups[at].some((app) => app.premises.some((ref) => ids.has(ref.app))));
+    consumers.sort((a, b) => Number(groups[b].some((app) => boundary.has(app.id))) - Number(groups[a].some((app) => boundary.has(app.id))));
+    for (const at of consumers) {
+      if (merge(Math.min(i, at), Math.max(i, at), true)) break;
+    }
   }
   return groups.map((group) => group.map((app) => app.id));
 }

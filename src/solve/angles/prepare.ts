@@ -2,6 +2,7 @@ import { observePhase } from '../observation';
 import { retainedPointPlane, ordinaryPointPlaneInput } from '../planning/pointPlaneInput';
 import { constructionGenerationStages } from '../planning/goalConstructions';
 import { recipeAlternatives } from '../planning/recipeAlternatives';
+import { NO_TECHNIQUES, planTechniques } from '../planning/techniques/plan';
 import {
   budgetConstructionSources,
   constructLineAngleGoals,
@@ -150,15 +151,18 @@ export function prepareAngle(kind: AngleKind, input: SolveInput): AnglePreparati
             : constructPlaneAngleGoals(base, parsed.question.target)
         : undefined;
     const generation = generated ? supportedGoalConstructions(generated, ANGLE_RULES) : undefined;
-    let recipes = recipeAlternatives([...specialized, ...(generation?.plans ?? [])]);
+    const techniques = input.route
+      ? NO_TECHNIQUES
+      : planTechniques({ kind: 'angle', target: parsed.question.target }, base, context, ANGLE_RULES);
+    let recipes = recipeAlternatives([...specialized, ...techniques.plans, ...(generation?.plans ?? [])]);
     if (input.route) recipes = recipes.filter((recipe) => recipe.route && routeKey(recipe.route) === routeKey(input.route!));
-    const sourceBudget = budgetConstructionSources(recipes, generation?.diagnostics);
+    const sourceBudget = budgetConstructionSources(recipes, generation?.diagnostics, (recipe) => recipe.auxiliaryAllowance ?? 3);
     recipes = sourceBudget.plans;
     if (!recipes.length)
       return {
         status: 'outside-framework',
         reason: input.route ? 'route' : sourceBudget.diagnostics.unsearched ? 'generation-budget' : 'configuration',
-        ...(input.route ? {} : { generation: constructionGenerationStages(sourceBudget.diagnostics) }),
+        ...(input.route ? {} : { generation: [...constructionGenerationStages(sourceBudget.diagnostics), ...techniques.stages] }),
       };
     if (new Set(recipes.map((recipe) => recipe.id)).size !== recipes.length)
       throw new Error('Angle planner must declare uniquely named recipes');
@@ -192,7 +196,7 @@ export function prepareAngle(kind: AngleKind, input: SolveInput): AnglePreparati
     }
     return immutable({
       status: 'ready',
-      generation: constructionGenerationStages(sourceBudget.diagnostics),
+      generation: [...constructionGenerationStages(sourceBudget.diagnostics), ...techniques.stages],
       question: parsed.question,
       context,
       plans,

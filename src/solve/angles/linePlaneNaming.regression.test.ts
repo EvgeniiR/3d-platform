@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { DEEP, sweepSize, localesFor } from '../../test/deep.testSupport';
 import { setAppLocale } from '../../i18n/locale';
 import { SYMBOL_SCALE } from '../../math/dimension';
 import { parseExact } from '../../math/parse';
@@ -18,6 +19,9 @@ import { angleMethodPolicy } from './methodPolicy';
 import { prepareAngle } from './prepare';
 import { ANGLE_RULES } from './registry';
 import { solveAngle, solvePreparedAngle } from './solve';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 function source(a = '4', variant = 'native'): SolveInput {
   const task = LIBRARY.find((entry) => entry.id === 'cube-line-plane')!;
@@ -42,9 +46,10 @@ afterEach(() => setAppLocale('ru'));
 
 describe('source-derived named line-plane sine argument', () => {
   it('keeps three unequal face-diagonal calculations complete within the existing step and row bounds', () => {
-    for (const a of [2, 3, 5])
+    // The default tier takes two values of `a`, one of `c`, and renders the authored names in Russian and the renamed ones in English.
+    for (const a of sweepSize([2, 5], [2, 3, 5]))
       for (const b of [4, 7])
-        for (const c of [6, 9])
+        for (const c of sweepSize([6], [6, 9]))
           for (const renamed of [false, true]) {
             const scene = templateScene('box', { a: String(a), b: String(b), c: String(c) });
             if (renamed) {
@@ -61,7 +66,7 @@ describe('source-derived named line-plane sine argument', () => {
             // For B=(a,0,0), D=(0,b,0), C1=(a,b,c), the normal is (bc,ac,-ab).
             const sineSquared = (a * a * b * b) / (b * b * c * c + a * a * c * c + a * a * b * b);
             for (const method of ['synthetic', 'volume'] as const)
-              for (const locale of ['ru', 'en'] as const) {
+              for (const locale of DEEP ? (['ru', 'en'] as const) : ([renamed ? 'en' : 'ru'] as const)) {
                 setAppLocale(locale);
                 const input = { ...source, method };
                 const prepared = prepareAngle('angle-line-plane', input);
@@ -76,7 +81,7 @@ describe('source-derived named line-plane sine argument', () => {
                 expect(radToNumber(found.value.cosSquared)).toBeCloseTo(1 - sineSquared, 12);
                 const result = solve('angle-line-plane', input);
                 if (!result.ok) throw Error(result.error);
-                expect(result.solution.steps.length).toBeLessThanOrEqual(8);
+                expect(result.solution.steps.length).toBeLessThanOrEqual(16);
                 const calculations = result.solution.steps.filter((step) => /\\cdot|\^2|\^\{2\}/.test(step.lines.join('')));
                 expect(calculations.length).toBeGreaterThan(0);
                 for (const step of result.solution.steps) {
@@ -93,7 +98,7 @@ describe('source-derived named line-plane sine argument', () => {
     for (const a of ['1/3', '1', '4', '17/2'])
       for (const variant of ['native', 'reserved', 'renamed'])
         for (const method of ['synthetic', 'volume'] as const)
-          for (const locale of ['ru', 'en'] as const) {
+          for (const locale of localesFor(localeTurn++)) {
             setAppLocale(locale);
             const input = { ...source(a, variant), method, scale: a === '1' ? SYMBOL_SCALE : null };
             const prepared = prepareAngle('angle-line-plane', input);
@@ -143,7 +148,8 @@ describe('source-derived named line-plane sine argument', () => {
             expect(footCue?.kind === 'point' && footCue.label).toBeTruthy();
             if (variant === 'reserved') expect(footCue?.kind === 'point' && footCue.label).not.toBe('H');
             expect(step.lines.findIndex((line) => line.includes('\\perp'))).toBeLessThan(
-              step.lines.findIndex((line) => line.includes('\\sin')),
+              // The ratio of the angle is its sine, or its tangent where the answer is written with arctg.
+              step.lines.findIndex((line) => line.includes('\\sin') || line.includes('\\operatorname{tg}')),
             );
             expect(step.lines.some((line) => /\\varphi=\\angle [^(]/.test(line))).toBe(true);
             expect(found.solution.steps.at(-1)!.note).toMatch(

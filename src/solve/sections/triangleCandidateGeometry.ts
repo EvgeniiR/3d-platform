@@ -7,6 +7,7 @@ import type { PointRecord, ProofSnapshot, Triple } from '../claim/types';
 interface Slots {
   readonly right: Map<string, boolean>;
   readonly altitude: Map<string, Map<string, boolean>>;
+  readonly isosceles: Map<string, boolean>;
   equilateral?: boolean;
 }
 interface Inventory {
@@ -27,6 +28,8 @@ export interface TriangleCandidateGeometry {
   right(vertex: string): boolean;
   altitude(vertex: string, foot: string): boolean;
   equilateral(): boolean;
+  /** The two sides at the vertex are equal. */
+  isosceles(vertex: string): boolean;
 }
 
 /** One generation owns this memo. Only exact ordered inventories of owned records can share reads. */
@@ -71,7 +74,7 @@ export class TriangleCandidateGeometryMemo {
           };
           cursor!.inventory = inventory;
         }
-        slots = { right: new Map(), altitude: new Map() };
+        slots = { right: new Map(), altitude: new Map(), isosceles: new Map() };
         inventory.triangles.set(key, slots);
       }
     }
@@ -100,6 +103,11 @@ export class TriangleCandidateGeometryMemo {
       const sides = p.every(Boolean) ? p.map((v, i) => vLenSq(vSub(v!, p[(i + 1) % 3]!))) : [];
       return sides.length === 3 && sides.every((value) => radEq(value, sides[0]));
     };
+    const isosceles = (vertex: string): boolean => {
+      const [a, b] = ordered.filter((p) => p !== vertex);
+      const [v, u, w] = [vertex, a, b].map(point);
+      return !!v && !!u && !!w && radEq(vLenSq(vSub(u, v)), vLenSq(vSub(w, v)));
+    };
     return {
       pointIds: () => (retained ? retained.ids : Object.keys(read().points)),
       right: (vertex) => {
@@ -113,6 +121,11 @@ export class TriangleCandidateGeometryMemo {
         if (!feet) slots.altitude.set(vertex, (feet = new Map()));
         if (!feet.has(foot)) feet.set(foot, altitude(vertex, foot));
         return feet.get(foot)!;
+      },
+      isosceles: (vertex) => {
+        if (!slots || !ordered.includes(vertex)) return isosceles(vertex);
+        if (!slots.isosceles.has(vertex)) slots.isosceles.set(vertex, isosceles(vertex));
+        return slots.isosceles.get(vertex)!;
       },
       equilateral: () => {
         if (!slots) return equilateral();

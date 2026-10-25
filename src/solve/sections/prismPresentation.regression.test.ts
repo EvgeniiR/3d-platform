@@ -9,6 +9,10 @@ import { sectionTeachingModel } from './teachingModel';
 import { renderSectionSolution } from './templates';
 import { createSectionRenderPolicy } from './renderPolicy';
 import { prismAreaTeachingModel } from './prismAreaTeaching';
+import { localesFor } from '../../test/deep.testSupport';
+
+/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
+let localeTurn = 0;
 
 afterEach(() => setAppLocale('ru'));
 it('presents the real cheap library winner and alternative strip without losing proof coverage or independent witnesses', () => {
@@ -56,7 +60,7 @@ it('presents the real cheap library winner and alternative strip without losing 
     }
     const reversed = { ...proof, applications: [...proof.applications].reverse() };
     expect(sectionTeachingModel(plan.snapshot, reversed)?.stages.map((s) => s.id)).toEqual(model?.stages.map((s) => s.id));
-    for (const locale of ['ru', 'en'] as const) {
+    for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
       const rendered = renderSectionSolution(plan.snapshot, proof, SECTION_RULES, plan.recipe, createSectionRenderPolicy([plan.snapshot]));
       expect(new Set(Object.values(rendered.rendered.diagnostics).flat())).toEqual(new Set(proof.applications.map((app) => app.id)));

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { yieldSweep } from '../../test/sweep';
 import { templateScene } from '../../test/scenes';
 import { parseExact as q } from '../../math/parse';
 import { radSub, RAD_ONE } from '../../math/rad';
@@ -222,7 +223,7 @@ describe('finite headline section corner recipes', () => {
   });
   it(
     'keeps every native orbit finite and replays representatives with reversed source carriers and exact scales',
-    () => {
+    async () => {
       const input = sectionInput(),
         base = sectionBase(input),
         figure = base.figure!;
@@ -241,6 +242,7 @@ describe('finite headline section corner recipes', () => {
           for (const step of [1, -1]) {
             const member = count++;
             if (!sampled(faceIndex, start, step)) continue;
+            await yieldSweep();
             const [A, B, C] = [0, 1, 2].map((i) => face[(start + step * i + 4) % 4]);
             const A1 = [...neighbors(A)].find((p) => !face.includes(p))!,
               C1 = [...neighbors(C)].find((p) => !face.includes(p))!;
@@ -391,7 +393,8 @@ describe('finite headline section corner recipes', () => {
     ).toBe(10);
     expect(sectionGoalPolicy(snapshot, task.context).accept(snapshot, proof)).toBe(false);
   });
-  it.each(Array.from({ length: 9 }, (_, i) => i))(
+  // The default tier replays orbits 0, 5 and 8 (both walking directions, both sizes, and the authored midpoint named `0`); `DEEP=1` replays all nine.
+  it.each(Array.from({ length: 9 }, (_, i) => i).filter((i) => DEEP || [0, 5, 8].includes(i)))(
     'replays pyramid native midpoint-diagonal orbit %i with explicit trace context',
     (index) => {
       const ring = ['A', 'B', 'C', 'D'],

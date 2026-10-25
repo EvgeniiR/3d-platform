@@ -76,7 +76,7 @@ describe('ordered public volume targets', () => {
   it('preserves the legacy single-body input and reader without changing its prepared method', () => {
     const { initial, numerator } = fixture();
     let state = reducer(initial, { type: 'set-task-kind', kind: 'solid-volume' });
-    expect(state.solutionMethod).toBe('coordinate');
+    expect(state.solutionMethod).toBe('synthetic');
     state = reducer(state, { type: 'set-slot-target', key: 'body', value: numerator });
     expect(taskTarget(state.taskKind, state.slots)).toBe(numerator);
     expect(assembleSolveInput(state).targets).toEqual({ 'solid-volume': numerator });
@@ -150,7 +150,7 @@ describe('volume target persistence boundary', () => {
     expect(restored.activeSlot).toBeNull();
     expect(restored.hideAnswer).toBe(true);
     expect(canonicalDocument(toDocumentState(restored))).toEqual(canonicalDocument(parsed.document));
-    expect(DOCUMENT_VERSION).toBe(28);
+    expect(DOCUMENT_VERSION).toBe(30);
   });
 
   it('migrates v23 without rewriting old lesson fields and rejects a newer format', () => {

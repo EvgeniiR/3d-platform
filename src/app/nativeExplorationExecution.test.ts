@@ -61,6 +61,8 @@ function fixture(failActive = false) {
             action: nativeAreaAction(method as 'rectangle' | 'fan'),
             produces: [nativeRoot],
             requires: [length],
+            way: `way-${method}`,
+            requiresKnown: [false],
           }))
         : count < 4
           ? [
@@ -71,6 +73,8 @@ function fixture(failActive = false) {
                 action: count < 3 ? pythagoras : method,
                 produces: [quantity],
                 requires: [],
+                way: `way-step-${count}`,
+                requiresKnown: [],
               },
             ]
           : [];
@@ -300,5 +304,38 @@ it('rejects a foreign address and stale command before a raw session method can 
   expect(await execute(command)).toMatchObject({ type: 'rejected', reason: 'stale-choice' });
   expect(facade.createNativeSectionExplorationOperation).toHaveBeenCalledTimes(calls);
   expect(job.choose).not.toHaveBeenCalled();
+  expect(forbidden).not.toHaveBeenCalled();
+});
+
+it('chains a chosen method with its step, and takes forced moves, inside the one operation of the command', async () => {
+  const { execute, create, operations, paid, forbidden } = fixture();
+  const created = await execute(create);
+  if (created.type !== 'native-view') throw new Error('Expected a newly issued view');
+  const action = (sequence: number, view: typeof created.view, operation: Record<string, unknown>) =>
+    execute({
+      type: 'native-action',
+      key: create.key,
+      epoch: create.epoch,
+      sequence,
+      session: view.binding.session,
+      budget: { wallMilliseconds: 1000, deadlineAt: 5000 },
+      operation: { state: view.state.id, ...operation },
+    } as never);
+  const first = await action(2, created.view, { type: 'choose', choice: created.view.choices[0].ref.id });
+  if (first.type !== 'native-view') throw new Error('Expected the method chosen');
+  expect(first.view.history.map((event) => event.kind)).toEqual(['choose-method']);
+
+  const used = operations.length;
+  const chained = await action(3, first.view, { type: 'choose', choice: first.view.choices[0].ref.id, through: 'perform' });
+  if (chained.type !== 'native-view') throw new Error('Expected the chained press');
+  expect(chained.view.history.map((event) => event.kind)).toEqual(['choose-method', 'choose-method', 'perform']);
+  expect(operations).toHaveLength(used + 1);
+  expect(paid.slice(-3).every((operation) => operation === operations.at(-1))).toBe(true);
+
+  const rest = await action(4, chained.view, { type: 'forced' });
+  if (rest.type !== 'native-view') throw new Error('Expected the forced moves');
+  expect(rest.view.status).toBe('complete');
+  expect(rest.view.history.at(-1)?.kind).toBe('perform');
+  expect(operations).toHaveLength(used + 2);
   expect(forbidden).not.toHaveBeenCalled();
 });

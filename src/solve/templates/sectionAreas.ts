@@ -107,7 +107,7 @@ export function createSectionAreaTemplate(snapshot: ProofSnapshot, proof: Replay
           `${lhs}=${productSubstitutionTex([rootValue(first.value), rootValue(second.value)])}`,
           `${lhs}=${rootValue(out.value).tex}`,
         );
-        notes.push(tr('Площадь доказанного прямоугольника равна произведению длин двух смежных сторон.'));
+        notes.push(tr('Площадь прямоугольника равна произведению длин двух смежных сторон.'));
         cue(binding.cycle);
         break;
       }
@@ -146,7 +146,7 @@ export function createSectionAreaTemplate(snapshot: ProofSnapshot, proof: Replay
         if (binding.triangles.length === 1) {
           if (!identityFolded()) {
             lines.push(`${lhs}=${rootValue(out.value).tex}`);
-            notes.push(tr('Контур является этим треугольником; его площадь уже доказана.'));
+            notes.push(tr('Контур является этим треугольником; его площадь найдена.'));
           }
           cue(binding.cycle);
           break;
@@ -167,7 +167,7 @@ export function createSectionAreaTemplate(snapshot: ProofSnapshot, proof: Replay
         );
         notes.push(
           tr(
-            'Диагонали выпуклого многоугольника разбивают его на указанные треугольники без перекрытий и пропусков; складываем их доказанные площади.',
+            'Диагонали выпуклого многоугольника разбивают его на указанные треугольники без перекрытий и пропусков; складываем их площади.',
           ),
         );
         cue(binding.cycle);
@@ -199,7 +199,7 @@ export function createSectionAreaTemplate(snapshot: ProofSnapshot, proof: Replay
         );
         notes.push(
           tr(
-            'Доказанные доли на сторонах задают непересекающиеся угловые треугольники и весь оставшийся контур. Из площади прямоугольника вычитаем их площади.',
+            'Доли на сторонах задают непересекающиеся угловые треугольники и весь оставшийся контур. Из площади прямоугольника вычитаем их площади.',
           ),
         );
         cue(binding.rectangle);
@@ -247,7 +247,7 @@ export function createSectionAreaTemplate(snapshot: ProofSnapshot, proof: Replay
         const out = outputArea();
         if (!identityFolded()) {
           lines.push(`${area(binding.cycle)}=${rootValue(out.value).tex}`);
-          notes.push(tr('Доказанный замкнутый контур является полным сечением; найденная площадь многоугольника даёт площадь сечения.'));
+          notes.push(tr('Замкнутый контур является полным сечением; найденная площадь многоугольника даёт площадь сечения.'));
         }
         cue(binding.cycle);
         planes.push(binding.plane);

@@ -16,7 +16,7 @@ import { isWellFormedStatementNodes, isWellFormedStatementReference } from '../p
 import { createSceneStatement, statementText, statementWithTaskFieldMention } from '../../tasks/statement';
 import { liveSelections, pairTask, type SceneObjectSelections } from '../selection';
 import { routeKey, type RouteCode } from '../../solve/routes';
-import { KIND_METHODS } from '../../solve/methodSupport';
+import { defaultMethodFor, KIND_METHODS } from '../../solve/methodSupport';
 import { armSlot, emptySlots, firstIncompleteSlot, firstSlotKey, pushIntoSlot, replacingTask, withOnlyBody } from './slots';
 import type { AppState, Handlers, PolyhedronTaskKind } from './types';
 
@@ -24,7 +24,8 @@ export type TaskAction =
   /** Ask the kind, volume or surface of a polyhedron on points: the task kind and its body field, from the object. */
   | { type: 'set-task-from-polyhedron'; id: string; kind: PolyhedronTaskKind }
   | { type: 'set-task-kind'; kind: TaskKind }
-  | { type: 'set-solution-method'; method: SolutionMethod }
+  /** `fallback` is the replacement of a default method that cannot answer: it keeps the method a default. */
+  | { type: 'set-solution-method'; method: SolutionMethod; fallback?: true }
   /** `null` returns to the default route. */
   | { type: 'set-solution-route'; route: RouteCode | null }
   /** Build a supported task directly from the two transiently selected objects. */
@@ -70,6 +71,7 @@ export const taskHandlers: Handlers<TaskAction> = {
     return {
       ...state,
       solutionMethod: action.method,
+      methodDefaulted: action.fallback ? state.methodDefaulted : false,
       // A route code belongs to its method: another method has other constructions.
       solutionRoute: undefined,
       revealed: 0,
@@ -102,7 +104,10 @@ export const taskHandlers: Handlers<TaskAction> = {
         taskKind: action.kind,
         // Choosing a different question selects an argument that can answer its kind.
         // Restoring a saved document keeps its explicit method in document.ts.
-        solutionMethod: KIND_METHODS[action.kind].includes(state.solutionMethod) ? state.solutionMethod : KIND_METHODS[action.kind][0],
+        solutionMethod:
+          state.methodDefaulted || !KIND_METHODS[action.kind].includes(state.solutionMethod)
+            ? defaultMethodFor(action.kind)
+            : state.solutionMethod,
         solutionRoute: undefined,
         // The scene's only body is filled in by itself: there is nothing to choose from, and
         // without a choice the walkthrough could not start and the column said «тело не выбрано» for a single body.

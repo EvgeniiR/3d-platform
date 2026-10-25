@@ -5,15 +5,16 @@
  * words stand beside what they name: an angle's letter just outside its arc, a side's name
  * off the side.
  */
+import { sweepSize } from '../test/deep.testSupport';
 import { describe, expect, it } from 'vitest';
 import { defaultBase, project, spaceToFlat, type DrawingBase } from '../geometry/project';
 import type { Pt2 } from '../geometry/vec';
 import { radIsZero } from '../math/rad';
 import { vApprox, vDot, vSub } from '../math/vec3';
-import { librarySolutions } from '../tasks/libraryCorpus.testSupport';
+import { sampledLibrarySolutionsYielding } from '../tasks/libraryCorpus.testSupport';
 import { CHARACTER_WIDTH, cueLabelCentre, projectCues, type NamedPoint, type ProjectionOverlay } from './projectionCues';
 
-const CASES = librarySolutions();
+const CASES = await sampledLibrarySolutionsYielding();
 
 function coordinates(shape: ProjectionOverlay): Pt2[] {
   switch (shape.kind) {
@@ -72,7 +73,7 @@ describe('step cues on the orthographic drawing', () => {
         }
       }
     }
-    expect(layouts).toBeGreaterThan(1000);
+    expect(layouts).toBeGreaterThan(sweepSize(250, 1000));
   });
 
   it('draws a step angle at its true size, and a right angle as a corner, on the step plane', () => {
@@ -108,7 +109,7 @@ describe('step cues on the orthographic drawing', () => {
         }
       }
     }
-    expect(angles).toBeGreaterThan(40);
+    expect(angles).toBeGreaterThan(sweepSize(10, 40));
   });
 
   it('writes every word a cue carries, except a letter the figure already writes in that place, a segment seen end-on or an angle seen edge-on', () => {
@@ -145,7 +146,8 @@ describe('step cues on the orthographic drawing', () => {
           }
           return [cue.label];
         });
-        expect(words.sort(), `${task.id} / ${step.id}`).toEqual(expected.sort());
+        // Two cues of a step may carry one word (the same vector drawn twice); the drawing writes it once.
+        expect([...new Set(words)].sort(), `${task.id} / ${step.id}`).toEqual([...new Set(expected)].sort());
       }
     }
   });
@@ -203,7 +205,7 @@ describe('step cues on the orthographic drawing', () => {
         }
       }
     }
-    expect(angles).toBeGreaterThan(100);
-    expect(sides).toBeGreaterThan(100);
+    expect(angles).toBeGreaterThan(sweepSize(25, 100));
+    expect(sides).toBeGreaterThan(sweepSize(25, 100));
   });
 });
