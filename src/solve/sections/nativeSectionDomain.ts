@@ -325,7 +325,7 @@ export function createNativeSectionDomain(
       frame = sourceView(source, stats, op),
       catalogue = frame.rawCatalogue;
     requireDomain(
-      frame.task.input?.route === undefined && frame.task.plans[0].recipe.route === undefined,
+      frame.task.input?.route === undefined && frame.task.plans.every((plan) => plan.recipe.route === undefined),
       'Qualified section route requires a consumed-method contract',
     );
     requireDomain(

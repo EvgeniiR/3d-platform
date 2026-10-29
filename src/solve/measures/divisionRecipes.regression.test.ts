@@ -1,3 +1,4 @@
+import { measureAuxiliaries, measurePlanId, measureRuleDemands } from './ruleDemands';
 import { describe, expect, it, vi } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
@@ -29,17 +30,17 @@ describe('finite authored-division measure admission', () => {
       expect(task.context.chapter).toBe('perpendicularity');
       expect(task.plans).toHaveLength(1);
       const plan = task.plans[0];
-      expect(Object.keys(plan.recipe.auxiliaries)).toHaveLength(1);
-      expect(plan.recipe.demands.find((d) => d.binding.kind === 'regular.centre')?.binding).toMatchObject({
+      expect(Object.keys(measureAuxiliaries(plan))).toHaveLength(1);
+      expect(measureRuleDemands(plan).find((d) => d.binding.kind === 'regular.centre')?.binding).toMatchObject({
         kind: 'regular.centre',
         medianMidpoint: 'M',
       });
-      expect(plan.recipe.demands.find((d) => d.binding.kind === 'volume.base-height')?.binding).toMatchObject({
+      expect(measureRuleDemands(plan).find((d) => d.binding.kind === 'volume.base-height')?.binding).toMatchObject({
         kind: 'volume.base-height',
         apex: 'D',
       });
       expect(plan.snapshot.points.M.origin).toBe('given');
-      expect(plan.recipe.demands.filter((d) => d.binding.kind === 'volume.affine-scale')).toHaveLength(3);
+      expect(measureRuleDemands(plan).filter((d) => d.binding.kind === 'volume.affine-scale')).toHaveLength(3);
     }
   });
   it('recognizes directed shares under endpoint reversal and arbitrary source names', () => {
@@ -68,12 +69,12 @@ describe('finite authored-division measure admission', () => {
         if (prepared.status !== 'ready') throw Error(prepared.reason);
         expect(prepared.context.chapter).toBe('volumes');
         // The measured-sides goal construction competes beside the two declared midline and area recipes.
-        const native = prepared.plans.filter((plan) => !plan.recipe.id.startsWith('goal.'));
+        const native = prepared.plans.filter((plan) => !measurePlanId(plan).startsWith('goal.'));
         expect(native.length).toBeLessThanOrEqual(2);
         expect(prepared.plans.length - native.length).toBeLessThanOrEqual(1);
-        const similarity = prepared.plans.find((plan) => plan.recipe.argument === 'midline-lengths')!;
-        expect(similarity.recipe.demands.filter((d) => d.binding.kind === 'section.thales-converse')).toHaveLength(3);
-        expect(Object.keys(similarity.recipe.auxiliaries)).toHaveLength(0);
+        const similarity = prepared.plans.find((plan) => plan.recipe?.argument === 'midline-lengths')!;
+        expect(measureRuleDemands(similarity).filter((d) => d.binding.kind === 'section.thales-converse')).toHaveLength(3);
+        expect(Object.keys(measureAuxiliaries(similarity))).toHaveLength(0);
         expect(FIGURE_AUTHORITY.validate(similarity.snapshot)).toBe(true);
       }
     }
@@ -93,7 +94,7 @@ describe('finite authored-division measure admission', () => {
       const unequal = assembleSolveInput({ scene, taskKind: 'triangle-area', slots: { tri: ['u', 'v', 'w'] } });
       const prepared = withTechniques([], () => prepareMeasure('triangle-area', unequal));
       if (prepared.status !== 'ready') throw Error(prepared.status);
-      expect(prepared.plans.map((plan) => plan.recipe.id)).toEqual(['goal.measured-triangle']);
+      expect(prepared.plans.map((plan) => measurePlanId(plan))).toEqual(['goal.measured-triangle']);
       const outcome = solveMeasure('triangle-area', unequal);
       if (outcome.status !== 'proved') throw Error(outcome.status);
       const [p, q, r] = unequal.slots.tri.map((point) => point.position);

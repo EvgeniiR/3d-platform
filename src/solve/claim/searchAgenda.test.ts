@@ -4,7 +4,7 @@ import { factShape } from './factShape';
 import { factKey, stableKey } from './identity';
 import { PILOT_PROOF_CONTEXT as context } from './policy';
 import { buildRenderPlan } from './render';
-import { replay } from './replay';
+import { replay, replayAncestorProgram } from './replay';
 import { search } from './search';
 import type { Application, Candidate, Claim, RuleBinding, RuleSpec } from './types';
 const snapshot = world();
@@ -24,7 +24,7 @@ function graph(cycle: boolean): RuleSpec[] {
   ];
 }
 
-/** Deliberately eager, tiny finite oracle: no scheduling metadata or frontier delta algorithm. */
+/** Deliberately eager finite ancestor-language oracle: no scheduling metadata or frontier delta algorithm. */
 function eager(rules: readonly RuleSpec[]) {
   const store: Record<string, Application> = {},
     facts = new Map<string, Claim>(),
@@ -58,7 +58,7 @@ function eager(rules: readonly RuleSpec[]) {
             root: ref(app),
             applications: [...new Set([...selected.flatMap((entry) => entry.applications), app.id])].sort(),
           };
-          const result = replay(snapshot, candidate, { ...store, [app.id]: app }, rules, {}, fixtureAuthority, { context });
+          const result = replayAncestorProgram(snapshot, candidate, { ...store, [app.id]: app }, rules, {}, fixtureAuthority, { context });
           if (!result.ok) continue;
           store[app.id] = app;
           changed = true;

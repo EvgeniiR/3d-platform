@@ -400,7 +400,9 @@ export function compileSectionSymbolicProfile(
     currentDrawingBound();
     if (
       rootProfile.objectiveVersion !== TEACHING_OBJECTIVE_VERSION ||
-      Object.entries(SECTION_TEACHING_WEIGHTS).some(([key, value]) => rootProfile.weights[key as keyof typeof SECTION_TEACHING_WEIGHTS] !== value)
+      Object.entries(SECTION_TEACHING_WEIGHTS).some(
+        ([key, value]) => rootProfile.weights[key as keyof typeof SECTION_TEACHING_WEIGHTS] !== value,
+      )
     )
       throw Error('Unsupported current teaching feature weights');
     const result = compileSymbolicArena(rootProfile.arena, limits);

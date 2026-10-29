@@ -2,6 +2,10 @@
 import { RAD_ONE, RAD_ZERO, radAdd, radSign, radSqrt, radSquare, radSub, type Rad } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import type { Claim, Cycle, RuleBinding, RuleView, Triple } from '../claim/types';
+import { definitionWitnesses } from '../definitions/declarations';
+import { figureDefinitionArena } from './figureDefinitionArena';
+import { polygonMetricProposals, openPolygonMetric } from './polygonMetricProposals';
+import type { IncrementalGeometryCursor, IncrementalGeometryView } from './incrementalGeometry';
 import { findClaim, makeRule, result, sameLine } from './pilotIncidence';
 
 type Binding = Extract<RuleBinding, { kind: 'section.area-interior-fan' }>;
@@ -47,13 +51,96 @@ function fan(binding: Binding, facts: readonly Claim[]) {
   return { premises: [convex, division, ...areas], output: { kind: 'polygon-area-sq' as const, cycle, value: radSquare(sum) } };
 }
 
+function* interiorFanInverse(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const goal = view.goal;
+  if (goal.kind !== 'polygon-area-sq' || goal.cycle.length < 4 || goal.cycle.length > 40 || new Set(goal.cycle).size !== goal.cycle.length)
+    return;
+  const cycle = goal.cycle,
+    offered = { ...figureDefinitionArena(view.snapshot()).entries, ...view.snapshot().points };
+  for (const [point, record] of Object.entries(offered)) {
+    if (!view.spend()) return;
+    const division = definitionWitnesses(point, record.definition).find((claim) => claim.kind === 'division');
+    if (!division || division.kind !== 'division' || !cycle.includes(division.a) || !cycle.includes(division.b) || cycle.includes(point))
+      continue;
+    const first = cycle.indexOf(division.a),
+      second = cycle.indexOf(division.b);
+    if (
+      (first + 1) % cycle.length === second ||
+      (second + 1) % cycle.length === first ||
+      radSign(division.t) <= 0 ||
+      radSign(radSub(RAD_ONE, division.t)) <= 0
+    )
+      continue;
+    const admitted = view.snapshot().points[point] ? point : yield { kind: 'acquire', request: { kind: 'authored-point', point } };
+    if (!admitted) continue;
+    const binding: Binding = { kind: 'section.area-interior-fan', cycle, centre: admitted, diagonal: [division.a, division.b] };
+    const checked = fan(binding, [
+      { kind: 'convex-polygon', cycle },
+      { ...division, point: admitted },
+      ...polygonMetricProposals(view.snapshot(), [], interiorFanTriangles(cycle, admitted), view.spend),
+    ]);
+    if (checked) yield { kind: 'row', obligation: { binding, premises: checked.premises.map(openPolygonMetric), conditions: [] } };
+  }
+}
+
 export const sectionAreaInteriorFan = makeRule({
   id: 'section.area-interior-fan',
+  theorem: {
+    inverse: interiorFanInverse,
+    outputs: (binding) => {
+      return [{ kind: 'polygon-area-sq', cycle: binding.cycle }];
+    },
+    dependencies: (binding) => ({ points: [...binding.cycle, binding.centre, ...binding.diagonal], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
   print: 'step',
   bindings: requested,
+  bound: {
+    domain: (_view, { cycle, centre, diagonal }) => {
+      const first = cycle.indexOf(diagonal[0]),
+        second = cycle.indexOf(diagonal[1]);
+      return (
+        cycle.length >= 4 &&
+        cycle.length <= 40 &&
+        new Set(cycle).size === cycle.length &&
+        !cycle.includes(centre) &&
+        first >= 0 &&
+        second >= 0 &&
+        first !== second &&
+        (first + 1) % cycle.length !== second &&
+        (second + 1) % cycle.length !== first
+      );
+    },
+    *select(view, binding) {
+      const convex = view.lookup({ kind: 'convex-polygon', cycle: binding.cycle });
+      if (!convex) return;
+      const triangles = interiorFanTriangles(binding.cycle, binding.centre);
+      for (const division of view.matching(
+        'division',
+        (claim) =>
+          claim.point === binding.centre &&
+          sameLine([claim.a, claim.b], binding.diagonal) &&
+          radSign(claim.t) > 0 &&
+          radSign(radSub(RAD_ONE, claim.t)) > 0,
+      )) {
+        function* visit(at: number, selected: readonly Claim[]): Iterable<readonly Claim[]> {
+          if (!view.spend()) return;
+          if (at === triangles.length) {
+            yield [convex!, division, ...selected];
+            return;
+          }
+          for (const area of view.matching(
+            'triangle-area-sq',
+            (claim) => triangleKey(claim.triangle) === triangleKey(triangles[at]) && radSign(claim.value) > 0 && !!radSqrt(claim.value),
+          ))
+            yield* visit(at + 1, [...selected, area]);
+        }
+        yield* visit(0, []);
+      }
+    },
+  },
   hypotheses: (_snapshot, binding, facts) => fan(binding, facts)?.premises ?? null,
   conclude(_snapshot, binding, premises) {
     const checked = fan(binding, premises);

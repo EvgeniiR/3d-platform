@@ -106,9 +106,9 @@ import {
   nativeSectionRuleActionView,
   type AuditedNativeSectionRuleAction,
 } from '../sections/nativeSectionRuleAction';
-import { prepareSection, type PreparedSectionTask } from '../sections/prepare';
-import type { SectionPlanAcquisition } from '../sections/planAcquisition';
-import { SECTION_AREA_PLANNERS } from '../sections/registry';
+import type { PreparedSectionTask } from '../sections/prepare';
+import { prepareOrdinarySection } from '../sections/ordinary';
+import type { NativeSectionSourceAcquisition } from '../sections/nativeSectionSourceAcquisition';
 import { BROWSER_SAT_LIMITS, browserSatUnsatReceipt, runBrowserSatDecision, type BrowserSatLedger } from './browserSat';
 import {
   createResourceOptimizationAcquisitionLedger,
@@ -1420,7 +1420,7 @@ async function executeResourceOptimizationPipeline(
     if (request.profile !== NATIVE_BOX_PROGRAM_PROFILE) recordFailure('unsupported-profile');
     if (request.goalContract !== 'unqualified-section-area') recordFailure('unsupported-constraints');
     if (!checkpoint()) recordFailure(wallet.halted?.code ?? 'deadline', wallet.halted?.diagnostic);
-    let prepared: ReturnType<typeof prepareSection> | undefined =
+    let prepared: ReturnType<typeof prepareOrdinarySection> | undefined =
       provided?.task ??
       (await runResourceOptimizationPhase(context, 'acquisition', () => {
         inputAccounting = finiteMetadataEnvelope(request.input);
@@ -1428,51 +1428,47 @@ async function executeResourceOptimizationPipeline(
           recordFailure('unsupported-constraints', 'This entry admits an unqualified synthetic proof only');
         const input = immutable({ ...request.input, method: 'synthetic' as const });
         bindRunInput(run, input);
-        return prepareSection(input, 'section', SECTION_AREA_PLANNERS);
+        return prepareOrdinarySection(input, 'section');
       }));
     if (provided) {
       inputAccounting = finiteMetadataEnvelope(provided.task);
-      if (provided.task.plans.length !== 1 || provided.task.question.kind !== 'section' || !provided.task.input)
-        recordFailure('unsupported-request', 'A world job requires one intact prepared section plan and its original input');
+      if (!provided.task.source || !provided.task.ordinary || provided.task.question.kind !== 'section' || !provided.task.input)
+        recordFailure('unsupported-request', 'A world job requires an authenticated section source and its original input');
       bindRunInput(run, provided.task.input!);
     }
     acquisition = immutable({
       ...acquisition,
       generation: 'generation' in prepared ? (prepared.generation ?? []) : [],
-      availablePlans: prepared.status === 'ready' ? prepared.plans.length : 0,
-      unattemptedPlans: prepared.status === 'ready' ? prepared.plans.length : 0,
+      availablePlans: prepared.status === 'ready' ? 1 : 0,
+      unattemptedPlans: prepared.status === 'ready' ? 1 : 0,
     });
     if (prepared.status !== 'ready') recordFailure('unsupported-profile', prepared.reason);
+    const admittedTask = prepared;
     await emit();
     let source: NativeBoxProgramSource | undefined;
-    for (const plan of prepared.plans) {
-      assertCurrent();
-      acquisition = immutable({
-        ...acquisition,
-        attemptedPlans: acquisition.attemptedPlans + 1,
-        unattemptedPlans: acquisition.unattemptedPlans - 1,
+    assertCurrent();
+    acquisition = immutable({
+      ...acquisition,
+      attemptedPlans: acquisition.attemptedPlans + 1,
+      unattemptedPlans: acquisition.unattemptedPlans - 1,
+    });
+    const captured = await runResourceOptimizationPhase(context, 'source', () => {
+      const result = createNativeBoxProgramSource({
+        task: admittedTask,
+        profile: NATIVE_BOX_PROGRAM_PROFILE,
+        checkpoint,
+        limits: { ...limits.source, ...remainingPair(limits.source, sourceStats) },
       });
-      const selected: PreparedSectionTask = provided?.task ?? immutable({ ...prepared, plans: [plan] });
-      const captured = await runResourceOptimizationPhase(context, 'source', () => {
-        const result = createNativeBoxProgramSource({
-          task: selected,
-          profile: NATIVE_BOX_PROGRAM_PROFILE,
-          checkpoint,
-          limits: { ...limits.source, ...remainingPair(limits.source, sourceStats) },
-        });
-        chargeSource(result.stats, true);
-        return result;
-      });
-      if (captured.status === 'ready') {
-        source = captured.source;
-        sourceTask = selected;
-        break;
-      }
-      if (captured.reasonCode === 'profile-outside' || captured.reasonCode === 'no-checked-root') {
-        acquisition = immutable({ ...acquisition, skippedPlans: acquisition.skippedPlans + 1 });
-        await emit();
-        continue;
-      }
+      chargeSource(result.stats, true);
+      return result;
+    });
+    if (captured.status === 'ready') {
+      source = captured.source;
+      sourceTask = admittedTask;
+    } else if (captured.reasonCode === 'profile-outside' || captured.reasonCode === 'no-checked-root') {
+      acquisition = immutable({ ...acquisition, skippedPlans: acquisition.skippedPlans + 1 });
+      await emit();
+    } else {
       if (captured.reasonCode === 'binding-changed' || captured.reasonCode === 'invalid-source') {
         invalidateResourceOptimizationContext(context);
         recordFailure('binding-changed', captured.reason);
@@ -2293,7 +2289,7 @@ export async function acquireResourceOptimizationNativeSectionExplorationSource(
   if (input.scale != null && input.scale.kind !== 'plain')
     return { status: 'unsupported' as const, reason: 'This native exploration profile requires the plain scale', selectionWork: 0 };
   return runResourceOptimizationPhase(wallet.context, 'acquisition', () => {
-    let acquisition: SectionPlanAcquisition | undefined,
+    let acquisition: NativeSectionSourceAcquisition | undefined,
       closed = false;
     const charge = () => {
       if (!acquisition || closed) return qualifiedCheckpoint(wallet);

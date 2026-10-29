@@ -50,13 +50,13 @@ describe('rational interior height shares across native source variations', () =
       expect(apps.some((app) => app.rule === 'metric.right-triangle-altitude')).toBe(false);
       const prepared = preparePointPlane(input);
       if (prepared.status !== 'ready') throw Error(prepared.status);
-      const plan = prepared.plans.find((plan) => plan.snapshot.id === outcome.snapshot.id)!;
+
       expect(
         replay(outcome.snapshot, outcome.proof, outcome.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
           context: prepared.context,
           goalPolicy: pointPlaneMethodPolicy(
             outcome.snapshot,
-            { point: plan.roles.target, plane: plan.roles.targetPlane },
+            { point: prepared.question.point, plane: prepared.question.plane },
             outcome.argumentPlan,
           ),
         }).ok,
@@ -74,10 +74,12 @@ describe('rational interior height shares across native source variations', () =
     const task = preparePointPlane({ ...heightShareInput({ heightMode }), method: 'volume' });
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') throw Error(task.status);
-    const plan = task.plans.find((entry) => entry.argumentPlan === 'volume')!;
-    expect(plan.snapshot.figure?.kind).toBe('regular-pyramid');
-    expect('height' in plan.snapshot.figure!).toBe(false);
-    const auxiliary = Object.values(plan.snapshot.points).filter((point) => point.origin === 'auxiliary');
+    const outcome = solvePointPlane({ ...heightShareInput({ heightMode }), method: 'volume' }, { rules: POINT_PLANE_RULES });
+    expect(outcome.status).toBe('proved');
+    if (outcome.status !== 'proved') throw Error(outcome.status);
+    expect(outcome.snapshot.figure?.kind).toBe('regular-pyramid');
+    expect('height' in outcome.snapshot.figure!).toBe(false);
+    const auxiliary = Object.values(outcome.snapshot.points).filter((point) => point.origin === 'auxiliary');
     expect(auxiliary).toHaveLength(3);
     expect(auxiliary.filter((point) => point.definition.kind === 'foot-line')).toHaveLength(1);
   });

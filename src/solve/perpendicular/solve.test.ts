@@ -1,5 +1,5 @@
-import { finalizeCachedCompetition } from '../claim/competition.testSupport';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { withCompetitionScope } from '../claim/competitionScope';
 import { setAppLocale } from '../../i18n/locale';
 import { RAD_ZERO } from '../../math/rad';
 import { templateScene } from '../../test/scenes';
@@ -7,13 +7,12 @@ import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { PERPENDICULAR_REFERENCES } from '../bench/references.perpendicular';
 import { validatePerpendicularReference } from '../bench/references.phase4-validation';
 import { application, candidate } from '../claim/core.testSupport';
-import { immutable, stableKey } from '../claim/identity';
+import { stableKey } from '../claim/identity';
 import { buildRenderPlan, renderProof } from '../claim/render';
 import { replay } from '../claim/replay';
 import { holds } from '../claim/truth';
-import * as competition from '../claim/competition';
 import * as search from '../claim/search';
-import type { Claim, SearchStats } from '../claim/types';
+import type { Claim } from '../claim/types';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { sourceAdmit } from '../rules/pilotSources';
 import { preparePerpendicular } from './prepare';
@@ -30,18 +29,19 @@ afterEach(() => {
   setAppLocale('ru');
   vi.restoreAllMocks();
 });
-const noSearch = () =>
+const noLegacySearch = () =>
   vi.spyOn(search, 'search').mockImplementation(() => {
-    throw new Error('Common graph search is not authorized by this gate');
+    throw new Error('Legacy plan search is disabled by this gate');
   });
 
-describe('independent native perpendicular certificates without graph search', () => {
-  it.each(PERPENDICULAR_REFERENCES)('checks SOURCE, finite proposals, replay and both languages: $task', (reference) => {
-    const searchSpy = noSearch();
+describe('source-owned native perpendicular certificates without prepared proof chains', () => {
+  it.each(PERPENDICULAR_REFERENCES)('checks original source, ordinary discovery, replay and both languages: $task', (reference) => {
+    const searchSpy = noLegacySearch();
     const { fixture, task } = readyReference(reference.fixture, reference.question);
     expect(validatePerpendicularReference(reference, fixture).every((check) => check.holds)).toBe(true);
-    for (const preparedPlan of task.plans) {
-      const certificate = referenceCertificate(task, preparedPlan);
+    expect(task.plans).toEqual([]);
+    {
+      const certificate = referenceCertificate(task);
       const { snapshot, proof, candidate: goal, store, options } = certificate;
       expect(certificate.proposalWork).toBeGreaterThan(0);
       expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
@@ -119,7 +119,7 @@ describe('independent native perpendicular certificates without graph search', (
   });
 
   it('keeps reversed carriers, exchanged objects, long teacher names and nonuniform dimensions', () => {
-    noSearch();
+    noLegacySearch();
     for (const [kind, slots] of [
       ['prove-lines-perpendicular', { l1: ['C1', 'C'], l2: ['B', 'A'] }],
       ['prove-line-plane-perpendicular', { line: ['A1', 'A'], plane: ['C', 'B', 'A'] }],
@@ -134,9 +134,9 @@ describe('independent native perpendicular certificates without graph search', (
       const task = preparePerpendicular(kind, input);
       expect(task.status).toBe('ready');
       if (task.status !== 'ready') throw new Error(task.status);
-      // The reference certificate states the native one-step criteria; technique plans are proved and printed by the search.
-      for (const plan of task.plans.filter(({ recipe }) => !recipe.id.startsWith('technique.'))) {
-        const { snapshot, proof } = referenceCertificate(task, plan);
+      expect(task.plans).toEqual([]);
+      {
+        const { snapshot, proof } = referenceCertificate(task);
         for (const locale of ['ru', 'en'] as const) {
           setAppLocale(locale);
           const { solution } = renderPerpendicularSolution(snapshot, proof, PERPENDICULAR_RULES, task.question);
@@ -149,10 +149,10 @@ describe('independent native perpendicular certificates without graph search', (
   });
 
   it('binds exact goal output, source snapshot and synthetic proof context', () => {
-    noSearch();
+    noLegacySearch();
     const reference = PERPENDICULAR_REFERENCES[4],
       { task } = readyReference(reference.fixture, reference.question);
-    const cert = referenceCertificate(task, task.plans[0]),
+    const cert = referenceCertificate(task),
       policy = perpendicularGoalPolicy(cert.snapshot, task.question);
     expect(policy.accept(cert.snapshot, cert.proof)).toBe(true);
     expect(policy.accept({ ...cert.snapshot, id: 'foreign' }, cert.proof)).toBe(false);
@@ -171,61 +171,35 @@ describe('independent native perpendicular certificates without graph search', (
     ).toBeNull();
   });
 
-  it('hands competition the original context and same render policy exactly once, retaining presentation failures', () => {
-    noSearch();
+  it('retains actual presentation failures and rejects a foreign method context', () => {
+    noLegacySearch();
     const reference = PERPENDICULAR_REFERENCES[1],
       { task } = readyReference(reference.fixture, reference.question);
-    const cert = referenceCertificate(task, task.plans[0]);
-    const renderPlan = buildRenderPlan(cert.snapshot, cert.proof, PERPENDICULAR_RULES, { policy: PERPENDICULAR_RENDER_POLICY });
-    const stats: SearchStats = {
-      proposals: 0,
-      combinations: 0,
-      expansions: 0,
-      goals: 0,
-      applications: 0,
-      facts: 0,
-      discarded: 0,
-      caps: [],
-      pruned: [],
-    };
-    const value = requestedPerpendicular(task.question, cert.store[cert.candidate.root.app].outputs[cert.candidate.root.output])!;
-    const result = {
-      ...cert,
-      status: 'proved' as const,
-      planId: task.plans[0].recipe.id,
-      value,
-      renderPlan,
-      attempts: [],
-      stats,
-      search: 'exhausted' as const,
-    };
-    const execute = vi.spyOn(competition, 'compete').mockImplementation((request) => finalizeCachedCompetition(request, result));
-    const limits = { proposals: 127 };
-    const outcome = solvePreparedPerpendicular(task, { rules: PERPENDICULAR_RULES, limits });
-    expect(outcome).toMatchObject({ status: 'proved', finish: 'semantic-proof', proofBlocks: 1, visibleSteps: 1 });
-    expect(execute).toHaveBeenCalledOnce();
-    const request = execute.mock.calls[0][0];
-    expect(request.context).toBe(task.context);
-    expect(request.limits).toBe(limits);
-    expect(request.renderPolicy).toBe(PERPENDICULAR_RENDER_POLICY);
-    expect(request.authority).toBe(FIGURE_AUTHORITY);
-    expect(request.plans).toHaveLength(task.plans.length);
-    expect(
-      request.plans.every((plan) => plan.rules.every((rule) => rule.check === PERPENDICULAR_RULES.find((r) => r.id === rule.id)?.check)),
-    ).toBe(true);
-    execute.mockClear();
+    const cert = referenceCertificate(task);
+    expect(cert.finish).toBe('semantic-proof');
+    expect(cert.derivation).toBeDefined();
     vi.spyOn(templates, 'renderPerpendicularSolution').mockImplementation(() => {
       throw new Error('Presentation boundary fixture');
     });
-    const failed = solvePreparedPerpendicular(task, { rules: PERPENDICULAR_RULES });
+    const failed = withCompetitionScope(
+      {
+        id: 'perpendicular-presentation-boundary',
+        inject: () => ({
+          plan: 'ordinary.perpendicular.v1',
+          snapshot: cert.snapshot,
+          candidate: cert.candidate,
+          store: cert.store,
+          limits: cert.attempts[0].allocatedLimits,
+        }),
+      },
+      () => solvePreparedPerpendicular(task, { rules: PERPENDICULAR_RULES }),
+    );
     expect(failed).toMatchObject({ status: 'not-found', reason: 'presentation' });
     if (failed.status !== 'not-found') throw new Error(failed.status);
-    expect(failed.finalizationRejected?.[0].root).toBe(result.proof.root);
-    expect(execute).toHaveBeenCalledOnce();
-    execute.mockClear();
-    const badPlan = immutable({ ...task, plans: [{ ...task.plans[0], recipe: { ...task.plans[0].recipe, argument: 'volume' as const } }] });
-    expect(solvePreparedPerpendicular(badPlan, { rules: PERPENDICULAR_RULES })).toMatchObject({ status: 'invalid-input' });
-    expect(execute).not.toHaveBeenCalled();
+    expect(failed.finalizationRejected?.length).toBeGreaterThan(0);
+    expect(
+      solvePreparedPerpendicular({ ...task, context: { ...task.context, method: 'volume' } }, { rules: PERPENDICULAR_RULES }),
+    ).toMatchObject({ status: 'outside-framework', reason: 'method' });
     expect(stableKey(task.question)).toBe(stableKey(readyReference(reference.fixture, reference.question).task.question));
   });
 });

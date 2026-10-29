@@ -1,3 +1,4 @@
+import { readablePayload } from '../test/documentPayload';
 import { describe, expect, it } from 'vitest';
 import {
   CloudRejectedError,
@@ -202,7 +203,7 @@ describe('cloud sync', () => {
       expect((await engine.run()).state).toBe('synced');
       const scenes = (await repository.listScenes()).items;
       expect(scenes).toHaveLength(deleted ? 1 : 2);
-      expect(scenes.every((scene) => scene.title === '' && scene.payload.scene.title === '')).toBe(true);
+      expect(scenes.every((scene) => scene.title === '' && readablePayload(scene).scene.title === '')).toBe(true);
       expect(backend.scenes().every((scene) => scene.title === '')).toBe(true);
     }
   });
@@ -1131,7 +1132,7 @@ describe("telling the teacher about another device's draft", () => {
     await start.done;
 
     expect(heard.map((item) => item.title)).toEqual(['Изменён там']);
-    expect((await repository.getDraft())?.payload.scene.title).toBe(base.scene.title);
+    expect(readablePayload(await repository.getDraft()).scene.title).toBe(base.scene.title);
   });
 
   it('a draft that replaced the clean cache inside the starting window is not reported', async () => {
@@ -1164,6 +1165,7 @@ describe("telling the teacher about another device's draft", () => {
     await repository.saveDraft(named('Моя работа'));
     // The write reached the server, the response did not reach us: the queue still holds it.
     const lost = (await repository.getDraft())!;
+    if (lost.incompatible) throw Error('Expected a readable draft');
     backend.writeDraftElsewhere(lost);
 
     await engine.run();

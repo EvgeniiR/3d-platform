@@ -13,6 +13,7 @@ import { POINT_PLANE_ACCEPTANCE_REFERENCES } from '../bench/references';
 import { validateReference } from '../bench/references.validation';
 import { inspectProofDiagnostics, serializeProofDiagnostics } from '../bench/proofDiagnostics';
 import { PREFERENCES } from '../bench/preferences';
+import { compatibleSourceExtension } from '../claim/sourceLifecycle';
 import { replay } from '../claim/replay';
 import type { ApplicationStore, Candidate, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
@@ -85,31 +86,31 @@ function sourceSquaredDistance(input: SolveInput) {
   return square;
 }
 
-function checkedWinner(input: SolveInput, proof: ReplayedProof) {
+function checkedWinner(input: SolveInput, proof: ReplayedProof, snapshot: ProofSnapshot | undefined) {
   const prepared = preparePointPlane(input);
   if (prepared.status !== 'ready') throw new Error(`Public source is not admitted: ${prepared.status}`);
-  const selected = prepared.plans.find((plan) => plan.snapshot.id === proof.snapshot);
-  if (!selected) throw new Error('The public proof must belong to a freshly admitted source plan');
+  if (!snapshot || !FIGURE_AUTHORITY.validate(snapshot) || !compatibleSourceExtension(prepared.source, snapshot))
+    throw Error('The public proof needs a freshly authenticated extension of its original source');
   const candidate: Candidate = { root: proof.root, applications: proof.applications.map((app) => app.id) };
   const store: ApplicationStore = Object.fromEntries(proof.applications.map((app) => [app.id, app]));
   const options = {
     context: proof.context,
     goalPolicy: pointPlaneMethodPolicy(
-      selected.snapshot,
-      { point: selected.roles.target, plane: selected.roles.targetPlane },
-      selected.argumentPlan,
+      snapshot,
+      prepared.question,
+      proof.applications.some((app) => app.rule === 'distance.from-volume') ? 'volume' : 'geometry',
     ),
   };
-  const checked = replay(selected.snapshot, candidate, store, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, options);
+  const checked = replay(snapshot, candidate, store, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, options);
   expect(checked.ok, !checked.ok ? checked.error : '').toBe(true);
   if (!checked.ok) throw new Error(checked.error);
   expect(checked.proof).toEqual(proof);
   const root = checked.proof.applications.find((app) => app.id === checked.proof.root.app)!.outputs[checked.proof.root.output];
   if (root.kind !== 'distance-sq') throw new Error('The public root must claim a plane distance');
   expect(root.point).toBe(input.slots.point[0].id);
-  expect(root.plane).toBe(selected.roles.targetPlane);
+  expect(root.plane).toBe(prepared.question.plane);
   expect(radEq(root.value, sourceSquaredDistance(input))).toBe(true);
-  return { snapshot: selected.snapshot, root, candidate, store, options };
+  return { snapshot: snapshot, root, candidate, store, options };
 }
 
 function readable(solution: Solution, snapshot: ProofSnapshot, proof: ReplayedProof, input: SolveInput, english: boolean) {
@@ -182,7 +183,7 @@ describe('strict public point-to-plane source acceptance', () => {
         if (!result.ok) throw new Error(result.error);
         if (result.diagnostics?.kind !== 'semantic-proof') throw new Error('Every accepted public result needs typed proof evidence');
         const proof = result.diagnostics.proof;
-        const checked = checkedWinner(input, proof);
+        const checked = checkedWinner(input, proof, result.diagnostics.snapshot);
         const printed = result.solution.answerTex.split('\\approx')[0].split('=');
         expect(printed).toHaveLength(2);
         expect(printedArithmetic(printed[1])).toBeCloseTo(Math.sqrt(radToNumber(sourceSquaredDistance(input))), 10);
@@ -223,7 +224,7 @@ describe('strict public point-to-plane source acceptance', () => {
     const input = { ...sourceInput(findLibraryTask(reference.task)!, variations[0]), method: reference.method };
     const result = solve('distance-point-plane', input);
     if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw new Error('Missing actual public proof');
-    const checked = checkedWinner(input, result.diagnostics.proof);
+    const checked = checkedWinner(input, result.diagnostics.proof, result.diagnostics.snapshot);
     const missing = Object.fromEntries(Object.entries(checked.store).filter(([id]) => id !== checked.candidate.root.app));
     expect(replay(checked.snapshot, checked.candidate, missing, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, checked.options).ok).toBe(
       false,

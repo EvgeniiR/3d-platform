@@ -1,71 +1,14 @@
 /** Original face-centre semantics and a shared midpoint frame for derived convex bodies. */
 import { RAD_ONE, radDiv, radEq, radFromInt, radSign, radSqrt, radSquare, radAdd } from '../../math/rad';
 import { factKey, stableKey } from '../claim/identity';
-import { planeTriple } from '../claim/planes';
-import type { Claim, LineRef, ProofSnapshot, RuleBinding, RuleId, RuleView, Square } from '../claim/types';
-import { authoredDivision, authoredFaceCentre, FIGURE_AUTHORITY, selectedDefinitionClosure } from './figureSources';
+import type { Claim, LineRef, RuleBinding, RuleId, RuleView } from '../claim/types';
+import { centreFrameSources, centreFrameOutputs } from './faceCentreFrame';
+export { boxCentreBody, centreFrameSources, faceCentreBodyObligations, faceCentreBodyOutputs } from './faceCentreFrame';
+export type { FaceCentreBody, CentreFrame } from './faceCentreFrame';
+import { incrementalParts } from './incrementalParts';
 import { makeRule, result, sameLine } from './pilotIncidence';
+const setKey = (vertices: readonly string[]) => stableKey([...vertices].sort());
 const half = radDiv(RAD_ONE, radFromInt(2))!;
-const setKey = (ids: readonly string[]) => stableKey([...ids].sort());
-/** A native parallelogram diagonal midpoint is a centre by its definition, not by coordinate coincidence. */
-function faceCentreEvidence(snapshot: ProofSnapshot, point: string, face: readonly string[]): Claim | null {
-  if (!snapshot.admission || !snapshot.figure) return null;
-  const { scene, selected } = snapshot.admission,
-    closure = selectedDefinitionClosure(scene, selected);
-  if (!closure) return null;
-  const authored = authoredFaceCentre(scene, closure, snapshot.figure, point);
-  if (authored?.claim.kind === 'parallelogram-centre' && setKey(authored.claim.cycle) === setKey(face)) return authored.claim;
-  const d = authoredDivision(scene, closure, point);
-  if (!d || !radEq(d.t, half) || ![0, 1].some((i) => setKey([d.a, d.b]) === setKey([face[i], face[i + 2]]))) return null;
-  return { kind: 'division', point, ...d };
-}
-export interface FaceCentreBody {
-  readonly equator: Square;
-  readonly poles: LineRef;
-}
-export function boxCentreBody(snapshot: ProofSnapshot, vertices: readonly string[]): FaceCentreBody | null {
-  const f = snapshot.figure;
-  if (
-    !FIGURE_AUTHORITY.validate(snapshot) ||
-    f?.kind !== 'box' ||
-    f.mode !== 'edges' ||
-    vertices.length !== 6 ||
-    new Set(vertices).size !== 6 ||
-    !snapshot.admission
-  )
-    return null;
-  const { scene, selected } = snapshot.admission,
-    closure = selectedDefinitionClosure(scene, selected);
-  if (!closure) return null;
-  const faces = [f.bottom, f.top, ...f.bottom.map((a, i) => [a, f.bottom[(i + 1) % 4], f.top[(i + 1) % 4], f.top[i]])];
-  const centres = faces.map((face) =>
-    vertices.filter((id) => {
-      return !!faceCentreEvidence(snapshot, id, face);
-    }),
-  );
-  return centres.every((c) => c.length === 1) && new Set(centres.flat()).size === 6
-    ? { equator: centres.slice(2).flat() as unknown as Square, poles: [centres[0][0], centres[1][0]] }
-    : null;
-}
-export type CentreFrame = FaceCentreBody & { readonly centre: string; readonly plane: string };
-export function centreFrameSources(snapshot: ProofSnapshot, b: CentreFrame): Claim[] | null {
-  const config = boxCentreBody(snapshot, [...b.equator, ...b.poles]),
-    triple = planeTriple(snapshot, b.plane);
-  if (
-    !config ||
-    stableKey(config) !== stableKey({ equator: b.equator, poles: b.poles }) ||
-    !triple ||
-    !triple.every((id) => b.equator.includes(id))
-  )
-    return null;
-  const d = snapshot.points[b.centre]?.definition;
-  if (!d || (d.kind !== 'midpoint' && !(d.kind === 'division' && radEq(d.t, half))) || setKey([d.a, d.b]) !== setKey(b.poles)) return null;
-  const f = snapshot.figure;
-  if (f?.kind !== 'box') return null;
-  const faces = [...f.bottom.map((a, i) => [a, f.bottom[(i + 1) % 4], f.top[(i + 1) % 4], f.top[i]]), f.bottom, f.top];
-  const claims = [...b.equator, ...b.poles].map((point, i) => faceCentreEvidence(snapshot, point, faces[i]));
-  return claims.every(Boolean) ? [...(claims as Claim[]), { kind: 'division', point: b.centre, a: d.a, b: d.b, t: half }] : null;
-}
 const present = (expected: readonly Claim[] | null, facts: readonly Claim[]) =>
   expected && expected.every((c) => facts.some((f) => factKey(f) === factKey(c))) ? expected : null;
 function* requested<K extends RuleId>(view: RuleView, kind: K) {
@@ -76,6 +19,11 @@ function* requested<K extends RuleId>(view: RuleView, kind: K) {
 }
 export const boxCentreFrame = makeRule({
   id: 'structure.box-centre-frame',
+  theorem: {
+    inverse: incrementalParts,
+    outputKinds: ['convex-polygon', 'in-plane', 'division', 'equal-directed-segments', 'orthogonal-directions', 'line-perp-plane'],
+    reads: ['division', 'parallelogram-centre'],
+  },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 8,
@@ -87,26 +35,18 @@ export const boxCentreFrame = makeRule({
   // Translate opposite face midpoints to the halfway section. Its opposite diagonals
   // are native base edges translated to the common midpoint of the two polar centres.
   // These identities prove the entire parallelogram, its incidences and its normal.
-  conclude(snapshot, b) {
-    const f = snapshot.figure;
-    if (f?.kind !== 'box') return null;
-    const [a, c, d, e] = b.equator,
-      o = b.centre;
-    return result(
-      { kind: 'convex-polygon', cycle: b.equator },
-      ...[...b.equator, o].map((point) => ({ kind: 'in-plane' as const, point, plane: b.plane })),
-      { kind: 'division', point: o, a, b: d, t: half },
-      { kind: 'division', point: o, a: c, b: e, t: half },
-      { kind: 'equal-directed-segments', first: [a, d], second: [f.bottom[0], f.bottom[3]] },
-      { kind: 'equal-directed-segments', first: [c, e], second: [f.bottom[1], f.bottom[0]] },
-      { kind: 'equal-directed-segments', first: b.poles, second: [f.bottom[0], f.top[0]] },
-      { kind: 'orthogonal-directions', first: [a, d], second: [c, e] },
-      ...b.poles.map((pole) => ({ kind: 'line-perp-plane' as const, line: [pole, o] as LineRef, plane: b.plane })),
-    );
+  conclude: (snapshot, b) => {
+    const outputs = centreFrameOutputs(snapshot, b);
+    return outputs.length ? result(...outputs) : null;
   },
 });
 const bipyramidPartition = makeRule({
   id: 'volume.bipyramid-partition',
+  theorem: {
+    inverse: incrementalParts,
+    outputKinds: ['bipyramid-partition'],
+    reads: ['convex-polygon', 'division', 'in-plane', 'line-perp-plane'],
+  },
   family: 'stereometry',
   chapter: 'volumes',
   cost: 4,
@@ -141,6 +81,7 @@ const bipyramidPartition = makeRule({
 });
 const bipyramidSum = makeRule({
   id: 'volume.bipyramid-sum',
+  theorem: { inverse: incrementalParts, outputKinds: ['polyhedron-volume-sq'], reads: ['bipyramid-partition', 'polyhedron-volume-sq'] },
   family: 'formula',
   chapter: 'volumes',
   cost: 1,

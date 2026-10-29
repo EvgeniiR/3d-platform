@@ -247,7 +247,10 @@ export const SKEW_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>({
   partition(proof) {
     const rows = (applications: readonly Application[]) => skewBlockProfile(applications, proof);
     const curated =
-      squarePyramidTeaching(proof)?.groups ?? faceDiagonalTeaching(proof)?.groups ?? tetrahedronTeaching(proof)?.groups ?? prismTeaching(proof);
+      squarePyramidTeaching(proof)?.groups ??
+      faceDiagonalTeaching(proof)?.groups ??
+      tetrahedronTeaching(proof)?.groups ??
+      prismTeaching(proof);
     const technique = techniquePartition(proof, { rows, note: (applications) => noteLength(applications, proof) });
     if (!curated || !technique) return curated ?? technique;
     return curated.length <= technique.length ? curated : technique;

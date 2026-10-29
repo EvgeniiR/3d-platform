@@ -1,5 +1,5 @@
 import { appLocale } from '../i18n/locale';
-import type { DocumentEnvelope, DocumentState } from '../app/document';
+import type { ReadDocumentEnvelope as DocumentEnvelope, DocumentState } from '../app/document';
 import { applyDocumentState, createInitialState } from '../app/store';
 import { statementText } from '../tasks/statement';
 import { documentDisplayTitle } from '../app/displayTitle';
@@ -34,8 +34,10 @@ export function filterSceneCollection(items: readonly DocumentEnvelope[], query:
     .filter((item) => collectionSearchMatches(`${item.title} ${item.incompatible ? '' : documentStatement(item.payload)}`, query))
     .sort((a, b) =>
       sort === 'title'
-        ? (a.title || documentDisplayTitle(a.payload)).localeCompare(b.title || documentDisplayTitle(b.payload), appLocale()) ||
-          a.documentId.localeCompare(b.documentId)
+        ? (a.title || (a.incompatible ? '' : documentDisplayTitle(a.payload))).localeCompare(
+            b.title || (b.incompatible ? '' : documentDisplayTitle(b.payload)),
+            appLocale(),
+          ) || a.documentId.localeCompare(b.documentId)
         : b.updatedAt.localeCompare(a.updatedAt) || a.documentId.localeCompare(b.documentId),
     );
 }

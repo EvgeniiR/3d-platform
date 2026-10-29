@@ -1,3 +1,6 @@
+import { equalSegmentObligation } from './metricTransferSchema';
+export { equalSegmentObligation } from './metricTransferSchema';
+import { incrementalPerpendicular } from './perpendicularInverse';
 import { compare, factKey, stableKey } from '../claim/identity';
 import type { Claim, LineRef } from '../claim/types';
 import { radEq, radFromInt, radDiv, radSign } from '../../math/rad';
@@ -84,6 +87,15 @@ export const parallelMidpointTransfer = makeRule({
 
 export const parallelPerpendicularTransfer = makeRule({
   id: 'parallel.perpendicular-transfer',
+  theorem: {
+    inverse: incrementalPerpendicular,
+    outputKinds: ['orthogonal-directions'],
+    reads: ['parallel-directions', 'equal-directed-segments', 'orthogonal-directions'],
+    outputs: (binding) => {
+      return [{ kind: 'orthogonal-directions', first: binding.normal, second: binding.second }];
+    },
+    dependencies: (binding) => ({ points: [...binding.first, ...binding.second, ...binding.normal], planes: [] }),
+  },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,
@@ -141,9 +153,53 @@ export const parallelPerpendicularTransfer = makeRule({
 
 export const metricEqualSegment = makeRule({
   id: 'metric.equal-segment',
+  backwardKinds: ['length-sq'],
+  *backward(view) {
+    if (view.goal.kind !== 'length-sq') return;
+    for (const relation of view.facts ?? []) {
+      if (!view.spend()) return;
+      if (relation.kind !== 'equal-directed-segments' && relation.kind !== 'equal-length') continue;
+      for (const [first, second] of [
+        [relation.first, relation.second],
+        [relation.second, relation.first],
+      ] as const)
+        if (sameLine(second, view.goal.segment) && !sameLine(first, second)) {
+          const obligation = equalSegmentObligation(first, second, relation);
+          if (obligation) yield obligation;
+        }
+    }
+  },
+  theorem: {
+    backwardFacts: ['equal-directed-segments', 'equal-length'],
+    outputKinds: ['length-sq'],
+    reads: ['equal-directed-segments', 'equal-length', 'length-sq'],
+    outputs: (binding) => {
+      return [{ kind: 'length-sq', segment: binding.second }];
+    },
+    dependencies: (binding) => ({ points: [...binding.first, ...binding.second], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
+  bound: {
+    domain: ({ snapshot }, binding) => !!direction(snapshot, binding.first) && !!direction(snapshot, binding.second),
+    *select(view, binding) {
+      for (const length of view.matchingShape(
+        { kind: 'length-sq', segment: binding.first },
+        (claim) => claim.kind === 'length-sq' && radSign(claim.value) > 0,
+      ))
+        for (const kind of ['equal-directed-segments', 'equal-length'] as const)
+          for (const relation of view.matching(
+            kind,
+            (claim) =>
+              (sameLine(claim.first, binding.first) && sameLine(claim.second, binding.second)) ||
+              (sameLine(claim.first, binding.second) && sameLine(claim.second, binding.first)),
+          )) {
+            if (!view.spend()) return;
+            yield [relation, length];
+          }
+    },
+  },
   *bindings(view) {
     const translations: (Translation | Extract<Claim, { kind: 'equal-length' }>)[] = [],
       measured = new Set<string>();
@@ -162,8 +218,8 @@ export const metricEqualSegment = makeRule({
       }
   },
   hypotheses(snapshot, { first, second }, facts) {
-    const matches = (claim: { first: LineRef; second: LineRef }) =>
-      (sameLine(claim.first, first) && sameLine(claim.second, second)) || (sameLine(claim.first, second) && sameLine(claim.second, first));
+    const matches = (claim: Translation | Extract<Claim, { kind: 'equal-length' }>) =>
+      equalSegmentObligation(first, second, claim) !== null;
     const translation = findClaim(facts, 'equal-directed-segments', matches) ?? findClaim(facts, 'equal-length', matches);
     const metric = findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, first) && radSign(claim.value) > 0);
     return translation && metric && direction(snapshot, first) && direction(snapshot, second) ? [translation, metric] : null;
@@ -177,6 +233,15 @@ export const metricEqualSegment = makeRule({
 /** If one of two parallel lines is perpendicular to a plane, so is the other. */
 export const perpendicularParallelNormal = makeRule({
   id: 'perpendicular.parallel-normal',
+  theorem: {
+    inverse: incrementalPerpendicular,
+    outputKinds: ['line-perp-plane'],
+    reads: ['parallel-directions', 'equal-directed-segments', 'line-perp-plane'],
+    outputs: (binding) => {
+      return [{ kind: 'line-perp-plane', line: binding.line, plane: binding.plane }];
+    },
+    dependencies: (binding) => ({ points: [...binding.line, ...binding.normal], planes: [binding.plane] }),
+  },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,

@@ -1,4 +1,3 @@
-import { finalizeCachedCompetition } from '../claim/competition.testSupport';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { deserialize, serialize } from 'node:v8';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +11,8 @@ import { factKey, stableKey } from '../claim/identity';
 import { buildRenderPlan } from '../claim/render';
 import { replay } from '../claim/replay';
 import type { ApplicationStore, Candidate } from '../claim/types';
-import * as competition from '../claim/competition';
+import type * as competition from '../claim/competition';
+import * as ordinary from '../claim/ordinaryFamily';
 import * as searchModule from '../claim/search';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { SolidMeasureRenderingLimit } from '../templates/solidMeasures';
@@ -53,6 +53,12 @@ function inputFor(id: string) {
 function goalCandidates(task: PreparedSolidTask, outcome: SolidOutcome) {
   if (!('attempts' in outcome)) return [];
   return outcome.attempts.flatMap((attempt) => {
+    if (attempt.found.status === 'proved' && attempt.found.completedGoals?.length)
+      return attempt.found.completedGoals.map((completed) => ({
+        planId: attempt.id,
+        candidate: completed.candidate,
+        store: completed.store ?? attempt.found.store,
+      }));
     const store: ApplicationStore = attempt.found.store;
     return Object.values(store).flatMap((app) =>
       app.outputs.flatMap((claim, output) => {
@@ -65,7 +71,7 @@ function goalCandidates(task: PreparedSolidTask, outcome: SolidOutcome) {
         };
         visit(app.id);
         const candidate: Candidate = { root: { app: app.id, output, fact: factKey(claim) }, applications: [...reached].sort() };
-        return [{ planId: attempt.id, candidate }];
+        return [{ planId: attempt.id, candidate, store }];
       }),
     );
   });
@@ -86,7 +92,7 @@ function gate(id: string) {
         saved.outcome.proof,
         SOLID_RULES,
         saved.task.question,
-        createSolidRenderPolicy(saved.task.plans.map((p) => p.snapshot)),
+        createSolidRenderPolicy([saved.outcome.snapshot]),
         saved.outcome.renderPlan,
       );
       saved.outcome = {
@@ -112,9 +118,7 @@ function gate(id: string) {
 describe('whole-native-volume certificates and presentation', () => {
   it.each(cases)('replays and renders the actual %s target in both locales', (id, squared, maxBlocks) => {
     const { task, outcome, goals } = gate(id);
-    expect(outcome.status, 'error' in outcome ? outcome.error : JSON.stringify('stats' in outcome ? outcome.stats : outcome)).toBe(
-      'proved',
-    );
+    expect(outcome.status, 'error' in outcome ? outcome.error : stableKey(outcome)).toBe('proved');
     if (outcome.status !== 'proved') throw Error(outcome.status);
     if (!('squared' in outcome.value)) throw Error('Expected a volume value');
     expect(outcome.value.squared).toEqual(parseExact(squared));
@@ -123,21 +127,35 @@ describe('whole-native-volume certificates and presentation', () => {
     expect(outcome.proofBlocks).toBeLessThanOrEqual(maxBlocks);
     expect(outcome.solution.method).toBe(task.context.method);
     expect(outcome.attempts.length).toBeGreaterThan(0);
-    expect(outcome.attempts.length).toBeLessThanOrEqual(task.plans.length);
+    expect(task.plans).toEqual([]);
+    expect(outcome.attempts.map((attempt) => attempt.id)).toEqual(['ordinary.solid.v1']);
     expect(outcome.attempts.every((attempt) => attempt.allocatedLimits.auxiliaries === 3)).toBe(true);
-    expect(outcome.stats.caps.every((cap) => cap === 'alternatives')).toBe(true);
-    const generationBounded = 'generation' in outcome && outcome.generation?.some((stage) => stage.capHit);
+    // Open prerequisite rivals share the ordinary work allowance with the declared move.
+    for (const quota of ['proposals', 'combinations', 'expansions', 'goals'] as const)
+      expect(outcome.stats[quota]).toBeLessThanOrEqual(outcome.attempts.reduce((sum, attempt) => sum + attempt.allocatedLimits[quota], 0));
+    const generationBounded =
+      ('generation' in outcome && outcome.generation?.some((stage) => stage.capHit)) ||
+      outcome.attempts.some(({ execution }) => execution?.planning?.capHit);
     expect(outcome.search).toBe(
       outcome.stats.caps.length || outcome.stats.pruned.length || outcome.candidates?.capHit || generationBounded ? 'bounded' : 'exhausted',
     );
     expect(goals.length).toBeGreaterThan(0);
-    expect(goals).toHaveLength(outcome.stats.goals);
+    // The common owner reports attempted concrete supports; the competition retains its nondominated completed witnesses.
+    expect(goals.length).toBeLessThanOrEqual(outcome.stats.goals);
     const before = stableKey([outcome.snapshot, outcome.proof]);
-    const policy = createSolidRenderPolicy(task.plans.map((p) => p.snapshot));
-    expect(stableKey(buildRenderPlan(outcome.snapshot, outcome.proof, SOLID_RULES, { policy }))).toBe(stableKey(outcome.renderPlan));
+    const policy = createSolidRenderPolicy([outcome.snapshot]);
+    const repeated = templates.renderSolidSolution(
+      outcome.snapshot,
+      outcome.proof,
+      SOLID_RULES,
+      task.question,
+      policy,
+      buildRenderPlan(outcome.snapshot, outcome.proof, SOLID_RULES, { policy }),
+    );
+    expect(stableKey(repeated.plan)).toBe(stableKey(outcome.renderPlan));
     for (const saved of goals) {
-      const snapshot = task.plans.find((p) => p.recipe.id === saved.planId)!.snapshot,
-        store = outcome.attempts.find((a) => a.id === saved.planId)!.found.store,
+      const snapshot = outcome.snapshot,
+        store = saved.store,
         checked = replay(snapshot, saved.candidate, store, SOLID_RULES, undefined, FIGURE_AUTHORITY, {
           context: task.context,
           goalPolicy: solidGoalPolicy(snapshot, task.question),
@@ -155,7 +173,7 @@ describe('whole-native-volume certificates and presentation', () => {
           expect((step.note ?? '').length).toBeLessThanOrEqual(340);
           expect(step.cues.length).toBeGreaterThan(0);
           if (locale === 'en') expect(step.note).not.toMatch(/[\u0400-\u04ff]/);
-          const profile = solidBlockProfile(plan.blocks[at].applications, snapshot, checked.proof);
+          const profile = solidBlockProfile(result.plan.blocks[at].applications, snapshot, checked.proof);
           expect(rows).toBeLessThanOrEqual(profile.rows);
           expect((step.note ?? '').length).toBeLessThanOrEqual(profile.notes);
         }
@@ -203,15 +221,14 @@ describe('whole-native-volume certificates and presentation', () => {
   it('retains checked attempts and typed limits on finalization failure', () => {
     const { task, outcome } = gate('pyramid4-volume');
     if (outcome.status !== 'proved') throw Error(outcome.status);
-    vi.spyOn(competition, 'compete').mockImplementation((request) => finalizeCachedCompetition(request, outcome));
     vi.spyOn(templates, 'renderSolidSolution').mockImplementation(() => {
       throw new SolidMeasureRenderingLimit('solid.surface-sum', 'arithmetic presentation probe', 30, 57);
     });
     const result = solvePreparedSolid(task);
     expect(result).toMatchObject({ status: 'not-found', reason: 'presentation' });
     if (result.status !== 'not-found') throw Error(result.status);
-    expect(result.stats).toBe(outcome.stats);
-    expect(result.finalizationRejected?.[0].root).toBe(outcome.proof.root);
+    expect(result.stats.applications).toBeGreaterThanOrEqual(outcome.stats.applications);
+    expect(result.finalizationRejected?.[0].root.fact).toBe(outcome.proof.root.fact);
     expect(result.finalizationRejected?.[0].data).toMatchObject({
       code: 'solid-measure-rendering-limit',
       rule: 'solid.surface-sum',
@@ -223,7 +240,7 @@ describe('whole-native-volume certificates and presentation', () => {
   it('keeps all six caller quotas and clamps only the ordinary auxiliary ceiling', () => {
     const { task, outcome } = gate('pyramid4-volume');
     if (outcome.status !== 'proved') throw Error(outcome.status);
-    const competing = vi.spyOn(competition, 'compete').mockImplementation((request) => finalizeCachedCompetition(request, outcome));
+    const competing = vi.spyOn(ordinary, 'solveOrdinaryFamily').mockReturnValue(outcome as never);
     const quotas = { facts: 7, applications: 8, proposals: 9, combinations: 10, expansions: 11, goals: 12 };
     solvePreparedSolid(task, { limits: { ...quotas, auxiliaries: 99 } });
     expect(competing.mock.calls[0][0].limits).toEqual({ ...quotas, auxiliaries: 3 });

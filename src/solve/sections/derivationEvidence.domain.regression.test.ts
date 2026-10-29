@@ -16,7 +16,10 @@ afterEach(() => setAppLocale('ru'));
 // A pair with a recorded engine retirement has no searched rival to measure.
 // The default tier searches the sampled tasks of the domain (`inSampledBook`).
 const tasks = LIBRARY.filter(
-  (task) => (task.kind === 'section' || task.kind === 'section-kind') && !/cylinder|cone|sphere/.test(task.id) && !retiredLibraryMethod(task, 'synthetic'),
+  (task) =>
+    (task.kind === 'section' || task.kind === 'section-kind') &&
+    !/cylinder|cone|sphere/.test(task.id) &&
+    !retiredLibraryMethod(task, 'synthetic'),
 ).filter(inSampledBook);
 const OURS =
   /^Error: (Conclusion is not stated|Operand is not displayed|Missing finite displayed witness|Missing unique theorem owner|Missing theorem stage|Missing displayed name|Displayed (equation is false|relation uses a quantity|dependency order))/;

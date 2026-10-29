@@ -1,20 +1,19 @@
-import { competeTiered } from '../planning/techniques/tiers';
-import { constructionSchedule } from '../planning/constructionSchedule';
-/** One bounded competition, independent replay, and an actual measure root. */
+/** Measure consumers supply a source, a goal and a publisher to the common retained theorem runtime. */
 import { RAD_ZERO, radEq } from '../../math/rad';
 import { factKey, immutable, stableKey } from '../claim/identity';
 import { ordinaryRenderPlan, type CompetitionCertificate, type CompetitionRequest, type CompetitionResult } from '../claim/competition';
 import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
-import type { Claim, GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
-import { focusRules } from '../planning/focus';
+import { solveOrdinaryFamily } from '../claim/ordinaryFamily';
+import type { Claim, ClaimPattern, GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import type { Solution, SolveInput } from '../types';
 import { prepareMeasure } from './prepare';
 import { MEASURE_RULES } from './registry';
-import { MEASURE_RENDER_POLICY } from './renderPolicy';
+import { createMeasureRenderPolicy, MEASURE_RENDER_POLICY } from './renderPolicy';
 import { renderMeasureSolution } from './templates';
 import type { MeasureKind, MeasurePreparation, MeasureQuestion, MeasureValue, PreparedMeasureTask } from './types';
 
+export const MEASURE_ARGUMENT_OWNER = 'ordinary.measure.v1';
 export interface MeasureSolveOptions {
   readonly rules?: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
@@ -35,17 +34,17 @@ export type MeasureOutcome = { readonly generation?: readonly import('../plannin
     })
   | (Certificate & { readonly status: 'render-error'; readonly reason: 'presentation'; readonly error: string })
 );
-
+export function measureGoalPattern(question: MeasureQuestion): ClaimPattern {
+  return question.kind === 'segment-ratio'
+    ? { kind: 'length-ratio-sq', numerator: question.numerator, denominator: question.denominator }
+    : question.kind === 'segment-length'
+      ? { kind: 'length-sq', segment: question.segment }
+      : question.kind === 'triangle-area'
+        ? { kind: 'triangle-area-sq', triangle: question.triangle }
+        : { kind: 'tetra-volume-sq', tetra: question.tetra };
+}
 export function measureGoal(question: MeasureQuestion) {
-  const identity = factKey(
-    question.kind === 'segment-ratio'
-      ? { kind: 'length-ratio-sq', numerator: question.numerator, denominator: question.denominator, value: RAD_ZERO }
-      : question.kind === 'segment-length'
-        ? { kind: 'length-sq', segment: question.segment, value: RAD_ZERO }
-        : question.kind === 'triangle-area'
-          ? { kind: 'triangle-area-sq', triangle: question.triangle, value: RAD_ZERO }
-          : { kind: 'tetra-volume-sq', tetra: question.tetra, value: RAD_ZERO },
-  );
+  const identity = factKey({ ...measureGoalPattern(question), value: RAD_ZERO } as Claim);
   return (claim: Claim): claim is Extract<Claim, { kind: 'length-ratio-sq' | 'length-sq' | 'triangle-area-sq' | 'tetra-volume-sq' }> =>
     (claim.kind === 'length-ratio-sq' ||
       claim.kind === 'length-sq' ||
@@ -53,7 +52,7 @@ export function measureGoal(question: MeasureQuestion) {
       claim.kind === 'tetra-volume-sq') &&
     factKey({ ...claim, value: RAD_ZERO }) === identity;
 }
-/** The replayed root itself measures the target; there is no borrowed distance/volume subsolver. */
+/** This policy reads the actual replayed target; neither a recipe nor its discovery history grants authority. */
 export function measureGoalPolicy(snapshot: ProofSnapshot, question: MeasureQuestion): GoalProofPolicy {
   const target = immutable(question),
     goal = measureGoal(target),
@@ -72,34 +71,51 @@ export function solveMeasure(kind: MeasureKind, input: SolveInput, options: Meas
 }
 export function solvePreparedMeasure(task: PreparedMeasureTask, options: MeasureSolveOptions = {}): MeasureOutcome {
   if (task.context.method !== 'synthetic') return { status: 'outside-framework', reason: 'method' };
-  if (task.plans.some(({ recipe }) => recipe.auxiliaryAllowance === 4 && recipe.argument !== 'parallel-projection-ratio'))
-    return { status: 'outside-framework', reason: 'configuration' };
-  return finishMeasureCompetition(task, competeTiered('measures', createMeasureCompetitionRequest(task, options)));
+  if (!task.source) return { status: 'invalid-input', reason: 'definitions' };
+  const rules = options.rules ?? MEASURE_RULES,
+    goal = measureGoal(task.question);
+  const searched = solveOrdinaryFamily<MeasureValue>({
+    task: { source: task.source, context: task.context, goal: measureGoalPattern(task.question), owner: MEASURE_ARGUMENT_OWNER },
+    rules,
+    authority: FIGURE_AUTHORITY,
+    goalPolicy: (snapshot) => measureGoalPolicy(snapshot, task.question),
+    renderPolicy: (snapshot) => createMeasureRenderPolicy(snapshot, rules),
+    finalize: (snapshot, proof, plan) =>
+      finalizePresentation(renderMeasureSolution(snapshot, proof, rules, task.question, plan), proof, snapshot),
+    readValue: (claim) => (goal(claim) ? { squared: claim.value } : null),
+    equalValues: (a, b) => radEq(a.squared, b.squared),
+    gaps: presentationGaps,
+    limits: options.limits,
+    candidateBudget: options.candidateBudget,
+    teaching: { domain: task.question.kind },
+  });
+  return finishMeasureCompetition(task, searched);
 }
 
-/** The ordinary measure request is shared by explicitly constrained exploration providers. */
+/** A source-only request remains available to bounded competition clients; it contains no prepared proof language. */
 export function createMeasureCompetitionRequest(
   task: PreparedMeasureTask,
   options: MeasureSolveOptions = {},
 ): CompetitionRequest<MeasureValue> {
-  const registry = options.rules ?? MEASURE_RULES,
+  if (!task.source) throw Error('Measure competition requires an authenticated source');
+  const snapshot = task.source,
+    registry = options.rules ?? MEASURE_RULES,
     goal = measureGoal(task.question);
   return {
-    plans: task.plans.map(({ recipe, snapshot }) => ({
-      id: recipe.id,
-      ...(recipe.auxiliaryAllowance === 4 ? { auxiliaryAllowance: 4 as const } : {}),
-      ...constructionSchedule(recipe),
-      snapshot,
-      rules: focusRules(
+    plans: [
+      {
+        id: MEASURE_ARGUMENT_OWNER,
         snapshot,
-        recipe.demands,
-        registry,
-        recipe.ruleIds,
-        recipe.argument === 'parallel-projection-ratio' ? { finiteOnly: true } : {},
-      ),
-      goal,
-      goalPolicy: measureGoalPolicy(snapshot, task.question),
-    })),
+        rules: registry,
+        goal,
+        goalPolicy: measureGoalPolicy(snapshot, task.question),
+        renderPolicy: createMeasureRenderPolicy(snapshot, registry),
+        adoptSnapshot: (adopted) => ({
+          goalPolicy: measureGoalPolicy(adopted, task.question),
+          renderPolicy: createMeasureRenderPolicy(adopted, registry),
+        }),
+      },
+    ],
     teaching: { domain: task.question.kind },
     candidateBudget: options.candidateBudget,
     context: task.context,
@@ -109,23 +125,17 @@ export function createMeasureCompetitionRequest(
     limits: options.limits,
     readValue: (_plan, claim) => (goal(claim) ? { squared: claim.value } : null),
     equalValues: (a, b) => radEq(a.squared, b.squared),
-    finalize: (plan, proof, renderPlan) =>
+    finalize: (plan, proof, rendering) =>
       finalizePresentation(
-        renderMeasureSolution(plan.snapshot, proof, registry, task.question, ordinaryRenderPlan(renderPlan)),
+        renderMeasureSolution(plan.snapshot, proof, registry, task.question, ordinaryRenderPlan(rendering)),
         proof,
         plan.snapshot,
       ),
     gaps: presentationGaps,
   };
 }
-
-/** Preserve the one ordinary result assembly after shared competition replay and finalization. */
 export function finishMeasureCompetition(task: PreparedMeasureTask, searched: CompetitionResult<MeasureValue>): MeasureOutcome {
-  const found = {
-    ...searched,
-    generation: task.generation,
-    ...(searched.status === 'proved' && task.generation?.some((stage) => stage.capHit) ? { search: 'bounded' as const } : {}),
-  };
+  const found = { ...searched, generation: task.generation };
   if (found.status !== 'proved') return found;
   try {
     const rendered = found.finalized as Finalized<ReturnType<typeof renderMeasureSolution>>;

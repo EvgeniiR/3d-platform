@@ -1,9 +1,12 @@
+import { renderSemanticProof } from '../claim/semanticPublication';
 import { cubeEdgesTitle } from '../templates/inverseDimensions';
 import { techniquePartition } from '../planning/techniques/presentation';
 import { createSimilarityDivisionTemplate } from '../templates/similarityDivision';
 import { createSectionMetricDirectionTemplate, sectionMetricDirectionProfile } from '../templates/sectionMetricDirections';
 import { axialGeometryTeaching, axialGeometryParagraph } from './axialGeometryTeaching';
-import { distanceFormulaProfile } from '../templates/distanceMath';
+import { distanceBlockProfile, distanceFormulaProfile } from '../templates/distanceMath';
+import { medianPlaneDistance, medianPlaneDistanceSavings } from '../planning/techniques/medianPlaneDistance';
+import { medianPlaneDistanceLines, medianPlaneDistanceText } from '../templates/medianPlaneDistance';
 import { createAngleMetricTemplate } from '../templates/angleMetric';
 import { createDivisionPairTemplate } from '../templates/divisionPair';
 import { createRegularExtensionTemplate } from '../templates/regularExtension';
@@ -34,6 +37,8 @@ import { productSubstitutionTex, segmentLengthsTitle } from '../helpers';
 import { createMathTemplate, createMathNames, consumedSlots } from '../templates/math';
 import {
   groupPointPlaneBlocks,
+  scaledHeightVolumeStages,
+  directCentreVolumeStages,
   lateralVolumeTeaching,
   lateralVolumeParagraph,
   volumePreparationNote,
@@ -49,7 +54,7 @@ import {
   unstatedLengths,
 } from '../templates/givenLengths';
 import { createTextbookPerpendicularTemplate, splitTextbookBlock, textbookPerpendicularProfile } from '../templates/textbookPerpendicular';
-import { buildRenderPlan, renderProof } from '../claim/render';
+import { buildRenderPlan } from '../claim/render';
 import type { RuleRegistry } from '../claim/types';
 import type { Solution } from '../types';
 import type { PointPlaneRoles } from './strategies';
@@ -115,7 +120,15 @@ interface SquareSection {
 /** A locale-independent presentation partition, also used to rank partial proof DAGs. */
 export const POINT_PLANE_RENDER_POLICY: RenderPolicy = {
   id: 'point-plane-school-blocks-v2',
-  partition: (proof) => techniquePartition(proof) ?? axialGeometryTeaching(proof)?.stages ?? lateralVolumeTeaching(proof)?.stages ?? null,
+  partition: (proof) =>
+    medianPlaneDistance(proof) && distanceBlockProfile(proof.applications, proof) <= 9
+      ? [proof.applications.map((app) => app.id)]
+      : (directCentreVolumeStages(proof) ??
+        scaledHeightVolumeStages(proof) ??
+        techniquePartition(proof) ??
+        axialGeometryTeaching(proof)?.stages ??
+        lateralVolumeTeaching(proof)?.stages ??
+        null),
   group: groupPointPlaneBlocks,
   split(block, proof) {
     const axial = axialGeometryTeaching(proof);
@@ -342,6 +355,7 @@ export function createPointPlaneTemplate(
   const { squared, neededOutputs } = math;
   const consumed = consumedSlots(proof);
   const textbook = createTextbookPerpendicularTemplate(snapshot, proof, math);
+  const planeMedian = medianPlaneDistance(proof);
   const extensions = [
     createSimilarityDivisionTemplate(snapshot, proof, math),
     createSectionMetricDirectionTemplate(snapshot, proof, math),
@@ -352,6 +366,7 @@ export function createPointPlaneTemplate(
     createParallelPropertiesTemplate(snapshot, proof, math),
   ];
   return (block, context) => {
+    const wholePlaneMedian = planeMedian && proof.applications.every((app) => block.applications.includes(app)) ? planeMedian : null;
     const wording = pointPlaneWording();
     const used = new Set<PointId>();
     const { plain, tex, line, plainLine, plane, plainPlane } = createMathNames(context, (id) => {
@@ -378,7 +393,9 @@ export function createPointPlaneTemplate(
           sum +
           (sectionMetricDirectionProfile(app) ?? textbookPerpendicularProfile(app, consumed) ?? distanceFormulaProfile(app, consumed)),
         0,
-      ) + givenLengthRows(block.applications, consumed);
+      ) +
+      givenLengthRows(block.applications, consumed) -
+      medianPlaneDistanceSavings(proof, block.applications);
     // A section written as one whole step is full to the row: any given length puts its calculations on single lines.
     const wholeStep =
       (conciseSquareSection(proof) && !block.applications.some((app) => app.rule.startsWith('area.') || app.rule.startsWith('volume.'))) ||
@@ -410,6 +427,7 @@ export function createPointPlaneTemplate(
         onUse,
         presentation: {
           compactCalculations: compact,
+          establishedEqualSides: Boolean(wholePlaneMedian),
           title:
             section && binding.kind === 'construction.foot-line'
               ? () => wording.footTitle(plainLine(binding.point, binding.foot))
@@ -430,13 +448,51 @@ export function createPointPlaneTemplate(
         math.renderApplication(app, applicationContext);
       if (!fragment) throw new Error(`No mathematical fragment for ${app.rule}`);
       title = fragment.title;
-      add(...fragment.lines);
+      add(
+        ...(wholePlaneMedian
+          ? medianPlaneDistanceLines(wholePlaneMedian, app, fragment.lines, createMathNames(naming, onUse))
+          : fragment.lines),
+      );
       const trihedron = block.applications.map((member) => member.binding).find((binding) => binding.kind === 'volume.trirectangular');
       if (binding.kind === 'definition.box' && trihedron?.kind === 'volume.trirectangular')
         notes.push(boxAdjacentNote(isCubeFigure(snapshot.figure), ';'));
       else notes.push(...fragment.notes);
       return fragment;
     });
+    const criteria = block.applications.filter((app) => app.binding.kind === 'perpendicular.two-directions');
+    const directions = block.applications.filter((app) => app.binding.kind === 'perpendicular.plane-direction');
+    if (criteria.length === 1 && directions.length === 1) {
+      const criterion = criteria[0],
+        direction = directions[0],
+        c = criterion.binding,
+        d = direction.binding;
+      if (
+        c.kind === 'perpendicular.two-directions' &&
+        d.kind === 'perpendicular.plane-direction' &&
+        d.plane === c.plane &&
+        d.normal.every((point) => c.line.includes(point)) &&
+        direction.premises.some((ref) => ref.app === criterion.id)
+      ) {
+        const replaced = new Set([
+          ...fragments[block.applications.indexOf(criterion)].notes,
+          ...fragments[block.applications.indexOf(direction)].notes,
+        ]);
+        const retained = notes.filter((note) => !replaced.has(note));
+        notes.splice(
+          0,
+          notes.length,
+          ...retained,
+          tr('{{0}} ⟂ {{1}} и {{2}}, пересекающимся в {{3}} в ({{4}}); значит {{0}} ⟂ ({{4}}) и лежащей в ней прямой {{5}}.', [
+            c.line.map(plain).join(''),
+            c.first.map(plain).join(''),
+            c.second.map(plain).join(''),
+            plain(c.intersection),
+            plainPlane(c.plane),
+            d.line.map(plain).join(''),
+          ]),
+        );
+      }
+    }
     title = cubeEdgesTitle(block.applications) ?? title;
     const prism = prismSection(block.applications);
     if (prism) {
@@ -594,6 +650,14 @@ export function createPointPlaneTemplate(
     if (teachingText) {
       if (teachingText.title) title = teachingText.title;
       notes.splice(0, notes.length, teachingText.note);
+    }
+    if (wholePlaneMedian) {
+      const text = medianPlaneDistanceText(
+        wholePlaneMedian,
+        createMathNames(context, (id) => used.add(id)),
+      );
+      title = text.title;
+      notes.splice(0, notes.length, text.note);
     }
     const given = unstatedLengths(givenLengths(block.applications, consumed), lines, line);
     if (given.length) {
@@ -794,8 +858,13 @@ export function renderPointPlaneSolution(
   const root = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
   if (!root || root.kind !== 'distance-sq' || root.point !== roles.target || root.plane !== roles.targetPlane)
     throw new Error('Point-plane template root does not match its semantic goal');
-  const plan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy: POINT_PLANE_RENDER_POLICY });
-  const rendered = renderProof(snapshot, proof, plan, createPointPlaneTemplate(snapshot, proof, roles, plan.blocks[0].id));
+  const originalPlan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy: POINT_PLANE_RENDER_POLICY });
+  const { plan, rendered } = renderSemanticProof(
+    snapshot,
+    proof,
+    originalPlan,
+    createPointPlaneTemplate(snapshot, proof, roles, originalPlan.blocks[0].id),
+  );
   const carrier = snapshot.planes[roles.targetPlane];
   if (!('triple' in carrier)) throw new Error('Point-plane template requires a through-points plane');
   const written = (carrier.displayOrder ?? carrier.triple).map((id) => displayName(rendered.names[id])).join('');

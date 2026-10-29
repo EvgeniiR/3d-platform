@@ -189,18 +189,19 @@ describe('default routes of the textbook examples', () => {
       why: 'BCD₁A₁ reaches BC without a point outside the figure',
     },
   ];
+  it.each(['supplement1-cube-plane-d1-parallel-cek', 'supplement1-tetrahedron-pq-parallel-ck'])(
+    '%s: refuses the unsupported geometric route family without substituting a default',
+    (id) => {
+      const task = LIBRARY.find((candidate) => candidate.id === id)!;
+      const solved = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
+      expect(solved.ok).toBe(false);
+      if (solved.ok) throw Error('This geometric projection proof is not supported');
+      expect(solved.error).toContain('Выберите');
+    },
+  );
   it.each([
     'supplement1-box-plane-a1dc1',
-    'supplement1-cube-plane-d1-parallel-cek',
-    'supplement1-tetrahedron-pq-parallel-ck',
-  ])('%s: refuses the unsupported geometric route family without substituting a default', (id) => {
-    const task = LIBRARY.find((candidate) => candidate.id === id)!;
-    const solved = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
-    expect(solved.ok).toBe(false);
-    if (solved.ok) throw Error('This geometric projection proof is not supported');
-    expect(solved.error).toContain('Выберите');
-  });
-  it.each([
+    'supplement1-box-plane-nbm',
     'supplement1-cube-plane-c1m-bd1',
     'supplement1-tetrahedron-plane-dm-parallel-an',
     'supplement1-prism-plane-bm-parallel-nk',

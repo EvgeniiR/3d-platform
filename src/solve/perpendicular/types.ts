@@ -1,6 +1,6 @@
 import { factKey, immutable } from '../claim/identity';
-import type { Claim, LineRef, PlaneId, ProofContext, ProofSnapshot } from '../claim/types';
-import type { DistanceRecipe, PreparedDistancePlan } from '../planning/distanceTypes';
+import type { Claim, ClaimPattern, LineRef, PlaneId, ProofContext, ProofSnapshot } from '../claim/types';
+import type { DistanceRecipe } from '../planning/distanceTypes';
 
 /** Private family contract until the separate public activation gate passes. */
 export type PerpendicularKind = 'prove-lines-perpendicular' | 'prove-line-plane-perpendicular' | 'prove-planes-perpendicular';
@@ -20,7 +20,9 @@ export interface PreparedPerpendicularTask {
   readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
   readonly question: PerpendicularQuestion;
   readonly context: ProofContext;
-  readonly plans: readonly PreparedDistancePlan[];
+  readonly source: ProofSnapshot;
+  readonly goal: ClaimPattern;
+  readonly plans: readonly import('../planning/goalPlan').DistancePlan[];
   readonly capability: {
     readonly generation?: import('../planning/goalConstructions').GoalConstructionDiagnostics;
     readonly partition: string;

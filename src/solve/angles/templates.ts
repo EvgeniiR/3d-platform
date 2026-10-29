@@ -3,7 +3,6 @@ import { createParallelPropertiesTemplate } from '../templates/parallelPropertie
 import { planeReference, requirePlaneTriple } from '../claim/planes';
 /** Raw angle solutions assembled from goal-independent checked mathematical fragments. */
 import { tr } from '../../i18n/messages';
-import { withVolumeIdea } from '../templates/volumeIntro';
 import { formatPlane, readPlaneRef } from '../../model/planeRef';
 import { semanticPlaneCue } from '../claim/planeCue';
 import { displayName, rootValue, radToPlain, valueInContextTex } from '../../math/format';
@@ -11,13 +10,24 @@ import { vAdd, vEq, vParallel, vSub } from '../../math/vec3';
 import { RAD_ONE, RAD_ZERO, radEq, radNeg, radSub } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import { buildRenderPlan, renderProof } from '../claim/render';
-import type { AngleTarget, BlockTemplate, Claim, LineRef, ProofSnapshot, RenderPlan, ReplayedProof, RuleRegistry } from '../claim/types';
-import { NOTE_BUDGET, type Cue, type CueColor, type Solution } from '../types';
+import { renderSemanticProof } from '../claim/semanticPublication';
+import type {
+  AngleTarget,
+  BlockTemplate,
+  Claim,
+  LineRef,
+  ProofSnapshot,
+  RenderBlock,
+  RenderPlan,
+  RenderPolicy,
+  ReplayedProof,
+  RuleRegistry,
+} from '../claim/types';
+import { fitNote, NOTE_BUDGET, type Cue, type CueColor, type Solution } from '../types';
 import { angleFromValue, segmentLengthsTitle, conversionLines, conversionNote } from '../helpers';
-import { renameAuxiliaryAngles } from './auxiliaryAngleSymbols';
 import { createEqualIsoscelesCalculation } from '../templates/equalIsosceles';
 import { createEqualSideCosineTemplate } from '../templates/equalSideCosine';
-import { createConciseCosineTemplate } from '../templates/cosineCalculation';
+import { createConciseCosineTemplate, cosineLineReading, cosineLineReadingLines } from '../templates/cosineCalculation';
 import { createMathNames, createMathTemplate } from '../templates/math';
 import { createElementaryMetricTemplate } from '../templates/elementaryMetric';
 import { createRegularExtensionTemplate } from '../templates/regularExtension';
@@ -97,6 +107,7 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
     .flatMap((app) => app.outputs)
     .filter((claim): claim is Extract<Claim, { kind: 'angle' }> => claim.kind === 'angle' && claim.target.kind === 'rays');
   return (block, naming) => {
+    const terminal = cosineLineReading(proof, block.applications);
     const used = new Set<string>(),
       names = createMathNames(naming, (id) => {
         used.add(id);
@@ -191,6 +202,14 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
         separation(app, context) ??
         positions(app, context);
       if (!fragment) throw new Error(`No angle mathematical fragment for ${app.rule}`);
+      if (app.binding.kind === 'distance.perpendicular' && !block.applications.some(({ rule }) => rule.startsWith('angle.')))
+        fragment = {
+          ...fragment,
+          title:
+            fragment.title ||
+            tr('Расстояние от точки {{0}} до плоскости {{1}}', [plain(app.binding.point), `(${plainPlane(app.binding.plane)})`]),
+          notes: [...fragment.notes, tr('Расстояние до плоскости равно длине перпендикуляра с основанием в этой плоскости.')],
+        };
       if (diameterCalculation(app, proof)) {
         const b = app.binding;
         if (b.kind === 'regular.central-angle')
@@ -307,6 +326,10 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
         const { vertex, a, b, midpoint } = app.binding;
         lines.push(`${line([vertex, a])}=${line([vertex, b])}`, `${line([vertex, midpoint])}\\perp ${line([a, b])}`);
         medians.push({ triangle: [vertex, a, b].map(plain).join(''), median: plainLine(vertex, midpoint), base: plainLine(a, b) });
+      } else if (terminal && app === terminal.reading) {
+        lines.push(...cosineLineReadingLines(fragment.lines));
+      } else if (terminal && app === terminal.producer) {
+        lines.push(...conciseCosine(app, context)!.lines);
       } else if (face && equalSideCosine(app, proof) && app.binding.kind === 'angle.cosine') {
         lines.push(...compactCosine(app, context)!.lines);
       } else if (app.binding.kind === 'angle.cosine' && conciseCosine(app, context)) {
@@ -674,8 +697,13 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
       if (contained) {
         title ||= tr('Прямая {{0}} в плоскости ({{1}})', [contained.line.map(plain).join(''), plainPlane(contained.plane)]);
         lines.push(`${line(contained.line)}\\subset (${names.plane(contained.plane)})`);
-      } else title = tr('Свойства заданной фигуры');
+      } else title ||= tr('Свойства заданной фигуры');
     }
+    // A dependency-safe refinement may leave a plane-direction conclusion in
+    // its own paragraph; its mathematical statement then supplies the formula.
+    if (!lines.length)
+      for (const app of block.applications)
+        if (app.binding.kind === 'perpendicular.plane-direction') lines.push(`${line(app.binding.normal)}\\perp ${line(app.binding.line)}`);
     if (!notes.some(Boolean))
       notes.push(
         block.applications.every((app) => app.rule === 'source.admit')
@@ -793,8 +821,91 @@ function template(snapshot: ProofSnapshot, proof: ReplayedProof, question: Angle
       ? tr(
           'Диагонали квадрата перпендикулярны. Перпендикулярность двум пересекающимся прямым плоскости даёт перпендикуляр к ней. Плоскость, содержащая этот перпендикуляр, перпендикулярна данной плоскости.',
         )
-      : [...new Set(notes.filter(Boolean))].join(' ');
+      : terminal
+        ? fitNote(
+            [...new Set(notes.filter(Boolean))].join(' '),
+            tr(
+              'По теореме косинусов находим угол между указанными лучами. Каждый луч лежит на соответствующей заданной прямой или параллелен ей. Вычисленный косинус положителен, поэтому угол острый и равен углу между прямыми. Для острого угла синус положителен.',
+            ),
+          )
+        : [...new Set(notes.filter(Boolean))].join(' ');
     return { title, lines: [...new Set(lines)], note, cues, uses: [...used] };
+  };
+}
+
+/** The ordinary templates validate proof-local paragraph refinements before common teaching ranking. */
+export function createAngleRenderPolicy(snapshot: ProofSnapshot, rules: RuleRegistry, question: AngleQuestion): RenderPolicy {
+  return {
+    ...ANGLE_RENDER_POLICY,
+    id: `${ANGLE_RENDER_POLICY.id}:checked-notes`,
+    partition(proof) {
+      const initial = buildRenderPlan(snapshot, proof, rules, { policy: ANGLE_RENDER_POLICY });
+      let stages = initial.blocks.map((block) => block.applications.map((app) => app.id));
+      const originalOwner = new Map(initial.blocks.flatMap((block, at) => block.applications.map((app) => [app.id, at] as const)));
+      const archive = new Map(proof.applications.map((app) => [app.id, app]));
+      const original = template(snapshot, proof, question);
+      // New concrete producers can add explanatory sentences to an otherwise familiar calculation.
+      // Refine whole-application paragraphs against the actual names and locale, retaining every checked dependency.
+      for (let attempt = 0; attempt <= proof.applications.length; attempt++) {
+        const policy = { ...ANGLE_RENDER_POLICY, partition: () => stages };
+        const plan = buildRenderPlan(snapshot, proof, rules, { policy });
+        stages = plan.blocks.map((block) => block.applications.map((app) => app.id));
+        let over: RenderBlock | undefined;
+        try {
+          renderProof(snapshot, proof, plan, (block, naming) => {
+            const text = original(block, naming);
+            if (text.note.length > NOTE_BUDGET || text.lines.reduce((count, line) => count + line.split('\\\\').length, 0) > 9) {
+              over = block;
+              throw Error('Angle paragraph exceeds the ordinary note or row bound');
+            }
+            return text;
+          });
+          stages = plan.blocks.map((block) => block.applications.map((app) => app.id));
+          // A balanced split can be conservative. Connected consumer paragraphs may rejoin when their actual full text fits.
+          if (attempt)
+            for (let at = 0; at + 1 < stages.length;) {
+              const joined = [...stages[at], ...stages[at + 1]];
+              const prior = new Set(stages[at]);
+              const connected = stages[at + 1].some((id) => archive.get(id)!.premises.some((port) => prior.has(port.app)));
+              if (
+                (!connected && new Set(joined.map((id) => originalOwner.get(id))).size !== 1) ||
+                joined.reduce((count, id) => count + archive.get(id)!.introduces.length, 0) > 1
+              ) {
+                at++;
+                continue;
+              }
+              const proposed = [...stages.slice(0, at), joined, ...stages.slice(at + 2)];
+              try {
+                const checkedPlan = buildRenderPlan(snapshot, proof, rules, {
+                  policy: { ...ANGLE_RENDER_POLICY, partition: () => proposed },
+                });
+                const checked = renderProof(snapshot, proof, checkedPlan, original);
+                if (checked.steps.some((step) => step.lines.reduce((count, line) => count + line.split('\\\\').length, 0) > 9)) {
+                  at++;
+                  continue;
+                }
+                const next = checkedPlan.blocks.map((block) => block.applications.map((app) => app.id));
+                if (next.length >= stages.length) {
+                  at++;
+                  continue;
+                }
+                stages = next;
+              } catch {
+                at++;
+              }
+            }
+          return stages;
+        } catch (error) {
+          if (!over || over.applications.length < 2) throw error;
+          const ids = new Set(over.applications.map((app) => app.id));
+          const at = stages.findIndex((stage) => stage.some((id) => ids.has(id)));
+          const members = over.applications.map((app) => app.id),
+            cut = Math.floor(members.length / 2);
+          stages = [...stages.slice(0, at), members.slice(0, cut), members.slice(cut), ...stages.slice(at + 1)];
+        }
+      }
+      throw Error('Angle paragraphs exceed their finite application domain');
+    },
   };
 }
 
@@ -809,8 +920,9 @@ export function renderAngleSolution(
   const root = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
   if (!root || root.kind !== 'angle' || targetKey(root.target) !== targetKey(question.target))
     throw new Error('Angle template root does not match its semantic question');
-  const plan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy: ANGLE_RENDER_POLICY });
-  const rendered = renderProof(snapshot, proof, plan, template(snapshot, proof, question));
+  const originalPlan =
+    suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy: createAngleRenderPolicy(snapshot, rules, question) });
+  const { plan, rendered } = renderSemanticProof(snapshot, proof, originalPlan, template(snapshot, proof, question));
   const name = (id: string) => displayName(rendered.names[id]);
   const written = (id: string) => {
     requirePlaneTriple(snapshot, id);
@@ -848,7 +960,7 @@ export function renderAngleSolution(
   const solution: Solution = {
     method: proof.context.method,
     question: text,
-    steps: withVolumeIdea(snapshot, proof, { names: rendered.names, steps: renameAuxiliaryAngles(rendered.steps) }),
+    steps: [...rendered.steps],
     answerTex: `\\varphi = ${question.target.kind === 'line-plane' ? angleFromValue('arcsin', rootValue(radSub(RAD_ONE, root.value.cosSquared))).tex : angleFromValue('arccos', cosine).tex}`,
     cues: [...rendered.steps.at(-1)!.cues],
     warnings: [],

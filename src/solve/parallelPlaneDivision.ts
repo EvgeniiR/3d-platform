@@ -132,7 +132,8 @@ export function planeDivisionParagraphs(proof: import('./claim/types').ReplayedP
     a.rule === 'definition.box' ||
     a.rule === 'definition.prism' ||
     a.rule === 'definition.regular-base' ||
-    a.rule === 'section.direction-contained';
+    a.rule === 'section.direction-contained' ||
+    a.rule === 'parallel.on-line';
   const groups: string[][] = [];
   const take = (id: string, group: string[]) => {
     if (owned.has(id)) return;

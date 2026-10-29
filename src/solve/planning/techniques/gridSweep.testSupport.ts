@@ -19,7 +19,9 @@ export interface SweepRow {
 /** The vertex-domain questions of `kind` in the classes on every core figure and both dimension sets: a fixed spread of at most `cap`. */
 export function sweepCases(kind: GridKind, classes: readonly string[], cap: number): GridCase[] {
   return spread(
-    enumerateTier('full', { kinds: [kind] }).flatMap((group) => group.cases.filter((item) => classes.includes(item.cls) && constructedOf(item.question) === null)),
+    enumerateTier('full', { kinds: [kind] }).flatMap((group) =>
+      group.cases.filter((item) => classes.includes(item.cls) && constructedOf(item.question) === null),
+    ),
     cap,
   );
 }

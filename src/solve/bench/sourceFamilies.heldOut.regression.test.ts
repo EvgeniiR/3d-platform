@@ -1,3 +1,4 @@
+import { createExtensibleInferenceWorkspace } from '../claim/inferenceWorkspace';
 import { escapeName } from '../../math/format';
 /** Independent source references frozen before implementation; human teaching review remains pending. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -143,23 +144,26 @@ describe('held-out inverse pyramid source to public proof', () => {
           const proof = result.diagnostics.proof;
           const prepared = preparePointPlane(input);
           if (prepared.status !== 'ready') throw Error('Fresh original-source admission required');
-          const plan = prepared.plans.find((candidate) => candidate.snapshot.id === proof.snapshot)!;
-          expect(plan).toBeTruthy();
-          expect(plan.snapshot.figure).not.toHaveProperty('height');
-          expect(plan.snapshot.figure).toMatchObject({
+          const snapshot = result.diagnostics.snapshot;
+          if (!snapshot) throw Error('The public proof must retain its source domain');
+          expect(
+            createExtensibleInferenceWorkspace(prepared.source, proof.context, POINT_PLANE_RULES, FIGURE_AUTHORITY).extend(snapshot),
+          ).toEqual({ ok: true });
+          expect(snapshot.figure).not.toHaveProperty('height');
+          expect(snapshot.figure).toMatchObject({
             kind: 'regular-pyramid',
             mode: mode === 'apothem' ? 'side-apothem' : 'side-lateral-edge',
           });
-          const { id: _originalIdentity, ...sourceData } = plan.snapshot;
-          if (plan.snapshot.figure?.kind !== 'regular-pyramid') throw Error('Expected regular pyramid authority');
+          const { id: _originalIdentity, ...sourceData } = snapshot;
+          if (snapshot.figure?.kind !== 'regular-pyramid') throw Error('Expected regular pyramid authority');
           const forged = freezeSnapshot({
             ...sourceData,
             figure: {
               kind: 'regular-pyramid',
-              base: plan.snapshot.figure.base,
-              basePlane: plan.snapshot.figure.basePlane,
-              apex: plan.snapshot.figure.apex,
-              side: plan.snapshot.figure.side,
+              base: snapshot.figure.base,
+              basePlane: snapshot.figure.basePlane,
+              apex: snapshot.figure.apex,
+              side: snapshot.figure.side,
               mode: 'side-height',
               height: q(`24*(${scale})`),
             },
@@ -167,26 +171,22 @@ describe('held-out inverse pyramid source to public proof', () => {
           expect(validateFigureSource(forged)).toBeNull();
           const store = Object.fromEntries(proof.applications.map((app) => [app.id, app]));
           const candidate = { root: proof.root, applications: proof.applications.map((app) => app.id) };
-          const checked = replay(plan.snapshot, candidate, store, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
+          const checked = replay(snapshot, candidate, store, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
             context: proof.context,
-            goalPolicy: pointPlaneMethodPolicy(
-              plan.snapshot,
-              { point: plan.roles.target, plane: plan.roles.targetPlane },
-              plan.argumentPlan,
-            ),
+            goalPolicy: pointPlaneMethodPolicy(snapshot, prepared.question, 'geometry'),
           });
           expect(checked.ok, !checked.ok ? checked.error : '').toBe(true);
           const root = store[proof.root.app].outputs[proof.root.output];
           if (root.kind !== 'distance-sq') throw Error('Expected squared distance');
           expect(radEq(root.value, q(expected))).toBe(true);
           expect(proof.applications.some((app) => app.rule === 'pyramid.stated-height')).toBe(false);
-          const independent = Object.values(plan.snapshot.sources).filter((source) => source.claim.kind === 'length-sq');
+          const independent = Object.values(snapshot.sources).filter((source) => source.claim.kind === 'length-sq');
           expect(
             independent.every(
               (source) => source.claim.kind !== 'length-sq' || !source.claim.segment.includes('O') || !source.claim.segment.includes('S'),
             ),
           ).toBe(true);
-          presentation(result.solution, result.diagnostics, 9, locale === 'en', plan.snapshot);
+          presentation(result.solution, result.diagnostics, 9, locale === 'en', snapshot);
         }
       });
 });

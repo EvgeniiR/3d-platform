@@ -21,11 +21,11 @@ const withoutColors = (cues: readonly Cue[]) => cues.map(({ color: _color, ...cu
 
 it.each([1, 2, 4])('colours requested fields and auxiliary witnesses on the same checked certificate: reference %i', (index) => {
   const execute = vi.spyOn(search, 'search').mockImplementation(() => {
-    throw new Error('No graph search in a cue test');
+    throw new Error('Legacy plan search is disabled in a cue test');
   });
   const reference = PERPENDICULAR_REFERENCES[index],
     { task } = readyReference(reference.fixture, reference.question);
-  const { snapshot, proof } = referenceCertificate(task, task.plans[0]);
+  const { snapshot, proof } = referenceCertificate(task);
   const plan = buildRenderPlan(snapshot, proof, PERPENDICULAR_RULES, { policy: PERPENDICULAR_RENDER_POLICY });
   const before = stableKey({ snapshot, proof, plan }),
     question = task.question;
@@ -87,7 +87,7 @@ it.each([1, 2, 4])('colours requested fields and auxiliary witnesses on the same
 it('does not assign target colours to unrelated carriers at coincident positions', () => {
   const reference = PERPENDICULAR_REFERENCES[2],
     { task } = readyReference(reference.fixture, reference.question);
-  const original = task.plans[0].snapshot,
+  const original = task.source,
     samePlane = planeId(['A', 'B', 'D']);
   // This overlay tests only cue identity; it neither asserts nor admits any new mathematical claim.
   const snapshot: ProofSnapshot = {

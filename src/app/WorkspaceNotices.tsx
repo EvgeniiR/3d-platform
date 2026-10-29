@@ -5,7 +5,7 @@ import { tr } from '../i18n/messages';
 import { Button } from '../ui/atoms';
 import { SiteUpdateNotice } from '../ui/SiteUpdateNotice';
 import { unreadableDraftTitle } from '../ui/TasksModal';
-import { downloadJson } from './persist';
+import { downloadRawJson } from './persist';
 import type { AppState } from './store';
 import type { DocumentSession } from './useDocumentSession';
 
@@ -76,7 +76,7 @@ export function WorkspaceNotices({
             )}
           </span>
           <span className="storage-warning__actions">
-            <Button onClick={() => downloadJson(incompatibleDraft.payload, unreadableDraftTitle(incompatibleDraft))}>
+            <Button onClick={() => downloadRawJson(incompatibleDraft.payload, unreadableDraftTitle(incompatibleDraft))}>
               {tr('Выгрузить файл')}
             </Button>
             <Button variant="ghost" onClick={dismissIncompatibleDraft}>

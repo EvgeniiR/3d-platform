@@ -15,14 +15,13 @@ import type { AreaCompositionHandle, AreaProposalFactors } from './areaProposalP
 import { sectionConstructionKey } from './goalGeneration';
 import {
   createSectionWorldInterner,
-  prepareSectionSource,
   SECTION_RETAINED_WORLD_BYTES,
   SectionWorldCacheCapacity,
   type PreparedSectionTask,
   type SectionPreparation,
 } from './prepare';
 import { validateSectionRecipeInventory } from './recipeAdmission';
-import { sourceTraceSectionBoundaries } from './sourceTraceSectionStrategies';
+import { sectionPreparationRequest } from './preparationRequest';
 import type { SectionPlanner } from './types';
 
 export interface SectionPlanAcquisitionOptions extends Omit<AreaAcquisitionOptions, 'seedCoverage'> {
@@ -101,7 +100,8 @@ export function createSectionPlanAcquisition(
   const frame = createFiniteMetadataGuard({ input, planners: producerList, options });
   if (producerList.some((planner) => typeof planner !== 'function')) throw Error('Invalid section producer');
   const original = immutable(input);
-  const source = prepareSectionSource(original, 'section');
+  const preparation = sectionPreparationRequest(input, 'section');
+  const source = preparation.source;
   frame.assertUnchanged();
   if (source.status !== 'ready') return source;
   const header: SectionAcquisitionSourceFrame = immutable({
@@ -116,7 +116,7 @@ export function createSectionPlanAcquisition(
   if (new Set(accelerated.map((recipe) => recipe.id)).size !== accelerated.length)
     throw Error('Section accelerators must supply uniquely named proposals');
   accelerated.forEach((recipe) => validateSectionRecipeInventory(source, recipe));
-  const boundaries = sourceTraceSectionBoundaries(planning);
+  const boundaries = preparation.boundaries();
   frame.assertUnchanged();
   const sameRoute = (recipe: (typeof accelerated)[number]) =>
     !original.route || (!!recipe.route && routeKey(recipe.route) === routeKey(original.route));

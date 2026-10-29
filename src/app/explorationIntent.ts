@@ -1,7 +1,7 @@
 import type { ExplorationCompletion, ExplorationLanguage, ExplorationView } from '../solve/exploration/types';
 import type { SchoolProofExplorationLanguage } from '../solve/exploration/schoolProofLanguage';
 import type { NativeSectionExplorationLanguage } from '../solve/sections/nativeSectionExplorationVocabulary';
-import { captureExplorationProgress } from './solutionProgressIntent';
+import { captureExplorationProgress, captureNativeExplorationProgress } from './solutionProgressIntent';
 import {
   isStoredNativeExplorationProgress,
   isStoredSchoolProofExplorationProgress,
@@ -32,6 +32,10 @@ export function explorationResume(
       },
     };
   }
+  if (selected && isStoredSchoolProofExplorationProgress(selected)) {
+    if (active && !isStoredSchoolProofExplorationProgress(active)) return { status: 'incompatible' };
+    return { status: 'ready', intent: { ...(active ?? { profile: selected.profile, history: [] }), selected } };
+  }
   return active && isStoredSchoolProofExplorationProgress(active) ? { status: 'ready', intent: active } : { status: 'ready' };
 }
 
@@ -39,7 +43,7 @@ export function explorationResume(
 export function captureExplorationIntent(view: SupportedExplorationView): StoredAnyExplorationProgress {
   switch (view.binding.profile) {
     case 'native-section-area-exploration-v1':
-      return captureExplorationProgress(view as ExplorationView<NativeSectionExplorationLanguage>);
+      return captureNativeExplorationProgress(view as ExplorationView<NativeSectionExplorationLanguage>);
     default:
       return captureExplorationProgress(view as ExplorationView<SchoolProofExplorationLanguage>);
   }
@@ -50,6 +54,7 @@ function completionIntent<L extends ExplorationLanguage>(
   completion: ExplorationCompletion<L>,
 ): StoredExplorationProgress<L> {
   const intent = captureExplorationProgress(view);
+  if (completion.argument) intent.argument = completion.argument;
   intent.history.push(
     ...structuredClone(completion.automatic.map(({ kind, target, action, automatic }) => ({ kind, target, action, automatic }))),
   );
@@ -74,11 +79,16 @@ export function captureCompletedExplorationIntent(
   )
     return null;
   switch (binding.profile) {
-    case 'native-section-area-exploration-v1':
-      return completionIntent(
-        view as ExplorationView<NativeSectionExplorationLanguage>,
-        completion as ExplorationCompletion<NativeSectionExplorationLanguage>,
-      );
+    case 'native-section-area-exploration-v1': {
+      const nativeView = view as ExplorationView<NativeSectionExplorationLanguage>;
+      const nativeCompletion = completion as ExplorationCompletion<NativeSectionExplorationLanguage>;
+      const intent = captureNativeExplorationProgress({
+        ...nativeView,
+        history: [...nativeView.history, ...nativeCompletion.automatic],
+      });
+      delete intent.activeGoal;
+      return intent;
+    }
     default:
       return completionIntent(
         view as ExplorationView<SchoolProofExplorationLanguage>,

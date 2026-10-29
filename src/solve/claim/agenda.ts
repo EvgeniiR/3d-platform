@@ -15,6 +15,8 @@ import type {
 
 type Vector<T> = readonly (readonly T[])[];
 interface AgendaOptions<T> {
+  /** Resident proposal records, independent of cumulative scheduling work. */
+  readonly proposalCapacity?: { readonly limit: number; readonly reached: () => void };
   readonly rules: readonly RuleSpec[];
   readonly view: (spend: (phase?: ProposalWorkPhase) => boolean, shapes?: readonly string[]) => RuleView | null;
   readonly publish?: (claims: readonly Claim[], spend: (phase?: ProposalWorkPhase) => boolean) => boolean;
@@ -33,6 +35,7 @@ interface Discovery<T> {
   readonly rule: RuleSpec;
   readonly id: string;
   readonly binding?: RuleBinding;
+  readonly goalDepth?: number;
   readonly localShapes?: readonly string[];
   readonly propose: (view: RuleView) => Iterable<RuleProposal>;
   readonly counters: RuleCounters;
@@ -67,6 +70,28 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
   type Job = Discovery<T> | Combination<T>;
   const queue: Job[] = [],
     pending = new Set<Job>();
+  // Rotate relevant goal levels and preserve FIFO within each; also reserve progress for unannotated active work.
+  const relevant = new Map<number, { jobs: Job[]; head: number }>();
+  let relevantTurn = true,
+    lastDepth = -1;
+  function pushRelevant(job: Job, depth: number) {
+    const bucket = relevant.get(depth) ?? { jobs: [], head: 0 };
+    bucket.jobs.push(job);
+    relevant.set(depth, bucket);
+  }
+  function popRelevant(): Job {
+    const depths = [...relevant.keys()].sort((a, b) => a - b);
+    const depth = depths.find((value) => value > lastDepth) ?? depths[0];
+    lastDepth = depth;
+    const bucket = relevant.get(depth)!,
+      job = bucket.jobs[bucket.head++];
+    if (bucket.head === bucket.jobs.length) relevant.delete(depth);
+    else if (bucket.head >= 256) {
+      bucket.jobs.splice(0, bucket.head);
+      bucket.head = 0;
+    }
+    return job;
+  }
   const shapeSubscribers = new Map<string, Set<Discovery<T>>>();
   const frontierSubscribers = new Map<string, Set<Combination<T>>>();
   const wildcard: Discovery<T>[] = [];
@@ -90,6 +115,7 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
   const captureStats = { hits: 0, misses: 0, copiedEntries: 0, identityHits: 0, identityMisses: 0 };
   const combinationWorkByRule = new Map<string, Record<CombinationWorkPhase, number>>();
   let combinationOwner: string | undefined;
+  let retainedProposals = 0;
   let head = 0,
     notificationProposalCharges = 0,
     unchangedVectors = 0;
@@ -120,7 +146,9 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
   function enqueue(job: Job): void {
     if (!pending.has(job)) {
       pending.add(job);
-      queue.push(job);
+      const depth = job.kind === 'discovery' ? job.goalDepth : job.owner.goalDepth;
+      if (depth === undefined) queue.push(job);
+      else pushRelevant(job, depth);
     }
   }
   function wake(rule: Discovery<T>): void {
@@ -152,18 +180,25 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
     ];
     for (const { demand, deferred } of discoveries) {
       if (!notification('registration')) break;
+      if (demand?.goalDepth !== undefined && (!Number.isSafeInteger(demand.goalDepth) || demand.goalDepth < 0))
+        throw Error('Invalid finite goal distance');
       const shapes = deferred ? undefined : (demand?.shapes ?? (descriptor?.kind === 'fact-shapes' ? descriptor.shapes : undefined));
       const job: Discovery<T> = {
         kind: 'discovery',
         rule,
         counters,
-        id: deferred ? stableKey([rule.id, 'deferred']) : demand ? stableKey([rule.id, rule.revision, demand.binding]) : rule.id,
+        id: deferred
+          ? stableKey([rule.id, 'deferred'])
+          : demand
+            ? stableKey([rule.id, rule.revision, demand.binding, demand.shapes])
+            : rule.id,
         binding: demand?.binding,
+        ...(demand?.goalDepth !== undefined ? { goalDepth: demand.goalDepth } : {}),
         localShapes: deferred ? undefined : demand ? shapes : descriptor?.kind === 'fact-shapes' && descriptor.propose ? shapes : undefined,
         propose:
           deferred ??
           (demand && descriptor?.kind === 'finite-demands'
-            ? (view) => descriptor.propose(view, demand.binding)
+            ? (view) => descriptor.propose(view, demand.binding, demand.shapes)
             : descriptor?.kind === 'fact-shapes' && descriptor.propose
               ? descriptor.propose
               : (view) => rule.propose(view)),
@@ -359,6 +394,11 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
           if (!spend(job, 'registration')) return;
         }
         if (!found) {
+          if (options.proposalCapacity && retainedProposals >= options.proposalCapacity.limit) {
+            options.proposalCapacity.reached();
+            return;
+          }
+          retainedProposals++;
           found = { kind: 'combination', owner: job, id, proposal, active: true, confirmed: job.generation, dirty: true };
           job.proposals.set(id, found);
         }
@@ -423,7 +463,7 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
         throw Error('Invalid agenda slice');
       let dispatched = 0;
       for (;;) {
-        while (head < queue.length && !options.stopped()) {
+        while ((head < queue.length || relevant.size) && !options.stopped()) {
           if (dispatched >= maxDispatches) {
             if (head >= 256) {
               queue.splice(0, head);
@@ -432,7 +472,10 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
             return false;
           }
           dispatched++;
-          const job = queue[head++];
+          const both = relevant.size > 0 && head < queue.length;
+          const chooseRelevant = relevant.size > 0 && (!both || relevantTurn);
+          if (both) relevantTurn = !relevantTurn;
+          const job = chooseRelevant ? popRelevant() : queue[head++];
           pending.delete(job);
           if (job.kind === 'discovery') {
             if (!spend(job, 'queue')) return true;

@@ -28,6 +28,6 @@ it('requires a square transverse face before proposing the diagonal shortcut', (
   });
   const prepared = prepareAngle('angle-line-plane', { ...input, method: 'synthetic' });
   if (prepared.status !== 'ready') throw Error(prepared.status);
-  const base = prepared.plans[0].snapshot;
+  const base = prepared.incremental!.source;
   expect(planPerpendicularSections({ base, question: prepared.question, context: prepared.context })).toEqual([]);
 });

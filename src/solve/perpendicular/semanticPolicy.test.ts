@@ -61,8 +61,8 @@ describe('semantic perpendicular proof obligations', () => {
     );
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') return;
-    const generic = { ...task, plans: task.plans.map((plan) => ({ ...plan, recipe: { ...plan.recipe, demands: [], ruleIds: [] } })) };
-    const found = solvePreparedPerpendicular(generic, { rules: PERPENDICULAR_RULES });
+    expect(task.plans).toEqual([]);
+    const found = solvePreparedPerpendicular(task, { rules: PERPENDICULAR_RULES });
     expect(found.status).toBe('proved');
     if (found.status !== 'proved') return;
     expect(found.proof.applications.map((app) => app.rule)).toContain('definition.box');

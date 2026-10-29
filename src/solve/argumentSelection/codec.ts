@@ -1,16 +1,80 @@
 /** Closed data-only codec. This module deliberately has no runtime solver/model imports. */
-import { ARGUMENT_LIMITS, ARGUMENT_PROFILE, type ArgumentParseResult, type StoredArgumentIntent } from './types';
+import {
+  ARGUMENT_KINDS,
+  ARGUMENT_LIMITS,
+  ARGUMENT_PROFILE,
+  LEGACY_ARGUMENT_PROFILE,
+  type ArgumentParseResult,
+  type StoredArgumentIntent,
+} from './types';
 
-type Schema = 'id' | 'index' | 'origin' | 'integer' | 'positive' | string[] | { readonly [key: string]: Schema } | [Schema, number, number];
+type Schema =
+  'id' | 'index' | 'origin' | 'integer' | 'positive' | 'axis' | string[] | { readonly [key: string]: Schema } | [Schema, number, number];
 const id: Schema = 'id',
   line: Schema = [id, 2, 2],
   triple: Schema = [id, 3, 3],
   cycle: Schema = [id, 3, 40];
 const literal: Schema = { terms: [{ r: 'positive', n: 'integer', d: 'positive' }, 0, 16] };
+const division: Schema = { point: id, a: id, b: id };
 const carrier = (v: unknown): boolean =>
   record(v) && (v.kind === 'line' ? shape(v, { kind: ['line'], line }) : shape(v, { kind: ['plane'], plane: id }));
 const bindings: Readonly<Record<string, Readonly<Record<string, Schema>>>> = {
   'source.admit': { source: id },
+  'construction.foot-line': { point: id, line, foot: id },
+  'construction.foot-plane': { point: id, plane: id, foot: id },
+  'projection.foot-line': { point: id, line, foot: id },
+  'projection.foot-plane': { point: id, plane: id, foot: id },
+  'metric.pythagoras-leg': { at: id, a: id, b: id },
+  'metric.pythagoras-converse': { at: id, a: id, b: id },
+  'metric.division-length': { point: id, a: id, b: id },
+  'metric.division-pair': { first: id, second: id, a: id, b: id },
+  'metric.affine-length': { point: id, a: id, b: id, vertex: id },
+  'metric.equal-segment': { first: line, second: line },
+  'metric.foot-line-lengths': { point: id, a: id, b: id, foot: id },
+  'metric.right-triangle-altitude': { at: id, a: id, b: id, foot: id },
+  'metric.isosceles-altitude': { vertex: id, a: id, b: id, midpoint: id },
+  'square.centre': { square: [id, 4, 4], centre: id },
+  'square.diagonals': { square: [id, 4, 4], centre: id },
+  'square.diagonal-directions': { square: [id, 4, 4] },
+  'square.midpoint-radius': { square: [id, 4, 4], centre: id, midpoint: id },
+  'perpendicular.two-directions': { line, first: line, second: line, plane: id, intersection: id },
+  'perpendicular.three': { point: id, projection: id, foot: id, plane: id, line },
+  'parallel.on-line': { first: line, second: line },
+  'parallel.perpendicular-transfer': { first: line, second: line, normal: line },
+  'section.diagonal-midpoints': { cycle: [id, 4, 4], point: id },
+  'section.direction-contained': { line, plane: id },
+  'section.parallel-membership': { point: id, through: id, direction: line, plane: id },
+  'section.collinear-directions': { first: line, second: line, carrier: line },
+  'regular.diameter-incidence': { cycle, centre: id, diameter: line },
+  'regular.radius': { cycle, centre: id, vertex: id, 'sideMidpoint?': id },
+  'regular.chord': { cycle, centre: id, first: id, second: id },
+  'regular.central-angle': { cycle, centre: id, first: id, second: id },
+  'regular.inscribed-right-angle': { cycle, vertex: id, diameter: line },
+  'pyramid.apothem-height': { apex: id, centre: id, base: id },
+  'pyramid.stated-apothem': { apex: id, midpoint: id, side: line },
+  'angle.cosine': { at: id, a: id, b: id },
+  'angle.equilateral': { at: id, a: id, b: id },
+  'angle.right-ratio': { at: id, a: id, b: id, right: id },
+  'angle.right-tangent': { at: id, a: id, b: id, right: id },
+  'angle.linear-dihedral': { edge: line, first: id, second: id, firstFoot: id, secondFoot: id, translated: id },
+  'angle.planes': { first: id, second: id, edge: line, firstSide: id, secondSide: id },
+
+  'definition.octahedron': { source: ['figure'] },
+  'definition.general-base': { source: ['figure'] },
+  'definition.general-extrusion': { source: ['figure'] },
+  'definition.general-height': { apex: id, foot: id, base: id },
+  'recognition.regular-tetrahedron': { vertices: [id, 4, 4] },
+  'inverse.box-edge': { axis: 'axis' },
+  'length.cosine': { at: id, first: id, second: id },
+  'angle.parallelogram-supplement': { cycle: [id, 4, 4] },
+  'section.division-scale': { division },
+  'section.division-solve': { equations: [division, 1, 2], target: division },
+  'section.scale-length': { first: line, second: line },
+  'parallel.midpoint-transfer': { a: id, b: id, p: id, q: id, h: id, m: id },
+  'section.parallel-division-transfer': { a: id, b: id, p: id, q: id, h: id, m: id },
+  'parallel.transitive': { first: line, via: line, second: line },
+  'perpendicular.parallel-normal': { line, normal: line, plane: id },
+  'incidence.normal-projection': { point: id, foot: id, line, plane: id },
   'definition.box': { source: ['figure'] },
   'definition.prism': { source: ['figure'] },
   'definition.regular-base': { source: ['figure'], cycle },
@@ -37,6 +101,26 @@ const bindings: Readonly<Record<string, Readonly<Record<string, Schema>>>> = {
 };
 const roles: Readonly<Record<string, Readonly<Record<string, Schema>>>> = {
   'length-sq': { segment: line },
+  'directed-scale': { first: line, second: line },
+  'equal-length': { first: line, second: line },
+  'regular-tetrahedron': { vertices: [id, 4, 4] },
+  shape: {
+    cycle,
+    property: [
+      'parallelogram',
+      'rectangle',
+      'rhombus',
+      'equilateral-triangle',
+      'isosceles-triangle',
+      'trapezoid',
+      'right-trapezoid',
+      'isosceles-trapezoid',
+    ],
+  },
+  centre: { point: id, square: [id, 4, 4] },
+  'foot-line': { point: id, line, foot: id },
+  'foot-plane': { point: id, plane: id, foot: id },
+  'direction-in-plane': { line, plane: id },
   'triangle-area-sq': { triangle: triple },
   'tetra-volume-sq': { tetra: [id, 4, 4] },
   'solid-volume-sq': { vertices: [id, 4, 40] },
@@ -73,6 +157,7 @@ function shape(v: unknown, s: Readonly<Record<string, Schema>>): boolean {
 }
 function match(v: unknown, s: Schema): boolean {
   if (typeof s === 'string') {
+    if (s === 'axis') return Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) <= 2;
     if (s === 'index') return Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) < ARGUMENT_LIMITS.ports;
     if (s === 'id') return typeof v === 'string' && v.length > 0 && v.length <= ARGUMENT_LIMITS.string;
     if (s === 'origin') return typeof v === 'string' && /^(template|point-definition|carrier):/.test(v);
@@ -117,14 +202,76 @@ export function validStoredBinding(v: unknown): boolean {
   }
   return tagged(v, bindings);
 }
-export const validOutputRole = (v: unknown): boolean => tagged(v, roles);
+export function validOutputRole(v: unknown): boolean {
+  if (record(v) && v.kind === 'angle') {
+    if (!exactKeys(v, ['kind', 'target']) || !record(v.target)) return false;
+    const fields: Readonly<Record<string, Readonly<Record<string, Schema>>>> = {
+      rays: { at: id, first: id, second: id },
+      lines: { first: line, second: line },
+      planes: { first: id, second: id },
+      dihedral: { edge: line, first: id, second: id },
+      'line-plane': { line, plane: id },
+    };
+    return tagged(v.target, fields);
+  }
+  return tagged(v, roles);
+}
 export const validStoredDefinition = (v: unknown): boolean => tagged(v, definitions);
+/** Version two owns a bounded structural wire grammar; fresh registered rule checks own mathematical bindings. */
+function wire(value: unknown): boolean {
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') return true;
+  if (typeof value === 'number') return Number.isSafeInteger(value);
+  if (Array.isArray(value)) return value.every(wire);
+  if (!record(value)) return false;
+  if (exactKeys(value, ['terms'])) return match(value, literal);
+  return Object.entries(value).every(([key, item]) => !['__proto__', 'prototype', 'constructor'].includes(key) && wire(item));
+}
+function wireTagged(value: unknown): boolean {
+  try {
+    assertArgumentPlainData(value);
+    return record(value) && match(value.kind, id) && wire(value);
+  } catch {
+    return false;
+  }
+}
+export const validStoredBindingV2 = (value: unknown): boolean => wireTagged(value);
+export const validOutputRoleV2 = (value: unknown): boolean =>
+  wireTagged(value) && record(value) && !['value', 't', 'scale', 'terms'].some((key) => Object.hasOwn(value, key));
+export const validStoredDefinitionV2 = (value: unknown): boolean =>
+  wireTagged(value) &&
+  record(value) &&
+  [
+    'authored-intersection',
+    'parallel-plane-intersection',
+    'face-center',
+    'line-intersection',
+    'parallel-intersection',
+    'translation',
+    'division',
+    'midpoint',
+    'foot-line',
+    'foot-plane',
+  ].includes(value.kind as string);
 const port: Schema = { producer: 'index', output: 'index' };
 const chapters = ['foundations', 'planimetry', 'parallelism', 'perpendicularity', 'polyhedra', 'volumes'];
 function exactKeys(v: Record<string, unknown>, keys: readonly string[]): boolean {
   return Object.keys(v).sort().join() === [...keys].sort().join();
 }
-function context(v: unknown): boolean {
+function familyForKind(kind: string): readonly string[] {
+  if (kind.startsWith('angle-') || kind === 'dihedral-edge') return ['angle'];
+  if (kind === 'distance-point-plane') return ['point-plane'];
+  if (kind === 'distance-point-line') return ['point-line'];
+  if (kind === 'distance-skew-lines') return ['skew'];
+  if (['segment-length', 'segment-ratio', 'triangle-area', 'tetrahedron-volume'].includes(kind)) return ['measure'];
+  if (['solid-volume', 'solid-surface-area'].includes(kind)) return ['solid', 'part'];
+  if (kind === 'volume-ratio') return ['part'];
+  if (kind === 'polyhedron-kind') return ['part', 'classification'];
+  if (kind === 'segment-plane-ratio' || kind === 'segment-plane-length') return ['trace-measure'];
+  if (kind.startsWith('section')) return ['section'];
+  if (kind.includes('perpendicular')) return ['perpendicular'];
+  return ['position'];
+}
+function context(v: unknown, legacy: boolean): boolean {
   return (
     record(v) &&
     v.allowBeyondSyllabus === false &&
@@ -132,7 +279,7 @@ function context(v: unknown): boolean {
       { ...v, allowBeyondSyllabus: 'false' },
       {
         chapter: chapters,
-        method: ['synthetic', 'volume'],
+        method: legacy ? ['synthetic', 'volume'] : ['synthetic', 'volume', 'traces'],
         allowBeyondSyllabus: ['false'],
         'curriculum?': { provenance: ['explicit'], chapters: [chapters, 0, 6] },
       },
@@ -146,15 +293,15 @@ function own<T>(v: T): T {
   const result = Array.isArray(v) ? v.map(own) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, own(x)]));
   return Object.freeze(result) as T;
 }
-class Capacity extends Error {}
-function preflight(v: unknown): void {
+export class ArgumentDataCapacity extends Error {}
+export function assertArgumentPlainData(v: unknown): void {
   let entries = 0,
     bytes = 0;
   const seen = new Set<object>();
   function visit(x: unknown, depth: number): void {
-    if (++entries > ARGUMENT_LIMITS.entries || depth > ARGUMENT_LIMITS.depth) throw new Capacity('structure-limit');
+    if (++entries > ARGUMENT_LIMITS.entries || depth > ARGUMENT_LIMITS.depth) throw new ArgumentDataCapacity('structure-limit');
     if (typeof x === 'string') {
-      if (x.length > ARGUMENT_LIMITS.string) throw new Capacity('string-limit');
+      if (x.length > ARGUMENT_LIMITS.string) throw new ArgumentDataCapacity('string-limit');
       bytes += new TextEncoder().encode(x).length + 2;
     } else if (typeof x === 'number') {
       if (!Number.isSafeInteger(x)) throw Error('number');
@@ -165,40 +312,70 @@ function preflight(v: unknown): void {
       seen.add(x);
       const array = Array.isArray(x);
       if (Object.getPrototypeOf(x) !== (array ? Array.prototype : Object.prototype)) throw Error('plain-data');
-      if (array && x.length > ARGUMENT_LIMITS.ports) throw new Capacity('array-limit');
+      if (array && x.length > ARGUMENT_LIMITS.ports) throw new ArgumentDataCapacity('array-limit');
       if (Object.getOwnPropertySymbols(x).length) throw Error('plain-data');
       const names = Object.getOwnPropertyNames(x);
-      if (names.length > ARGUMENT_LIMITS.ports + (array ? 1 : 0)) throw new Capacity('field-limit');
+      if (names.length > ARGUMENT_LIMITS.ports + (array ? 1 : 0)) throw new ArgumentDataCapacity('field-limit');
       if (array && names.length !== x.length + 1) throw Error('sparse-array');
       for (const k of names) {
         if (array && k === 'length') continue;
         if (array && (!/^(0|[1-9][0-9]*)$/.test(k) || Number(k) >= x.length)) throw Error('array-property');
         const descriptor = Object.getOwnPropertyDescriptor(x, k)!;
         if (!descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) throw Error('plain-data');
-        if (k.length > ARGUMENT_LIMITS.string) throw new Capacity('string-limit');
+        if (k.length > ARGUMENT_LIMITS.string) throw new ArgumentDataCapacity('string-limit');
         bytes += new TextEncoder().encode(JSON.stringify(k)).length + 2;
         visit(descriptor.value, depth + 1);
       }
       seen.delete(x);
     } else throw Error('plain-data');
-    if (bytes > ARGUMENT_LIMITS.bytes) throw new Capacity('byte-limit');
+    if (bytes > ARGUMENT_LIMITS.bytes) throw new ArgumentDataCapacity('byte-limit');
   }
   visit(v, 0);
 }
 /** Validation copies and freezes bounded plain JSON; unknown theorem revisions remain recoverable data. */
 export function parseArgumentIntent(value: unknown): ArgumentParseResult {
   try {
-    preflight(value);
-    if (!record(value) || value.profile !== ARGUMENT_PROFILE) return { status: 'unsupported', reason: 'profile' };
-    if (!exactKeys(value, ['profile', 'kind', 'context', 'route', 'sourceFingerprint', 'owner', 'nodes', 'root', 'goal']))
+    assertArgumentPlainData(value);
+    if (!record(value) || ![ARGUMENT_PROFILE, LEGACY_ARGUMENT_PROFILE].includes(value.profile as typeof ARGUMENT_PROFILE))
+      return { status: 'unsupported', reason: 'profile' };
+    const legacy = value.profile === LEGACY_ARGUMENT_PROFILE;
+    const validBinding = legacy ? validStoredBinding : validStoredBindingV2;
+    const validRole = legacy ? validOutputRole : validOutputRoleV2;
+    const validDefinition = legacy ? validStoredDefinition : validStoredDefinitionV2;
+    if (
+      !exactKeys(value, [
+        'profile',
+        'kind',
+        'context',
+        'route',
+        'sourceFingerprint',
+        'owner',
+        'nodes',
+        'root',
+        'goal',
+        ...(!legacy && value.selectedRoute !== undefined ? ['selectedRoute'] : []),
+      ])
+    )
       throw Error('envelope');
     if (
-      !['distance-point-plane', 'solid-volume'].includes(value.kind as string) ||
-      value.route !== null ||
-      !context(value.context) ||
+      !(legacy ? ['distance-point-plane', 'solid-volume', 'angle-planes'] : ARGUMENT_KINDS).includes(value.kind as never) ||
+      !(
+        value.route === null ||
+        (!legacy &&
+          ['segment-plane-ratio', 'segment-plane-length'].includes(value.kind as string) &&
+          shape(value.route, { kind: ['traces'], sections: [cycle, 0, 40] }))
+      ) ||
+      (value.selectedRoute !== undefined &&
+        (legacy ||
+          !['segment-plane-ratio', 'segment-plane-length'].includes(value.kind as string) ||
+          !shape(value.selectedRoute, { kind: ['traces'], sections: [cycle, 0, 40] }))) ||
+      !context(value.context, legacy) ||
+      (record(value.context) &&
+        value.context.method === 'traces' &&
+        !['segment-plane-ratio', 'segment-plane-length'].includes(value.kind as string)) ||
       !match(value.sourceFingerprint, id) ||
       !match(value.root, port) ||
-      !validOutputRole(value.goal)
+      !validRole(value.goal)
     )
       throw Error('envelope');
     const owner = value.owner;
@@ -214,26 +391,54 @@ export function parseArgumentIntent(value: unknown): ArgumentParseResult {
         'auxiliaries',
         'planes',
         'sources',
+        ...(record(owner) && owner.names !== undefined ? ['names'] : []),
+        ...(!legacy && record(owner) && owner.section !== undefined ? ['section'] : []),
       ])
     )
       throw Error('owner');
     if (
       !record(owner) ||
-      !match(owner.family, ['point-plane', 'solid']) ||
+      !match(
+        owner.family,
+        legacy
+          ? ['point-plane', 'solid', 'angle']
+          : [
+              'point-line',
+              'point-plane',
+              'skew',
+              'solid',
+              'angle',
+              'measure',
+              'position',
+              'perpendicular',
+              'section',
+              'part',
+              'classification',
+              'trace-measure',
+            ],
+      ) ||
       !match(owner.plan, id) ||
       !match(owner.argument, id) ||
       !match(owner.requiredChapters, [['volumes'], 0, 1]) ||
-      !match(owner.points, [id, 1, 40]) ||
-      !match(owner.planes, [{ id, triple }, 0, 64]) ||
+      !match(owner.points, [id, 1, legacy ? 40 : 256]) ||
+      !(
+        Array.isArray(owner.planes) &&
+        owner.planes.length <= 64 &&
+        owner.planes.every(
+          (entry) =>
+            match(entry, { id, triple }) ||
+            (!legacy && record(entry) && exactKeys(entry, ['id', 'definition']) && match(entry.id, id) && wire(entry.definition)),
+        )
+      ) ||
       !Array.isArray(owner.givenDefinitions) ||
-      owner.givenDefinitions.length > 40 ||
+      owner.givenDefinitions.length > (legacy ? 40 : 256) ||
       !owner.givenDefinitions.every(
-        (a) => record(a) && exactKeys(a, ['id', 'definition']) && match(a.id, id) && validStoredDefinition(a.definition),
+        (a) => record(a) && exactKeys(a, ['id', 'definition']) && match(a.id, id) && validDefinition(a.definition),
       ) ||
       !Array.isArray(owner.auxiliaries) ||
-      owner.auxiliaries.length > 4 ||
+      owner.auxiliaries.length > (!legacy && ['section', 'trace-measure'].includes(owner.family as string) ? 48 : 4) ||
       !owner.auxiliaries.every(
-        (a) => record(a) && Object.keys(a).sort().join() === 'definition,id' && match(a.id, id) && validStoredDefinition(a.definition),
+        (a) => record(a) && Object.keys(a).sort().join() === 'definition,id' && match(a.id, id) && validDefinition(a.definition),
       ) ||
       !Array.isArray(owner.sources) ||
       owner.sources.length > 256 ||
@@ -243,7 +448,7 @@ export function parseArgumentIntent(value: unknown): ArgumentParseResult {
           Object.keys(s).sort().join() === 'id,origin,role' &&
           match(s.id, id) &&
           match(s.origin, 'origin') &&
-          validOutputRole(s.role),
+          validRole(s.role),
       )
     )
       throw Error('owner');
@@ -252,15 +457,38 @@ export function parseArgumentIntent(value: unknown): ArgumentParseResult {
       if (new Set(ids).size !== ids.length) throw Error('duplicate-owner-member');
     }
     if (new Set(owner.points as string[]).size !== (owner.points as string[]).length) throw Error('duplicate-owner-member');
-    if ((value.kind === 'distance-point-plane') !== (owner.family === 'point-plane')) throw Error('family');
-    if (!Array.isArray(value.nodes) || !value.nodes.length || value.nodes.length > ARGUMENT_LIMITS.nodes) throw new Capacity('node-limit');
+    const family = familyForKind(value.kind as string);
+    if (!family.includes(owner.family as string)) throw Error('family');
+    if (
+      owner.section !== undefined &&
+      (legacy ||
+        !['section', 'trace-measure'].includes(owner.family as string) ||
+        !match(owner.section, { goalCorners: [{ point: id, edge: line }, 0, 40] }))
+    )
+      throw Error('section');
+    if (owner.names !== undefined) {
+      if (
+        (legacy && owner.family !== 'angle') ||
+        !match(owner.names, [{ point: id, name: id }, 0, !legacy && ['section', 'trace-measure'].includes(owner.family as string) ? 48 : 4])
+      )
+        throw Error('names');
+      const names = owner.names as { point: string; name: string }[];
+      if (
+        new Set(names.map((entry) => entry.point)).size !== names.length ||
+        new Set(names.map((entry) => entry.name)).size !== names.length ||
+        names.some((entry) => !(owner.auxiliaries as { id: string }[]).some((auxiliary) => auxiliary.id === entry.point))
+      )
+        throw Error('names');
+    }
+    if (!Array.isArray(value.nodes) || !value.nodes.length || value.nodes.length > ARGUMENT_LIMITS.nodes)
+      throw new ArgumentDataCapacity('node-limit');
     let ports = 0;
     for (let i = 0; i < value.nodes.length; i++) {
       const n = value.nodes[i];
       if (
         !record(n) ||
         Object.keys(n).sort().join() !== 'binding,introduces,outputs,premises,revision,rule' ||
-        !validStoredBinding(n.binding) ||
+        !validBinding(n.binding) ||
         !record(n.binding) ||
         n.rule !== n.binding.kind ||
         !Number.isSafeInteger(n.revision) ||
@@ -269,13 +497,13 @@ export function parseArgumentIntent(value: unknown): ArgumentParseResult {
         !match(n.introduces, [id, 0, 4]) ||
         !Array.isArray(n.outputs) ||
         !n.outputs.length ||
-        !n.outputs.every(validOutputRole) ||
+        !n.outputs.every(validRole) ||
         !Array.isArray(n.premises) ||
         !n.premises.every((p: unknown) => match(p, port))
       )
         throw Error('node');
       ports += n.outputs.length + n.premises.length;
-      if (ports > ARGUMENT_LIMITS.ports) throw new Capacity('port-limit');
+      if (ports > ARGUMENT_LIMITS.ports) throw new ArgumentDataCapacity('port-limit');
       for (const p of n.premises as { producer: number; output: number }[]) {
         if (p.producer >= i || p.output >= (value.nodes[p.producer] as { outputs: unknown[] }).outputs.length) throw Error('producer-port');
       }
@@ -284,10 +512,13 @@ export function parseArgumentIntent(value: unknown): ArgumentParseResult {
     if (root.producer >= value.nodes.length || root.output >= (value.nodes[root.producer] as { outputs: unknown[] }).outputs.length)
       throw Error('root-port');
     const bytes = new TextEncoder().encode(JSON.stringify(value)).length;
-    if (bytes > ARGUMENT_LIMITS.bytes) throw new Capacity('byte-limit');
+    if (bytes > ARGUMENT_LIMITS.bytes) throw new ArgumentDataCapacity('byte-limit');
     return { status: 'ready', intent: own(value) as unknown as StoredArgumentIntent, bytes };
   } catch (error) {
-    return { status: error instanceof Capacity ? 'capacity' : 'invalid', reason: error instanceof Error ? error.message : 'data' };
+    return {
+      status: error instanceof ArgumentDataCapacity ? 'capacity' : 'invalid',
+      reason: error instanceof Error ? error.message : 'data',
+    };
   }
 }
 export function argumentIntentIdentity(intent: StoredArgumentIntent): string {

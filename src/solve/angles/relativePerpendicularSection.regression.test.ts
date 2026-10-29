@@ -69,7 +69,8 @@ it('admits equivalent native parallel-line, parallel-lines and parallel-plane de
       expect(step?.cues.some((cue) => cue.kind === 'plane')).toBe(true);
       expect(step?.cues.filter((cue) => cue.kind === 'segment').length).toBeGreaterThanOrEqual(2);
     }
-    const snapshot = p.plans.find((plan) => plan.snapshot.id === proof.snapshot)!.snapshot;
+    const snapshot = r.diagnostics.snapshot;
+    if (!snapshot) throw Error('Missing independently checked source snapshot');
     expect(planeReference(snapshot.planes[p.question.target.plane])).toEqual(plane);
     const candidate = { root: proof.root, applications: proof.applications.map((app) => app.id) };
     const store = Object.fromEntries(proof.applications.map((app) => [app.id, app]));

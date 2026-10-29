@@ -1,3 +1,4 @@
+import { activeCompetitionScope } from '../../claim/competitionScope';
 /**
  * The common perpendicular of two skew lines through a plane: one line is perpendicular to a plane that contains the other. The
  * perpendicular is the altitude, inside that plane, from the point where the first line meets it to the second line; it is
@@ -5,10 +6,10 @@
  */
 import { stableKey } from '../../claim/identity';
 import type { LineRef, PointId, Triple } from '../../claim/types';
-import { DistanceComposition } from '../distanceComposition';
-import { lengthDemand, metricLine, orthogonalDemand, type MetricSpine } from '../metricDemands';
+import { canonicalLine } from '../../claim/identity';
+const metricLine = (...ends: [string, string]) => canonicalLine(ends);
 import type { StructuralIndex } from '../structure/types';
-import { altitudeFoot, byNaturalOrder, naturalRank, pointInPlane, pointOnLine, spanning } from './distanceSupport';
+import { byNaturalOrder, naturalRank, spanning } from './distanceSupport';
 
 /** Planes offered per orientation: every examined role is another build, and one plan is kept. */
 const ROLES = 2;
@@ -37,12 +38,22 @@ export function* perpendicularRoles(first: LineRef, second: LineRef, index: Stru
       const plane: Triple = [carrier[0], carrier[1], third],
         members = index.pointsIn(plane);
       const perpendicular = index.normals(plane).some((n) => normal.every((id) => index.onLine(n.line).includes(id)));
-      const foot = index.onLine(normal).filter((id) => members.includes(id)).sort(order)[0];
+      const foot = index
+        .onLine(normal)
+        .filter((id) => members.includes(id))
+        .sort(order)[0];
       if (!perpendicular || foot === undefined) continue;
       // The ends of a constructed foot that the plane does not name need an argument of their own.
       const definition = index.virtual.get(index.canonical(foot)),
         loose = definition && 'a' in definition ? [definition.a, definition.b].filter((id) => !plane.includes(id)).length : 0;
-      found.push({ normal, carrier, plane, foot, signature: stableKey([normal, carrier, [...members].sort()]), rank: [loose + naturalRank(index, foot) + naturalRank(index, third), index.all.indexOf(third)] });
+      found.push({
+        normal,
+        carrier,
+        plane,
+        foot,
+        signature: stableKey([normal, carrier, [...members].sort()]),
+        rank: [loose + naturalRank(index, foot) + naturalRank(index, third), index.all.indexOf(third)],
+      });
     }
   }
   found.sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1]);
@@ -50,35 +61,10 @@ export function* perpendicularRoles(first: LineRef, second: LineRef, index: Stru
   const planes = new Set<string>();
   let offered = 0;
   for (const { rank: _rank, signature, ...role } of found) {
-    if (planes.has(signature)) continue;
-    planes.add(signature);
+    const identity = activeCompetitionScope()?.generation ? stableKey([role.normal, role.carrier, role.plane, role.foot]) : signature;
+    if (planes.has(identity)) continue;
+    planes.add(identity);
     yield role;
-    if (++offered >= ROLES) return;
+    if (++offered >= ROLES && !activeCompetitionScope()?.generation) return;
   }
-}
-
-/** Builds the role into the spine; false when it is not derivable. */
-export function buildPerpendicular(s: MetricSpine, role: PerpendicularRole): boolean {
-  const third = s.indexPoint(role.plane[2]);
-  if (!third) return false;
-  const plane = s.carrier([role.plane[0], role.plane[1], third]);
-  const foot = pointOnLine(s, role.foot, role.normal);
-  if (!foot || pointInPlane(s, role.foot, plane) !== foot || !s.normal(role.normal, plane)) return false;
-  const plan = new DistanceComposition(s.base, s);
-  if (!plan.lineIn(role.carrier, plane)) return false;
-  const q = altitudeFoot(plan, foot, role.carrier, true);
-  if (!q || !plan.lineIn(metricLine(foot, q), plane)) return false;
-  const dropped = metricLine(foot, q);
-  s.add({ kind: 'perpendicular.plane-direction', normal: role.normal, line: dropped, plane }, [
-    { kind: 'line-perp-plane', line: role.normal, plane },
-    { kind: 'line-in-plane', line: dropped, plane },
-  ]);
-  s.add({ kind: 'distance.lines-common-perpendicular', first: role.normal, second: role.carrier, p: foot, q }, [
-    { kind: 'on-line', point: foot, line: role.normal },
-    { kind: 'on-line', point: q, line: role.carrier },
-    lengthDemand(foot, q),
-    orthogonalDemand(dropped, role.normal),
-    orthogonalDemand(dropped, role.carrier),
-  ]);
-  return true;
 }

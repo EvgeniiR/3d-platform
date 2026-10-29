@@ -37,9 +37,13 @@ const first = (c: Certificate, rule: string) => c.proof.applications.find((app) 
 describe('displayed derivation evidence over real replayed certificates', () => {
   // The default tier renders the first task in both languages and each other in one (`localesFor`).
   it.each(
-    ['school-box-diagonal-section', 'supplement1-tetrahedron-mnk', 'supplement1-cube-hexagon', 'school-pyramid4-trapezoid-section', 'supplement1-box-a1d1k'].map(
-      (task, at) => [task, at] as const,
-    ),
+    [
+      'school-box-diagonal-section',
+      'supplement1-tetrahedron-mnk',
+      'supplement1-cube-hexagon',
+      'school-pyramid4-trapezoid-section',
+      'supplement1-box-a1d1k',
+    ].map((task, at) => [task, at] as const),
   )('accepts the complete explanation of %s in both languages', (task, at) => {
     for (const locale of localesFor(at)) {
       const c = certificate(task, locale);

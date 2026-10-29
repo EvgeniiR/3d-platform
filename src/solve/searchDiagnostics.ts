@@ -76,7 +76,18 @@ interface SolveSearchAttempt {
   readonly stats: SearchStats;
   readonly quality?: ProofQuality;
 }
+export interface IncrementalLifecycleObservation {
+  readonly id: string;
+  readonly turns: number;
+  readonly revision: number;
+  readonly cancelled: boolean;
+  readonly checked: number;
+  readonly extractionWork: number;
+  readonly sourceWork: number;
+}
 export type SolveSearchDiagnostics = {
+  /** Observational job identity and cumulative work, never source or replay authority. */
+  readonly lifecycle?: IncrementalLifecycleObservation;
   /** Earlier school attempts remain distinct from the selected continuation and its quality. */
   readonly schoolAttempts?: readonly SolveSearchDiagnostics[];
   readonly selection?: ProofSelection;
@@ -121,6 +132,11 @@ export type SolveSearchDiagnostics = {
 );
 
 interface DiagnosticOutcome {
+  readonly incremental?: {
+    readonly session: { readonly id: string; readonly turns: number; readonly revision: number; readonly cancelled: boolean };
+    readonly agenda: { readonly checkedTuples: number; readonly sourceWork: number };
+    readonly extraction: { readonly stats: { readonly work: number } };
+  };
   readonly status: string;
   readonly reason?: string;
   readonly search?: 'bounded' | 'exhausted';
@@ -249,6 +265,16 @@ export function searchDiagnostics(
   }
   return immutable({
     status: 'searched',
+    ...(outcome.incremental
+      ? {
+          lifecycle: {
+            ...outcome.incremental.session,
+            checked: outcome.incremental.agenda.checkedTuples,
+            sourceWork: outcome.incremental.agenda.sourceWork,
+            extractionWork: outcome.incremental.extraction.stats.work,
+          },
+        }
+      : {}),
     family,
     ...(outcome.selection ? { selection: outcome.selection } : {}),
     ...(strategy ? { strategy } : {}),

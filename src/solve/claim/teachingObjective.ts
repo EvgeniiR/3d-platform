@@ -86,7 +86,11 @@ export function teachingObjective(setup: TeachingObjectiveSetup): CompleteProofO
     ]),
   );
   const policy = setup.incomplete ?? 'control-pool';
+  // Pure memo retention is independent of examined work: eviction may rerate a candidate, never prune one.
   const ratings = new Map<string, ObjectiveRating | ObjectiveRejection>();
+  const ratingSizes = new Map<string, number>();
+  const ratingBytesLimit = 1024 * 1024;
+  let ratingBytes = 0;
   const unknown = new Set<string>();
   let measured = 0,
     unmeasured = 0,
@@ -144,7 +148,18 @@ export function teachingObjective(setup: TeachingObjectiveSetup): CompleteProofO
         rating = { rejected: String(error) };
         rejected++;
       }
-      ratings.set(key, rating);
+      const bytes = 2 * (key.length + stableKey(rating).length) + 64;
+      if (bytes <= ratingBytesLimit) {
+        while (ratingBytes + bytes > ratingBytesLimit && ratings.size) {
+          const oldest = ratings.keys().next().value!;
+          ratingBytes -= ratingSizes.get(oldest)!;
+          ratings.delete(oldest);
+          ratingSizes.delete(oldest);
+        }
+        ratings.set(key, rating);
+        ratingSizes.set(key, bytes);
+        ratingBytes += bytes;
+      }
       return rating;
     },
   };

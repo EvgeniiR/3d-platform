@@ -1,3 +1,4 @@
+import { createSolverTransport } from './solverRuntimeTransport';
 import { argumentSelectionKey } from '../solve/argumentSelection/codec';
 import type { SolutionMethodOption } from '../solve/methods';
 import type { SolveOutcome } from '../solve/types';
@@ -26,9 +27,7 @@ export interface SolverWorker {
 const idle = (): SolverSnapshot => ({ status: 'idle', key: null, outcome: null, methods: null, error: null });
 
 /** Owns transport lifetime only: exact mathematics stays in the worker and synchronous core. */
-export function createSolverService(
-  createWorker: () => SolverWorker = () => new Worker(new URL('./solverWorker.ts', import.meta.url), { type: 'module' }),
-) {
+export function createSolverService(createWorker: () => SolverWorker = createSolverTransport) {
   let snapshot = idle();
   let worker: SolverWorker | null = null;
   let workerLocale: SolverRequest['locale'] | null = null;
@@ -72,8 +71,8 @@ export function createSolverService(
   const start = () => {
     if (!current || disposed) return;
     const request = current;
-    // A cancel message cannot interrupt synchronous exact arithmetic. Replacing a busy
-    // worker really stops it, so a burst of edits cannot queue obsolete proofs.
+    // Replacing a dedicated worker stops synchronous arithmetic. A migrated worker releases
+    // this command's lease and ignores its replies while other live source consumers remain.
     if (busy || workerLocale !== request.locale) stop();
     const id = ++generation;
     selectedReady = false;

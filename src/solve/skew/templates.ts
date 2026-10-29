@@ -1,3 +1,4 @@
+import { renderSemanticProof } from '../claim/semanticPublication';
 /** Skew presentation composes checked mathematical fragments for both distance families. */
 import { tr } from '../../i18n/messages';
 import { footOnPlane, planeFromPoints } from '../../geometry/section';
@@ -5,7 +6,7 @@ import { displayName, lengthAnswer, rootValue } from '../../math/format';
 import { RAD_ZERO, radEq } from '../../math/rad';
 import { vEq, vLenSq, vSub } from '../../math/vec3';
 import { canonicalLine, stableKey, factKey } from '../claim/identity';
-import { buildRenderPlan, renderProof } from '../claim/render';
+import { buildRenderPlan } from '../claim/render';
 import type {
   Application,
   AngleTarget,
@@ -17,7 +18,6 @@ import type {
   RuleRegistry,
 } from '../claim/types';
 import type { SkewQuestion } from './types';
-import { withVolumeIdea } from '../templates/volumeIntro';
 import type { Cue, Solution } from '../types';
 import { consumedSlots, createMathNames, createMathTemplate } from '../templates/math';
 import { givenLengthLines, givenLengths, unstatedLengths } from '../templates/givenLengths';
@@ -310,13 +310,13 @@ export function renderSkewSolution(
   const root = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
   if (root?.kind !== 'distance-between-lines-sq' || factKey(root) !== factKey({ ...root, first: question.first, second: question.second }))
     throw new Error('Skew template root does not match its original semantic question');
-  const plan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy: SKEW_RENDER_POLICY });
-  const rendered = renderProof(snapshot, proof, plan, createSkewTemplate(snapshot, proof, question));
+  const originalPlan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy: SKEW_RENDER_POLICY });
+  const { plan, rendered } = renderSemanticProof(snapshot, proof, originalPlan, createSkewTemplate(snapshot, proof, question));
   const label = (line: LineRef) => line.map((id) => displayName(rendered.names[id])).join('');
   const solution: Solution = {
     method: proof.context.method,
     question: tr('Расстояние между прямыми {{0}} и {{1}}', [label(question.first), label(question.second)]),
-    steps: withVolumeIdea(snapshot, proof, rendered),
+    steps: [...rendered.steps],
     answerTex: `d = ${lengthAnswer(rootValue(root.value))}`,
     cues: [...rendered.steps.at(-1)!.cues],
     warnings: [],

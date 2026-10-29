@@ -12,10 +12,10 @@ import { freezeSnapshot, stableKey } from '../claim/identity';
 import { replay } from '../claim/replay';
 import type { GoalProofPolicy, RuleRegistry, SourceAuthority } from '../claim/types';
 import { partSourceAuthority } from '../parts/authority';
-import { preparePartVolume } from '../parts/prepare';
+import { preparePartSource } from '../parts/prepare';
 import { PART_RULES } from '../parts/registry';
 import { createPartRenderPolicy } from '../parts/renderPolicy';
-import { partGoalPolicy, solvePreparedPartVolume } from '../parts/solve';
+import { partGoalPolicy, solvePreparedPartSource } from '../parts/solve';
 import { renderPartSolution } from '../parts/templates';
 import { preparePerpendicular } from '../perpendicular/prepare';
 import { PERPENDICULAR_RULES } from '../perpendicular/registry';
@@ -103,7 +103,7 @@ function physicalAcceptance(solution: Solution) {
   }
 }
 type Certificate = Extract<
-  ReturnType<typeof solvePreparedPartVolume> | ReturnType<typeof solvePreparedPerpendicular>,
+  ReturnType<typeof solvePreparedPartSource> | ReturnType<typeof solvePreparedPerpendicular>,
   { status: 'proved' }
 >;
 function independentReplay(outcome: Certificate, registry: RuleRegistry, authority: SourceAuthority, goalPolicy: GoalProofPolicy) {
@@ -178,10 +178,10 @@ describe('family actual source activation acceptance', () => {
       for (const locale of localesFor(localeTurn++)) {
         setAppLocale(locale);
         const input = { ...partInput(reference), chapter: context.chapter },
-          task = preparePartVolume(reference.question.kind, input);
+          task = preparePartSource(reference.question.kind, input);
         expect(task.status).toBe('ready');
         if (task.status !== 'ready') throw Error(task.reason);
-        const outcome = solvePreparedPartVolume(task, { rules: PART_RULES });
+        const outcome = solvePreparedPartSource(task, { rules: PART_RULES });
         expect(outcome.status, outcome.status === 'render-error' ? outcome.error : outcome.status).toBe('proved');
         if (outcome.status !== 'proved') return;
         expect(outcome.stats.proposals).toBeGreaterThan(0);
@@ -206,6 +206,7 @@ describe('family actual source activation acceptance', () => {
         const publicResult = solve(reference.question.kind === 'solid-volume' ? reference.question.kind : 'volume-ratio', input);
         expect(publicResult.ok, !publicResult.ok ? publicResult.error : '').toBe(true);
         if (!publicResult.ok) return;
+        if (publicResult.diagnostics?.kind !== 'semantic-proof') throw Error('The selected part needs checked semantic evidence');
         expect(publicResult.diagnostics?.proof).toEqual(outcome.proof);
         expect(publicResult.solution.steps.length).toBeLessThanOrEqual(
           reference.cost.visibleBlockEnvelope + (reference.scalePower ? 2 : 0),

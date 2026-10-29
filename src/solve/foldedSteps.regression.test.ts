@@ -12,7 +12,14 @@ import { librarySolve } from '../tasks/libraryCorpus.testSupport';
 const CONGRUENCE = 'Равенство прямоугольных треугольников';
 const CUBE_VERTICES = ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1'] as const;
 
-function task(label: string, template: string, params: Record<string, string>, kind: LibraryTask['kind'], slots: Record<string, string[]>, extras?: LibraryTask['extras']): LibraryTask {
+function task(
+  label: string,
+  template: string,
+  params: Record<string, string>,
+  kind: LibraryTask['kind'],
+  slots: Record<string, string[]>,
+  extras?: LibraryTask['extras'],
+): LibraryTask {
   return {
     id: `folded-${label}`,
     title: label,
@@ -40,11 +47,7 @@ function neighbours(vertex: string): string[] {
     top = vertex.endsWith('1');
   const ring = ['A', 'B', 'C', 'D'];
   const at = ring.indexOf(base);
-  return [
-    `${ring[(at + 1) % 4]}${top ? '1' : ''}`,
-    `${ring[(at + 3) % 4]}${top ? '1' : ''}`,
-    top ? base : `${base}1`,
-  ];
+  return [`${ring[(at + 1) % 4]}${top ? '1' : ''}`, `${ring[(at + 3) % 4]}${top ? '1' : ''}`, top ? base : `${base}1`];
 }
 const antipode = (vertex: string): string => {
   const base = vertex.replace('1', ''),
@@ -68,7 +71,9 @@ describe('equal right triangles that serve one later step', () => {
         task(`cube-${vertex}`, 'cube', { a: '6' }, 'distance-point-plane', { point: [vertex], plane: neighbours(antipode(vertex)) }),
       );
       expect(solution.steps.length, `${vertex}: steps`).toBeLessThanOrEqual(7);
-      expect(solution.steps.filter((step) => step.title.startsWith(CONGRUENCE)).length, `${vertex}: congruence steps`).toBeLessThanOrEqual(2);
+      expect(solution.steps.filter((step) => step.title.startsWith(CONGRUENCE)).length, `${vertex}: congruence steps`).toBeLessThanOrEqual(
+        2,
+      );
     }
   });
 
@@ -81,9 +86,14 @@ describe('equal right triangles that serve one later step', () => {
     ];
     for (const a of ['6', '2'])
       for (const [first, second, p1, p2] of edges) {
-        const solution = solved(task(`dihedral-${a}-${first}${second}`, 'cube', { a }, 'dihedral-edge', { edge: [first, second], p1: [p1], p2: [p2] }));
+        const solution = solved(
+          task(`dihedral-${a}-${first}${second}`, 'cube', { a }, 'dihedral-edge', { edge: [first, second], p1: [p1], p2: [p2] }),
+        );
         expect(solution.steps.length, `${a}/${first}${second}: steps`).toBeLessThanOrEqual(8);
-        expect(solution.steps.filter((step) => step.title.startsWith(CONGRUENCE)).length, `${a}/${first}${second}: congruence steps`).toBeLessThanOrEqual(2);
+        expect(
+          solution.steps.filter((step) => step.title.startsWith(CONGRUENCE)).length,
+          `${a}/${first}${second}: congruence steps`,
+        ).toBeLessThanOrEqual(2);
       }
   });
 });
@@ -101,10 +111,20 @@ describe('section steps that only prepare a theorem', () => {
           ]),
         );
         const titles = solution.steps.map((step) => step.title);
-        expect(titles.filter((title) => title.startsWith('Радиусы правильного основания')), `${a}/${h}/${side}: radii steps`).toHaveLength(1);
-        expect(titles.filter((title) => /\(\d\)$/.test(title)), `${a}/${h}/${side}: numbered titles`).toEqual([]);
+        expect(
+          titles.filter((title) => title.startsWith('Радиусы правильного основания')),
+          `${a}/${h}/${side}: radii steps`,
+        ).toHaveLength(1);
+        expect(
+          titles.filter((title) => /\(\d\)$/.test(title)),
+          `${a}/${h}/${side}: numbered titles`,
+        ).toEqual([]);
         // The stated data of the section through the midpoint of SB join the theorem that uses them.
-        if (side === 'B') expect(titles.filter((title) => title === 'Свойства заданной фигуры'), `${a}/${h}: bare data steps`).toEqual([]);
+        if (side === 'B')
+          expect(
+            titles.filter((title) => title === 'Свойства заданной фигуры'),
+            `${a}/${h}: bare data steps`,
+          ).toEqual([]);
         expect(solution.steps.length, `${a}/${h}/${side}: steps`).toBeLessThanOrEqual(side === 'B' ? 13 : 14);
       }
   });

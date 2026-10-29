@@ -7,13 +7,13 @@
 import { radEq } from '../../../math/rad';
 import { vLenSq, vSub } from '../../../math/vec3';
 import { compare } from '../../claim/identity';
-import type { LineRef, PlaneId, PointId } from '../../claim/types';
-import { angleInTriangle } from '../angleInTriangle';
-import { lengthDemand, metricLine, orthogonalDemand } from '../metricDemands';
-import { ensureMember } from '../schoolConstructions';
+import type { LineRef, PointId } from '../../claim/types';
+import type { ClaimPattern } from '../../claim/types';
+import { techniqueMetricFrame, techniqueObjects } from './objects';
+import { dihedralConclusionRows, length, orthogonal } from './dihedralScheme';
 import type { PlaneInput, StructuralIndex } from '../structure/types';
-import { dihedral, footLineLengths, inPlane, on, type Dihedral } from './footPerpendicular';
-import { defineTechnique, techniqueRoleKey, type TechniqueRole } from './types';
+import { dihedral, type Dihedral } from './footPerpendicular';
+import { defineGoalTechnique, techniqueRoleKey, type TechniqueRole } from './types';
 
 interface FaceRole extends TechniqueRole {
   readonly planes: readonly [PlaneInput, PlaneInput];
@@ -57,7 +57,8 @@ function* faceRoles(index: StructuralIndex, line: Dihedral, target: { readonly k
   yield* found;
 }
 
-export const lateralFaces = defineTechnique<FaceRole>({
+export const lateralFaces = defineGoalTechnique<FaceRole>({
+  language: 'goal-graph',
   id: 'angle.planes.lateral-faces',
   goals: ['angle'],
   argument: 'geometry',
@@ -66,50 +67,49 @@ export const lateralFaces = defineTechnique<FaceRole>({
     const line = dihedral(goal.target, index);
     if (line) yield* faceRoles(index, line, goal.target);
   },
-  build(goal, role, s) {
-    if (goal.kind !== 'angle') return false;
-    const target = goal.target;
-    if (target.kind !== 'planes' && target.kind !== 'dihedral') return false;
-    const ends = role.edge.map((id) => s.indexPoint(id));
-    const first = s.indexPoint(role.first),
-      second = s.indexPoint(role.second);
-    if (ends.some((id) => !id) || !first || !second) return false;
-    const edge = metricLine(ends[0]!, ends[1]!);
-    const at = s.addAux({ kind: 'foot-line', point: first, line: edge }, 'H');
-    if (!s.construct(at) || !footLineLengths(s, first, edge, at)) return false;
-    if (!s.membership(at, { kind: 'line', line: edge })) return false;
-    // The second point has the same distances to the ends of the edge, hence the same foot.
-    if (!edge.every((end) => s.ensureLength(end, first) && s.ensureLength(end, second))) return false;
-    if (!s.ensureLength(first, at)) return false;
-    s.add({ kind: 'projection.common-foot', point: second, other: first, line: edge, foot: at }, [
-      { kind: 'foot-line', point: first, line: edge, foot: at },
-      ...edge.flatMap((end) => [lengthDemand(end, first), lengthDemand(end, second)]),
-      lengthDemand(first, at),
-    ]);
-    s.registerLength(second, at);
-    if (!s.ensureLength(second, at) || !angleInTriangle(s, at, first, second)) return false;
-    const linear = [
-      on(at, edge),
-      orthogonalDemand([at, first], edge),
-      orthogonalDemand([at, second], edge),
-      { kind: 'angle' as const, target: { kind: 'rays' as const, at, first, second } },
+  propose(goal, role, index, work) {
+    if (goal.kind !== 'angle' || (goal.target.kind !== 'planes' && goal.target.kind !== 'dihedral')) return null;
+    const objects = techniqueObjects(index);
+    const edge = role.edge.map((point) => objects.point(point)) as unknown as LineRef;
+    const first = objects.point(role.first),
+      second = objects.point(role.second);
+    const at = objects.construct({ kind: 'foot-line', point: first, line: edge }, 'H');
+    for (const plane of role.planes) objects.plane(plane);
+    const known: ClaimPattern = { kind: 'foot-line', point: first, line: edge, foot: at };
+    const common = { kind: 'projection.common-foot' as const, point: second, other: first, line: edge, foot: at };
+    const premises: ClaimPattern[] = [known, ...edge.flatMap((end) => [length(first, end), length(second, end)]), length(first, at)];
+    const targets: ClaimPattern[] = [
+      { kind: 'foot-line', point: second, line: edge, foot: at },
+      orthogonal([second, at], edge),
+      length(second, at),
     ];
-    if (target.kind === 'dihedral') {
-      if (target.first !== first || target.second !== second) return false;
-      s.add({ kind: 'angle.linear-dihedral', edge, first, second, firstFoot: at, secondFoot: at, translated: second }, linear);
-      return true;
-    }
-    const [firstPlane, secondPlane] = [target.first as PlaneId, target.second as PlaneId];
-    for (const plane of [firstPlane, secondPlane]) for (const end of edge) if (!ensureMember(s, end, plane)) return false;
-    if (!ensureMember(s, first, firstPlane) || !ensureMember(s, second, secondPlane)) return false;
-    s.add({ kind: 'angle.linear-dihedral', edge, first, second, firstFoot: at, secondFoot: at, translated: second }, linear);
-    s.add({ kind: 'angle.planes', first: firstPlane, second: secondPlane, edge, firstSide: first, secondSide: second }, [
-      ...edge.map((end) => inPlane(end, firstPlane)),
-      ...edge.map((end) => inPlane(end, secondPlane)),
-      inPlane(first, firstPlane),
-      inPlane(second, secondPlane),
-      { kind: 'angle', target: { kind: 'dihedral', edge, first, second } },
-    ]);
-    return true;
+    return {
+      root: { kind: 'angle', target: goal.target },
+      auxiliaries: objects.auxiliaries,
+      planes: objects.planes,
+      metricFrame: techniqueMetricFrame(
+        index,
+        objects,
+        [
+          edge,
+          ...edge.flatMap(
+            (end) =>
+              [
+                [first, end],
+                [second, end],
+              ] as LineRef[],
+          ),
+          [first, second],
+          [first, at],
+          [second, at],
+        ],
+        [],
+        work,
+      ),
+      rows: [
+        ...targets.map((target) => ({ target, obligation: { binding: common, premises, conditions: [] } })),
+        ...dihedralConclusionRows(goal.target, edge, first, second, at),
+      ],
+    };
   },
 });

@@ -14,10 +14,7 @@ import * as lettering from './cueLabels';
 import { getMethodOptions } from './methods';
 import * as preparation from './perpendicular/prepare';
 import { PERPENDICULAR_RULES } from './perpendicular/registry';
-import { referenceCertificate } from './perpendicular/reference.testSupport';
 import * as family from './perpendicular/solve';
-import { renderPerpendicularSolution } from './perpendicular/templates';
-import { requestedPerpendicular } from './perpendicular/types';
 import { perpendicularOutcome, supportsPerpendicular } from './perpendicularPublic';
 import { solve, solveAmong } from './solvers';
 import { getTaskSpec, type PerpendicularTaskKind, type SolveInput, type TaskKind } from './types';
@@ -78,33 +75,13 @@ function spies() {
   };
 }
 
-/** Explicit reference certificates are independently replayed and rendered without search. */
+/** Real source-bound certificates isolate the public finish from subsequent injected family outcomes. */
 function checkedPublic(kind: PerpendicularTaskKind, source: SolveInput): Extract<family.PerpendicularOutcome, { status: 'proved' }> {
   const task = preparation.preparePerpendicular(kind, source);
   if (task.status !== 'ready') throw Error(task.reason);
-  const { snapshot, recipe } = task.plans[0],
-    graph = referenceCertificate(task, task.plans[0]);
-  const rendered = renderPerpendicularSolution(snapshot, graph.proof, PERPENDICULAR_RULES, task.question);
-  const root = graph.proof.applications.find((app) => app.id === graph.proof.root.app)!.outputs[graph.proof.root.output];
-  const value = requestedPerpendicular(task.question, root);
-  if (!value) throw Error('Wrong requested root');
-  return {
-    ...graph,
-    status: 'proved',
-    finish: 'semantic-proof',
-    snapshot,
-    proof: graph.proof,
-    renderPlan: rendered.plan,
-    rendered: rendered.rendered,
-    solution: rendered.solution,
-    planId: recipe.id,
-    value,
-    attempts: [],
-    stats,
-    search: 'bounded',
-    proofBlocks: rendered.plan.blocks.length,
-    visibleSteps: rendered.solution.steps.length,
-  };
+  const found = family.solvePreparedPerpendicular(task, { rules: PERPENDICULAR_RULES });
+  if (found.status !== 'proved') throw Error(found.status);
+  return found;
 }
 
 describe('perpendicularity public admission and method scope', () => {

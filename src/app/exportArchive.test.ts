@@ -1,3 +1,4 @@
+import { readablePayload } from '../test/documentPayload';
 import { describe, expect, it, vi } from 'vitest';
 import { envelopeDocument } from './document';
 import { createDocumentArchive } from './exportArchive';
@@ -18,9 +19,9 @@ describe('archive export of current work', () => {
     expect(archive.draft?.payload).toEqual(current);
     expect(archive.draft?.revision).toBe(current.revision);
     expect(archive.scenes).toHaveLength(1);
-    expect(archive.scenes[0].payload.scene.template?.params.a).toBe('4');
+    expect(readablePayload(archive.scenes[0]).scene.template?.params.a).toBe('4');
     expect(archive.scenes[0].documentId).toBe(current.documentId);
-    expect((await repository.getDraft())?.payload.scene.template?.params.a).toBe('4');
+    expect(readablePayload(await repository.getDraft()).scene.template?.params.a).toBe('4');
     expect(parseArchive(JSON.parse(JSON.stringify(archive))).ok).toBe(true);
   });
 

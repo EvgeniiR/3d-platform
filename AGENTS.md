@@ -13,7 +13,9 @@ structure in the backend one. The README
 describes the product for the user and is not a complete internal specification. For tasks
 involving account sign-in, cloud saves, and hosting, read [the backend](docs/backend.md) —
 its design, environment, and file map; request shapes and response codes are in
-[the contract](docs/backend-api.md).
+[the contract](docs/backend-api.md). For solver work, also read
+[the solver state and direction](docs/solver-direction.md): the measured behaviour of the geometric
+method and the direction committed for making it general.
 
 ## Language
 

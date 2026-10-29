@@ -1,10 +1,9 @@
-import { planeTriple, validPlaneRecord } from '../claim/planes';
+import { validPlaneRecord } from '../claim/planes';
 import { classifyCrossing } from './authoredCrossings';
 /** Semantic figure admission: coordinates reject stale declarations, never create givens. */
-import { parseExact } from '../../math/parse';
-import { radAdd, radDiv, radEq, radFromInt, radMul, radSign, radFromRat, type Rad } from '../../math/rad';
+import { radDiv, radEq, radFromInt, radMul, radSign, type Rad } from '../../math/rad';
 import { vEq, type V3 } from '../../math/vec3';
-import { definitionRefs, parseRatioParts } from '../../model/definitions';
+import { definitionRefs } from '../../model/definitions';
 import { resolveScene } from '../../model/resolveScene';
 import { figureFollowsTemplate } from '../../model/sceneTemplate';
 import { templateNativeSlots } from '../../model/templateNativeSlots';
@@ -29,6 +28,8 @@ import type {
   Triple,
 } from '../claim/types';
 import { line, planeNormal, position } from './pilotIncidence';
+import { authoredRelativeDefinition, definitionPlanes } from '../definitions/declarations';
+import { sourceAdmissionSnapshot } from '../claim/snapshotReadFootprint';
 
 const GENERAL_TEMPLATES = [
   'parallelogram-pyramid',
@@ -45,10 +46,6 @@ function generalBasePlane(base: readonly string[], planes: Readonly<Record<strin
     validPlaneRecord(record) &&
     new Set(record.triple).size === 3 &&
     record.triple.every((point) => base.includes(point));
-  const supplied = Object.keys(planes)
-    .sort(compare)
-    .find((plane) => native(planes[plane]));
-  if (supplied) return supplied;
   const fallback = planeId([base[0], base[1], base[2]]);
   return planes[fallback] && !native(planes[fallback]) ? null : fallback;
 }
@@ -221,11 +218,7 @@ export function checkedFigureSource(input: Scene, planes: Readonly<Record<string
     } else if (id === 'pyramid') {
       if (ids.length !== n + 1) return null;
       const base = ids.slice(0, n);
-      const basePlane =
-        Object.keys(planes)
-          .sort(compare)
-          .find((plane) => validPlaneRecord(planes[plane]) && planeTriple({ planes }, plane)?.every((point) => base.includes(point))) ??
-        planeId(base.slice(0, 3) as unknown as Triple);
+      const basePlane = planeId(base.slice(0, 3) as unknown as Triple);
       const geometry = { kind: 'regular-pyramid' as const, base, basePlane, apex: ids[n], side: positive('a') };
       const mode = context.choice('heightMode');
       source =
@@ -262,7 +255,7 @@ export function selectedDefinitionClosure(scene: Scene, selected: readonly strin
   function visit(id: string): boolean {
     if (done.has(id)) return true;
     const point = points.get(id);
-    if (!point || visiting.has(id) || visiting.size >= 32 || done.size + visiting.size >= 512) return false;
+    if (!point || visiting.has(id) || done.size + visiting.size >= 512) return false;
     visiting.add(id);
     if (!definitionRefs(point.def).every(visit)) return false;
     visiting.delete(id);
@@ -274,23 +267,9 @@ export function selectedDefinitionClosure(scene: Scene, selected: readonly strin
 
 export function authoredDivision(scene: Scene, selected: ReadonlySet<string>, point: string): { a: string; b: string; t: Rad } | null {
   if (!selected.has(point)) return null;
-  const definition = scene.points.find((entry) => entry.id === point)?.def;
-  if (!definition || !('a' in definition) || !('b' in definition) || typeof definition.b !== 'string') return null;
-  try {
-    if (definition.kind === 'midpoint') return { a: definition.a, b: definition.b, t: radDiv(radFromInt(1), radFromInt(2))! };
-    if (definition.kind === 'on-line') return { a: definition.a, b: definition.b, t: parseExact(definition.t) };
-    if (definition.kind === 'ratio') {
-      const { m, n, bothZero } = parseRatioParts(definition.m, definition.n);
-      if (!m.ok || !n.ok || bothZero) return null;
-      const numerator = radFromRat(m.value);
-      const denominator = radAdd(numerator, radFromRat(n.value));
-      const t = radDiv(numerator, denominator);
-      return t ? { a: definition.a, b: definition.b, t } : null;
-    }
-  } catch {
-    /* Unsupported authored arithmetic cannot become a premise. */
-  }
-  return null;
+  const authored = scene.points.find((entry) => entry.id === point)?.def;
+  const definition = authored && authoredRelativeDefinition(authored);
+  return definition?.kind === 'division' ? { a: definition.a, b: definition.b, t: definition.t } : null;
 }
 
 /** The caller supplies a freshly checked figure and the actual selected ancestor closure. */
@@ -398,6 +377,22 @@ function authoredIntersectionPlane(
             ? { definition: { form: d.form, point: r[0], reference: [r[1], r[2], r[3]] } }
             : null;
   return record && validPlaneRecord(record) ? { id: `authored-plane:${stableKey({ refs: d.refs, form: d.form })}`, record } : null;
+}
+
+/** Figure-specific centre/intersection certificates complement the common relative-definition package. */
+export function authoredFigureDefinition(
+  scene: Scene,
+  closure: ReadonlySet<string>,
+  figure: FigureSource,
+  point: string,
+): PointDefinition | null {
+  if (!closure.has(point)) return null;
+  const authored = scene.points.find((entry) => entry.id === point)?.def;
+  return (
+    (authored && authoredRelativeDefinition(authored)) ||
+    authoredFaceCentre(scene, closure, figure, point)?.definition ||
+    authoredIntersection(scene, closure, figure, point)
+  );
 }
 
 function sourceTable(scene: Scene, selected: ReadonlySet<string>, figure: FigureSource): Record<string, SourceFact> {
@@ -521,6 +516,7 @@ interface CheckedAdmission {
 }
 const checked = new WeakMap<ProofSnapshot, CheckedAdmission | null>();
 function admission(snapshot: ProofSnapshot): CheckedAdmission | null {
+  snapshot = sourceAdmissionSnapshot(snapshot);
   if (checked.has(snapshot)) return checked.get(snapshot)!;
   const result = checkAdmission(snapshot);
   if (isImmutableData(snapshot)) checked.set(snapshot, result);
@@ -578,14 +574,12 @@ function checkAdmission(snapshot: ProofSnapshot): CheckedAdmission | null {
     if (native.has(point) || authored.def.kind === 'coords') {
       if (record.definition.kind !== 'fixed' || !vEq(record.definition.position, actual)) return null;
     } else {
-      const division = authoredDivision(original.scene, closure, point);
-      const centre = authoredFaceCentre(original.scene, closure, figure, point);
       const intersection = authoredIntersection(original.scene, closure, figure, point);
       if (intersection?.definition.kind === 'cross-plane') {
         const plane = authoredIntersectionPlane(intersection);
         if (!plane || stableKey(snapshot.planes[plane.id]) !== stableKey(plane.record)) return null;
       }
-      const definition = division ? { kind: 'division', ...division } : (centre?.definition ?? intersection);
+      const definition = authoredFigureDefinition(original.scene, closure, figure, point);
       if (!definition || stableKey(record.definition) !== stableKey(definition)) return null;
     }
   }
@@ -648,6 +642,7 @@ export function createFigureSnapshot(
   selected: readonly string[],
   requestedPlanes: Readonly<Record<string, PlaneRecord>>,
   auxiliaries: Readonly<Record<string, PointRecord>>,
+  lifecycle?: 'definition-arena-v1',
 ): ProofSnapshot | null {
   const figure = checkedFigureSource(scene, requestedPlanes),
     closure = selectedDefinitionClosure(scene, selected);
@@ -660,6 +655,8 @@ export function createFigureSnapshot(
     planes[figure.basePlane] = { triple: [a, b, c] };
   }
   for (const point of closure) {
+    const relative = authoredFigureDefinition(scene, closure, figure, point);
+    if (relative) for (const [id, plane] of Object.entries(definitionPlanes(relative))) planes[id] ??= plane;
     const intersection = authoredIntersection(scene, closure, figure, point);
     if (intersection?.definition.kind === 'cross-plane') {
       const plane = authoredIntersectionPlane(intersection);
@@ -674,17 +671,12 @@ export function createFigureSnapshot(
     const authored = scene.points.find((entry) => entry.id === point),
       actual = resolved.byId.get(point)?.position;
     if (!authored || !actual) return null;
-    const division = authoredDivision(scene, closure, point);
-    const centre = authoredFaceCentre(scene, closure, figure, point);
-    const intersection = authoredIntersection(scene, closure, figure, point);
-    if (!native.has(point) && authored.def.kind !== 'coords' && !division && !centre && !intersection) return null;
+    const definition = authoredFigureDefinition(scene, closure, figure, point);
+    if (!native.has(point) && authored.def.kind !== 'coords' && !definition) return null;
     points[point] = {
       origin: 'given',
       name: authored.name,
-      definition:
-        !native.has(point) && division
-          ? { kind: 'division', ...division }
-          : (centre?.definition ?? intersection ?? { kind: 'fixed', position: actual }),
+      definition: !native.has(point) && definition ? definition : { kind: 'fixed', position: actual },
     };
   }
   for (const [point, record] of Object.entries(auxiliaries).sort(([a], [b]) => compare(a, b))) {
@@ -705,7 +697,7 @@ export function createFigureSnapshot(
     sources: sourceTable(scene, closure, figure),
     figure,
     reservedNames: scene.points.map((point) => point.name),
-    admission: { scene, selected },
+    admission: { scene, selected, ...(lifecycle ? { lifecycle, initialSelected: selected } : {}) },
   });
   return admission(snapshot) ? snapshot : null;
 }

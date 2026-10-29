@@ -1,158 +1,36 @@
-/**
- * `area.triangle.base-height`: the area of a triangle as half of a side times the height onto it. The height is a leg at a right
- * angle, an altitude whose foot the structural index names (the median of an isosceles triangle, a line perpendicular to a plane
- * through the side) or the slant of the theorem of three perpendiculars: a vertex with a known foot on a plane through the side,
- * and the foot of that foot on the side. Roles come from exact positions in the index; the prover justifies each one.
- */
-import { vCross, vDot, vEq, vIsZero, vLenSq, vMid, vSub } from '../../../math/vec3';
-import { compare } from '../../claim/identity';
-import type { LineRef, PointId, Triple } from '../../claim/types';
-import type { ClaimDemand } from '../demandTypes';
-import { lengthDemand, metricLine, orthogonalDemand, type MetricSpine } from '../metricDemands';
-import { registeredTriangle } from '../../measures/recipes';
-import { appendIsoscelesAltitude } from '../nativeMetric';
-import { containedIn, ensureOnLine, threePerpendiculars } from '../schoolConstructions';
+/** Open triangle-area schemes. Exact structural roles propose witnesses; all ordered hypotheses remain goals. */
+import { vCross, vIsZero, vDot, vLenSq, vSub } from '../../../math/vec3';
+import { RAD_ONE, radEq, radIsZero, radSub } from '../../../math/rad';
+import { normalWitnesses } from './normalWitnesses';
+import { parseExact } from '../../../math/parse';
+import { definitionParents } from '../../claim/truth';
+import { canonicalLine, compare } from '../../claim/identity';
+import type { BackwardObligation, ClaimPattern, LineRef, PointId, Square, Triple } from '../../claim/types';
 import type { StructuralIndex } from '../structure/types';
-import { radEq, radIsZero } from '../../../math/rad';
-import { defineTechnique, techniqueRoleKey, type TechniqueRole } from './types';
-
+import { techniqueObjects } from './objects';
+import { defineGoalTechnique, techniqueRoleKey, type TechniqueRole, type TechniqueProposal } from './types';
+const metricLine = (...ends: [string, string]) => canonicalLine(ends);
+const HALF = parseExact('1/2');
 type How = 'right' | 'equilateral' | 'median' | 'altitude' | 'slant';
-interface TriangleRole extends TechniqueRole {
+export interface TriangleRole extends TechniqueRole {
   readonly how: How;
-  /** The vertex the height starts from (the right angle for `right`). */
   readonly vertex: PointId;
-  /** The side the height falls on (the hypotenuse for `right` is not used). */
   readonly side: LineRef;
-  /** `altitude`: the index point where the height meets the side. */
   readonly foot: PointId | null;
-  /** `slant`: the foot of the vertex on the plane through the side. */
   readonly below: PointId | null;
 }
-
-const on = (point: string, line: LineRef): ClaimDemand => ({ kind: 'on-line', point, line });
-
-/**
- * The triple of index points that names a plane on a board: figure vertices, then other given points, then built points, and no
- * three of them on a line.
- */
-function namedTriple(s: MetricSpine, points: readonly PointId[]): Triple | null {
-  const index = s.index,
-    vertices = new Set(s.structure.faces.flat()),
-    rank = (id: PointId) => (vertices.has(id) ? 0 : index.virtual.has(id) ? 2 : 1);
-  const ordered = points.map((id, at) => ({ id, at })).sort((x, y) => rank(x.id) - rank(y.id) || x.at - y.at).map(({ id }) => id);
-  for (let i = 0; i < ordered.length; i++)
-    for (let j = i + 1; j < ordered.length; j++)
-      for (let k = j + 1; k < ordered.length; k++) {
-        const [a, b, c] = [ordered[i], ordered[j], ordered[k]].map((id) => index.position(id));
-        if (a && b && c && !vIsZero(vCross(vSub(b, a), vSub(c, a)))) return [ordered[i], ordered[j], ordered[k]];
-      }
-  return null;
-}
-
-/** One line is perpendicular to a plane through the other (named by its figure vertices): the plane is found among the index planes through that line. */
-export function perpendicularByPlane(s: MetricSpine, first: LineRef, second: LineRef): boolean {
-  const index = s.index;
-  for (const [normal, inPlane] of [
-    [first, second],
-    [second, first],
-  ] as const) {
-    if (![...normal, ...inPlane].every((id) => index.position(id))) continue;
-    const [n0, n1, a, b] = [...normal, ...inPlane].map((id) => index.position(id)!);
-    const direction = vSub(n1, n0);
-    const own = new Set(index.onLine(inPlane)),
-      planes: PointId[][] = [];
-    for (const point of index.all) {
-      if (own.has(point) || planes.some((known) => known.includes(point))) continue;
-      const c = index.position(point)!;
-      if (!radIsZero(vDot(direction, vSub(b, a))) || !radIsZero(vDot(direction, vSub(c, a)))) continue;
-      planes.push([...index.pointsIn([inPlane[0], inPlane[1], point])]);
-    }
-    for (const members of planes) {
-      const triple = namedTriple(s, members);
-      if (!triple) continue;
-      const done = s.commit((t) => {
-        const points = triple.map((id) => t.indexPoint(id));
-        if (points.some((id) => !id)) return false;
-        const plane = t.carrier(points as unknown as Triple);
-        if (!t.normal(normal, plane) || !containedIn(t, inPlane, plane)) return false;
-        t.add({ kind: 'perpendicular.plane-direction', normal: metricLine(...normal), line: metricLine(...inPlane), plane }, [
-          { kind: 'line-perp-plane', line: metricLine(...normal), plane },
-          { kind: 'line-in-plane', line: metricLine(...inPlane), plane },
-        ]);
-        return true;
-      });
-      if (done) return true;
-    }
-  }
-  return false;
-}
-
-/** The index point on the side, named by the side's own ends when it is their midpoint (the centre of a square is the midpoint of either diagonal). */
-function pointOnSide(s: MetricSpine, id: PointId, side: LineRef): string | null {
-  const position = s.index.position(id),
-    [a, b] = side.map((end) => s.index.position(end));
-  if (position && a && b && vEq(position, vMid(a, b))) {
-    const midpoint = s.addAux({ kind: 'midpoint', a: side[0], b: side[1] }, 'M');
-    return s.construct(midpoint) ? midpoint : null;
-  }
-  return s.indexPoint(id);
-}
-
-/** A way of showing that a segment is perpendicular to a line. */
-type Perpendicular = (s: MetricSpine, first: LineRef, second: LineRef) => boolean;
-
-/**
- * The slant `vertex`-H of the theorem of three perpendiculars: `below` is the foot of the vertex on the plane through `side`
- * and `below`, H the foot of `below` on the side (a constructed point), and the slant's length comes from the right triangle
- * vertex-below-H. Returns H, with every theorem it needs demanded; null when some step is not derivable.
- */
-export function appendSlantHeight(s: MetricSpine, vertex: string, side: LineRef, below: string): string | null {
-  const foot = s.indexPoint(below);
-  if (!foot || foot === vertex || side.includes(foot)) return null;
-  const plane = s.carrier([side[0], side[1], foot] as Triple);
-  if (s.foot(vertex, plane) !== foot) return null;
-  const h = s.addAux({ kind: 'foot-line', point: foot, line: side }, 'H');
-  if (!s.construct(h)) return null;
-  const perpendicular = metricLine(foot, h);
-  // FH lies in the plane through the side, so FH ⟂ AB is a planar fact and the slant is perpendicular to AB.
-  if (!containedIn(s, side, plane)) return null;
-  s.add({ kind: 'incidence.point-on-contained-line', point: h, line: side, plane }, [on(h, side), { kind: 'line-in-plane', line: side, plane }]);
-  s.registerMembership(h, { kind: 'plane', plane });
-  if (!s.contained(perpendicular, plane)) return null;
-  const [a, b] = side;
-  if (![metricLine(foot, a), metricLine(foot, b), side].every(([x, y]) => s.ensureLength(x, y))) return null;
-  const footClaim: ClaimDemand = { kind: 'foot-line', point: foot, line: side, foot: h };
-  if (s.orthogonal(metricLine(foot, a), metricLine(foot, b)))
-    s.add({ kind: 'metric.right-triangle-altitude', at: foot, a, b, foot: h }, [
-      orthogonalDemand([foot, a], [foot, b]),
-      lengthDemand(foot, a),
-      lengthDemand(foot, b),
-      lengthDemand(a, b),
-      footClaim,
-    ]);
-  else s.add({ kind: 'metric.foot-line-lengths', point: foot, a, b, foot: h }, [footClaim, lengthDemand(a, b), lengthDemand(foot, a), lengthDemand(foot, b)]);
-  s.registerLength(foot, h);
-  const lean = metricLine(vertex, foot);
-  s.add({ kind: 'perpendicular.three', point: vertex, projection: foot, foot: h, plane, line: side }, [
-    { kind: 'foot-plane', point: vertex, plane, foot },
-    { kind: 'in-plane', point: foot, plane },
-    { kind: 'line-in-plane', line: side, plane },
-    footClaim,
-  ]);
-  s.add({ kind: 'perpendicular.plane-direction', normal: lean, line: perpendicular, plane }, [
-    { kind: 'line-perp-plane', line: lean, plane },
-    { kind: 'line-in-plane', line: perpendicular, plane },
-  ]);
-  if (!s.ensureLength(vertex, foot)) return null;
-  s.add({ kind: 'metric.pythagoras', at: foot, a: vertex, b: h }, [
-    orthogonalDemand([foot, vertex], [foot, h]),
-    lengthDemand(foot, vertex),
-    lengthDemand(foot, h),
-  ]);
-  s.registerLength(vertex, h);
-  return h;
-}
-
+const length = (a: string, b: string): ClaimPattern => ({ kind: 'length-sq', segment: metricLine(a, b) });
+const orthogonal = (first: LineRef, second: LineRef): ClaimPattern => ({
+  kind: 'orthogonal-directions',
+  first: metricLine(...first),
+  second: metricLine(...second),
+});
+const on = (point: string, line: LineRef): ClaimPattern => ({ kind: 'on-line', point, line });
+const row = (
+  target: ClaimPattern,
+  binding: BackwardObligation['binding'],
+  premises: readonly ClaimPattern[],
+): TechniqueProposal['rows'][number] => ({ target, obligation: { binding, premises, conditions: [] } });
 function* triangleRoles(triangle: Triple, index: StructuralIndex): Iterable<TriangleRole> {
   const at = (id: PointId) => index.position(id);
   if (triangle.some((id) => !at(id))) return;
@@ -168,7 +46,8 @@ function* triangleRoles(triangle: Triple, index: StructuralIndex): Iterable<Tria
   }
   const length = (a: PointId, b: PointId) => vLenSq(vSub(at(a)!, at(b)!));
   const equilateral =
-    radEq(length(triangle[0], triangle[1]), length(triangle[1], triangle[2])) && radEq(length(triangle[1], triangle[2]), length(triangle[0], triangle[2]));
+    radEq(length(triangle[0], triangle[1]), length(triangle[1], triangle[2])) &&
+    radEq(length(triangle[1], triangle[2]), length(triangle[0], triangle[2]));
   if (equilateral)
     yield {
       how: 'equilateral',
@@ -208,6 +87,7 @@ function* triangleRoles(triangle: Triple, index: StructuralIndex): Iterable<Tria
       });
   }
   yield* altitudes.sort((x, y) => x.constructions - y.constructions || compare(x.key, y.key));
+  const slants: TriangleRole[] = [];
   for (const { vertex, side } of sides) {
     const [a, b, v] = [...side, vertex].map((id) => at(id)!);
     for (const below of index.all) {
@@ -217,7 +97,7 @@ function* triangleRoles(triangle: Triple, index: StructuralIndex): Iterable<Tria
       const leaning = vSub(v, f);
       if (!radIsZero(vDot(leaning, vSub(a, f))) || !radIsZero(vDot(leaning, vSub(b, f)))) continue;
       if (index.onLine(side).includes(below)) continue;
-      yield {
+      slants.push({
         how: 'slant',
         key: techniqueRoleKey('slant', vertex, below),
         constructions: 1 + virtual(below),
@@ -225,87 +105,240 @@ function* triangleRoles(triangle: Triple, index: StructuralIndex): Iterable<Tria
         side,
         foot: null,
         below,
-      };
+      });
     }
   }
+  const ringRole = (role: TriangleRole) => {
+    const at = index.structure.rings.findIndex((ring) =>
+      [...role.side, role.below!].every((p) => index.pointsIn([ring.cycle[0], ring.cycle[1], ring.cycle[2]]).includes(p)),
+    );
+    return at < 0 ? index.structure.rings.length : at;
+  };
+  yield* slants.sort((x, y) => ringRole(x) - ringRole(y));
 }
 
-/** A technique of this family: the roles of one kind, justified by one way of showing the height perpendicular. */
-function areaTechnique(id: string, serves: (role: TriangleRole) => boolean, perpendicular: Perpendicular | null) {
-  return defineTechnique<TriangleRole>({
+/** Exact construction declarations for allocating compatible area/consumer worlds; no theorem is attempted. */
+export function triangleAreaConstructionContext(index: StructuralIndex, role: TriangleRole) {
+  const objects = techniqueObjects(index);
+  for (const point of [role.vertex, ...role.side]) objects.point(point);
+  let foot: string | null = null,
+    below: string | null = null;
+  if (role.how === 'median') foot = objects.construct({ kind: 'midpoint', a: role.side[0], b: role.side[1] }, 'M');
+  else if (role.how === 'altitude') foot = objects.point(role.foot!);
+  else if (role.how === 'slant') {
+    below = objects.point(role.below!);
+    foot = objects.construct({ kind: 'foot-line', point: below, line: role.side }, 'H');
+  }
+  // The authored pyramid height is the source frame for lateral lengths, including median arguments.
+  const heightFeet: string[] = [];
+  for (const normal of index.structure.normals) {
+    if (normal.foot !== 'centre' || !normal.line.some((point) => [role.vertex, ...role.side].includes(point))) continue;
+    const centre = index.centre(normal.ring);
+    if (centre) heightFeet.push(objects.point(centre));
+  }
+  return { objects, foot, below, heightFeet };
+}
+
+function areaTechnique(id: string, serves: (role: TriangleRole) => boolean) {
+  return defineGoalTechnique<TriangleRole>({
+    language: 'goal-graph',
     id,
     goals: ['triangle-area'],
     argument: 'geometry',
     *roles(goal, index) {
-      if (goal.kind !== 'triangle-area') return;
-      for (const role of triangleRoles(goal.triangle, index)) if (serves(role)) yield role;
+      if (goal.kind === 'triangle-area') for (const role of triangleRoles(goal.triangle, index)) if (serves(role)) yield role;
     },
-    build(goal, role, s) {
-      if (goal.kind !== 'triangle-area') return false;
-      const triangle = registeredTriangle(s, goal.triangle);
-      const { vertex, side } = role;
+    propose(goal, role, index, work) {
+      if (goal.kind !== 'triangle-area') return null;
+      const construction = triangleAreaConstructionContext(index, role);
+      const objects = construction.objects;
+      const triangle = goal.triangle.map((point) => objects.point(point)) as unknown as Triple;
+      const {
+        vertex,
+        side: [a, b],
+      } = role;
+      const side = metricLine(a, b);
+      const root: ClaimPattern = { kind: 'triangle-area-sq', triangle };
+      const rows: TechniqueProposal['rows'][number][] = [];
+      const normalGoals: Extract<ClaimPattern, { kind: 'line-perp-plane' }>[] = [];
+      const perpendicularRows = (first: LineRef, second: LineRef) => {
+        for (const [normal, inPlane] of [
+          [first, second],
+          [second, first],
+        ] as const) {
+          const [n0, n1, p0, p1] = [...normal, ...inPlane].map((id) => index.position(id)!);
+          const direction = vSub(n1, n0);
+          const lateralPartners = (role.how === 'right' ? [...inPlane] : [])
+            .reverse()
+            .flatMap((endpoint) =>
+              index.structure.laterals
+                .filter((line) => line.includes(endpoint))
+                .flatMap((line) => line.filter((point) => !inPlane.includes(point))),
+            );
+          for (const point of new Set([...lateralPartners, ...index.all])) {
+            if (!work.spend()) break;
+            const pos = index.position(point)!;
+            if (
+              vIsZero(vCross(vSub(p1, p0), vSub(pos, p0))) ||
+              !radIsZero(vDot(direction, vSub(p1, p0))) ||
+              !radIsZero(vDot(direction, vSub(pos, p0)))
+            )
+              continue;
+            const anchors: Triple = [inPlane[0], inPlane[1], point];
+            const carrier = role.how === 'right' ? anchors : namedCarrier(index, anchors, work);
+            const plane = objects.plane(carrier);
+            const normalGoal = { kind: 'line-perp-plane' as const, line: normal, plane };
+            normalGoals.push(normalGoal);
+            rows.push(...normalWitnesses(index, objects, normal, carrier, work));
+            rows.push(
+              row(orthogonal(first, second), { kind: 'perpendicular.plane-direction', normal, line: inPlane, plane }, [
+                normalGoal,
+                { kind: 'line-in-plane', line: inPlane, plane },
+              ]),
+            );
+            break;
+          }
+        }
+      };
+      if (role.how === 'right') perpendicularRows(metricLine(vertex, a), metricLine(vertex, b));
+
       if (role.how === 'right') {
-        const [a, b] = side;
-        if (!s.orthogonal(metricLine(vertex, a), metricLine(vertex, b)) || !s.ensureLength(vertex, a) || !s.ensureLength(vertex, b))
-          return false;
-        s.add({ kind: 'area.right-triangle', triangle, rightVertex: vertex }, [
-          orthogonalDemand([vertex, a], [vertex, b]),
-          lengthDemand(vertex, a),
-          lengthDemand(vertex, b),
-        ]);
-        return true;
+        const [first, second] = triangle.filter((point) => point !== vertex);
+        rows.push(
+          row(root, { kind: 'area.right-triangle', triangle, rightVertex: vertex }, [
+            orthogonal([vertex, first], [vertex, second]),
+            length(vertex, first),
+            length(vertex, second),
+          ]),
+        );
+      } else if (role.how === 'equilateral')
+        rows.push(
+          row(root, { kind: 'area.equilateral', triangle }, [
+            length(triangle[0], triangle[1]),
+            length(triangle[1], triangle[2]),
+            length(triangle[0], triangle[2]),
+          ]),
+        );
+      else {
+        let foot: string;
+        if (role.how === 'median') {
+          foot = construction.foot!;
+          const binding = { kind: 'metric.isosceles-altitude' as const, vertex, a, b, midpoint: foot };
+          const premises: ClaimPattern[] = [
+            { kind: 'division', point: foot, a, b, t: HALF },
+            length(vertex, a),
+            length(vertex, b),
+            length(a, b),
+          ];
+          for (const target of [orthogonal([vertex, foot], side), length(vertex, foot)]) rows.push(row(target, binding, premises));
+          // This family retains the original Heron rival alongside its median scheme.
+          rows.push(
+            row(root, { kind: 'area.heron', triangle }, [
+              length(triangle[0], triangle[1]),
+              length(triangle[1], triangle[2]),
+              length(triangle[0], triangle[2]),
+            ]),
+          );
+        } else if (role.how === 'slant') {
+          const below = construction.below!;
+          foot = construction.foot!;
+          const native = index.structure.faces.find((cycle) =>
+            [a, b, below].every((p) => index.pointsIn([cycle[0], cycle[1], cycle[2]]).includes(p)),
+          );
+          const carrier: Triple = native ? [native[0], native[1], native[2]] : [a, b, below];
+          const plane = objects.plane(carrier);
+          const normal = { kind: 'line-perp-plane' as const, line: metricLine(vertex, below), plane };
+          normalGoals.push(normal);
+          rows.push(...normalWitnesses(index, objects, normal.line, carrier, work));
+          const projection: ClaimPattern = { kind: 'foot-line', point: below, line: side, foot };
+          rows.push(
+            row({ kind: 'in-plane', point: foot, plane }, { kind: 'incidence.point-on-contained-line', point: foot, line: side, plane }, [
+              on(foot, side),
+              { kind: 'line-in-plane', line: side, plane },
+            ]),
+          );
+          rows.push(
+            row(
+              orthogonal([below, vertex], [below, foot]),
+              { kind: 'perpendicular.plane-direction', normal: normal.line, line: metricLine(below, foot), plane },
+              [normal, { kind: 'line-in-plane', line: metricLine(below, foot), plane }],
+            ),
+          );
+          const premises: ClaimPattern[] = [
+            { kind: 'foot-plane', point: vertex, plane, foot: below },
+            { kind: 'in-plane', point: below, plane },
+            { kind: 'line-in-plane', line: side, plane },
+            projection,
+          ];
+          rows.push(
+            row(
+              orthogonal([vertex, foot], side),
+              { kind: 'perpendicular.three', point: vertex, projection: below, foot, plane, line: side },
+              premises,
+            ),
+          );
+          const measured = { kind: 'metric.foot-line-lengths' as const, point: below, a, b, foot };
+          rows.push(row(length(below, foot), measured, [projection, length(a, b), length(below, a), length(below, b)]));
+          rows.push(
+            row(length(below, foot), { kind: 'metric.right-triangle-altitude', at: below, a, b, foot }, [
+              orthogonal([below, a], [below, b]),
+              length(below, a),
+              length(below, b),
+              length(a, b),
+              projection,
+            ]),
+          );
+          rows.push(
+            row(length(vertex, foot), { kind: 'metric.pythagoras', at: below, a: vertex, b: foot }, [
+              orthogonal([below, vertex], [below, foot]),
+              length(below, vertex),
+              length(below, foot),
+            ]),
+          );
+        } else {
+          foot = construction.foot!;
+          perpendicularRows(metricLine(vertex, foot), side);
+        }
+        rows.push(...squareMidlineRows(index, objects, vertex, foot, work));
+        rows.push(
+          row(root, { kind: 'area.base-altitude', triangle, vertex, foot }, [
+            on(foot, side),
+            orthogonal([vertex, foot], side),
+            length(a, b),
+            length(vertex, foot),
+          ]),
+        );
       }
-      if (role.how === 'equilateral') {
-        const sides = [metricLine(triangle[0], triangle[1]), metricLine(triangle[1], triangle[2]), metricLine(triangle[0], triangle[2])];
-        if (!sides.every(([a, b]) => s.ensureLength(a, b))) return false;
-        s.add({ kind: 'area.equilateral', triangle }, sides.map(([a, b]) => lengthDemand(a, b)));
-        return true;
-      }
-      let foot: string | null;
-      if (role.how === 'slant') foot = appendSlantHeight(s, vertex, side, role.below!);
-      else if (role.how === 'median') {
-        const midpoint = s.addAux({ kind: 'midpoint', a: side[0], b: side[1] }, 'M');
-        foot = s.construct(midpoint) && appendIsoscelesAltitude(s, vertex, midpoint, side[0], side[1]) ? midpoint : null;
-      } else {
-        foot = pointOnSide(s, role.foot!, side);
-        if (!foot || !ensureOnLine(s, foot, side) || !perpendicular!(s, metricLine(vertex, foot), side)) return false;
-      }
-      if (!foot || !s.ensureLength(...side) || !s.ensureLength(vertex, foot)) return false;
-      s.add({ kind: 'area.base-altitude', triangle, vertex, foot }, [
-        on(foot, side),
-        orthogonalDemand([vertex, foot], side),
-        lengthDemand(...side),
-        lengthDemand(vertex, foot),
+      const metricFrame = new Set([
+        ...triangle,
+        ...Object.keys(objects.auxiliaries),
+        ...construction.heightFeet,
+        ...(role.below ? [role.below] : []),
       ]);
-      return true;
+      for (const lateral of index.structure.laterals)
+        if (lateral.some((point) => triangle.includes(point))) for (const point of lateral) metricFrame.add(point);
+      const ancestry = new Set([...triangle, ...metricFrame]);
+      for (const point of ancestry) {
+        const definition = index.base.points[point]?.definition ?? objects.auxiliaries[point]?.definition ?? index.virtual.get(point);
+        if (definition)
+          for (const parent of definitionParents(definition)) {
+            metricFrame.add(parent);
+            ancestry.add(parent);
+          }
+      }
+      return { root, auxiliaries: objects.auxiliaries, planes: objects.planes, rows, normalGoals, metricFrame: [...metricFrame] };
     },
   });
 }
-
-/** S = ½·a·b at a right angle. */
-export const triangleAreaRightLegs = areaTechnique('area.triangle.right-legs', (role) => role.how === 'right', null);
-/** S = a²√3/4 when the three sides are equal. */
-export const triangleAreaEquilateral = areaTechnique('area.triangle.equilateral', (role) => role.how === 'equilateral', null);
-/** The median of an isosceles triangle is its altitude. */
-export const triangleAreaIsoscelesMedian = areaTechnique('area.triangle.isosceles-median', (role) => role.how === 'median', null);
-/** The altitude lies in a plane through one line that the other line is perpendicular to. */
-export const triangleAreaPlaneAltitude = areaTechnique(
-  'area.triangle.plane-altitude',
-  (role) => role.how === 'altitude',
-  (s, first, second) => s.claiming(first, second, () => perpendicularByPlane(s, first, second)),
-);
-/** The theorem of three perpendiculars: a vertex with a known foot, and the foot of that foot on the side. */
+const triangleAreaRightLegs = areaTechnique('area.triangle.right-legs', (r) => r.how === 'right');
+const triangleAreaEquilateral = areaTechnique('area.triangle.equilateral', (r) => r.how === 'equilateral');
+const triangleAreaIsoscelesMedian = areaTechnique('area.triangle.isosceles-median', (r) => r.how === 'median');
+export const triangleAreaPlaneAltitude = areaTechnique('area.triangle.plane-altitude', (r) => r.how === 'altitude');
 export const triangleAreaThreePerpendiculars = areaTechnique(
   'area.triangle.three-perpendiculars',
-  (role) => role.how === 'slant' || role.how === 'altitude',
-  (s, first, second) => s.claiming(first, second, () => threePerpendiculars(s, first, second)),
+  (r) => r.how === 'slant' || r.how === 'altitude',
 );
-/** The altitude is perpendicular to the side by whatever the figure's own derivations show. */
-export const triangleAreaAltitude = areaTechnique('area.triangle.altitude', (role) => role.how === 'altitude', (s, first, second) =>
-  s.orthogonal(first, second),
-);
-
-/** The area techniques, in the order a board prefers them. */
+const triangleAreaAltitude = areaTechnique('area.triangle.altitude', (r) => r.how === 'altitude');
 export const TRIANGLE_AREA_TECHNIQUES = [
   triangleAreaRightLegs,
   triangleAreaEquilateral,
@@ -315,40 +348,112 @@ export const TRIANGLE_AREA_TECHNIQUES = [
   triangleAreaAltitude,
 ];
 
-type AreaTechnique = (typeof TRIANGLE_AREA_TECHNIQUES)[number];
-interface Chosen {
-  readonly technique: AreaTechnique;
-  readonly role: TriangleRole;
-  readonly cost: number;
-}
-/** The role of one technique that needs the fewest demands on `s`, or null where the technique does not apply. */
-function cheapestRole(s: MetricSpine, technique: AreaTechnique, triangle: Triple): Chosen | null {
-  const goal = { kind: 'triangle-area' as const, triangle };
-  let best: Chosen | null = null;
-  let read = 0;
-  for (const role of technique.roles(goal, s.index) as Iterable<TriangleRole>) {
-    if (read++ >= ROLES_PER_TECHNIQUE) break;
-    const { value, cost } = s.probe((fork) => fork.guarded((t) => technique.build(goal, role, t)));
-    if (value && (!best || cost < best.cost)) best = { technique, role, cost };
-  }
-  return best;
-}
-const buildChosen = (s: MetricSpine, triangle: Triple, { technique, role }: Chosen) =>
-  s.guarded((t) => technique.build({ kind: 'triangle-area', triangle }, role, t));
-/**
- * Appends the area of a triangle as half of a side times its height by the cheapest of the area techniques. A family whose
- * measure is a sum of triangle areas uses this for the triangles it cannot take at once.
- */
-export function appendTriangleArea(s: MetricSpine, triangle: Triple): boolean {
-  // A right or an equilateral triangle has its own short argument: the heights are looked for only when it does not apply.
-  for (const group of [TRIANGLE_AREA_TECHNIQUES.slice(0, 2), TRIANGLE_AREA_TECHNIQUES.slice(2)]) {
-    let best: Chosen | null = null;
-    for (const technique of group) {
-      const found = cheapestRole(s, technique, triangle);
-      if (found && (!best || found.cost < best.cost)) best = found;
+/** A half lateral edge and the midpoint of a square diagonal form a triangle midline. */
+function squareMidlineRows(
+  index: StructuralIndex,
+  objects: ReturnType<typeof techniqueObjects>,
+  vertex: string,
+  foot: string,
+  work: import('./types').TechniqueProposalWork,
+): TechniqueProposal['rows'] {
+  const definition = (id: string) => index.base.points[id]?.definition ?? objects.auxiliaries[id]?.definition ?? index.virtual.get(id);
+  const division = (point: string): Extract<ClaimPattern, { kind: 'division' }> | null => {
+    const d = definition(point);
+    return d?.kind === 'midpoint' || d?.kind === 'division'
+      ? { kind: 'division', point, a: d.a, b: d.b, t: d.kind === 'midpoint' ? HALF : d.t }
+      : null;
+  };
+  const left = division(vertex),
+    original = division(foot);
+  if (!left || !original || !radEq(left.t, HALF) || !radEq(original.t, HALF)) return [];
+  const rows: TechniqueProposal['rows'][number][] = [];
+  for (const ring of index.structure.rings) {
+    if (!work.spend()) break;
+    const cycle = ring.cycle;
+    if (
+      !ring.square ||
+      cycle.length !== 4 ||
+      !index.structure.faces.some((face) => face.length === 4 && face.every((p) => cycle.includes(p)))
+    )
+      continue;
+    const first = cycle.indexOf(original.a),
+      second = cycle.indexOf(original.b);
+    if (first < 0 || second < 0 || (first + 2) % 4 !== second) continue;
+    const opposite = [cycle[(first + 1) % 4], cycle[(first + 3) % 4]] as const;
+    const apex = opposite.find((p) => p === left.a || p === left.b);
+    if (!apex) continue;
+    const outside = left.a === apex ? left.b : left.a,
+      other = opposite.find((p) => p !== apex)!;
+    if (cycle.includes(outside) || !index.structure.faces.some((face) => face.includes(outside))) continue;
+    const plane = objects.plane([cycle[0], cycle[1], cycle[2]]);
+    const right: ClaimPattern = { kind: 'division', point: foot, a: opposite[0], b: opposite[1], t: HALF };
+    rows.push(
+      row(right, { kind: 'section.diagonal-midpoints', cycle: cycle as Square, point: foot }, [
+        { kind: 'square', cycle: cycle as Square },
+        original,
+      ]),
+    );
+    const diagonal = metricLine(...opposite);
+    rows.push(
+      row(on(foot, diagonal), { kind: 'incidence.affine', point: foot, carrier: { kind: 'line', line: diagonal } }, [
+        right,
+        ...opposite.map((point) => on(point, diagonal)),
+      ]),
+    );
+    // The midpoint theorem's alternate division is a genuine port; it is not part of the point's original definition catalogue.
+    for (const [carrier, record] of Object.entries(objects.planes)) {
+      if (!work.spend()) break;
+      if (!('triple' in record) || !opposite.every((point) => index.pointsIn(record.triple).includes(point))) continue;
+      rows.push(
+        row(
+          { kind: 'in-plane', point: foot, plane: carrier },
+          { kind: 'incidence.affine', point: foot, carrier: { kind: 'plane', plane: carrier } },
+          [right, ...opposite.map((point) => ({ kind: 'in-plane' as const, point, plane: carrier }))],
+        ),
+      );
     }
-    if (best && buildChosen(s, triangle, best)) return true;
+
+    for (const point of [apex, other])
+      rows.push(row({ kind: 'in-plane', point, plane }, { kind: 'section.native-face', cycle, plane }, []));
+    rows.push(
+      row({ kind: 'not-in-plane', point: outside, plane }, { kind: 'position.native-outside', point: outside, plane, face: cycle }, []),
+    );
+    const triangle: Triple = [apex, other, outside];
+    const noncollinear: ClaimPattern = { kind: 'noncollinear', triangle };
+    rows.push(
+      row(noncollinear, { kind: 'incidence.noncollinear-plane', triangle, plane }, [
+        { kind: 'in-plane', point: apex, plane },
+        { kind: 'in-plane', point: other, plane },
+        { kind: 'not-in-plane', point: outside, plane },
+      ]),
+    );
+    const firstLine: LineRef = [outside, other],
+      secondLine: LineRef = [vertex, foot];
+    const scale: ClaimPattern = {
+      kind: 'directed-scale',
+      first: secondLine,
+      second: firstLine,
+      scale: left.a === apex ? left.t : radSub(RAD_ONE, left.t),
+    };
+    rows.push(row(scale, { kind: 'section.thales-converse', apex, first: firstLine, second: secondLine }, [noncollinear, left, right]));
+    rows.push(
+      row(length(vertex, foot), { kind: 'section.scale-length', first: secondLine, second: firstLine }, [scale, length(...firstLine)]),
+    );
   }
-  return false;
+  return rows;
 }
-const ROLES_PER_TECHNIQUE = 4;
+
+/** Prefer native vertices when declaring the carrier of a constructed altitude. */
+function namedCarrier(index: StructuralIndex, input: Triple, work: import('./types').TechniqueProposalWork): Triple {
+  const vertices = new Set(index.structure.faces.flat());
+  const rank = (id: string) => (vertices.has(id) ? 0 : index.virtual.has(id) ? 2 : 1);
+  const members = [...index.pointsIn(input)].sort((a, b) => rank(a) - rank(b));
+  for (let i = 0; i < members.length; i++)
+    for (let j = i + 1; j < members.length; j++)
+      for (let k = j + 1; k < members.length; k++) {
+        if (!work.spend()) return input;
+        const [a, b, c] = [members[i], members[j], members[k]].map((p) => index.position(p)!);
+        if (!vIsZero(vCross(vSub(b, a), vSub(c, a)))) return [members[i], members[j], members[k]];
+      }
+  return input;
+}

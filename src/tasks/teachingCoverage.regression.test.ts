@@ -42,17 +42,21 @@ describe('the teaching corpus covers supported questions and figures', () => {
   });
 
   // The default tier solves the sampled section pairs (`sampledLibraryPairs`); `DEEP=1` solves every advertised one.
-  it('solves every advertised section pair with a distinct id on each step and an answer', () => {
-    for (const { task, method } of sampledLibraryPairs().filter(({ task: entry }) => entry.kind === 'section'))
-      if (supportedLibraryMethods(task).includes(method)) {
-        const result = solve(task.kind, { ...libraryInput(task).input, method });
-        expect(result.ok, `${task.id}/${method}`).toBe(true);
-        if (!result.ok) continue;
-        const ids = result.solution.steps.map((step) => step.id);
-        expect(new Set(ids).size, `${task.id}/${method}`).toBe(ids.length);
-        expect(result.solution.answerTex.length, `${task.id}/${method}`).toBeGreaterThan(0);
-      }
-  }, sweepSize(240_000, 900_000));
+  it(
+    'solves every advertised section pair with a distinct id on each step and an answer',
+    () => {
+      for (const { task, method } of sampledLibraryPairs().filter(({ task: entry }) => entry.kind === 'section'))
+        if (supportedLibraryMethods(task).includes(method)) {
+          const result = solve(task.kind, { ...libraryInput(task).input, method });
+          expect(result.ok, `${task.id}/${method}`).toBe(true);
+          if (!result.ok) continue;
+          const ids = result.solution.steps.map((step) => step.id);
+          expect(new Set(ids).size, `${task.id}/${method}`).toBe(ids.length);
+          expect(result.solution.answerTex.length, `${task.id}/${method}`).toBeGreaterThan(0);
+        }
+    },
+    sweepSize(240_000, 900_000),
+  );
 
   it('includes measurement and section examples for every round solid', () => {
     for (const figure of ['cylinder', 'cone', 'sphere']) {

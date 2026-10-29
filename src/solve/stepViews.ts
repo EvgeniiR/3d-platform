@@ -399,6 +399,7 @@ function pointPlaneSituation(point: Pt, plane: readonly Pt[]): Situation | null 
       );
       return shows ? view : null;
     },
+    conclusion: view,
   };
 }
 

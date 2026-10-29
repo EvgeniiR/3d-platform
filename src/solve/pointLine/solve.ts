@@ -1,12 +1,11 @@
-import { competeTiered } from '../planning/techniques/tiers';
-import { constructionSchedule } from '../planning/constructionSchedule';
+import { solveOrdinaryFamily, ordinarySourceChecks } from '../claim/ordinaryFamily';
+import { ordinaryDiscovery } from '../planning/ordinaryDiscovery';
 /** Registry-injected distance assembly; the production boundary owns final views and scale. */
 import { radEq, type Rad } from '../../math/rad';
-import { ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
-import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
+import { type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { finalizePresentation, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import { canonicalLine, factKey, immutable, stableKey } from '../claim/identity';
 import type { Claim, GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
-import { focusRules } from '../planning/focus';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import type { Solution, SolveInput } from '../types';
 import { preparePointLine, type PointLinePreparation, type PointLineQuestion, type PreparedPointLineTask } from './prepare';
@@ -70,46 +69,24 @@ export function pointLineGoalPolicy(snapshot: ProofSnapshot, question: PointLine
 /** No fallback follows an admitted search, including a budget or pruning refusal. */
 export function solvePreparedPointLine(task: PreparedPointLineTask, options: PointLineSolveOptions): PointLineOutcome {
   if (task.context.method !== 'synthetic') return { status: 'outside-framework', reason: 'method' };
-  if (
-    task.plans.some(
-      ({ recipe, snapshot }) =>
-        recipe.argument !== 'geometry' ||
-        recipe.auxiliaryAllowance !== undefined ||
-        Object.values(snapshot.points).filter((point) => point.origin === 'auxiliary').length > 3,
-    )
-  )
+  if (task.source.id !== task.ordinary.source.id || stableKey(task.context) !== stableKey(task.ordinary.context))
     return { status: 'invalid-input', reason: 'definitions' };
-  const searched = competeTiered<Rad>('pointLine', {
-    plans: task.plans.map((prepared) => ({
-      id: prepared.recipe.id,
-      ...constructionSchedule(prepared.recipe),
-      snapshot: prepared.snapshot,
-      rules: focusRules(prepared.snapshot, prepared.recipe.demands, options.rules, prepared.recipe.ruleIds),
-      goal: (claim) => requestedValue(task.question, claim) !== null,
-      goalPolicy: pointLineGoalPolicy(prepared.snapshot, task.question),
-    })),
-    teaching: { domain: 'distance-point-line' },
-    candidateBudget: options.candidateBudget,
-    context: task.context,
+  const result = solveOrdinaryFamily<Rad>({
+    task: task.ordinary,
+    rules: options.rules,
     authority: FIGURE_AUTHORITY,
-    registry: options.rules,
-    renderPolicy: POINT_LINE_RENDER_POLICY,
+    discovery: ordinaryDiscovery,
+    stableChecks: ordinarySourceChecks(options.rules),
+    goalPolicy: (snapshot) => pointLineGoalPolicy(snapshot, task.question),
+    renderPolicy: () => POINT_LINE_RENDER_POLICY,
+    teaching: { domain: 'distance-point-line' },
     limits: options.limits,
-    readValue: (_plan, claim) => requestedValue(task.question, claim),
+    candidateBudget: options.candidateBudget,
+    readValue: (claim) => requestedValue(task.question, claim),
     equalValues: radEq,
-    finalize: (plan, proof, renderPlan) =>
-      finalizePresentation(
-        renderPointLineSolution(plan.snapshot, proof, options.rules, task.question, ordinaryRenderPlan(renderPlan)),
-        proof,
-        plan.snapshot,
-      ),
-    gaps: presentationGaps,
+    finalize: (snapshot, proof, plan) =>
+      finalizePresentation(renderPointLineSolution(snapshot, proof, options.rules, task.question, plan), proof, snapshot),
   });
-  const result = {
-    ...searched,
-    generation: task.generation,
-    ...(searched.status === 'proved' && task.generation?.some((stage) => stage.capHit) ? { search: 'bounded' as const } : {}),
-  };
   if (result.status !== 'proved') return result;
   try {
     const { solution, plan, rendered, derivation } = result.finalized as Finalized<ReturnType<typeof renderPointLineSolution>>;

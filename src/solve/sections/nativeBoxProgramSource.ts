@@ -1,16 +1,17 @@
 /** Fresh current-input acquisition for one explicitly declared native-box producer language. */
 import { createProofAgenda } from '../claim/agenda';
 import { createFactIndex } from '../claim/factIndex';
-import { factKey, immutable, isImmutableData, stableKey } from '../claim/identity';
+import { factKey, immutable, isImmutableData, planeId, stableKey } from '../claim/identity';
 import {
-  createInferenceWorkspace,
+  createExtensibleInferenceWorkspace,
   inferenceWorkspaceGuardWork,
   isOwnedInferenceWorkspace,
   type InferenceWorkspace,
 } from '../claim/inferenceWorkspace';
 import { ruleAllowed } from '../claim/policy';
 import { holds } from '../claim/truth';
-import type { RuleProposal } from '../claim/types';
+import type { RuleProposal, Triple } from '../claim/types';
+import { figureFaces } from '../claim/sectionTruth';
 import { focusRules } from '../planning/focus';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { checkNativeBoxProgramSourceDeclarations, checkNativeBoxProgramTaskSource } from './nativeBoxProgramFrame';
@@ -37,6 +38,15 @@ import type { AreaCompositionHandle } from './areaProposalPool';
 import { ownsSectionPlanMaterialization, sectionPlanAcquisitionSourceFrame, type SectionPlanAcquisition } from './planAcquisition';
 import { SECTION_RULES } from './registry';
 import { readNativeProgramQuantity, type NativeProgramQuantity } from './nativeProgramQuantity';
+import { authenticateSectionArgumentSnapshot } from './argumentSource';
+import { boundaryInventoryCycle, sectionBoundaryInventory } from '../rules/sectionBoundaryInventory';
+import { prepareSectionSource } from './prepare';
+import { createIncrementalSearch } from '../planning/incrementalSearch';
+import { ordinaryDiscovery } from '../planning/ordinaryDiscovery';
+import type { IncrementalGeometryCursor, IncrementalGeometryView } from '../rules/incrementalGeometry';
+import { ordinarySourceChecks } from '../rules/ordinarySourceChecks';
+import { sectionBoundaryProducer } from './boundaryProducer';
+import { createCheckedFragmentScope } from '../claim/checkedFragments';
 
 export const NATIVE_BOX_PROGRAM_PROFILE = 'native-box-diagonal-ground-v1' as const;
 export const NATIVE_BOX_PROGRAM_SOURCE_LIMITS = Object.freeze({
@@ -64,7 +74,7 @@ export interface NativeBoxProgramSourceStats {
 }
 type Stats = { -readonly [K in keyof NativeBoxProgramSourceStats]: number };
 export interface NativeBoxProgramCoverage {
-  readonly bindings: 'declared-recipe-and-source-admits' | 'joined-recipe-demands-and-source-admits';
+  readonly bindings: 'original-native-rule-domain' | 'declared-recipe-and-source-admits' | 'joined-recipe-demands-and-source-admits';
   readonly recipes?: readonly string[];
   readonly producers: 'open' | 'quiescent';
   readonly rawTuples: 'open' | 'complete';
@@ -118,6 +128,22 @@ type Frame = {
 };
 const sources = new WeakMap<NativeBoxProgramSource, Frame>();
 const ORIGINAL_ACQUISITION = { frame: sectionPlanAcquisitionSourceFrame, owns: ownsSectionPlanMaterialization };
+
+/** Native zero-constructor producers derive their carrier vocabulary from original faces, independently of metric plans. */
+function nativeSourceTask(task: PreparedSectionTask): PreparedSectionTask {
+  if (!task.ordinary || task.plans.length || !task.input) throw Error('Source-only native task required');
+  const source = prepareSectionSource(task.input, 'section');
+  if (source.status !== 'ready') throw Error('Original native section source unavailable');
+  const planes = Object.fromEntries(
+    figureFaces(source.base.figure!).map((face) => {
+      const triple = face.slice(0, 3) as unknown as Triple;
+      return [planeId(triple), { triple }];
+    }),
+  );
+  const snapshot = authenticateSectionArgumentSnapshot(source, { auxiliaries: {}, goalCorners: [], planes });
+  if (!snapshot) throw Error('Original native carrier vocabulary is invalid');
+  return immutable({ ...task, source, ordinary: { ...task.ordinary, source: snapshot } });
+}
 const coverage = (
   producers: NativeBoxProgramCoverage['producers'] = 'open',
   rawTuples: NativeBoxProgramCoverage['rawTuples'] = 'open',
@@ -250,7 +276,7 @@ function current(frame: Pick<Frame, 'workspace' | 'registryFrame'>, stats: Stats
     }
   }
   requireSource(
-    frame.workspace.matches(frame.workspace.snapshot, frame.workspace.context, SECTION_RULES, SECTION_AUTHORITY),
+    frame.workspace.matches(frame.workspace.snapshot, frame.workspace.context, frame.workspace.registry, SECTION_AUTHORITY),
     'Changed original source or checker',
     'binding-changed',
   );
@@ -385,9 +411,15 @@ export function createNativeBoxProgramSource(request: {
     };
     preflight(task);
     if (members) preflight(members[1].task);
-    requireSource(task.plans.length === 1, 'One selected world required', 'profile-outside');
+    const sourceOnly = !!task.ordinary && task.plans.length === 0;
+    requireSource(!sourceOnly || !members, 'Source-owned native domains do not consume recipe acquisitions', 'profile-outside');
+    if (sourceOnly) {
+      task = nativeSourceTask(task);
+      preflight(task);
+    }
+    requireSource(sourceOnly || task.plans.length === 1, 'One selected world required', 'profile-outside');
     requireSource(
-      task.input?.route === undefined && task.plans[0].recipe.route === undefined,
+      task.input?.route === undefined && (sourceOnly || task.plans[0].recipe.route === undefined),
       'Qualified routes need a root-witness method contract',
       'profile-outside',
     );
@@ -401,8 +433,9 @@ export function createNativeBoxProgramSource(request: {
     const quantity: NativeProgramQuantity = immutable(quantityData);
     originalAuthority();
     let selected = task.plans[0];
-    let { snapshot, recipe } = selected;
-    if (recipe.demands.length > cap.demands) throw new SourceStop('inconclusive', 'budget', 'Source binding limit');
+    let snapshot = sourceOnly ? task.ordinary!.source : selected.snapshot;
+    let recipe = sourceOnly ? undefined : selected.recipe;
+    if (recipe && recipe.demands.length > cap.demands) throw new SourceStop('inconclusive', 'budget', 'Source binding limit');
     try {
       checkNativeBoxProgramSourceDeclarations({
         snapshot,
@@ -416,14 +449,17 @@ export function createNativeBoxProgramSource(request: {
     }
     checkNativeBoxProgramTaskSource(task);
     const allowed = new Set(NATIVE_BOX_PROGRAM_RULE_IDS);
-    requireSource(recipe.ruleIds.includes('source.admit'), 'Recipe must declare original source admission', 'profile-outside');
-    requireSource(
-      recipe.ruleIds.every((id) => allowed.has(id)) && recipe.demands.every((d) => allowed.has(d.binding.kind)),
-      'Rule outside declared native language',
-      'profile-outside',
-    );
+    if (recipe) {
+      requireSource(recipe.ruleIds.includes('source.admit'), 'Recipe must declare original source admission', 'profile-outside');
+      requireSource(
+        recipe.ruleIds.every((id) => allowed.has(id)) && recipe.demands.every((d) => allowed.has(d.binding.kind)),
+        'Rule outside declared native language',
+        'profile-outside',
+      );
+    }
     let recipeNames: readonly string[] | undefined;
     if (members) {
+      requireSource(recipe, 'Legacy acquired language requires its explicit declaration');
       const other = members[1].task;
       requireSource(other && isImmutableData(other) && other.plans.length === 1, 'Owned single-plan recipe member required');
       requireSource(
@@ -436,7 +472,7 @@ export function createNativeBoxProgramSource(request: {
         'profile-outside',
       );
       const second = other.plans[0].recipe;
-      const declaration = ({ id: _id, demands: _demands, ruleIds: _rules, ...rest }: typeof recipe) => rest;
+      const declaration = ({ id: _id, demands: _demands, ruleIds: _rules, ...rest }: NonNullable<typeof recipe>) => rest;
       requireSource(
         nativeProgramRawKey(declaration(second), () => take('work')) === nativeProgramRawKey(declaration(recipe), () => take('work')),
         'Recipe members differ in native declarations or goal',
@@ -471,7 +507,16 @@ export function createNativeBoxProgramSource(request: {
       checkNativeBoxProgramTaskSource(task);
       completed = coverage('open', 'open', recipeNames);
     }
-    const workspace = createInferenceWorkspace(snapshot, task.context, SECTION_RULES, SECTION_AUTHORITY),
+    const nativeRules = SECTION_RULES.filter((rule) => allowed.has(rule.id) && ruleAllowed(rule, task.context));
+    const workspaceRegistry = sourceOnly ? nativeRules : SECTION_RULES;
+    const workspace = createExtensibleInferenceWorkspace(
+        snapshot,
+        task.context,
+        workspaceRegistry,
+        SECTION_AUTHORITY,
+        undefined,
+        ordinarySourceChecks(workspaceRegistry),
+      ),
       captured = ORIGINAL_REGISTRY_FRAME;
     const frame = { workspace, registryFrame: captured },
       check = () => {
@@ -481,95 +526,211 @@ export function createNativeBoxProgramSource(request: {
     checkpoint(request, check);
     // Source claims are obtained only through the stock source.admit checker.
     const demands = [
-      ...recipe.demands,
+      ...(recipe?.demands ?? []),
       ...Object.keys(snapshot.sources).map((source) => ({ binding: { kind: 'source.admit' as const, source }, facts: [] })),
     ];
     take('work', demands.length);
     take('bytes', 128 * demands.length);
-    const rules = focusRules(snapshot, demands, SECTION_RULES, [...new Set([...recipe.ruleIds, 'source.admit' as const])], {
-      finiteOnly: true,
-      gated: true,
-    }).filter((rule) => ruleAllowed(rule, task.context));
-    const index = createFactIndex(),
-      attempted = new Set<string>();
-    const spend = (kind: 'proposals' | 'combinations' | 'expansions') => {
-      take('work');
-      if (stats[kind] >= cap[kind]) throw new SourceStop('inconclusive', 'budget', `Source ${kind} limit`);
-      stats[kind]++;
-      return true;
-    };
-    const agenda = createProofAgenda<number>({
-      rules,
-      publish: (claims, charge) =>
-        index.append(
-          claims.map((claim) => ({ key: factKey(claim), claim })),
-          charge,
-        ),
-      view: (charge, shapes) => {
-        const facts = index.capture(shapes, charge);
-        return facts
-          ? {
-              snapshot,
-              facts,
-              byKey: index.keyed(facts),
-              byShape: index.shaped(facts),
-              factRevision: shapes === undefined ? index.revision : undefined,
-              spend: charge,
-            }
-          : null;
-      },
-      frontier: (key) => {
-        const id = workspace.fact(key);
-        return { revision: id === undefined ? 0 : 1, alternatives: id === undefined ? [] : [id] };
-      },
-      identity: (id) => String(id),
-      spend,
-      stopped: () => false,
-      valid: (proposal, rule, binding) => {
-        if (proposal.premises.length > cap.facts) throw new SourceStop('inconclusive', 'budget', 'Source premise arity limit');
-        return proposal.binding.kind === rule.id && (!binding || stableKey(binding) === stableKey(proposal.binding));
-      },
-      admit: (proposal: RuleProposal) => {
-        const stamp = nativeProgramRawKey([proposal.binding, proposal.premises], () => take('work'));
-        take('bytes', 2 * stamp.length);
-        if (attempted.has(stamp)) return;
-        attempted.add(stamp);
-        const premises = proposal.premises.map((key) => workspace.fact(key));
-        requireSource(
-          premises.every((id) => id !== undefined),
-          'Unknown source premise',
-        );
-        const before = workspace.facts.length;
-        stats.checkerCalls++;
-        let found;
-        try {
-          found = workspace.intern(proposal.binding, premises as number[], undefined, { facts: cap.facts, applications: cap.templates });
-        } catch (error) {
-          if (
-            error instanceof Error &&
-            (error.message === 'Inference facts capacity' || error.message === 'Inference applications capacity')
-          )
-            throw new SourceStop('inconclusive', 'budget', error.message);
-          throw error;
+    const rules = (
+      sourceOnly
+        ? nativeRules
+        : focusRules(snapshot, demands, SECTION_RULES, [...new Set([...recipe!.ruleIds, 'source.admit' as const])], {
+            finiteOnly: true,
+            gated: true,
+          })
+    ).filter((rule) => ruleAllowed(rule, task.context));
+    if (sourceOnly) {
+      const boundaryProducer = sectionBoundaryProducer(task.source!, rules);
+      const boundary = boundaryProducer.acquire({
+        source: snapshot,
+        snapshot: () => workspace.snapshot,
+        spend: () => {
+          take('work');
+          return true;
+        },
+      });
+      let acquired = false;
+      for (let next = boundary.next(); !next.done; next = boundary.next()) {
+        if (!next.value) continue;
+        const scope = createCheckedFragmentScope({
+          snapshot: workspace.snapshot,
+          context: task.context,
+          rules: SECTION_RULES,
+          authority: SECTION_AUTHORITY,
+          proofLanguage: 'acyclic-program-v1',
+          limits: { auxiliaries: 0, goalCorners: 0 },
+        });
+        const checked = scope.check(next.value);
+        requireSource(checked.ok, checked.ok ? '' : checked.error);
+        const view = scope.inspect(checked.fragment);
+        requireSource(workspace.extend(view.snapshot).ok, 'Native source certificate changed its immutable arena');
+        for (const app of view.applications) {
+          take('work');
+          stats.checkerCalls++;
+          const premises = app.premises.map((port) => workspace.fact(port.fact));
+          requireSource(
+            premises.every((id) => id !== undefined),
+            'Unresolved native boundary certificate premise',
+          );
+          requireSource(
+            workspace.intern(app.binding, premises as number[], undefined, { facts: cap.facts, applications: cap.templates }),
+            'Original native boundary certificate checker failed',
+          );
         }
-        stats.facts = workspace.facts.length;
-        stats.templates = workspace.edges.length;
-        if (!found) return;
-        requireSource(
-          nativeProgramRawKey(found.edge.binding, () => take('work')) === nativeProgramRawKey(proposal.binding, () => take('work')),
-          'Canonical template identity merges distinct raw bindings',
-          'profile-outside',
-        );
-        requireSource(found.edge.introduces.length === 0, 'Introduced object outside source language', 'profile-outside');
-        if (found.added) take('bytes', 2 * nativeProgramRawKey(found.edge, () => take('work')).length);
-        const fresh = workspace.facts.slice(before);
-        if (fresh.length) agenda.notify(fresh, fresh.map(factKey));
-      },
-    });
-    while (!agenda.run(64)) checkpoint(request, check);
+        acquired = true;
+        break;
+      }
+      requireSource(acquired, 'No native boundary certificate in the original zero-constructor language', 'no-checked-root');
+      snapshot = workspace.snapshot;
+      task = immutable({ ...task, ordinary: { ...task.ordinary!, source: snapshot } });
+      checkNativeBoxProgramTaskSource(task);
+      const boundaryInventory = sectionBoundaryInventory(snapshot),
+        cycle = boundaryInventory && boundaryInventoryCycle(boundaryInventory, []);
+      requireSource(cycle, 'Original native source has no complete fixed contour', 'profile-outside');
+      function* constructorFree(view: IncrementalGeometryView): IncrementalGeometryCursor {
+        const cursor = ordinaryDiscovery(view);
+        let receipt: string | null = null;
+        for (let next = cursor.next(); !next.done; next = cursor.next(receipt)) {
+          receipt = null;
+          if (next.value.kind === 'row') yield next.value;
+          else if (next.value.request.kind === 'plane') {
+            const plane = planeId(next.value.request.triple);
+            receipt = view.snapshot().planes[plane] ? plane : null;
+          }
+        }
+      }
+      const search = createIncrementalSearch({
+        workspace,
+        roots: [{ kind: 'section-area-sq', plane: task.question.plane, cycle }],
+        registry: rules,
+        context: task.context,
+        authority: SECTION_AUTHORITY,
+        discover: constructorFree,
+        acquire: false,
+        limits: {
+          work: Math.min(cap.work - stats.work, cap.proposals),
+          facts: cap.facts,
+          applications: cap.templates,
+          rows: Math.min(cap.templates, cap.demands),
+          goals: cap.facts,
+          depth: 32,
+          auxiliaries: 0,
+          constructionDepth: 0,
+        },
+      });
+      let charged = 0;
+      for (;;) {
+        const state = search.resume(64),
+          amount = state.work - charged;
+        charged = state.work;
+        take('work', amount);
+        stats.proposals += amount;
+        checkpoint(request, check);
+        if (state.state === 'bounded')
+          throw new SourceStop('inconclusive', 'budget', `Native declared role domain: ${state.caps.join(',')}`);
+        if (state.state === 'closed') break;
+      }
+      stats.checkerCalls += search.diagnostics().checkedTuples;
+      stats.facts = workspace.facts.length;
+      stats.templates = workspace.edges.length;
+    } else {
+      const index = createFactIndex(),
+        attempted = new Set<string>();
+      const spend = (kind: 'proposals' | 'combinations' | 'expansions') => {
+        take('work');
+        if (stats[kind] >= cap[kind]) throw new SourceStop('inconclusive', 'budget', `Source ${kind} limit`);
+        stats[kind]++;
+        return true;
+      };
+      const agenda = createProofAgenda<number>({
+        rules,
+        publish: (claims, charge) =>
+          index.append(
+            claims.map((claim) => ({ key: factKey(claim), claim })),
+            charge,
+          ),
+        view: (charge, shapes) => {
+          const facts = index.capture(shapes, charge);
+          return facts
+            ? {
+                snapshot,
+                facts,
+                byKey: index.keyed(facts),
+                byShape: index.shaped(facts),
+                factRevision: shapes === undefined ? index.revision : undefined,
+                spend: charge,
+              }
+            : null;
+        },
+        frontier: (key) => {
+          const id = workspace.fact(key);
+          return { revision: id === undefined ? 0 : 1, alternatives: id === undefined ? [] : [id] };
+        },
+        identity: (id) => String(id),
+        spend,
+        stopped: () => false,
+        valid: (proposal, rule, binding) => {
+          if (proposal.premises.length > cap.facts) throw new SourceStop('inconclusive', 'budget', 'Source premise arity limit');
+          return proposal.binding.kind === rule.id && (!binding || stableKey(binding) === stableKey(proposal.binding));
+        },
+        admit: (proposal: RuleProposal) => {
+          const stamp = nativeProgramRawKey([proposal.binding, proposal.premises], () => take('work'));
+          take('bytes', 2 * stamp.length);
+          if (attempted.has(stamp)) return;
+          attempted.add(stamp);
+          const premises = proposal.premises.map((key) => workspace.fact(key));
+          requireSource(
+            premises.every((id) => id !== undefined),
+            'Unknown source premise',
+          );
+          const before = workspace.facts.length;
+          stats.checkerCalls++;
+          let found;
+          try {
+            found = workspace.intern(proposal.binding, premises as number[], undefined, { facts: cap.facts, applications: cap.templates });
+          } catch (error) {
+            if (
+              error instanceof Error &&
+              (error.message === 'Inference facts capacity' || error.message === 'Inference applications capacity')
+            )
+              throw new SourceStop('inconclusive', 'budget', error.message);
+            throw error;
+          }
+          stats.facts = workspace.facts.length;
+          stats.templates = workspace.edges.length;
+          if (!found) return;
+          requireSource(
+            nativeProgramRawKey(found.edge.binding, () => take('work')) === nativeProgramRawKey(proposal.binding, () => take('work')),
+            'Canonical template identity merges distinct raw bindings',
+            'profile-outside',
+          );
+          requireSource(found.edge.introduces.length === 0, 'Introduced object outside source language', 'profile-outside');
+          if (found.added) take('bytes', 2 * nativeProgramRawKey(found.edge, () => take('work')).length);
+          const fresh = workspace.facts.slice(before);
+          if (fresh.length) agenda.notify(fresh, fresh.map(factKey));
+        },
+      });
+      while (!agenda.run(64)) checkpoint(request, check);
+    }
     checkpoint(request, check);
-    completed = coverage('quiescent', 'open', recipeNames);
-    const rootFacts = workspace.facts.flatMap((claim, id) => (sectionAreaValue(recipe, claim) !== null ? [id] : []));
+    completed = {
+      ...coverage('quiescent', 'open', recipeNames),
+      ...(sourceOnly ? { bindings: 'original-native-rule-domain' as const } : {}),
+    };
+    const inventory = sourceOnly && sectionBoundaryInventory(snapshot);
+    const contour = inventory && boundaryInventoryCycle(inventory, []);
+    const rootFacts = workspace.facts.flatMap((claim, id) =>
+      (
+        recipe
+          ? sectionAreaValue(recipe, claim) !== null
+          : !!contour &&
+            claim.kind === 'section-area-sq' &&
+            claim.plane === task.question.plane &&
+            factKey({ kind: 'convex-polygon', cycle: claim.cycle }) === factKey({ kind: 'convex-polygon', cycle: contour })
+      )
+        ? [id]
+        : [],
+    );
     requireSource(
       rootFacts.length === 1,
       'Exactly one checked literal goal required',
@@ -618,7 +779,10 @@ export function createNativeBoxProgramSource(request: {
       'One literal raw root required by this profile',
       'profile-outside',
     );
-    completed = coverage('quiescent', 'complete', recipeNames);
+    completed = {
+      ...coverage('quiescent', 'complete', recipeNames),
+      ...(sourceOnly ? { bindings: 'original-native-rule-domain' as const } : {}),
+    };
     checkpoint(request, check);
     const view = Object.freeze({
       task,

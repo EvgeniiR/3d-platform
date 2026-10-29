@@ -9,24 +9,22 @@ import { readyReference, originalSceneInput } from './reference.testSupport';
 import { PERPENDICULAR_FIXTURES } from '../bench/references.phase4-fixtures';
 
 describe('native perpendicular preparation boundary', () => {
-  it.each(PERPENDICULAR_REFERENCES)('retains authored source, ordered fields and distinct semantic plans: $task', (reference) => {
+  it.each(PERPENDICULAR_REFERENCES)('retains authored source and ordered fields without selecting theorem plans: $task', (reference) => {
     const { input, task } = readyReference(reference.fixture, reference.question);
     expect(Object.isFrozen(task)).toBe(true);
     expect(task.context).toEqual({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
-    expect(task.plans.length).toBeGreaterThan(0);
-    expect(new Set(task.plans.map((plan) => plan.recipe.id)).size).toBe(task.plans.length);
-    for (const { snapshot, recipe } of task.plans) {
-      expect(snapshot.admission!.scene).toEqual(input.scene);
-      expect(snapshot.admission!.scene).not.toBe(input.scene);
-      expect(recipe.demands.length).toBeLessThanOrEqual(24);
-      expect(recipe.auxiliaries).toEqual({});
-      expect(recipe.auxiliaryAllowance).toBeUndefined();
-      expect(recipe.ruleIds.every((id) => !id.startsWith('metric.') && !id.startsWith('position.'))).toBe(true);
-      expect(Object.values(snapshot.points).every((p) => p.origin === 'given')).toBe(true);
-      for (const record of Object.values(snapshot.planes)) {
-        expect('triple' in record).toBe(true);
-      }
-    }
+    expect(task.plans).toEqual([]);
+    expect(task.source.admission!.scene).toEqual(input.scene);
+    expect(task.source.admission!.scene).not.toBe(input.scene);
+    expect(Object.values(task.source.points).every((point) => point.origin === 'given')).toBe(true);
+    expect(Object.values(task.source.planes).every((record) => 'triple' in record)).toBe(true);
+    expect(task.goal.kind).toBe(
+      reference.question.kind === 'prove-lines-perpendicular'
+        ? 'orthogonal-directions'
+        : reference.question.kind === 'prove-line-plane-perpendicular'
+          ? 'line-perp-plane'
+          : 'planes-perpendicular',
+    );
     const before = stableKey(task);
     input.scene!.points[0].name = 'Changed after preparation';
     expect(stableKey(task)).toBe(before);

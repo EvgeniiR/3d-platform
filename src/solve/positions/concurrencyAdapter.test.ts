@@ -1,20 +1,18 @@
-/** Explicit theorem certificates exercise the private boundary without invoking common search. */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+/** Retained original certificates exercise publication independently from discovery. */
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { deserialize, serialize } from 'node:v8';
+import { serialize } from 'node:v8';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { taskSolveInput } from '../../tasks/taskSolveInput';
-import { application, candidate, ref } from '../claim/core.testSupport';
-import * as competition from '../claim/competition';
-import { factKey, stableKey } from '../claim/identity';
+import * as ordinaryFamily from '../claim/ordinaryFamily';
+import { factKey } from '../claim/identity';
 import { buildRenderPlan } from '../claim/render';
-import { replay } from '../claim/replay';
+import { replay, searchLimits } from '../claim/replay';
 import { holds } from '../claim/truth';
-import type { Application, Claim, EvidenceRef, RuleBinding, SearchStats } from '../claim/types';
-import type { RuleDemand } from '../planning/demandTypes';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
+import { withCompetitionScope } from '../claim/competitionScope';
 import { preparePosition } from './prepare';
 import { POSITION_ADAPTER_RULES } from './registry';
 import { positionRenderPolicy } from './renderPolicy';
@@ -40,117 +38,39 @@ function book() {
   if (!input) throw new Error('Missing source input');
   return { ...input, method: 'synthetic' as const };
 }
-function explicitCertificate() {
+function retainedCertificate() {
   const input = book(),
     prepared = preparePosition('prove-segments-concurrent', input);
   if (prepared.status !== 'ready') throw new Error(JSON.stringify(prepared));
-  const { snapshot, recipe } = prepared.plans[0],
-    apps: Application[] = [],
-    refs = new Map<string, EvidenceRef>();
-  if (process.env.POSITION_REPLAY_EXPLICIT && process.env.POSITION_EXPLICIT_CERTIFICATES) {
-    const cached = deserialize(readFileSync(join(process.env.POSITION_EXPLICIT_CERTIFICATES, 'bimedians-explicit.bin')));
-    if (stableKey(cached.prepared) !== stableKey(prepared)) throw new Error('Cached bimedian preparation differs');
-    const options = { context: prepared.context, goalPolicy: positionGoalPolicy(snapshot, prepared.question) };
-    const checked = replay(snapshot, cached.candidate, cached.store, POSITION_ADAPTER_RULES, undefined, FIGURE_AUTHORITY, options);
-    if (!checked.ok) throw new Error(checked.error);
-    return {
-      input,
-      prepared,
-      snapshot,
-      recipe,
-      candidate: cached.candidate as import('../claim/types').Candidate,
-      store: cached.store as import('../claim/types').ApplicationStore,
-      proof: checked.proof,
-      options,
-      root: checked.proof.applications.find((app) => app.id === checked.proof.root.app)!,
-    };
-  }
-  const point = recipe.witnesses[0];
-  const add = (demand: RuleDemand, facts = demand.facts) => {
-    // All patterns in this explicit affine certificate are exact except the optional line length demand.
-    const binding = demand.binding;
-    if (binding.kind === 'section.collinear-directions')
-      facts = [...new Set([...binding.first, ...binding.second])].map((point) => ({ kind: 'on-line', point, line: binding.carrier }));
-    const premises = facts
-      .filter((f) => f.kind !== 'length-sq')
-      .map((f) => {
-        const actual = refs.get(factKey(f as Claim));
-        if (!actual) throw new Error(`Missing explicit premise ${JSON.stringify(f)} for ${demand.binding.kind}`);
-        return actual;
-      });
-    const rule = POSITION_ADAPTER_RULES.find((r) => r.id === demand.binding.kind)!;
-    const claims = premises.map((p) => apps.find((app) => app.id === p.app)!.outputs[p.output]);
-    const checked = rule.check(snapshot, demand.binding, claims);
-    if (!checked) throw new Error(`Rejected explicit application ${JSON.stringify(demand.binding)} with ${JSON.stringify(claims)}`);
-    const app = application(snapshot, demand.binding, premises, checked.outputs, checked.introduces);
-    apps.push(app);
-    app.outputs.forEach((claim, i) => {
-      if (!refs.has(factKey(claim))) refs.set(factKey(claim), ref(app, i));
-    });
-    return app;
-  };
-  const all = (kind: RuleBinding['kind']) => recipe.demands.filter((d) => d.binding.kind === kind);
-  const one = (kind: RuleBinding['kind'], select: (d: RuleDemand) => boolean = () => true) => {
-    const demand = all(kind).find(select);
-    if (!demand) throw new Error(`Missing requested binding ${kind}`);
-    return demand;
-  };
-  // This is a fixed human-written theorem sequence, not a proposal enumerator or closure search.
-  all('source.admit').forEach((d) => add(d));
-  all('section.native-face').forEach((d) => add(d));
-  all('section.noncollinear')
-    .filter((d) => d.binding.kind === 'section.noncollinear' && d.binding.cycle.length === 3)
-    .forEach((d) => add(d));
-  all('section.thales-converse').forEach((d) => add(d));
-  all('section.scale-compose').forEach((d) => add(d));
-  all('section.parallelogram').forEach((d) => add(d));
-  add(one('construction.midpoint'));
-  all('section.diagonal-midpoints').forEach((d) => add(d));
-  add(one('section.noncollinear', (d) => d.binding.kind === 'section.noncollinear' && d.binding.cycle.length === 4));
-  all('incidence.definition').forEach((d) => add(d));
-  all('incidence.affine').forEach((d) => add(d));
-  all('section.collinear-directions').forEach((d) => add(d));
-  add(
-    one(
-      'section.noncollinear-transfer',
-      (d) => d.binding.kind === 'section.noncollinear-transfer' && stableKey(d.binding.triangle) === stableKey(['K', 'M', point]),
-    ),
-  );
-  add(
-    one(
-      'section.nonparallel',
-      (d) => d.binding.kind === 'section.nonparallel' && stableKey(d.binding.triangle) === stableKey(['K', 'M', point]),
-    ),
-  );
-  add(one('section.nonparallel-transfer'));
-  const root = add(one('position.concurrent'));
-  const used = new Set<string>();
-  const visit = (app: Application) => {
-    if (used.has(app.id)) return;
-    used.add(app.id);
-    app.premises.forEach((p) => visit(apps.find((a) => a.id === p.app)!));
-  };
-  visit(root);
-  const certificate = candidate(
-    apps.filter((app) => used.has(app.id)),
-    root,
-  );
+  expect(prepared.plans).toEqual([]);
+  const result = solvePreparedPosition(prepared, { rules: POSITION_ADAPTER_RULES });
+  if (result.status !== 'proved')
+    throw new Error(JSON.stringify(result, (_key, value) => (typeof value === 'bigint' ? String(value) : value)));
+  const { snapshot, candidate, store } = result;
   const options = { context: prepared.context, goalPolicy: positionGoalPolicy(snapshot, prepared.question) };
-  const checked = replay(snapshot, certificate.candidate, certificate.store, POSITION_ADAPTER_RULES, undefined, FIGURE_AUTHORITY, options);
+  const checked = replay(snapshot, candidate, store, POSITION_ADAPTER_RULES, undefined, FIGURE_AUTHORITY, options);
   if (!checked.ok) throw new Error(checked.error);
-  return { input, prepared, snapshot, recipe, ...certificate, proof: checked.proof, options, root };
+  return {
+    input,
+    prepared,
+    snapshot,
+    candidate,
+    store,
+    proof: checked.proof,
+    options,
+    root: checked.proof.applications.find((app) => app.id === checked.proof.root.app)!,
+    witnesses: checked.proof.applications.flatMap((app) => app.introduces),
+  };
 }
 
 afterEach(() => {
   setAppLocale('ru');
   vi.restoreAllMocks();
 });
-describe('private concurrency adapter with explicit retained certificates', () => {
-  it('replays actual source and theorem ancestry, renders both locales, and retains failures without common search', () => {
-    const execute = vi.spyOn(competition, 'compete').mockImplementation(() => {
-      throw new Error('Unexpected common search');
-    });
-    const c = explicitCertificate();
+describe('private concurrency adapter with retained original certificates', () => {
+  it('replays actual source and theorem ancestry, renders both locales, and retains failures without rerunning discovery', () => {
+    const c = retainedCertificate();
+    const execute = vi.spyOn(ordinaryFamily, 'solveOrdinaryFamily');
     const renderPlan = buildRenderPlan(c.snapshot, c.proof, POSITION_ADAPTER_RULES, { policy: positionRenderPolicy(c.snapshot) });
     const locales = [];
     for (const locale of ['ru', 'en'] as const) {
@@ -163,13 +83,13 @@ describe('private concurrency adapter with explicit retained certificates', () =
       mkdirSync(directory, { recursive: true });
       writeFileSync(
         join(directory, 'bimedians-explicit.bin'),
-        serialize({ validation: 'explicit-certificate-no-search', ...c, options: undefined, renderPlan, locales }),
+        serialize({ validation: 'original-replay-retained-certificate', ...c, options: undefined, renderPlan, locales }),
       );
       writeFileSync(
         join(directory, 'bimedians-explicit.json'),
         JSON.stringify(
           {
-            validation: 'explicit-certificate-no-search',
+            validation: 'original-replay-retained-certificate',
             cost: c.proof.cost,
             applications: c.proof.applications.length,
             blocks: renderPlan.blocks.length,
@@ -195,7 +115,7 @@ describe('private concurrency adapter with explicit retained certificates', () =
     expect(() =>
       concurrencyPresentation({ ...cyclic, applications: cyclic.applications.map((app) => (app.id === member.id ? corrupt : app)) }),
     ).toThrow('Cyclic');
-    expect(c.proof.applications.flatMap((a) => a.introduces)).toEqual(c.recipe.witnesses);
+    expect(c.proof.applications.flatMap((a) => a.introduces)).toEqual(c.witnesses);
     expect(c.root.premises).toHaveLength(4);
     const terminal = POSITION_ADAPTER_RULES.find((rule) => rule.id === 'position.concurrent')!;
     const retained = c.root.premises.map((p) => c.store[p.app].outputs[p.output]);
@@ -241,72 +161,51 @@ describe('private concurrency adapter with explicit retained certificates', () =
         if (locale === 'en') expect(step.note).not.toMatch(/[А-Яа-я]/);
       }
     }
-    // Zero statistics are mock boundary data, never reported as actual search coverage.
-    const stats: SearchStats = {
-      proposals: 0,
-      combinations: 0,
-      expansions: 0,
-      goals: 0,
-      applications: 0,
-      facts: 0,
-      discarded: 0,
-      caps: [],
-      pruned: [],
-    };
-    const result = {
-      status: 'proved' as const,
-      planId: c.recipe.id,
-      snapshot: c.snapshot,
-      candidate: c.candidate,
-      store: c.store,
-      proof: c.proof,
-      renderPlan,
-      value: requestedPosition(question, c.root.outputs[0])!,
-      attempts: [],
-      stats,
-      search: 'exhausted' as const,
-    };
-    execute.mockImplementation((request) => ({
-      ...result,
-      finalized: request.finalize!(request.plans[0], c.proof, renderPlan),
-    }));
     const limits = { proposals: 37, combinations: 11 };
-    const presented = solvePreparedPosition(c.prepared, { rules: POSITION_ADAPTER_RULES, limits });
+    const publish = () =>
+      withCompetitionScope(
+        {
+          id: 'concurrency-retained-certificate',
+          inject: () => ({
+            plan: 'ordinary.position.v1',
+            snapshot: c.snapshot,
+            candidate: c.candidate,
+            store: c.store,
+            limits: searchLimits(limits),
+          }),
+        },
+        () => solvePreparedPosition(c.prepared, { rules: POSITION_ADAPTER_RULES, limits }),
+      );
+    const presented = publish();
     expect(presented.status).toBe('proved');
     expect(execute).toHaveBeenCalledOnce();
     const request = execute.mock.calls[0][0];
-    expect(request.context).toBe(c.prepared.context);
-    expect(request.limits).toEqual({ ...limits, auxiliaries: 3 });
-    expect(request.plans).toHaveLength(c.prepared.plans.length);
-    expect(request.plans[0].auxiliaryAllowance).toBeUndefined();
+    expect(request.task.context).toBe(c.prepared.context);
+    expect(request.limits).toEqual(limits);
+    expect(c.prepared.plans).toEqual([]);
+    expect(request.task.source).toBe(c.prepared.source);
+    expect(request.task.owner).toBe('ordinary.position.v1');
     expect(request.authority).toBe(FIGURE_AUTHORITY);
-    expect(request.plans[0].goal(c.root.outputs[0])).toBe(true);
+    expect(request.readValue(c.root.outputs[0])).not.toBeNull();
     const render = vi.spyOn(templates, 'renderPositionSolution').mockImplementation(() => {
       throw new Error('Cached presentation fixture');
     });
-    expect(() => request.finalize!(request.plans[0], c.proof, renderPlan)).toThrow('Cached presentation fixture');
-    const rejection = {
-      status: 'not-found' as const,
-      reason: 'presentation' as const,
-      attempts: [],
-      stats,
-      finalizationRejected: [{ plan: c.recipe.id, root: c.proof.root, error: 'Cached presentation fixture' }],
-    };
-    execute.mockReturnValue(rejection);
-    const failed = solvePreparedPosition(c.prepared, { rules: POSITION_ADAPTER_RULES });
+    expect(() => request.finalize(c.snapshot, c.proof, renderPlan)).toThrow('Cached presentation fixture');
+    const failed = publish();
     expect(failed.status).toBe('not-found');
     if (failed.status !== 'not-found') throw new Error(failed.status);
     expect(failed.reason).toBe('presentation');
-    expect(failed.finalizationRejected).toBe(rejection.finalizationRejected);
-    expect(failed.finalizationRejected?.[0].root).toBe(c.proof.root);
+    expect(failed.finalizationRejected?.[0].root.fact).toBe(c.proof.root.fact);
     expect(failed.finalizationRejected?.[0].error).toContain('Cached presentation fixture');
     render.mockRestore();
-    execute.mockReturnValue({ status: 'not-found', reason: 'budget', attempts: [], stats: { ...stats, caps: ['proposals'] } });
-    expect(solvePreparedPosition(c.prepared, { rules: POSITION_ADAPTER_RULES })).toMatchObject({ status: 'not-found', reason: 'budget' });
+    expect(solvePreparedPosition(c.prepared, { rules: POSITION_ADAPTER_RULES, candidateBudget: 0 })).toMatchObject({
+      status: 'not-found',
+      reason: 'budget',
+    });
     expect(execute).toHaveBeenCalledTimes(3);
   });
-  it('keeps unsupported triples outside before invoking competition and preserves actual chapters', () => {
-    const execute = vi.spyOn(competition, 'compete').mockImplementation(() => {
+  it('rejects repeated carriers before discovery, preserves actual chapters, and never proves a false triple', () => {
+    const execute = vi.spyOn(ordinaryFamily, 'solveOrdinaryFamily').mockImplementation(() => {
       throw new Error('Boundary only');
     });
     const input = book();
@@ -316,15 +215,22 @@ describe('private concurrency adapter with explicit retained certificates', () =
       if (prepared.status !== 'ready') throw new Error(prepared.status);
       expect(prepared.context.chapter).toBe(chapter);
       expect(() => solvePreparedPosition(prepared, { rules: POSITION_ADAPTER_RULES })).toThrow('Boundary only');
-      expect(execute.mock.calls.at(-1)![0].context).toBe(prepared.context);
+      expect(execute.mock.calls.at(-1)![0].task.context).toBe(prepared.context);
     }
     execute.mockClear();
-    for (const changed of [
-      { ...input, method: 'volume' as const },
-      { ...input, slots: { ...input.slots, s3: input.slots.s1 } },
-      { ...input, slots: { ...input.slots, s1: [input.slots.s1[0], input.slots.s2[0]] } },
-    ])
-      expect(solvePosition('prove-segments-concurrent', changed, { rules: POSITION_ADAPTER_RULES }).status).toBe('outside-framework');
+    expect(solvePosition('prove-segments-concurrent', { ...input, method: 'volume' }, { rules: POSITION_ADAPTER_RULES }).status).toBe(
+      'outside-framework',
+    );
+    for (const s3 of [input.slots.s1, [...input.slots.s1].reverse()])
+      expect(
+        solvePosition('prove-segments-concurrent', { ...input, slots: { ...input.slots, s3 } }, { rules: POSITION_ADAPTER_RULES }),
+      ).toMatchObject({
+        status: 'invalid-input',
+        reason: 'geometry',
+      });
     expect(execute).not.toHaveBeenCalled();
+    execute.mockRestore();
+    const falseTriple = { ...input, slots: { ...input.slots, s1: [input.slots.s1[0], input.slots.s2[0]] } };
+    expect(solvePosition('prove-segments-concurrent', falseTriple, { rules: POSITION_ADAPTER_RULES }).status).not.toBe('proved');
   });
 });

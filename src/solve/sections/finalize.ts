@@ -5,7 +5,7 @@ import { ordinaryRenderPlan } from '../claim/competition';
 import { immutable, stableKey } from '../claim/identity';
 import { retainedEvidence, type PresentationRecord } from '../claim/presentationFinalize';
 import type { SchoolRenderPlan } from '../claim/schoolRenderPlanTypes';
-import type { ObjectivePlan, RenderedProof, RenderPolicy, ReplayedProof, RuleRegistry } from '../claim/types';
+import type { ObjectivePlan, ProofSnapshot, RenderedProof, RenderPlan, RenderPolicy, ReplayedProof, RuleRegistry } from '../claim/types';
 import { presentPublicSolution } from '../publicPresentation';
 import { withDistinctTitles } from '../restatedLines';
 import type { Solution, SolveProofDiagnostics } from '../types';
@@ -20,7 +20,7 @@ import {
   type NativeSectionPublicationStats,
 } from './nativeSectionPublicationBudget';
 import { NativeSectionPublicationError, NATIVE_SECTION_RULE_PROFILE } from './nativeSectionRuleObligations';
-import type { PreparedSectionTask } from './prepare';
+import type { PreparedSectionSource, PreparedSectionTask } from './prepare';
 import { createSectionRenderPolicy } from './renderPolicy';
 import { presentSectionInTaskOrder } from './taskOrderPresentation';
 import { renderSectionSolution } from './templates';
@@ -29,6 +29,7 @@ import { NATIVE_MIDPOINT_SECTION_SOURCE_PROFILE } from './nativeMidpointSectionF
 import { readNativeProgramQuantity } from './nativeProgramQuantity';
 import type { NativeSectionRuleSourceContext } from './nativeSectionRuleSource';
 import type { NativeSectionRulePlan } from './nativeSectionRuleRender';
+import { sectionArgumentFrame } from './argumentSource';
 
 export type { NativeSectionPublicationOptions } from './nativeSectionPublicationBudget';
 
@@ -105,16 +106,15 @@ function finishSection(
 ): SectionFinalization {
   meter?.checkpoint();
   if (meter) assertNativePublicationCallbacks();
-  const recipe = task.plans.find((item) => item.recipe.id === plan.id)?.recipe;
-  if (!recipe) throw Error('Section formatting has no selected recipe');
-  if (isSectionExplanationProfile(explanationProfile) && (task.input?.route !== undefined || recipe.route !== undefined))
+  const frame = sectionArgumentFrame(plan.snapshot, proof);
+  if (isSectionExplanationProfile(explanationProfile) && task.input?.route !== undefined)
     throw new NativeSectionPublicationError('unsupported-schema', 'qualified routes require a consumed-method publication contract');
   const suppliedPlan = renderPlan && ordinaryRenderPlan(renderPlan);
   const raw = renderSectionSolution(
     plan.snapshot,
     proof,
     registry,
-    recipe,
+    frame,
     policy,
     suppliedPlan,
     {},
@@ -132,13 +132,36 @@ function finishSection(
     ...(root.kind === 'section-kind' ? { kind: 'section-kind' as const, sectionKind: root.value } : { kind: 'section' as const }),
   };
   const presented = task.input
-    ? presentSectionInTaskOrder(task.input, task, candidate, recipe.cycle, explanationProfile, meter, sourceContext)
+    ? presentSectionInTaskOrder(task.input, task, candidate, frame.cycle, explanationProfile, meter, sourceContext)
     : null;
   if (explanationProfile && task.input && !presented) throw Error('Strict section input does not name its proved contour');
   const named = presented ?? raw;
-  const solution: Solution = { ...named.solution, argument: 'school', steps: withDistinctTitles(named.solution.steps) };
+  const solution: Solution = {
+    ...named.solution,
+    argument: 'school',
+    steps: withDistinctTitles(named.solution.steps),
+    ...(!explanationProfile && root.kind === 'section-area-sq' ? { answerTex: `S = ${lengthAnswer(rootValue(root.value))}` } : {}),
+  };
   const input = task.input;
   const publicationLocale = appLocale();
+  const nativeAudit = explanationProfile
+    ? auditNativeSectionRuleArtifact({
+        profile: explanationProfile,
+        snapshot: plan.snapshot,
+        proof,
+        solution,
+        rendered: named.rendered,
+        locale: publicationLocale,
+        meter,
+        sourceContext,
+        rulePlan: 'kind' in named.plan && named.plan.kind === 'native-section-rule-plan' ? named.plan : undefined,
+      })
+    : undefined;
+  if (nativeAudit && (!nativeAudit.ok || !nativeAudit.strictComplete))
+    throw new NativeSectionPublicationError('invalid', nativeAudit.ok ? 'The native artifact is incomplete' : nativeAudit.reason);
+  const observedDerivation = nativeAudit?.ok ? nativeAudit.derivation : named.derivation;
+  if (!('semantics' in observedDerivation)) throw Error('Section publication has no independently verified mathematical semantics');
+  let derivation: PresentationRecord = observedDerivation;
   const privateFrame = explanationProfile
     ? immutable({
         solution,
@@ -154,8 +177,12 @@ function finishSection(
     solution,
     rendered: named.rendered,
     presentation: presented ? 'task-order' : 'plain',
-    gaps: named.gaps,
-    derivation: named.derivation,
+    get gaps() {
+      return derivation.gaps;
+    },
+    get derivation() {
+      return derivation;
+    },
     ...(input
       ? {
           publish: () => {
@@ -201,6 +228,7 @@ function finishSection(
               });
               if (!audit.ok || !audit.strictComplete)
                 throw new NativeSectionPublicationError('invalid', audit.ok ? 'the strict section artifact is incomplete' : audit.reason);
+              derivation = audit.derivation;
             }
             meter?.checkpoint();
             if (meter) assertNativePublicationCallbacks();
@@ -238,10 +266,44 @@ export function createSectionFinalizer(
     const key = stableKey([plan.id, plan.snapshot.id, proof.root, renderPlan, appLocale()]);
     const retained = finalizations.get(key);
     if (retained) return retained;
-    const finalized = finishSection(task, registry, policy, plan, proof, renderPlan, explanationProfile);
+    const effectivePolicy =
+      explanationProfile || task.plans.some((prepared) => prepared.snapshot === plan.snapshot)
+        ? policy
+        : createSectionRenderPolicy([plan.snapshot]);
+    const finalized = finishSection(task, registry, effectivePolicy, plan, proof, renderPlan, explanationProfile);
     finalizations.set(key, finalized);
     return finalized;
   };
+}
+
+/** Fresh selected arguments use the same family naming and public tail without discovery or plan lookup. */
+export function publishSectionSemanticArgument(
+  source: PreparedSectionSource,
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+  plan: RenderPlan,
+  registry: RuleRegistry,
+  input: import('../types').SolveInput,
+): SectionFinalization {
+  const frame = sectionArgumentFrame(snapshot, proof);
+  if (stableKey(frame.question) !== stableKey(source.question) || stableKey(proof.context) !== stableKey(source.context))
+    throw Error('Section publication differs from its original question');
+  const task: PreparedSectionTask = {
+    status: 'ready',
+    input,
+    question: source.question,
+    context: source.context,
+    capability: source.capability,
+    plans: [],
+  };
+  return finishSection(
+    task,
+    registry,
+    createSectionRenderPolicy([snapshot]),
+    { id: 'ordinary.section.semantic-v1', snapshot },
+    proof,
+    plan,
+  );
 }
 
 declare const publicationBrand: unique symbol;
@@ -312,7 +374,7 @@ function publishSectionProgram(
     const finalized = finishSection(
       frame.task,
       frame.registry,
-      createSectionRenderPolicy(frame.task.plans.map((item) => item.snapshot)),
+      createSectionRenderPolicy([frame.snapshot]),
       frame.plan,
       frame.proof,
       undefined,

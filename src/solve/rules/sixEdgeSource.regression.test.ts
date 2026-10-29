@@ -1,3 +1,4 @@
+import { createExtensibleInferenceWorkspace } from '../claim/inferenceWorkspace';
 import { prepareSkew } from '../skew/prepare';
 import { skewMethodPolicy } from '../skew/methodPolicy';
 import { solveSkew } from '../skew/solve';
@@ -240,10 +241,12 @@ it('keeps both school methods for the distance between opposite tetrahedron edge
       expect(core.snapshot.figure?.kind).toBe('six-edge-tetrahedron');
       const prepared = prepareSkew(inp);
       if (prepared.status !== 'ready') throw Error('Fresh skew source must be admitted');
-      const plan = prepared.plans.find((plan) => plan.recipe.id === core.planId && plan.snapshot.id === core.snapshot.id)!;
+      expect(
+        createExtensibleInferenceWorkspace(prepared.source, core.proof.context, SKEW_RULES, FIGURE_AUTHORITY).extend(core.snapshot),
+      ).toEqual({ ok: true });
       const checked = replay(core.snapshot, core.candidate, core.store, SKEW_RULES, undefined, FIGURE_AUTHORITY, {
         context: core.proof.context,
-        goalPolicy: skewMethodPolicy(core.snapshot, prepared.originalSkewQuestion, plan.recipe.argument),
+        goalPolicy: skewMethodPolicy(core.snapshot, prepared.originalSkewQuestion, method === 'volume' ? 'volume' : 'geometry'),
       });
       expect(checked.ok, !checked.ok ? checked.error : '').toBe(true);
     }

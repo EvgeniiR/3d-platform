@@ -42,6 +42,22 @@ describe('closed durable generic school-proof exploration intent', () => {
     expect(resume).toEqual({ status: 'ready', intent: captured });
   });
 
+  it('routes selected and independently focused active school histories to one live recovery request', () => {
+    const active = schoolIntent(1),
+      selected = schoolIntent(2);
+    delete selected.activeGoal;
+    const progress = {
+      ...nativeProgress(state),
+      exploration: active,
+      walkthrough: { selection: { kind: 'exploration', exploration: selected } },
+    } as StoredSolutionProgress;
+    expect(explorationResume(progress)).toEqual({ status: 'ready', intent: { ...active, selected } });
+    expect(explorationResume({ ...progress, exploration: undefined })).toEqual({
+      status: 'ready',
+      intent: { profile: selected.profile, history: [], selected },
+    });
+  });
+
   it('keeps a completed suffix separate from the editable prefix and drops the focus', () => {
     const view = { ...schoolView(), history: [] };
     const completion = {

@@ -8,7 +8,8 @@ import { recognizeRegularTetrahedron, definitionRegularBase } from '../rules/def
 import { incidenceAffine, incidenceDefinition, incidenceLineInPlane } from '../rules/pilotIncidence';
 import { constructionMidpoint } from '../rules/pilotSquarePyramid';
 import { sectionParallelogram, sectionDiagonalMidpoints, sectionShape } from '../rules/sectionShapes';
-import { sectionScaleCompose, sectionThalesConverse } from '../rules/sectionRatios';
+import { sectionScaleCompose, sectionThalesConverse, sectionParallelDivisionTransfer } from '../rules/sectionRatios';
+import { parallelMidpointTransfer } from '../rules/parallelTransport';
 import { CONCURRENCY_RULES } from '../rules/concurrency';
 import { PARALLEL_PROPERTY_RULES } from '../rules/parallelProperties';
 import { sourceAdmit } from '../rules/pilotSources';
@@ -49,6 +50,8 @@ const composed: RuleRegistry = [
   sectionDiagonalMidpoints,
   sectionThalesConverse,
   sectionScaleCompose,
+  parallelMidpointTransfer,
+  sectionParallelDivisionTransfer,
   sectionCollinearDirections,
   sectionNoncollinearTransfer,
   sectionNonparallelTransfer,

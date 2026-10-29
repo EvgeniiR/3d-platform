@@ -1,3 +1,4 @@
+import type { StoredArgumentIntent } from '../argumentSelection/types';
 /** Ephemeral guided proof exploration. Serialized views carry no authority to recreate a live session. */
 import type { AppLocale } from '../../i18n/locale';
 import type { Solution, SolveInput, SolutionMethod, SolveProofDiagnostics, TaskKind } from '../types';
@@ -13,6 +14,8 @@ export interface ExplorationLanguage {
 /** Transient, value-free provider presentation; never part of saved mathematical intent. */
 export interface ExplorationPresentation {
   readonly title: string;
+  /** A complete action already contains its verb; consumers must not prepend another operation. */
+  readonly titleForm?: 'action';
   /** What pressing the step does: `construct` puts a point on the board, `establish` proves a claim, `calculate` computes a value. */
   readonly operation?: 'calculate' | 'establish' | 'construct';
   readonly points?: readonly string[];
@@ -79,9 +82,11 @@ export interface ExplorationCapabilities<L extends ExplorationLanguage = Explora
   readonly optimality: 'not-claimed';
   readonly actions: L['actions'];
   readonly supportedMethods: readonly ['synthetic'];
+  /** Free-form construction entry; a checked offered move can still construct its declared points. */
   readonly construction: 'unsupported';
   readonly arbitraryTheorem: 'unsupported';
-  readonly generativeContinuation: 'unsupported';
+  /** Checked worksheet seeding of bounded ordinary search; arbitrary theorem/construction input remains separate. */
+  readonly generativeContinuation: 'unsupported' | 'checked-ordinary-continuation';
   /** Live session/handle import is unsupported; a separate adapter may replay saved mathematical intent in a fresh session. */
   readonly persistence: 'unsupported';
 }
@@ -102,7 +107,7 @@ export interface ExplorationOpenGoal<L extends ExplorationLanguage = Exploration
 export interface ExplorationNextChoice<L extends ExplorationLanguage = ExplorationLanguage> {
   readonly ref: ExplorationChoice;
   readonly targetGoal: ExplorationGoal;
-  readonly kind: 'choose-method' | 'perform';
+  readonly kind: 'choose-method' | 'perform' | 'replace-method';
   readonly action: L['action'];
   readonly presentation?: ExplorationPresentation;
   /** Value-free consequences; hidden completed witness values are never offered as already proved. */
@@ -141,6 +146,16 @@ export type ExplorationHistoryEvent<L extends ExplorationLanguage = ExplorationL
   (
     | { readonly kind: 'choose-method'; readonly offered?: number }
     | { readonly kind: 'perform'; readonly explanation: ExplorationStepExplanation }
+    | {
+        readonly kind: 'replace';
+        readonly explanation: ExplorationStepExplanation;
+        /** The earlier performed event whose argument this command replaces. */
+        readonly replaces: number;
+        /** Previously performed events preserved by the freshly checked descendant closure. */
+        readonly retained: readonly number[];
+        /** Checked calculations retained as worksheet work, outside the current root proof. */
+        readonly worksheet: readonly number[];
+      }
   );
 /**
  * One goal of the active path's goal tree. Display only and value-free: nothing here is saved or confers proof
@@ -163,6 +178,8 @@ export interface ExplorationOutlineNode<L extends ExplorationLanguage = Explorat
   readonly offered?: number;
   /** The index in `history` of the event that proved the goal. */
   readonly step?: number;
+  /** This proved goal offers a local proof replacement without backtracking its descendants. */
+  readonly replaceable?: boolean;
 }
 export interface ExplorationOutline<L extends ExplorationLanguage = ExplorationLanguage> {
   readonly root: ExplorationGoal;
@@ -170,6 +187,8 @@ export interface ExplorationOutline<L extends ExplorationLanguage = ExplorationL
   readonly nodes: readonly ExplorationOutlineNode<L>[];
 }
 export interface ExplorationView<L extends ExplorationLanguage = ExplorationLanguage> {
+  /** Bounded reconstructible choice, never a proof or live search handle. */
+  readonly argument?: StoredArgumentIntent;
   readonly binding: ExplorationBinding<L>;
   readonly revision: number;
   readonly state: ExplorationState;
@@ -182,6 +201,11 @@ export interface ExplorationView<L extends ExplorationLanguage = ExplorationLang
   readonly openGoals: readonly ExplorationOpenGoal<L>[];
   readonly activeGoal?: ExplorationGoal;
   readonly history: readonly ExplorationHistoryEvent<L>[];
+  /** Explicit record roles, reconstructed from checked replacement history. */
+  readonly worksheet?: readonly number[];
+  readonly superseded?: readonly number[];
+  /** Checked dependency order of the active performed proof events; worksheet history has its own chronology. */
+  readonly proofOrder?: readonly number[];
   /** The goal tree of the path; absent while no witness is retained. */
   readonly outline?: ExplorationOutline<L>;
   readonly choices: readonly ExplorationNextChoice<L>[];
@@ -211,6 +235,7 @@ export type ExplorationFailure =
   | 'unsupported-operation';
 export type ExplorationResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: ExplorationFailure };
 export interface ExplorationCompletion<L extends ExplorationLanguage = ExplorationLanguage> {
+  readonly argument?: StoredArgumentIntent;
   readonly binding: ExplorationBinding<L>;
   readonly state: ExplorationState;
   readonly solution: Solution;

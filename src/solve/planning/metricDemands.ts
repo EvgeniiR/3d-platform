@@ -6,6 +6,7 @@ import type { StructuralIndex } from './structure/types';
 import { appendGeneralHeight, appendGeneralNativeLength, appendGeneralOrthogonal } from './generalMetric';
 import { appendParallelNormal, appendStructuralOrthogonal, appendTwoDirectionsNormal } from './schoolConstructions';
 import { inverseBoxDemands } from './inverseDimensionDemands';
+import { bindSourceDeclarationPlanes } from '../rules/definitionBoxPrism';
 import { figureFaces, figureVertices, tetrahedronEdges } from '../claim/sectionTruth';
 import { directedScaleValue } from '../rules/sectionRatios';
 import { planeTriple } from '../claim/planes';
@@ -15,6 +16,13 @@ import { rat } from '../../math/rational';
 import { vDot, vCross, vEq, vIsZero, vLenSq, vSub, type V3 } from '../../math/vec3';
 import { auxiliaryId, compare, factKey, immutable, planeId, stableKey } from '../claim/identity';
 import { resolvePoint } from '../claim/truth';
+import {
+  definitionDeclarations,
+  definitionPlanes,
+  definitionWitnesses,
+  relativeDefinitionEligible,
+  sameDefinition,
+} from '../definitions/declarations';
 import type {
   Carrier,
   Cycle,
@@ -111,8 +119,8 @@ export class MetricSpine {
       if (f?.kind !== 'regular-octahedron') this.add({ kind: 'definition.regular-base', source: 'figure', cycle });
   }
   /** A competing construction owns its caches, points and theorem requests. */
-  fork(reuseMeasuredTriangles = this.reuseMeasuredTriangles): MetricSpine {
-    const result = new MetricSpine(this.base, reuseMeasuredTriangles, this.structural, this.rules);
+  fork(reuseMeasuredTriangles = this.reuseMeasuredTriangles, structural = this.structural): MetricSpine {
+    const result = new MetricSpine(this.base, reuseMeasuredTriangles, structural, this.rules);
     Object.assign(result.auxiliaries, this.auxiliaries);
     Object.assign(result.planes, this.planes);
     result.demands.length = 0;
@@ -144,11 +152,7 @@ export class MetricSpine {
   guarded(attempt: (spine: MetricSpine) => boolean): boolean {
     const rules = this.rules;
     if (!rules) return attempt(this);
-    const fork = this.fork(),
-      start = fork.demands.length;
-    if (!attempt(fork) || fork.demands.slice(start).some(({ binding }) => !rules.has(binding.kind))) return false;
-    this.adopt(fork);
-    return true;
+    return this.commitValue((fork) => (attempt(fork) ? true : null), { supported: true }) !== null;
   }
   /** Takes over the state of a fork of this spine. */
   private adopt(fork: MetricSpine): void {
@@ -164,9 +168,25 @@ export class MetricSpine {
     replaceAll(this.members, fork.members);
     replaceAll(this.constructed, fork.constructed);
   }
-  /** Runs `attempt` on a fork first and on this spine only when it succeeds, so a failed attempt leaves no demands. */
+  /**
+   * One owned planning attempt, adopted only on success. Shared work budgets remain spent on failures;
+   * open recursion guards belong to the caller, not the completed witness. This grants no proof authority.
+   */
+  commitValue<T>(attempt: (spine: MetricSpine) => T | null, options: { readonly supported?: true } = {}): T | null {
+    const fork = this.fork(),
+      start = fork.demands.length,
+      value = attempt(fork);
+    if (
+      value === null ||
+      (options.supported && this.rules && fork.demands.slice(start).some(({ binding }) => !this.rules!.has(binding.kind)))
+    )
+      return null;
+    this.adopt(fork);
+    return value;
+  }
+  /** A boolean composition uses the same single-execution transaction as a value-bearing witness. */
   commit(attempt: (spine: MetricSpine) => boolean): boolean {
-    return attempt(this.fork()) && attempt(this);
+    return this.commitValue((fork) => (attempt(fork) ? true : null)) !== null;
   }
   get snapshot(): ProofSnapshot {
     return { ...this.base, points: { ...this.base.points, ...this.auxiliaries }, planes: this.planes };
@@ -198,33 +218,14 @@ export class MetricSpine {
   }
 
   addAux(definition: PointDefinition, preferredName = 'H'): string {
-    const division =
-      definition.kind === 'midpoint' ? { a: definition.a, b: definition.b, t: HALF } : definition.kind === 'division' ? definition : null;
+    if (!relativeDefinitionEligible(definition)) throw Error('A point request needs an eligible semantic construction');
     const selected = Object.entries(this.snapshot.points)
       .sort(([a], [b]) => compare(a, b))
-      .find(([, record]) => {
-        const d = record.definition;
-        if (division && (d.kind === 'midpoint' || d.kind === 'division')) {
-          const t = d.kind === 'midpoint' ? HALF : d.t;
-          return (
-            (d.a === division.a && d.b === division.b && radEq(t, division.t)) ||
-            (d.a === division.b && d.b === division.a && radEq(radSub(RAD_ONE, t), division.t))
-          );
-        }
-        // Fixed points and authored face centres have no synthesizable auxiliary identity.
-        return (
-          d.kind !== 'fixed' &&
-          d.kind !== 'face-center' &&
-          d.kind !== 'authored-intersection' &&
-          definition.kind !== 'fixed' &&
-          definition.kind !== 'face-center' &&
-          definition.kind !== 'authored-intersection' &&
-          auxiliaryId(d) === auxiliaryId(definition)
-        );
-      });
+      .find(([, record]) => sameDefinition(record.definition, definition));
     if (selected) return selected[0];
     const id = auxiliaryId(definition);
     this.auxiliaries[id] ??= { origin: 'auxiliary', definition, preferredName };
+    Object.assign(this.planes, definitionPlanes(definition));
     return id;
   }
   carrier(triple: Triple): string {
@@ -239,28 +240,22 @@ export class MetricSpine {
   division(point: string): Division | null {
     const registered = this.divisions.get(point);
     if (registered) return registered;
-    const d = this.snapshot.points[point]?.definition;
-    return d?.kind === 'midpoint' || d?.kind === 'division'
-      ? { kind: 'division', point, a: d.a, b: d.b, t: d.kind === 'midpoint' ? HALF : d.t }
+    const definition = this.snapshot.points[point]?.definition;
+    return definition
+      ? (definitionWitnesses(point, definition).find((claim): claim is Division => claim.kind === 'division') ?? null)
       : null;
   }
   evidence(points: readonly string[]): ClaimDemand[] {
     return [...new Set(points)].flatMap((point): ClaimDemand[] => {
       const record = this.snapshot.points[point];
-      if (!record || record.origin === 'given') return [];
-      const d = record.definition;
-      if (d.kind === 'midpoint' || d.kind === 'division') return [this.division(point)!];
-      if (d.kind === 'line-intersection' || d.kind === 'parallel-intersection')
-        return [{ kind: 'on-line', point, line: d.kind === 'line-intersection' ? d.first : d.carrier }];
-      if (d.kind === 'translation') return [{ kind: 'equal-directed-segments', first: [d.origin, point], second: [d.from, d.to] }];
-      return d.kind === 'foot-line' ? [{ kind: 'foot-line', point: d.point, line: metricLine(...d.line), foot: point }] : [];
+      return !record || record.origin === 'given' ? [] : definitionWitnesses(point, record.definition).slice(0, 1);
     });
   }
+
   construct(point: string): boolean {
     if (this.constructed.has(point)) return true;
     const record = this.snapshot.points[point];
     if (!record) return false;
-    const d = record.definition;
     // A caller may register a division only with its separately demanded theorem.
     // Metric rules still retain that division as an explicit premise, whose ancestry
     // owns the existing intersection; this does not construct another coincident point.
@@ -276,29 +271,15 @@ export class MetricSpine {
       const authored = Object.entries(this.base.sources).find(
         ([, source]) => source.origin.kind === 'point-definition' && source.origin.point === point,
       );
-      if (!authored) return false;
-      this.add({ kind: 'source.admit', source: authored[0] });
-      this.constructed.add(point);
-      return true;
+      if (authored) {
+        this.add({ kind: 'source.admit', source: authored[0] });
+        this.constructed.add(point);
+        return true;
+      }
     }
-    if (d.kind === 'midpoint' || d.kind === 'division') {
-      if (![d.a, d.b].every((parent) => this.construct(parent))) return false;
-      this.add(
-        d.kind === 'midpoint'
-          ? { kind: 'construction.midpoint', point, a: d.a, b: d.b }
-          : { kind: 'construction.division', point, a: d.a, b: d.b, t: d.t },
-        this.evidence([d.a, d.b]),
-      );
-    } else if (d.kind === 'translation') {
-      if (![d.origin, d.from, d.to].every((parent) => this.construct(parent))) return false;
-      this.add(
-        { kind: 'construction.translation', point, origin: d.origin, from: d.from, to: d.to },
-        this.evidence([d.origin, d.from, d.to]),
-      );
-    } else if (d.kind === 'foot-line') {
-      if (![d.point, ...d.line].every((parent) => this.construct(parent))) return false;
-      this.add({ kind: 'construction.foot-line', point: d.point, line: d.line, foot: point }, this.evidence([d.point, ...d.line]));
-    } else return false;
+    const declaration = [...definitionDeclarations(this.snapshot, point)].find((entry) => !entry.prerequisites.length);
+    if (!declaration || !declaration.parents.every((parent) => this.construct(parent))) return false;
+    this.add(declaration.binding, this.evidence(declaration.existenceParents));
     this.constructed.add(point);
     return true;
   }
@@ -491,7 +472,9 @@ export class MetricSpine {
     return true;
   }
   orthogonal(first: LineRef, second: LineRef): boolean {
-    return !this.activeOrthogonals.has(orthogonalKey(first, second)) && this.claiming(first, second, () => this.orthogonalSpine(first, second));
+    return (
+      !this.activeOrthogonals.has(orthogonalKey(first, second)) && this.claiming(first, second, () => this.orthogonalSpine(first, second))
+    );
   }
   /** Runs `attempt` with the perpendicularity of the two lines open, so that its justification cannot lean on the claim itself. */
   claiming<T>(first: LineRef, second: LineRef, attempt: () => T): T {
@@ -1158,7 +1141,9 @@ export class MetricSpine {
       planes: this.planes,
       witnesses: [],
       ruleIds: [...new Set(this.demands.map((entry) => entry.binding.kind))].sort(compare),
-      demands: this.demands.slice().sort((a, b) => compare(stableKey(a.binding), stableKey(b.binding))),
+      demands: this.demands
+        .map((demand) => ({ ...demand, binding: bindSourceDeclarationPlanes(this.snapshot, demand.binding) }))
+        .sort((a, b) => compare(stableKey(a.binding), stableKey(b.binding))),
     });
   }
 }

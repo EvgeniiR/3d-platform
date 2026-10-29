@@ -1,23 +1,16 @@
-/**
- * `angle.planes.opposite-faces`: the angle between two planes that meet in one point S of the figure and hold parallel sides
- * AB and DC whose ends are equally far from S (opposite lateral faces of a regular pyramid). The edge of the angle is the line
- * through S parallel to the sides: S moved by the vector AB is a point T of both planes (the second by
- * `incidence.translation-direction`). The medians SM and SK of the two isosceles faces are perpendicular to AB, hence to ST,
- * and the angle MSK of the triangle SMK is the linear angle.
- */
-import { radEq } from '../../../math/rad';
+/** Opposite lateral faces: open medians, checked translation and a signed linear-angle conclusion. */
+import { radEq, radFromRat } from '../../../math/rad';
+import { rat } from '../../../math/rational';
 import { vLenSq, vSub } from '../../../math/vec3';
-import { compare } from '../../claim/identity';
-import type { LineRef, PointId } from '../../claim/types';
-import { angleInTriangle } from '../angleInTriangle';
-import type { ClaimDemand } from '../demandTypes';
-import { metricLine, orthogonalDemand } from '../metricDemands';
-import { triangleFoot } from '../planeProjection';
-import { appendParallelDirections, ensureMember, parallelDemand } from '../schoolConstructions';
+import { compare, canonicalLine } from '../../claim/identity';
+import type { ClaimPattern, LineRef, PointId } from '../../claim/types';
 import type { StructuralIndex } from '../structure/types';
-import { inPlane, on } from './footPerpendicular';
-import { defineTechnique, techniqueRoleKey, type TechniqueRole } from './types';
-
+import { inPlane, length, orthogonal, dihedralConclusionRows } from './dihedralScheme';
+import { techniqueObjects, techniqueMetricFrame } from './objects';
+import { defineGoalTechnique, techniqueRoleKey, type TechniqueRole, type TechniqueProposal } from './types';
+const metricLine = (...points: [string, string]) => canonicalLine(points);
+const HALF = radFromRat(rat(1n, 2n));
+const parallel = (first: LineRef, second: LineRef): ClaimPattern => ({ kind: 'parallel-directions', first, second });
 interface OppositeRole extends TechniqueRole {
   readonly apex: PointId;
   /** The side of the first plane and the parallel side of the second. */
@@ -67,7 +60,8 @@ function* oppositeRoles(index: StructuralIndex, target: { readonly first: string
   yield* found;
 }
 
-export const oppositeFaces = defineTechnique<OppositeRole>({
+export const oppositeFaces = defineGoalTechnique<OppositeRole>({
+  language: 'goal-graph',
   id: 'angle.planes.opposite-faces',
   goals: ['angle'],
   argument: 'geometry',
@@ -76,76 +70,96 @@ export const oppositeFaces = defineTechnique<OppositeRole>({
   *roles(goal, index) {
     if (goal.kind === 'angle' && goal.target.kind === 'planes') yield* oppositeRoles(index, goal.target);
   },
-  build(goal, role, s) {
-    if (goal.kind !== 'angle' || goal.target.kind !== 'planes') return false;
-    const { first: firstPlane, second: secondPlane } = goal.target;
-    const name = (id: PointId) => s.indexPoint(id);
-    const apex = name(role.apex);
-    const one = role.first.map(name),
-      two = role.second.map(name);
-    if (!apex || one.some((id) => !id) || two.some((id) => !id)) return false;
-    const sideOne = metricLine(one[0]!, one[1]!),
-      sideTwo = metricLine(two[0]!, two[1]!);
-    for (const [plane, side] of [
-      [firstPlane, sideOne],
-      [secondPlane, sideTwo],
-    ] as const)
-      for (const point of [apex, ...side]) if (!ensureMember(s, point, plane)) return false;
-    // The medians of the isosceles faces, perpendicular to their bases.
-    const first = triangleFoot(s, apex, sideOne),
-      second = triangleFoot(s, apex, sideTwo);
-    if (!first || !second) return false;
-    // The edge: S moved by the vector AB lies in both planes.
-    const along = s.addAux({ kind: 'translation', origin: apex, from: sideOne[0], to: sideOne[1] }, 'T');
-    if (!s.construct(along)) return false;
-    const moved: ClaimDemand = { kind: 'equal-directed-segments', first: [apex, along], second: sideOne };
-    s.add({ kind: 'incidence.translation', point: along, origin: apex, from: sideOne[0], to: sideOne[1], plane: firstPlane }, [
-      moved,
-      inPlane(apex, firstPlane),
-      ...sideOne.map((end) => inPlane(end, firstPlane)),
-    ]);
-    s.registerMembership(along, { kind: 'plane', plane: firstPlane });
-    s.add(
+  propose(goal, role, index, work) {
+    if (goal.kind !== 'angle' || goal.target.kind !== 'planes') return null;
+    const target = goal.target,
+      objects = techniqueObjects(index),
+      apex = objects.point(role.apex);
+    const one = role.first.map((p) => objects.point(p)) as unknown as LineRef;
+    const two = role.second.map((p) => objects.point(p)) as unknown as LineRef;
+    const first = objects.construct({ kind: 'midpoint', a: one[0], b: one[1] }, 'M');
+    const second = objects.construct({ kind: 'midpoint', a: two[0], b: two[1] }, 'K');
+    const along = objects.construct({ kind: 'translation', origin: apex, from: one[0], to: one[1] }, 'T');
+    const edge = metricLine(apex, along),
+      moved: ClaimPattern = { kind: 'equal-directed-segments', first: [apex, along], second: one };
+    const rows: TechniqueProposal['rows'][number][] = [
       {
-        kind: 'incidence.translation-direction',
-        point: along,
-        origin: apex,
-        from: sideOne[0],
-        to: sideOne[1],
-        along: sideTwo,
-        plane: secondPlane,
+        target: inPlane(along, target.first),
+        obligation: {
+          binding: { kind: 'incidence.translation', point: along, origin: apex, from: one[0], to: one[1], plane: target.first },
+          premises: [moved, inPlane(apex, target.first), ...one.map((p) => inPlane(p, target.first))],
+          conditions: [],
+        },
       },
-      [moved, parallelDemand(sideOne, sideTwo), inPlane(apex, secondPlane), ...sideTwo.map((end) => inPlane(end, secondPlane))],
-    );
-    s.registerMembership(along, { kind: 'plane', plane: secondPlane });
-    const edge = metricLine(apex, along);
-    // The edge is parallel to both sides, so the medians, perpendicular to the sides, are perpendicular to it.
-    for (const [median, side] of [
-      [first, sideOne],
-      [second, sideTwo],
+      {
+        target: inPlane(along, target.second),
+        obligation: {
+          binding: {
+            kind: 'incidence.translation-direction',
+            point: along,
+            origin: apex,
+            from: one[0],
+            to: one[1],
+            along: two,
+            plane: target.second,
+          },
+          premises: [moved, parallel(one, two), inPlane(apex, target.second), ...two.map((p) => inPlane(p, target.second))],
+          conditions: [],
+        },
+      },
+      {
+        target: parallel(two, edge),
+        obligation: {
+          binding: { kind: 'parallel.transitive', first: two, via: one, second: edge },
+          premises: [parallel(two, one), parallel(one, edge)],
+          conditions: [],
+        },
+      },
+    ];
+    for (const [side, midpoint] of [
+      [one, first],
+      [two, second],
     ] as const) {
-      const normal = metricLine(apex, median);
-      if (!s.commit((t) => appendParallelDirections(t, side, edge)) || !s.orthogonal(normal, side)) return false;
-      s.add({ kind: 'parallel.perpendicular-transfer', first: side, second: edge, normal }, [
-        parallelDemand(side, edge),
-        orthogonalDemand(side, normal),
-      ]);
+      const median = metricLine(apex, midpoint);
+      const obligation = {
+        binding: { kind: 'metric.isosceles-altitude' as const, vertex: apex, a: side[0], b: side[1], midpoint },
+        premises: [
+          { kind: 'division' as const, point: midpoint, a: side[0], b: side[1], t: HALF },
+          length(apex, side[0]),
+          length(apex, side[1]),
+          length(...side),
+        ],
+        conditions: [],
+      };
+      rows.push(...[orthogonal(median, side), length(apex, midpoint)].map((target) => ({ target, obligation })));
+      rows.push({
+        target: orthogonal(median, edge),
+        obligation: {
+          binding: { kind: 'parallel.perpendicular-transfer', first: side, second: edge, normal: median },
+          premises: [parallel(side, edge), orthogonal(side, median)],
+          conditions: [],
+        },
+      });
     }
-    if (!ensureMember(s, first, firstPlane) || !ensureMember(s, second, secondPlane)) return false;
-    if (!s.ensureLength(first, second) || !angleInTriangle(s, apex, first, second)) return false;
-    s.add({ kind: 'angle.linear-dihedral', edge, first, second, firstFoot: apex, secondFoot: apex, translated: second }, [
-      on(apex, edge),
-      orthogonalDemand([apex, first], edge),
-      orthogonalDemand([apex, second], edge),
-      { kind: 'angle', target: { kind: 'rays', at: apex, first, second } },
-    ]);
-    s.add({ kind: 'angle.planes', first: firstPlane, second: secondPlane, edge, firstSide: first, secondSide: second }, [
-      ...edge.map((end) => inPlane(end, firstPlane)),
-      ...edge.map((end) => inPlane(end, secondPlane)),
-      inPlane(first, firstPlane),
-      inPlane(second, secondPlane),
-      { kind: 'angle', target: { kind: 'dihedral', edge, first, second } },
-    ]);
-    return true;
+    rows.push(...dihedralConclusionRows(target, edge, first, second, apex));
+    return {
+      root: { kind: 'angle', target },
+      auxiliaries: objects.auxiliaries,
+      planes: objects.planes,
+      metricFrame: techniqueMetricFrame(
+        index,
+        objects,
+        [
+          [apex, one[0]],
+          [apex, one[1]],
+          [apex, two[0]],
+          [apex, two[1]],
+          [first, second],
+        ],
+        [first, second],
+        work,
+      ),
+      rows,
+    };
   },
 });

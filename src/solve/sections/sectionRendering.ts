@@ -2,7 +2,12 @@
 import { tr } from '../../i18n/messages';
 import { displayName, rootValue } from '../../math/format';
 import { factKey } from '../claim/identity';
-import { checkPrintedProof, type PresentationRecord } from '../claim/presentationFinalize';
+import {
+  checkPrintedProof,
+  inspectPrintedProof,
+  type PresentationRecord,
+  type PresentationObservation,
+} from '../claim/presentationFinalize';
 import type { ProofSnapshot, RenderedProof, RenderPlan, ReplayedProof } from '../claim/types';
 import { sectionKindLabel } from '../templates/sectionShapes';
 import type { Solution } from '../types';
@@ -29,7 +34,7 @@ interface SectionRenderingResult<Plan extends RenderPlan | NativeSectionRulePlan
   readonly plan: Plan;
   readonly rendered: RenderedProof;
   readonly gaps: readonly string[];
-  readonly derivation: PresentationRecord;
+  readonly derivation: Plan extends NativeSectionRulePlan ? PresentationObservation : PresentationRecord;
 }
 export function sectionRenderingFromProof<Plan extends RenderPlan | NativeSectionRulePlan>(
   snapshot: ProofSnapshot,
@@ -55,6 +60,9 @@ export function sectionRenderingFromProof<Plan extends RenderPlan | NativeSectio
     cues: [...rendered.steps.at(-1)!.cues],
     warnings: [],
   };
-  const presentation = checkPrintedProof(proof, { solution, rendered }, snapshot, SECTION_EXTENSIONS);
-  return { solution, plan, rendered, gaps: presentation.gaps, derivation: presentation };
+  const presentation =
+    'kind' in plan && plan.kind === 'native-section-rule-plan'
+      ? inspectPrintedProof(proof, { solution, rendered }, snapshot, SECTION_EXTENSIONS)
+      : checkPrintedProof(proof, { solution, rendered }, snapshot, SECTION_EXTENSIONS);
+  return { solution, plan, rendered, gaps: presentation.gaps, derivation: presentation } as SectionRenderingResult<Plan>;
 }

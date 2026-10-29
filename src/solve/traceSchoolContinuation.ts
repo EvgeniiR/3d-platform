@@ -1,18 +1,22 @@
+import { planeDivisionParagraphs } from './parallelPlaneDivision';
 import { withDistinctTitles } from './restatedLines';
 /** A retained trace proposes definitions; original sources and ordinary theorem replay prove its measures. */
-import { RAD_ONE, radDiv, radEq, radSub, type Rad } from '../math/rad';
-import { plainName } from '../math/format';
-import { vEq } from '../math/vec3';
+import { RAD_ONE, radDiv, radEq, radIsZero, radSub } from '../math/rad';
+import { displayName, plainName } from '../math/format';
+import { vCross, vDot, vEq, vIsZero, vSub } from '../math/vec3';
 import { freezeSnapshot, immutable, stableKey } from './claim/identity';
-import { compete, ordinaryRenderPlan } from './claim/competition';
-import { resolvePoint } from './claim/truth';
-import type { Claim, GoalProofPolicy, LineRef, ProofSnapshot, RuleBinding, Triple } from './claim/types';
+import { buildRenderPlan } from './claim/render';
+import { finalizePresentation, retainedEvidence } from './claim/presentationFinalize';
+import { lowerTraceMeasureCertificate } from './traceMeasureCertificate';
+import { resolvePlane, resolvePoint } from './claim/truth';
+import type { Claim, GoalProofPolicy, LineRef, ProofSnapshot, ReplayedProof, RuleBinding, Triple } from './claim/types';
+import { sectionNativeFaces } from './rules/sectionIncidence';
+import { routeLabels, type RouteCode } from './routes';
 import { TRACE_MEASURE_RENDER_POLICY } from './traceMeasurementTeaching';
 import { measureGoal, measureGoalPolicy } from './measures/solve';
 import { renderMeasureSolution } from './measures/templates';
 import type { MeasureQuestion } from './measures/types';
 import type { KnownPoint, PointHow } from './planarRatio';
-import { focusRules } from './planning/focus';
 import { directedScaleValue } from './rules/sectionRatios';
 import { SECTION_AUTHORITY } from './rules/sectionSources';
 import { prepareSectionSource } from './sections/prepare';
@@ -28,7 +32,7 @@ export const TRACE_MEASURE_RULES = composeSectionRules(SECTION_RULES, PARALLEL_P
 ]);
 import { TraceBoundaryBuilder, contained, direction, member, nc, on, parallel, type Division } from './sections/traceBoundaryBuilder';
 import { nativeParallelFacts, sourceParallel, sourcePlaneDirections } from './sections/sourceNativeDirectionClosure';
-import { noSearchDiagnostics, searchDiagnostics } from './searchDiagnostics';
+import { noSearchDiagnostics } from './searchDiagnostics';
 import type { PlaneTrace } from './traceTypes';
 import type { MethodSolveOutcome, Pt, SolveInput } from './types';
 
@@ -42,6 +46,7 @@ class RetainedTrace {
   private readonly ids = new Map<KnownPoint, string>();
   private readonly active = new Set<KnownPoint>();
   private readonly relations: Scale[];
+  private readonly memberships = new Map<string, Set<string>>();
   constructor(
     readonly base: ProofSnapshot,
     readonly trace: Extract<PlaneTrace, { ok: true }>,
@@ -92,6 +97,13 @@ class RetainedTrace {
     return d && same([d.a, d.b], [a, b]) ? this.g.share(p, a, b) : null;
   }
   private inPlane(point: string, plane: string): void {
+    if (this.memberships.get(plane)?.has(point)) return;
+    this.establishMembership(point, plane);
+    const points = this.memberships.get(plane) ?? new Set<string>();
+    points.add(point);
+    this.memberships.set(plane, points);
+  }
+  private establishMembership(point: string, plane: string): void {
     const record = this.g.s.planes[plane];
     if ('triple' in record && record.triple.includes(point)) return;
     if (plane === this.g.question.plane) return;
@@ -106,7 +118,23 @@ class RetainedTrace {
     }
     const def = this.g.s.snapshot.points[point]?.definition;
     const carrier = def?.kind === 'line-intersection' ? def.second : def?.kind === 'parallel-intersection' ? def.carrier : null;
-    if (!carrier) throw Error('carrier-incidence');
+    if (!carrier) {
+      if ('triple' in record) {
+        for (const through of record.triple)
+          for (let i = 0; i < 3; i++) {
+            const reference: LineRef = [record.triple[i], record.triple[(i + 1) % 3]];
+            if (point === through || !this.proveParallel([through, point], reference)) continue;
+            this.inDirection(reference, plane);
+            this.g.s.add({ kind: 'section.parallel-membership', point, through, direction: reference, plane }, [
+              member(through, plane),
+              parallel([through, point], reference),
+              direction(reference, plane),
+            ]);
+            return;
+          }
+      }
+      throw Error('carrier-incidence');
+    }
     this.contain(carrier, plane);
     this.g.s.add({ kind: 'incidence.point-on-contained-line', point, line: carrier, plane }, [
       on(point, carrier),
@@ -122,22 +150,23 @@ class RetainedTrace {
     this.g.s.add({ kind: 'section.direction-contained', line, plane }, [contained(line, plane)]);
   }
   private plane(points: readonly string[]) {
+    const retained = [...this.memberships].find(([, known]) => points.every((point) => known.has(point)));
+    if (retained) return retained[0];
     const supports = (p: string, f: readonly string[]): boolean =>
       f.includes(p) || (!!this.g.shares.get(p) && [this.g.shares.get(p)!.a, this.g.shares.get(p)!.b].every((id) => f.includes(id)));
     const face = this.g.native.find((f) => points.every((p) => supports(p, f)));
     if (face) return this.g.facePlane(face);
-    const native = [
-      ...new Set(
-        points.flatMap((p) => {
-          const d = this.g.shares.get(p);
-          return d ? [d.a, d.b] : [p];
-        }),
-      ),
-    ];
-    if (native.length !== 3 || !this.g.s.noncollinear(...(native as unknown as Triple))) throw Error('carrier-plane');
-    const plane = this.g.s.carrier(native as unknown as Triple);
-    this.g.s.add({ kind: 'section.plane-definition', plane });
-    return plane;
+    const candidates = [...new Set(points)];
+    for (let a = 0; a < candidates.length; a++)
+      for (let b = a + 1; b < candidates.length; b++)
+        for (let c = b + 1; c < candidates.length; c++) {
+          const triple: Triple = [candidates[a], candidates[b], candidates[c]];
+          if (!this.g.s.noncollinear(...triple)) continue;
+          const plane = this.g.s.carrier(triple);
+          this.g.s.add({ kind: 'section.plane-definition', plane }, this.g.evidence(triple));
+          return plane;
+        }
+    throw Error('carrier-plane');
   }
   private nativeScale(first: LineRef, second: LineRef): Scale | null {
     const direct = this.relations.find((r) => directedScaleValue(r, first, second));
@@ -228,9 +257,12 @@ class RetainedTrace {
       if (!sourcePlaneDirections(this.g).some((l) => same(l, along))) {
         // Earlier trace directions can also supply the retained parallel. A purely
         // numeric parallel never does: both endpoints must already lie in alpha.
-        const source = sourcePlaneDirections(this.g).find((l) => sourceParallel(this.g, along, l, nativeParallelFacts(this.g), true));
-        if (source) this.g.transferDirection(along, source, alpha);
-        else this.inDirection(along, alpha);
+        const declared = sourcePlaneDirections(this.g);
+        const source = [...declared, this.line(how.along)].find((l) => sourceParallel(this.g, along, l, nativeParallelFacts(this.g), true));
+        if (source) {
+          if (!declared.some((l) => same(l, source))) this.inDirection(source, alpha);
+          this.g.transferDirection(along, source, alpha);
+        } else this.inDirection(along, alpha);
       }
       this.inPlane(through, plane);
       this.contain(carrier, plane);
@@ -250,10 +282,13 @@ class RetainedTrace {
       this.deriveParallel(point, through, along, carrier);
       return point;
     }
-    const through = this.line(how.through),
-      plane = this.plane([...through, ...carrier]);
+    return this.join(this.line(how.through), carrier, plainName(entry.point.name));
+  }
+  private join(through: LineRef, carrier: LineRef, name: string): string {
     const menelaus = this.menelausData(through, carrier);
     const crossed = menelaus ? null : this.crossedData(through, carrier);
+    const intercept = menelaus || crossed ? null : this.interceptData(through, carrier);
+    const plane = this.plane(intercept ? [intercept.a, intercept.u, intercept.k, ...through, ...carrier] : [...through, ...carrier]);
     if (menelaus) {
       const { apex, first, second } = menelaus;
       this.g.noncollinearTriangle([apex, ...carrier]);
@@ -268,23 +303,56 @@ class RetainedTrace {
         nc([crossed.a, crossed.b, crossed.v]),
         crossed.scale,
       ]);
+    } else if (intercept) {
+      const { n, u, k } = intercept;
+      this.g.noncollinearTriangle([n, u, k]);
+      this.g.nonparallel([u, k], through, [n, u, k]);
+      if (!this.proveParallel(carrier, [u, k])) throw Error('intercept-parallel');
+      this.g.subparallel(through, through);
+      this.g.transferNonparallel(carrier, through, [u, k], through);
     } else throw Error('join-ratio');
     this.contain(through, plane);
     this.contain(carrier, plane);
     const definition = { kind: 'line-intersection' as const, first: through, second: carrier };
-    const point = this.g.s.addAux(definition, plainName(entry.point.name));
+    const point = this.g.s.addAux(definition, name);
+    this.names[point] = name;
     this.g.s.add({ kind: 'construction.line-intersection', point, first: through, second: carrier, plane }, [
       contained(through, plane),
       contained(carrier, plane),
       { kind: 'not-parallel-directions', first: through, second: carrier },
     ]);
+    this.inPlane(point, plane);
     this.contain(through, this.g.question.plane);
     this.g.s.add({ kind: 'incidence.point-on-contained-line', point, line: through, plane: this.g.question.plane }, [
       on(point, through),
       contained(through, this.g.question.plane),
     ]);
     if (menelaus) this.g.menelaus([menelaus.first.b, menelaus.apex, menelaus.second.b], through[0], through[1], point);
-    else {
+    else if (intercept) {
+      const { a, b, n, u, k, scale } = intercept;
+      const collinear = (first: LineRef, second: LineRef, carrier: LineRef) => {
+        [...new Set([...first, ...second])].forEach((p) => this.g.online(p, carrier));
+        this.g.s.add(
+          { kind: 'section.collinear-directions', first, second, carrier },
+          [...new Set([...first, ...second])].map((p) => on(p, carrier)),
+        );
+        return parallel(first, second);
+      };
+      this.g.s.add({ kind: 'section.triangle-scale', first: [n, a, point], second: [n, u, k], knownFirst: [n, a], knownSecond: [n, u] }, [
+        nc([n, u, k]),
+        scale,
+        collinear([n, point], [n, k], through),
+        parallel([a, point], [u, k]),
+      ]);
+      this.g.subparallel([a, point], carrier);
+      this.g.transitive([a, point], carrier, [u, k]);
+      const ratio: Scale = { kind: 'directed-scale', first: [a, point], second: [u, k], scale: directedScaleValue(scale, [n, a], [n, u])! };
+      this.relations.push(ratio);
+      const native = this.nativeScale([u, k], [a, b]);
+      if (!native) throw Error('intercept-native-scale');
+      const complete = this.g.compose([a, point], [u, k], [a, b], ratio, native);
+      this.g.asDivision(point, a, b, directedScaleValue(complete, [a, point], [a, b])!, complete);
+    } else {
       const { a, b, u, v, scale } = crossed!;
       const known = directedScaleValue(scale, [a, u], [b, v])!;
       this.g.s.add({ kind: 'incidence.replace-collinear', triangle: [b, a, v], point }, [nc([a, b, v]), on(point, [a, b])]);
@@ -309,6 +377,71 @@ class RetainedTrace {
       this.g.solveDivision({ point, a, b }, t, [d]);
     }
     return point;
+  }
+  /** A parallel carrier cut by a transversal through a proved point of the triangle's base. */
+  private interceptData(through: LineRef, carrier: LineRef) {
+    for (const [a, b] of orientations(carrier))
+      for (const [n, k] of orientations(through)) {
+        const d = this.g.shares.get(n);
+        if (!d || ![d.a, d.b].includes(a)) continue;
+        const u = d.a === a ? d.b : d.a;
+        if (u === k || !this.proveParallel(carrier, [u, k])) continue;
+        const scale = this.nativeScale([n, a], [n, u]);
+        if (scale) return { a, b, n, u, k, scale };
+      }
+    return null;
+  }
+  private proveParallel(first: LineRef, second: LineRef): boolean {
+    const normalize = (l: LineRef): LineRef => {
+      for (const [a, p] of orientations(l)) {
+        const d = this.g.shares.get(p);
+        if (d && [d.a, d.b].includes(a)) return [a, d.a === a ? d.b : d.a];
+      }
+      return l;
+    };
+    const a = normalize(first),
+      b = normalize(second);
+    if (!sourceParallel(this.g, a, b, nativeParallelFacts(this.g), true)) return false;
+    if (!same(first, a)) {
+      this.g.subparallel(first, a);
+      if (!same(a, b)) this.g.transitive(first, a, b);
+    }
+    if (!same(second, b)) {
+      this.g.subparallel(second, b);
+      if (!same(first, b)) this.g.transitive(first, b, second);
+      else this.g.subparallel(first, second);
+    }
+    return true;
+  }
+  meeting(meeting: Pt, carrier: LineRef): string {
+    if (this.entry(meeting) || this.base.points[meeting.id]) return this.id(meeting);
+    const through = this.line(this.trace.line);
+    // One extra intercept suffices when a retained point divides a base and the other
+    // lies on a parallel ray: extend the trace to the opposite native parallel.
+    for (const [n, k] of orientations(through)) {
+      const d = this.g.shares.get(n);
+      if (!d) continue;
+      for (const [a, u] of orientations([d.a, d.b]))
+        for (const face of this.g.native)
+          for (let at = 0; at < face.length; at++) {
+            const edge: LineRef = [face[at], face[(at + 1) % face.length]];
+            if (!edge.includes(a) || edge.includes(u) || !this.proveParallel(edge, [u, k])) continue;
+            const used = new Set(
+              [
+                ...Object.values(this.names),
+                ...this.base.reservedNames,
+                ...Object.values(this.base.points).map((p) => p.name ?? p.preferredName),
+              ].map((name) => name && plainName(name)),
+            );
+            const name = ['X', 'Y', 'Z', 'T'].find((name) => !used.has(name));
+            if (!name) throw Error('auxiliary-name');
+            const point = this.join(through, edge, name);
+            const result = this.join([n, point], carrier, plainName(meeting.name));
+            if (!vEq(resolvePoint(this.g.s.snapshot, result)!, meeting.position)) throw Error('meeting-mismatch');
+            return result;
+          }
+    }
+    throw Error('auxiliary-transversal');
   }
   private menelausData(through: LineRef, carrier: LineRef) {
     for (const [a, b] of orientations(carrier)) {
@@ -387,6 +520,84 @@ class RetainedTrace {
   }
 }
 
+/** Source admission does not enumerate a trace or choose a mathematical meeting point. */
+export function prepareTraceMeasureSource(kind: 'segment-plane-ratio' | 'segment-plane-length', input: SolveInput) {
+  const admitted = prepareSectionSource({ ...input, route: undefined }, 'section');
+  if (admitted.status !== 'ready') return admitted;
+  const [from] = input.slots.from,
+    [to] = input.slots.to;
+  if (
+    !from ||
+    !to ||
+    ![from, to].every((point) => admitted.base.points[point.id] && vEq(resolvePoint(admitted.base, point.id)!, point.position))
+  )
+    return { status: 'outside-framework' as const, reason: 'measure-endpoints' };
+  return { ...admitted, kind, a: from.id, b: to.id, plane: admitted.question.plane };
+}
+
+/** The chosen original root must answer the current source header, including its ordered endpoints. */
+export function traceMeasureQuestion(
+  source: Extract<ReturnType<typeof prepareTraceMeasureSource>, { status: 'ready' }>,
+  target: RuleBinding,
+): MeasureQuestion | null {
+  if (
+    target.kind !== 'measure.trace-meeting' ||
+    target.a !== source.a ||
+    target.b !== source.b ||
+    target.plane !== source.plane ||
+    target.measure !== (source.kind === 'segment-plane-ratio' ? 'ratio' : 'length')
+  )
+    return null;
+  return source.kind === 'segment-plane-ratio'
+    ? { kind: 'segment-ratio', numerator: [source.a, target.point], denominator: [target.point, source.b] }
+    : { kind: 'segment-length', segment: [source.a, target.point] };
+}
+
+/** A saved display route names only exact original carriers consumed by the checked construction. */
+export function traceMeasureRoute(snapshot: ProofSnapshot, proof: ReplayedProof, route: RouteCode) {
+  if (
+    route.kind !== 'traces' ||
+    proof.snapshot !== snapshot.id ||
+    !snapshot.figure ||
+    proof.applications.find((application) => application.id === proof.root.app)?.binding.kind !== 'measure.trace-meeting'
+  )
+    return null;
+  const carrierIds = [
+    ...new Set(
+      proof.applications.flatMap((application) =>
+        application.binding.kind === 'construction.line-intersection' || application.binding.kind === 'construction.parallel-intersection'
+          ? [application.binding.plane]
+          : [],
+      ),
+    ),
+  ];
+  const contains = (plane: string, points: readonly string[]) => {
+    const actual = resolvePlane(snapshot, plane);
+    return (
+      !!actual &&
+      points.every((id) => {
+        const point = resolvePoint(snapshot, id);
+        return !!point && radIsZero(vDot(actual.normal, vSub(point, actual.point)));
+      })
+    );
+  };
+  const nonnative = carrierIds.filter((plane) => !sectionNativeFaces(snapshot.figure!).some((face) => contains(plane, face)));
+  const verified = route.sections.map((section) => {
+    if (new Set(section).size !== section.length || section.length < 3 || section.some((id) => snapshot.points[id]?.origin !== 'given'))
+      return false;
+    const points = section.map((id) => resolvePoint(snapshot, id)!);
+    if (!points.some((point, index) => index > 1 && !vIsZero(vCross(vSub(points[1], points[0]), vSub(point, points[0]))))) return false;
+    return nonnative.some((plane) => contains(plane, section));
+  });
+  if (verified.some((ok) => !ok) || nonnative.some((plane) => !route.sections.some((section) => contains(plane, section)))) return null;
+  return {
+    route,
+    routeLabel: route.sections.length
+      ? routeLabels.tracesSections(route.sections.map((section) => section.map((id) => displayName(snapshot.points[id].name!)).join('')))
+      : routeLabels.tracesFaces(),
+  };
+}
+
 /** Unsupported admission and failed bounded proof remain distinct for fallback diagnostics. */
 export function prepareTraceContinuation(
   kind: 'segment-plane-ratio' | 'segment-plane-length',
@@ -395,16 +606,15 @@ export function prepareTraceContinuation(
   meeting: Pt,
 ) {
   const refused = (reason: string) => ({ status: 'outside-framework' as const, reason });
-  const admitted = prepareSectionSource({ ...input, route: undefined }, 'section');
+  const admitted = prepareTraceMeasureSource(kind, input);
   if (admitted.status !== 'ready') return refused(admitted.reason);
   const { base, context } = admitted;
   const [from] = input.slots.from,
     [to] = input.slots.to;
-  if (![from, to].every((p) => base.points[p.id] && vEq(resolvePoint(base, p.id)!, p.position))) return refused('measure-endpoints');
   let retained: RetainedTrace, point: string;
   try {
     retained = new RetainedTrace(base, trace);
-    point = retained.id(meeting);
+    point = retained.meeting(meeting, [from.id, to.id]);
   } catch (error) {
     return refused(error instanceof Error ? error.message : 'trace-definition');
   }
@@ -470,46 +680,54 @@ export function schoolSegmentPlaneContinuation(
   const prepared = prepareTraceContinuation(kind, input, trace, meeting);
   if (prepared.status !== 'ready')
     return { ok: false, error: prepared.reason, search: noSearchDiagnostics('trace-measure', prepared.status, prepared.reason) };
-  return solvePreparedPlaneDivision(prepared, `trace.measure.${stableKey(trace.route)}`);
+  return solvePreparedPlaneDivision(prepared, `trace.measure.${stableKey(trace.route)}`, traceMeasureRenderPolicy);
 }
+
+/** Presentation partition only; the exact original applications authorize every mathematical statement. */
+export const traceMeasureRenderPolicy = {
+  ...TRACE_MEASURE_RENDER_POLICY,
+  id: 'retained-trace-auxiliary-measure-v1',
+  partition: (proof: Parameters<NonNullable<typeof TRACE_MEASURE_RENDER_POLICY.partition>>[0]) =>
+    TRACE_MEASURE_RENDER_POLICY.partition?.(proof) ?? planeDivisionParagraphs(proof),
+};
 
 export function solvePreparedPlaneDivision(
   prepared: Extract<ReturnType<typeof prepareTraceContinuation>, { status: 'ready' }>,
-  planId: string,
+  _proposalId: string,
   renderPolicy = TRACE_MEASURE_RENDER_POLICY,
 ): MethodSolveOutcome {
   const { snapshot: assembled, context, question, demands, names, target } = prepared;
   const goal = measureGoal(question);
-  const found = compete<Rad>({
-    plans: [
-      {
-        id: planId,
-        snapshot: assembled,
-        rules: focusRules(assembled, demands, TRACE_MEASURE_RULES, [...new Set(demands.map((d) => d.binding.kind))], { finiteOnly: true }),
-        goal,
-        goalPolicy: traceMeasureGoalPolicy(assembled, question, target),
-      },
-    ],
-    teaching: { domain: 'trace-measure' },
+  const found = lowerTraceMeasureCertificate({
+    snapshot: assembled,
     context,
+    demands,
+    target,
+    goal,
+    goalPolicy: traceMeasureGoalPolicy(assembled, question, target),
+    rules: TRACE_MEASURE_RULES,
     authority: SECTION_AUTHORITY,
-    registry: TRACE_MEASURE_RULES,
-    renderPolicy,
-    readValue: (_plan, claim) => (goal(claim) ? claim.value : null),
-    equalValues: radEq,
-    finalize: (plan, proof, renderPlan) =>
-      renderMeasureSolution(plan.snapshot, proof, TRACE_MEASURE_RULES, question, ordinaryRenderPlan(renderPlan), names),
   });
-  const search = searchDiagnostics('trace-measure', found, context);
-  if (found.status !== 'proved') return { ok: false, error: found.status, search };
+  const search = {
+    ...noSearchDiagnostics('trace-measure', found.status, found.status === 'checked' ? found.profile : found.reason),
+    stats: found.stats,
+  };
+  if (found.status !== 'checked') return { ok: false, error: found.reason, search };
   try {
-    const rendered = found.finalized as ReturnType<typeof renderMeasureSolution>;
+    const plan = buildRenderPlan(assembled, found.proof, TRACE_MEASURE_RULES, { policy: renderPolicy });
+    const rendered = finalizePresentation(
+      renderMeasureSolution(assembled, found.proof, TRACE_MEASURE_RULES, question, plan, names, true),
+      found.proof,
+      assembled,
+    );
+    if (rendered.derivation.gaps.length)
+      return { ok: false, error: 'presentation-gaps', search: { ...search, outcome: 'presentation-gaps' } };
     return {
       ok: true,
       finish: 'semantic-proof',
       search,
       solution: { ...rendered.solution, steps: withDistinctTitles(rendered.solution.steps), argument: 'school' },
-      diagnostics: { kind: 'semantic-proof', proof: found.proof, blocks: rendered.rendered.diagnostics },
+      diagnostics: retainedEvidence(found.proof, rendered.rendered, assembled, rendered.derivation),
     };
   } catch {
     return { ok: false, error: 'presentation', search: { ...search, outcome: 'render-error', reason: 'presentation' } };

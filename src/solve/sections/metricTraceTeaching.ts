@@ -1,11 +1,11 @@
 /** Checked length events absorb their incidence and perpendicularity support, never another computation. */
-import { RAD_ONE, radAbs, radEq, radSub } from '../../math/rad';
+import { RAD_ONE, radAbs, radSub } from '../../math/rad';
 import { radToTex, rootValue } from '../../math/format';
 import { factKey } from '../claim/identity';
 import { relatedTeachingGroups } from '../claim/teachingMotifs';
 import { contractibleTeachingGroup, localTeachingClosure } from '../claim/teachingGroups';
 import type { Application, Claim, LineRef, ProofSnapshot, ReplayedProof } from '../claim/types';
-import { directedScaleValue } from '../rules/sectionRatios';
+import { shortLengthTransfer } from '../templates/lengthTransfer';
 import type { TeachingRow, TeachingStage } from './teachingModel';
 
 export function metricTraceTeachingStages(snapshot: ProofSnapshot, proof: ReplayedProof, assigned: Set<string>): TeachingStage[] {
@@ -95,21 +95,9 @@ export function metricTraceTeachingStages(snapshot: ProofSnapshot, proof: Replay
       note =
         'Каждая длина равна длине всего отрезка, умноженной на долю; для оставшейся части берём дополнительную долю. Длины положительны, поэтому для направленного коэффициента используем его абсолютное значение.';
     } else if (d.kind === 'section.scale-length') {
-      const relation = inputs(app).find(
-        (c) => (c.kind === 'directed-scale' || c.kind === 'equal-directed-segments') && directedScaleValue(c, d.first, d.second),
-      );
-      if (!relation || (relation.kind !== 'directed-scale' && relation.kind !== 'equal-directed-segments')) continue;
-      const k = radAbs(directedScaleValue(relation, d.first, d.second)!),
-        source = length(inputs(app), d.second),
-        value = length(app.outputs, d.first);
-      // Equal lengths (a shift keeps them) are not multiplied by one.
-      rows.push(
-        row(app, (n) =>
-          radEq(k, RAD_ONE)
-            ? `${n.line(d.first)}=${n.line(d.second)}=${rootValue(value).tex}`
-            : `${n.line(d.first)}=${radToTex(k)}\\cdot ${n.line(d.second)}=${radToTex(k)}\\cdot ${rootValue(source).tex}=${rootValue(value).tex}`,
-        ),
-      );
+      const short = shortLengthTransfer(snapshot, app, inputs(app));
+      if (!short) continue;
+      rows.push(...Array.from({ length: short.rows }, (_, index) => row(app, (n) => short.emit(n.line)[index])));
       segments.push({ line: d.first, color: 'b' }, { line: d.second, color: 'a' });
       title = 'Длины по подобию';
       note =

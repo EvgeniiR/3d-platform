@@ -23,11 +23,9 @@ describe('native strict-position preparation', () => {
           expect(prepared.status).toBe('ready');
           if (prepared.status !== 'ready') throw new Error(prepared.status);
           expect(prepared.question).toMatchObject({ line: ['A1', 'A'] });
-          expect(prepared.plans.length).toBeGreaterThan(0);
-          expect(prepared.plans.length).toBeLessThanOrEqual(8);
-          expect(new Set(prepared.plans.map((plan) => plan.recipe.id)).size).toBe(prepared.plans.length);
-          expect(prepared.plans[0].recipe.auxiliaries).toEqual({});
-          expect(prepared.plans[0].recipe.ruleIds).toContain('position.native-outside');
+          expect(prepared.plans).toEqual([]);
+          expect(prepared.source.admission!.scene).toEqual(input({ line: ['A1', 'A'], plane: spelling }, dimensions).scene);
+          expect(prepared.goal).toMatchObject({ kind: 'line-plane-parallel', line: ['A1', 'A'] });
         }
       }
       expect(
@@ -58,7 +56,7 @@ describe('native strict-position preparation', () => {
       preparePosition('prove-lines-parallel', {
         ...assembleSolveInput({ scene: authored.scene!, slots: { l1: ['A', 'A1'], l2: ['B', 'M'] } }),
       }),
-    ).toEqual({ status: 'outside-framework', reason: 'configuration' });
+    ).toMatchObject({ status: 'ready', goal: { kind: 'line-position', value: 'parallel' } });
   });
 
   it('rejects malformed geometry, stale sources, explicit routes and methods without changing the input', () => {
@@ -68,7 +66,7 @@ describe('native strict-position preparation', () => {
     expect(prepared.status).toBe('ready');
     expect(stableKey(value)).toBe(before);
     if (prepared.status !== 'ready') throw new Error(prepared.status);
-    expect(Object.isFrozen(prepared.plans[0].snapshot.admission!.scene)).toBe(true);
+    expect(Object.isFrozen(prepared.source.admission!.scene)).toBe(true);
     const frozen = stableKey(prepared);
     value.scene!.template!.params.a = '9';
     expect(stableKey(prepared)).toBe(frozen);

@@ -1,3 +1,5 @@
+import { theoremLength } from './theoremDeclaration';
+import type { ClaimPattern } from '../claim/types';
 /** A right-triangle construction between two equally directed perpendicular edges. */
 import { RAD_ONE, RAD_ZERO, radEq, radMul, radSign, radSquare, radSub, radAdd } from '../../math/rad';
 import { auxiliaryId, factKey } from '../claim/identity';
@@ -50,6 +52,23 @@ function data(snapshot: ProofSnapshot, b: Binding, facts: readonly Claim[]) {
 }
 export const metricParallelHeights = makeRule({
   id: 'metric.parallel-heights',
+  theorem: {
+    outputs: (binding) => {
+      return [
+        theoremLength(binding.first, binding.second),
+        ...(
+          [
+            [binding.first, binding.firstFoot],
+            [binding.second, binding.secondFoot],
+          ] as const
+        ).flatMap(([point, foot]): ClaimPattern[] => (point === foot ? [] : [{ kind: 'foot-plane', point, foot, plane: binding.plane }])),
+      ];
+    },
+    dependencies: (binding) => ({
+      points: [binding.first, binding.second, binding.firstFoot, binding.secondFoot, binding.firstTop, binding.secondTop, binding.helper],
+      planes: [binding.plane],
+    }),
+  },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 2,

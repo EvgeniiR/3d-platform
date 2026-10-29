@@ -1,8 +1,53 @@
 import { describe, expect, it } from 'vitest';
-import { parseArgumentIntent, validStoredBinding, validStoredDefinition } from './codec';
-import { ARGUMENT_LIMITS } from './types';
+import { parseArgumentIntent, validStoredBinding, validStoredDefinition, validStoredBindingV2, validOutputRoleV2 } from './codec';
+import { ARGUMENT_LIMITS, ARGUMENT_PROFILE } from './types';
 
 describe('bounded closed argument data', () => {
+  it('keeps the expanded structural wire grammar separate from original theorem authority', () => {
+    const binding = { kind: 'construction.parallel-plane-intersection', point: 'P', through: 'A', direction: ['B', 'C'], plane: 'base' };
+    expect(validStoredBinding(binding)).toBe(false);
+    expect(validStoredBindingV2(binding)).toBe(true);
+    expect(validOutputRoleV2({ kind: 'solid-surface-area', vertices: ['A', 'B', 'C', 'D'] })).toBe(true);
+    expect(validOutputRoleV2({ kind: 'solid-surface-area', vertices: ['A', 'B', 'C', 'D'], terms: [] })).toBe(false);
+    const value = {
+      profile: ARGUMENT_PROFILE,
+      kind: 'section',
+      context: { chapter: 'polyhedra', method: 'synthetic', allowBeyondSyllabus: false },
+      route: null,
+      sourceFingerprint: 'current-source',
+      owner: {
+        family: 'section',
+        plan: 'ordinary.section.semantic-v1',
+        argument: 'section',
+        requiredChapters: [],
+        points: ['A', 'B', 'C', 'D'],
+        givenDefinitions: [],
+        auxiliaries: [],
+        sources: [],
+        planes: [{ id: 'base', definition: { definition: { form: 'parallel-plane', point: 'A', reference: ['B', 'C', 'D'] } } }],
+        section: { goalCorners: [] },
+      },
+      nodes: [
+        {
+          rule: binding.kind,
+          revision: 1,
+          binding,
+          premises: [],
+          outputs: [{ kind: 'in-plane', point: 'P', plane: 'base' }],
+          introduces: ['P'],
+        },
+      ],
+      root: { producer: 0, output: 0 },
+      goal: { kind: 'in-plane', point: 'P', plane: 'base' },
+    };
+    // Data admission issues no source, constructor, rule or goal certificate; fresh reconstruction checks all of them.
+    expect(parseArgumentIntent(value).status).toBe('ready');
+    // The forty-vertex figure scope does not cap authored definition inventory metadata.
+    expect(
+      parseArgumentIntent({ ...value, owner: { ...value.owner, points: Array.from({ length: 41 }, (_, index) => `P${index}`) } }).status,
+    ).toBe('ready');
+    expect(parseArgumentIntent({ ...value, profile: 'ordinary-school-argument-v1' }).status).toBe('invalid');
+  });
   it('requires every invisible binding field and rejects extra fields', () => {
     const complete = {
       kind: 'volume.base-height',

@@ -5,6 +5,7 @@ import { canonicalLine, compare, factKey, immutable, stableKey } from '../claim/
 import { figureFaces, figureVertices } from '../claim/sectionTruth';
 import { resolvePlane, resolvePoint } from '../claim/truth';
 import type { Cycle, LineRef, Placement, ProofSnapshot } from '../claim/types';
+import { definitionOutputs } from '../definitions/declarations';
 
 interface SectionBoundarySlot {
   readonly key: string;
@@ -31,6 +32,7 @@ function authoredOnEdge(snapshot: ProofSnapshot, point: string, edge: LineRef, v
   const record = snapshot.points[point];
   if (record?.origin !== 'given') return false;
   const d = record.definition;
+  if (definitionOutputs(point, d).some((claim) => claim.kind === 'on-line' && edgeKey(claim.line) === edgeKey(edge))) return true;
   if (d.kind !== 'division' && d.kind !== 'midpoint') return false;
   const next = new Set([...visiting, point]);
   return authoredOnEdge(snapshot, d.a, edge, next) && authoredOnEdge(snapshot, d.b, edge, next);
@@ -95,18 +97,14 @@ export function sectionBoundaryInventory(snapshot: ProofSnapshot): SectionBounda
 
 /** One complete source inventory validates every planner's boundary and final goal identity. */
 export function boundaryInventoryCycle(inventory: SectionBoundaryInventory, goals: readonly Placement[], proposed?: Cycle): Cycle | null {
-  if (goals.length !== inventory.goalCorners || new Set(goals.map((goal) => goal.point)).size !== goals.length) return null;
+  if (goals.length > inventory.slots.length || new Set(goals.map((goal) => goal.point)).size !== goals.length) return null;
   const expected: string[] = [];
   for (const slot of inventory.slots) {
-    if (slot.given.length) {
-      const matches = proposed ? slot.given.filter((point) => proposed.includes(point)) : [slot.given[0]];
-      if (matches.length !== 1) return null;
-      expected.push(matches[0]);
-    } else {
-      const matches = goals.filter((goal) => slot.edge && edgeKey(goal.edge) === edgeKey(slot.edge));
-      if (matches.length !== 1) return null;
-      expected.push(matches[0].point);
-    }
+    const given = proposed ? slot.given.filter((point) => proposed.includes(point)) : slot.given.slice(0, 1);
+    const constructed = goals.filter((goal) => slot.edge && edgeKey(goal.edge) === edgeKey(slot.edge) && (!proposed || proposed.includes(goal.point)));
+    const matches = [...new Set([...given, ...constructed.map((goal) => goal.point)])];
+    if (matches.length !== 1) return null;
+    expected.push(matches[0]);
   }
   if (new Set(expected).size !== expected.length) return null;
   if (proposed && factKey({ kind: 'convex-polygon', cycle: proposed }) !== factKey({ kind: 'convex-polygon', cycle: expected }))

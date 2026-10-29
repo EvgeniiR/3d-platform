@@ -66,7 +66,10 @@ describe('determinism', () => {
     async () => {
       const before = new Map<string, Record<string, string>[]>();
       for (const id of SAMPLE)
-        before.set(id, paramsOf(await generateClassVariants(coordinateFixture(LIBRARY.find((t) => t.id === id)!), { count: sweepSize(4, 8) })));
+        before.set(
+          id,
+          paramsOf(await generateClassVariants(coordinateFixture(LIBRARY.find((t) => t.id === id)!), { count: sweepSize(4, 8) })),
+        );
       vi.resetModules();
       const fresh = await import('./classVariants');
       const freshLibrary = (await import('./library')).LIBRARY;
@@ -77,7 +80,9 @@ describe('determinism', () => {
           task: freshLibrary.find((t) => t.id === id)!,
         });
         const active = freshStore.reducer(state, { type: 'set-solution-method', method: 'coordinate' });
-        expect(paramsOf(await fresh.generateClassVariants({ ...active, legacyVariants: true }, { count: sweepSize(4, 8) })), id).toEqual(before.get(id));
+        expect(paramsOf(await fresh.generateClassVariants({ ...active, legacyVariants: true }, { count: sweepSize(4, 8) })), id).toEqual(
+          before.get(id),
+        );
       }
     },
     LONG,
@@ -402,23 +407,26 @@ const PYTHAGOREAN = [
 const SLOW_PYTHAGOREAN = new Set(['school-prism3-skew-diagonals-angle', 'school-box-triangular-section']);
 
 describe('the difficulty of the solution, not only of the answer', () => {
-  it.each(PYTHAGOREAN.filter((id) => DEEP || !SLOW_PYTHAGOREAN.has(id)))('%s keeps its whole intermediate values whole in every variant', async (id) => {
-    const task = LIBRARY.find((t) => t.id === id)!;
-    const state = variantFixture(task);
-    const original = solveAnswer(state, state.solutionMethod);
-    if (!original.ok) throw new Error(original.error);
-    // The default tier asks for 8 variants of each task (a section task costs seconds per variant); `DEEP=1` asks for 30.
-    const result = await generateClassVariants(state, { count: sweepSize(8, 30) });
-    const variants = result.ok ? result.variants : (result.variants ?? []);
-    let checked = 0;
-    for (const variant of variants) {
-      const outcome = solveAnswer(variant.task, state.solutionMethod);
-      if (!outcome.ok) throw new Error(outcome.error);
-      checked += expectWholeValuesStayRational(original.stepLines, outcome.stepLines, `${id} ${JSON.stringify(variant.lengths)}`);
-    }
-    // There is something to compare: the original has whole values on its lines.
-    if (variants.length > 0) expect(checked).toBeGreaterThan(0);
-  });
+  it.each(PYTHAGOREAN.filter((id) => DEEP || !SLOW_PYTHAGOREAN.has(id)))(
+    '%s keeps its whole intermediate values whole in every variant',
+    async (id) => {
+      const task = LIBRARY.find((t) => t.id === id)!;
+      const state = variantFixture(task);
+      const original = solveAnswer(state, state.solutionMethod);
+      if (!original.ok) throw new Error(original.error);
+      // The default tier asks for 8 variants of each task (a section task costs seconds per variant); `DEEP=1` asks for 30.
+      const result = await generateClassVariants(state, { count: sweepSize(8, 30) });
+      const variants = result.ok ? result.variants : (result.variants ?? []);
+      let checked = 0;
+      for (const variant of variants) {
+        const outcome = solveAnswer(variant.task, state.solutionMethod);
+        if (!outcome.ok) throw new Error(outcome.error);
+        checked += expectWholeValuesStayRational(original.stepLines, outcome.stepLines, `${id} ${JSON.stringify(variant.lengths)}`);
+      }
+      // There is something to compare: the original has whole values on its lines.
+      if (variants.length > 0) expect(checked).toBeGreaterThan(0);
+    },
+  );
 
   it('gives a 3 × 4 × 12 box a whole space diagonal in every variant', async () => {
     const state = variantFixture(LIBRARY.find((t) => t.id === 'school-box-diagonal-base')!);

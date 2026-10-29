@@ -1,6 +1,9 @@
 /** Standalone TEST-ONLY compatibility entry; production calls the shared framework directly. */
 import { applyMeasureScale } from '../dimensions';
 import { withStepViews } from '../stepViews';
+import { planeTriple } from '../claim/planes';
+import { selectedDefinitionClosure } from '../rules/figureSources';
+import { matchPointPlaneStrategy } from '../pointPlane/strategies';
 import type { SearchLimits } from '../claim/types';
 import { preparePointPlane, type PointPlaneScopeReason } from '../pointPlane/prepare';
 import { solvePreparedPointPlane, type PointPlaneOutcome } from '../pointPlane/solve';
@@ -11,7 +14,7 @@ export type PointPlanePilotOutcome =
   | Exclude<PointPlaneOutcome, { status: 'outside-framework' | 'unsupported-method' }>
   | { readonly status: 'outside-pilot'; readonly reason: PointPlaneScopeReason };
 
-/** The standalone pilot exercises the original geometric recipe independently of public method competition. */
+/** The standalone pilot keeps its original geometric rule subset. */
 const PILOT_GEOMETRY_RULES = POINT_PLANE_RULES.filter(
   (rule) => !rule.id.startsWith('area.') && !rule.id.startsWith('volume.') && rule.id !== 'distance.from-volume',
 );
@@ -21,11 +24,16 @@ export function solvePointPlanePilot(input: SolveInput, options: { limits?: Part
   if (input.method && input.method !== 'synthetic') return { status: 'outside-pilot', reason: 'method' };
   const prepared = preparePointPlane(input);
   if (prepared.status === 'outside-framework') return { status: 'outside-pilot', reason: prepared.reason };
+  if (prepared.status === 'unsupported-method') return { status: 'outside-pilot', reason: 'method' };
   if (prepared.status !== 'ready') return prepared;
-  if (!['pyramid-square-centre', 'pyramid-square-far'].includes(prepared.strategy.id))
+  // This test-only compatibility boundary retains its original fixture scope; it never prepares a proof world.
+  const closure = selectedDefinitionClosure(prepared.scene, prepared.selected),
+    triple = planeTriple(prepared.source, prepared.question.plane);
+  const legacyScope =
+    closure && triple && matchPointPlaneStrategy(prepared.figure, prepared.scene, closure, prepared.question.point, triple);
+  if (!legacyScope || !['pyramid-square-centre', 'pyramid-square-far'].includes(legacyScope.id))
     return { status: 'outside-pilot', reason: 'configuration' };
-  const geometry = { ...prepared, plans: prepared.plans.filter((plan) => plan.argumentPlan === 'geometry') };
-  const result = solvePreparedPointPlane(geometry, { rules: PILOT_GEOMETRY_RULES, limits: options.limits });
+  const result = solvePreparedPointPlane(prepared, { rules: PILOT_GEOMETRY_RULES, limits: options.limits });
   if (result.status === 'outside-framework' || result.status === 'unsupported-method') return { status: 'outside-pilot', reason: 'method' };
   if (result.status !== 'proved') return result;
   let solution = withStepViews('distance-point-plane', input.slots, {}, result.solution);

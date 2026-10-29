@@ -25,7 +25,7 @@ import { sectionSearchPriority, sectionSearchApproach } from './searchPriority';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import type { Solution, SolveInput } from '../types';
 import { sectionGoalPolicy } from './goalPolicy';
-import { prepareSection, type PreparedSectionTask, type SectionPreparation } from './prepare';
+import type { PreparedSectionTask, SectionPreparation } from './prepare';
 import { SECTION_RULES } from './registry';
 import { createSectionRenderPolicy } from './renderPolicy';
 import { createSectionFinalizer, type SectionFinalization } from './finalize';
@@ -33,6 +33,7 @@ import { DEFAULT_SECTION_AUXILIARIES, type SectionPlanner, type SectionPlanRecip
 import { cycleKey, sectionAreaValue, sectionKindValue } from './goalValue';
 export { sectionAreaValue, sectionKindValue } from './goalValue';
 import { sectionCompetitionAdmission } from './competitionAdmission';
+import { prepareOrdinarySection, solveOrdinarySection } from './ordinary';
 
 export interface SectionSolveOptions {
   /** Complete-candidate objective of the competition; absent means the production teaching weights, null the base control objective. */
@@ -150,6 +151,30 @@ function competeSection<V>(
   )
     return { status: 'outside-framework', reason: 'configuration' };
   const policy = owned?.policy ?? createSectionRenderPolicy(task.plans.map((plan) => plan.snapshot));
+  if (
+    task.plans.some((plan) => {
+      const graph = plan.goalGraph;
+      if (!graph) return false;
+      const root = graph.nodes.find((node) => node.id === graph.roots[0])?.goal;
+      return (
+        task.question.kind !== 'section' ||
+        graph.snapshot !== plan.snapshot.id ||
+        stableKey(graph.context) !== stableKey(task.context) ||
+        graph.publisher.goalPolicy !== sectionGoalPolicy(plan.snapshot, task.context).id ||
+        graph.publisher.presentation !== createSectionRenderPolicy([plan.snapshot]).id ||
+        stableKey(graph.constructors) !== stableKey(plan.snapshot.constructors ?? null) ||
+        graph.roots.length > 1 ||
+        (!root && graph.enumeration !== 'bounded') ||
+        !!(
+          root &&
+          (root.kind !== 'section-area-sq' ||
+            root.plane !== task.question.plane ||
+            factKey({ kind: 'section-boundary', plane: root.plane, cycle: root.cycle }) !== cycleKey(plan.recipe))
+        )
+      );
+    })
+  )
+    return { status: 'outside-framework', reason: 'configuration' };
   if (goalGraph) {
     const { graph } = goalGraph;
     const only = task.plans[0];
@@ -213,65 +238,76 @@ function competeSection<V>(
             : undefined,
       },
       observeCandidates: owned ? undefined : options.observeCandidates,
-      plans: task.plans.map(({ recipe, snapshot }) => ({
+      plans: task.plans.map(({ recipe, snapshot, origin, goalGraph: metricGraph }) => ({
         id: recipe.id,
         searchClass: sectionSearchClass(recipe),
+        searchOrigin: origin,
         searchApproach: scopedByIdentity('section-approach', recipe, () => sectionSearchApproach(recipe, snapshot)),
         searchPriority: sectionSearchPriority(recipe, registry),
         snapshot,
         ...(goalGraph ? { requiredChapters: goalGraph.graph.publisher.requiredChapters } : {}),
-        rules: goalGraph
-          ? owned
-            ? owned.acquire()
-            : goalGraphRules(goalGraph)
-          : scopedByIdentity('section-rules', recipe, () =>
-              focusRules(snapshot, recipe.demands, registry, recipe.ruleIds, {
-                gated: true,
-                backward: task.question.kind === 'section',
-                onDecomposition: (result) =>
-                  planning.set(recipe.id, {
-                    manifest: 'object-obligations-v1',
-                    scopeExamined: result.scopeExamined,
-                    goals: result.obligations.length,
-                    alternatives: result.demands.length,
-                    examined: result.examined,
-                    capHit: result.capHit,
-                    limits: result.limits,
-                    unresolved: result.unresolved.slice(0, 8),
-                    unresolvedCount: result.unresolved.length,
-                  }),
-                inferPolygons: task.question.kind === 'section' ? inferencePolygons(recipe) : undefined,
-                infer:
-                  task.question.kind === 'section-kind' || regularContourPlan(recipe)
-                    ? []
-                    : [
-                        ...registry
-                          .filter((rule) => rule.id === 'source.admit' || rule.id.startsWith('definition.'))
-                          .map((rule) => rule.id),
-                        'metric.pythagoras',
-                        'area.right-triangle',
-                        'area.base-altitude',
-                        'area.equilateral',
-                        ...(recipe.demands.some((demand) => demand.binding.kind === 'metric.isosceles-altitude')
-                          ? []
-                          : ['area.heron' as const]),
-                        'section.area-fan',
-                        'section.area-rectangle',
-                        'section.area-parallel-bases',
-                        'section.area-projection',
-                        'section.polygon-partition',
-                        'section.area-partition',
-                        'section.area-trapezoid-strip',
-                        'section.area-parallelogram',
-                        'section.area-perpendicular-diagonals',
-                      ],
-              }),
-            ),
+        rules: metricGraph
+          ? goalGraphRules({ graph: metricGraph, snapshot, registry }, { gated: true })
+          : goalGraph
+            ? owned
+              ? owned.acquire()
+              : goalGraphRules(goalGraph)
+            : scopedByIdentity('section-rules', recipe, () =>
+                focusRules(snapshot, recipe.demands, registry, recipe.ruleIds, {
+                  gated: true,
+                  backward: task.question.kind === 'section',
+                  onDecomposition: (result) =>
+                    planning.set(recipe.id, {
+                      manifest: 'object-obligations-v1',
+                      scopeExamined: result.scopeExamined,
+                      goals: result.obligations.length,
+                      alternatives: result.demands.length,
+                      examined: result.examined,
+                      capHit: result.capHit,
+                      limits: result.limits,
+                      unresolved: result.unresolved.slice(0, 8),
+                      unresolvedCount: result.unresolved.length,
+                    }),
+                  inferPolygons: task.question.kind === 'section' ? inferencePolygons(recipe) : undefined,
+                  infer:
+                    task.question.kind === 'section-kind' || regularContourPlan(recipe)
+                      ? []
+                      : [
+                          ...registry
+                            .filter((rule) => rule.id === 'source.admit' || rule.id.startsWith('definition.'))
+                            .map((rule) => rule.id),
+                          'metric.pythagoras',
+                          'area.right-triangle',
+                          'area.base-altitude',
+                          'area.equilateral',
+                          ...(recipe.demands.some((demand) => demand.binding.kind === 'metric.isosceles-altitude')
+                            ? []
+                            : ['area.heron' as const]),
+                          'section.area-fan',
+                          'section.area-rectangle',
+                          'section.area-parallel-bases',
+                          'section.area-projection',
+                          'section.polygon-partition',
+                          'section.area-partition',
+                          'section.area-trapezoid-strip',
+                          'section.area-parallelogram',
+                          'section.area-perpendicular-diagonals',
+                        ],
+                }),
+              ),
         planning: planning.get(recipe.id),
         // Equal facts can have different shared ancestors; compare deferred producers as well.
         producers: 'first-then-all',
         goal: (claim) => readValue(recipe, claim) !== null,
         goalPolicy: owned?.goalPolicy ?? sectionGoalPolicy(snapshot, task.context),
+        ...(!owned && !goalGraph
+          ? {
+              adoptSnapshot: (adopted: ProofSnapshot) => ({
+                goalPolicy: sectionGoalPolicy(adopted, task.context),
+                renderPolicy: createSectionRenderPolicy([adopted]),
+              }),
+            }
+          : {}),
       })),
       context: task.context,
       authority: SECTION_AUTHORITY,
@@ -292,13 +328,15 @@ function competeSection<V>(
       gaps: (finalized) => (finalized as SectionFinalization).gaps,
     });
   const searched = owned ? owned.run(runCompetition) : runCompetition();
+  const incomplete =
+    goalGraph?.graph.enumeration === 'bounded' ||
+    task.plans.some((plan) => plan.goalGraph?.enumeration === 'bounded') ||
+    task.generation?.some((stage) => stage.capHit) ||
+    [...planning.values()].some((stage) => stage.capHit);
   const result =
-    searched.status === 'proved' &&
-    (goalGraph?.graph.enumeration === 'bounded' ||
-      task.generation?.some((stage) => stage.capHit) ||
-      [...planning.values()].some((stage) => stage.capHit))
+    searched.status === 'proved' && incomplete
       ? { ...searched, search: 'bounded' as const }
-      : searched.status === 'not-found' && searched.reason === 'closure-exhausted' && goalGraph?.graph.enumeration === 'bounded'
+      : searched.status === 'not-found' && searched.reason === 'closure-exhausted' && incomplete
         ? { ...searched, reason: 'budget' as const }
         : searched;
   if (result.status !== 'proved') return result;
@@ -320,6 +358,7 @@ function competeSection<V>(
   }
 }
 export function solvePreparedSection(task: PreparedSectionTask, options: SectionSolveOptions = {}): SectionOutcome {
+  if (task.ordinary) return solveOrdinarySection(task, options) as SectionOutcome;
   if (task.question.kind === 'section') {
     const result = competeSection(task, options, sectionAreaValue, radEq);
     return result.status === 'proved' || result.status === 'render-error'
@@ -335,6 +374,6 @@ export function solveSection(input: SolveInput, kind: 'section', options: Sectio
 export function solveSection(input: SolveInput, kind: 'section-kind', options: SectionInputOptions): SectionKindOutcome;
 export function solveSection(input: SolveInput, kind: SectionPlanRecipe['question']['kind'], options: SectionInputOptions): SectionOutcome;
 export function solveSection(input: SolveInput, kind: SectionPlanRecipe['question']['kind'], options: SectionInputOptions): SectionOutcome {
-  const task = prepareSection(input, kind, options.planners);
+  const task = prepareOrdinarySection(input, kind);
   return task.status === 'ready' ? solvePreparedSection(task, options) : task;
 }

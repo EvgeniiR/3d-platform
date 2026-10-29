@@ -201,7 +201,7 @@ test('the first visit and a reload both give a neutral workspace', { tag: '@smok
     await expect(page.locator('.column--left [data-figure-route]').first(), stage).toHaveAttribute('data-figure-route', 'overview');
     // And the solution is not shown before it is asked for.
     await expect(page.locator('.answer__value'), stage).toHaveCount(0);
-    await expectMethod(page, 'coordinate');
+    await expectMethod(page, 'synthetic');
     await expect(page.locator('.step'), stage).toHaveCount(0);
     await expect(walkthroughEntry(page), stage).toBeDisabled();
     const variants = page.getByRole('button', { name: 'Варианты задачи', exact: true });

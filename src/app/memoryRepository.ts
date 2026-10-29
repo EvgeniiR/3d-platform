@@ -1,6 +1,7 @@
+import { encodeOutboxOperation } from './documentPayload';
 import { tr } from '../i18n/messages';
 import type { AppLocale } from '../i18n/locale';
-import { envelopeDocument, type DocumentEnvelope, type DocumentState } from './document';
+import { envelopeDocument, type DocumentEnvelope, type ReadDocumentEnvelope, type DocumentState } from './document';
 import type { DraftHistoryRecord } from './history';
 import {
   isAccountPersistenceScope,
@@ -31,11 +32,13 @@ import {
   putDraftOperation,
   putOperation,
   recoveryView,
+  readOutboxOperation,
   rejectedEntry,
   resolveDurability,
   retryOperation,
   sceneTitleKey,
   storedTitleKey,
+  storedEnvelope,
   unreadableOrder,
   usedTitleKeys,
   type NewOutboxOperation,
@@ -48,13 +51,13 @@ import {
  * obeys, taken from `repositoryPolicy.ts`.
  */
 interface MemoryNamespace {
-  draft: DocumentEnvelope | null;
+  draft: DocumentEnvelope<unknown> | null;
   draftHistory: DraftHistoryRecord | null;
   draftSynced: CloudSyncPoint | null;
-  scenes: Map<string, DocumentEnvelope>;
-  recovery: DocumentEnvelope[];
+  scenes: Map<string, DocumentEnvelope<unknown>>;
+  recovery: DocumentEnvelope<unknown>[];
   unreadable: ShelvedUnreadable[];
-  outbox: OutboxOperation[];
+  outbox: OutboxOperation<DocumentEnvelope<unknown>>[];
   outboxSequence: number;
   rejected: RejectedOperation[];
   synced: Map<string, CloudSyncPoint>;
@@ -110,17 +113,17 @@ export class MemorySceneRepository implements SceneRepository {
   private enqueue(operation: NewOutboxOperation): void {
     if (operation.operation === 'put-draft') this.data.outbox = this.data.outbox.filter((queued) => !isSupersededByDraft(queued));
     this.data.outboxSequence += 1;
-    this.data.outbox.push({ ...operation, id: this.data.outboxSequence } as OutboxOperation);
+    this.data.outbox.push(encodeOutboxOperation({ ...operation, id: this.data.outboxSequence } as OutboxOperation));
   }
 
-  private shelve(envelope: DocumentEnvelope): void {
+  private shelve(envelope: DocumentEnvelope<unknown>): void {
     const plan = planRecoveryShelving(this.data.recovery, envelope);
     if (!plan) return;
     const kept = this.data.recovery.filter((item) => !plan.remove.includes(item));
-    this.data.recovery = plan.saved ? [...kept, plan.saved] : kept;
+    this.data.recovery = plan.saved ? [...kept, storedEnvelope(plan.saved)] : kept;
   }
 
-  async getDraft(): Promise<DocumentEnvelope | null> {
+  async getDraft(): Promise<ReadDocumentEnvelope | null> {
     const draft = this.data.draft;
     const checked = checkFormat(draft);
     if (draft && checked?.incompatible) {
@@ -130,7 +133,7 @@ export class MemorySceneRepository implements SceneRepository {
     }
     return checked;
   }
-  async listUnreadableDrafts(): Promise<DocumentEnvelope[]> {
+  async listUnreadableDrafts(): Promise<ReadDocumentEnvelope[]> {
     return [...this.data.unreadable].sort(unreadableOrder).map((item) => ({ ...item.envelope, incompatible: true as const }));
   }
   async discardUnreadableDraft(documentId: string): Promise<void> {
@@ -146,7 +149,7 @@ export class MemorySceneRepository implements SceneRepository {
   async saveDraft(document: DocumentState): Promise<DocumentEnvelope> {
     this.writable();
     const envelope = envelopeDocument(document, this.data.draft ?? undefined);
-    this.data.draft = envelope;
+    this.data.draft = storedEnvelope(envelope);
     if (this.isAccount) this.enqueue(putDraftOperation(envelope));
     return envelope;
   }
@@ -154,19 +157,19 @@ export class MemorySceneRepository implements SceneRepository {
     this.writable();
     if (this.data.draft) this.shelve(this.data.draft);
     const envelope = envelopeDocument(document);
-    this.data.draft = envelope;
+    this.data.draft = storedEnvelope(envelope);
     // `draftSynced` describes the row of the cloud draft, and replacing it with another
     // document's content is an ordinary write to the same row; there is nothing to reset.
     if (this.isAccount) this.enqueue(putDraftOperation(envelope));
     return envelope;
   }
-  async getScene(documentId: string): Promise<DocumentEnvelope | null> {
+  async getScene(documentId: string): Promise<ReadDocumentEnvelope | null> {
     return checkFormat(this.data.scenes.get(documentId) ?? null);
   }
-  async findSceneByTitle(title: string): Promise<DocumentEnvelope | null> {
+  async findSceneByTitle(title: string): Promise<ReadDocumentEnvelope | null> {
     const key = sceneTitleKey(title);
     if (!key) return null;
-    return [...this.data.scenes.values()].find((item) => storedTitleKey(item) === key) ?? null;
+    return checkFormat([...this.data.scenes.values()].find((item) => storedTitleKey(item) === key) ?? null);
   }
   async suggestUniqueSceneTitle(title: string, excludeDocumentId?: string, forceSuffix = false): Promise<string> {
     return nextUniqueTitle(title, usedTitleKeys([...this.data.scenes.values()], excludeDocumentId), forceSuffix);
@@ -187,13 +190,13 @@ export class MemorySceneRepository implements SceneRepository {
     const match = title ? [...this.data.scenes.values()].find((item) => storedTitleKey(item) === sceneTitleKey(title)) : undefined;
     if (match && match.documentId !== document.documentId) {
       if (!overwrite || overwrite.documentId !== match.documentId || overwrite.revision !== match.revision) {
-        throw new SceneTitleConflictError(match);
+        throw new SceneTitleConflictError(checkFormat(match));
       }
       this.data.scenes.delete(match.documentId);
       if (this.isAccount) this.enqueue(deleteOperation(match.documentId, this.data.synced.get(match.documentId)?.seq ?? null));
     }
     const envelope = envelopeDocument(titledDocument, current);
-    this.data.scenes.set(document.documentId, envelope);
+    this.data.scenes.set(document.documentId, storedEnvelope(envelope));
     if (this.isAccount) this.enqueue(putOperation(envelope));
     return envelope;
   }
@@ -204,7 +207,7 @@ export class MemorySceneRepository implements SceneRepository {
     if (this.isAccount) this.enqueue(deleteOperation(documentId, synced?.seq ?? null));
   }
   async pendingOperations(limit = 50): Promise<OutboxOperation[]> {
-    return firstOperations(this.data.outbox, limit);
+    return firstOperations(this.data.outbox, limit).map(readOutboxOperation);
   }
   async completeOperation(id: number): Promise<void> {
     this.data.outbox = this.data.outbox.filter((item) => item.id !== id);
@@ -226,8 +229,8 @@ export class MemorySceneRepository implements SceneRepository {
     if (!entry) return;
     this.data.rejected = this.data.rejected.filter((item) => item.id !== id);
     const operation = retryOperation(entry, {
-      draft: this.data.draft,
-      scene: this.data.scenes.get(entry.documentId) ?? null,
+      draft: checkFormat(this.data.draft),
+      scene: checkFormat(this.data.scenes.get(entry.documentId) ?? null),
     });
     if (operation) this.enqueue(operation);
   }
@@ -235,7 +238,7 @@ export class MemorySceneRepository implements SceneRepository {
     return new Set(this.data.outbox.filter((item) => item.operation !== 'put-draft').map((item) => item.documentId));
   }
   async acceptRemoteScene(envelope: DocumentEnvelope, seq: number): Promise<void> {
-    this.data.scenes.set(envelope.documentId, envelope);
+    this.data.scenes.set(envelope.documentId, storedEnvelope(envelope));
     this.data.synced.set(envelope.documentId, { documentId: envelope.documentId, revision: envelope.revision, seq });
   }
   async removeRemoteScene(documentId: string): Promise<void> {
@@ -243,13 +246,13 @@ export class MemorySceneRepository implements SceneRepository {
     this.data.synced.delete(documentId);
   }
   async acceptRemoteDraft(envelope: DocumentEnvelope, seq: number): Promise<void> {
-    this.data.draft = envelope;
+    this.data.draft = storedEnvelope(envelope);
     this.data.draftSynced = { documentId: envelope.documentId, revision: envelope.revision, seq };
   }
-  async preserveDraftRecovery(envelope: DocumentEnvelope): Promise<void> {
+  async preserveDraftRecovery(envelope: ReadDocumentEnvelope): Promise<void> {
     this.shelve(envelope);
   }
-  async preserveSceneRecovery(envelope: DocumentEnvelope): Promise<void> {
+  async preserveSceneRecovery(envelope: ReadDocumentEnvelope): Promise<void> {
     this.shelve(envelope);
   }
   async draftSyncedPoint(): Promise<CloudSyncPoint | null> {
@@ -286,13 +289,13 @@ export class MemorySceneRepository implements SceneRepository {
         : null,
     );
   }
-  async listAllScenes(): Promise<DocumentEnvelope[]> {
+  async listAllScenes(): Promise<ReadDocumentEnvelope[]> {
     return [...this.data.scenes.values()].map((scene) => checkFormat(scene)!).sort(byRecency);
   }
   async listScenes(cursor: string | null = null, limit = 50): Promise<ScenePage> {
     return pageOf(await this.listAllScenes(), cursor, limit);
   }
-  async listRecovery(limit = 5): Promise<DocumentEnvelope[]> {
+  async listRecovery(limit = 5): Promise<ReadDocumentEnvelope[]> {
     return recoveryView(this.data.recovery, limit).map((item) => checkFormat(item)!);
   }
   async storageUsage(): Promise<StorageUsage | null> {

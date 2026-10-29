@@ -1,3 +1,10 @@
+import { appLocale } from '../../i18n/locale';
+import { allocateRenderNames } from '../claim/renderGraph';
+import { currentRenderNamePins, proofRenderSource } from '../claim/render';
+import { createTeachingTemplate } from './teachingTemplate';
+import { faceTraceTeachingModel } from './faceTraceTeaching';
+import { projectedPolygonAreaTeachingPhases } from './projectedPolygonAreaTeaching';
+import { composeSectionTeachingPhases, sectionTeachingPhase, sectionTeachingPhaseKind, type SectionTeachingPhase } from './teachingPhases';
 import { sectionAreaIdentityFold } from '../templates/sectionAreas';
 import { sectionSemanticNoteEnvelope } from '../templates/sectionSemantic';
 import { genericSectionPartitions, genericSectionPriority } from './genericPresentation';
@@ -8,15 +15,15 @@ import { perpendicularOffsetLengthNoteProfile } from '../templates/perpendicular
 import { RAD_ONE, radDiv, radEq, radFromInt, type Rad } from '../../math/rad';
 import { radToPlain, radToTex } from '../../math/format';
 import { formatPlane, readPlaneRef } from '../../model/planeRef';
-import { planeReference, planeTriple } from '../claim/planes';
+import { planeReference, planeTriple, planeDependencies } from '../claim/planes';
 import { sectionIncidenceNoteProfile, sectionPointLabelBound } from '../templates/sectionIncidence';
 import { sectionRatiosNoteProfile } from '../templates/sectionRatios';
 import { incidenceSeparationNoteProfile } from '../templates/incidenceSeparation';
 import { projectionDivisionNoteProfile } from '../templates/projectionDivision';
 import { positionNoteProfile } from '../templates/positions';
-import { factKey, isImmutableData } from '../claim/identity';
+import { factKey, isImmutableData, stableKey } from '../claim/identity';
 import { figureFaces } from '../claim/sectionTruth';
-import type { Application, ProofSnapshot, RenderBlock, RenderPolicy, ReplayedProof } from '../claim/types';
+import type { Application, NamingContext, ProofSnapshot, RenderBlock, RenderPolicy, ReplayedProof } from '../claim/types';
 import { SECTION_INCIDENCE_RULES } from '../rules/sectionIncidence';
 import { sectionCapability } from '../rules/sectionSources';
 import { SECTION_RATIO_RULES } from '../rules/sectionRatios';
@@ -30,7 +37,7 @@ import { generalDefinitionsNoteProfile } from '../templates/generalDefinitions';
 import { cosineLengthNoteProfile } from '../templates/cosineLength';
 import { solidMeasuresNoteProfile } from '../templates/solidMeasures';
 import { midpointSectionTeachingModel } from './midpointSectionTeaching';
-import { sectionTeachingModel, teachingGroups, teachingPartitions } from './teachingModel';
+import { sectionTeachingModel, type SectionTeachingModel } from './teachingModel';
 
 const CORNER_RULES = new Set<string>(
   [...SECTION_INCIDENCE_RULES, ...SECTION_RATIO_RULES].map((rule) => rule.id).filter((id) => id !== 'section.scale-length'),
@@ -199,6 +206,8 @@ const SHARED_NOTES: Readonly<Record<string, readonly [prose: number, pointSlots?
   'metric.right-triangle-offset-altitude': [245],
   'metric.pythagoras-converse': [207],
   'metric.isosceles-altitude': [165],
+  'square.diagonals': [100],
+  'square.diagonal-directions': [113, 4],
   'metric.foot-line-lengths': [226],
   'angle.cosine': [114],
   'angle.equilateral': [140],
@@ -348,7 +357,7 @@ function splitSectionBlock(
 ): readonly (readonly string[])[] {
   const consumed = profile ? undefined : consumedSlots(proof);
   const apps = block.applications;
-  const rows = apps.map((app) => (profile ? profile.rows(app) : sectionFormulaProfile(app, consumed!, proof)));
+  const rows = apps.map((app) => (profile ? profile.rows(app) : sectionFormulaProfile(app, consumed!, proof, snapshot)));
   if (rows.some((n) => !Number.isSafeInteger(n) || n < 0 || n > 9)) throw new Error('Section fragment exceeds its row budget');
   const notes = apps.map((app) => (profile ? profile.note(app) : sectionNoteEnvelope(app, snapshot, proof)));
   // Minimise contiguous blocks without moving a dependency or stranding a zero-row explanation.
@@ -495,6 +504,8 @@ function nativeKindPartitions(
 
 /** All decisions use exact rule/binding structure and label-size bounds, independent of locale. */
 export function sectionNoteEnvelope(app: Application, snapshot: ProofSnapshot, proof: ReplayedProof): number {
+  if (app.binding.kind === 'regular.diameter-incidence')
+    return 140 + [app.binding.centre, ...app.binding.diameter].reduce((sum, point) => sum + sectionPointLabelBound(snapshot, point), 0);
   if (app.binding.kind === 'section.area-goal' || (app.binding.kind === 'section.area-fan' && app.binding.triangles.length === 1)) return 0;
   return (
     areaCarrierNoteProfile(app) ??
@@ -512,7 +523,174 @@ export function sectionNoteEnvelope(app: Application, snapshot: ProofSnapshot, p
   );
 }
 
-export function createSectionRenderPolicy(snapshots: readonly ProofSnapshot[]): RenderPolicy {
+type SectionPartitions = readonly (readonly string[])[];
+type SelectedSectionPresentation =
+  | { readonly kind: 'generic' }
+  | {
+      readonly kind: 'semantic';
+      readonly partitions: SectionPartitions;
+      readonly stageOf: ReadonlyMap<string, number>;
+      readonly model?: SectionTeachingModel;
+      readonly phases?: readonly SectionTeachingPhase[];
+    };
+
+function semanticPresentation(
+  partitions: SectionPartitions,
+  model?: SectionTeachingModel,
+): Extract<SelectedSectionPresentation, { kind: 'semantic' }> {
+  return {
+    kind: 'semantic',
+    partitions,
+    model,
+    stageOf: model?.stageOf ?? new Map(partitions.flatMap((stage, index) => stage.map((id) => [id, index] as const))),
+  };
+}
+
+/** An explicit partition keeps its owned boundaries through later grouping and splitting. */
+function selectedPartitions(block: RenderBlock, partitions: SectionPartitions): SectionPartitions {
+  const ids = new Set(block.applications.map((app) => app.id));
+  const stages = partitions.filter((stage) => stage.some((id) => ids.has(id)));
+  if (!stages.length || !stages.every((stage) => stage.every((id) => ids.has(id))))
+    throw Error('Incomplete union of selected section presentation stages');
+  return stages;
+}
+
+// Only semantic models and structural envelopes are retained. Names and localized
+// strings are produced later by templates, independently of this policy's lifetime.
+const lazy = <T>(read: () => T): (() => T) => {
+  let ready = false;
+  let value: T;
+  return () => {
+    if (!ready) {
+      value = read();
+      ready = true;
+    }
+    return value;
+  };
+};
+const describeSectionPresentation = (proof: ReplayedProof, snapshot: ProofSnapshot, fixedNames: Readonly<Record<string, string>>) => {
+  const consumed = lazy(() => consumedSlots(proof));
+  const rowCounts = new Map<Application, number>(),
+    noteBounds = new Map<Application, number>();
+  const memoNumber = (values: Map<Application, number>, app: Application, read: () => number) => {
+    const known = values.get(app);
+    if (known !== undefined) return known;
+    const value = read();
+    values.set(app, value);
+    return value;
+  };
+  const profile: SectionProofProfile = {
+    capability: lazy(() => sectionCapability(snapshot)),
+    rows: (app) => memoNumber(rowCounts, app, () => sectionFormulaProfile(app, consumed(), proof, snapshot)),
+    note: (app) => memoNumber(noteBounds, app, () => sectionNoteEnvelope(app, snapshot, proof)),
+  };
+  const midpoint = lazy(() => midpointSectionTeachingModel(snapshot, proof)),
+    teaching = lazy(() => sectionTeachingModel(snapshot, proof));
+  // Resolve precedence once: every rendering operation uses the partition that
+  // actually won, rather than another model that happens to recognize this proof.
+  const admit = (model: SectionTeachingModel): SelectedSectionPresentation => {
+    const { graph, scene } = proofRenderSource(snapshot, proof),
+      names = allocateRenderNames(graph, scene, fixedNames);
+    const naming: NamingContext = {
+      names,
+      point: (id) => ({ id, name: names[id], position: proof.points[id] }),
+      plane: (id) => planeDependencies(snapshot, id).map((point) => ({ id: point, name: names[point], position: proof.points[point] })),
+      planeRef: (id) => planeReference(snapshot.planes[id]),
+      forApplication: () => naming,
+    };
+    const template = createTeachingTemplate(snapshot, proof, model);
+    const stages = model.stages.filter((stage) => {
+      try {
+        graph.checkIntroductions(stage.applications, true);
+        template(
+          {
+            id: stage.id,
+            applications: proof.applications.filter((app) => stage.applications.includes(app.id)),
+            dependsOn: [],
+            grouped: true,
+          },
+          naming,
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    const complete = model.stageOf.size === proof.applications.length;
+    if (complete && stages.length === model.stages.length)
+      return semanticPresentation(
+        model.stages.map((stage) => stage.applications),
+        model,
+      );
+    const phases =
+      model.phases ??
+      model.stages.map((stage) =>
+        sectionTeachingPhase(proof, stage.id, sectionTeachingPhaseKind(snapshot, proof, stage.applications), 'compact', stage.applications),
+      );
+    const composed = composeSectionTeachingPhases(snapshot, proof, { ...model, stages, phases }, profile.rows, profile.note);
+    return { ...semanticPresentation(composed.partitions, composed.model), phases: composed.phases };
+  };
+  const presentation = lazy((): SelectedSectionPresentation => {
+    const model = midpoint() ?? (snapshot.section?.kind === 'section-kind' ? teaching() : null);
+    if (model) return admit(model);
+    const native = nativeEdgeTrianglePartitions(snapshot, proof, profile) ?? nativeKindPartitions(snapshot, proof, profile);
+    if (native) return semanticPresentation(native);
+    const areaModel = teaching();
+    if (areaModel) return admit(areaModel);
+    const partial = projectedPolygonAreaTeachingPhases(snapshot, proof) ?? faceTraceTeachingModel(snapshot, proof);
+    if (!partial?.stages.length) return { kind: 'generic' };
+    return admit(partial);
+  });
+  return { profile, presentation };
+};
+
+const sectionPresentations = new WeakMap<
+  ReplayedProof,
+  WeakMap<ProofSnapshot, Map<string, ReturnType<typeof describeSectionPresentation>>>
+>();
+
+/** The partition, emitter and ready-stage order share one snapshot and allocated-name selection. */
+export function selectedSectionPresentation(
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+  fixedNames: Readonly<Record<string, string>> = {},
+) {
+  if (snapshot.id !== proof.snapshot) throw Error('Section presentation has a foreign snapshot');
+  const create = () => {
+    const value = describeSectionPresentation(proof, snapshot, fixedNames);
+    // Resolve while the cache key's locale is active, not after a caller changes it.
+    value.presentation();
+    return value;
+  };
+  if (!isImmutableData(proof) || !isImmutableData(snapshot)) return create();
+  let bySnapshot = sectionPresentations.get(proof);
+  if (!bySnapshot) {
+    bySnapshot = new WeakMap();
+    sectionPresentations.set(proof, bySnapshot);
+  }
+  let byNames = bySnapshot.get(snapshot);
+  if (!byNames) {
+    byNames = new Map();
+    bySnapshot.set(snapshot, byNames);
+  }
+  const key = `${appLocale()}:${stableKey(fixedNames)}:${stableKey(currentRenderNamePins() ?? null)}`,
+    known = byNames.get(key);
+  if (known) return known;
+  const value = create();
+  byNames.set(key, value);
+  return value;
+}
+
+const namedPolicies = new WeakMap<RenderPolicy, (names: Readonly<Record<string, string>>) => RenderPolicy>();
+/** Preserve external policies; only this registered section policy can rebuild its naming-sensitive admission. */
+export function sectionPolicyForNames(policy: RenderPolicy, names: Readonly<Record<string, string>>): RenderPolicy {
+  return Object.keys(names).length ? (namedPolicies.get(policy)?.(names) ?? policy) : policy;
+}
+
+export function createSectionRenderPolicy(
+  snapshots: readonly ProofSnapshot[],
+  fixedNames: Readonly<Record<string, string>> = {},
+): RenderPolicy {
   if (!snapshots.length || snapshots.some((s) => !s.section)) throw new Error('Section render policy needs admitted section snapshots');
   const byId = new Map(snapshots.map((s) => [s.id, s]));
   const selected = (proof: ReplayedProof) => {
@@ -520,76 +698,30 @@ export function createSectionRenderPolicy(snapshots: readonly ProofSnapshot[]): 
     if (!snapshot) throw new Error('Section render proof is outside its admitted plans');
     return snapshot;
   };
-  // Only semantic models and structural envelopes are retained. Names and localized
-  // strings are produced later by templates, independently of this policy's lifetime.
-  const lazy = <T>(read: () => T): (() => T) => {
-    let ready = false;
-    let value: T;
-    return () => {
-      if (!ready) {
-        value = read();
-        ready = true;
-      }
-      return value;
-    };
-  };
-  const describe = (proof: ReplayedProof, snapshot: ProofSnapshot) => {
-    const consumed = lazy(() => consumedSlots(proof));
-    const rowCounts = new Map<Application, number>(),
-      noteBounds = new Map<Application, number>();
-    const memoNumber = (values: Map<Application, number>, app: Application, read: () => number) => {
-      const known = values.get(app);
-      if (known !== undefined) return known;
-      const value = read();
-      values.set(app, value);
-      return value;
-    };
-    const profile: SectionProofProfile = {
-      capability: lazy(() => sectionCapability(snapshot)),
-      rows: (app) => memoNumber(rowCounts, app, () => sectionFormulaProfile(app, consumed(), proof)),
-      note: (app) => memoNumber(noteBounds, app, () => sectionNoteEnvelope(app, snapshot, proof)),
-    };
-    return {
-      profile,
-      midpoint: lazy(() => midpointSectionTeachingModel(snapshot, proof)),
-      teaching: lazy(() => sectionTeachingModel(snapshot, proof)),
-      nativeEdge: lazy(() => nativeEdgeTrianglePartitions(snapshot, proof, profile)),
-      nativeKind: lazy(() => nativeKindPartitions(snapshot, proof, profile)),
-    };
-  };
-  const descriptions = new WeakMap<ReplayedProof, ReturnType<typeof describe>>();
-  const description = (proof: ReplayedProof) => {
-    const snapshot = selected(proof);
-    if (!isImmutableData(proof) || !isImmutableData(snapshot)) return describe(proof, snapshot);
-    const known = descriptions.get(proof);
-    if (known) return known;
-    const value = describe(proof, snapshot);
-    descriptions.set(proof, value);
-    return value;
-  };
-  return Object.freeze({
+  const description = (proof: ReplayedProof) => selectedSectionPresentation(selected(proof), proof, fixedNames);
+  const policy: RenderPolicy = Object.freeze({
     id: `section-semantic-groups-v1:${[...byId.keys()].sort().join('|')}`,
     priority(applications: readonly Application[], proof: ReplayedProof) {
-      const analysis = description(proof);
-      if (analysis.midpoint() || analysis.teaching() || analysis.nativeEdge() || analysis.nativeKind()) return 0;
-      return genericSectionPriority(applications, proof);
+      const presentation = description(proof).presentation();
+      if (presentation.kind === 'generic') return genericSectionPriority(applications, proof);
+      const stages = applications.map((app) => presentation.stageOf.get(app.id));
+      if (!stages.length || stages.some((stage) => stage === undefined)) throw Error('Section presentation priority has no owned stage');
+      // A contracted union starts at its earliest owned stage. Dependencies still
+      // decide readiness; this rank only orders blocks that are already ready.
+      return Math.min(...(stages as number[]));
     },
     partition(proof: ReplayedProof) {
       const snapshot = selected(proof),
-        analysis = description(proof);
-      return (
-        analysis.midpoint()?.stages.map((stage) => stage.applications) ??
-        (snapshot.section?.kind === 'section-kind' ? analysis.teaching()?.stages.map((stage) => stage.applications) : null) ??
-        analysis.nativeEdge() ??
-        analysis.nativeKind() ??
-        analysis.teaching()?.stages.map((stage) => stage.applications) ??
-        genericSectionPartitions(snapshot, proof, analysis.profile.rows, analysis.profile.note)
-      );
+        analysis = description(proof),
+        presentation = analysis.presentation();
+      return presentation.kind === 'semantic'
+        ? presentation.partitions
+        : genericSectionPartitions(snapshot, proof, analysis.profile.rows, analysis.profile.note);
     },
     group(blocks: readonly RenderBlock[], proof: ReplayedProof) {
       const analysis = description(proof),
-        teaching = analysis.midpoint() ?? analysis.teaching();
-      if (teaching) return teachingGroups(blocks, teaching);
+        presentation = analysis.presentation();
+      if (presentation.kind === 'semantic') return blocks.map((block) => block.applications.map((app) => app.id));
       const homothetic = homotheticGroups(selected(proof), proof, blocks, analysis.profile);
       if (homothetic) return homothetic;
       const snapshot = selected(proof),
@@ -673,9 +805,25 @@ export function createSectionRenderPolicy(snapshots: readonly ProofSnapshot[]): 
     },
     split(block: RenderBlock, proof: ReplayedProof) {
       const analysis = description(proof),
-        teaching = analysis.midpoint() ?? analysis.teaching();
-      if (teaching) return teachingPartitions(block, teaching);
+        presentation = analysis.presentation();
+      if (presentation.kind === 'semantic') {
+        const parts = selectedPartitions(block, presentation.partitions);
+        if (!presentation.phases) return parts;
+        const compact = presentation.model?.stages ?? [];
+        return parts.flatMap((ids) =>
+          compact.some((stage) => stage.applications.length === ids.length && ids.every((id) => stage.applications.includes(id)))
+            ? [ids]
+            : splitSectionBlock(
+                { ...block, applications: block.applications.filter((app) => ids.includes(app.id)) },
+                proof,
+                selected(proof),
+                analysis.profile,
+              ),
+        );
+      }
       return splitSectionBlock(block, proof, selected(proof), analysis.profile);
     },
   });
+  namedPolicies.set(policy, (names) => createSectionRenderPolicy([...byId.values()], names));
+  return policy;
 }

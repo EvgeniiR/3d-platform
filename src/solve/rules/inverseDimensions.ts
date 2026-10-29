@@ -1,6 +1,6 @@
 /** Inverse box dimensions consume the authored diagonals and the native right angles. */
 import { radAdd, radDiv, radFromInt, radSign, radSub, type Rad } from '../../math/rad';
-import type { Claim, FigureSource, LineRef, ProofSnapshot } from '../claim/types';
+import type { Claim, ClaimPattern, FigureSource, LineRef, ProofSnapshot } from '../claim/types';
 import { validateFigureSource } from './figureSources';
 import { findClaim, line, makeRule, orthogonal, result, sameLine } from './pilotIncidence';
 
@@ -26,7 +26,7 @@ export function boxAxisDirectedEdges(box: Box, axis: 0 | 1 | 2): readonly LineRe
             ] as LineRef[]),
       );
 }
-const boxAxisEdges = (box: Box, axis: 0 | 1 | 2): readonly LineRef[] => boxAxisDirectedEdges(box, axis).map((edge) => line(...edge));
+export const boxAxisEdges = (box: Box, axis: 0 | 1 | 2): readonly LineRef[] => boxAxisDirectedEdges(box, axis).map((edge) => line(...edge));
 /** This finite list names only actual active givens, never resolved edges. */
 export function inverseBoxInputs(box: Box): readonly LineRef[] {
   const b = box.bottom,
@@ -44,12 +44,33 @@ export function inverseBoxInputs(box: Box): readonly LineRef[] {
       return [];
   }
 }
+/** The original inverse theorem owns both its open roles and its checked ordered premises. */
+export function inverseBoxEdgeRoles(
+  box: Box,
+  lengths: readonly ClaimPattern[] = inverseBoxInputs(box).map((segment) => ({ kind: 'length-sq', segment })),
+): readonly ClaimPattern[] {
+  const [x, y, z] = boxAxes(box);
+  return [orthogonal(x, y), orthogonal(x, z), orthogonal(y, z), ...lengths];
+}
 function admitted(snapshot: ProofSnapshot): Box | null {
   const box = validateFigureSource(snapshot);
   return box?.kind === 'box' && box.mode !== 'edges' && box.mode === box.given?.mode ? box : null;
 }
 export const inverseBoxEdge = makeRule({
   id: 'inverse.box-edge',
+  theorem: { outputKinds: ['length-sq'], reads: ['orthogonal-directions', 'length-sq'] },
+  backwardKinds: ['length-sq'],
+  *backward(view) {
+    const box = view.snapshot.figure;
+    if (view.goal.kind !== 'length-sq' || box?.kind !== 'box' || box.mode === 'edges') return;
+    const target = view.goal.segment;
+    for (const axis of [0, 1, 2] as const) {
+      if (!view.spend()) return;
+      if (box.mode === 'space-diagonal' && axis !== 2) continue;
+      if (boxAxisEdges(box, axis).some((segment) => sameLine(segment, target)))
+        yield { binding: { kind: 'inverse.box-edge', axis }, premises: inverseBoxEdgeRoles(box), conditions: ['positive-lengths'] };
+    }
+  },
   family: 'planimetry',
   chapter: 'polyhedra',
   cost: 3,
@@ -65,12 +86,11 @@ export const inverseBoxEdge = makeRule({
   hypotheses(snapshot, binding, facts) {
     const box = admitted(snapshot);
     if (!box || (box.mode === 'space-diagonal' && binding.axis !== 2) || ![0, 1, 2].includes(binding.axis)) return null;
-    const [x, y, z] = boxAxes(box);
     const lengths = inverseBoxInputs(box).map((segment) =>
       findClaim(facts, 'length-sq', (c) => sameLine(c.segment, segment) && radSign(c.value) > 0),
     );
     return lengths.every((c): c is Extract<Claim, { kind: 'length-sq' }> => !!c)
-      ? [orthogonal(x, y), orthogonal(x, z), orthogonal(y, z), ...lengths]
+      ? (inverseBoxEdgeRoles(box, lengths) as readonly Claim[])
       : null;
   },
   conclude(snapshot, binding, premises) {

@@ -24,7 +24,13 @@ type Transition = readonly [number, number];
 /** Each branch reconstructs its own proof requests; a failed construction never contaminates a rival. */
 export function sourceTraceSectionBoundaries(
   input: Parameters<SectionPlanner>[0],
-  options: { maxStates?: number; maxPlans?: number; maxTransitionAlternatives?: number; maxAuxiliaries?: number } = {},
+  options: {
+    maxStates?: number;
+    maxPlans?: number;
+    maxTransitionAlternatives?: number;
+    maxAuxiliaries?: number;
+    spend?: () => boolean;
+  } = {},
 ) {
   const { base, context, question, route } = input;
   const limits = {
@@ -58,7 +64,8 @@ export function sourceTraceSectionBoundaries(
   const pending: Pending[] = [{ path: [], auxiliaries: 0, corners: 0, events: 0 }];
   let states = 0,
     candidateCapHit = false,
-    auxiliaryCapHit = false;
+    auxiliaryCapHit = false,
+    stopped = false;
   const advance = (g: TraceBoundaryBuilder, known: ReadonlySet<string>, [kind, index]: Transition, candidateInventory = inventory) => {
     switch (kind) {
       case 0:
@@ -96,7 +103,11 @@ export function sourceTraceSectionBoundaries(
     }
     return { g, known };
   };
-  while (pending.length && states < limits.states && complete.length < limits.plans) {
+  search: while (pending.length && states < limits.states && complete.length < limits.plans) {
+    if (options.spend && !options.spend()) {
+      stopped = true;
+      break;
+    }
     states++;
     // Allocate generation to fewer exterior constructions and completed corners first.
     // Printed steps never enter this priority; final replay still compares full proof work.
@@ -124,6 +135,10 @@ export function sourceTraceSectionBoundaries(
       const targets = new Set<string>();
       for (let kind = 0; kind <= 9; kind++)
         for (let index = 0; index <= limits.transitionAlternatives; index++) {
+          if (options.spend && !options.spend()) {
+            stopped = true;
+            break search;
+          }
           try {
             const probe = state(path);
             if (!probe) break;
@@ -158,13 +173,15 @@ export function sourceTraceSectionBoundaries(
       /* A candidate may be unsupported; the next isolated branch remains eligible. */
     }
   }
-  const reason = pending.length
-    ? complete.length >= limits.plans
-      ? ('plans' as const)
-      : ('states' as const)
-    : candidateCapHit || auxiliaryCapHit
-      ? ('candidates' as const)
-      : null;
+  const reason = stopped
+    ? ('states' as const)
+    : pending.length
+      ? complete.length >= limits.plans
+        ? ('plans' as const)
+        : ('states' as const)
+      : candidateCapHit || auxiliaryCapHit
+        ? ('candidates' as const)
+        : null;
   return {
     plans: complete,
     stats: {

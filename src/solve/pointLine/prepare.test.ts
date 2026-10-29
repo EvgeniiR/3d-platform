@@ -1,14 +1,14 @@
-import * as goalConstructions from '../planning/goalConstructions';
+import { withTechniques } from '../planning/techniques/registry';
+import { withMetricFamilyGoals } from '../planning/metricFamilyGoals';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { addPoint } from '../../model/sceneObjects';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
-import { auxiliaryId } from '../claim/identity';
 import type { SolveInput } from '../types';
 import { preparePointLine } from './prepare';
-import * as strategies from './strategies';
+import { pointLineMetric, withPointLineSchemes } from './goals';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -29,7 +29,7 @@ function ready(input: SolveInput) {
 }
 
 describe('point-line preparation from the original scene', () => {
-  it('declares real book recipes before search and freezes their source-checked plans', () => {
+  it('admits immutable original book sources independently of plan enumeration', () => {
     for (const id of [
       'cube-distance-point-line',
       'school-box-vertex-base-line',
@@ -44,18 +44,12 @@ describe('point-line preparation from the original scene', () => {
       expect(Object.isFrozen(task.capability)).toBe(true);
       expect(Object.isFrozen(task.context)).toBe(true);
       expect(task.context.method).toBe('synthetic');
-      expect(task.plans.length).toBeGreaterThan(0);
-      expect(new Set(task.plans.map((plan) => plan.recipe.id)).size).toBe(task.plans.length);
-      expect(new Set(task.plans.map(({ recipe }) => recipe.id)).size).toBe(task.plans.length);
-      expect(task.capability.recipeIds).toEqual(task.plans.map(({ recipe }) => recipe.id).sort());
-      for (const { snapshot, recipe } of task.plans) {
-        expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
-        expect(Object.isFrozen(snapshot)).toBe(true);
-        expect(Object.isFrozen(recipe.demands)).toBe(true);
-        expect(recipe.argument).toBe('geometry');
-        expect(recipe.auxiliaryAllowance).toBeUndefined();
-        expect(Object.values(snapshot.points).filter((point) => point.origin === 'auxiliary').length).toBeLessThanOrEqual(3);
-      }
+      expect(FIGURE_AUTHORITY.validate(task.source)).toBe(true);
+      expect(Object.isFrozen(task.source)).toBe(true);
+      expect(task.ordinary.source).toBe(task.source);
+      expect(task.ordinary.context).toBe(task.context);
+      expect(task.ordinary.owner).toBe('ordinary.point-line.v1');
+      expect(Object.values(task.source.points).filter((point) => point.origin === 'auxiliary')).toHaveLength(0);
     }
   });
 
@@ -69,7 +63,7 @@ describe('point-line preparation from the original scene', () => {
       expect(reverse.question).toEqual(task.question);
       expect(reverse.capability).toEqual(task.capability);
       expect(task.question.point).toBe('P');
-      expect(task.plans.every(({ snapshot }) => snapshot.points.P.origin === 'given')).toBe(true);
+      expect(task.source.points.P.origin).toBe('given');
       expect(task.capability.closureKinds).toContain('division');
     }
   });
@@ -110,11 +104,11 @@ describe('point-line preparation from the original scene', () => {
     expect(preparePointLine({ ...selected, scene })).toEqual({ status: 'invalid-input', reason: 'definitions' });
   });
 
-  it('distinguishes valid unsupported constructions from invalid constructions', () => {
+  it('admits supported authored feet and refuses invalid definitions', () => {
     const input = cubeInput();
     const scene = addPoint(input.scene!, { name: 'P', role: 'aux', def: { kind: 'foot-line', point: 'A1', a: 'B', b: 'C' } }).scene;
     const selected = assembleSolveInput({ scene, slots: { point: ['P'], line: ['A', 'D'] } });
-    expect(preparePointLine(selected)).toEqual({ status: 'outside-framework', reason: 'closure' });
+    expect(ready(selected).source.points.P.definition.kind).toBe('foot-line');
     scene.points.find((point) => point.id === 'P')!.def = { kind: 'foot-line', point: 'A1', a: 'B', b: 'B' };
     expect(preparePointLine({ ...selected, scene })).toEqual({ status: 'invalid-input', reason: 'definitions' });
   });
@@ -123,58 +117,27 @@ describe('point-line preparation from the original scene', () => {
     const input = cubeInput();
     const scene = addPoint(input.scene!, { name: 'H', role: 'aux', def: { kind: 'midpoint', a: 'C', b: 'D' } }).scene;
     const task = ready({ ...input, scene });
-    for (const { snapshot } of task.plans) {
-      expect(snapshot.points.H).toBeUndefined();
-      expect(snapshot.reservedNames).toContain('H');
-    }
+    expect(task.source.points.H).toBeUndefined();
+    expect(task.source.reservedNames).toContain('H');
     scene.points.find((point) => point.id === 'A1')!.name = 'Changed after preparation';
-    expect(task.plans[0].snapshot.points.A1.name).toBe('A1');
+    expect(task.source.points.A1.name).toBe('A1');
   });
 
-  it('rejects a planner contract violation before constructing or searching a snapshot', () => {
-    const input = cubeInput(),
-      recipe = ready(input).plans[0].recipe;
-    const planner = vi.spyOn(strategies, 'planPointLine');
-    planner.mockReturnValue([recipe, recipe, recipe]);
-    expect(() => preparePointLine(input)).toThrow('uniquely named recipes');
-    for (const invalid of [
-      { ...recipe, auxiliaryAllowance: 4 as const },
-      { ...recipe, argument: 'volume' as const },
-    ]) {
-      planner.mockReturnValue([invalid]);
-      expect(() => preparePointLine(input)).toThrow('Invalid bounded point-line recipe');
-    }
-    const auxiliaries = Object.fromEntries(
-      [
-        ['A', 'B'],
-        ['B', 'C'],
-        ['C', 'D'],
-        ['A', 'D'],
-      ].map(([a, b]) => {
-        const definition = { kind: 'midpoint' as const, a, b };
-        return [auxiliaryId(definition), { origin: 'auxiliary' as const, definition }];
-      }),
+  it('keeps technique proposals from authorizing source eligibility or method policy', () => {
+    const unavailable = {
+      ...pointLineMetric,
+      *roles() {
+        throw Error('No legacy role planner');
+      },
+    };
+    const admitted = withTechniques([], () =>
+      withMetricFamilyGoals(false, () => withPointLineSchemes([unavailable], () => ready(cubeInput()))),
     );
-    planner.mockReturnValue([{ ...recipe, auxiliaries }]);
-    const bounded = preparePointLine(input);
-    expect(bounded.status).toBe('ready');
-    if (bounded.status === 'ready') {
-      expect(bounded.capability.generation?.sourceBudget).toMatchObject({ unsearched: 1, auxiliaries: 3 });
-      expect(bounded.plans.every((plan) => Object.keys(plan.recipe.auxiliaries).length <= 3)).toBe(true);
-    }
-    vi.spyOn(goalConstructions, 'constructPointLineGoals').mockReturnValue({
-      plans: [],
-      diagnostics: { attempted: 1, emitted: 0, unsupported: 1, unsearched: 0, boundary: 'school-construction' },
-    });
-    const omittedOnly = preparePointLine(input);
-    expect(omittedOnly).toMatchObject({
-      status: 'outside-framework',
-      reason: 'generation-budget',
-      generation: [
-        { id: 'goal-constructions', capHit: true },
-        { id: 'construction-sources', examined: 1, generated: 0, capHit: true, limits: { auxiliaries: 3 } },
-        { id: 'techniques', capHit: false },
-      ],
-    });
+    expect(FIGURE_AUTHORITY.validate(admitted.source)).toBe(true);
+    const wrongMethod = { ...pointLineMetric, argument: 'volume' as const };
+    const independent = withTechniques([], () =>
+      withMetricFamilyGoals(false, () => withPointLineSchemes([wrongMethod], () => ready(cubeInput()))),
+    );
+    expect(independent.ordinary).toEqual(admitted.ordinary);
   });
 });

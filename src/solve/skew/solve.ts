@@ -1,15 +1,14 @@
-import { competeTiered } from '../planning/techniques/tiers';
-import { constructionSchedule } from '../planning/constructionSchedule';
+import { solveOrdinaryFamily, ordinarySourceChecks } from '../claim/ordinaryFamily';
+import { ordinaryDiscovery } from '../planning/ordinaryDiscovery';
 /** Registry-injected distance assembly; the production boundary owns final views and scale. */
 import { radEq, type Rad } from '../../math/rad';
-import { ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
-import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
-import { factKey } from '../claim/identity';
+import { type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { finalizePresentation, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
+import { factKey, stableKey } from '../claim/identity';
 import type { Claim, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
-import { focusRules } from '../planning/focus';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import type { Solution, SolveInput } from '../types';
-import { prepareSkew, validSkewRecipe, type SkewPreparation, type PreparedSkewTask } from './prepare';
+import { prepareSkew, type SkewPreparation, type PreparedSkewTask } from './prepare';
 import type { SkewQuestion } from './types';
 import { skewMethodPolicy } from './methodPolicy';
 import { SKEW_RENDER_POLICY } from './renderPolicy';
@@ -48,60 +47,27 @@ function requestedValue(question: SkewQuestion, claim: Claim): Rad | null {
     : null;
 }
 
-/**
- * No other method follows an admitted search, including a budget or pruning refusal. The parallel-plane projection plans are
- * a second set of the same synthetic argument: they are searched only where the first set proves nothing.
- */
+/** The shared retained agenda owns every synthetic alternative and keeps the original public method audit. */
 export function solvePreparedSkew(task: PreparedSkewTask, options: SkewSolveOptions): SkewOutcome {
-  const first = searchSkew(task, task.plans, options);
-  if (first.status === 'proved' || !task.projectionPlans.length) return first;
-  const second = searchSkew(task, task.projectionPlans, options);
-  return second.status === 'proved' ? second : first;
-}
-
-function searchSkew(task: PreparedSkewTask, plans: PreparedSkewTask['plans'], options: SkewSolveOptions): SkewOutcome {
   if (task.context.method !== 'synthetic' && task.context.method !== 'volume') return { status: 'outside-framework', reason: 'method' };
-  if (
-    plans.some(
-      ({ recipe, snapshot }) =>
-        !validSkewRecipe(recipe, task.context) ||
-        recipe.auxiliaryAllowance !== undefined ||
-        Object.values(snapshot.points).filter((point) => point.origin === 'auxiliary').length > 3,
-    )
-  )
+  if (task.source.id !== task.ordinary.source.id || stableKey(task.context) !== stableKey(task.ordinary.context))
     return { status: 'invalid-input', reason: 'definitions' };
-  const searched = competeTiered<Rad>('skew', {
-    plans: plans.map((prepared) => ({
-      id: prepared.recipe.id,
-      ...(prepared.recipe.argument === 'volume' ? { requiredChapters: ['volumes' as const] } : {}),
-      ...constructionSchedule(prepared.recipe),
-      snapshot: prepared.snapshot,
-      rules: focusRules(prepared.snapshot, prepared.recipe.demands, options.rules, prepared.recipe.ruleIds),
-      goal: (claim) => requestedValue(task.originalSkewQuestion, claim) !== null,
-      goalPolicy: skewMethodPolicy(prepared.snapshot, task.originalSkewQuestion, prepared.recipe.argument),
-    })),
-    teaching: { domain: 'distance-skew-lines' },
-    candidateBudget: options.candidateBudget,
-    context: task.context,
+  const result = solveOrdinaryFamily<Rad>({
+    task: task.ordinary,
+    rules: options.rules,
     authority: FIGURE_AUTHORITY,
-    registry: options.rules,
-    renderPolicy: SKEW_RENDER_POLICY,
+    discovery: ordinaryDiscovery,
+    stableChecks: ordinarySourceChecks(options.rules),
+    goalPolicy: (snapshot) => skewMethodPolicy(snapshot, task.question),
+    renderPolicy: () => SKEW_RENDER_POLICY,
+    teaching: { domain: 'distance-skew-lines' },
     limits: options.limits,
-    readValue: (_plan, claim) => requestedValue(task.originalSkewQuestion, claim),
+    candidateBudget: options.candidateBudget,
+    readValue: (claim) => requestedValue(task.question, claim),
     equalValues: radEq,
-    finalize: (plan, proof, renderPlan) =>
-      finalizePresentation(
-        renderSkewSolution(plan.snapshot, proof, options.rules, task.question, ordinaryRenderPlan(renderPlan)),
-        proof,
-        plan.snapshot,
-      ),
-    gaps: presentationGaps,
+    finalize: (snapshot, proof, plan) =>
+      finalizePresentation(renderSkewSolution(snapshot, proof, options.rules, task.question, plan), proof, snapshot),
   });
-  const result = {
-    ...searched,
-    generation: task.generation,
-    ...(searched.status === 'proved' && task.generation?.some((stage) => stage.capHit) ? { search: 'bounded' as const } : {}),
-  };
   if (result.status !== 'proved') return result;
   try {
     const { solution, plan, rendered, derivation } = result.finalized as Finalized<ReturnType<typeof renderSkewSolution>>;

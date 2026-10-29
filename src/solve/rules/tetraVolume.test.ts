@@ -159,6 +159,26 @@ describe('tetrahedron volume theorem rules', () => {
       ),
     ).toEqual([]);
   });
+  it('checks an explicit affine carrier independently of the fixed triple spelling', () => {
+    const f = fixture();
+    const snapshot = freezeSnapshot({
+      ...f.snapshot,
+      points: { ...f.snapshot.points, X: { origin: 'given', definition: { kind: 'midpoint', a: 'B', b: 'C' } } },
+      planes: { ...f.snapshot.planes, alternate: { triple: ['A', 'B', 'X'] } },
+    });
+    const binding: RuleBinding = { kind: 'volume.affine-scale', fixed: ['A', 'B', 'C'], a: 'A', b: 'D', point: 'M', plane: 'alternate' };
+    const premises: Claim[] = [
+      { kind: 'division', point: 'M', a: 'A', b: 'D', t: f.t },
+      inside('A', 'alternate'),
+      ...['A', 'B', 'C'].map((point) => inside(point, 'alternate')),
+      f.volume,
+    ];
+    expect(checked(volumeAffineScale, snapshot, binding, premises).kind).toBe('tetra-volume-sq');
+    expect(volumeAffineScale.check(snapshot, { ...binding, plane: 'target' }, premises)).toBeNull();
+    expect(volumeAffineScale.check(snapshot, { ...binding, plane: 'missing' }, premises)).toBeNull();
+    const changed = freezeSnapshot({ ...snapshot, planes: { ...snapshot.planes, alternate: { triple: ['A', 'B', 'D'] } } });
+    expect(volumeAffineScale.check(changed, binding, premises)).toBeNull();
+  });
   it('reads distance from the exact corresponding volume and positive target area for every base order', () => {
     const orders: Triple[] = [
       ['B', 'C', 'D'],

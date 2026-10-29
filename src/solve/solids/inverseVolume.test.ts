@@ -28,7 +28,8 @@ describe('concise inverse pyramid whole volumes', () => {
               (rules.includes('pyramid.stated-apothem') && rules.includes('metric.pythagoras-leg')),
           ).toBe(true);
           expect(out.proof.applications.some((app) => app.rule === 'area.heron' || app.rule === 'pyramid.stated-height')).toBe(false);
-          expect(Object.keys(out.snapshot.points).filter((p) => out.snapshot.points[p].origin === 'auxiliary').length).toBeLessThanOrEqual(
+          expect(new Set(out.proof.applications.flatMap((app) => app.introduces)).size).toBeLessThanOrEqual(n === 3 ? 2 : n === 4 ? 1 : 2);
+          expect(Object.values(out.snapshot.points).filter(({ origin }) => origin === 'auxiliary').length).toBeLessThanOrEqual(
             n === 3 ? 2 : n === 4 ? 1 : 2,
           );
           expect(out.visibleSteps).toBeLessThanOrEqual(n === 4 ? 5 : n === 3 ? 6 : 7);
@@ -49,7 +50,7 @@ describe('concise inverse pyramid whole volumes', () => {
         if (out.status !== 'proved') throw Error(out.status);
         const text = out.solution.steps.map((step) => step.note).join(' '),
           formulas = out.solution.steps.flatMap((step) => step.lines).join('\n');
-        if (n === 6) {
+        if (n === 6 && !out.proof.applications.some(({ rule }) => rule === 'pyramid.apothem-height')) {
           expect(formulas).toContain('SM=');
           expect(formulas).toContain('OS^{2}=MS^{2}-OM^{2}');
           expect(formulas).toContain('OM\\perp AB');
@@ -91,7 +92,9 @@ describe('concise inverse pyramid whole volumes', () => {
       expect('squared' in out.value && radEq(out.value.squared, f.expectedSquared)).toBe(true);
       const formulas = out.solution.steps.flatMap((step) => step.lines).join('\n');
       expect(formulas).toContain(
-        n === 6 ? '24+16\\sqrt{2}-\\left(12+8\\sqrt{2}\\right)' : '\\left(24+16\\sqrt{2}\\right)-\\left(12+8\\sqrt{2}\\right)',
+        n === 6 && !out.proof.applications.some(({ rule }) => rule === 'pyramid.apothem-height')
+          ? '24+16\\sqrt{2}-\\left(12+8\\sqrt{2}\\right)'
+          : '\\left(24+16\\sqrt{2}\\right)-\\left(12+8\\sqrt{2}\\right)',
       );
       if (n === 6) expect(formulas).toContain('\\left(24\\sqrt{3}+16\\sqrt{6}\\right)\\cdot \\left(2+2\\sqrt{2}\\right)');
       for (const step of out.solution.steps) {

@@ -1,3 +1,4 @@
+import { createExtensibleInferenceWorkspace } from './claim/inferenceWorkspace';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAppLocale } from '../i18n/locale';
 import { LIBRARY } from '../tasks/library';
@@ -90,10 +91,12 @@ describe('point-plane activation boundary', () => {
     expect(proof).toBe(raw.checkedProof);
     const prepared = preparation.preparePointPlane(fixture(id));
     if (prepared.status !== 'ready') throw Error('The source must remain admitted');
-    const roles = prepared.plans.find((plan) => plan.snapshot.id === raw.snapshot.id)!.roles;
+    expect(
+      createExtensibleInferenceWorkspace(prepared.source, proof.context, POINT_PLANE_RULES, FIGURE_AUTHORITY).extend(raw.snapshot),
+    ).toEqual({ ok: true });
     const checked = replay(raw.snapshot, raw.proof, raw.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
       context: proof.context,
-      goalPolicy: pointPlaneMethodPolicy(raw.snapshot, { point: roles.target, plane: roles.targetPlane }, raw.argumentPlan),
+      goalPolicy: pointPlaneMethodPolicy(raw.snapshot, prepared.question, raw.argumentPlan),
     });
     expect(checked.ok).toBe(true);
     expect(letter).not.toHaveBeenCalled();

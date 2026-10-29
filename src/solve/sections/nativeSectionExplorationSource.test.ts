@@ -1,80 +1,65 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import * as acquisitionModule from './planAcquisition';
-import { immutable } from '../claim/identity';
+/** The native finite language preserves rival mathematics without metric planner ownership. */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as sourceModule from './nativeBoxProgramSource';
 import { createResourceClosureOracle, resourceClosureProblemView, type ResourceClosureWitness } from '../claim/resourceClosure';
-import { prepareNativeSectionExplorationSource } from './nativeSectionExplorationSource';
-import { nativeBoxProgramSourceTask } from './nativeBoxProgramSource.testSupport';
 import {
-  createNativeBoxProgramSource,
-  nativeBoxProgramSourceView,
-  NATIVE_BOX_PROGRAM_PROFILE,
-  type NativeBoxProgramRecipeBinding,
-} from './nativeBoxProgramSource';
-import { createSectionPlanAcquisition, type SectionPlanAcquisition } from './planAcquisition';
-import { SECTION_AREA_PLANNERS } from './registry';
+  prepareNativeSectionExplorationSource,
+  nativeSectionSourceAcquisitionAccounting,
+  nativeSectionSourceAcquisitionFrame,
+  type NativeSectionSourceAcquisition,
+} from './nativeSectionExplorationSource';
+import { nativeBoxProgramSourceView } from './nativeBoxProgramSource';
 import { createNativeSectionDomain, nativeSectionDomainView, checkNativeSectionDomainWitness } from './nativeSectionDomain';
 import { nativeSectionProgramView } from './nativeSectionProgram';
-import { NATIVE_BOX_PROGRAM_RULE_IDS } from './nativeProgramCatalogue';
-
-const input = nativeBoxProgramSourceTask(['2', '3', '7'], true).input!;
-let original: SectionPlanAcquisition;
-let pair: readonly [NativeBoxProgramRecipeBinding, NativeBoxProgramRecipeBinding];
-let otherWorld: NativeBoxProgramRecipeBinding;
-beforeAll(() => {
-  const opened = createSectionPlanAcquisition(input, SECTION_AREA_PLANNERS, {
-    profile: 'section-area-cooperative-factors-v1',
-    ceilings: { inspections: 100_000, states: 10_000, constructionsPerFamily: 2048, compositions: 2048 },
-  });
-  if (opened.status !== 'ready') throw Error(opened.reason);
-  original = opened.acquisition;
-  let state = original.progress();
-  for (let n = 0; n < 1000 && state.state === 'running'; n++) state = original.advance(128);
-  if (state.state !== 'naturally-exhausted') throw Error('Tiny acquisition did not finish');
-  const factors = original.factors();
-  const rectangle = factors.compositions.find((row) => factors.headers[row.header].ruleIds.includes('section.area-rectangle'))!;
-  const fan = factors.compositions.find(
-    (row) =>
-      row.world === rectangle.world &&
-      factors.headers[row.header].ruleIds.includes('section.area-fan') &&
-      factors.headers[row.header].ruleIds.every((rule) => NATIVE_BOX_PROGRAM_RULE_IDS.includes(rule)),
-  )!;
-  const foreign = factors.compositions.find((row) => row.world !== rectangle.world)!;
-  const get = (row: typeof rectangle) => {
-    const result = original.materialize(row.handle);
-    if (result.status !== 'ready') throw Error(result.reason);
-    return { task: result.task, handle: row.handle };
-  };
-  pair = [get(rectangle), get(fan)];
-  otherWorld = get(foreign);
+import { publishNativeSectionProgram, nativeSectionPublicationView } from './finalize';
+import { templateScene } from '../../test/scenes';
+import { assembleSolveInput } from '../../tasks/taskSolveInput';
+import { radEq } from '../../math/rad';
+import { parseExact } from '../../math/parse';
+import { NATIVE_SECTION_RULE_PROFILE } from './nativeSectionRuleObligations';
+const input = () => ({
+  ...assembleSolveInput({
+    scene: templateScene('box', { a: '2', b: '3', c: '7' }),
+    taskKind: 'section',
+    slots: { plane: ['A', 'C', 'A1'] },
+  }),
+  method: 'synthetic' as const,
 });
-
 afterEach(() => vi.restoreAllMocks());
 
-describe('actual same-world native area proposals', () => {
-  it('freshly checks both consumed rectangle and fan strategies under one independently owned source', () => {
-    const result = prepareNativeSectionExplorationSource(input);
-    expect(result.status, 'reason' in result ? result.reason : '').toBe('ready');
-    if (result.status !== 'ready') return;
-    expect(result.coverage).toMatchObject({
-      selection: 'rectangle-and-fan',
-      source: {
-        bindings: 'joined-recipe-demands-and-source-admits',
-        producers: 'quiescent',
-        rawTuples: 'complete',
+describe('source-owned native area language', () => {
+  it('requires the original certificate issuer before calling a replacement which could restore itself', () => {
+    const original = sourceModule.nativeBoxProgramSourceView;
+    let invoked = 0;
+    const result = prepareNativeSectionExplorationSource(input(), {
+      checkpoint: () => {
+        const spy = vi.spyOn(sourceModule, 'nativeBoxProgramSourceView').mockImplementation((source, options) => {
+          invoked++;
+          spy.mockRestore();
+          return original(source, options);
+        });
+        return true;
       },
     });
+    expect(result.status).toBe('unsupported');
+    expect(invoked).toBe(0);
+  });
+  it('freshly checks consumed rectangle and fan rivals in one original source and publishes their checked mathematics', () => {
+    const result = prepareNativeSectionExplorationSource(input());
+    expect(result.status, 'reason' in result ? result.reason : '').toBe('ready');
+    if (result.status !== 'ready') throw Error(result.reason);
+    expect(result.coverage).toMatchObject({
+      scope: 'original-native-rule-domain',
+      selection: 'declared-native-theorem-language',
+      source: { bindings: 'original-native-rule-domain', producers: 'quiescent', rawTuples: 'complete' },
+    });
     const source = nativeBoxProgramSourceView(result.source);
-    expect(source.status).toBe('ready');
-    if (source.status !== 'ready') return;
+    if (source.status !== 'ready') throw Error(source.reason);
     expect(source.view.task).toBe(result.task);
-    expect(source.view.bindingTasks).toHaveLength(2);
-    expect(result.coverage.generation.constructors.worlds).toBeGreaterThan(0);
-    expect(source.view.bindingTasks![0].plans[0].snapshot).toBe(source.view.bindingTasks![1].plans[0].snapshot);
-    expect(source.view.task.plans[0].recipe.id).toContain('native-same-world-recipe-union-v1');
-    expect(source.view.task.plans[0].recipe.traceEvents).toEqual(source.view.bindingTasks![0].plans[0].recipe.traceEvents);
+    expect(source.view.task.plans).toEqual([]);
+    expect(result.coverage.generation.snapshotWorlds).toBe(1);
     const admitted = createNativeSectionDomain(result.source);
-    expect(admitted.status, 'reason' in admitted ? admitted.reason : '').toBe('ready');
-    if (admitted.status !== 'ready') return;
+    if (admitted.status !== 'ready') throw Error(admitted.reason);
     const viewed = nativeSectionDomainView(admitted.domain);
     if (viewed.status !== 'ready') throw Error(viewed.reason);
     const problem = viewed.view.problem,
@@ -102,109 +87,44 @@ describe('actual same-world native area proposals', () => {
         break;
       }
       expect(witness, method).toBeDefined();
-      if (!witness) return;
+      if (!witness) throw Error(`Missing ${method} rival`);
       const checked = checkNativeSectionDomainWitness({ domain: admitted.domain, witness });
-      expect(checked.status, 'reason' in checked ? checked.reason : '').toBe('checked');
-      if (checked.status !== 'checked') return;
+      if (checked.status !== 'checked') throw Error(checked.reason);
       const native = nativeSectionProgramView(checked.program),
         root = native.proof.applications.find((app) => app.id === native.proof.root.app)!;
       expect(root.rule).toBe('section.area-goal');
       expect(root.premises.some((role) => native.proof.applications.find((app) => app.id === role.app)?.rule === method)).toBe(true);
       expect(native.proof.applications.some((app) => app.rule === method)).toBe(true);
-    }
-  });
-
-  it('rejects copied acquisition facades, copied members and distinct complete worlds before issuing a union', () => {
-    const common = { task: pair[0].task, profile: NATIVE_BOX_PROGRAM_PROFILE };
-    expect(
-      createNativeBoxProgramSource({ ...common, bindings: { acquisition: undefined as unknown as SectionPlanAcquisition, members: pair } }),
-    ).toMatchObject({ status: 'unsupported', reasonCode: 'binding-changed' });
-    expect(createNativeBoxProgramSource({ ...common, bindings: { acquisition: { ...original }, members: pair } })).toMatchObject({
-      status: 'unsupported',
-      reasonCode: 'binding-changed',
-    });
-    const copied = immutable({ ...pair[1].task, generation: [] });
-    let mapped = false;
-    const forgedTuple = [pair[0], { ...pair[1], task: copied }];
-    Object.defineProperty(forgedTuple, 'map', {
-      value: () => {
-        mapped = true;
-        return Object.assign([...forgedTuple], { every: () => true });
-      },
-    });
-    expect(
-      createNativeBoxProgramSource({
-        ...common,
-        bindings: {
-          acquisition: original,
-          members: forgedTuple as unknown as readonly [NativeBoxProgramRecipeBinding, NativeBoxProgramRecipeBinding],
-        },
-      }),
-    ).toMatchObject({ status: 'unsupported' });
-    expect(mapped).toBe(false);
-    expect(
-      createNativeBoxProgramSource({ ...common, bindings: { acquisition: original, members: [pair[0], { ...pair[1], task: copied }] } }),
-    ).toMatchObject({ status: 'unsupported', reasonCode: 'binding-changed' });
-    expect(createNativeBoxProgramSource({ ...common, bindings: { acquisition: original, members: [pair[0], otherWorld] } })).toMatchObject({
-      status: 'unsupported',
-      reasonCode: 'profile-outside',
-    });
-  });
-
-  it('leaves aggregate union demand exhaustion open and preserves the checked single-recipe path', () => {
-    const limit = pair[0].task.plans[0].recipe.demands.length;
-    const stopped = createNativeBoxProgramSource({
-      task: pair[0].task,
-      profile: NATIVE_BOX_PROGRAM_PROFILE,
-      bindings: { acquisition: original, members: pair },
-      limits: { demands: limit },
-    });
-    expect(stopped).toMatchObject({
-      status: 'inconclusive',
-      reasonCode: 'budget',
-      coverage: {
-        bindings: 'joined-recipe-demands-and-source-admits',
-        producers: 'open',
-        rawTuples: 'open',
-      },
-    });
-    const single = createNativeBoxProgramSource({ task: pair[0].task, profile: NATIVE_BOX_PROGRAM_PROFILE });
-    expect(single.status, 'reason' in single ? single.reason : '').toBe('ready');
-    if (single.status === 'ready') expect(single.coverage.bindings).toBe('declared-recipe-and-source-admits');
-  });
-
-  it('uses original acquisition guards even when a replacement would restore itself when called', () => {
-    const originalGuard = acquisitionModule.sectionPlanAcquisitionSourceFrame;
-    let invoked = 0;
-    const replace = () => {
-      const spy = vi.spyOn(acquisitionModule, 'sectionPlanAcquisitionSourceFrame').mockImplementation((owner) => {
-        invoked++;
-        spy.mockRestore();
-        return originalGuard(owner);
+      const claim = root.outputs[native.proof.root.output];
+      expect(claim.kind === 'section-area-sq' && radEq(claim.value, parseExact('637'))).toBe(true);
+      const published = publishNativeSectionProgram(checked.program);
+      if (published.status !== 'published') throw Error(published.reason);
+      const artifact = nativeSectionPublicationView(published.publication);
+      expect(artifact.evidence.derivation?.semantics).toEqual({
+        contract: 'independently-checked-artifact-v1',
+        profile: NATIVE_SECTION_RULE_PROFILE,
       });
-      return true;
-    };
-    expect(prepareNativeSectionExplorationSource(input, { checkpoint: replace })).toMatchObject({ status: 'unsupported' });
-    expect(invoked).toBe(0);
-    vi.restoreAllMocks();
-    expect(
-      createNativeBoxProgramSource({
-        task: pair[0].task,
-        profile: NATIVE_BOX_PROGRAM_PROFILE,
-        bindings: { acquisition: original, members: pair },
-        checkpoint: replace,
-      }),
-    ).toMatchObject({
-      status: 'unsupported',
-      reasonCode: 'binding-changed',
+    }
+  }, 120000);
+  it('accounts genuine materialization and rejects copied opaque acquisition receipts', () => {
+    let observed: NativeSectionSourceAcquisition | undefined;
+    const result = prepareNativeSectionExplorationSource(input(), {
+      observeAcquisition: (receipt, phase) => {
+        observed = receipt;
+        const progress = nativeSectionSourceAcquisitionAccounting(receipt)!;
+        expect(progress.contract).toBe('native-source-acquisition-v1');
+        if (phase === 'closing') expect(progress.materializations).toBe(1);
+      },
     });
-    expect(invoked).toBe(0);
-  });
-
-  it('captures tightened allowances before callbacks and treats thrown cancellation as inconclusive', () => {
+    expect(result.status).toBe('ready');
+    expect(nativeSectionSourceAcquisitionAccounting(observed!)?.state).toBe('cancelled');
+    expect(nativeSectionSourceAcquisitionAccounting({ ...observed! } as NativeSectionSourceAcquisition)).toBeUndefined();
+    expect(() => nativeSectionSourceAcquisitionFrame({ ...observed! } as NativeSectionSourceAcquisition)).toThrow('Foreign');
+  }, 120000);
+  it('captures tightened allowances before callbacks and preserves cancellation as inconclusive', () => {
     const sourceLimits = { work: 0 };
     expect(
-      prepareNativeSectionExplorationSource(input, {
+      prepareNativeSectionExplorationSource(input(), {
         sourceLimits,
         checkpoint: () => {
           sourceLimits.work = 2_000_000;
@@ -213,7 +133,7 @@ describe('actual same-world native area proposals', () => {
       }),
     ).toMatchObject({ status: 'inconclusive', stats: { work: 0 } });
     expect(
-      prepareNativeSectionExplorationSource(input, {
+      prepareNativeSectionExplorationSource(input(), {
         checkpoint: () => {
           throw Error('deadline');
         },
@@ -221,7 +141,7 @@ describe('actual same-world native area proposals', () => {
     ).toMatchObject({ status: 'inconclusive' });
     let read = false;
     expect(
-      prepareNativeSectionExplorationSource(input, {
+      prepareNativeSectionExplorationSource(input(), {
         get selectionWork() {
           read = true;
           return 1;
@@ -230,13 +150,22 @@ describe('actual same-world native area proposals', () => {
     ).toMatchObject({ status: 'unsupported' });
     expect(read).toBe(false);
   });
-
-  it('keeps acquisition and source resource interruptions inconclusive without advertising a second checked method', () => {
-    expect(prepareNativeSectionExplorationSource(input, { checkpoint: () => false })).toMatchObject({ status: 'inconclusive' });
-    expect(prepareNativeSectionExplorationSource(input, { selectionWork: 0 })).toMatchObject({ status: 'inconclusive' });
-    expect(prepareNativeSectionExplorationSource(input, { sourceLimits: { demands: 0 } })).toMatchObject({
+  it('reports interrupted acquisition and finite theorem enrollment without claiming complete coverage', () => {
+    for (const options of [
+      { selectionWork: 0 },
+      { acquisitionLimits: { inspections: 0 } },
+      { acquisitionLimits: { states: 0 } },
+      { acquisitionLimits: { compositions: 0 } },
+    ])
+      expect(prepareNativeSectionExplorationSource(input(), options)).toMatchObject({ status: 'inconclusive' });
+    expect(prepareNativeSectionExplorationSource(input(), { sourceLimits: { demands: 0 } })).toMatchObject({
       status: 'inconclusive',
       coverage: { producers: 'open', rawTuples: 'open' },
     });
+  });
+  it('refuses a changed original input point instead of trusting a source-shaped facade', () => {
+    const changed = input();
+    changed.allPoints![0] = { ...changed.allPoints![0], name: 'Unrelated source spelling' };
+    expect(prepareNativeSectionExplorationSource(changed)).toMatchObject({ status: 'unsupported' });
   });
 });

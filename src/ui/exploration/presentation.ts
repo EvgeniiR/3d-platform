@@ -30,9 +30,17 @@ export function explorationPerformLabel(operation: ExplorationOperation): string
   return operation === 'calculate' ? tr('Вычислить') : tr('Записать вывод');
 }
 
+/** Explicit focus on a proved goal opens replacement even before an alternative has been found. */
+export function explorationReplacementGoal<L extends ExplorationLanguage>(view: ExplorationView<L>) {
+  const node = view.outline?.nodes.find((node) => node.goal.id === view.activeGoal?.id);
+  return node?.status === 'proved' && node.replaceable ? node : undefined;
+}
+
 /** What the class is doing now, in one line: the verb and the goal, or that the solution is found. */
 export function explorationNowText<L extends ExplorationLanguage>(view: ExplorationView<L>): string | undefined {
   const goal = view.openGoals.find((candidate) => candidate.ref.id === view.activeGoal?.id);
+  const proved = explorationReplacementGoal(view);
+  if (proved) return `${tr('Заменить доказательство')}: ${explorationTitle(proved.presentation)}`;
   if (goal)
     return `${explorationEyebrow(explorationOperation(goal.presentation), goal.status === 'ready')} ${explorationTitle(goal.presentation)}`;
   return view.status === 'complete' ? tr('Решение найдено') : undefined;
@@ -40,10 +48,33 @@ export function explorationNowText<L extends ExplorationLanguage>(view: Explorat
 
 /** What the press on a way is called: it either opens sub-goals or is the whole step. */
 export function explorationWayLabel<L extends ExplorationLanguage>(choice: ExplorationNextChoice<L>): string {
+  if (choice.kind === 'replace-method') return tr('Заменить доказательство');
   if (!choice.requiresKnown.every(Boolean)) return tr('Решать этим способом');
   const operation = explorationOperation(choice.presentation);
   if (operation === 'construct') return tr('Построить');
   return operation === 'calculate' ? tr('Вычислить этим способом') : tr('Доказать этим способом');
+}
+
+/** The session supplies dependency-safe proof order; unused work and previous justifications have separate records. */
+export function explorationNotebookSteps<L extends ExplorationLanguage>(view: ExplorationView<L>) {
+  const superseded = new Set(view.superseded ?? []),
+    worksheet = new Set(view.worksheet ?? []);
+  for (const event of view.history) if (event.kind === 'replace') superseded.add(event.replaces);
+  const steps = view.history.flatMap((event, index) => (event.kind === 'perform' || event.kind === 'replace' ? [{ event, index }] : []));
+  const current = steps.filter(({ index }) => !worksheet.has(index) && !superseded.has(index));
+  const byIndex = new Map(current.map((step) => [step.index, step]));
+  const order = view.proofOrder ?? (view.history.some((event) => event.kind === 'replace') ? [] : current.map(({ index }) => index));
+  return {
+    proof: order.flatMap((index) => (byIndex.has(index) ? [byIndex.get(index)!] : [])),
+    worksheet: steps.filter(({ index }) => worksheet.has(index) && !superseded.has(index)),
+    previous: steps.filter(({ index }) => superseded.has(index)),
+  };
+}
+
+/** The current proof's numbering excludes superseded justifications and independent worksheet calculations. */
+export function explorationStepNumber<L extends ExplorationLanguage>(view: ExplorationView<L>, historyIndex: number): number | undefined {
+  const at = explorationNotebookSteps(view).proof.findIndex(({ index }) => index === historyIndex);
+  return at < 0 ? undefined : at + 1;
 }
 
 /** A requirement of a way as the class reads it: marked known, or by what is left to do with it. */
@@ -55,18 +86,44 @@ export function explorationRequirements<L extends ExplorationLanguage>(
     return {
       title: explorationTitle(presentation),
       known: choice.requiresKnown[index] === true,
-      verb: operation === 'construct' ? tr('построить') : operation === 'calculate' ? tr('найти') : tr('доказать'),
+      verb:
+        presentation.titleForm === 'action'
+          ? ''
+          : operation === 'construct'
+            ? tr('построить')
+            : operation === 'calculate'
+              ? tr('найти')
+              : tr('доказать'),
     };
   });
 }
 
 /** «✓ AB; найти CD»: the requirements in one line. */
 export const explorationRequirementLine = (requirements: ReturnType<typeof explorationRequirements>): string =>
-  requirements.map((entry) => (entry.known ? `✓ ${entry.title}` : `${entry.verb} ${entry.title}`)).join('; ');
+  requirements.map((entry) => (entry.known ? `✓ ${entry.title}` : [entry.verb, entry.title].filter(Boolean).join(' '))).join('; ');
 
 /** A provider without readable mathematical descriptions cannot offer active controls. */
 export function explorationPresentationReady<L extends ExplorationLanguage>(view: ExplorationView<L>): boolean {
   const titled = (value: ExplorationPresentation | undefined): boolean => Boolean(value?.title.trim());
+  const replacement = explorationReplacementGoal(view);
+  if (replacement && !titled(replacement.presentation)) return false;
+  if (view.history.some((event) => event.kind === 'replace')) {
+    if (!view.proofOrder) return false;
+    const excluded = new Set([
+      ...(view.superseded ?? []),
+      ...(view.worksheet ?? []),
+      ...view.history.flatMap((event) => (event.kind === 'replace' ? [event.replaces] : [])),
+    ]);
+    const current = view.history.flatMap((event, index) =>
+      (event.kind === 'perform' || event.kind === 'replace') && !excluded.has(index) ? [index] : [],
+    );
+    if (
+      new Set(view.proofOrder).size !== current.length ||
+      view.proofOrder.length !== current.length ||
+      current.some((index) => !view.proofOrder!.includes(index))
+    )
+      return false;
+  }
   return (
     view.openGoals.every((goal) => titled(goal.presentation) && (!goal.committed || titled(goal.committedPresentation))) &&
     view.choices.every(
@@ -96,8 +153,10 @@ const PREVIEW_COLORS: DrawingColors = { point: 'aux', segment: 'aux', plane: 'au
 /** The points the performed steps of the path built, by id: the scene does not know them, the printed step does. */
 function builtPoints<L extends ExplorationLanguage>(view: ExplorationView<L>): ReadonlyMap<string, { name: string; position: V3 }> {
   const built = new Map<string, { name: string; position: V3 }>();
-  for (const event of view.history)
-    if (event.kind === 'perform') for (const point of event.explanation.drawing?.points ?? []) built.set(point.id, point);
+  const superseded = new Set(view.superseded ?? []);
+  for (const [index, event] of view.history.entries())
+    if (!superseded.has(index) && (event.kind === 'perform' || event.kind === 'replace'))
+      for (const point of event.explanation.drawing?.points ?? []) built.set(point.id, point);
   return built;
 }
 
@@ -147,7 +206,9 @@ export function explorationStepCues<L extends ExplorationLanguage = ExplorationL
   points: readonly Pt[],
 ): readonly Cue[] {
   const event = view?.history.at(-1);
-  return view && event?.kind === 'perform' ? drawn(event.presentation, points, STEP_COLORS, builtPoints(view)) : [];
+  return view && (event?.kind === 'perform' || event?.kind === 'replace')
+    ? drawn(event.presentation, points, STEP_COLORS, builtPoints(view))
+    : [];
 }
 
 /**

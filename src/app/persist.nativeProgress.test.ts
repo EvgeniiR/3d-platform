@@ -1,3 +1,4 @@
+import { readablePayload } from '../test/documentPayload';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../i18n/locale';
 import { DOCUMENT_VERSION, publicationPayload } from './document';
@@ -85,8 +86,8 @@ describe('native progress uses one forward-compatible durable document boundary'
     await new CloudSync(first, backend, () => {}).run();
     const second = new MemorySceneRepository().inScope('account:teacher');
     await new CloudSync(second, backend, () => {}).run();
-    expect((await second.getScene(saved.documentId))?.payload.solutionProgress).toEqual(saved.solutionProgress);
-    expect((await first.getDraft())?.payload.solutionProgress).toEqual(saved.solutionProgress);
+    expect(readablePayload(await second.getScene(saved.documentId)).solutionProgress).toEqual(saved.solutionProgress);
+    expect(readablePayload(await first.getDraft()).solutionProgress).toEqual(saved.solutionProgress);
     expect(cloudDraft(account)?.payload.solutionProgress).toEqual(saved.solutionProgress);
   });
 

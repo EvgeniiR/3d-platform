@@ -25,6 +25,17 @@ test('the main thread and worker share the same chunk boundaries and keep locale
   expect(select(resolve('src/solve/runtime/browserSat.ts'), api)).toBe('solve-runtime');
   expect(select(resolve('src/solve/runtime/wasm/cadical.mjs'), api)).toBe('solve-runtime');
   expect(select(resolve('src/solve/claim/resourceClosureEncoding.ts'), api)).toBe('solve-proof');
+  expect(select(resolve('src/solve/planning/registeredTriangle.ts'), api)).toBe('solve-proof');
+  expect(select(resolve('src/solve/definitions/declarations.ts'), api)).toBe('solve-proof');
+  expect(select(resolve('src/solve/claim/schoolProofNames.ts'), api)).toBe('solve-proof');
+  for (const file of [
+    'claim/semanticPublication',
+    'claim/semanticExplanationRender',
+    'claim/presentationFinalize',
+    'planeNames',
+    'planeNameOrder',
+  ])
+    expect(select(resolve(`src/solve/${file}.ts`), api)).toBe('solve-presentation');
   expect(select(resolve('src/solve/sections/solve.ts'), api)).toBe('solve-sections');
   expect(select(resolve('src/solve/solvers.ts'), api)).toBe('solve');
 });

@@ -3,7 +3,7 @@ import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { applicationId, factKey, freezeSnapshot, immutable, stableKey } from '../claim/identity';
 import { createInferenceWorkspace } from '../claim/inferenceWorkspace';
-import { replay, searchLimits } from '../claim/replay';
+import { replayAncestorProgram, replay, searchLimits } from '../claim/replay';
 import type { Application, Claim, RuleBinding } from '../claim/types';
 import { freezeConstructorCatalogue } from '../planning/constructorCatalogue';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
@@ -455,7 +455,7 @@ describe('captured native geometry P0 bridge', () => {
     };
     const second = immutable({ ...payload, id: applicationId(payload) });
     const apps = [definition, first, second];
-    const result = replay(
+    const result = replayAncestorProgram(
       f.snapshot,
       { applications: apps.map((app) => app.id), root: { app: second.id, output: 0, fact: factKey(second.outputs[0]) } },
       Object.fromEntries(apps.map((app) => [app.id, app])),

@@ -332,17 +332,16 @@ function traceWorkOnContext(ctx: TraceContext, target: readonly V3[] | null): Wo
 }
 
 /**
- * «В каком отношении плоскость делит отрезок» and «длина до точки пересечения» by traces,
- * for a segment on an edge of the polyhedron.
+ * A plane's division ratio or the length to its intersection, through a retained planar trace.
  *
- * The line of such a segment is the line of an edge, and the plane meets an edge at a corner
+ * A native edge is met at a corner
  * of its section. The construction is the trace on a face that holds the edge, with the steps
  * it needs (`tracesOnPlane`): it ends where the meeting point is a point of the drawing, and
  * the rest of the section is not drawn. A checked continuation derives the measure from the
  * retained construction. The geometric method requires this certificate; the trace method
- * may retain an explicitly identified coordinate continuation. A segment that is
- * not on an edge has no such corner to build, and the method says so instead of answering by
- * other means (D-091).
+ * may retain an explicitly identified coordinate continuation. A spatial line uses a retained
+ * trace in an admitted auxiliary plane through it, with one additional parallel-carrier
+ * intersection where similarity and Menelaus establish the directed share (D-091).
  */
 export function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment-plane-length', input: SolveInput): MethodSolveOutcome {
   const schoolOnly = input.method === 'synthetic';
@@ -368,7 +367,9 @@ export function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment
     if (layerDivision?.ok) return layerDivision;
     const diagonalDivision = layerDivision ? null : homotheticDiagonalDivision(kind, input);
     if (diagonalDivision?.ok) return diagonalDivision;
-    const parallelDivision = layerDivision ?? diagonalDivision;
+    const auxiliary = auxiliaryPlaneDivision(kind, input, meeting);
+    if (auxiliary?.ok) return auxiliary;
+    const parallelDivision = auxiliary ?? layerDivision ?? diagonalDivision;
     return {
       ...(parallelDivision?.search ? { search: parallelDivision.search } : {}),
       ok: false,
@@ -505,6 +506,32 @@ export function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment
       ? { ...continuation.search, ...(search && 'generation' in search && search.generation ? { generation: search.generation } : {}) }
       : search,
   };
+}
+
+/** A spatial line is cut in an auxiliary plane through it; the retained trace supplies its second line. */
+function auxiliaryPlaneDivision(
+  kind: 'segment-plane-ratio' | 'segment-plane-length',
+  input: SolveInput,
+  meeting: Extract<ReturnType<typeof segmentMeetsPlane>, { ok: true }>,
+): MethodSolveOutcome | null {
+  const [a] = input.slots.from,
+    [b] = input.slots.to;
+  const at = meeting.point;
+  const { name } = meetingPointName(input.allPoints ?? [], meeting);
+  const prepared = traceContext(input, [{ at, name }], null);
+  if (!('ctx' in prepared)) return null;
+  const candidates = [...prepared.ctx.read.faces, ...prepared.ctx.sections].filter(
+    (face) => inPlane(face, a.position) && inPlane(face, b.position),
+  );
+  let refused: MethodSolveOutcome | null = null;
+  for (const face of candidates) {
+    const trace = traceOnPlane(input, carrierRef(face), input.route, [{ at, name }]);
+    if (!trace.ok || (input.route && routeKey(input.route) !== routeKey(trace.route))) continue;
+    const continued = schoolSegmentPlaneContinuation(kind, input, trace, { id: `trace-${name}`, name, position: at });
+    if (continued.ok) return continued;
+    refused ??= continued;
+  }
+  return refused;
 }
 
 /**

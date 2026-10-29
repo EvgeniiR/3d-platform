@@ -1,31 +1,36 @@
-/**
- * `distance.point-line`: the distance of a point to a line as the altitude of the right triangle whose right angle at the point
- * the figure already has. One plan per question: each plan in a family's pool takes a share of the shared search budget.
- */
+/** A point-line distance is an open altitude of a source right triangle. */
+import { radIsZero } from '../../../math/rad';
+import { vDot, vSub } from '../../../math/vec3';
 import { figureCapabilities } from '../../rules/figureCapabilities';
-import { DistanceComposition } from '../distanceComposition';
-import { lengthDemand, metricLine } from '../metricDemands';
-import { techniqueRoleKey } from './plan';
-import { defineTechnique, type TechniqueRole } from './types';
-
-export const pointLine = defineTechnique<TechniqueRole>({
+import { defineGoalTechnique, techniqueRoleKey, type TechniqueRole } from './types';
+import { distanceScheme, line, length } from './distanceSchemes';
+export const pointLine = defineGoalTechnique<TechniqueRole>({
+  language: 'goal-graph',
   id: 'distance.point-line',
   goals: ['distance-point-line'],
   argument: 'geometry',
-  *roles(goal) {
-    if (goal.kind === 'distance-point-line') yield { key: techniqueRoleKey(goal.point, ...goal.line), constructions: 0 };
+  *roles(goal, index) {
+    if (
+      goal.kind !== 'distance-point-line' ||
+      goal.line.includes(goal.point) ||
+      figureCapabilities(index.base.figure)?.kind === 'regular-prism'
+    )
+      return;
+    const p = index.position(goal.point),
+      a = index.position(goal.line[0]),
+      b = index.position(goal.line[1]);
+    if (p && a && b && radIsZero(vDot(vSub(a, p), vSub(b, p)))) yield { key: techniqueRoleKey(goal.point, ...goal.line), constructions: 1 };
   },
-  build(goal, _role, s) {
-    if (goal.kind !== 'distance-point-line') return false;
-    const { point } = goal,
-      line = metricLine(...goal.line);
-    // A regular prism keeps its reviewed teaching: the technique's proof there is not shorter.
-    if (line.includes(point) || figureCapabilities(s.base.figure)?.kind === 'regular-prism') return false;
-    const plan = new DistanceComposition(s.base, s);
-    if (!plan.isRight([point, line[0]], [point, line[1]]) || !plan.right(point, line[0], line[1])) return false;
-    const foot = plan.rightAltitude(point, line[0], line[1]);
-    if (!foot) return false;
-    s.add({ kind: 'distance.to-line', point, line, foot }, [{ kind: 'foot-line', point, line, foot }, lengthDemand(point, foot)]);
-    return true;
+  propose(goal, _role, index, work) {
+    if (goal.kind !== 'distance-point-line') return null;
+    const s = distanceScheme(index, work),
+      carrier = line(...goal.line),
+      foot = s.altitude(goal.point, carrier);
+    const root = { kind: 'distance-to-line-sq' as const, point: goal.point, line: carrier };
+    s.add(root, { kind: 'distance.to-line', point: goal.point, line: carrier, foot }, [
+      { kind: 'foot-line', point: goal.point, line: carrier, foot },
+      length(goal.point, foot),
+    ]);
+    return s.finish(root);
   },
 });

@@ -1,6 +1,7 @@
 /** The value-free goal tree and the choice metadata the exploration view carries for the card, on real generic sessions. */
 import { describe, expect, it } from 'vitest';
 import { stableKey } from '../claim/identity';
+import { valueFreeKey } from '../claim/valueFree';
 import {
   expectOk,
   libraryRequest,
@@ -94,7 +95,8 @@ describe('exploration outline', () => {
 
   it('marks a requirement known only once the path has established it', () => {
     const { session, view } = openSession(libraryRequest('cube-section-hexagon'));
-    const seenKinds = new Set<string>();
+    const seenKinds = new Set<string>(),
+      requirementStates = new Map<string, Set<boolean>>();
     walkToCompletion(
       session,
       view,
@@ -102,6 +104,17 @@ describe('exploration outline', () => {
       (seen) => {
         for (const choice of seen.choices) {
           expect(choice.requiresKnown).toHaveLength(choice.requires.length);
+          const known = new Set(
+            [...seen.givens, ...seen.proven].flatMap((fact) => (fact.quantity ? [valueFreeKey(fact.quantity.claim)] : [])),
+          );
+          for (const [index, requirement] of choice.requires.entries()) {
+            const key = valueFreeKey(requirement.claim),
+              states = requirementStates.get(key) ?? new Set<boolean>();
+            // Values and aliases do not turn an unperformed requirement into a known fact.
+            expect(choice.requiresKnown[index], key).toBe(known.has(key));
+            states.add(choice.requiresKnown[index]);
+            requirementStates.set(key, states);
+          }
           const allKnown = choice.requiresKnown.every(Boolean);
           // A performed step needs everything established; a choice of a method may still open sub-goals.
           if (choice.kind === 'perform') expect(allKnown).toBe(true);
@@ -113,8 +126,10 @@ describe('exploration outline', () => {
           if (node.status === 'proved' || node.status === 'given') expect(open.has(node.goal)).toBe(false);
       },
     );
-    // Constructions are marked as such, and some of them are ready on choose while others wait for sub-goals.
-    for (const kind of ['construct:perform:ready', 'construct:choose-method:ready', 'construct:choose-method:open'])
-      expect(seenKinds.has(kind)).toBe(true);
+    // This path actually establishes requirements that were initially open; the
+    // metadata follows those facts rather than a particular optimizer's choice order.
+    expect([...requirementStates.values()].some((states) => states.has(false) && states.has(true))).toBe(true);
+    for (const kind of ['construct:perform:ready', 'construct:choose-method:ready', 'establish:choose-method:open'])
+      expect(seenKinds.has(kind), kind).toBe(true);
   }, 120_000);
 });

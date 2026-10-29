@@ -81,3 +81,42 @@ describe('checked parallelogram centre reuse', () => {
     }
   });
 });
+
+it('enumerates concrete shape and diagonal witnesses without a global first-match choice', () => {
+  const scene = templateScene('cube', { a: '2' }),
+    definitions: PointDefinition[] = [
+      { kind: 'midpoint', a: 'A', b: 'C' },
+      { kind: 'midpoint', a: 'A', b: 'B' },
+      { kind: 'midpoint', a: 'C', b: 'D' },
+    ];
+  const [centre, first, second] = definitions.map(auxiliaryId),
+    cycle: Square = ['A', 'B', 'C', 'D'];
+  const snapshot = createFigureSnapshot(
+    scene,
+    [],
+    {},
+    Object.fromEntries(definitions.map((definition) => [auxiliaryId(definition), { origin: 'auxiliary' as const, definition }])),
+  )!;
+  const facts: Claim[] = [
+    { kind: 'square', cycle },
+    { kind: 'shape', cycle, property: 'parallelogram' },
+    { kind: 'division', point: centre, a: 'A', b: 'C', t: half },
+    { kind: 'division', point: centre, a: 'B', b: 'D', t: half },
+    { kind: 'division', point: first, a: 'A', b: 'B', t: half },
+    { kind: 'division', point: second, a: 'C', b: 'D', t: half },
+  ];
+  const binding = { kind: 'section.parallelogram-bimedian', cycle, centre, first, second } as const;
+  const proposals = [
+    ...sectionParallelogramBimedian.boundDiscovery!.propose(
+      { snapshot, facts: facts.map((claim) => ({ claim, key: factKey(claim) })), spend: () => true },
+      binding,
+    ),
+  ];
+  expect(proposals).toHaveLength(4);
+  for (const proposal of proposals) {
+    const premises = proposal.premises.map((key) => facts.find((claim) => factKey(claim) === key)!);
+    expect(premises.map((claim) => claim.kind)).toEqual([premises[0].kind, 'division', 'division', 'division']);
+    const checked = sectionParallelogramBimedian.check(snapshot, binding, premises);
+    expect(checked?.outputs).toEqual([{ kind: 'division', point: centre, a: first, b: second, t: half }]);
+  }
+});

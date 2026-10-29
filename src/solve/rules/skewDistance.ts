@@ -1,6 +1,7 @@
 /** Typed line-pair distance readings; exact realization only rejects invalid carriers. */
 import { RAD_ONE, RAD_ZERO, radDiv, radFromInt, radMul, radSign, radSub, type Rad } from '../../math/rad';
 import { compare, stableKey } from '../claim/identity';
+import { incrementalDistanceRoots } from './incrementalDistances';
 import type { AngleTarget, Claim, LineRef, RuleView } from '../claim/types';
 import { parallelRelation } from './parallelTransport';
 import { direction, findClaim, line, makeRule, orthogonal, planeNormal, result, sameLine } from './pilotIncidence';
@@ -93,6 +94,13 @@ function index(view: RuleView) {
 
 const distanceLinesCommonPerpendicular = makeRule({
   id: 'distance.lines-common-perpendicular',
+  theorem: {
+    inverse: incrementalDistanceRoots,
+    outputKinds: ['distance-between-lines-sq'],
+    reads: ['on-line', 'length-sq', 'orthogonal-directions'],
+    outputs: (binding) => [{ kind: 'distance-between-lines-sq', first: binding.first, second: binding.second }],
+    dependencies: (binding) => ({ points: [...binding.first, ...binding.second, binding.p, binding.q], planes: [] }),
+  },
   family: 'definition',
   chapter: 'perpendicularity',
   cost: 0,
@@ -122,6 +130,13 @@ const distanceLinesCommonPerpendicular = makeRule({
 
 const distanceLinesParallel = makeRule({
   id: 'distance.lines-parallel',
+  theorem: {
+    inverse: incrementalDistanceRoots,
+    outputKinds: ['distance-between-lines-sq'],
+    reads: ['on-line', 'parallel-directions', 'distance-to-line-sq'],
+    outputs: (binding) => [{ kind: 'distance-between-lines-sq', first: binding.first, second: binding.second }],
+    dependencies: (binding) => ({ points: [...binding.first, ...binding.second, binding.point], planes: [] }),
+  },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 1,
@@ -163,6 +178,13 @@ const distanceLinesParallel = makeRule({
 
 const distanceLinesCoplanar = makeRule({
   id: 'distance.lines-coplanar',
+  theorem: {
+    inverse: incrementalDistanceRoots,
+    outputKinds: ['distance-between-lines-sq'],
+    reads: ['line-in-plane', 'angle'],
+    outputs: (binding) => [{ kind: 'distance-between-lines-sq', first: binding.first, second: binding.second }],
+    dependencies: (binding) => ({ points: [...binding.first, ...binding.second], planes: [binding.plane] }),
+  },
   family: 'definition',
   chapter: 'perpendicularity',
   cost: 0,
@@ -189,6 +211,16 @@ const distanceLinesCoplanar = makeRule({
 
 const distanceLinesPlane = makeRule({
   id: 'distance.lines-plane',
+  theorem: {
+    inverse: incrementalDistanceRoots,
+    outputKinds: ['distance-between-lines-sq'],
+    reads: ['line-in-plane', 'on-line', 'parallel-directions', 'angle', 'not-parallel-directions', 'distance-sq'],
+    outputs: (binding) => [{ kind: 'distance-between-lines-sq', first: binding.first, second: binding.second }],
+    dependencies: (binding) => ({
+      points: [...binding.first, ...binding.second, ...binding.carrier, binding.point],
+      planes: [binding.plane],
+    }),
+  },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 1,
@@ -251,6 +283,13 @@ const distanceLinesPlane = makeRule({
 
 const distanceLinesVolume = makeRule({
   id: 'distance.lines-volume',
+  theorem: {
+    inverse: incrementalDistanceRoots,
+    outputKinds: ['distance-between-lines-sq'],
+    reads: ['tetra-volume-sq', 'length-sq', 'angle'],
+    outputs: (binding) => [{ kind: 'distance-between-lines-sq', first: binding.first, second: binding.second }],
+    dependencies: (binding) => ({ points: [...binding.first, ...binding.second], planes: [] }),
+  },
   family: 'formula',
   chapter: 'volumes',
   cost: 1,

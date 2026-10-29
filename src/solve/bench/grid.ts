@@ -158,7 +158,7 @@ function buildDomain(fig: GridFigure, c: Ref | null): Domain {
 
 // ---- enumeration of the raw questions --------------------------------------------------------
 
-export interface DropCounts {
+interface DropCounts {
   [reason: string]: number;
 }
 
@@ -291,7 +291,7 @@ function imagesOf(fig: GridFigure, ref: Ref): Ref[] {
   return images;
 }
 /** The image of a question under the g-th symmetry; unordered slot pairs are put in canonical order. */
-export function imageQuestion(fig: GridFigure, q: GridQuestion, g: number): GridQuestion {
+function imageQuestion(fig: GridFigure, q: GridQuestion, g: number): GridQuestion {
   const slots = q.slots.map((s) => s.map((r) => imagesOf(fig, r)[g]).sort(byString));
   const pair = SLOTS[q.kind].unordered;
   if (pair && slots[pair[0]].join(',') > slots[pair[1]].join(',')) [slots[pair[0]], slots[pair[1]]] = [slots[pair[1]], slots[pair[0]]];

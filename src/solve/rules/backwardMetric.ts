@@ -1,5 +1,7 @@
 /** Value-free inverse schemas. All metric constraints are discharged by the forward checker. */
 import { canonicalLine } from '../claim/identity';
+import { holds } from '../claim/truth';
+import type { Claim } from '../claim/types';
 import { drainInspectionCursor, INSPECTED, inspectionCursor, type InspectionSequence } from '../claim/inspectionCursor';
 import type { BackwardObligation, BackwardView, ClaimPattern, RuleSpec } from '../claim/types';
 import { registerBackwardGoalCursor } from '../planning/goalGraphCursor';
@@ -94,6 +96,8 @@ function* pythagorasSteps(
         : [{ kind, at: u, a: third, b: v } as const, { kind, at: v, a: third, b: u } as const];
     for (const binding of bindings) {
       yield INSPECTED;
+      // Exact geometry screens theorem roles only; the perpendicular remains an independently checked open hypothesis.
+      if (view.geometricScreening && !holds(view.snapshot, right(binding.at, binding.a, binding.b) as Claim)) continue;
       yield {
         kind: 'value',
         value: {

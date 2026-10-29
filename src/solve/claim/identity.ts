@@ -1,5 +1,6 @@
 import { RAD_ONE, radSign, radSub } from '../../math/rad';
 import { rat, ratAdd } from '../../math/rational';
+import { definitionHasAuxiliaryIdentity, definitionIdentity } from '../definitions/declarations';
 import type { RootSumTerm } from '../../math/format';
 import type {
   Application,
@@ -313,29 +314,16 @@ function computeFactKey(claim: Claim): string {
   }
 }
 export function auxiliaryId(definition: PointDefinition): string {
-  switch (definition.kind) {
-    case 'authored-intersection':
-      throw new Error('Authored intersections are given-only definitions');
-    case 'parallel-plane-intersection':
-      return `aux:${stableKey({ ...definition, direction: canonicalLine(definition.direction), plane: [...definition.plane].sort(compare) })}`;
-    case 'face-center':
-      throw new Error('Face centres are given-only definitions');
-    case 'line-intersection':
-      return `aux:${stableKey({ kind: definition.kind, lines: [canonicalLine(definition.first), canonicalLine(definition.second)].sort((a, b) => compare(stableKey(a), stableKey(b))) })}`;
-    case 'parallel-intersection':
-      return `aux:${stableKey({ ...definition, direction: canonicalLine(definition.direction), carrier: canonicalLine(definition.carrier) })}`;
-    case 'translation':
-      return `aux:${stableKey(definition)}`;
-    case 'foot-plane':
-      return `aux:${stableKey({ ...definition, plane: [...definition.plane].sort(compare) })}`;
-    case 'midpoint':
-      return `aux:${stableKey({ kind: definition.kind, ends: canonicalLine([definition.a, definition.b]) })}`;
-    case 'foot-line':
-      return `aux:${stableKey({ ...definition, line: canonicalLine(definition.line) })}`;
-    case 'division':
-      return `aux:${factKey({ kind: 'division', point: '', a: definition.a, b: definition.b, t: definition.t })}`;
-    case 'fixed':
-      throw new Error('An auxiliary point needs a semantic construction');
+  if (!definitionHasAuxiliaryIdentity(definition)) throw new Error('An auxiliary point needs an eligible semantic construction');
+  return `aux:${stableKey(definitionIdentity(definition))}`;
+}
+
+/** Constructor spelling may vary only through the symmetries already encoded in its semantic birth identity. */
+export function auxiliaryDefinitionMatches(point: string, actual: PointDefinition, requested: PointDefinition): boolean {
+  try {
+    return auxiliaryId(actual) === point && auxiliaryId(requested) === point;
+  } catch {
+    return false;
   }
 }
 export function applicationId(app: Omit<Application, 'id'>): string {

@@ -6,7 +6,8 @@ import { radIsZero } from '../../math/rad';
 import { vDot, vSub } from '../../math/vec3';
 import { holds, resolvePlane, resolvePoint } from '../claim/truth';
 import { planeTriple } from '../claim/planes';
-import type { Cycle, LineRef, ProofSnapshot, Triple } from '../claim/types';
+import type { Cycle, LineRef, ProofSnapshot, RuleBinding, Triple } from '../claim/types';
+import { stableKey } from '../claim/identity';
 import { figureCapabilities } from '../rules/figureCapabilities';
 import { verticalSides } from './nativeMetric';
 import { figureStructure } from './structure/figureStructure';
@@ -22,8 +23,91 @@ const member = (point: string, plane: string): ClaimDemand => ({ kind: 'in-plane
 const normal = (carrier: LineRef, plane: string): ClaimDemand => ({ kind: 'line-perp-plane', line: carrier, plane });
 const contained = (carrier: LineRef, plane: string): ClaimDemand => ({ kind: 'line-in-plane', line: carrier, plane });
 
-/** Reuse a proved endpoint altitude or construct a shared isosceles median when available. */
+/** A theorem-demand-backed planning witness; original replay, not this inventory, establishes its premises. */
+export interface PlanarAltitude {
+  readonly point: string;
+  readonly line: LineRef;
+  readonly foot: string;
+  /** The original requested producer, retained as a locator until concrete evidence is extracted. */
+  readonly producer: RuleBinding;
+  readonly projection: Extract<ClaimDemand, { kind: 'foot-line' }>;
+  readonly premises: readonly [ClaimDemand, ClaimDemand, ClaimDemand];
+}
+const sameCarrier = (first: LineRef, second: LineRef) => stableKey(line(...first)) === stableKey(line(...second));
+function altitudeWitness(point: string, edge: LineRef, foot: string, producer: RuleBinding): PlanarAltitude {
+  edge = line(...edge);
+  return {
+    point,
+    line: edge,
+    foot,
+    producer,
+    projection: { kind: 'foot-line', point, line: edge, foot },
+    premises: [on(foot, edge), orthogonal([point, foot], edge), length(point, foot)],
+  };
+}
+
+/** Reuse only an exact point/carrier request in this spine; coincident definitions never identify a witness. */
+export function planarAltitudeRequests(s: MetricSpine, point: string, edge: LineRef): readonly PlanarAltitude[] {
+  edge = line(...edge);
+  return s.demands.flatMap(({ binding }) => {
+    if (
+      (binding.kind !== 'construction.foot-line' && binding.kind !== 'projection.foot-line') ||
+      binding.point !== point ||
+      !sameCarrier(binding.line, edge) ||
+      binding.foot === point
+    )
+      return [];
+    return [altitudeWitness(point, edge, binding.foot, binding)];
+  });
+}
+/** Realize a retained request on an isolated attempt; its metric and incidence still need ordinary evidence. */
+export function retainedPlanarAltitude(s: MetricSpine, point: string, edge: LineRef): PlanarAltitude | null {
+  for (const request of planarAltitudeRequests(s, point, edge)) {
+    const binding = request.producer;
+    if (binding.kind !== 'construction.foot-line' && binding.kind !== 'projection.foot-line') continue;
+    if (s.rules && !s.rules.has(binding.kind)) continue;
+    const retained = s.commitValue(
+      (t) => {
+        const foot = binding.foot;
+        if (binding.kind === 'construction.foot-line') {
+          const definition = t.snapshot.points[foot]?.definition;
+          if (definition?.kind !== 'foot-line' || definition.point !== point || !sameCarrier(definition.line, edge) || !t.construct(foot))
+            return null;
+          // These are cooutputs of the retained constructor, not fresh incidence deductions.
+          t.registerMembership(foot, { kind: 'line', line: line(...edge) });
+        } else if (!t.membership(foot, { kind: 'line', line: line(...edge) })) return null;
+        if (!t.ensureLength(point, foot)) return null;
+        return request;
+      },
+      { supported: true },
+    );
+    if (retained) return retained;
+  }
+  return null;
+}
+
+/** Reuse a retained altitude, or request an endpoint altitude or isosceles median on one isolated spine. */
+export function planarAltitude(s: MetricSpine, point: string, edge: LineRef): PlanarAltitude | null {
+  // A line is unordered; construction, projection and reuse share the original proposer's carrier key.
+  edge = line(...edge);
+  const retained = retainedPlanarAltitude(s, point, edge);
+  if (retained) return retained;
+  return s.commitValue(
+    (t) => {
+      const foot = triangleFootAttempt(t, point, edge);
+      if (!foot || !t.ensureLength(point, foot)) return null;
+      return retainedPlanarAltitude(t, point, edge);
+    },
+    { supported: true },
+  );
+}
+
+/** Compatibility façade for consumers that need only the chosen, theorem-backed point. */
 export function triangleFoot(s: MetricSpine, point: string, edge: LineRef): string | null {
+  return planarAltitude(s, point, edge)?.foot ?? null;
+}
+
+function triangleFootAttempt(s: MetricSpine, point: string, edge: LineRef): string | null {
   if (![edge, [point, edge[0]], [point, edge[1]]].every(([a, b]) => s.ensureLength(a, b))) return null;
   for (const foot of edge)
     if (holds(s.snapshot, { kind: 'foot-line', point, line: edge, foot })) {

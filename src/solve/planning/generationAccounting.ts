@@ -4,6 +4,8 @@ export interface GenerationStage {
   readonly examined: number;
   readonly generated: number;
   readonly capHit: boolean;
+  /** Charged serialized dependency metadata, distinct from search workspace memory. */
+  readonly retainedBytes?: number;
   readonly limits: Readonly<Record<string, number>>;
   readonly reasons?: Readonly<Record<string, number>>;
 }

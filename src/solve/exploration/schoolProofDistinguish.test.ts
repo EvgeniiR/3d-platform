@@ -65,6 +65,28 @@ describe('choices that read alike', () => {
 });
 
 describe('choices named by their idea', () => {
+  it('names differing consumed theorem ideas under a common final definition, without future point names', () => {
+    for (const locale of ['ru', 'en'] as const) {
+      setAppLocale(locale);
+      const first: SchoolChoiceMember = { ...member({}, 'Construct H'), ideas: ['metric.isosceles-altitude', 'metric.pythagoras'] };
+      const second: SchoolChoiceMember = { ...member({}, 'Construct X'), ideas: ['area.heron', 'metric.pythagoras'] };
+      const titles = distinguishChoices([first, second], { ...naming, built: () => false }, locale).map((entry) => entry.title);
+      expect(titles[0]).toBe(
+        locale === 'ru' ? 'по свойству высоты равнобедренного треугольника' : 'by the property of the altitude of an isosceles triangle',
+      );
+      expect(titles[1]).toBe(locale === 'ru' ? 'по формуле Герона' : "by Heron's formula");
+      expect(titles.join('|')).not.toMatch(/Construct H|Construct X|используя|using/);
+    }
+  });
+
+  it('keeps construction requirements distinct when different rules express the same theorem idea', () => {
+    const first: SchoolChoiceMember = { ...member({}, 'midpoint of BD'), ideas: ['metric.pythagoras'] };
+    const second: SchoolChoiceMember = { ...member({}, 'foot on BD'), ideas: ['metric.foot-line-lengths'] };
+    const titles = distinguishChoices([first, second], naming, 'ru').map((entry) => entry.title);
+    expect(titles[0]).toContain('midpoint of BD');
+    expect(titles[1]).toContain('foot on BD');
+  });
+
   const carried = (to: string): Claim => ({
     kind: 'equal-directed-segments',
     first: ['A', 'C1'],

@@ -286,8 +286,8 @@ it('resumes the real cube family checkpoint256 and reaches the same257 frontier 
   );
   if (source.status !== 'ready') throw Error(source.status);
   const seed = immutable(sourceTraceSectionBoundaryPlans({ base: source.base, context: source.context, question: source.question })[0]);
-  // P6's unchanged producer records23 plans/450 summed inspections and a cap for this exact source seed.
-  expect(generateSectionAreaProposals(source.base, seed).generation).toMatchObject({ generated: 23, examined: 450, capHit: true });
+  // The eager source frontier includes all current metric continuations; its debit remains separate from the paused cursor.
+  expect(generateSectionAreaProposals(source.base, seed).generation).toMatchObject({ generated: 29, examined: 494, capHit: true });
   const open = (constructionsPerFamily: number) =>
     createSectionAreaProposalCursor(source.base, [seed], {
       profile: 'section-area-cooperative-factors-v1',

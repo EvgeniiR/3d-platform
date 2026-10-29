@@ -1,18 +1,13 @@
 import { incidenceReplaceCarrier } from '../rules/parallelProjection';
 /** Standalone angle rule composition; production dispatch has a separate activation gate. */
 import type { RuleRegistry } from '../claim/types';
-import { squareDiagonalDirections } from '../rules/pilotSquarePyramid';
-import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
+import { METRIC_RULES } from '../rules/metricRegistry';
 import { ANGLE_METRIC_RULES } from '../rules/angleMetric';
 import { ELEMENTARY_METRIC_RULES } from '../rules/elementaryMetric';
 import { TRANSLATION_RULES } from '../rules/translation';
 import { LATERAL_FACE_RULES } from '../rules/lateralFaces';
 import { definitionOctahedron } from '../rules/definitionOctahedron';
 import { regularCentralAngle, regularChord } from '../rules/regularPolygon';
-import type { AngleKind, AnglePlanner } from './types';
-import { planLines } from './lineStrategies';
-import { planDihedral } from './dihedralStrategies';
-import { planAreaProjection } from './areaProjectionStrategies';
 import { metricParallelHeights } from '../rules/parallelHeights';
 import { angleAreaProjection } from '../rules/areaProjectionAngle';
 import { LINEAR_ANGLE_RULES } from '../rules/linearAngle';
@@ -21,7 +16,6 @@ import { ANGLE_PROJECTION_RULES } from '../rules/angleProjection';
 import { DISTANCE_READING_RULES } from '../rules/distanceReadings';
 import { DIVISION_PAIR_RULES } from '../rules/divisionPair';
 import { volumeBoxCorners } from '../rules/boxCornersVolume';
-import { planLinePlane } from './linePlaneStrategies';
 import { regularDiameterIncidence } from '../rules/regularDiameter';
 import { angleDihedralRealization } from '../rules/dihedralRealization';
 import {
@@ -42,9 +36,8 @@ import { definitionNativeRectangle } from '../rules/nativeSolidProperties';
 export const ANGLE_ACTIVATION_ENABLED: boolean = true;
 
 const composedRules: RuleRegistry = [
-  ...POINT_PLANE_RULES,
+  ...METRIC_RULES,
   incidenceReplaceCarrier,
-  squareDiagonalDirections,
   angleAreaProjection,
   metricParallelHeights,
   ...ELEMENTARY_METRIC_RULES,
@@ -85,11 +78,3 @@ for (const rule of composedRules) {
   uniqueRules.set(rule.id, rule);
 }
 export const ANGLE_RULES: RuleRegistry = Object.freeze([...uniqueRules.values()]);
-
-/** Each planner declares its supported semantic role patterns before search starts. */
-export const ANGLE_PLANNERS: Readonly<Partial<Record<AngleKind, AnglePlanner>>> = Object.freeze({
-  'angle-lines': planLines,
-  'angle-line-plane': planLinePlane,
-  'angle-planes': (input) => [...planDihedral(input), ...planAreaProjection(input)],
-  'dihedral-edge': planDihedral,
-});

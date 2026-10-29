@@ -13,6 +13,7 @@ import type {
   RuleId,
   RuleProposal,
   RuleRegistry,
+  ClaimPattern,
   RuleView,
   Triple,
 } from '../claim/types';
@@ -26,6 +27,19 @@ import type { GoalDecomposition } from './goalObligations';
  * competing plan; a binding is read-only data, so its key is computed once per object.
  */
 const bindingKeys = new WeakMap<object, string>();
+/** Recompilation remembers the same declared recipe/profile; the registry itself conveys no checked evidence. */
+const continuationProfiles = new WeakMap<RuleRegistry, (snapshot: ProofSnapshot, known: readonly ClaimPattern[]) => RuleRegistry>();
+/** Composite finite programs keep the same request-owned recompilation seam after checked fragment transfer. */
+export function registerFocusedContinuation(
+  rules: RuleRegistry,
+  compile: (snapshot: ProofSnapshot, known: readonly ClaimPattern[]) => RuleRegistry,
+): RuleRegistry {
+  continuationProfiles.set(rules, compile);
+  return rules;
+}
+export function continueFocusedRules(snapshot: ProofSnapshot, rules: RuleRegistry, known: readonly ClaimPattern[]): RuleRegistry {
+  return continuationProfiles.get(rules)?.(snapshot, known) ?? rules;
+}
 function bindingKey(binding: RuleDemand['binding']): string {
   let key = bindingKeys.get(binding);
   if (key === undefined) bindingKeys.set(binding, (key = stableKey(binding)));
@@ -47,6 +61,8 @@ export function focusRules(
     readonly finiteOnly?: true;
     /** Semantic task goals seed backwards theorem relevance even without a recipe. */
     readonly goals?: readonly import('../claim/types').ClaimPattern[];
+    /** Value-free inventory from freshly checked continuation ports. It never supplies source facts or theorem evidence. */
+    readonly known?: readonly ClaimPattern[];
     /** Enumerate these theorems from established facts, independently of the declared recipe. */
     readonly infer?: readonly RuleId[];
     /** Generate area alternatives for these goal polygons, independent of recipe theorem bindings. */
@@ -54,7 +70,9 @@ export function focusRules(
   } = {},
 ): RuleRegistry {
   const backwardEnabled = options.backward && !options.finiteOnly;
-  const macroOutputs = new Set(backwardEnabled ? requested.flatMap((demand) => bindingOutputs(demand.binding) ?? []).map(shape) : []);
+  const macroOutputs = new Set(
+    backwardEnabled ? requested.flatMap((demand) => bindingOutputs(demand.binding, registry) ?? []).map(shape) : [],
+  );
   const backwardKinds = new Set(backwardEnabled ? registry.flatMap((rule) => (rule.backward ? (rule.backwardKinds ?? []) : [])) : []);
   const unknownBackwardKinds = backwardEnabled && registry.some((rule) => rule.backward && !rule.backwardKinds);
   const backwardGoals = backwardEnabled
@@ -80,12 +98,14 @@ export function focusRules(
       (demand) =>
         !macroBindings.has(bindingKey(demand.binding)) &&
         (!requested.length ||
-          ((bindingOutputs(demand.binding) ?? []).some((output) => backwardTargets.has(shape(output))) &&
+          ((bindingOutputs(demand.binding, registry) ?? []).some((output) => backwardTargets.has(shape(output))) &&
             demand.facts.every((fact) => admittedShapes.has(shape(fact))))),
     ) ?? [];
   const planned = backward ? [...requested, ...backwardDemands] : requested;
   const semantic =
-    !options.finiteOnly && options.infer === undefined ? schoolInference(snapshot, planned, registry, options.goals) : undefined;
+    !options.finiteOnly && options.infer === undefined
+      ? schoolInference(snapshot, planned, registry, options.goals, options.known)
+      : undefined;
   const demands = semantic && registry.some((rule) => rule.id === 'source.admit') ? [...planned, ...semantic.sources] : planned;
   const registered = new Set(registry.map((rule) => rule.id));
   if (registered.size !== registry.length) throw new Error('Duplicate rule registration in proof plan');
@@ -133,7 +153,7 @@ export function focusRules(
     if (group) group.push(demand);
     else demandsByRule.set(demand.binding.kind, [demand]);
   }
-  return registry.map((rule) => {
+  const focusedRules = registry.map((rule) => {
     const requestedDemands = allowed.has(rule.id) || inferred.has(rule.id) ? (demandsByRule.get(rule.id) ?? []) : [];
     const requestedBindings = immutable(
       [...new Map(requestedDemands.map(({ binding }) => [bindingKey(binding), binding]))]
@@ -310,6 +330,10 @@ export function focusRules(
     }
     return withIndependent(focused, independent);
   });
+  continuationProfiles.set(focusedRules, (recipient, known) =>
+    focusRules(recipient, requested, registry, ruleIds, { ...options, known: [...(options.known ?? []), ...known] }),
+  );
+  return focusedRules;
 }
 
 function withIndependent(focused: RuleSpec, independent: (view: RuleView) => Iterable<RuleProposal>): RuleSpec {

@@ -73,6 +73,73 @@ function expectLedgers(f: ReturnType<typeof fixture>) {
 }
 
 describe('charged incremental proof agenda', () => {
+  it('reserves progress for deeper goals and unannotated work beside a busy shallow goal', () => {
+    const calls: string[] = [];
+    const deep = { ...binding, at: 'D' };
+    const finite: RuleSpec = {
+      ...graphRule(binding, [], [Y]),
+      discovery: {
+        kind: 'finite-demands',
+        demands: [
+          { binding, shapes: [], goalDepth: 0 },
+          { binding: deep, shapes: [], goalDepth: 5 },
+        ],
+        *propose(view, actual) {
+          if (actual.kind !== 'metric.pythagoras') return;
+          while (view.spend('selector')) {
+            calls.push(actual.at);
+            yield { binding: actual, premises: [] };
+          }
+        },
+      },
+    };
+    const independent = rule(function* () {
+      calls.push('independent');
+    });
+    const f = fixture([finite, independent], 80);
+    f.agenda.run();
+    expect(calls.slice(0, 5)).toContain('A');
+    expect(calls.slice(0, 5)).toContain('D');
+    expect(calls.slice(0, 5)).toContain('independent');
+    expect(f.stopped()).toBe(true);
+    expectLedgers(f);
+  });
+
+  it('runs an early premise alternative without waiting for its rival and discovers the later rival too', () => {
+    const calls: string[] = [];
+    const spec: RuleSpec = {
+      ...graphRule(binding, [], [Y]),
+      discovery: {
+        kind: 'finite-demands',
+        gated: true,
+        demands: [
+          { binding, shapes: [factShape(R)] },
+          { binding, shapes: [factShape(X)] },
+        ],
+        *propose(view, actual) {
+          for (const claim of [R, X])
+            if (view.facts.some((entry) => entry.key === factKey(claim))) {
+              calls.push(claim === R ? 'early' : 'late');
+              yield { binding: actual, premises: [factKey(claim)] };
+            }
+        },
+      },
+      *deferredDiscovery(view) {
+        calls.push('independent');
+        while (view.spend()) {
+          /* An unrelated continuation must not starve a ready alternative. */
+        }
+      },
+    };
+    const f = fixture([spec], 256, (selected) => {
+      if (selected.includes('early')) f.set(X, ['late']);
+    });
+    f.set(R, ['early']);
+    f.agenda.run();
+    expect(f.visited.map((entry) => entry.selected)).toEqual([['early'], ['late']]);
+    expect(calls.indexOf('late')).toBeLessThan(calls.indexOf('independent'));
+    expectLedgers(f);
+  });
   it('finishes available descriptor chains before an unrelated independent discovery can spend the budget', () => {
     const next = { ...binding, a: 'C', b: 'B' };
     const calls: string[] = [];

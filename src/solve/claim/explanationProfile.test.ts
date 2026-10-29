@@ -13,7 +13,7 @@ import { EXPLANATION_PROFILE_SPEC } from './explanationProfileObligations';
 import type { ExplanationProfileArtifact } from './explanationProfileRender';
 import { stableKey } from './identity';
 import { checkSchoolPresentation, prepareSchoolPresentation } from './schoolPresentation';
-import { auditPublishedSolution, retainedEvidence } from './presentationFinalize';
+import { auditPublishedSolution, inspectPrintedProof, retainedEvidence } from './presentationFinalize';
 import type { Solution } from '../types';
 import type { CheckedSchoolPresentation, SchoolPresentation } from './schoolPresentationTypes';
 import type { Application } from './types';
@@ -360,7 +360,7 @@ describe('bounded opt-in explanation profile', () => {
     }
   });
 
-  it('checks actual public solution fields independently of the existing empty-gap verdict', () => {
+  it('checks exact artifact fields independently of supplementary string observations and the ordinary semantic boundary', () => {
     const f = fixture();
     setAppLocale('en');
     const printed = renderExplanationProfile(f.admission);
@@ -374,13 +374,15 @@ describe('bounded opt-in explanation profile', () => {
       warnings: [],
     };
     const diagnostics = retainedEvidence(f.admission.presentation.proof, printed, f.request.snapshot);
-    expect(auditPublishedSolution(solution, diagnostics).gaps).toEqual([]);
+    expect(inspectPrintedProof(f.admission.presentation.proof, { solution, rendered: printed }, f.request.snapshot).gaps).toEqual([]);
+    expect(() => auditPublishedSolution(solution, diagnostics)).toThrow(/lacks its checked semantic explanation/);
     expect(auditExplanationProfile(f.request, { ...printed, steps: solution.steps, answerTex: solution.answerTex })).toMatchObject({
       ok: true,
     });
     const criterion = f.apps.find((app) => app.rule === 'perpendicular.two-directions')!;
     ownerStep({ ...printed, steps: solution.steps }, criterion).note = 'The line is parallel to the plane.';
-    expect(auditPublishedSolution(solution, diagnostics).gaps).toEqual([]);
+    expect(inspectPrintedProof(f.admission.presentation.proof, { solution, rendered: printed }, f.request.snapshot).gaps).toEqual([]);
+    expect(() => auditPublishedSolution(solution, diagnostics)).toThrow(/lacks its checked semantic explanation/);
     expect(auditExplanationProfile(f.request, { ...printed, steps: solution.steps, answerTex: solution.answerTex })).toMatchObject({
       ok: false,
       status: 'not-publishable',

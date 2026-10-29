@@ -1,3 +1,4 @@
+import { incrementalAngleRoots } from './incrementalAngles';
 import { compare, factKey } from '../claim/identity';
 import type { AngleTarget, Claim, LineRef, RuleView } from '../claim/types';
 import { RAD_ZERO } from '../../math/rad';
@@ -45,6 +46,16 @@ function sections(view: RuleView): readonly Section[] | null {
 /** The selected half-plane rays retain their sign under an undirected edge reversal. */
 export const angleLinearDihedral = makeRule({
   id: 'angle.linear-dihedral',
+  theorem: {
+    inverse: incrementalAngleRoots,
+    outputs: (binding) => {
+      return [{ kind: 'angle', target: { kind: 'dihedral', edge: binding.edge, first: binding.first, second: binding.second } }];
+    },
+    dependencies: (binding) => ({
+      points: [...binding.edge, binding.first, binding.second, binding.firstFoot, binding.secondFoot, binding.translated],
+      planes: [],
+    }),
+  },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,
@@ -130,6 +141,16 @@ export const angleLinearDihedral = makeRule({
 /** A plane angle explicitly folds the independently proved signed linear dihedral. */
 export const anglePlanes = makeRule({
   id: 'angle.planes',
+  theorem: {
+    inverse: incrementalAngleRoots,
+    outputs: (binding) => {
+      return [{ kind: 'angle', target: { kind: 'planes', first: binding.first, second: binding.second } }];
+    },
+    dependencies: (binding) => ({
+      points: [...binding.edge, binding.firstSide, binding.secondSide],
+      planes: [binding.first, binding.second],
+    }),
+  },
   family: 'definition',
   chapter: 'perpendicularity',
   cost: 0,

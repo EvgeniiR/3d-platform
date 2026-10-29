@@ -43,12 +43,11 @@ describe('school height-share arguments', () => {
       const prepared = preparePointPlane(input);
       if (prepared.status !== 'ready') throw Error(prepared.status);
       for (const outcome of [explicit, packaged]) {
-        const plan = prepared.plans.find((entry) => entry.snapshot.id === outcome.snapshot.id)!;
         const checked = replay(outcome.snapshot, outcome.proof, outcome.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
           context: prepared.context,
           goalPolicy: pointPlaneMethodPolicy(
             outcome.snapshot,
-            { point: plan.roles.target, plane: plan.roles.targetPlane },
+            { point: prepared.question.point, plane: prepared.question.plane },
             outcome.argumentPlan,
           ),
         });
@@ -75,6 +74,9 @@ describe('school height-share arguments', () => {
       if (outcome.status !== 'proved') throw Error(outcome.status);
       expect(outcome.squared).toEqual(parseExact('64/9'));
       expect(outcome.solution.steps.length).toBe(method === 'synthetic' ? 3 : 5);
+      expect(outcome.snapshot.points.M.origin).toBe('given');
+      expect(outcome.solution.steps.map((step) => step.note).join(' ')).not.toContain('Построим M');
+      expect(outcome.solution.steps.flatMap((step) => step.defines ?? [])).not.toContain('M');
       const apps = outcome.checkedProof.applications;
       expect(apps.some((app) => app.rule === 'similarity.parallel-division')).toBe(method === 'synthetic');
       expect(apps.some((app) => app.rule === 'distance.from-volume')).toBe(method === 'volume');
@@ -82,8 +84,8 @@ describe('school height-share arguments', () => {
       expect(apps.some((app) => ['regular.radius', 'metric.right-triangle-altitude', 'area.heron'].includes(app.rule))).toBe(false);
       const prepared = preparePointPlane(input);
       if (prepared.status !== 'ready') throw Error(prepared.status);
-      const plan = prepared.plans.find((entry) => entry.snapshot.id === outcome.snapshot.id)!;
-      const goal = { point: plan.roles.target, plane: plan.roles.targetPlane },
+
+      const goal = { point: prepared.question.point, plane: prepared.question.plane },
         goalPolicy = pointPlaneMethodPolicy(outcome.snapshot, goal, outcome.argumentPlan);
       expect(
         replay(outcome.snapshot, outcome.proof, outcome.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
@@ -111,23 +113,27 @@ describe('school height-share arguments', () => {
   });
 
   it('uses a midpoint foot with reversed endpoints, renamed points and an alternate base triple', () => {
+    const input = heightShareInput({
+      numerator: 1,
+      denominator: 2,
+      height: '4',
+      side: '6',
+      symbolic: true,
+      reverse: true,
+      renamed: true,
+      plane: ['D', 'B', 'A'],
+    });
+    const geometric = solvePointPlane(input, {
+      rules: POINT_PLANE_RULES.map((rule) => (rule.id === 'distance.from-volume' ? { ...rule, check: () => null } : rule)),
+    });
+    expect(geometric.status).toBe('proved');
+    if (geometric.status !== 'proved') throw Error('Missing original geometric midpoint proof');
+    expect(geometric.squared).toEqual(parseExact('4'));
+    expect(geometric.solution.steps).toHaveLength(3);
+    expect(geometric.solution.steps[1].title).toBe('Перпендикуляр из Z');
+    expect(geometric.checkedProof.applications.filter((app) => app.rule === 'construction.midpoint')).toHaveLength(2);
     for (const method of ['synthetic', 'volume'] as const) {
-      const outcome = solvePointPlane(
-        {
-          ...heightShareInput({
-            numerator: 1,
-            denominator: 2,
-            height: '4',
-            side: '6',
-            symbolic: true,
-            reverse: true,
-            renamed: true,
-            plane: ['D', 'B', 'A'],
-          }),
-          method,
-        },
-        { rules: POINT_PLANE_RULES },
-      );
+      const outcome = solvePointPlane({ ...input, method }, { rules: POINT_PLANE_RULES });
       expect(outcome.status, 'error' in outcome ? outcome.error : outcome.status).toBe('proved');
       if (outcome.status !== 'proved') throw Error(outcome.status);
       expect(outcome.squared).toEqual(parseExact('4'));
@@ -135,27 +141,26 @@ describe('school height-share arguments', () => {
       if (method === 'synthetic') {
         expect(outcome.solution.steps[1].title).toBe('Перпендикуляр из Z');
         expect(outcome.checkedProof.applications.filter((app) => app.rule === 'construction.midpoint')).toHaveLength(2);
+        expect(outcome.checkedProof.quality!.cost).toBeLessThanOrEqual(geometric.checkedProof.quality!.cost);
       }
     }
   });
 
   it('compares chapter-context rivals without changing the proof-quality objective', () => {
-    for (const [id, relation] of [
-      ['school-pyramid4-far-vertex-face-distance', 'equal'],
-      ['school-prism3-oblique-plane-distance', 'less'],
-    ] as const) {
+    for (const id of ['school-pyramid4-far-vertex-face-distance', 'school-prism3-oblique-plane-distance'] as const) {
       const { input } = libraryInput(findLibraryTask(id)!);
       const outcome = solvePointPlane({ ...input, method: 'synthetic' }, { rules: POINT_PLANE_RULES });
       expect(outcome.status).toBe('proved');
       if (outcome.status !== 'proved') throw Error(outcome.status);
-      const geometry = outcome.planDiagnostics.find((plan) => plan.argumentPlan === 'geometry')!,
-        volume = outcome.planDiagnostics.find((plan) => plan.argumentPlan === 'volume')!;
-      expect(geometry.outcome).toBe('proved');
+      const geometry = outcome.planDiagnostics.find((plan) => plan.planId === 'geometry')!,
+        volume = outcome.planDiagnostics.find((plan) => plan.planId === 'volume')!;
+      expect(geometry.outcome, JSON.stringify({ id, geometry: geometry.stats, limits: geometry.allocatedLimits })).toBe('proved');
       expect(volume.outcome).toBe('proved');
       const geometricQuality = geometry.checkedProof!.quality!,
         volumeQuality = volume.checkedProof!.quality!;
-      if (relation === 'equal') expect(geometricQuality.cost).toBe(volumeQuality.cost);
-      else expect(geometricQuality.cost).toBeLessThan(volumeQuality.cost);
+      // A shorter independent support-height proof may improve the volume rival
+      // to a cost tie; the geometric argument still requires fewer computations.
+      expect(geometricQuality.cost).toBeLessThanOrEqual(volumeQuality.cost);
       expect(geometricQuality.computations).toBeLessThan(volumeQuality.computations);
       expect(outcome.argumentPlan).toBe('geometry');
       expect(outcome.solution.steps.length).toBeLessThanOrEqual(5);

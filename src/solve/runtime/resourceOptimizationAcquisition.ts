@@ -5,7 +5,7 @@ import {
   type FiniteCandidateRetentionLedger,
 } from '../claim/finiteCompetition';
 import { FINITE_CATALOGUE_LIMITS } from '../claim/finitePlanCatalogue';
-import { isImmutableData } from '../claim/identity';
+import { immutable, isImmutableData } from '../claim/identity';
 import { AREA_ACQUISITION_LIMITS } from '../sections/areaProposalCursor';
 import {
   sectionPlanAcquisitionSourceFrame,
@@ -15,6 +15,13 @@ import {
   type SectionPlanAcquisitionProgress,
 } from '../sections/planAcquisition';
 import { SECTION_RETAINED_WORLD_BYTES } from '../sections/prepare';
+import {
+  nativeSectionSourceAcquisitionAccounting,
+  nativeSectionSourceAcquisitionFrame,
+  type NativeSectionSourceAcquisition,
+  type NativeSectionSourceAcquisitionProgress,
+} from '../sections/nativeSectionSourceAcquisition';
+type Acquisition = SectionPlanAcquisition | NativeSectionSourceAcquisition;
 
 export const RESOURCE_OPTIMIZATION_ACQUISITION_LIMITS = Object.freeze({
   acquisitionHandles: AREA_ACQUISITION_LIMITS.worlds,
@@ -78,7 +85,7 @@ export interface ResourceOptimizationAcquisitionLedger {
   readonly [acquisitionLedgerBrand]: true;
 }
 export interface ResourceOptimizationAcquisitionCharge {
-  readonly acquisition?: SectionPlanAcquisition;
+  readonly acquisition?: Acquisition;
   readonly retention?: FiniteCandidateRetentionLedger;
 }
 export type ResourceOptimizationAcquisitionChargeResult =
@@ -104,7 +111,7 @@ interface Record {
   readonly limits: ResourceOptimizationAcquisitionLimits;
   readonly counters: Counters;
   readonly components: Components;
-  readonly acquisitions: WeakMap<SectionPlanAcquisition, Snapshot>;
+  readonly acquisitions: WeakMap<Acquisition, Snapshot>;
   readonly retentions: WeakMap<FiniteCandidateRetentionLedger, Snapshot>;
   stop?: NonNullable<ResourceOptimizationAcquisitionLedgerView['stop']> & { readonly status: 'inconclusive' | 'unsupported' };
 }
@@ -270,6 +277,21 @@ function producerSnapshot(progress: SectionPlanAcquisitionProgress): Snapshot {
   components.producerWorkingBytesPeakEstimate = number(progress.area.workingState.retainedPeakBytes);
   return { counters, components };
 }
+function nativeSourceSnapshot(progress: NativeSectionSourceAcquisitionProgress): Snapshot {
+  if (!isImmutableData(progress) || progress.contract !== 'native-source-acquisition-v1')
+    throw Error('Unowned native source acquisition accounting');
+  const counters = zero(),
+    components = zeroComponents();
+  components.inspections = number(progress.inspections);
+  components.materialization = number(progress.materializations);
+  components.snapshotBytesPeakEstimate = number(progress.snapshotBytes);
+  components.producerWorkingBytesPeakEstimate = add(number(progress.inputBytes), number(progress.snapshotBytes));
+  counters.proposalUnits = add(components.inspections, components.materialization);
+  counters.states = number(progress.states);
+  counters.snapshotWorlds = number(progress.snapshotWorlds);
+  counters.worldCacheBytes = number(progress.snapshotBytes);
+  return { counters, components };
+}
 function delta(next: Snapshot, previous: Snapshot | undefined): Snapshot {
   const counters = zero(),
     components = zeroComponents();
@@ -314,9 +336,7 @@ export function chargeResourceOptimizationAcquisitionLedger(
     record.stop = Object.freeze({ status, code, reason });
     return result();
   };
-  let acquisition: SectionPlanAcquisition | undefined,
-    retention: FiniteCandidateRetentionLedger | undefined,
-    checkpoint: (() => boolean) | undefined;
+  let acquisition: Acquisition | undefined, retention: FiniteCandidateRetentionLedger | undefined, checkpoint: (() => boolean) | undefined;
   try {
     const fields = plainData(handles, ['acquisition', 'retention']),
       configuration = plainData(options, ['checkpoint']);
@@ -345,22 +365,27 @@ export function chargeResourceOptimizationAcquisitionLedger(
     }
   }
   if (acquisition !== undefined) {
-    const observed = sectionPlanAcquisitionAccounting(acquisition);
+    const native = nativeSectionSourceAcquisitionAccounting(acquisition as NativeSectionSourceAcquisition);
+    const legacy = native ? undefined : sectionPlanAcquisitionAccounting(acquisition as SectionPlanAcquisition);
+    const observed = native ?? legacy;
     if (!observed) refusal ??= { code: 'acquisition-not-current', reason: 'Foreign or copied section acquisition' };
     else {
-      // The data-only private reader stays available after a current-source guard fails. It never calls facade methods.
-      let accounting = observed;
       if (!refusal && checkpointStop === undefined) {
         try {
-          sourceFrame = sectionPlanAcquisitionSourceFrame(acquisition);
-          if (!isImmutableData(sourceFrame)) throw Error('Unowned source-frame accounting reference');
+          if (native) {
+            const frame = nativeSectionSourceAcquisitionFrame(acquisition as NativeSectionSourceAcquisition);
+            if (frame.base && frame.question && frame.context)
+              sourceFrame = immutable({ input: frame.input, base: frame.base, question: frame.question, context: frame.context });
+          } else sourceFrame = sectionPlanAcquisitionSourceFrame(acquisition as SectionPlanAcquisition);
+          if (sourceFrame && !isImmutableData(sourceFrame)) throw Error('Unowned source-frame accounting reference');
         } catch (error) {
           refusal = { code: 'acquisition-not-current', reason: diagnostic(error) };
         }
-        accounting = sectionPlanAcquisitionAccounting(acquisition) ?? observed;
       }
       try {
-        producer = producerSnapshot(accounting);
+        producer = native
+          ? nativeSourceSnapshot(nativeSectionSourceAcquisitionAccounting(acquisition as NativeSectionSourceAcquisition) ?? native)
+          : producerSnapshot(sectionPlanAcquisitionAccounting(acquisition as SectionPlanAcquisition) ?? legacy!);
       } catch (error) {
         return fail('unsupported', 'invalid-accounting', diagnostic(error));
       }

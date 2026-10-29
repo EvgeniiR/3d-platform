@@ -154,11 +154,11 @@ describe('checked native acyclic section program', () => {
     if (legacy.ok) expect(legacy.proof.applications).toEqual(view.proof.applications);
   });
 
-  it('preserves old entry and session rejection while the explicit acyclic kernel accepts a valid cooutput worksheet', () => {
+  it('accepts a valid cooutput worksheet through ordinary replay while explicit ancestor membership rejects it', () => {
     const f = cooutputWorksheet();
     const expected = { ok: false, error: 'Conclusion depends on itself' };
-    expect(replay(f.snapshot, f.candidate, f.store, SECTION_RULES, undefined, SECTION_AUTHORITY, f.options)).toEqual(expected);
-    expect(createReplaySession(f.snapshot, SECTION_RULES, {}, SECTION_AUTHORITY, f.task.context)(f.candidate, f.store)).toEqual(expected);
+    expect(replay(f.snapshot, f.candidate, f.store, SECTION_RULES, undefined, SECTION_AUTHORITY, f.options).ok).toBe(true);
+    expect(createReplaySession(f.snapshot, SECTION_RULES, {}, SECTION_AUTHORITY, f.task.context)(f.candidate, f.store).ok).toBe(true);
     expect(replayAncestorProgram(f.snapshot, f.candidate, f.store, SECTION_RULES, undefined, SECTION_AUTHORITY, f.options)).toMatchObject(
       expected,
     );

@@ -22,10 +22,16 @@ function open() {
   return { request, session: admitted.session, view };
 }
 const jobFor = (session: SchoolSession, view: SchoolView): SchoolProofSearchJob => expectOk(schoolProofSearchJob(session, view.state));
-/** Everything the search finds on the first two waves, sent through structured clone as between workers. */
+/** Collect the first publication batch across real slices, transferring plain data as between workers. */
 function found(request = libraryRequest(TASK), job: SchoolProofSearchJob): SchoolProofTransfer[] {
   const state = searchStateOf(job);
-  return [1, 2].flatMap((wave) => structuredClone([...searchWave(request, job, state, wave).found]));
+  const transfers: SchoolProofTransfer[] = [];
+  for (let slice = 1; slice <= 20_000; slice++) {
+    const outcome = searchWave(request, job, state, slice);
+    transfers.push(...structuredClone([...outcome.found]));
+    if (transfers.length >= 2 || outcome.end) return transfers;
+  }
+  throw Error('Search session did not yield its bounded completion');
 }
 const titles = (view: SchoolView) => view.choices.map((choice) => choice.presentation?.title);
 
@@ -150,6 +156,15 @@ describe('the search for further ways', () => {
     const done = walkToCompletion(session, adopted.view);
     expect(expectOk(session.complete(done.state)).evidence.kind).toBe('semantic-proof');
   });
+});
+
+it('resumes the same source-owned ordinary search across publication slices', () => {
+  const { request, session, view } = open();
+  const job = jobFor(session, view);
+  const state = searchStateOf(job);
+  for (let slice = 1; slice <= 16; slice++) searchWave(request, job, state, slice);
+  expect(state.session.dispatches).toBeGreaterThan(0);
+  expect(state.pools.has(job.primary)).toBe(true);
 });
 
 describe('the competition scope seam', () => {

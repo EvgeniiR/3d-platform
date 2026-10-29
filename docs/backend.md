@@ -28,7 +28,7 @@ of, why it is built this way, and where things live.
 | Logging | pino JSON; the API journal is kept by the host's journald |
 
 The server and the client live in one package and import the same code: `parseDocument`
-(`src/app/persist.ts`) and the limits (`src/app/cloudLimits.ts`). This is the main argument
+(`src/app/persist.ts`), the document wire encoder and the limits (`src/app/cloudLimits.ts`). This is the main argument
 for TypeScript on the server — one document validator for both ends, not two copies that
 drift apart. Workspaces are deliberately not introduced: pulling the core out into a
 separate library is a task of its own, with its own questions about a public API.

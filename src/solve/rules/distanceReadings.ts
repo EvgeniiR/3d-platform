@@ -1,11 +1,21 @@
 /** Read established perpendicular feet and distances without introducing points. */
 import { RAD_ZERO, radSign } from '../../math/rad';
+import { incrementalDistanceRoots } from './incrementalDistances';
 import { compare } from '../claim/identity';
 import type { Claim } from '../claim/types';
 import { direction, findClaim, line, makeRule, orthogonal, result, sameLine } from './pilotIncidence';
 
 export const projectionFootLine = makeRule({
   id: 'projection.foot-line',
+  theorem: {
+    inverse: incrementalDistanceRoots,
+    outputKinds: ['foot-line'],
+    reads: ['on-line', 'orthogonal-directions'],
+    outputs: (binding) => {
+      return [{ kind: 'foot-line', point: binding.point, line: binding.line, foot: binding.foot }];
+    },
+    dependencies: (binding) => ({ points: [binding.point, ...binding.line, binding.foot], planes: [] }),
+  },
   family: 'definition',
   chapter: 'perpendicularity',
   cost: 0,
@@ -46,6 +56,15 @@ export const projectionFootLine = makeRule({
 
 export const distanceToLine = makeRule({
   id: 'distance.to-line',
+  theorem: {
+    inverse: incrementalDistanceRoots,
+    outputKinds: ['distance-to-line-sq'],
+    reads: ['on-line', 'foot-line', 'length-sq'],
+    outputs: (binding) => {
+      return [{ kind: 'distance-to-line-sq', point: binding.point, line: binding.line }];
+    },
+    dependencies: (binding) => ({ points: [binding.point, ...binding.line, binding.foot], planes: [] }),
+  },
   family: 'definition',
   chapter: 'perpendicularity',
   cost: 0,

@@ -8,7 +8,7 @@ import { sectionParallelMembership } from '../rules/sectionIncidence';
 import { compare, factKey, stableKey } from '../claim/identity';
 import type { Claim, Cycle, LineRef, RuleBinding, Square, Triple } from '../claim/types';
 import type { ClaimDemand } from './demandTypes';
-import { definitionBox, definitionPrism } from '../rules/definitionBoxPrism';
+import { bindSourceDeclarationPlanes, definitionBox, definitionPrism } from '../rules/definitionBoxPrism';
 import { definitionGeneralBase, definitionGeneralExtrusion } from '../rules/generalDefinitions';
 import { directedScaleValue } from '../rules/sectionRatios';
 import { sectionParallelogram } from '../rules/sectionShapes';
@@ -69,7 +69,7 @@ export function appendParallelDirections(s: MetricSpine, first: LineRef, second:
   // Ask native definition rules for their semantic cooutputs instead of
   // duplicating their axis/edge catalogues in the planner.
   for (const rule of [definitionBox, definitionPrism, definitionGeneralBase, definitionGeneralExtrusion]) {
-    const binding = { kind: rule.id, source: 'figure' } as RuleBinding;
+    const binding = bindSourceDeclarationPlanes(s.snapshot, { kind: rule.id, source: 'figure' } as RuleBinding);
     const checked = rule.check(s.snapshot, binding, []);
     if (!checked) continue;
     s.add(binding);
@@ -149,7 +149,7 @@ export function appendParallelToSubcarrier(s: MetricSpine, first: LineRef, secon
 export function appendNativeDirectedEquality(s: MetricSpine, first: LineRef, second: LineRef): ClaimDemand | null {
   const equalities: Extract<Claim, { kind: 'equal-directed-segments' }>[] = [];
   for (const rule of [definitionBox, definitionPrism, definitionGeneralBase, definitionGeneralExtrusion]) {
-    const binding = { kind: rule.id, source: 'figure' } as RuleBinding;
+    const binding = bindSourceDeclarationPlanes(s.snapshot, { kind: rule.id, source: 'figure' } as RuleBinding);
     const checked = rule.check(s.snapshot, binding, []);
     if (!checked) continue;
     s.add(binding);

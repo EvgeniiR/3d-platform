@@ -2,6 +2,7 @@
 import { tr } from '../../i18n/messages';
 import type { Application, ProofSnapshot, ReplayedProof } from '../claim/types';
 import type { AngleFragmentRenderer, MathRuntime } from './angleTypes';
+import { parallelRelationTex } from './parallelRelation';
 import { createSectionGeometry } from './sectionIncidence';
 export const sectionMetricDirectionProfile = (app: Application): number | null =>
   app.binding.kind === 'perpendicular.plane-direction' ? 1 : app.binding.kind === 'perpendicular.parallel-normal' ? 3 : null;
@@ -28,8 +29,17 @@ export function createSectionMetricDirectionTemplate(
       const normal = g.segment(b.normal),
         line = g.segment(b.line),
         plane = g.plane(b.plane);
-      [`${normal}\\perp (${plane})`, `${line}\\parallel ${normal}`, `${line}\\perp (${plane})`].forEach(g.add);
-      g.notes.push(tr('Прямая, параллельная перпендикуляру к плоскости, также перпендикулярна этой плоскости.'));
+      const carrier = archive.get(app.premises[0]?.app)?.binding;
+      const collinear = carrier?.kind === 'parallel.on-line';
+      const relation = collinear
+        ? `${carrier.first.map(g.names.tex).join(',')}\\in ${g.segment(carrier.second)}`
+        : parallelRelationTex(b.line, b.normal, { line: g.segment, tex: g.names.tex });
+      [`${normal}\\perp (${plane})`, ...(relation ? [relation] : []), `${line}\\perp (${plane})`].forEach(g.add);
+      g.notes.push(
+        collinear || b.line.some((point) => b.normal.includes(point))
+          ? tr('Точки лежат на одной прямой, перпендикулярной плоскости.')
+          : tr('Прямая, параллельная перпендикуляру к плоскости, также перпендикулярна этой плоскости.'),
+      );
       return g.finish(tr('Перпендикуляр к плоскости'));
     }
     return null;

@@ -1,19 +1,14 @@
-/** Fixed declared applications exercise proposers and public replay without common search. */
+/** Independently authored scenes feed actual production search and original replay checks. */
 import { radToPlain } from '../../math/format';
 import { polyhedronId, withPolyhedron } from '../../model/polyhedra';
 import { templateScene } from '../../test/scenes';
 import { PART_FIXTURES } from '../bench/references.phase4-fixtures';
 import type { PartReferenceQuestion } from '../bench/references.future';
-import { application, ref } from '../claim/core.testSupport';
-import { factKey, immutable, stableKey } from '../claim/identity';
-import { replay } from '../claim/replay';
-import type { Application, Candidate, Claim, EvidenceRef, ProofContext } from '../claim/types';
-import { focusRules } from '../planning/focus';
-import { partSourceAuthority } from './authority';
-import { preparePartVolume } from './prepare';
-import { PART_RULES } from './registry';
-import { partGoalPolicy, requestedPartValue } from './solve';
 import type { PartSolveInput } from './types';
+import { immutable } from '../claim/identity';
+import type { ProofContext } from '../claim/types';
+import { preparePartSource } from './prepare';
+import { solvePreparedPartSource } from './solve';
 
 export function referencePartInput(fixtureId: string, question: PartReferenceQuestion): PartSolveInput {
   const fixture = PART_FIXTURES.find((fixture) => fixture.id === fixtureId);
@@ -43,54 +38,13 @@ export function referencePartInput(fixtureId: string, question: PartReferenceQue
   };
 }
 
-export function fixedPartProof(input: PartSolveInput, kind: 'solid-volume' | 'solid-volume-ratio', context?: ProofContext) {
-  const task = preparePartVolume(kind, input);
-  if (task.status !== 'ready') throw Error(`Part preparation rejected: ${task.reason}`);
-  const { snapshot, recipe } = task.plans[0],
-    applications: Application[] = [],
-    evidence = new Map<string, EvidenceRef>(),
-    facts = new Map<string, Claim>();
-  const rules = focusRules(snapshot, recipe.demands, PART_RULES, recipe.ruleIds, { finiteOnly: true });
-  let visits = 0;
-  for (const demand of recipe.demands) {
-    const rule = rules.find((rule) => rule.id === demand.binding.kind)!;
-    const proposals = [
-      ...rule.propose({
-        snapshot,
-        facts: [...facts].map(([key, claim]) => ({ key, claim })),
-        spend: () => {
-          visits++;
-          return true;
-        },
-      }),
-    ];
-    const proposal = proposals.find((proposal) => stableKey(proposal.binding) === stableKey(demand.binding));
-    if (!proposal) throw Error(`Requested actual proposer did not produce ${demand.binding.kind}`);
-    const premises = proposal.premises.map((key) => evidence.get(key)!);
-    if (premises.some((ref) => !ref)) throw Error('Missing original producer reference');
-    const checked = rule.check(
-      snapshot,
-      proposal.binding,
-      proposal.premises.map((key) => facts.get(key)!),
-    );
-    if (!checked) throw Error('Actual proposed application failed its registered check');
-    const app = application(snapshot, proposal.binding, premises, checked.outputs, checked.introduces);
-    applications.push(app);
-    app.outputs.forEach((claim, index) => {
-      const key = factKey(claim);
-      facts.set(key, claim);
-      evidence.set(key, ref(app, index));
-    });
-  }
-  const root = applications.at(-1)!,
-    output = root.outputs.findIndex((claim) => requestedPartValue(task.question, claim));
-  if (output < 0) throw Error('Fixed declaration tail does not match the requested root');
-  const candidate: Candidate = { root: ref(root, output), applications: applications.map((app) => app.id) },
-    store = Object.fromEntries(applications.map((app) => [app.id, app]));
-  const authority = partSourceAuthority(task.question),
-    goalPolicy = partGoalPolicy(snapshot, task.question);
-  const actualContext = context ?? task.context;
-  const checked = replay(snapshot, candidate, store, PART_RULES, undefined, authority, { context: actualContext, goalPolicy });
-  if (!checked.ok) throw Error(`Actual public replay failed: ${checked.error}`);
-  return immutable({ task, snapshot, recipe, candidate, store, proof: checked.proof, visits });
+/** Production source and ordinary search yield the certificate used for independent replay assertions. */
+export function ordinaryPartProof(input: PartSolveInput, kind: 'solid-volume' | 'solid-volume-ratio', context?: ProofContext) {
+  const prepared = preparePartSource(kind, input);
+  if (prepared.status !== 'ready') throw Error(`Part source rejected: ${prepared.reason}`);
+  const task = context ? immutable({ ...prepared, context }) : prepared;
+  const result = solvePreparedPartSource(task);
+  if (result.status !== 'proved')
+    throw Error(`Ordinary part proof failed: ${result.status}${'reason' in result ? ': ' + result.reason : ''}`);
+  return immutable({ ...result, task, visits: result.stats.proposals });
 }

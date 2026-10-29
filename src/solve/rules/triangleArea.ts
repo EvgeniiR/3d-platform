@@ -1,3 +1,4 @@
+import { incrementalMeasures } from './incrementalMeasures';
 import { triangleAreaBackward } from './backwardMetric';
 import { polygonFans } from '../claim/polygonFans';
 import { compare, factKey, stableKey } from '../claim/identity';
@@ -89,6 +90,15 @@ function boundLength(view: BoundRuleView, a: string, b: string) {
 
 export const areaRightTriangle = makeRule({
   id: 'area.right-triangle',
+  theorem: {
+    inverse: incrementalMeasures,
+    outputKinds: ['triangle-area-sq'],
+    reads: ['orthogonal-directions', 'length-sq', 'convex-polygon'],
+    outputs: (binding) => {
+      return [{ kind: 'triangle-area-sq', triangle: binding.triangle }];
+    },
+    dependencies: (binding) => ({ points: [...binding.triangle, binding.rightVertex], planes: [] }),
+  },
   backward: triangleAreaBackward('area.right-triangle'),
   backwardKinds: ['triangle-area-sq'],
   family: 'planimetry',
@@ -125,6 +135,15 @@ export const areaRightTriangle = makeRule({
 });
 export const areaBaseAltitude = makeRule({
   id: 'area.base-altitude',
+  theorem: {
+    inverse: incrementalMeasures,
+    outputKinds: ['triangle-area-sq'],
+    reads: ['on-line', 'orthogonal-directions', 'length-sq', 'convex-polygon'],
+    outputs: (binding) => {
+      return [{ kind: 'triangle-area-sq', triangle: binding.triangle }];
+    },
+    dependencies: (binding) => ({ points: [...binding.triangle, binding.vertex, binding.foot], planes: [] }),
+  },
   backward: triangleAreaBackward('area.base-altitude'),
   backwardKinds: ['triangle-area-sq'],
   family: 'planimetry',
@@ -186,6 +205,15 @@ export const areaBaseAltitude = makeRule({
 });
 export const areaEquilateral = makeRule({
   id: 'area.equilateral',
+  theorem: {
+    inverse: incrementalMeasures,
+    outputKinds: ['triangle-area-sq'],
+    reads: ['length-sq', 'convex-polygon'],
+    outputs: (binding) => {
+      return [{ kind: 'triangle-area-sq', triangle: binding.triangle }];
+    },
+    dependencies: (binding) => ({ points: [...binding.triangle], planes: [] }),
+  },
   backward: triangleAreaBackward('area.equilateral'),
   backwardKinds: ['triangle-area-sq'],
   family: 'planimetry',
@@ -216,6 +244,15 @@ export const areaEquilateral = makeRule({
  */
 export const areaHeron = makeRule({
   id: 'area.heron',
+  theorem: {
+    inverse: incrementalMeasures,
+    outputKinds: ['triangle-area-sq'],
+    reads: ['length-sq', 'convex-polygon'],
+    outputs: (binding) => {
+      return [{ kind: 'triangle-area-sq', triangle: binding.triangle }];
+    },
+    dependencies: (binding) => ({ points: [...binding.triangle], planes: [] }),
+  },
   backward: triangleAreaBackward('area.heron'),
   backwardKinds: ['triangle-area-sq'],
   family: 'formula',
@@ -247,6 +284,17 @@ export const areaHeron = makeRule({
 });
 export const areaEdgeScale = makeRule({
   id: 'area.edge-scale',
+  theorem: {
+    inverse: incrementalMeasures,
+    outputKinds: ['triangle-area-sq'],
+    reads: ['division', 'triangle-area-sq'],
+    outputs: (binding) =>
+      [binding.a, binding.b].map((endpoint) => ({
+        kind: 'triangle-area-sq',
+        triangle: [binding.fixed, endpoint, binding.point] as Triple,
+      })),
+    dependencies: (binding) => ({ points: [binding.fixed, binding.a, binding.b, binding.point], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,

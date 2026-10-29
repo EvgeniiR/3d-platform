@@ -1,6 +1,7 @@
+import { encodeDocumentEnvelope, encodeDocumentPayload } from './documentPayload';
 import { tr } from '../i18n/messages';
 import type { AppLocale } from '../i18n/locale';
-import type { DocumentEnvelope } from './document';
+import type { DocumentEnvelope, ReadDocumentEnvelope } from './document';
 import { validateDocumentState } from './persist';
 import type { CloudSyncPoint, DocumentDurability, DurableKind, OutboxOperation, RejectedOperation, ScenePage } from './repository';
 
@@ -22,10 +23,15 @@ import type { CloudSyncPoint, DocumentDurability, DurableKind, OutboxOperation, 
  * the shape the current app no longer speaks. A record the parser cannot read at all stays
  * visible and marked, to be exported as a file.
  */
-export function checkFormat(envelope: DocumentEnvelope | null): DocumentEnvelope | null {
+export function checkFormat(envelope: DocumentEnvelope<unknown>): ReadDocumentEnvelope;
+export function checkFormat(envelope: null): null;
+export function checkFormat(envelope: DocumentEnvelope<unknown> | null): ReadDocumentEnvelope | null;
+export function checkFormat(envelope: DocumentEnvelope<unknown> | null): ReadDocumentEnvelope | null {
   if (!envelope) return null;
   const document = validateDocumentState(envelope.payload);
-  return document ? { ...envelope, payload: document } : { ...envelope, incompatible: true };
+  if (!document) return { ...envelope, incompatible: true };
+  const { incompatible: _incompatible, ...metadata } = envelope;
+  return { ...metadata, payload: document };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -49,12 +55,12 @@ export function sceneTitleKey(title: string): string {
 }
 
 /** An untitled scene (import, recovery) takes no part in uniqueness: its key is its own id. */
-export function storedTitleKey(envelope: DocumentEnvelope): string {
+export function storedTitleKey(envelope: DocumentEnvelope<unknown>): string {
   return envelope.title ? sceneTitleKey(envelope.title) : `\u0000${envelope.documentId}`;
 }
 
 /** The keys other scenes already hold; the scene being renamed does not collide with itself. */
-export function usedTitleKeys(scenes: readonly DocumentEnvelope[], excludeDocumentId?: string): Set<string> {
+export function usedTitleKeys(scenes: readonly DocumentEnvelope<unknown>[], excludeDocumentId?: string): Set<string> {
   return new Set(scenes.filter((item) => item.documentId !== excludeDocumentId).map(storedTitleKey));
 }
 
@@ -67,13 +73,13 @@ export function nextUniqueTitle(baseTitle: string, usedKeys: ReadonlySet<string>
 }
 
 /** Newest first; equal moments fall back to the id so that the order never depends on storage. */
-export function byRecency(a: DocumentEnvelope, b: DocumentEnvelope): number {
+export function byRecency(a: DocumentEnvelope<unknown>, b: DocumentEnvelope<unknown>): number {
   return b.updatedAt.localeCompare(a.updatedAt) || a.documentId.localeCompare(b.documentId);
 }
 
 const SCENE_PAGE_LIMIT = 50;
 
-export function pageOf(all: readonly DocumentEnvelope[], cursor: string | null, limit: number): ScenePage {
+export function pageOf(all: readonly ReadDocumentEnvelope[], cursor: string | null, limit: number): ScenePage {
   const start = cursor ? Math.max(0, all.findIndex((item) => item.documentId === cursor) + 1) : 0;
   const items = all.slice(start, start + Math.max(1, Math.min(limit, SCENE_PAGE_LIMIT)));
   return { items, cursor: start + items.length < all.length ? (items.at(-1)?.documentId ?? null) : null };
@@ -88,7 +94,7 @@ const RECOVERY_LIMIT = 5;
 const recoveryOrder = byRecency;
 
 /** The part of the shelf a reader gets: newest first, never more than the shelf holds. */
-export function recoveryView<T extends DocumentEnvelope>(shelved: readonly T[], limit: number = RECOVERY_LIMIT): T[] {
+export function recoveryView<T extends DocumentEnvelope<unknown>>(shelved: readonly T[], limit: number = RECOVERY_LIMIT): T[] {
   return [...shelved].sort(recoveryOrder).slice(0, Math.max(0, Math.min(RECOVERY_LIMIT, limit)));
 }
 
@@ -105,14 +111,14 @@ export function recoveryView<T extends DocumentEnvelope>(shelved: readonly T[], 
  * snapshots of this work and whatever the limit pushes off, oldest first) and `saved` is the
  * entry to store, or null when it is itself the oldest of a full shelf.
  */
-export function planRecoveryShelving<T extends DocumentEnvelope>(
+export function planRecoveryShelving<T extends DocumentEnvelope<unknown>>(
   shelved: readonly T[],
-  envelope: DocumentEnvelope,
-): { saved: DocumentEnvelope | null; remove: T[] } | null {
+  envelope: DocumentEnvelope<unknown>,
+): { saved: DocumentEnvelope<unknown> | null; remove: T[] } | null {
   if (shelved.some((item) => item.documentId === envelope.documentId && item.updatedAt.localeCompare(envelope.updatedAt) > 0)) {
     return null;
   }
-  const saved: DocumentEnvelope = { ...envelope, source: 'recovery' };
+  const saved: DocumentEnvelope<unknown> = { ...envelope, source: 'recovery' };
   const earlier = shelved.filter((item) => item.documentId === envelope.documentId);
   const others = shelved.filter((item) => item.documentId !== envelope.documentId);
   const ranked = [...others, saved].sort(recoveryOrder);
@@ -130,7 +136,7 @@ const UNREADABLE_LIMIT = 5;
 
 /** A draft put aside, with the moment it was put aside. */
 export interface ShelvedUnreadable {
-  envelope: DocumentEnvelope;
+  envelope: DocumentEnvelope<unknown>;
   shelvedAt: string;
 }
 
@@ -164,7 +170,7 @@ export function planUnreadableShelving<T extends ShelvedUnreadable>(
 /** An operation before the storage gives it its id. */
 export type NewOutboxOperation = OutboxOperation extends infer O ? (O extends unknown ? Omit<O, 'id' | 'lastError'> : never) : never;
 
-export function putOperation(envelope: DocumentEnvelope, createdAt: string = envelope.updatedAt): NewOutboxOperation {
+export function putOperation(envelope: ReadDocumentEnvelope, createdAt: string = envelope.updatedAt): NewOutboxOperation {
   return { operation: 'put', documentId: envelope.documentId, envelope, createdAt };
 }
 
@@ -173,7 +179,7 @@ export function deleteOperation(documentId: string, seq: number | null): NewOutb
   return { operation: 'delete', documentId, seq, createdAt: new Date().toISOString() };
 }
 
-export function putDraftOperation(envelope: DocumentEnvelope): NewOutboxOperation {
+export function putDraftOperation(envelope: ReadDocumentEnvelope): NewOutboxOperation {
   return { operation: 'put-draft', documentId: envelope.documentId, envelope, createdAt: envelope.updatedAt };
 }
 
@@ -181,7 +187,7 @@ export function putDraftOperation(envelope: DocumentEnvelope): NewOutboxOperatio
  * The outbox needs only the last draft snapshot: intermediate autosaves are not user history.
  * A new draft operation replaces every queued one.
  */
-export function isSupersededByDraft(operation: OutboxOperation): boolean {
+export function isSupersededByDraft(operation: OutboxOperation<DocumentEnvelope<unknown>>): boolean {
   return operation.operation === 'put-draft';
 }
 
@@ -192,7 +198,7 @@ export function firstOperations<T extends { id: number }>(operations: readonly T
 
 /** A rejected operation remembers the work's title: a person reads the list, not a machine. */
 export function rejectedEntry(
-  operation: OutboxOperation,
+  operation: OutboxOperation<DocumentEnvelope<unknown>>,
   reason: string,
   code?: string,
   locale?: AppLocale,
@@ -218,7 +224,7 @@ export function rejectedEntry(
  */
 export function retryOperation(
   entry: RejectedOperation,
-  local: { draft: DocumentEnvelope | null; scene: DocumentEnvelope | null },
+  local: { draft: ReadDocumentEnvelope | null; scene: ReadDocumentEnvelope | null },
 ): NewOutboxOperation | null {
   if (entry.operation === 'delete') return deleteOperation(entry.documentId, null);
   if (entry.operation === 'put-draft') return local.draft ? putDraftOperation(local.draft) : null;
@@ -230,7 +236,7 @@ export function retryOperation(
 
 /** What the cloud exchange knows about one account namespace, as the durability question needs it. */
 export interface DurabilityFacts {
-  pending: readonly OutboxOperation[];
+  pending: readonly OutboxOperation<DocumentEnvelope<unknown>>[];
   rejected: readonly RejectedOperation[];
   synced: CloudSyncPoint | null;
 }
@@ -244,7 +250,7 @@ export async function resolveDurability(
   kind: DurableKind,
   documentId: string,
   revision: number,
-  current: DocumentEnvelope | null,
+  current: DocumentEnvelope<unknown> | null,
   account: (() => Promise<DurabilityFacts>) | null,
 ): Promise<DocumentDurability | null> {
   if (!current || current.documentId !== documentId || current.revision !== revision) return null;
@@ -267,4 +273,19 @@ export async function resolveDurability(
   // A revision has arrived only if the cloud confirmed it for exactly this document.
   const arrived = facts.synced?.documentId === documentId && facts.synced.revision === revision;
   return at(arrived ? 'synced' : 'queued');
+}
+
+/** A queued raw document crosses the same normalized read boundary as the library. */
+export function readOutboxOperation(operation: OutboxOperation<DocumentEnvelope<unknown>>): OutboxOperation {
+  return operation.operation === 'delete' ? operation : { ...operation, envelope: checkFormat(operation.envelope) };
+}
+
+/** Raw recovery work is preserved exactly when current validation cannot read it. */
+export function storedEnvelope(envelope: DocumentEnvelope<unknown>): DocumentEnvelope<unknown> {
+  try {
+    const parsed = checkFormat({ ...envelope, payload: encodeDocumentPayload(envelope.payload) });
+    return parsed.incompatible ? envelope : encodeDocumentEnvelope(parsed);
+  } catch {
+    return envelope;
+  }
 }

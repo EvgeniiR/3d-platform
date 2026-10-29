@@ -5,6 +5,7 @@
  * never a figure or a task label.
  */
 import { tr } from '../../i18n/messages';
+import { CONSTRUCTOR_DECLARATION_RULES } from '../definitions/declarations';
 import { radToTex, rootValue, valueInContextTex } from '../../math/format';
 import { RAD_ONE, radAbs, radSign, radSub } from '../../math/rad';
 import type { AppId, Application, Claim, RenderBlock, ReplayedProof } from '../claim/types';
@@ -100,7 +101,8 @@ export const createTextbookPerpendicularTemplate: AngleTemplateFactory = (snapsh
     const fold = folds.find((candidate) => context.block.applications.includes(candidate.normal));
     if (!fold) return null;
     const member = [fold.division, fold.similarity, fold.normal, fold.foot].includes(app);
-    if (!member && app.rule !== 'source.admit') return null;
+    const given = app.rule === 'source.admit' || (!app.introduces.length && CONSTRUCTOR_DECLARATION_RULES.includes(app.rule));
+    if (!member && !given) return null;
     const names = createMathNames(context.naming, context.onUse);
     const { plain, plainLine, plainPlane, line, uses } = names;
     const b = fold.similarity.binding;
@@ -113,8 +115,7 @@ export const createTextbookPerpendicularTemplate: AngleTemplateFactory = (snapsh
       return empty(tr('Перпендикуляр из {{0}}', [plain(point)]));
     }
     // The share of M is a given the step uses; the step itself is not the place to restate it.
-    if (app.rule === 'source.admit' && app.outputs.every((claim, at) => claim.kind === 'division' || !consumed.get(app.id)?.has(at)))
-      return empty();
+    if (given && app.outputs.every((claim, at) => claim.kind === 'division' || !consumed.get(app.id)?.has(at))) return empty();
     if (app !== fold.normal) return empty();
     const premises = math.premises(fold.similarity);
     const share = premises.find(

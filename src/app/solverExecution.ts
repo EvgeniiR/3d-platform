@@ -67,7 +67,11 @@ export function executeSolverCommand(command: SolverCommand, publish: (response:
     }
     operation.charge('selectorBytes', decoded.bytes);
     const selectionKey = argumentSelectionKey(decoded.intent);
-    if (kind !== decoded.intent.kind || input.method !== decoded.intent.context.method || input.route != null) {
+    if (
+      kind !== decoded.intent.kind ||
+      input.method !== decoded.intent.context.method ||
+      stableKey(input.route ?? null) !== stableKey(decoded.intent.route)
+    ) {
       publish({ id, key, type: 'argument-refused', argument: { status: 'stale', selectionKey, reason: 'request-binding' } });
       return;
     }

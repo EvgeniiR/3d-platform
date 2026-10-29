@@ -16,6 +16,8 @@ import {
   radSub,
   type Rad,
 } from '../../math/rad';
+import { polygonMetricProposals, openPolygonMetric } from './polygonMetricProposals';
+import { holds } from '../claim/truth';
 import { boundPremises, findClaim, makeRule, orthogonal, result, sameLine } from './pilotIncidence';
 
 type CutsBinding = Extract<RuleBinding, { kind: 'section.area-corner-cuts' }>;
@@ -117,8 +119,40 @@ function boundFan(view: BoundRuleView, cycle: Cycle, triangles: readonly Triple[
   return false;
 }
 
+function rectangleHypotheses(
+  { cycle }: Extract<RuleBinding, { kind: 'section.area-rectangle' }>,
+  facts: readonly Claim[],
+): readonly Claim[] | null {
+  if (cycle.length !== 4 || !validCycle(cycle)) return null;
+  const shape = rectangle(facts, cycle);
+  const first = findClaim(facts, 'length-sq', (c) => sameLine(c.segment, [cycle[0], cycle[1]]) && radSign(c.value) > 0);
+  const second = findClaim(facts, 'length-sq', (c) => sameLine(c.segment, [cycle[1], cycle[2]]) && radSign(c.value) > 0);
+  return shape && first && second ? [shape, first, second] : null;
+}
 export const sectionAreaRectangle = makeRule({
   id: 'section.area-rectangle',
+  backwardKinds: ['polygon-area-sq'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'polygon-area-sq' || goal.cycle.length !== 4 || !validCycle(goal.cycle)) return;
+    const cycle = goal.cycle as Square,
+      binding = { kind: 'section.area-rectangle', cycle } as const;
+    const metrics = polygonMetricProposals(view.snapshot, cycle, [], view.spend);
+    for (const shape of [
+      { kind: 'shape', cycle, property: 'rectangle' },
+      { kind: 'square', cycle },
+    ] as const) {
+      if (!view.spend() || !holds(view.snapshot, shape)) continue;
+      const premises = rectangleHypotheses(binding, [shape, ...metrics]);
+      if (premises) yield { binding, premises: premises.map(openPolygonMetric), conditions: [] };
+    }
+  },
+  theorem: {
+    outputs: (binding) => {
+      return [{ kind: 'polygon-area-sq', cycle: binding.cycle }];
+    },
+    dependencies: (binding) => ({ points: [...binding.cycle], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -134,20 +168,40 @@ export const sectionAreaRectangle = makeRule({
           for (const second of boundLength(view, [cycle[1], cycle[2]])) yield [shape, first, second];
     },
   },
-  hypotheses(_snapshot, { cycle }, facts) {
-    if (cycle.length !== 4 || !validCycle(cycle)) return null;
-    const shape = rectangle(facts, cycle);
-    const first = findClaim(facts, 'length-sq', (c) => sameLine(c.segment, [cycle[0], cycle[1]]) && radSign(c.value) > 0);
-    const second = findClaim(facts, 'length-sq', (c) => sameLine(c.segment, [cycle[1], cycle[2]]) && radSign(c.value) > 0);
-    return shape && first && second ? [shape, first, second] : null;
-  },
+  hypotheses: (_snapshot, binding, facts) => rectangleHypotheses(binding, facts),
   conclude(_snapshot, { cycle }, premises) {
     const [first, second] = premises.slice(1);
     return first.kind === 'length-sq' && second.kind === 'length-sq' ? result(polygonArea(cycle, radMul(first.value, second.value))) : null;
   },
 });
+function fanHypotheses(
+  { cycle, triangles }: Extract<RuleBinding, { kind: 'section.area-fan' }>,
+  facts: readonly Claim[],
+): readonly Claim[] | null {
+  if (!triangulates(cycle, triangles)) return null;
+  const areas = triangles.map((t) => findClaim(facts, 'triangle-area-sq', (c) => triangleKey(c.triangle) === triangleKey(t)));
+  if (areas.some((a) => !a)) return null;
+  const proved = areas.filter((a) => a !== undefined);
+  return areaSum(proved) !== null ? [convex(cycle), ...proved] : null;
+}
 export const sectionAreaFan = makeRule({
   id: 'section.area-fan',
+  backwardKinds: ['polygon-area-sq'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'polygon-area-sq' || !validCycle(goal.cycle)) return;
+    for (const triangles of polygonFans(goal.cycle, view.spend)) {
+      const binding = { kind: 'section.area-fan', cycle: goal.cycle, triangles } as const;
+      const premises = fanHypotheses(binding, polygonMetricProposals(view.snapshot, [], triangles, view.spend));
+      if (premises) yield { binding, premises: premises.map(openPolygonMetric), conditions: [] };
+    }
+  },
+  theorem: {
+    outputs: (binding) => {
+      return [{ kind: 'polygon-area-sq', cycle: binding.cycle }];
+    },
+    dependencies: (binding) => ({ points: [...binding.cycle, ...binding.triangles.flat()], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -180,13 +234,7 @@ export const sectionAreaFan = makeRule({
       yield* visit(0, [], RAD_ZERO);
     },
   },
-  hypotheses(_snapshot, { cycle, triangles }, facts) {
-    if (!triangulates(cycle, triangles)) return null;
-    const areas = triangles.map((t) => findClaim(facts, 'triangle-area-sq', (c) => triangleKey(c.triangle) === triangleKey(t)));
-    if (areas.some((a) => !a)) return null;
-    const proved = areas.filter((a) => a !== undefined);
-    return areaSum(proved) !== null ? [convex(cycle), ...proved] : null;
-  },
+  hypotheses: (_snapshot, binding, facts) => fanHypotheses(binding, facts),
   conclude(_snapshot, { cycle }, premises) {
     const sum = areaSum(premises.slice(1));
     return sum && radSign(sum) > 0 ? result(polygonArea(cycle, radSquare(sum))) : null;
@@ -447,6 +495,19 @@ export const sectionAreaProjection = makeRule({
 });
 export const sectionAreaGoal = makeRule({
   id: 'section.area-goal',
+  backwardKinds: ['section-area-sq'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'section-area-sq' || !validCycle(goal.cycle) || !view.spend()) return;
+    yield {
+      binding: { kind: 'section.area-goal', plane: goal.plane, cycle: goal.cycle },
+      conditions: [],
+      premises: [
+        { kind: 'section-boundary', plane: goal.plane, cycle: goal.cycle },
+        { kind: 'polygon-area-sq', cycle: goal.cycle },
+      ],
+    };
+  },
   family: 'strategy',
   chapter: 'polyhedra',
   cost: 0,
@@ -476,8 +537,44 @@ export const sectionAreaGoal = makeRule({
   },
 });
 /** Convexity guarantees the internal diagonal intersection without introducing a point. */
+function diagonalHypotheses(
+  { cycle }: Extract<RuleBinding, { kind: 'section.area-perpendicular-diagonals' }>,
+  facts: readonly Claim[],
+): readonly Claim[] | null {
+  if (cycle.length !== 4 || !validCycle(cycle)) return null;
+  const [a, b, c, d] = cycle;
+  const first = findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, [a, c]) && radSign(claim.value) > 0);
+  const second = findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, [b, d]) && radSign(claim.value) > 0);
+  return first && second ? [convex(cycle), orthogonal([a, c], [b, d]), first, second] : null;
+}
 export const sectionAreaPerpendicularDiagonals = makeRule({
   id: 'section.area-perpendicular-diagonals',
+  backwardKinds: ['polygon-area-sq'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'polygon-area-sq' || goal.cycle.length !== 4 || !validCycle(goal.cycle)) return;
+    const cycle = goal.cycle as Square;
+    const support: Claim[] = [];
+    for (const claim of view.facts ?? []) {
+      if (!view.spend()) return;
+      if (claim.kind === 'convex-polygon' && sameCycle(claim.cycle, cycle)) support.push(claim);
+      if (claim.kind === 'orthogonal-directions' && factKey(claim) === factKey(orthogonal([cycle[0], cycle[2]], [cycle[1], cycle[3]])))
+        support.push(claim);
+    }
+    if (!support.some((claim) => claim.kind === 'convex-polygon') || !support.some((claim) => claim.kind === 'orthogonal-directions'))
+      return;
+    const binding = { kind: 'section.area-perpendicular-diagonals', cycle } as const;
+    const premises = diagonalHypotheses(binding, polygonMetricProposals(view.snapshot, cycle, [], view.spend));
+    if (premises) yield { binding, premises: premises.map(openPolygonMetric), conditions: [] };
+  },
+  theorem: {
+    backwardFacts: ['convex-polygon', 'orthogonal-directions'],
+    reads: ['convex-polygon', 'orthogonal-directions', 'length-sq'],
+    outputs: (binding) => {
+      return [{ kind: 'polygon-area-sq', cycle: binding.cycle }];
+    },
+    dependencies: (binding) => ({ points: [...binding.cycle], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -510,13 +607,7 @@ export const sectionAreaPerpendicularDiagonals = makeRule({
           yield [...support, first, second];
     },
   },
-  hypotheses(_snapshot, { cycle }, facts) {
-    if (cycle.length !== 4 || !validCycle(cycle)) return null;
-    const [a, b, c, d] = cycle;
-    const first = findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, [a, c]) && radSign(claim.value) > 0);
-    const second = findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, [b, d]) && radSign(claim.value) > 0);
-    return first && second ? [convex(cycle), orthogonal([a, c], [b, d]), first, second] : null;
-  },
+  hypotheses: (_snapshot, binding, facts) => diagonalHypotheses(binding, facts),
   conclude(_snapshot, { cycle }, premises) {
     const [first, second] = premises.slice(2);
     return first.kind === 'length-sq' && second.kind === 'length-sq'

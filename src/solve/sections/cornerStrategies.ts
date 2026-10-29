@@ -9,6 +9,7 @@ import { sectionNativeFaces } from '../rules/sectionIncidence';
 import { sectionCapability } from '../rules/sectionSources';
 import { cubeCornerInventory, pyramidCornerInventory } from './traceCertificate';
 import type { SectionPlanner } from './types';
+import { definitionWitnesses } from '../definitions/declarations';
 
 const member = (point: string, plane: string): Extract<ClaimDemand, { kind: 'in-plane' }> => ({ kind: 'in-plane', point, plane });
 const online = (point: string, line: LineRef): ClaimDemand => ({ kind: 'on-line', point, line });
@@ -94,8 +95,8 @@ export const cubeParallelReferenceCorners: SectionPlanner = ({ base, context, qu
     return [];
   const inventory = cubeCornerInventory(cap.roles, base.figure);
   const { A, B, C, A1, C1, D1, K, P, Q, R, U, V } = inventory.points;
-  const kd = base.points[K].definition;
-  if (kd.kind !== 'division') return [];
+  const kd = definitionWitnesses(K, base.points[K].definition).find((claim) => claim.kind === 'division');
+  if (!kd || kd.kind !== 'division') return [];
   const t = kd.a === A ? kd.t : radSub(RAD_ONE, kd.t),
     rest = radSub(RAD_ONE, t);
   const s = new MetricSpine(base),
@@ -262,9 +263,9 @@ export const pyramidMidpointDiagonalCorners: SectionPlanner = ({ base, context, 
   const half = radFromRat(rat(1, 2)),
     quarter = radFromRat(rat(1, 4)),
     third = radFromRat(rat(1, 3));
-  const md = base.points[M].definition,
+  const md = definitionWitnesses(M, base.points[M].definition).find((claim) => claim.kind === 'division'),
     od = inv.auxiliaries[O].definition;
-  if (md.kind !== 'division' || od.kind !== 'midpoint') return [];
+  if (!md || md.kind !== 'division' || od.kind !== 'midpoint') return [];
   Object.assign(s.planes, inv.planes);
   Object.assign(s.auxiliaries, inv.auxiliaries);
   s.construct(M);

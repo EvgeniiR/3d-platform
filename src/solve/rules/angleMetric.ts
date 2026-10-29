@@ -1,5 +1,6 @@
+import { incrementalAngleRoots } from './incrementalAngles';
 import { compare, factKey } from '../claim/identity';
-import type { AngleValue, Claim, LineRef, ProofSnapshot, RuleBinding, RuleSpec, RuleView } from '../claim/types';
+import type { AngleValue, BoundRuleView, Claim, LineRef, ProofSnapshot, RuleBinding, RuleSpec, RuleView } from '../claim/types';
 import { preferredAngle } from '../../math/format';
 import {
   RAD_ONE,
@@ -66,6 +67,14 @@ function* measuredTriangles(view: RuleView): Iterable<{ at: string; a: string; b
 /** Three checked equal positive sides establish an equilateral triangle and its sixty-degree angle. */
 export const angleEquilateral = makeRule({
   id: 'angle.equilateral',
+  theorem: {
+    outputKinds: ['angle'],
+    reads: ['length-sq'],
+    outputs: (binding) => {
+      return [{ kind: 'angle', target: { kind: 'rays', at: binding.at, first: binding.a, second: binding.b } }];
+    },
+    dependencies: (binding) => ({ points: [binding.at, binding.a, binding.b], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -172,6 +181,14 @@ const strictTriangle = (first: Rad, second: Rad, opposite: Rad): boolean =>
   radSign(radSub(radMul(radFromInt(4), radMul(first, second)), radSquare(radSub(radAdd(first, second), opposite)))) > 0;
 export const angleCosine = makeRule({
   id: 'angle.cosine',
+  theorem: {
+    outputKinds: ['angle'],
+    reads: ['length-sq'],
+    outputs: (binding) => {
+      return [{ kind: 'angle', target: { kind: 'rays', at: binding.at, first: binding.a, second: binding.b } }];
+    },
+    dependencies: (binding) => ({ points: [binding.at, binding.a, binding.b], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -235,6 +252,14 @@ export function readsByTangent(snapshot: ProofSnapshot, at: string, a: string, b
 
 const rightRatioSchema = makeRule({
   id: 'angle.right-ratio',
+  theorem: {
+    outputKinds: ['angle'],
+    reads: ['length-sq', 'orthogonal-directions'],
+    outputs: (binding) => {
+      return [{ kind: 'angle', target: { kind: 'rays', at: binding.at, first: binding.a, second: binding.b } }];
+    },
+    dependencies: (binding) => ({ points: [binding.at, binding.a, binding.b, binding.right], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -371,6 +396,14 @@ export const angleRightRatio: RuleSpec = {
  */
 const rightTangentSchema = makeRule({
   id: 'angle.right-tangent',
+  theorem: {
+    outputKinds: ['angle'],
+    reads: ['length-sq', 'orthogonal-directions'],
+    outputs: (binding) => {
+      return [{ kind: 'angle', target: { kind: 'rays', at: binding.at, first: binding.a, second: binding.b } }];
+    },
+    dependencies: (binding) => ({ points: [binding.at, binding.a, binding.b, binding.right], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -476,12 +509,61 @@ function lineRealization(
   return null;
 }
 
+/** All admitted realizations of one directed ray role, retaining concrete carrier witnesses. */
+function* lineRealizations(view: BoundRuleView, carrier: LineRef, at: string, far: string): Iterable<readonly Claim[]> {
+  const realized: LineRef = [at, far];
+  if (sameLine(carrier, realized)) {
+    yield [];
+    return;
+  }
+  for (const kind of ['parallel-directions', 'equal-directed-segments'] as const)
+    for (const relation of view.matching(kind)) {
+      const support = sameLine(relation.first, carrier) ? relation.second : sameLine(relation.second, carrier) ? relation.first : null;
+      if (!support) continue;
+      if (sameLine(support, realized)) {
+        yield [relation];
+        continue;
+      }
+      const first = view.lookup({ kind: 'on-line', point: at, line: support });
+      const second = view.lookup({ kind: 'on-line', point: far, line: support });
+      if (first && second) yield [relation, first, second];
+    }
+  const first = view.lookup({ kind: 'on-line', point: at, line: carrier });
+  const second = view.lookup({ kind: 'on-line', point: far, line: carrier });
+  if (first && second) yield [first, second];
+}
+
 export const angleLines = makeRule({
   id: 'angle.lines',
+  theorem: {
+    inverse: incrementalAngleRoots,
+    outputs: (binding) => {
+      return [{ kind: 'angle', target: { kind: 'lines', first: binding.first, second: binding.second } }];
+    },
+    dependencies: (binding) => ({ points: [...binding.first, ...binding.second, binding.at, binding.a, binding.b], planes: [] }),
+  },
   family: 'definition',
   chapter: 'parallelism',
   cost: 0,
   print: 'step',
+  bound: {
+    domain: ({ snapshot }, { first, second, at, a, b }) =>
+      !!direction(snapshot, first) && !!direction(snapshot, second) && !!direction(snapshot, [at, a]) && !!direction(snapshot, [at, b]),
+    *select(view, { first, second, at, a, b }) {
+      for (const angle of view.matching(
+        'angle',
+        (claim) =>
+          claim.target.kind === 'rays' &&
+          claim.target.at === at &&
+          ((claim.target.first === a && claim.target.second === b) || (claim.target.first === b && claim.target.second === a)),
+      ))
+        for (const left of lineRealizations(view, first, at, a))
+          for (const right of lineRealizations(view, second, at, b)) {
+            if (!view.spend()) return;
+            yield [...left, ...right, angle];
+          }
+    },
+  },
   *bindings(view) {
     const angles: RayAngle[] = [],
       members = new Map<string, Map<string, LineRef>>(),
@@ -551,6 +633,15 @@ export const angleLines = makeRule({
 
 export const angleLinesDirections = makeRule({
   id: 'angle.lines-directions',
+  theorem: {
+    inverse: incrementalAngleRoots,
+    outputKinds: ['angle'],
+    reads: ['parallel-directions', 'equal-directed-segments', 'orthogonal-directions'],
+    outputs: (binding) => {
+      return [{ kind: 'angle', target: { kind: 'lines', first: binding.first, second: binding.second } }];
+    },
+    dependencies: (binding) => ({ points: [...binding.first, ...binding.second], planes: [] }),
+  },
   family: 'definition',
   chapter: 'parallelism',
   cost: 0,
@@ -597,6 +688,14 @@ function directedEquality(at: string, a: string, b: string, opposite: boolean): 
 
 export const angleRaysDirections = makeRule({
   id: 'angle.rays-directions',
+  theorem: {
+    outputKinds: ['angle'],
+    reads: ['division', 'parallel-directions', 'equal-directed-segments', 'orthogonal-directions'],
+    outputs: (binding) => {
+      return [{ kind: 'angle', target: { kind: 'rays', at: binding.at, first: binding.a, second: binding.b } }];
+    },
+    dependencies: (binding) => ({ points: [binding.at, binding.a, binding.b], planes: [] }),
+  },
   family: 'definition',
   chapter: 'foundations',
   cost: 0,
@@ -662,6 +761,14 @@ export const angleRaysDirections = makeRule({
 /** Two established points on a carrier determine its direction, including affine subsegments. */
 export const parallelOnLine = makeRule({
   id: 'parallel.on-line',
+  theorem: {
+    outputKinds: ['parallel-directions'],
+    reads: ['on-line'],
+    outputs: (binding) => {
+      return [{ kind: 'parallel-directions', first: binding.first, second: binding.second }];
+    },
+    dependencies: (binding) => ({ points: [...binding.first, ...binding.second], planes: [] }),
+  },
   family: 'definition',
   chapter: 'foundations',
   cost: 0,

@@ -12,7 +12,7 @@ import {
 } from './finiteCompetition';
 import { retainFiniteCandidate } from './finiteCandidateAccumulator';
 import { PILOT_PROOF_CONTEXT } from './policy';
-import { replay, replayAcyclicProgram, searchLimits } from './replay';
+import { replay, replayAncestorProgram, replayAcyclicProgram, searchLimits } from './replay';
 import type { GraphRenderPlan } from './renderGraphTypes';
 import type { ReplayedProof, RuleBinding, SearchStats } from './types';
 
@@ -118,9 +118,15 @@ function fixture() {
 
 it('transports a distinct checked graph plan through the same reducer and its explicit fresh checker', () => {
   const f = fixture();
-  // The independently checked new program language permits an unused cooutput repeated in an ancestor.
+  // Ordinary mathematical replay accepts the program; finite ancestor membership is a separate question.
   expect(
     replay(f.snapshot, f.wire.candidate, f.wire.store, f.registry, f.limits, fixtureAuthority, {
+      context: f.context,
+      goalPolicy: f.goalPolicy,
+    }).ok,
+  ).toBe(true);
+  expect(
+    replayAncestorProgram(f.snapshot, f.wire.candidate, f.wire.store, f.registry, f.limits, fixtureAuthority, {
       context: f.context,
       goalPolicy: f.goalPolicy,
     }),

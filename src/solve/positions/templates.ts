@@ -6,7 +6,8 @@ import { withDistinctTitles } from '../restatedLines';
 import { displayName, escapeName, radToTex } from '../../math/format';
 import { RAD_ONE, radDiv, radSub } from '../../math/rad';
 import { canonicalLine, factKey, stableKey } from '../claim/identity';
-import { buildRenderPlan, renderProof } from '../claim/render';
+import { buildRenderPlan } from '../claim/render';
+import { renderSemanticProof } from '../claim/semanticPublication';
 import type { BlockTemplate, LineRef, ProofSnapshot, RenderPlan, ReplayedProof, RuleRegistry } from '../claim/types';
 import { concurrencyAnswer } from '../claims';
 import { createConcurrencyTemplate } from '../templates/concurrency';
@@ -162,8 +163,8 @@ export function renderPositionSolution(
   const root = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
   if (!root || factKey(root) !== proof.root.fact || !requestedPosition(question, root))
     throw new Error('Position root differs from the requested conclusion');
-  const plan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy: positionRenderPolicy(snapshot) });
-  const rendered = renderProof(snapshot, proof, plan, createPositionBlockTemplate(snapshot, proof));
+  const originalPlan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy: positionRenderPolicy(snapshot) });
+  const { plan, rendered } = renderSemanticProof(snapshot, proof, originalPlan, createPositionBlockTemplate(snapshot, proof));
   const point = (id: string) => ({ id, name: rendered.names[id] ?? snapshot.points[id].name ?? id, position: proof.points[id] });
   const label = (ids: readonly string[]) => ids.map((id) => displayName(point(id).name)).join('');
   const tex = (ids: readonly string[]) => ids.map((id) => escapeName(point(id).name)).join('');

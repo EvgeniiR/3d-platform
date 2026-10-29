@@ -2,23 +2,17 @@
 import { tr } from '../../i18n/messages';
 import { polyhedronKindLabel } from '../../geometry/polyhedronKind';
 import { squareBipyramidEdges } from '../../geometry/squareBipyramid';
-import { displayName, escapeName, radToTex, rootValue } from '../../math/format';
-import { radDiv, radFromInt, radMul, radSquare } from '../../math/rad';
-import { buildRenderPlan, renderProof } from '../claim/render';
-import type { BlockTemplate, LineRef, ProofSnapshot, RenderPolicy, ReplayedProof, RuleRegistry } from '../claim/types';
+import { displayName, escapeName } from '../../math/format';
+import { buildRenderPlan } from '../claim/render';
+import { renderSemanticProof } from '../claim/semanticPublication';
+import type { BlockTemplate, LineRef, ProofSnapshot, RenderPlan, RenderPolicy, ReplayedProof, RuleRegistry } from '../claim/types';
 import { relationChain } from '../helpers';
 import type { Cue, Solution } from '../types';
 import type { CentreBody } from './rules';
 import type { ClassificationTarget } from './solve';
 
-export function renderClassification(
-  snapshot: ProofSnapshot,
-  proof: ReplayedProof,
-  rules: RuleRegistry,
-  b: CentreBody,
-  target: ClassificationTarget,
-) {
-  const policy: RenderPolicy = {
+export function classificationRenderPolicy(): RenderPolicy {
+  return {
     id: 'cube-centres-classification-v1',
     partition(p) {
       const stages = [
@@ -40,6 +34,17 @@ export function renderClassification(
     },
     split: (block) => [block.applications.map((a) => a.id)],
   };
+}
+
+export function renderClassification(
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+  rules: RuleRegistry,
+  b: CentreBody,
+  target: ClassificationTarget,
+  originalPlan?: RenderPlan,
+) {
+  const policy = classificationRenderPolicy();
   const template: BlockTemplate = (block, naming) => {
     for (const app of block.applications) {
       const fragment = naming.forApplication(app.id);
@@ -49,9 +54,8 @@ export function renderClassification(
       p = (id: string) => {
         used.add(id);
         return naming.point(id);
-      },
-      t = (id: string) => escapeName(p(id).name),
-      line = (a: string, c: string) => `${t(a)}${t(c)}`;
+      };
+    for (const app of block.applications) for (const id of app.introduces) p(id);
     const segment = ([a, c]: LineRef, color: 'a' | 'b' | 'aux'): Cue => ({
       kind: 'segment',
       from: p(a).position,
@@ -71,40 +75,15 @@ export function renderClassification(
       segment(poles, 'b'),
       { kind: 'point', at: p(b.centre).position, label: displayName(p(b.centre).name), color: 'aux' },
     ];
-    let title: string, note: string, lines: string[], cues: Cue[];
+    let title: string, cues: Cue[];
     if (stage === 'classification.cube-equator') {
       title = tr('Квадрат центров боковых граней');
-      note = tr(
-        'Пусть {{0}} — середина отрезка между центрами оснований. Переносы между противоположными гранями куба показывают: диагонали четырёх боковых центров равны ребру куба, перпендикулярны и делятся точкой {{0}} пополам. Поэтому это квадрат.',
-        [displayName(p(b.centre).name)],
-      );
-      const f = snapshot.figure;
-      if (f?.kind !== 'box') throw Error('Missing cube');
-      const a = radToTex(f.edges[0]);
-      lines = [
-        `${line(eq[0], eq[2])}=${line(eq[1], eq[3])}=${a}`,
-        `${line(eq[0], eq[2])}\\perp ${line(eq[1], eq[3])}`,
-        `${line(eq[0], b.centre)}=${line(b.centre, eq[2])}`,
-        `${line(eq[1], b.centre)}=${line(b.centre, eq[3])}`,
-      ];
       cues = [polygon(eq, 'a'), segment([eq[0], eq[2]], 'aux'), segment([eq[1], eq[3]], 'aux'), segment(poles, 'b')];
     } else if (stage === 'classification.cube-poles') {
       title = tr('Две вершины по разные стороны квадрата');
-      note = tr(
-        'Отрезок центров оснований перпендикулярен параллельным основаниям и центральному квадрату. Его середина — центр квадрата; концы лежат строго по разные стороны его плоскости. Отрезок пересекает внутренность квадрата.',
-      );
-      lines = [
-        `${line(...poles)}\\perp(${eq.map(t).join('')})`,
-        `${line(poles[0], b.centre)}=${line(b.centre, poles[1])}`,
-        `${t(b.centre)}\\in(${eq.map(t).join('')})`,
-      ];
       cues = frame();
     } else if (stage === 'classification.bipyramid-boundary') {
       title = tr('Полная граница двух пирамид');
-      note = tr(
-        'Две вершины лежат на нормали через внутренний центр квадрата. Каждая боковая грань опорная: вторая вершина лежит за центром с внутренней стороны её плоскости. Отрезки между двумя пирамидами пересекают квадрат, поэтому пирамиды составляют выпуклое тело; их восемь треугольников — вся граница.',
-      );
-      lines = ['V=6,\\quad F=8', 'E=12,\\quad \\deg(v)=4'];
       cues = [
         polygon([poles[0], eq[0], eq[1]], 'a'),
         polygon([poles[1], eq[0], eq[1]], 'b'),
@@ -115,21 +94,7 @@ export function renderClassification(
       const f = snapshot.figure;
       if (f?.kind !== 'box') throw Error('Missing cube');
       const [A, B, C] = f.top,
-        vertex = f.bottom[1],
-        e = line(eq[0], eq[1]),
-        diagonal = line(A, C),
-        a = radToTex(f.edges[0]),
-        value = radDiv(radSquare(f.edges[0]), radFromInt(2))!;
-      note = tr(
-        'Два соседних центра — середины диагоналей граней из общей вершины куба. Соединяющий их отрезок — средняя линия треугольника и равен половине диагонали другой грани. Все двенадцать рёбер получаются одинаково из равных прямоугольных треугольников.',
-      );
-      lines = [
-        `${diagonal}^2=${line(A, B)}^2+${line(B, C)}^2`,
-        `${diagonal}^2=2\\cdot(${a})^2=${radToTex(radMul(radFromInt(2), radSquare(f.edges[0])))}`,
-        `${e}=\\dfrac{${diagonal}}{2}`,
-        `${e}^2=\\dfrac{(${a})^2}{2}=${radToTex(value)}`,
-        `${e}=${rootValue(value).tex}`,
-      ];
+        vertex = f.bottom[1];
       cues = [
         polygon([A, B, C], 'aux'),
         polygon([vertex, A, C], 'a'),
@@ -140,10 +105,6 @@ export function renderClassification(
       ];
     } else {
       title = tr('Признак правильного октаэдра');
-      note = tr(
-        'Полная выпуклая граница — восемь равносторонних треугольников, двенадцать равных рёбер и по четыре ребра в каждой вершине. Это правильный октаэдр.',
-      );
-      lines = ['V=6,\\quad E=12,\\quad F=8', `${line(eq[0], eq[1])}=${line(poles[0], eq[0])}=${line(poles[1], eq[0])}`];
       cues = [
         polygon([poles[0], eq[0], eq[1]], 'a'),
         polygon([poles[1], eq[0], eq[1]], 'b'),
@@ -153,11 +114,16 @@ export function renderClassification(
     cues.push(
       ...[...used].map((id) => ({ kind: 'point' as const, at: p(id).position, label: displayName(p(id).name), color: 'aux' as const })),
     );
-    if (note.length > 340 || lines.length > 9) throw Error('Classification block exceeds envelope');
-    return { title, note, lines, cues, uses: [...used] };
+    return {
+      title,
+      note: tr('Используем данные условия и определения построений.'),
+      lines: [`\\{${[...used].map((id) => escapeName(p(id).name)).join(',')}\\}`],
+      cues,
+      uses: [...used],
+    };
   };
-  const plan = buildRenderPlan(snapshot, proof, rules, { policy }),
-    rendered = renderProof(snapshot, proof, plan, template);
+  const initial = originalPlan ?? buildRenderPlan(snapshot, proof, rules, { policy });
+  const { plan, rendered } = renderSemanticProof(snapshot, proof, initial, template, {}, true);
   const label = polyhedronKindLabel({ code: 'regular-octahedron', vertices: 6, faces: 8, base: [], top: [], n: 0, apex: null });
   const solution: Solution = {
     method: 'synthetic',
@@ -177,4 +143,17 @@ export function renderClassification(
     warnings: [],
   };
   return { solution, rendered, plan };
+}
+
+/** The publication frame comes from checked applications, independently of source preparation or discovery. */
+export function renderClassificationFromProof(
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+  rules: RuleRegistry,
+  target: ClassificationTarget,
+  plan: RenderPlan,
+) {
+  const binding = proof.applications.find((app) => app.binding.kind === 'classification.regular-octahedron')?.binding;
+  if (!binding || binding.kind !== 'classification.regular-octahedron') throw Error('Missing checked classification frame');
+  return renderClassification(snapshot, proof, rules, binding, target, plan);
 }

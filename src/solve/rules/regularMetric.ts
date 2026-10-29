@@ -1,5 +1,11 @@
-import { auxiliaryId, compare, factKey } from '../claim/identity';
-import type { Claim, Cycle, LineRef, RuleView } from '../claim/types';
+import { figureStructure } from '../planning/structure/figureStructure';
+import { definitionWitnesses } from '../definitions/declarations';
+import { openPolygonMetric } from './polygonMetricProposals';
+import { holds } from '../claim/truth';
+import { centreId } from '../planning/structure/virtualPoints';
+import { theoremLength } from './theoremDeclaration';
+import { compare, factKey } from '../claim/identity';
+import type { Claim, Cycle, LineRef, RuleView, RuleBinding } from '../claim/types';
 import {
   RAD_ONE,
   RAD_ZERO,
@@ -17,6 +23,7 @@ import {
 import { rat } from '../../math/rational';
 import { direction, existence, findClaim, line, makeRule, orthogonal, result, sameLine } from './pilotIncidence';
 import { regularCentralAngleClaim } from './regularPolygon';
+import { constructionDefinitionMatches, definitionIntroduces, definitionOutputs } from '../definitions/declarations';
 
 const HALF = radFromRat(rat(1n, 2n));
 const TWO_THIRDS = radFromRat(rat(2n, 3n));
@@ -56,7 +63,7 @@ export const constructionDivision = makeRule({
   *bindings(view) {
     for (const [point, record] of Object.entries(view.snapshot.points).sort(([a], [b]) => compare(a, b))) {
       if (!view.spend()) return;
-      if (record.origin === 'auxiliary' && record.definition.kind === 'division')
+      if (record.definition.kind === 'division')
         yield { kind: 'construction.division', point, a: record.definition.a, b: record.definition.b, t: record.definition.t };
     }
   },
@@ -65,16 +72,15 @@ export const constructionDivision = makeRule({
     const record = snapshot.points[binding.point],
       def = record?.definition;
     if (
-      record?.origin !== 'auxiliary' ||
-      def?.kind !== 'division' ||
-      def.a !== binding.a ||
-      def.b !== binding.b ||
-      !radEq(def.t, binding.t) ||
-      auxiliaryId(def) !== binding.point ||
+      !def ||
+      !constructionDefinitionMatches(snapshot, binding.point, { kind: 'division', a: binding.a, b: binding.b, t: binding.t }) ||
       !direction(snapshot, [binding.a, binding.b])
     )
       return null;
-    return { outputs: [{ kind: 'division', point: binding.point, a: binding.a, b: binding.b, t: binding.t }], introduces: [binding.point] };
+    return {
+      outputs: definitionOutputs(binding.point, { kind: 'division', a: binding.a, b: binding.b, t: binding.t }),
+      introduces: definitionIntroduces(record, binding.point),
+    };
   },
 });
 
@@ -143,8 +149,89 @@ export const regularCentre = makeRule({
   conclude: (_snapshot, binding) => result(centre(binding.centre, binding.cycle)),
 });
 
+function radiusHypotheses(binding: Extract<RuleBinding, { kind: 'regular.radius' }>, facts: readonly Claim[]): readonly Claim[] | null {
+  const { cycle, centre: point, vertex, sideMidpoint: midpoint } = binding;
+  if (!validCycle(cycle) || !cycle.includes(vertex)) return null;
+  const at = midpoint ? cycle.findIndex((a, i) => division(facts, midpoint, a, cycle[(i + 1) % cycle.length], HALF)) : 0;
+  if (at < 0) return null;
+  const side = length(facts, line(cycle[at], cycle[(at + 1) % cycle.length]));
+  if (!side) return null;
+  const angle = cycle.length >= 8 ? regularCentralAngleClaim(cycle, point, cycle[at], cycle[(at + 1) % cycle.length]) : null;
+  if (cycle.length >= 8 && !angle) return null;
+  return [
+    regular(cycle),
+    centre(point, cycle),
+    ...(midpoint ? [division(facts, midpoint, cycle[at], cycle[(at + 1) % cycle.length], HALF)!] : []),
+    ...(angle ? [angle] : []),
+    side,
+  ];
+}
 export const regularRadius = makeRule({
   id: 'regular.radius',
+  backwardKinds: ['length-sq'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'length-sq') return;
+    const rings = new Map(
+      figureStructure(view.snapshot.figure)
+        .rings.filter((ring) => ring.stated)
+        .map((ring) => [factKey(regular(ring.cycle)), ring.cycle]),
+    );
+    if (!rings.size)
+      for (const claim of view.facts ?? []) {
+        if (!view.spend()) return;
+        if (claim.kind === 'regular-polygon') rings.set(factKey(claim), claim.cycle);
+      }
+    for (const cycle of rings.values()) {
+      if (!view.spend()) return;
+      for (const [point, endpoint] of [goal.segment, [goal.segment[1], goal.segment[0]]] as const) {
+        if (!view.spend() || cycle.includes(point)) continue;
+        if (!(point === centreId(cycle) && !view.snapshot.points[point]) && !holds(view.snapshot, centre(point, cycle))) continue;
+        const record = view.snapshot.points[endpoint];
+        const midpoint =
+          record &&
+          definitionWitnesses(endpoint, record.definition).find(
+            (claim) => claim.kind === 'division' && sideAt(cycle, [claim.a, claim.b]) >= 0,
+          );
+        if (!cycle.includes(endpoint) && !midpoint) continue;
+        const binding = {
+          kind: 'regular.radius',
+          cycle,
+          centre: point,
+          vertex: cycle.includes(endpoint) ? endpoint : cycle[0],
+          ...(midpoint ? { sideMidpoint: endpoint } : {}),
+        } as const;
+        const facts: Claim[] = [];
+        if (midpoint) facts.push(midpoint);
+        for (let at = 0; at < cycle.length; at++) {
+          if (!view.spend()) return;
+          // Prototypes select numeric ports from the very same hypothesis schema; values are discarded.
+          facts.push({ kind: 'length-sq', segment: [cycle[at], cycle[(at + 1) % cycle.length]], value: RAD_ONE });
+        }
+        const premises = radiusHypotheses(binding, facts);
+        if (premises)
+          yield {
+            binding,
+            premises: premises.map((claim) =>
+              claim.kind === 'angle' ? { kind: 'angle' as const, target: claim.target } : openPolygonMetric(claim),
+            ),
+            conditions: [],
+          };
+      }
+    }
+  },
+  theorem: {
+    reads: ['regular-polygon', 'polygon-centre', 'division', 'angle', 'length-sq'],
+    outputKinds: ['length-sq', 'orthogonal-directions'],
+    outputs: (binding) => {
+      // The side-midpoint cooutputs depend on its exact definition; keep that footprint conservative.
+      return binding.sideMidpoint ? undefined : [theoremLength(binding.centre, binding.vertex)];
+    },
+    dependencies: (binding) => ({
+      points: [...binding.cycle, binding.centre, binding.vertex, ...(binding.sideMidpoint ? [binding.sideMidpoint] : [])],
+      planes: [],
+    }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -164,23 +251,7 @@ export const regularRadius = makeRule({
       }
     }
   },
-  hypotheses(_snapshot, binding, facts) {
-    const { cycle, centre: point, vertex, sideMidpoint: midpoint } = binding;
-    if (!validCycle(cycle) || !cycle.includes(vertex)) return null;
-    const at = midpoint ? cycle.findIndex((a, i) => division(facts, midpoint, a, cycle[(i + 1) % cycle.length], HALF)) : 0;
-    if (at < 0) return null;
-    const side = length(facts, line(cycle[at], cycle[(at + 1) % cycle.length]));
-    if (!side) return null;
-    const angle = cycle.length >= 8 ? regularCentralAngleClaim(cycle, point, cycle[at], cycle[(at + 1) % cycle.length]) : null;
-    if (cycle.length >= 8 && !angle) return null;
-    return [
-      regular(cycle),
-      centre(point, cycle),
-      ...(midpoint ? [division(facts, midpoint, cycle[at], cycle[(at + 1) % cycle.length], HALF)!] : []),
-      ...(angle ? [angle] : []),
-      side,
-    ];
-  },
+  hypotheses: (_snapshot, binding, facts) => radiusHypotheses(binding, facts),
   conclude(_snapshot, binding, premises) {
     const side = premises.at(-1)!;
     if (side.kind !== 'length-sq') return null;
@@ -232,6 +303,12 @@ function altitude(cycle: Cycle, vertex: string, side: LineRef) {
 }
 export const regularSideAltitude = makeRule({
   id: 'regular.side-altitude',
+  theorem: {
+    outputs: (binding) => {
+      return [theoremLength(binding.vertex, binding.foot)];
+    },
+    dependencies: (binding) => ({ points: [...binding.cycle, binding.vertex, ...binding.side, binding.foot], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,

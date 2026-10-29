@@ -8,6 +8,8 @@ import { factKey, immutable } from '../claim/identity';
 import { proofContext } from '../claim/policy';
 import { claimPoints, resolvePoint } from '../claim/truth';
 import { renderProof } from '../claim/render';
+import { renderSemanticProof } from '../claim/semanticPublication';
+import { finalizePresentation } from '../claim/presentationFinalize';
 import type { Claim, GoalProofPolicy, LineRef, ProofSnapshot, RenderPolicy, SearchLimits } from '../claim/types';
 import { inverseVolumeDimensionStep } from '../inverseVolumeDimensions';
 import type { Cue, Solution, SolveInput } from '../types';
@@ -81,7 +83,7 @@ export function solveInverseVolume(input: SolveInput, limits?: Partial<SearchLim
   const finalize = (proof: Parameters<typeof renderProof>[1], plan: Parameters<typeof renderProof>[2], value: Rad) => {
     const recovered = recoveredInverseLength(task.source)!;
     const volumeSymbol = input.scale?.kind === 'symbol' ? 'V_0' : 'V';
-    const rendered = renderProof(task.snapshot, proof, plan, (block, naming) => {
+    const semantic = renderSemanticProof(task.snapshot, proof, plan, (block, naming) => {
       const uses = new Set<string>();
       if (block.grouped)
         for (const app of block.applications) {
@@ -164,6 +166,7 @@ export function solveInverseVolume(input: SolveInput, limits?: Partial<SearchLim
       if (Object.hasOwn(task.snapshot.sources, 'angle')) sourceLines.push(`\\theta=${input.scene!.template!.params.angle ?? '60'}^\\circ`);
       return { title: tr('По условию'), lines: sourceLines, note, cues, uses: [...uses] };
     });
+    const rendered = semantic.rendered;
     const target = task.source.segment.map((id) => escapeName(rendered.names[id] ?? task.snapshot.points[id].name!)).join('');
     const solution: Solution = {
       method: 'synthetic',
@@ -173,7 +176,7 @@ export function solveInverseVolume(input: SolveInput, limits?: Partial<SearchLim
       cues: [...rendered.steps.at(-1)!.cues],
       warnings: [],
     };
-    return { solution, rendered };
+    return finalizePresentation({ solution, rendered, plan: semantic.plan }, proof, task.snapshot);
   };
   const outcome = compete({
     plans: [

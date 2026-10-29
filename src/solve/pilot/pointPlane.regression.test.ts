@@ -1,3 +1,4 @@
+import { createExtensibleInferenceWorkspace } from '../claim/inferenceWorkspace';
 import { planeReference } from '../claim/planes';
 /** End-to-end evidence for the explicitly called pilot, independent of production dispatch. */
 import { afterEach, describe, expect, it } from 'vitest';
@@ -314,18 +315,14 @@ describe('standalone square-pyramid point-plane pilot', () => {
 
     const fresh = preparePointPlane(assembleSolveInput({ scene: structuredClone(scene), slots: { point: ['C'], plane: ['S', 'A', 'B'] } }));
     if (fresh.status !== 'ready') throw new Error(fresh.status);
-    const geometry = fresh.plans.find((plan) => plan.argumentPlan === 'geometry');
-    if (!geometry) throw new Error('Missing fresh geometric source plan');
-    expect(geometry.snapshot).not.toBe(proved.snapshot);
-    expect(geometry.snapshot.id).toBe(proved.snapshot.id);
-    expect(geometry.snapshot.figure).toEqual(figure);
-    const checked = replay(geometry.snapshot, proved.proof, proved.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
+    expect(fresh.source).not.toBe(proved.snapshot);
+    expect(fresh.source.figure).toEqual(figure);
+    expect(
+      createExtensibleInferenceWorkspace(fresh.source, fresh.context, POINT_PLANE_RULES, FIGURE_AUTHORITY).extend(proved.snapshot),
+    ).toEqual({ ok: true });
+    const checked = replay(proved.snapshot, proved.proof, proved.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
       context: fresh.context,
-      goalPolicy: pointPlaneMethodPolicy(
-        geometry.snapshot,
-        { point: geometry.roles.target, plane: geometry.roles.targetPlane },
-        'geometry',
-      ),
+      goalPolicy: pointPlaneMethodPolicy(proved.snapshot, fresh.question, 'geometry'),
     });
     expect(checked.ok, checked.ok ? '' : checked.error).toBe(true);
   });

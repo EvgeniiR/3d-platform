@@ -29,6 +29,11 @@ import { checkedTraceTeaching } from './retainedTraceTeachingCore';
 import { sectionTraceCertificate } from './traceCertificate';
 import { factKey } from '../claim/identity';
 import type { ReplayedProof } from '../claim/types';
+import { auditPublishedSolution } from '../claim/presentationFinalize';
+import { assertDerivationEvidence } from '../claim/derivationEvidence';
+import { rat } from '../../math/rational';
+import { vCross, vLenSq, vSub } from '../../math/vec3';
+import { radMulRat } from '../../math/rad';
 import { localesFor } from '../../test/deep.testSupport';
 
 /** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
@@ -207,11 +212,51 @@ describe('complete native box-corner arguments', () => {
   ])('retains exact additive-edge measurement at %s/%s/%s and records an explicitly bounded school search', (a, b, c) => {
     const scene = templateScene('box', { a, b, c, origin: 'vertex' }),
       input = { ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: ['B', 'D', 'A1'] } }), method: 'traces' as const };
-    const outcome = solve('section', input);
-    expect(outcome.ok).toBe(true);
-    if (!outcome.ok) throw Error('Missing exact additive-edge answer');
-    if (outcome.diagnostics?.kind === 'semantic-proof') expectAllSideLengths(outcome.diagnostics.proof);
-    else expect(outcome.solution.argument).toBe('traces-coordinate');
+    for (const locale of ['ru', 'en'] as const) {
+      setAppLocale(locale);
+      const outcome = solve('section', input);
+      expect(outcome.ok).toBe(true);
+      if (!outcome.ok || outcome.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked additive-edge answer');
+      const diagnostics = outcome.diagnostics,
+        proof = diagnostics.proof,
+        root = proof.applications.find((app) => app.id === proof.root.app)!.outputs[proof.root.output],
+        [first, second, third] = input.slots.plane.map((point) => point.position);
+      expect(root.kind).toBe('section-area-sq');
+      if (root.kind !== 'section-area-sq') throw Error('Missing section area');
+      expect(radEq(root.value, radMulRat(vLenSq(vCross(vSub(second, first), vSub(third, first))), rat(1, 4)))).toBe(true);
+      // A projection measures its base and inclination; only a three-side argument needs every section edge length.
+      const sectionHeron = proof.applications.some(
+        (app) =>
+          app.binding.kind === 'area.heron' &&
+          factKey({ kind: 'convex-polygon', cycle: app.binding.triangle }) === factKey({ kind: 'convex-polygon', cycle: root.cycle }),
+      );
+      if (sectionHeron) expectAllSideLengths(proof);
+      else expect(proof.applications.some((app) => app.rule === 'section.area-projection')).toBe(true);
+      expect(auditPublishedSolution(outcome.solution, diagnostics).gaps).toEqual([]);
+      const ratio = proof.applications.find((app) => app.rule === 'angle.right-ratio');
+      if (!ratio || !diagnostics.names || !diagnostics.snapshot) throw Error('Missing exact projection evidence');
+      const owner = Object.entries(diagnostics.blocks).find(([, apps]) => apps.includes(ratio.id))![0],
+        corrupted = {
+          steps: outcome.solution.steps.map((step) =>
+            step.id === owner
+              ? { ...step, lines: step.lines.map((line) => (line.startsWith('\\cos^{2}\\theta=') ? '\\cos^{2}\\theta=0' : line)) }
+              : step,
+          ),
+          names: diagnostics.names,
+          diagnostics: diagnostics.blocks,
+        };
+      expect(outcome.solution.steps.find((step) => step.id === owner)!.lines.some((line) => line.startsWith('\\cos^{2}\\theta='))).toBe(
+        true,
+      );
+      expect(() => assertDerivationEvidence({ proof, rendered: corrupted, snapshot: diagnostics.snapshot })).toThrow(
+        /not stated|false|inconsistent/,
+      );
+      for (const step of outcome.solution.steps) {
+        expect(step.lines.reduce((sum, line) => sum + 1 + (line.match(/\\\\/g)?.length ?? 0), 0)).toBeLessThanOrEqual(9);
+        for (const line of step.lines) expect(() => renderToString(line, { throwOnError: true })).not.toThrow();
+        if (locale === 'en') expect([step.title, step.note].join(' ')).not.toMatch(/[А-Яа-яЁё]/);
+      }
+    }
     const prepared = prepareSection(input, 'section', SECTION_AREA_PLANNERS);
     if (prepared.status !== 'ready') throw Error(prepared.reason);
     const bounded = solvePreparedSection(prepared, { limits: { proposals: 0 } });
@@ -230,7 +275,8 @@ describe('complete native box-corner arguments', () => {
     };
     const outcome = solve('section', input);
     if (!outcome.ok || outcome.diagnostics?.kind !== 'semantic-proof') throw Error('Expected native triangle trace proof');
-    expect(outcome.solution.steps.filter((s) => outcome.diagnostics!.blocks[s.id])).toHaveLength(3);
+    const diagnostics = outcome.diagnostics;
+    expect(outcome.solution.steps.filter((s) => diagnostics.blocks[s.id])).toHaveLength(3);
     expect(outcome.solution.steps.filter((s) => s.id === 'scale-normalization')).toHaveLength(1);
     expect(outcome.solution.steps.filter((s) => s.id === 'scale-restore')).toHaveLength(1);
     expect(outcome.solution.answerTex).toContain('a^{2}');
@@ -336,7 +382,10 @@ describe('native trace classification answer compatibility', () => {
         ).toMatchObject({ ok: true });
         const rows = outcome.solution.steps.flatMap((step) => step.lines);
         // The section is named by its corners in the order of the authored cycle.
-        expect(rows.some((row) => row.includes(tex.join(''))), tex.join('')).toBe(true);
+        expect(
+          rows.some((row) => row.includes(tex.join(''))),
+          tex.join(''),
+        ).toBe(true);
         expect(rows).toContain(outcome.solution.answerTex);
         expect(rows.join(' ')).not.toMatch(/[А-Яа-яЁё]/);
         expect(outcome.solution.steps.at(-1)!.title).toBe(locale === 'ru' ? 'Равносторонний треугольник' : 'Equilateral triangle');

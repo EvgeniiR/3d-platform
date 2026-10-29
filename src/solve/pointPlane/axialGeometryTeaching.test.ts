@@ -1,3 +1,4 @@
+import { withCompetitionScope } from '../claim/competitionScope';
 import { afterEach, expect, it } from 'vitest';
 import { renderToString } from 'katex';
 import { setAppLocale } from '../../i18n/locale';
@@ -38,7 +39,13 @@ it.each(['A', 'B', 'C'])(
         method: 'synthetic' as const,
         chapter: 'volumes' as const,
       };
-      const outcome = solvePointPlane(input, { rules: POINT_PLANE_RULES });
+      const outcome = withCompetitionScope(
+        {
+          id: 'axial-school-geometry',
+          accept: (_owner, _snapshot, proof) => !proof.applications.some((app) => app.rule === 'distance.from-volume'),
+        },
+        () => solvePointPlane(input, { rules: POINT_PLANE_RULES }),
+      );
       expect(outcome.status).toBe('proved');
       if (outcome.status !== 'proved') throw Error(outcome.status);
       const geometry = outcome.planDiagnostics.find((plan) => plan.argumentPlan === 'geometry')!;
@@ -46,10 +53,9 @@ it.each(['A', 'B', 'C'])(
       const proof = geometry.checkedProof!,
         snapshot = preparePointPlane(input);
       if (snapshot.status !== 'ready') throw Error(snapshot.status);
-      const prepared = snapshot.plans.find((plan) => plan.snapshot.id === proof.snapshot)!;
       const teaching = axialGeometryTeaching(proof);
       expect(teaching).not.toBeNull();
-      const plan = buildRenderPlan(prepared.snapshot, proof, POINT_PLANE_RULES, { policy: POINT_PLANE_RENDER_POLICY });
+      const plan = buildRenderPlan(outcome.snapshot, proof, POINT_PLANE_RULES, { policy: POINT_PLANE_RENDER_POLICY });
       expect(plan.blocks).toHaveLength(4);
       expect(new Set(teaching!.stages.flat())).toEqual(new Set(proof.applications.map((app) => app.id)));
       expect(teaching!.stages.flat()).toHaveLength(proof.applications.length);
@@ -59,12 +65,12 @@ it.each(['A', 'B', 'C'])(
       expect(
         axialGeometryTeaching({ ...proof, applications: proof.applications.filter((app) => app.id !== teaching!.section.id) }),
       ).toBeNull();
-      const ordinaryPlan = buildRenderPlan(prepared.snapshot, proof, POINT_PLANE_RULES, {
+      const ordinaryPlan = buildRenderPlan(outcome.snapshot, proof, POINT_PLANE_RULES, {
         policy: { ...POINT_PLANE_RENDER_POLICY, id: 'isolated-unpartitioned-geometry', partition: () => null },
       });
       expect(ordinaryPlan.blocks.length).toBeGreaterThan(4);
       const independentlyChecked = replay(
-        prepared.snapshot,
+        outcome.snapshot,
         geometry.proof!,
         geometry.applications,
         POINT_PLANE_RULES,
@@ -73,8 +79,11 @@ it.each(['A', 'B', 'C'])(
         {
           context: proof.context,
           goalPolicy: pointPlaneMethodPolicy(
-            prepared.snapshot,
-            { point: prepared.roles.target, plane: prepared.roles.targetPlane },
+            outcome.snapshot,
+            {
+              point: { target: snapshot.question.point, targetPlane: snapshot.question.plane }.target,
+              plane: { target: snapshot.question.point, targetPlane: snapshot.question.plane }.targetPlane,
+            },
             'geometry',
           ),
         },
@@ -83,8 +92,20 @@ it.each(['A', 'B', 'C'])(
       if (independentlyChecked.ok) expect(independentlyChecked.proof.quality).toEqual(proof.quality);
       for (const locale of ['ru', 'en'] as const) {
         setAppLocale(locale);
-        const compact = renderPointPlaneSolution(prepared.snapshot, proof, POINT_PLANE_RULES, prepared.roles, plan);
-        const ordinary = renderPointPlaneSolution(prepared.snapshot, proof, POINT_PLANE_RULES, prepared.roles, ordinaryPlan);
+        const compact = renderPointPlaneSolution(
+          outcome.snapshot,
+          proof,
+          POINT_PLANE_RULES,
+          { target: snapshot.question.point, targetPlane: snapshot.question.plane },
+          plan,
+        );
+        const ordinary = renderPointPlaneSolution(
+          outcome.snapshot,
+          proof,
+          POINT_PLANE_RULES,
+          { target: snapshot.question.point, targetPlane: snapshot.question.plane },
+          ordinaryPlan,
+        );
         // Grouping changes the prose boundaries, while every original mathematical line remains visible.
         expect(new Set(compact.solution.steps.flatMap((step) => step.lines))).toEqual(
           new Set(ordinary.solution.steps.flatMap((step) => step.lines)),
@@ -122,14 +143,25 @@ it('keeps both public library arguments within physical row bounds with the auth
     expect(outcome.solution.steps.length).toBeLessThanOrEqual(4);
     const preparation = preparePointPlane({ ...input, method });
     if (preparation.status !== 'ready') throw Error(preparation.status);
-    const prepared = preparation.plans.find((plan) => plan.snapshot.id === outcome.snapshot.id)!;
     const ordinaryPlan = buildRenderPlan(outcome.snapshot, outcome.checkedProof, POINT_PLANE_RULES, {
       policy: { ...POINT_PLANE_RENDER_POLICY, id: 'isolated-library-unpartitioned', partition: () => null },
     });
     for (const locale of ['ru', 'en'] as const) {
       setAppLocale(locale);
-      const compact = renderPointPlaneSolution(outcome.snapshot, outcome.checkedProof, POINT_PLANE_RULES, prepared.roles, outcome.plan);
-      const ordinary = renderPointPlaneSolution(outcome.snapshot, outcome.checkedProof, POINT_PLANE_RULES, prepared.roles, ordinaryPlan);
+      const compact = renderPointPlaneSolution(
+        outcome.snapshot,
+        outcome.checkedProof,
+        POINT_PLANE_RULES,
+        { target: preparation.question.point, targetPlane: preparation.question.plane },
+        outcome.plan,
+      );
+      const ordinary = renderPointPlaneSolution(
+        outcome.snapshot,
+        outcome.checkedProof,
+        POINT_PLANE_RULES,
+        { target: preparation.question.point, targetPlane: preparation.question.plane },
+        ordinaryPlan,
+      );
       const shown = new Set(compact.solution.steps.flatMap((step) => step.lines));
       // A separate stage may repeat a stated side length; every mathematical line
       // from the ordinary argument remains present, including all substitutions.

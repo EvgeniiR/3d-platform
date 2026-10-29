@@ -1,8 +1,14 @@
 /** Closed common-apex partition theorems over actual premises, never hull-derived metrics. */
 import { RAD_ONE, radDiv, radMul, radSign, radSquare, radSub, type Rad } from '../../math/rad';
 import { factKey, stableKey } from '../claim/identity';
-import type { Claim, PartRole, RuleBinding, RuleId, RuleRegistry, RuleView, Tetra, Triple } from '../claim/types';
+import type { Claim, RuleBinding, RuleId, RuleRegistry, RuleView, Tetra, Triple } from '../claim/types';
 import { existence, findClaim, makeRule, result, sameLine } from './pilotIncidence';
+import { volumePartVertices } from './partVertices';
+export { volumePartVertices } from './partVertices';
+export { volumePartOutputs, volumeCutDefinitionPremises, volumePartObligations } from './partSchemas';
+import { volumePartOutputs, partBindingDependencies } from './partSchemas';
+import { definitionEvidenceKinds } from '../definitions/declarations';
+import { incrementalParts } from './incrementalParts';
 
 const validVertices = (vertices: readonly string[]) =>
   vertices.length >= 4 &&
@@ -20,11 +26,6 @@ const ratio = (numerator: readonly string[], denominator: readonly string[], val
   value,
 });
 const selectedVolume = (vertices: readonly string[], value: Rad): Claim => ({ kind: 'polyhedron-volume-sq', vertices, value });
-
-/** Role correspondence is shared with preparation and presentation, preserving the bound order. */
-export function volumePartVertices(tetra: Tetra, cut: Triple): Readonly<Record<PartRole, readonly string[]>> {
-  return { whole: tetra, small: [tetra[0], ...cut], remainder: [...tetra.slice(1), ...cut] };
-}
 function* requested<K extends RuleId>(view: RuleView, kind: K): Iterable<Extract<RuleBinding, { kind: K }>> {
   const seen = new Set<string>();
   for (const binding of view.requestedBindings ?? []) {
@@ -53,6 +54,13 @@ export function volumeCutDivisions(tetra: Tetra, cut: Triple, facts: readonly Cl
 
 export const volumeSelectedTetrahedron = makeRule({
   id: 'volume.selected-tetrahedron',
+  theorem: {
+    inverse: incrementalParts,
+    dependencies: partBindingDependencies,
+    outputs: volumePartOutputs,
+    outputKinds: ['polyhedron-volume-sq'],
+    reads: ['tetra-volume-sq'],
+  },
   family: 'strategy',
   chapter: 'volumes',
   cost: 0,
@@ -70,6 +78,13 @@ export const volumeSelectedTetrahedron = makeRule({
 });
 export const volumeTetrahedronCut = makeRule({
   id: 'volume.tetrahedron-cut',
+  theorem: {
+    inverse: incrementalParts,
+    dependencies: partBindingDependencies,
+    outputs: volumePartOutputs,
+    outputKinds: ['tetrahedron-partition', 'volume-ratio'],
+    reads: ['division'],
+  },
   family: 'stereometry',
   chapter: 'volumes',
   cost: 3,
@@ -90,6 +105,13 @@ export const volumeTetrahedronCut = makeRule({
 });
 export const volumePartitionRatio = makeRule({
   id: 'volume.partition-ratio',
+  theorem: {
+    inverse: incrementalParts,
+    dependencies: partBindingDependencies,
+    outputs: volumePartOutputs,
+    outputKinds: ['volume-ratio'],
+    reads: ['tetrahedron-partition', 'volume-ratio'],
+  },
   family: 'formula',
   chapter: 'volumes',
   cost: 1,
@@ -129,6 +151,13 @@ export const volumePartitionRatio = makeRule({
 });
 export const volumePartScale = makeRule({
   id: 'volume.part-scale',
+  theorem: {
+    inverse: incrementalParts,
+    dependencies: partBindingDependencies,
+    outputs: volumePartOutputs,
+    outputKinds: ['polyhedron-volume-sq'],
+    reads: ['volume-ratio', 'tetra-volume-sq', 'solid-volume-sq', 'polyhedron-volume-sq'],
+  },
   family: 'strategy',
   chapter: 'volumes',
   cost: 0,
@@ -163,6 +192,13 @@ export const volumePartScale = makeRule({
 });
 export const volumeRatioIdentity = makeRule({
   id: 'volume.ratio-identity',
+  theorem: {
+    inverse: incrementalParts,
+    dependencies: partBindingDependencies,
+    outputs: volumePartOutputs,
+    outputKinds: ['volume-ratio'],
+    reads: definitionEvidenceKinds,
+  },
   family: 'definition',
   chapter: 'volumes',
   cost: 0,

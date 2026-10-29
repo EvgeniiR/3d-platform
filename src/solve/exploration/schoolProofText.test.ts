@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { q } from '../claim/core.testSupport';
 import { setAppLocale } from '../../i18n/locale';
 import type { Application, Claim } from '../claim/types';
 import { choiceTheorems } from './schoolProofTheorems';
@@ -64,6 +65,14 @@ describe('the titles of a figure whose vertices are still to be built', () => {
     expect(schoolGoalTitle(SAMPLES['section-area-sq'], unbuilt)).toBe('area of the section by the plane (ABC)');
   });
 
+  it('names a midpoint from its checked division, while a value-free position stays unspecified', () => {
+    const midpoint = { ...SAMPLES.division, t: q('1/2') } as Claim;
+    expect(schoolConstructionTitle(midpoint, 'M', goalNames())).toBe('Построить точку M — середину отрезка AB');
+    expect(schoolConstructionTitle({ ...SAMPLES.division, t: q('0') } as Claim, 'M', goalNames())).toBe('Построить точку M на отрезке AB');
+    setAppLocale('en');
+    expect(schoolConstructionTitle(midpoint, 'M', goalNames())).toBe('Construct the point M, the midpoint of the segment AB');
+  });
+
   it('titles the construction of a point by what it is', () => {
     expect(schoolConstructionTitle(SAMPLES.division, 'M', goalNames())).toBe('Построить точку M на отрезке AB');
     expect(schoolConstructionTitle(SAMPLES['polygon-centre'], 'O', goalNames())).toBe('Построить точку O — центр многоугольника ABCD');
@@ -109,6 +118,9 @@ describe('the title of a choice', () => {
     expect(schoolRuleWeight('area.regular-fan')).toBe(2);
     expect(schoolRuleWeight('section.area-goal')).toBe(1);
     expect(schoolRuleWeight('construction.midpoint')).toBe(1);
+    expect(schoolRuleWeight('distance.to-line')).toBe(1);
+    expect(schoolRuleWeight('distance.from-foot')).toBe(1);
+    expect(schoolRuleWeight('distance.lines-common-perpendicular')).toBe(1);
     expect(schoolRuleWeight('incidence.line-in-plane')).toBe(0);
     expect(schoolRuleWeight('section.direction-transfer')).toBe(0);
     expect(schoolRuleWeight('source.admit')).toBe(0);
@@ -152,4 +164,33 @@ describe('the title of a choice', () => {
     expect(built.operation).toBe('construct');
     expect(schoolActionPresentation({ ...info, theorems: [] }, naming(), 'ru').title).toBe('Шаг');
   });
+});
+
+it('names the consumed normal carrier of a projection distance in either language without naming unbuilt points', () => {
+  const info = {
+    action: {
+      kind: 'school-move' as const,
+      rule: 'distance.perpendicular' as const,
+      binding: { kind: 'distance.perpendicular' as const, point: 'A', foot: 'H', plane: 'p' },
+      target: { claim: SAMPLES['distance-sq'] },
+    },
+    stepTitle: 'distance',
+    premises: [] as Claim[],
+    theorems: ['perpendicular.parallel-normal'] as const,
+    normalProjection: ['A', 'C1'] as const,
+  };
+  for (const locale of ['ru', 'en'] as const) {
+    setAppLocale(locale);
+    const title = schoolActionPresentation(info, naming(), locale).title;
+    expect(title).toContain('AC1');
+    expect(title).toContain(locale === 'en' ? 'perpendicular to the plane' : 'перпендикулярную плоскости');
+    expect(title).not.toContain(locale === 'en' ? 'parallel lines' : 'параллельных');
+  }
+  expect(
+    schoolActionPresentation(
+      info,
+      naming((point) => point !== 'C1'),
+      'en',
+    ).title,
+  ).not.toContain('C1');
 });

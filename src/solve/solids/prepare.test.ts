@@ -23,15 +23,10 @@ describe('native whole-solid admission', () => {
     expect(Object.isFrozen(task)).toBe(true);
     expect(task.context).toEqual({ chapter: 'perpendicularity', method: 'volume', allowBeyondSyllabus: false });
     expect(task.question.vertices).toHaveLength(kind === 'pyramid' ? 5 : 8);
-    expect(task.plans.length).toBeGreaterThan(0);
-    expect(task.plans.length).toBeLessThanOrEqual(8);
-    for (const plan of task.plans) {
-      expect(FIGURE_AUTHORITY.validate(plan.snapshot)).toBe(true);
-      expect(plan.snapshot.admission!.scene).toEqual(input.scene);
-      expect(Object.keys(plan.recipe.auxiliaries).length).toBeLessThanOrEqual(3);
-      expect(plan.recipe.demands.filter((d) => d.binding.kind.startsWith('solid.'))).toHaveLength(1);
-      expect(plan.recipe.demands.flatMap((d) => d.facts).some((f) => 'value' in f)).toBe(false);
-    }
+    expect(task.plans).toEqual([]);
+    expect(FIGURE_AUTHORITY.validate(task.source)).toBe(true);
+    expect(task.source.admission!.scene).toEqual(input.scene);
+    expect(Object.values(task.source.points).every((point) => point.origin === 'given')).toBe(true);
   });
   it('rejects selected bodies, hulls and inverse sources before planning', () => {
     const input = fixture();
@@ -44,7 +39,7 @@ describe('native whole-solid admission', () => {
     scene.template!.params.definition = 'diagonal';
     expect(prepareSolid('solid-volume', { ...input, scene })).toEqual({ status: 'outside-framework', reason: 'source-mode' });
   });
-  it.each(['solid-volume', 'solid-surface-area'] as const)('admits finite native %s plans independently of search', (kind) => {
+  it.each(['solid-volume', 'solid-surface-area'] as const)('admits native %s source independently of discovery', (kind) => {
     for (const family of ['cube', 'box', 'tetrahedron', 'octahedron', 'prism', 'pyramid'])
       for (const n of family === 'prism' || family === 'pyramid' ? [3, 4, 6, 8, 12] : [4]) {
         const scene = templateScene(family, { n: String(n), a: '2', b: '3', c: '5', h: '3' });
@@ -58,29 +53,10 @@ describe('native whole-solid admission', () => {
         expect(task.status, `${kind}:${family}:${n}`).toBe('ready');
         if (task.status !== 'ready') continue;
         expect(input).toEqual(before);
-        expect(task.plans.length).toBeGreaterThan(0);
-        expect(task.plans.length).toBeLessThanOrEqual(8);
-        for (const { recipe, snapshot } of task.plans) {
-          expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
-          expect(Object.keys(recipe.auxiliaries).length).toBeLessThanOrEqual(3);
-          expect(recipe.demands.flatMap((d) => d.facts).some((claim) => 'value' in claim || 'terms' in claim)).toBe(false);
-          expect(
-            recipe.demands.some(
-              (d) =>
-                d.binding.kind ===
-                  (kind === 'solid-surface-area'
-                    ? 'solid.surface-sum'
-                    : family === 'tetrahedron'
-                      ? 'solid.tetrahedron-volume'
-                      : family === 'octahedron'
-                        ? 'solid.octahedron-volume'
-                        : family === 'pyramid'
-                          ? 'solid.pyramid-volume'
-                          : 'solid.prism-volume') ||
-                (kind === 'solid-volume' && d.binding.kind === 'solid.pyramid-volume'),
-            ),
-          ).toBe(true);
-        }
+        expect(task.plans).toEqual([]);
+        expect(FIGURE_AUTHORITY.validate(task.source)).toBe(true);
+        expect(task.source.admission!.lifecycle).toBe('definition-arena-v1');
+        expect(Object.values(task.source.points).every((point) => point.origin === 'given')).toBe(true);
       }
   });
   it('reserves the volume method for an actual volume request', () => {

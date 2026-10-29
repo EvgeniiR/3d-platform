@@ -300,8 +300,11 @@ describe('finite section preparation', () => {
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') throw new Error(task.reason);
     expect(task.context).toEqual({ method: 'traces', chapter: 'parallelism', allowBeyondSyllabus: false });
-    expect(task.plans[0].limits).toEqual({ goalCorners: 0, auxiliaries: DEFAULT_SECTION_AUXILIARIES });
-    expect(task.plans[0].recipe.demands).toEqual([]);
+    const admitted = task.plans.find((plan) => plan.recipe.id === 'native-admission-only');
+    expect(admitted).toBeDefined();
+    if (!admitted) throw Error('Missing admission-only fixture');
+    expect(admitted.limits).toEqual({ goalCorners: 0, auxiliaries: DEFAULT_SECTION_AUXILIARIES });
+    expect(admitted.recipe.demands).toEqual([]);
     expect(prepareSection(input, 'section', []).status).toBe('ready');
     for (const change of [
       (cycle: readonly string[]) => cycle.slice(0, 3),

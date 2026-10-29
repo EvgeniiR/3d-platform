@@ -1,10 +1,11 @@
 /** Signed school arithmetic from retained theorem premises; no inferred coordinate shares. */
-import { lengthAnswer, rootValue } from '../../math/format';
+import { lengthAnswer, radToTex, rootValue } from '../../math/format';
 import { tr } from '../../i18n/messages';
 import { RAD_ONE, RAD_ZERO, radDiv, radEq, radIsZero, radMul, radNeg, radSign, radSquare, radSub, type Rad } from '../../math/rad';
 import type { Application, Claim, DivisionRef, LineRef, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { signedSumTex } from '../helpers';
 import { directedScaleValue } from '../rules/sectionRatios';
+import { shortLengthTransfer } from './lengthTransfer';
 import { createSectionGeometry } from './sectionIncidence';
 import type { AngleFragmentRenderer, MathRuntime } from './angleTypes';
 
@@ -53,7 +54,27 @@ const NOTE_BASES: Readonly<Record<keyof typeof NOTES, number>> = {
 export function sectionRatiosNoteProfile(app: Application, _snapshot: ProofSnapshot): number | null {
   return NOTE_BASES[app.binding.kind as keyof typeof NOTES] ?? null;
 }
-export function sectionRatiosProfile(app: Application, _consumed: ReadonlyMap<string, ReadonlySet<number>>): number | null {
+export function sectionRatiosProfile(
+  app: Application,
+  _consumed: ReadonlyMap<string, ReadonlySet<number>>,
+  snapshot?: ProofSnapshot,
+  proof?: ReplayedProof,
+): number | null {
+  if (snapshot && proof && app.binding.kind === 'section.scale-length') {
+    const archive = new Map(proof.applications.map((parent) => [parent.id, parent]));
+    const short = shortLengthTransfer(
+      snapshot,
+      app,
+      app.premises.map((ref) => archive.get(ref.app)!.outputs[ref.output]),
+    );
+    if (short) return short.rows + 1; // The retained directed relation occupies at most one further row.
+  }
+  // The converse prints two equal shares, triangle similarity and their directed
+  // side relation. A short monomial coefficient needs no auxiliary scalar rows.
+  if (app.binding.kind === 'section.thales-converse') {
+    const scale = app.outputs.find((claim) => claim.kind === 'directed-scale');
+    if (scale?.kind === 'directed-scale' && scale.scale.terms.length <= 1 && radToTex(scale.scale).length <= 32) return 4;
+  }
   switch (app.binding.kind) {
     case 'measure.trace-meeting':
     case 'section.transversal-nonparallel':
@@ -117,7 +138,12 @@ function scalarEquations(equations: readonly Division[], target: DivisionRef) {
   if (radIsZero(reduced[0])) throw Error('Retained divisions do not determine the displayed share');
   return { other, rows, reduced };
 }
-export function createSectionRatiosTemplate(snapshot: ProofSnapshot, proof: ReplayedProof, math: MathRuntime): AngleFragmentRenderer {
+export function createSectionRatiosTemplate(
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+  math: MathRuntime,
+  options: { readonly squaredScale?: true } = {},
+): AngleFragmentRenderer {
   const archive = new Map(proof.applications.map((app) => [app.id, app]));
   return (app, context) => {
     if (sectionRatiosProfile(app, new Map()) === null) return null;
@@ -239,7 +265,10 @@ export function createSectionRatiosTemplate(snapshot: ProofSnapshot, proof: Repl
         break;
       }
       case 'section.division-solve': {
-        title = tr('Искомая направленная доля');
+        title = tr('Направленная доля {{0}} на прямой {{1}}', [
+          g.names.plain(b.target.point),
+          [b.target.a, b.target.b].map(g.names.plain).join(''),
+        ]);
         const equations = b.equations.map((ref) => division(inputs, ref)),
           { other, rows, reduced } = scalarEquations(equations, b.target);
         equations.forEach(g.claim);
@@ -288,6 +317,12 @@ export function createSectionRatiosTemplate(snapshot: ProofSnapshot, proof: Repl
       }
       case 'section.scale-length': {
         title = tr('Длина при подобии');
+        const short = shortLengthTransfer(snapshot, app, inputs);
+        if (short && !options.squaredScale) {
+          g.claim(short.relation);
+          short.emit(g.segment).forEach(g.add);
+          break;
+        }
         inputs.forEach(g.claim);
         const k = scale(inputs, b.first, b.second),
           measured = inputs[1];

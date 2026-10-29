@@ -8,6 +8,7 @@ import {
 } from '../claim/finiteCompetition';
 import { createSectionPlanAcquisition, sectionPlanAcquisitionAccounting, type SectionPlanAcquisition } from '../sections/planAcquisition';
 import { SECTION_AREA_PLANNERS } from '../sections/registry';
+import { createNativeSectionSourceAcquisition, nativeSectionSourceAcquisitionAccounting } from '../sections/nativeSectionSourceAcquisition';
 import type { SolveInput } from '../types';
 import {
   chargeResourceOptimizationAcquisitionLedger,
@@ -289,4 +290,39 @@ describe('authentic cumulative acquisition accounting', () => {
     expect(changed.sourceFrame).toBeUndefined();
     expect(changed.view!.totals.proposalUnits).toBeGreaterThanOrEqual(first.view!.totals.proposalUnits);
   });
+});
+
+it('debits authentic source-only native acquisition by deltas without planner receipts', () => {
+  const original = input(),
+    owner = createNativeSectionSourceAcquisition(original);
+  const ledger = createResourceOptimizationAcquisitionLedger();
+  expect(chargeResourceOptimizationAcquisitionLedger(ledger, { acquisition: owner.acquisition }).status).toBe('charged');
+  const materialized = owner.materialize({ inspections: 100_000, states: 10_000, materializations: 1 });
+  expect(materialized.status).toBe('ready');
+  const accounting = nativeSectionSourceAcquisitionAccounting(owner.acquisition)!;
+  const charged = chargeResourceOptimizationAcquisitionLedger(ledger, { acquisition: owner.acquisition });
+  expect(charged.status).toBe('charged');
+  expect(charged.sourceFrame?.input).toEqual(original);
+  expect(charged.view?.totals).toMatchObject({
+    acquisitionHandles: 1,
+    states: 1,
+    snapshotWorlds: 1,
+    proposalUnits: accounting.inspections + accounting.materializations,
+    worldCacheBytes: accounting.snapshotBytes,
+  });
+  const repeated = chargeResourceOptimizationAcquisitionLedger(ledger, { acquisition: owner.acquisition });
+  expect(repeated.view?.totals).toEqual(charged.view?.totals);
+  owner.cancel();
+  expect(chargeResourceOptimizationAcquisitionLedger(ledger, { acquisition: owner.acquisition }).view?.totals).toEqual(
+    charged.view?.totals,
+  );
+  const forged = chargeResourceOptimizationAcquisitionLedger(createResourceOptimizationAcquisitionLedger(), {
+    acquisition: JSON.parse(JSON.stringify(owner.acquisition)),
+  });
+  expect(forged).toMatchObject({ status: 'unsupported', code: 'acquisition-not-current' });
+  const capped = chargeResourceOptimizationAcquisitionLedger(createResourceOptimizationAcquisitionLedger({ proposalUnits: 1 }), {
+    acquisition: owner.acquisition,
+  });
+  expect(capped).toMatchObject({ status: 'inconclusive', code: 'capacity' });
+  expect(capped.view?.totals.proposalUnits).toBe(accounting.inspections + accounting.materializations);
 });

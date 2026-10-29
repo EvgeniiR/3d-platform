@@ -4,7 +4,13 @@ import { checkedArithmeticWork, checkedTeachingArithmeticWork } from './arithmet
 import { freezeSnapshot } from './identity';
 import { teachingProofSignature } from './teachingSignature';
 import { checkedProofQuality } from './proofQuality';
-import { checkedTeachingQuality, scoreTeachingQuality, SECTION_TEACHING_WEIGHTS, teachingRuleCoverage, TEACHING_WEIGHTS } from './teachingQuality';
+import {
+  checkedTeachingQuality,
+  scoreTeachingQuality,
+  SECTION_TEACHING_WEIGHTS,
+  teachingRuleCoverage,
+  TEACHING_WEIGHTS,
+} from './teachingQuality';
 import { PILOT_PROOF_CONTEXT as context } from './policy';
 import { metricPythagoras } from '../rules/pilotMetric';
 import { areaRightTriangle } from '../rules/triangleArea';

@@ -3,16 +3,16 @@ import { radFromInt } from '../../math/rad';
 import type { Claim } from '../claim/types';
 
 export const PLANES: Readonly<Record<string, string>> = { p: '(ABC)', q: '(A₁B₁C₁)' };
-export const value = radFromInt(1234567);
-export const A = 'A';
-export const B = 'B';
-export const C = 'C';
-export const D = 'D';
-export const E = 'E';
-export const F = 'F';
-export const lineAB = [A, B] as const;
-export const lineCD = [C, D] as const;
-export const triple = [A, B, C] as const;
+const value = radFromInt(1234567);
+const A = 'A';
+const B = 'B';
+const C = 'C';
+const D = 'D';
+const E = 'E';
+const F = 'F';
+const lineAB = [A, B] as const;
+const lineCD = [C, D] as const;
+const triple = [A, B, C] as const;
 export const quad = [A, B, C, D] as const;
 
 export const SAMPLES: { readonly [K in Claim['kind']]: Extract<Claim, { kind: K }> } = {

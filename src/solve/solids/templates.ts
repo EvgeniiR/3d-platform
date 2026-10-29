@@ -1,3 +1,4 @@
+import { renderSemanticProof } from '../claim/semanticPublication';
 import { createFaceCentreTemplate } from '../templates/faceCentreBodies';
 import { bipyramidWitnesses, regularSurfaceWitnesses } from '../templates/focusedWitnesses';
 import { witnessCues } from '../templates/witnesses';
@@ -5,13 +6,12 @@ import { renderGeneralDefinitions } from '../templates/generalDefinitions';
 import { renderGeneralSourceCosine } from '../templates/generalSourceMetric';
 /** Whole-solid presentation composes checked fragments and bounded native theorem paragraphs. */
 import { tr } from '../../i18n/messages';
-import { withDistinctTitles, withoutRestatedLines } from '../restatedLines';
 import { angleAnswer, displayName, rootSumValue, rootValue } from '../../math/format';
 import { vEq } from '../../math/vec3';
 import { RAD_ZERO, radFromInt, radMul, radSqrt } from '../../math/rad';
 import { canonicalLine, factKey, stableKey } from '../claim/identity';
 import { semanticPlaneCue } from '../claim/planeCue';
-import { buildRenderPlan, renderProof } from '../claim/render';
+import { buildRenderPlan } from '../claim/render';
 import type { BlockTemplate, LineRef, ProofSnapshot, RenderPlan, RenderPolicy, ReplayedProof, RuleRegistry } from '../claim/types';
 import type { Cue, Solution } from '../types';
 import { consumedSlots, createMathNames, createMathTemplate, type MathApplicationContext } from '../templates/math';
@@ -286,13 +286,13 @@ export function renderSolidSolution(
   )
     throw Error('Solid template root does not match its whole-solid request');
   if (root?.kind !== 'solid-volume-sq' && root?.kind !== 'solid-surface-area') throw Error('Missing whole-solid measure root');
-  const plan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy }),
-    rendered = renderProof(snapshot, proof, plan, createSolidMathTemplate(snapshot, proof));
+  const originalPlan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy });
+  const { plan, rendered } = renderSemanticProof(snapshot, proof, originalPlan, createSolidMathTemplate(snapshot, proof));
   const solution: Solution = {
     method: proof.context.method,
     question: question.kind === 'solid-volume' ? tr('Объём') : tr('Площадь поверхности'),
     // The printed argument the contract reads is the one published: restated rows are already removed.
-    steps: withDistinctTitles(withoutRestatedLines(rendered.steps)),
+    steps: [...rendered.steps],
     answerTex: root.kind === 'solid-volume-sq' ? `V = ${rootValue(root.value).tex}` : `S = ${rootSumValue(root.terms).tex}`,
     cues: [...rendered.steps.at(-1)!.cues],
     warnings: [],

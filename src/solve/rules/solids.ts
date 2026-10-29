@@ -1,63 +1,26 @@
+import { incrementalSolidGeometry } from './incrementalSolids';
 /**
  * Native solids, a checked selected-body partition or a certified selected prism or pyramid authorize each
  * complete volume formula. A selected prism is the hull of a convex base and its translate along a normal;
  * a selected pyramid is the hull of a convex base and an apex above its plane.
  */
 import { radDiv, radFromInt, radMul, radSign } from '../../math/rad';
-import { compare, factKey } from '../claim/identity';
-import type { Claim, Cycle, FigureSource, RuleBinding, RuleRegistry, RuleView } from '../claim/types';
+import { factKey } from '../claim/identity';
+import type { Claim, RuleRegistry, RuleView } from '../claim/types';
 import { validateFigureSource } from './figureSources';
 import { findClaim, line, makeRule, result, sameLine } from './pilotIncidence';
-import { sectionNativeFaces } from './sectionIncidence';
 
-type SolidId = 'solid.prism-volume' | 'solid.pyramid-volume';
-type SolidBinding = Extract<RuleBinding, { kind: SolidId }>;
-const cycleKey = (cycle: Cycle) => factKey({ kind: 'convex-polygon', cycle });
-const nativeVertices = (figure: FigureSource) => [...new Set(sectionNativeFaces(figure).flat())].sort(compare);
-const sameVertices = (a: readonly string[], b: readonly string[]) =>
-  a.length === b.length && new Set(a).size === a.length && a.every((point) => b.includes(point));
-
-const setOf = (points: readonly string[]) => new Set(points);
-const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every((point) => b.has(point));
-
-/**
- * The vertex set of a selected body is exactly its base and either the translate of that base or one apex;
- * the premises below make the remaining hull-shape claim, never a coordinate coincidence.
- */
-const topOf = (binding: SolidBinding): Cycle | undefined => (binding.kind === 'solid.prism-volume' ? binding.top : undefined);
-function selectedShape(binding: SolidBinding): 'prism' | 'pyramid' | null {
-  const base = setOf(binding.base);
-  if (base.size < 3 || base.size !== binding.base.length || base.has(binding.apex) || binding.apex === binding.foot) return null;
-  const vertices = setOf(binding.vertices);
-  if (binding.kind === 'solid.pyramid-volume')
-    return vertices.size === base.size + 1 && vertices.has(binding.apex) && [...base].every((point) => vertices.has(point))
-      ? 'pyramid'
-      : null;
-  const top = topOf(binding);
-  if (!top || top.length !== binding.base.length || top[0] !== binding.apex || binding.base[0] !== binding.foot) return null;
-  const all = setOf([...binding.base, ...top]);
-  return all.size === 2 * base.size && sameSet(all, vertices) ? 'prism' : null;
-}
-/** The complete vertex set and the actual native base exclude selected hulls and diagonal sections. */
-function nativeShape(figure: FigureSource, binding: SolidBinding): boolean {
-  const vertices = nativeVertices(figure);
-  if (!sameVertices(binding.vertices, vertices) || binding.base.length < 3 || new Set(binding.base).size !== binding.base.length)
-    return false;
-  const key = cycleKey(binding.base);
-  if (binding.kind === 'solid.prism-volume') {
-    if (figure.kind === 'general-prism') return key === cycleKey(figure.base.cycle) && figure.top.includes(binding.apex);
-    if (figure.kind !== 'box' && figure.kind !== 'regular-prism') return false;
-    const bases = figure.kind === 'box' ? sectionNativeFaces(figure) : [figure.bottom, figure.top];
-    return bases.some((base) => cycleKey(base) === key) && vertices.includes(binding.apex) && !binding.base.includes(binding.apex);
-  }
-  if (figure.kind === 'general-pyramid') return binding.apex === figure.apex && key === cycleKey(figure.base.cycle);
-  if (figure.kind === 'regular-pyramid') return binding.apex === figure.apex && key === cycleKey(figure.base);
-  return (
-    (figure.kind === 'regular-tetrahedron' || figure.kind === 'six-edge-tetrahedron') &&
-    figure.vertices.includes(binding.apex) &&
-    sectionNativeFaces(figure).some((base) => !base.includes(binding.apex) && cycleKey(base) === key)
-  );
-}
+import {
+  cycleKey,
+  nativeVertices,
+  sameVertices,
+  topOf,
+  selectedShape,
+  nativeShape,
+  type SolidBinding,
+  type SolidId,
+} from './solidObligations';
+export { solidVolumeObligations } from './solidObligations';
 
 function* bindings(kind: SolidId, view: RuleView): Iterable<SolidBinding> {
   for (const binding of view.requestedBindings ?? []) {
@@ -126,6 +89,20 @@ function hypotheses(snapshot: RuleView['snapshot'], binding: SolidBinding, facts
 function formula(kind: SolidId) {
   return makeRule({
     id: kind,
+    theorem: {
+      inverse: incrementalSolidGeometry,
+      outputs: (binding) => [{ kind: 'solid-volume-sq', vertices: binding.vertices }],
+      dependencies: (binding) => ({
+        points: [
+          ...binding.vertices,
+          ...binding.base,
+          ...(binding.kind === 'solid.prism-volume' ? (binding.top ?? []) : []),
+          binding.apex,
+          binding.foot,
+        ],
+        planes: [binding.basePlane],
+      }),
+    },
     family: 'formula',
     chapter: 'volumes',
     cost: 3,

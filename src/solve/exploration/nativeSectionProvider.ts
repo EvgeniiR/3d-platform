@@ -62,7 +62,8 @@ import {
 import type { ResourceOptimizationRun } from '../runtime/resourceOptimizationTypes';
 import type { ExplorationMacro, ExplorationPort, ExplorationPrefix, ExplorationProvider, ExplorationWitness } from './model';
 import type { ExplorationContinuationTarget } from './session';
-import { EXPLORATION_LIMITS, type ExplorationLimits, type ExplorationPresentation, type ExplorationRequest } from './types';
+import { type ExplorationLimits, type ExplorationPresentation, type ExplorationRequest } from './types';
+import { admittedNativeExplorationLimits } from './limits';
 import { probeNativeSectionExploration } from './nativeSectionSupport';
 
 type Language = NativeSectionExplorationLanguage;
@@ -182,29 +183,8 @@ export class NativeSectionProviderAdmissionFailure extends Error {
   }
 }
 
-/** The native macro budget is its own; the generic school-proof provider's larger default does not widen it. */
-const NATIVE_MACRO_LIMIT = 64;
-
 function nativeLimits(request: ExplorationRequest): Readonly<ExplorationLimits> {
-  const limits = {
-    ...EXPLORATION_LIMITS,
-    macros: NATIVE_MACRO_LIMIT,
-    // Retained alternatives share a lifetime; backtracking does not reclaim their allocated states.
-    states: 1 + 2 * EXPLORATION_LIMITS.witnesses * NATIVE_MACRO_LIMIT,
-  };
-  for (const [key, value] of Object.entries(request.options?.limits ?? {})) {
-    requireNative(
-      Object.hasOwn(limits, key) &&
-        Number.isSafeInteger(value) &&
-        value >= 0 &&
-        value <= limits[key as keyof ExplorationLimits] &&
-        (key !== 'states' || value >= 1),
-      'Invalid native exploration limit',
-    );
-    limits[key as keyof ExplorationLimits] = value;
-  }
-  limits.states = Math.min(limits.states, 1 + 2 * limits.witnesses * limits.macros);
-  return Object.freeze(limits);
+  return admittedNativeExplorationLimits(request);
 }
 
 interface PrefixFrame {

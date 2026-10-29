@@ -3,7 +3,7 @@ import { displayName, escapeName } from '../../math/format';
 import { radEq, radMul, radSqrt, type Rad } from '../../math/rad';
 import { vEq, vDot, vIsZero, vParallel, vSub } from '../../math/vec3';
 import { factKey, stableKey } from '../claim/identity';
-import { checkPrintedProof } from '../claim/presentationFinalize';
+import { inspectPrintedProof, DISPLAYED_DERIVATION_CONTRACT, type PresentationRecord } from '../claim/presentationFinalize';
 import { readTexQuantity, type NamedQuantity } from '../claim/texArithmetic';
 import { claimPoints, resolvePlane } from '../claim/truth';
 import type { Claim, EvidenceRef, LineRef } from '../claim/types';
@@ -258,8 +258,13 @@ export function auditNativeSectionRuleArtifact(input: SectionArtifactInput): Sec
       value && radEq(radMul(value.value, value.value), root.value) && radSqrt(root.value) && radEq(value.value, radSqrt(root.value)!),
       'wrong section answer or restored unit',
     );
-    const derivation = checkPrintedProof(proof, { solution, rendered }, snapshot, SECTION_EXTENSIONS);
-    requireArtifact(derivation.gaps.length === 0, 'the ordinary displayed derivation has gaps: ' + derivation.gaps.join('; '));
+    const observations = inspectPrintedProof(proof, { solution, rendered }, snapshot, SECTION_EXTENSIONS);
+    requireArtifact(observations.gaps.length === 0, 'the displayed derivation observations have gaps: ' + observations.gaps.join('; '));
+    const derivation: PresentationRecord = {
+      ...observations,
+      contract: DISPLAYED_DERIVATION_CONTRACT,
+      semantics: { contract: 'independently-checked-artifact-v1', profile: NATIVE_SECTION_RULE_PROFILE },
+    };
     return {
       ok: true,
       profile: NATIVE_SECTION_RULE_PROFILE,

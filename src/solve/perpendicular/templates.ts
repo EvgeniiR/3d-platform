@@ -1,8 +1,9 @@
+import { renderSemanticProof } from '../claim/semanticPublication';
 import { planeFromPoints } from '../../geometry/section';
 import { tr } from '../../i18n/messages';
 import { displayName, escapeName } from '../../math/format';
 import { canonicalLine, factKey, semanticPlaneId, stableKey } from '../claim/identity';
-import { buildRenderPlan, renderProof } from '../claim/render';
+import { buildRenderPlan } from '../claim/render';
 import type { BlockTemplate, LineRef, ProofSnapshot, RenderPlan, ReplayedProof, RuleRegistry } from '../claim/types';
 import type { Cue, CueColor, Solution } from '../types';
 import { createPerpendicularFragments } from './fragments';
@@ -100,8 +101,8 @@ export function renderPerpendicularSolution(
   const root = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
   if (!root || factKey(root) !== proof.root.fact || !requestedPerpendicular(question, root))
     throw new Error('Perpendicular root differs from the requested conclusion');
-  const plan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy: PERPENDICULAR_RENDER_POLICY });
-  const rendered = renderProof(snapshot, proof, plan, template(snapshot, proof, question));
+  const originalPlan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy: PERPENDICULAR_RENDER_POLICY });
+  const { plan, rendered } = renderSemanticProof(snapshot, proof, originalPlan, template(snapshot, proof, question));
   const name = (id: string) => rendered.names[id] ?? snapshot.points[id].name ?? id;
   const plain = (ids: readonly string[]) => ids.map((id) => displayName(name(id))).join('');
   const tex = (ids: readonly string[]) => ids.map((id) => escapeName(name(id))).join('');

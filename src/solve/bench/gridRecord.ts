@@ -9,20 +9,13 @@ import { solve } from '../solvers';
 import type { SolveOutcome } from '../types';
 import { dot, sub } from './atlasOracle';
 import { assembleExport, measureInput, type MeasuredInput } from './atlasRun';
-import {
-  compareExports,
-  type ComparisonExport,
-  type ExportInput,
-  type ExportRecord,
-  type ExportRevision,
-  type ReferenceTable,
-} from './comparisonExport';
+import { compareExports, type ComparisonExport, type ExportInput, type ExportRecord, type ReferenceTable } from './comparisonExport';
 import { GRID_FIGURES, gridCaseId, gridExpectation, gridTask, type GridCase } from './grid';
 import type { Closing } from './gridClasses';
 import { buildFigure, type GridFigure } from './gridGeometry';
 import { REVIEW_TASKS, type ReviewTask } from './gridReview';
 
-export const DETOUR_CODES = ['law-of-cosines', 'heron', 'converse-pythagoras', 'median-formula', 'exterior-point'] as const;
+const DETOUR_CODES = ['law-of-cosines', 'heron', 'converse-pythagoras', 'median-formula', 'exterior-point'] as const;
 export type DetourCode = (typeof DETOUR_CODES)[number];
 export type PlanTier = 'technique' | 'fallback' | 'volume' | 'legacy-recipe';
 
@@ -56,7 +49,7 @@ function proofOf(outcome: SolveOutcome | null) {
   return outcome?.ok && outcome.diagnostics?.kind === 'semantic-proof' ? outcome.diagnostics.proof : null;
 }
 /** The rules of the published proof, sorted: the rule multiset used to compare symmetric questions. */
-export function proofRules(outcome: SolveOutcome | null): string[] {
+function proofRules(outcome: SolveOutcome | null): string[] {
   return (proofOf(outcome)?.applications ?? []).map((app) => app.rule).sort();
 }
 export function detourCodes(outcome: SolveOutcome | null, hull: GridFigure['hull'] | null): DetourCode[] {
@@ -246,7 +239,7 @@ export interface GridCell {
   steps: number[];
   ms: number[];
 }
-export const percentile = (values: readonly number[], p: number): number => {
+const percentile = (values: readonly number[], p: number): number => {
   if (!values.length) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)];
@@ -502,4 +495,3 @@ export function formatReview(doc: ComparisonExport): string {
     ),
   ].join('\n');
 }
-export type { ExportRevision };

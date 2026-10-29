@@ -2,7 +2,7 @@ import { recipeAlternatives } from '../planning/recipeAlternatives';
 import { figureVertices } from '../claim/sectionTruth';
 /** Pure native measure subgoals; callers merge declarations before their one competition. */
 import { compare, stableKey } from '../claim/identity';
-import { planeTriple } from '../claim/planes';
+import { registeredTriangle } from '../planning/registeredTriangle';
 import type { Cycle, FigureSource, LineRef, ProofContext, ProofSnapshot, Tetra, Triple } from '../claim/types';
 import { MetricSpine, lengthDemand as length, metricLine as line, orthogonalDemand as orthogonal } from '../planning/metricDemands';
 import type { ClaimDemand } from '../planning/demandTypes';
@@ -16,16 +16,6 @@ const member = (point: string, plane: string): ClaimDemand => ({ kind: 'in-plane
 const normal = (carrier: LineRef, plane: string): ClaimDemand => ({ kind: 'line-perp-plane', line: line(...carrier), plane });
 const contained = (carrier: LineRef, plane: string): ClaimDemand => ({ kind: 'line-in-plane', line: line(...carrier), plane });
 const on = (point: string, carrier: LineRef): ClaimDemand => ({ kind: 'on-line', point, line: line(...carrier) });
-
-/** Area proposers retain the first registered carrier's actual vertex order. */
-export function registeredTriangle(plan: MetricSpine, triangle: Triple): Triple {
-  plan.carrier(triangle);
-  for (const id of Object.keys(plan.planes).sort(compare)) {
-    const registered = planeTriple(plan, id);
-    if (registered && same(registered, triangle)) return registered;
-  }
-  return triangle;
-}
 
 function pyramidAltitude(plan: MetricSpine, triangle: Triple): boolean {
   const figure = plan.base.figure;

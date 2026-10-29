@@ -1,0 +1,132 @@
+/** A section question owns its source and goal; checked boundary producers and general theorem discovery remain separate. */
+import { classifyPolygon } from '../../geometry/polygonKind';
+import { radEq, type Rad } from '../../math/rad';
+import { immutable, stableKey } from '../claim/identity';
+import { mathematicalPlane, mathematicalPoint } from '../claim/sourceLifecycle';
+import type { Claim, ClaimPattern, ProofSnapshot, SectionKindValue } from '../claim/types';
+import { solveOrdinaryFamily } from '../claim/ordinaryFamily';
+import { presentationGaps } from '../claim/presentationFinalize';
+import { resolvePoint } from '../claim/truth';
+import { boundaryInventoryCycle, sectionBoundaryInventory } from '../rules/sectionBoundaryInventory';
+import { SECTION_AUTHORITY } from '../rules/sectionSources';
+import { supportedSectionKind } from '../rules/sectionShapes';
+import type { SolveInput } from '../types';
+import { authenticateSectionArgumentSnapshot } from './argumentSource';
+import { sectionBoundaryProducer } from './boundaryProducer';
+import { publishSectionSemanticArgument, type SectionFinalization } from './finalize';
+import { sectionGoalPolicy } from './goalPolicy';
+import { prepareSectionSource, type PreparedSectionSource, type PreparedSectionTask, type SectionPreparation } from './prepare';
+import { createSectionRenderPolicy } from './renderPolicy';
+import { SECTION_RULES } from './registry';
+import type { SectionSolveOptions } from './solve';
+
+export const SECTION_SEMANTIC_OWNER = 'ordinary.section.semantic-v1';
+const sectionSourceIdentity = (snapshot: ProofSnapshot) =>
+  stableKey({
+    figure: snapshot.figure,
+    sources: snapshot.sources,
+    points: Object.fromEntries(Object.entries(snapshot.points).map(([point, record]) => [point, mathematicalPoint(record)])),
+    planes: Object.fromEntries(Object.entries(snapshot.planes).map(([plane, record]) => [plane, mathematicalPlane(record)])),
+    selected: snapshot.admission?.selected,
+    question: { kind: snapshot.section!.kind, plane: snapshot.section!.plane },
+  });
+
+export function prepareOrdinarySection(input: SolveInput, kind: 'section' | 'section-kind'): SectionPreparation {
+  const source = prepareSectionSource(input, kind);
+  if (source.status !== 'ready') return source;
+  if (input.route) return { status: 'outside-framework', reason: 'route' };
+  return immutable({
+    status: 'ready',
+    input,
+    question: source.question,
+    context: source.context,
+    capability: source.capability,
+    plans: [],
+    source,
+    ordinary: { owner: SECTION_SEMANTIC_OWNER, source: source.base, context: source.context, question: source.question },
+  });
+}
+
+/** The task fixes a plane; only a freshly checked complete boundary supplies the concrete contour roles. */
+export function sectionRootGoals(snapshot: ProofSnapshot, facts: readonly Claim[], spend: () => boolean): readonly ClaimPattern[] {
+  if (!facts.some((claim) => claim.kind === 'section-boundary')) return [];
+  if (!SECTION_AUTHORITY.validate(snapshot)) return [];
+  const request = snapshot.section!,
+    inventory = sectionBoundaryInventory(snapshot);
+  if (!inventory) return [];
+  const roots: ClaimPattern[] = [];
+  for (const claim of facts) {
+    if (!spend()) break;
+    if (claim.kind !== 'section-boundary' || claim.plane !== request.plane) continue;
+    const roles = request.goalCorners.filter((role) => claim.cycle.includes(role.point));
+    if (!boundaryInventoryCycle(inventory, roles, claim.cycle)) continue;
+    if (request.kind === 'section') roots.push({ kind: 'section-area-sq', plane: request.plane, cycle: claim.cycle });
+    else {
+      for (const _point of claim.cycle) if (!spend()) return roots;
+      const points = claim.cycle.map((point) => resolvePoint(snapshot, point));
+      if (points.some((point) => !point)) continue;
+      const value = classifyPolygon(points as NonNullable<(typeof points)[number]>[]).code;
+      if (supportedSectionKind(value)) roots.push({ kind: 'section-kind', plane: request.plane, cycle: claim.cycle, value });
+    }
+  }
+  return roots;
+}
+
+function refreshSectionSource(source: PreparedSectionSource, current: ProofSnapshot, incoming: ProofSnapshot): ProofSnapshot | null {
+  if (!incoming.admission) return null;
+  return authenticateSectionArgumentSnapshot(
+    { ...source, base: incoming, scene: incoming.admission.scene, selected: [...incoming.admission.selected] },
+    {
+      auxiliaries: Object.fromEntries(Object.entries(current.points).filter(([, point]) => point.origin === 'auxiliary')),
+      planes: { ...current.planes, ...incoming.planes },
+      goalCorners: current.section!.goalCorners,
+      sourcePoints: current.admission?.selected,
+    },
+  );
+}
+
+export function solveOrdinarySection(task: PreparedSectionTask, options: SectionSolveOptions = {}) {
+  if (!task.ordinary || !task.source || !task.input) throw Error('Section source-only task is missing');
+  const registry = options.rules ?? SECTION_RULES,
+    source = task.source;
+  const result = solveOrdinaryFamily<Rad | SectionKindValue>({
+    task: task.ordinary,
+    rules: registry,
+    authority: SECTION_AUTHORITY,
+    goalPolicy: (snapshot) => sectionGoalPolicy(snapshot, source.context),
+    renderPolicy: (snapshot) => createSectionRenderPolicy([snapshot]),
+    finalize: (snapshot, proof, plan) => publishSectionSemanticArgument(source, snapshot, proof, plan, registry, task.input!),
+    readValue: (claim) =>
+      source.question.kind === 'section' && claim.kind === 'section-area-sq' && claim.plane === source.question.plane
+        ? claim.value
+        : source.question.kind === 'section-kind' && claim.kind === 'section-kind' && claim.plane === source.question.plane
+          ? claim.value
+          : null,
+    equalValues: (first, second) => (typeof first === 'string' || typeof second === 'string' ? first === second : radEq(first, second)),
+    limits: {
+      ...options.limits,
+      goalCorners: Math.min(options.limits?.goalCorners ?? source.inventory.slots.length, source.inventory.slots.length),
+    },
+    candidateBudget: options.candidateBudget,
+    rootGoals: sectionRootGoals,
+    sourceIdentity: sectionSourceIdentity,
+    producers: [sectionBoundaryProducer(source, registry)],
+    refreshSource: (current, incoming) => refreshSectionSource(source, current, incoming),
+    teaching: { domain: source.question.kind, weights: options.teachingWeights, incomplete: 'measured-first' },
+    gaps: presentationGaps,
+  });
+  if (result.status !== 'proved') return result;
+  const finalized = result.finalized as SectionFinalization;
+  return {
+    ...result,
+    finish: 'semantic-proof' as const,
+    kind: source.question.kind,
+    rendered: finalized.rendered,
+    solution: finalized.solution,
+    presentation: finalized.presentation,
+    derivation: finalized.derivation,
+    proofBlocks: result.renderPlan.blocks.length,
+    visibleSteps: finalized.solution.steps.length,
+    ...(source.question.kind === 'section' ? { squaredArea: result.value as Rad } : { sectionKind: result.value as SectionKindValue }),
+  };
+}

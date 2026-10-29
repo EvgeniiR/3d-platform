@@ -173,7 +173,12 @@ describe('fresh selected argument restoration', () => {
     const { session, view } = readyExploration();
     const first = view.choices[0],
       goal = view.openGoals.find((candidate) => candidate.ref === first.targetGoal)!;
-    const intent = { kind: first.kind, target: goal.quantity, action: first.action, automatic: false };
+    const intent = {
+      kind: first.kind === 'replace-method' ? ('replace' as const) : first.kind,
+      target: goal.quantity,
+      action: first.action,
+      automatic: false,
+    };
     expect(resolveExplorationChoice(view, intent).status).toBe('ready');
     expect(resolveExplorationChoice({ ...view, choices: [...view.choices, first] }, intent).status).toBe('ambiguous-choice');
     expect(resolveExplorationChoice({ ...view, openGoals: [...view.openGoals, goal] }, intent).status).toBe('ambiguous-goal');

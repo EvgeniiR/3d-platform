@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { templateScene } from '../src/test/scenes';
 import { progressTask } from '../src/app/solutionProgress.testSupport';
 import { nextFrames, openDocumentState, openLibraryTaskWithMethod, useCoarsePointer, waitForScene, waitForStoredWork } from './helpers';
 
@@ -58,7 +59,14 @@ async function performUntil(page: Page, count: number, touch = false): Promise<n
 /** Steps back until the path is empty again. */
 async function stepBackToRoot(page: Page, locale: 'ru' | 'en' = 'ru'): Promise<void> {
   const back = card(page).getByRole('button', { name: locale === 'ru' ? '‹ Шаг назад' : '‹ Step back', exact: true });
-  for (let turn = 0; turn < 120 && (await back.count()); turn += 1) await press(back);
+  for (let turn = 0; turn < 120; turn += 1) {
+    // A reply may remove the last back button after its disabled pending state.
+    await expect.poll(async () => (await back.count()) === 0 || (await back.isEnabled()), { timeout: 60_000 }).toBe(true);
+    if ((await back.count()) === 0) break;
+    await press(back);
+    await expect(card(page).locator('.exploration__move')).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
+  }
+  await expect(back).toHaveCount(0);
 }
 
 test.use({ viewport: { width: 1920, height: 1080 } });
@@ -144,7 +152,8 @@ test('a fork is previewed, chosen, stepped back from, revisited on the map and f
   await expect(page.getByTestId('exploration-hint')).toHaveText('Класс выбирает способы, решение записывается по шагам');
   await press(page.getByRole('button', { name: 'Исследовать решение', exact: true }));
   const ways = card(page).locator('.exploration__way');
-  // The first way arrives at once; the search adds the others while the class is looking.
+  // Deliberate continuation starts prolonged research after the first checked way.
+  await press(card(page).getByRole('button', { name: 'Искать дальше', exact: true }));
   await expect.poll(() => ways.count(), { timeout: 90_000 }).toBeGreaterThanOrEqual(2);
   await expect(card(page).locator('.exploration__move .btn--primary')).toHaveCount(0);
   const question = (await card(page).locator('.exploration__move h3').textContent())!;
@@ -182,6 +191,43 @@ test('a fork is previewed, chosen, stepped back from, revisited on the map and f
   await expect(steps(page)).toHaveCount(written, { timeout: 90_000 });
   await expect(card(page).getByRole('button', { name: 'Запись', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(card(page).locator('.exploration__end .katex-mathml annotation').first()).toBeAttached({ timeout: 60_000 });
+});
+
+test('a demanded normal construction becomes a checked lesson argument and survives reload', async ({ page }) => {
+  test.setTimeout(Math.max(test.info().timeout, 240_000));
+  const state = {
+    ...progressTask(),
+    scene: templateScene('cube', { a: '6' }),
+    templateId: 'cube',
+    templateParams: { a: '6' },
+    taskKind: 'distance-point-plane' as const,
+    slots: { point: ['A'], plane: ['B', 'D', 'A1'] },
+  };
+  await page.goto('/?lang=ru');
+  await waitForScene(page);
+  await openDocumentState(page, state);
+  await press(page.getByRole('button', { name: 'Исследовать решение', exact: true }));
+  await press(card(page).getByRole('button', { name: 'Искать дальше', exact: true }));
+  const normal = card(page).locator('.exploration__way').filter({ hasText: 'из точки A₁ на прямую AC₁' }).first();
+  await expect(normal).toBeVisible({ timeout: 120_000 });
+  await press(normal.locator('.exploration__way-head'));
+  await press(normal.locator('.btn--primary'));
+  await performUntil(page, 1);
+  await expect(steps(page)).toContainText(['AC₁']);
+  await finishPath(page);
+  await press(card(page).getByRole('button', { name: 'Сделать решением урока', exact: true }));
+  const walkthrough = page.getByTestId('walkthrough');
+  await press(walkthrough.getByRole('button', { name: 'Показать первый шаг', exact: true }));
+  await press(walkthrough.getByRole('button', { name: 'Показать ответ', exact: true }));
+  await expect(walkthrough.locator('.katex-error')).toHaveCount(0);
+  await waitForStoredWork(page);
+  await page.screenshot({ path: test.info().outputPath('normal-construction-lesson.png') });
+  await page.reload();
+  await waitForScene(page, false, ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1']);
+  await expect(walkthrough).toBeVisible({ timeout: 90_000 });
+  await expect(walkthrough.getByRole('button', { name: 'Скрыть ответ', exact: true })).toBeVisible({ timeout: 90_000 });
+  await expect(walkthrough.locator('.step.is-current')).toHaveCount(1);
+  await page.screenshot({ path: test.info().outputPath('normal-construction-reloaded.png') });
 });
 
 test.describe('classroom board', () => {

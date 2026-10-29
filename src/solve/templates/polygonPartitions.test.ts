@@ -89,12 +89,23 @@ describe('checked polygon partition presentation', () => {
     expect(() => rendered.template({ ...rendered.app }, rendered.context)).toThrow('outside its checked proof');
   });
 
-  it('renders the certified subdivision inline and reports wide sums honestly', () => {
+  it('prints the certified subdivision even when no neighbouring theorem fits and reports wide sums honestly', () => {
     const f = fixture(),
       rendered = f.render(f.partitionBinding, [f.parent]);
-    expect(rendered.fragment().lines).toEqual([]);
+    expect(rendered.fragment().lines).toEqual(['S_{ABCDEF} = S_{ABCD}+S_{DEFA}']);
     expect(rendered.fragment().segments.length).toBeGreaterThan(0);
-    expect(polygonPartitionProfile(rendered.app, new Map())).toBe(0);
+    expect(polygonPartitionProfile(rendered.app, new Map())).toBe(1);
+    for (const locale of ['ru', 'en'] as const) {
+      setAppLocale(locale);
+      const fragment = rendered.template(rendered.app, { ...rendered.context, title: '' })!;
+      expect(fragment.title.trim()).not.toBe('');
+      expect(fragment.lines).toEqual(['S_{ABCDEF} = S_{ABCD}+S_{DEFA}']);
+      if (locale === 'en') expect([fragment.title, ...fragment.notes].join(' ')).not.toMatch(/[А-Яа-яЁё]/);
+    }
+    const threeParts = [f.cycle.slice(0, 3), [f.cycle[0], f.cycle[2], f.cycle[3]], [f.cycle[0], ...f.cycle.slice(3)]];
+    const subdivision = f.render({ kind: 'section.polygon-partition', cycle: f.cycle, parts: threeParts }, [f.parent]);
+    expect(subdivision.fragment().lines).toHaveLength(2);
+    expect(polygonPartitionProfile(subdivision.app, new Map())).toBe(2);
     const wide = {
       ...rendered.app,
       binding: { kind: 'section.area-partition' as const, cycle: f.cycle, parts: Array.from({ length: 12 }, () => f.parts[0]) },

@@ -8,11 +8,13 @@ import { sweep, tally } from './techniqueSweep.testSupport';
  */
 describe('the foot-perpendicular technique over the grid', () => {
   it('answers like the coordinate method and stays within the measured refusals and estimate overruns', { timeout: 600000 }, () => {
-    const result = tally(sweep({ kinds: ['angle-planes', 'dihedral-edge'], classes: ['foot'], stride: 3 }));
+    const rows = sweep({ kinds: ['angle-planes', 'dihedral-edge'], classes: ['foot'], stride: 3 });
+    const result = tally(rows);
     expect(result.disagree).toEqual([]);
     expect(result.total).toBeGreaterThan(50);
     expect(result.refused, 'refused').toBeLessThanOrEqual(RESULT.refused);
-    expect(result.over, 'above the estimate').toBeLessThanOrEqual(RESULT.over);
+    const overruns = rows.filter((row) => row.steps !== null && row.estimate !== null && row.steps > row.estimate);
+    expect(result.over, `above the estimate: ${JSON.stringify(overruns)}`).toBeLessThanOrEqual(RESULT.over);
   });
 });
 

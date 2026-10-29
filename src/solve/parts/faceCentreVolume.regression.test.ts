@@ -11,7 +11,7 @@ import { replay } from '../claim/replay';
 import { PART_RULES } from './registry';
 import { solvePartVolume } from './solve';
 import { partSourceAuthority } from './authority';
-import { preparePartVolume } from './prepare';
+import { preparePartSource } from './prepare';
 import { solve } from '../solvers';
 import { reviewedTraceInput } from '../traceOptimization.testSupport';
 import { sweepSize, localesFor } from '../../test/deep.testSupport';
@@ -67,7 +67,7 @@ it('proves abc/6 for rational boxes, renamed centres, body orders and equivalent
 }, 120000);
 it('rejects a non-centre, an omitted vertex and a partition stripped from the certificate', () => {
   const { input } = reviewedTraceInput('supplement1-cube-polyhedron-volume-face-centres');
-  const task = preparePartVolume('solid-volume', { ...input, method: 'synthetic' });
+  const task = preparePartSource('solid-volume', { ...input, method: 'synthetic' });
   if (task.status !== 'ready') throw Error(task.status);
   const r = solvePartVolume('solid-volume', { ...input, method: 'synthetic' });
   if (r.status !== 'proved') throw Error(r.status);

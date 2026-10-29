@@ -1,3 +1,4 @@
+import { createExtensibleInferenceWorkspace } from '../claim/inferenceWorkspace';
 import { describe, expect, it } from 'vitest';
 import { INVERSE_DIMENSION_REFERENCES, INVERSE_DIMENSION_COMPOSITION_REFERENCES } from './references.inverse-dimensions';
 import { loadLibraryTask } from '../../tasks/library';
@@ -45,9 +46,13 @@ describe('inverse dimensions through public source tasks', () => {
         const prepared = preparePointPlane({ ...input, method: 'synthetic' });
         expect(prepared.status).toBe('ready');
         if (prepared.status !== 'ready') continue;
-        const plan = prepared.plans.find((p) => p.snapshot.id === proof.snapshot)!;
+        const snapshot = diagnostics.snapshot;
+        if (!snapshot) throw Error('The public proof must retain its source domain');
+        expect(
+          createExtensibleInferenceWorkspace(prepared.source, proof.context, POINT_PLANE_RULES, FIGURE_AUTHORITY).extend(snapshot),
+        ).toEqual({ ok: true });
         const checked = replay(
-          plan.snapshot,
+          snapshot,
           { root: proof.root, applications: proof.applications.map((app) => app.id) },
           Object.fromEntries(proof.applications.map((app) => [app.id, app])),
           POINT_PLANE_RULES,
@@ -55,11 +60,7 @@ describe('inverse dimensions through public source tasks', () => {
           FIGURE_AUTHORITY,
           {
             context: proof.context,
-            goalPolicy: pointPlaneMethodPolicy(
-              plan.snapshot,
-              { point: plan.roles.target, plane: plan.roles.targetPlane },
-              plan.argumentPlan,
-            ),
+            goalPolicy: pointPlaneMethodPolicy(snapshot, prepared.question, 'geometry'),
           },
         );
         expect(checked.ok, !checked.ok ? checked.error : '').toBe(true);
@@ -110,24 +111,28 @@ describe('inverse dimensions compose with independent fractional and angle refer
         if (reference.source.kind === 'angle-planes') {
           const prepared = prepareAngle('angle-planes', input);
           if (prepared.status !== 'ready') throw new Error('Angle source not admitted');
-          const plan = prepared.plans.find((p) => p.snapshot.id === proof.snapshot)!;
-          checked = replay(plan.snapshot, candidate, store, ANGLE_RULES, undefined, FIGURE_AUTHORITY, {
+          const snapshot = outcome.diagnostics.snapshot;
+          if (!snapshot || !prepared.incremental) throw Error('The public angle must retain its source domain');
+          expect(
+            createExtensibleInferenceWorkspace(prepared.incremental.source, proof.context, ANGLE_RULES, FIGURE_AUTHORITY).extend(snapshot),
+          ).toEqual({ ok: true });
+          checked = replay(snapshot, candidate, store, ANGLE_RULES, undefined, FIGURE_AUTHORITY, {
             context: proof.context,
-            goalPolicy: angleMethodPolicy(plan.snapshot, prepared.question, plan.recipe.argument),
+            goalPolicy: angleMethodPolicy(snapshot, prepared.question, 'geometry'),
           });
           expect(root.kind).toBe('angle');
           if (root.kind === 'angle') expect(radEq(root.value.cosSquared, reference.expected.squared)).toBe(true);
         } else {
           const prepared = preparePointPlane(input);
           if (prepared.status !== 'ready') throw new Error('Distance source not admitted');
-          const plan = prepared.plans.find((p) => p.snapshot.id === proof.snapshot)!;
-          checked = replay(plan.snapshot, candidate, store, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
+          const snapshot = outcome.diagnostics.snapshot;
+          if (!snapshot) throw Error('The public distance must retain its source domain');
+          expect(
+            createExtensibleInferenceWorkspace(prepared.source, proof.context, POINT_PLANE_RULES, FIGURE_AUTHORITY).extend(snapshot),
+          ).toEqual({ ok: true });
+          checked = replay(snapshot, candidate, store, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
             context: proof.context,
-            goalPolicy: pointPlaneMethodPolicy(
-              plan.snapshot,
-              { point: plan.roles.target, plane: plan.roles.targetPlane },
-              plan.argumentPlan,
-            ),
+            goalPolicy: pointPlaneMethodPolicy(snapshot, prepared.question, 'geometry'),
           });
           expect(root.kind).toBe('distance-sq');
           if (root.kind === 'distance-sq') expect(radEq(root.value, reference.expected.squared)).toBe(true);

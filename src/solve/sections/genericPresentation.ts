@@ -5,6 +5,8 @@ import { faceTraceTeachingModel } from './faceTraceTeaching';
 import type { Application, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { sectionSemanticBlockNotes, sectionSemanticNoteKey } from '../templates/sectionSemantic';
 
+import type { TeachingStage } from './teachingModel';
+
 type Group = Application[];
 function ancestryOf(proof: ReplayedProof, roots: readonly Application[]) {
   const archive = new Map(proof.applications.map((app) => [app.id, app]));
@@ -44,7 +46,7 @@ function category(app: Application): string {
   if (app.introduces.length) return `construction:${app.id}`;
   if (/^section\.(division-scale|scale-compose|thales|parallelogram)/.test(app.rule)) return 'directed-relations';
   if (/^section\.(direction-|parallel-membership)/.test(app.rule) || app.rule === 'parallel.transitive') return 'plane-directions';
-  if (app.rule === 'parallel.on-line') return 'support';
+  if (app.rule === 'parallel.on-line' || app.rule === 'regular.diameter-incidence') return 'support';
   if (app.rule === 'perpendicular.parallel-normal' || app.rule === 'projection.foot-plane') return 'projection';
   if (
     app.rule.startsWith('angle.') ||
@@ -69,6 +71,7 @@ function bookkeeping(app: Application): boolean {
   return (
     category(app) === 'support' ||
     app.rule === 'section.native-face' ||
+    app.rule === 'section.polygon-partition' ||
     app.rule === 'pyramid.stated-height' ||
     app.rule === 'perpendicular.plane-direction' ||
     app.rule === 'parallel.perpendicular-transfer' ||
@@ -94,6 +97,8 @@ export function genericSectionPartitions(
   proof: ReplayedProof,
   rows: (app: Application) => number,
   note: (app: Application) => number,
+  protectedStages?: readonly TeachingStage[],
+  phaseOwners?: ReadonlyMap<string, string>,
 ): readonly (readonly string[])[] {
   const archive = new Map(proof.applications.map((app) => [app.id, app]));
   const ordered: Application[] = [],
@@ -137,7 +142,7 @@ export function genericSectionPartitions(
     const nonempty = [...notes.values()].filter(Boolean);
     return nonempty.reduce((sum, size) => sum + size, Math.max(0, nonempty.length - 1)) <= 340;
   };
-  const events = faceTraceTeachingModel(snapshot, proof);
+  const events = protectedStages ? { stages: protectedStages } : faceTraceTeachingModel(snapshot, proof);
   const fixed = new Set<string>();
   let groups: Group[] = ordered.map((app) => [app]);
   // Individually valid motifs can interleave through shared prerequisites. Admit
@@ -155,8 +160,9 @@ export function genericSectionPartitions(
   const mergeMany = (indices: readonly number[], prepared = false) => {
     const at = [...new Set(indices)].sort((a, b) => a - b);
     // A stage the face-trace model fixed keeps its members, until preparatory facts are folded into the theorem they serve.
-    if (!prepared && at.some((i) => groups[i].some((app) => fixed.has(app.id)))) return false;
+    if ((!prepared || protectedStages) && at.some((i) => groups[i].some((app) => fixed.has(app.id)))) return false;
     const joined = at.flatMap((index) => groups[index]).sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+    if (phaseOwners && new Set(joined.flatMap((app) => (phaseOwners.has(app.id) ? [phaseOwners.get(app.id)!] : []))).size > 1) return false;
     if (!fit(joined)) return false;
     const next = groups.flatMap((group, index) => (index === at[0] ? [joined] : at.includes(index) ? [] : [group]));
     if (!acyclic(next)) return false;

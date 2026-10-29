@@ -39,7 +39,14 @@ export interface RenderPointAlias {
   readonly target: string;
   readonly owner: string;
 }
+/** Presentation-only aliases already announced or performed; inactive worksheet labels remain reserved. */
+export interface RenderNamePins {
+  readonly points: Readonly<Record<string, string>>;
+  readonly reserved?: readonly string[];
+}
+
 export interface RenderScene {
+  readonly namePins?: RenderNamePins;
   readonly pointAliases?: readonly RenderPointAlias[];
   readonly points: Readonly<Record<string, RenderPoint>>;
   readonly positions: Readonly<Record<string, V3>>;
@@ -111,4 +118,10 @@ export interface GraphRenderedProof {
   readonly steps: readonly SolutionStep[];
   readonly names: Readonly<Record<string, string>>;
   readonly diagnostics: Readonly<Record<string, readonly string[]>>;
+  /** Existing method-owned alias evidence, exposed only after the rendering boundary validates it. */
+  readonly pointAliases?: readonly RenderPointAlias[];
+  /** Proposed mathematical display content; independent checking grants its authority. */
+  readonly semanticExplanation?: import('./semanticExplanationTypes').SemanticExplanation;
+  /** Locale is a formatting input, outside mathematical explanation identity. */
+  readonly semanticLocale?: import('../../i18n/locale').AppLocale;
 }

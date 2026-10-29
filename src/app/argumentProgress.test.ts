@@ -1,3 +1,4 @@
+import { readablePayload } from '../test/documentPayload';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { unitScale } from '../math/dimension';
 import { setAppLocale } from '../i18n/locale';
@@ -184,7 +185,7 @@ describe('durable selected arguments', () => {
     expect(cloudDraft(account)?.payload.solutionProgress).toEqual(saved.solutionProgress);
     const second = new MemorySceneRepository().inScope('account:teacher');
     await new CloudSync(second, backend, () => {}).run();
-    expect((await second.getScene(saved.documentId))?.payload.solutionProgress).toEqual(saved.solutionProgress);
+    expect(readablePayload(await second.getScene(saved.documentId)).solutionProgress).toEqual(saved.solutionProgress);
   });
 
   it('makes Automatic an explicit disclosure reset and preserves the independent Explorer prefix', () => {

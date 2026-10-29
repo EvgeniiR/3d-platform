@@ -1,8 +1,13 @@
 /** Area relations consume complete incidence and metric certificates. */
-import { radAdd, radDiv, radFromInt, radMul, radSign, radSqrt, radSquare } from '../../math/rad';
+import { RAD_ONE, radAdd, radDiv, radFromInt, radMul, radSign, radSqrt, radSquare } from '../../math/rad';
 import { factKey } from '../claim/identity';
-import type { Claim, Cycle, LineRef, ProofSnapshot, RuleBinding, RuleView } from '../claim/types';
+import { figureVertices } from '../claim/sectionTruth';
+import { definitionWitnesses } from '../definitions/declarations';
+import type { Claim, Cycle, LineRef, ProofSnapshot, RuleBinding, RuleView, Square } from '../claim/types';
 import { direction, findClaim, line, makeRule, matchingShape, orthogonal, result, sameLine } from './pilotIncidence';
+import { holds } from '../claim/truth';
+import { polygonMetricProposals, openPolygonMetric } from './polygonMetricProposals';
+import type { IncrementalGeometryCursor, IncrementalGeometryView } from './incrementalGeometry';
 import { homothetyRatios } from './homothetyRatios';
 
 type AreaBinding = Extract<RuleBinding, { kind: 'section.area-homothety' | 'section.area-parallel-bases' }>;
@@ -49,6 +54,44 @@ function homothety(
 }
 export const sectionAreaHomothety = makeRule({
   id: 'section.area-homothety',
+  backwardKinds: ['polygon-area-sq'],
+  *backward(view) {
+    if (view.goal.kind !== 'polygon-area-sq' || !validCycle(view.goal.cycle) || !view.snapshot.figure) return;
+    const first = view.goal.cycle;
+    for (const apex of figureVertices(view.snapshot.figure)) {
+      if (!view.spend()) return;
+      const divisions: Extract<Claim, { kind: 'division' }>[] = [],
+        second: string[] = [];
+      for (const point of first) {
+        if (!view.spend()) return;
+        const record = view.snapshot.points[point];
+        const division =
+          record &&
+          definitionWitnesses(point, record.definition).find(
+            (claim): claim is Extract<Claim, { kind: 'division' }> => claim.kind === 'division' && (claim.a === apex || claim.b === apex),
+          );
+        if (!division) break;
+        divisions.push(division);
+        second.push(division.a === apex ? division.b : division.a);
+      }
+      if (divisions.length !== first.length || !validCycle(second)) continue;
+      const binding = { kind: 'section.area-homothety', apex, first, second } as const;
+      const checked = homothety(view.snapshot, binding, [
+        convex(first),
+        convex(second),
+        { kind: 'polygon-area-sq', cycle: second, value: RAD_ONE },
+        ...divisions,
+      ]);
+      if (checked)
+        yield {
+          binding,
+          premises: checked.premises.map((claim) =>
+            claim.kind === 'polygon-area-sq' ? { kind: 'polygon-area-sq' as const, cycle: claim.cycle } : claim,
+          ),
+          conditions: [],
+        };
+    }
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -92,8 +135,36 @@ function parallelBasesHypotheses(
     h,
   ];
 }
+function* parallelBasesInverse(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const goal = view.goal;
+  if (goal.kind !== 'polygon-area-sq' || goal.cycle.length !== 4 || !validCycle(goal.cycle)) return;
+  const cycle = goal.cycle as Square;
+  for (let at = 0; at < 4; at++) {
+    if (!view.spend()) return;
+    const first: LineRef = [cycle[at], cycle[(at + 1) % 4]],
+      second: LineRef = [cycle[(at + 2) % 4], cycle[(at + 3) % 4]];
+    if (!holds(view.snapshot(), { kind: 'parallel-directions', first, second })) continue;
+    for (const vertex of second) {
+      const foot = yield { kind: 'acquire', request: { kind: 'foot-line', point: vertex, line: first, preferredName: 'H' } };
+      if (!foot) continue;
+      const binding = { kind: 'section.area-parallel-bases', cycle, bases: [first, second], vertex, foot } as const;
+      const facts = polygonMetricProposals(view.snapshot(), [...cycle, foot], [], view.spend);
+      const premises = parallelBasesHypotheses(view.snapshot(), binding, (segment) =>
+        findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, segment) && radSign(claim.value) > 0),
+      );
+      if (premises) yield { kind: 'row', obligation: { binding, premises: premises.map(openPolygonMetric), conditions: [] } };
+    }
+  }
+}
+
 export const sectionAreaParallelBases = makeRule({
   id: 'section.area-parallel-bases',
+  theorem: {
+    inverse: parallelBasesInverse,
+    outputs: (binding) => {
+      return [{ kind: 'polygon-area-sq', cycle: binding.cycle }];
+    },
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,

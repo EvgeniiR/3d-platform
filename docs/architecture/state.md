@@ -4,7 +4,7 @@ The document and workspace state, the reducer, validation and migration, local s
 
 ## State and persistence
 
-`DocumentState` (`src/app/document.ts`, version and migration chain in `src/app/persist.ts`) separates lesson content, preparation and validated solution progress.
+`DocumentState` (`src/app/document.ts`, version and migration chain in `src/app/persist.ts`) separates lesson content, preparation and validated solution progress; `documentPayload.ts` owns compact wire encoding while reads return normalized state.
 
 - **Lesson content**: UUID, monotonic content revision, the mathematical scene, structured task fields,
   statement mode, length scale, provenance, the manually-edited-figure marker and the set of problem
@@ -19,8 +19,10 @@ The document and workspace state, the reducer, validation and migration, local s
   invalidation of the mathematical question (`PREPARATION_ACTIONS`), and it does not turn a fresh board
   into work (`pristineRevision`).
 
-Bounded language-independent solution choices, original question membership and proof-bound disclosure
-are saved without computed proofs or live session handles. Opening keeps results hidden while the current
+Bounded language-independent solution choices and replacements, original question membership and
+proof-bound disclosure are saved without computed proofs, chronological event indices or live session handles.
+The version-two wire form shares exact sibling arguments and redundant selectors without changing command order; aggregate bytes and
+expanded history stay separately bounded, and version-one intent keeps its original grammar. Opening keeps results hidden while the current
 provider reconstructs and validates the selected argument; matching progress restores its steps, answer and
 step plane, while stale or unavailable progress offers explicit recovery under the
 [selected-argument contract](solver-search.md#saved-intent-and-ordinary-argument-selection).
@@ -106,8 +108,8 @@ link's address is consumed in the commit that shows its copy, so following the s
 dangling definition references, foreign task fields, degenerate faces, unknown task kinds and unparseable
 expressions reject the document. `src/app/sketchParser.ts` owns independent sketch decoding and
 recovery, clearing malformed illustration with a warning. Preparation and legacy optional solution progress
-are repaired field by field; malformed selected-argument progress or preserved variant sets use
-unreadable-document recovery, and
+are repaired field by field; malformed selected-argument or semantic-move progress and preserved variant
+sets use unreadable-document recovery, and
 a statement reference to a vanished point is a remark, because the platform creates that state itself
 (D-012). Some input fields are optional (ids, revision, provenance, template vertices); the application
 always writes them. A statement may be a string with placeholders (`{figure}`, `{param:a}`, `{field:l1}`),

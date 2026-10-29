@@ -1,5 +1,6 @@
+import { incrementalMeasures } from './incrementalMeasures';
 /** Signed school ratios over a finite list of theorem schemas; no coordinate-derived shares. */
-import { factKey } from '../claim/identity';
+import { factKey, stableKey } from '../claim/identity';
 import type { BoundRuleView, Claim, DivisionRef, LineRef, ProofSnapshot, RuleView, Triple } from '../claim/types';
 import { RAD_ONE, RAD_ZERO, radAdd, radDiv, radEq, radIsZero, radMul, radNeg, radSign, radSquare, radSub, type Rad } from '../../math/rad';
 import { boundPremises, direction, findClaim, makeRule, result, sameLine } from './pilotIncidence';
@@ -194,25 +195,54 @@ export const sectionTriangleScale = makeRule({
     );
   },
 });
-function* thalesBindings(view: RuleView): Iterable<{ apex: string; first: LineRef; second: LineRef }> {
-  for (const c of sectionFacts(view, 'division'))
-    for (const d of orientations(c)) {
-      for (const q of sectionFacts(view, 'on-line')) {
+function* thalesBindings(view: RuleView, includeOnLine = true): Iterable<{ apex: string; first: LineRef; second: LineRef }> {
+  const divisions: Division[] = [],
+    points: Extract<Claim, { kind: 'on-line' }>[] = [],
+    triangles = new Set<string>();
+  for (const { claim } of view.facts) {
+    if (!view.spend()) return;
+    if (claim.kind === 'division') divisions.push(claim);
+    else if (includeOnLine && claim.kind === 'on-line') points.push(claim);
+    else if (claim.kind === 'noncollinear') triangles.add(factKey(claim));
+  }
+  if (!triangles.size) return;
+  const seen = new Set<string>();
+  const offer = (apex: string, first: LineRef, second: LineRef) => {
+    if (first[0] === first[1] || !triangles.has(factKey({ kind: 'noncollinear', triangle: [apex, ...first] }))) return null;
+    const binding = { apex, first, second },
+      key = stableKey(binding);
+    if (seen.has(key)) return null;
+    seen.add(key);
+    return binding;
+  };
+  for (const claim of divisions)
+    for (const d of orientations(claim)) {
+      for (const q of points) {
         if (!view.spend()) return;
-        if (q.line.includes(d.a)) {
-          const b = q.line.find((p) => p !== d.a);
-          if (b && b !== d.b) yield { apex: d.a, first: [d.b, b], second: [d.point, q.point] };
+        if (!q.line.includes(d.a)) continue;
+        const b = q.line.find((point) => point !== d.a);
+        if (b) {
+          const binding = offer(d.a, [d.b, b], [d.point, q.point]);
+          if (binding) yield binding;
         }
       }
-      for (const e of sectionFacts(view, 'division'))
-        for (const q of orientations(e)) {
+      for (const other of divisions)
+        for (const q of orientations(other)) {
           if (!view.spend()) return;
-          if (q.a === d.a && q.b !== d.b) yield { apex: d.a, first: [d.b, q.b], second: [d.point, q.point] };
+          if (q.a === d.a) {
+            const binding = offer(d.a, [d.b, q.b], [d.point, q.point]);
+            if (binding) yield binding;
+          }
         }
     }
 }
 export const sectionThales = makeRule({
   id: 'section.thales',
+  theorem: {
+    forwardFacts: true,
+    reads: ['division', 'noncollinear', 'on-line', 'parallel-directions'],
+    outputKinds: ['division', 'directed-scale'],
+  },
   family: 'planimetry',
   chapter: 'parallelism',
   cost: 1,
@@ -262,12 +292,17 @@ export const sectionThales = makeRule({
 });
 export const sectionThalesConverse = makeRule({
   id: 'section.thales-converse',
+  theorem: {
+    forwardFacts: true,
+    reads: ['division', 'noncollinear'],
+    outputKinds: ['directed-scale', 'parallel-directions', 'parallel-triangles'],
+  },
   family: 'planimetry',
   chapter: 'parallelism',
   cost: 1,
   print: 'step',
   *bindings(view) {
-    for (const b of thalesBindings(view)) yield { kind: 'section.thales-converse', ...b };
+    for (const b of thalesBindings(view, false)) yield { kind: 'section.thales-converse', ...b };
   },
   bound: {
     domain: (_view, b) => b.first[0] !== b.first[1],
@@ -299,11 +334,16 @@ export const sectionThalesConverse = makeRule({
 });
 export const sectionThalesNonparallel = makeRule({
   id: 'section.thales-nonparallel',
+  theorem: {
+    forwardFacts: true,
+    reads: ['division', 'noncollinear'],
+    outputKinds: ['not-parallel-directions'],
+  },
   family: 'planimetry',
   chapter: 'parallelism',
   cost: 1,
   *bindings(view) {
-    for (const b of thalesBindings(view)) yield { kind: 'section.thales-nonparallel', ...b };
+    for (const b of thalesBindings(view, false)) yield { kind: 'section.thales-nonparallel', ...b };
   },
   bound: {
     domain: (_view, b) => b.first[0] !== b.first[1],
@@ -389,6 +429,11 @@ export const sectionMidlineMedian = makeRule({
 });
 export const sectionDivisionScale = makeRule({
   id: 'section.division-scale',
+  theorem: {
+    forwardFacts: true,
+    reads: ['division'],
+    outputKinds: ['directed-scale'],
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 0,
@@ -420,6 +465,11 @@ export const sectionDivisionScale = makeRule({
 });
 export const sectionScaleAsDivision = makeRule({
   id: 'section.scale-as-division',
+  theorem: {
+    forwardFacts: true,
+    reads: ['directed-scale', 'equal-directed-segments', 'on-line'],
+    outputKinds: ['division'],
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 0,
@@ -452,6 +502,11 @@ export const sectionScaleAsDivision = makeRule({
 });
 export const sectionScaleCompose = makeRule({
   id: 'section.scale-compose',
+  theorem: {
+    forwardFacts: true,
+    reads: ['directed-scale', 'equal-directed-segments'],
+    outputKinds: ['directed-scale'],
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -488,6 +543,12 @@ export const sectionScaleCompose = makeRule({
   conclude: (_s, b, p) => result(directed(b.first, b.second, radMul(scale(p, b.first, b.via)!.value, scale(p, b.via, b.second)!.value))),
 });
 
+const divisionTerms = (division: Division): readonly (readonly [string, Rad])[] => [
+  [division.point, RAD_ONE],
+  [division.a, radSub(division.t, RAD_ONE)],
+  [division.b, radNeg(division.t)],
+];
+
 /** At most two affine equations on one carrier. Eliminate their point coefficients, not coordinates. */
 function solveDivisions(s: ProofSnapshot, equations: readonly Division[], target: DivisionRef): Rad | null {
   if (equations.length < 1 || equations.length > 2 || !direction(s, [target.a, target.b])) return null;
@@ -519,13 +580,7 @@ function solveDivisions(s: ProofSnapshot, equations: readonly Division[], target
     return output;
   };
   for (const d of equations) {
-    const row = reduce(
-      vector([
-        [d.point, RAD_ONE],
-        [d.a, radSub(d.t, RAD_ONE)],
-        [d.b, radNeg(d.t)],
-      ]),
-    );
+    const row = reduce(vector(divisionTerms(d)));
     const pivot = row.findIndex((v) => !radIsZero(v));
     if (pivot < 0) return null; // No redundant equation masquerading as a second premise.
     const normalized = row.map((v) => radDiv(v, row[pivot]));
@@ -549,14 +604,35 @@ function solveDivisions(s: ProofSnapshot, equations: readonly Division[], target
   const t = radDiv(radNeg(constant[pivot]), coefficient[pivot]);
   return t && constant.every((v, i) => radIsZero(radAdd(v, radMul(t, coefficient[i])))) ? t : null;
 }
+/** Reorienting a checked division does not create a new affine equation for discovery. */
+function divisionEquationKey(division: Division): string {
+  const coefficients = new Map<string, Rad>();
+  for (const [point, value] of divisionTerms(division)) coefficients.set(point, radAdd(coefficients.get(point) ?? RAD_ZERO, value));
+  const entries = [...coefficients].filter(([, value]) => !radIsZero(value)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  if (!entries.length) return factKey(division);
+  const normalized = entries.map(([point, value]) => [point, radDiv(value, entries[0][1])] as const);
+  return normalized.some(([, value]) => !value) ? factKey(division) : stableKey(normalized);
+}
+
 export const sectionDivisionSolve = makeRule({
   id: 'section.division-solve',
+  theorem: {
+    forwardFacts: true,
+    reads: ['division'],
+    outputKinds: ['division'],
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
   print: 'step',
   *bindings(view) {
-    const divisions = [...sectionFacts(view, 'division')];
+    const equations = new Map<string, Division>();
+    for (const division of sectionFacts(view, 'division')) {
+      if (!view.spend()) return;
+      const key = divisionEquationKey(division);
+      if (!equations.has(key)) equations.set(key, division);
+    }
+    const divisions = [...equations.values()];
     for (let i = 0; i < divisions.length; i++)
       for (let j = i; j < divisions.length; j++) {
         if (!view.spend()) return;
@@ -623,6 +699,11 @@ export const sectionDivisionSolve = makeRule({
 });
 export const sectionParallelDivisionTransfer = makeRule({
   id: 'section.parallel-division-transfer',
+  theorem: {
+    forwardFacts: true,
+    reads: ['division', 'equal-directed-segments'],
+    outputKinds: ['equal-directed-segments', 'parallel-directions'],
+  },
   family: 'planimetry',
   chapter: 'parallelism',
   cost: 1,
@@ -674,6 +755,15 @@ export const sectionParallelDivisionTransfer = makeRule({
 });
 export const sectionScaleLength = makeRule({
   id: 'section.scale-length',
+  theorem: {
+    inverse: incrementalMeasures,
+    outputKinds: ['length-sq'],
+    reads: ['directed-scale', 'equal-directed-segments', 'length-sq', 'division'],
+    outputs: (binding) => {
+      return [{ kind: 'length-sq', segment: binding.first }];
+    },
+    dependencies: (binding) => ({ points: [...binding.first, ...binding.second], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,

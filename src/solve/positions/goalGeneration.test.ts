@@ -13,8 +13,8 @@ it('proves the advertised prism line-plane task with all specialized planners di
   const input = { ...libraryInput(task).input, method: 'synthetic' as const };
   const prepared = preparePosition('prove-line-plane-parallel', input, { planners: [], concurrencyPlanners: [] });
   if (prepared.status !== 'ready') throw new Error(prepared.reason);
-  expect(prepared.plans.every((plan) => plan.recipe.id.startsWith('goal.position.'))).toBe(true);
-  expect(prepared.plans.some((plan) => plan.recipe.demands.some((d) => d.binding.kind === 'section.plane-direction-transfer'))).toBe(true);
+  expect(prepared.plans).toEqual([]);
+  expect(prepared.goal.kind).toBe('line-plane-parallel');
   const result = solvePreparedPosition(prepared, { rules: POSITION_ADAPTER_RULES });
   if (result.status !== 'proved')
     throw new Error(result.status + ':' + ('error' in result ? result.error : 'reason' in result ? result.reason : ''));

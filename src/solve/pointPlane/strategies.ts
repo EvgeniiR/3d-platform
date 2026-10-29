@@ -3,7 +3,7 @@ import { RAD_ONE, radAsRat, radEq, radFromRat, radSign, radSub, type Rad } from 
 import { rat } from '../../math/rational';
 import type { Scene } from '../../model/types';
 import { auxiliaryId, compare, planeId, stableKey } from '../claim/identity';
-import type { Cycle, FigureSource, PlaneRecord, PointDefinition, PointRecord, RuleId, RuleRegistry, Triple } from '../claim/types';
+import type { Cycle, FigureSource, PlaneRecord, PointDefinition, PointRecord, Triple } from '../claim/types';
 import { authoredDivision } from '../rules/figureSources';
 
 export type PointPlaneArgumentPlan = 'geometry' | 'volume';
@@ -178,7 +178,7 @@ export function pointPlaneCarriers(
   if (source.kind === 'regular-pyramid' && source.mode === 'side-apothem') midpoint(b[0], b[1], 'M');
   switch (strategy.id) {
     case 'remaining-direct':
-      throw new Error('Direct-source recipes own their finite carriers');
+      throw new Error('Direct-source goal programs own their finite carriers');
     case 'box-corner':
       carrier([b[0], b[1], b[3]]);
       break;
@@ -261,157 +261,4 @@ export function pointPlaneCarriers(
   }
   const targetPlane = carrier(face, displayOrder);
   return { planes, auxiliaries, roles: { target, targetPlane } };
-}
-
-const INCIDENCE: readonly RuleId[] = [
-  'source.admit',
-  'incidence.definition',
-  'incidence.affine',
-  'incidence.line-in-plane',
-  'incidence.point-on-contained-line',
-  'perpendicular.plane-direction',
-];
-/** The textbook perpendicular from a point of a lateral edge: parallel to the height, similar triangles, the foot in the base. */
-const TEXTBOOK_PERPENDICULAR: readonly RuleId[] = [
-  'similarity.parallel-division',
-  'perpendicular.parallel-normal',
-  'projection.foot-plane',
-  'distance.from-foot',
-];
-const REGULAR: readonly RuleId[] = ['definition.regular-base', 'regular.centre', 'regular.radius'];
-const CENTRE_CONSTRUCTION: readonly RuleId[] = ['construction.midpoint', 'construction.division'];
-const AXIAL: readonly RuleId[] = [
-  ...CENTRE_CONSTRUCTION,
-  ...REGULAR,
-  'pyramid.height-direction',
-  'pyramid.stated-height',
-  'construction.foot-line',
-  'perpendicular.two-directions',
-  'metric.pythagoras',
-  'metric.right-triangle-altitude',
-];
-const VOLUME: readonly RuleId[] = [
-  'area.right-triangle',
-  'area.equilateral',
-  'area.heron',
-  'area.base-altitude',
-  'volume.base-height',
-  'distance.from-volume',
-];
-
-/** Select a declared theorem plan before search; the activation owner still owns the one registry. */
-export function rulesForPointPlaneStrategy(
-  strategy: PointPlaneStrategy,
-  argumentPlan: PointPlaneArgumentPlan,
-  registry: RuleRegistry,
-  figure: FigureSource | undefined,
-): RuleRegistry {
-  let selected: readonly RuleId[];
-  switch (strategy.id) {
-    case 'remaining-direct':
-      return registry;
-    case 'box-corner':
-    case 'box-diagonal':
-      selected = ['definition.box', 'metric.pythagoras', ...VOLUME];
-      break;
-    case 'box-intercepts':
-      selected = ['definition.box', 'metric.pythagoras', 'area.equilateral', 'area.heron', 'volume.trirectangular', 'distance.from-volume'];
-      break;
-    case 'prism-triangle-side':
-    case 'prism-hexagon-side':
-      selected = [
-        'definition.prism',
-        'definition.regular-base',
-        ...CENTRE_CONSTRUCTION,
-        'regular.side-altitude',
-        ...(argumentPlan === 'volume' ? VOLUME : (['perpendicular.two-directions', 'distance.perpendicular'] as const)),
-      ];
-      break;
-    case 'prism-triangle-oblique':
-      selected = [
-        'definition.prism',
-        'definition.regular-base',
-        'construction.midpoint',
-        'regular.side-altitude',
-        'metric.pythagoras',
-        'perpendicular.two-directions',
-        ...(argumentPlan === 'volume'
-          ? VOLUME
-          : ([
-              'construction.foot-line',
-              'metric.right-triangle-altitude',
-              'parallel.midpoint-transfer',
-              'parallel.perpendicular-transfer',
-              'metric.equal-segment',
-              'distance.perpendicular',
-              'distance.parallel-line',
-              'distance.equal-transfer',
-            ] as const)),
-      ];
-      break;
-    case 'pyramid-square-centre':
-    case 'pyramid-square-far':
-    case 'pyramid-triangle-vertex':
-    case 'pyramid-hexagon-centre':
-      selected =
-        argumentPlan === 'volume'
-          ? [
-              ...CENTRE_CONSTRUCTION,
-              ...REGULAR,
-              'pyramid.height-direction',
-              'pyramid.stated-height',
-              'metric.pythagoras',
-              'perpendicular.two-directions',
-              ...VOLUME,
-            ]
-          : [...AXIAL, 'distance.perpendicular', 'distance.affine-scale', 'distance.share-scale'];
-      break;
-    case 'pyramid-square-height-share':
-      selected =
-        argumentPlan === 'volume'
-          ? [...AXIAL, ...VOLUME, 'volume.affine-scale']
-          : [
-              ...CENTRE_CONSTRUCTION,
-              'definition.regular-base',
-              'regular.centre',
-              'pyramid.height-direction',
-              'pyramid.stated-height',
-              'distance.perpendicular',
-              'distance.affine-scale',
-              'distance.share-scale',
-              ...TEXTBOOK_PERPENDICULAR,
-            ];
-      break;
-    case 'tetrahedron-height':
-    case 'tetrahedron-half-edge':
-      selected = [
-        ...CENTRE_CONSTRUCTION,
-        ...REGULAR,
-        'pyramid.height-direction',
-        'metric.pythagoras-leg',
-        ...(argumentPlan === 'volume'
-          ? ([...VOLUME, 'volume.affine-scale'] as const)
-          : ([
-              'distance.perpendicular',
-              'distance.affine-scale',
-              'distance.share-scale',
-              // The textbook route of a half-height point: the parallel to the height, similar triangles, the foot.
-              ...(strategy.id === 'tetrahedron-half-edge' ? TEXTBOOK_PERPENDICULAR : []),
-            ] as const)),
-      ];
-      break;
-  }
-  const inverse: readonly RuleId[] =
-    figure?.kind === 'box' && figure.mode !== 'edges'
-      ? ['inverse.box-edge', 'metric.equal-segment']
-      : figure?.kind === 'regular-pyramid' && figure.mode !== 'side-height'
-        ? ['metric.pythagoras-leg', 'regular.radius', ...(figure.mode === 'side-apothem' ? ['pyramid.stated-apothem' as const] : [])]
-        : [];
-  const allowed = new Set<RuleId>([
-    ...INCIDENCE,
-    ...selected,
-    ...inverse,
-    ...(figure?.kind === 'six-edge-tetrahedron' ? ['recognition.regular-tetrahedron' as const] : []),
-  ]);
-  return registry.filter((rule) => allowed.has(rule.id));
 }

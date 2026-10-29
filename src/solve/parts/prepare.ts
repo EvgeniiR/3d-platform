@@ -1,5 +1,3 @@
-import { generatePartGoals } from './goalGeneration';
-import { boundConstructedPlans, constructionStages } from '../planning/sourceGoalGeneration';
 /** Explicit original body fields, native source and semantic cut roles precede competition. */
 import { vEq } from '../../math/vec3';
 import { immutable, stableKey } from '../claim/identity';
@@ -8,14 +6,23 @@ import { resolvePoint } from '../claim/truth';
 import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
 import { requestedPartBody, partConfiguration, partParentVertices } from './authority';
 import { decidedBodyKind } from './bodyKind';
-import { planPartVolume } from './strategies';
-import { requestedBodies, type PartKind, type PartPreparation, type PartQuestion, type PartSolveInput, type PartPlanner } from './types';
+import {
+  requestedBodies,
+  type PartKind,
+  type PartPreparation,
+  type PartQuestion,
+  type PartSolveInput,
+  type PreparedPartSource,
+} from './types';
+import { ordinaryConstructorFrame } from '../planning/ordinaryConstructorFrame';
+import { declareMetricSourcePlanes } from '../planning/structure/metricSourceCapabilities';
+import { freezeSnapshot, planeId } from '../claim/identity';
+import type { PlaneRecord, Triple } from '../claim/types';
 
-export function preparePartVolume(
+export function preparePartSource(
   kind: PartKind,
   input: PartSolveInput,
-  planners: readonly PartPlanner[] = [planPartVolume],
-): PartPreparation {
+): PreparedPartSource | Exclude<PartPreparation, { readonly status: 'ready' }> {
   if (kind !== 'solid-volume' && kind !== 'solid-volume-ratio' && kind !== 'solid-surface-area' && kind !== 'polyhedron-kind')
     return { status: 'outside-framework', reason: 'kind' };
   if (input.method && input.method !== 'synthetic') return { status: 'outside-framework', reason: 'method' };
@@ -36,7 +43,7 @@ export function preparePartVolume(
   if (ids.some((id) => !id)) return { status: 'outside-framework', reason: 'target' };
   // Without a native parent only a selected right prism or pyramid can be measured: other bodies are not supported.
   const hasParent = !!partParentVertices(figure),
-    undefinedBody = (): PartPreparation =>
+    undefinedBody = (): Exclude<PartPreparation, { readonly status: 'ready' }> =>
       hasParent ? { status: 'invalid-input', reason: 'definitions' } : { status: 'outside-framework', reason: 'source-mode' };
   const bodies = ids.map((id) => requestedPartBody(scene, id!, figure));
   if (bodies.some((body) => !body)) return undefinedBody();
@@ -60,14 +67,15 @@ export function preparePartVolume(
     return undefinedBody();
   const selected = [...new Set([...wholeVertices, ...requestedBodies(question).flatMap((body) => body.vertices)])];
   if (!selectedDefinitionClosure(scene, selected)) return undefinedBody();
-  const snapshot = createFigureSnapshot(scene, selected, {}, {});
+  const admitted = createFigureSnapshot(scene, selected, {}, {}, 'definition-arena-v1');
+  let snapshot = admitted && ordinaryConstructorFrame(declareMetricSourcePlanes(admitted));
   if (!snapshot) return undefinedBody();
   if (
     input.allPoints &&
     (new Set(input.allPoints.map((point) => point.id)).size !== input.allPoints.length ||
       Object.keys(snapshot.points).some((id) => {
         const point = input.allPoints!.find((point) => point.id === id),
-          exact = resolvePoint(snapshot, id);
+          exact = resolvePoint(snapshot!, id);
         return !point || !exact || !vEq(point.position, exact);
       }))
   )
@@ -80,39 +88,27 @@ export function preparePartVolume(
     if (!named) return { status: 'outside-framework', reason: 'configuration' };
     question = immutable({ ...question, named });
   }
+  // A selected base plane is an exact object definition, independently of any proposed body theorem.
+  const planes: Record<string, PlaneRecord> = { ...snapshot.planes };
+  const cycles =
+    configuration.family === 'selected-shape'
+      ? configuration.shapes.map((shape) => shape.base)
+      : configuration.family === 'face-centres'
+        ? [configuration.equator]
+        : [];
+  for (const cycle of cycles) {
+    for (let at = 0; at < cycle.length; at++) {
+      const triple = [cycle[at], cycle[(at + 1) % cycle.length], cycle[(at + 2) % cycle.length]] as Triple;
+      planes[planeId(triple)] ??= { triple };
+    }
+  }
+  const { id: _id, ...data } = snapshot;
+  snapshot = freezeSnapshot({ ...data, planes });
   const context = proofContext({
-      ...(input.curriculum ? { curriculum: input.curriculum } : {}),
-      chapter: input.chapter ?? (kind === 'polyhedron-kind' ? 'polyhedra' : 'perpendicularity'),
-      method: 'synthetic',
-      allowBeyondSyllabus: false,
-    }),
-    generic = generatePartGoals(snapshot, question, context),
-    bounded = boundConstructedPlans([...planners.flatMap((planner) => planner(snapshot, question)), ...generic.plans]),
-    recipes = bounded.plans,
-    generation = {
-      ...generic.generation,
-      emitted: recipes.length,
-      unsearched: generic.generation.unsearched + bounded.generation.unsearched,
-    };
-  if (!recipes.length) return { status: 'outside-framework', reason: 'configuration' };
-  return immutable({
-    status: 'ready',
-    generation: constructionStages('part-goals', generation),
-    question,
-    context,
-    plans: recipes.map((recipe) => ({
-      recipe,
-      snapshot: createFigureSnapshot(scene, selected, { ...snapshot.planes, ...recipe.planes }, recipe.auxiliaries)!,
-    })),
-    capability: {
-      partition: stableKey({
-        kind,
-        source: figure.kind,
-        mode: 'mode' in figure ? figure.mode : figure.base.given.mode,
-        configuration,
-        question,
-      }),
-      recipeIds: recipes.map((recipe) => recipe.id),
-    },
+    ...(input.curriculum ? { curriculum: input.curriculum } : {}),
+    chapter: input.chapter ?? (kind === 'polyhedron-kind' ? 'polyhedra' : 'perpendicularity'),
+    method: 'synthetic',
+    allowBeyondSyllabus: false,
   });
+  return immutable({ status: 'ready', question, context, snapshot, scene, selected, configuration });
 }

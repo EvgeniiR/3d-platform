@@ -1,3 +1,4 @@
+import { appendPrismPartitionTeaching } from './prismPartitionTeaching';
 import { appendPrismProjectionTeaching } from './prismProjectionTeaching';
 import { sectionCapability } from '../rules/sectionSources';
 /** Face traces and signed chord intersections feed the same checked prism strip stages. */
@@ -15,7 +16,9 @@ import type { NamedWitnesses } from '../templates/witnesses';
 
 export function tracePrismAreaTeachingModel(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingModel | null {
   if (
-    !proof.applications.some((a) => ['section.area-trapezoid-strip', 'section.area-projection'].includes(a.rule)) ||
+    !proof.applications.some((a) =>
+      ['section.area-trapezoid-strip', 'section.area-projection', 'section.area-partition'].includes(a.rule),
+    ) ||
     !proof.applications.some((a) => a.rule === 'regular.transversal-division')
   )
     return null;
@@ -28,6 +31,7 @@ export function tracePrismAreaTeachingModel(snapshot: ProofSnapshot, proof: Repl
       'section.parallelogram-trace-direction',
       'section.parallelogram-trace-division',
       'section.polygon-partition',
+      'section.area-partition',
       'section.area-trapezoid-strip',
       'area.equilateral',
       'area.regular-fan',
@@ -42,8 +46,15 @@ export function tracePrismAreaTeachingModel(snapshot: ProofSnapshot, proof: Repl
     ]);
     const { one, row, literal } = b;
     const boundary = one('section.boundary');
-    const area = proof.applications.find((app) => ['section.area-trapezoid-strip', 'section.area-projection'].includes(app.rule))!;
-    if (area.binding.kind !== 'section.area-trapezoid-strip' && area.binding.kind !== 'section.area-projection') return null;
+    const area = proof.applications.find((app) =>
+      ['section.area-trapezoid-strip', 'section.area-projection', 'section.area-partition'].includes(app.rule),
+    )!;
+    if (
+      area.binding.kind !== 'section.area-trapezoid-strip' &&
+      area.binding.kind !== 'section.area-projection' &&
+      area.binding.kind !== 'section.area-partition'
+    )
+      return null;
     const bases =
       area.binding.kind === 'section.area-trapezoid-strip'
         ? [area.binding.bases[0], area.binding.bases[2]]
@@ -220,15 +231,17 @@ export function tracePrismAreaTeachingModel(snapshot: ProofSnapshot, proof: Repl
     const capability = sectionCapability(snapshot);
     const fan = b.topological().find((app) => app.binding.kind === 'area.regular-fan');
     const model =
-      area.binding.kind === 'section.area-projection'
-        ? capability?.family === 'midpoint-section' && fan?.binding.kind === 'area.regular-fan'
-          ? appendPrismProjectionTeaching(
-              b,
-              { ...capability.roles, O: fan.binding.centre } as Record<'A' | 'B' | 'D' | 'E' | 'A1' | 'O', string>,
-              true,
-            )
-          : null
-        : appendPrismStripTeaching(b);
+      area.binding.kind === 'section.area-partition'
+        ? appendPrismPartitionTeaching(b)
+        : area.binding.kind === 'section.area-projection'
+          ? capability?.family === 'midpoint-section' && fan?.binding.kind === 'area.regular-fan'
+            ? appendPrismProjectionTeaching(
+                b,
+                { ...capability.roles, O: fan.binding.centre } as Record<'A' | 'B' | 'D' | 'E' | 'A1' | 'O', string>,
+                true,
+              )
+            : null
+          : appendPrismStripTeaching(b);
     if (!model) return null;
     return prismStripWitnesses(
       {

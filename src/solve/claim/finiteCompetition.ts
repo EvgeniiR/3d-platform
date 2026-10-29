@@ -339,6 +339,8 @@ export function createFiniteCompetitionState(
 ): FiniteCompetitionState {
   const input = request.finite!;
   if (request.engine !== undefined) throw Error('Finite graph admission does not request a heuristic engine');
+  if (request.plans.some((plan) => plan.proofLanguage !== undefined))
+    throw Error('Finite ancestor manifests do not admit the ordinary acyclic program language');
   // Bound borrowed vector dimensions before allocating any owned manifest copy.
   if (!input.id.trim() || input.id.length > 1024 || input.plans.length > 24 || request.plans.length > 24)
     throw Error('Outside finite manifest plan envelope');
@@ -751,5 +753,8 @@ export function resolveFiniteObjective(
 ): void {
   state.objectiveAuthority = request.completeObjective ? 'declared-callback' : objective ? 'enrolled-teaching' : 'base';
   state.objectiveId = objective?.id;
-  if (state.objectiveAuthority === 'enrolled-teaching') state.weights = immutable(request.teaching?.weights ?? (request.teaching && domainWeights(request.teaching.domain)) ?? TEACHING_WEIGHTS);
+  if (state.objectiveAuthority === 'enrolled-teaching')
+    state.weights = immutable(
+      request.teaching?.weights ?? (request.teaching && domainWeights(request.teaching.domain)) ?? TEACHING_WEIGHTS,
+    );
 }

@@ -165,6 +165,23 @@ describe('point-plane projection and distance transport', () => {
   it('requires a proved foot and supporting length rather than a coordinate foot', () => {
     const snapshot = fixture();
     const binding: RuleBinding = { kind: 'projection.foot-plane', point: 'P', plane: 'base', foot: 'A' };
+    expect([
+      ...projectionFootPlane.backward!({
+        snapshot,
+        goal: { kind: 'foot-plane', point: 'P', plane: 'base', foot: 'A' },
+        points: Object.keys(snapshot.points),
+        spend: () => true,
+      }),
+    ]).toEqual([
+      {
+        binding,
+        premises: [
+          { kind: 'in-plane', point: 'A', plane: 'base' },
+          { kind: 'line-perp-plane', line: ['A', 'P'], plane: 'base' },
+        ],
+        conditions: [],
+      },
+    ]);
     const [foot] = checked(projectionFootPlane, snapshot, binding, [
       { kind: 'in-plane', point: 'A', plane: 'base' },
       { kind: 'line-perp-plane', line: ['A', 'P'], plane: 'base' },
@@ -277,4 +294,44 @@ describe('point-plane projection and distance transport', () => {
       }
     }
   });
+});
+
+it('enumerates exact ordered parallel-distance ports independently of incidence arrival order', () => {
+  const snapshot = fixture(),
+    line = ['P', 'Q'] as const,
+    carrier = ['A', 'B'] as const;
+  const facts: Claim[] = [
+    { kind: 'on-line', point: 'M', line },
+    { kind: 'parallel-directions', first: line, second: carrier },
+    { kind: 'line-in-plane', line: carrier, plane: 'base' },
+    { kind: 'on-line', point: 'P', line },
+    { kind: 'equal-directed-segments', first: line, second: carrier },
+  ];
+  for (const ordered of [facts, [...facts].reverse()])
+    for (const [point, other] of [
+      ['P', 'M'],
+      ['M', 'P'],
+    ]) {
+      const binding = { kind: 'distance.parallel-line', point, other, line, carrier, plane: 'base' } as const;
+      const proposals = [
+        ...distanceParallelLine.boundDiscovery!.propose(
+          { snapshot, facts: ordered.map((claim) => ({ claim, key: factKey(claim) })), spend: () => true },
+          binding,
+        ),
+      ];
+      expect(proposals).toHaveLength(2);
+      for (const proposal of proposals) {
+        const premises = proposal.premises.map((key) => facts.find((claim) => factKey(claim) === key)!);
+        expect(premises[0]).toEqual({ kind: 'on-line', point, line });
+        expect(premises[1]).toEqual({ kind: 'on-line', point: other, line });
+        checked(distanceParallelLine, snapshot, binding, premises);
+      }
+      const missing = ordered.filter((claim) => claim.kind !== 'on-line' || claim.point !== point);
+      expect([
+        ...distanceParallelLine.boundDiscovery!.propose(
+          { snapshot, facts: missing.map((claim) => ({ claim, key: factKey(claim) })), spend: () => true },
+          binding,
+        ),
+      ]).toEqual([]);
+    }
 });

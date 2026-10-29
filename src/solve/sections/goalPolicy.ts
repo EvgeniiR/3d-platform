@@ -52,7 +52,8 @@ export function sectionGoalWitnessPolicy(snapshot: ProofSnapshot, context: Proof
         return false;
       if ((root.kind !== 'section-area-sq' && root.kind !== 'section-kind') || root.plane !== request.plane) return false;
       const inventory = sectionBoundaryInventory(candidate);
-      const expectedCycle = inventory && boundaryInventoryCycle(inventory, request.goalCorners, root.cycle);
+      const selectedCorners = request.goalCorners.filter((role) => root.cycle.includes(role.point));
+      const expectedCycle = inventory && boundaryInventoryCycle(inventory, selectedCorners, root.cycle);
       if (!expectedCycle) return false;
       const boundaryKey = factKey({ kind: 'section-boundary', plane: request.plane, cycle: root.cycle });
       function ancestors(app: Application): Set<string> | null {
@@ -100,7 +101,7 @@ export function sectionGoalWitnessPolicy(snapshot: ProofSnapshot, context: Proof
       )
         return false;
       const facts = new Set(inChain.flatMap((app) => app.outputs.map(factKey)));
-      for (const placement of request.goalCorners) {
+      for (const placement of selectedCorners) {
         if (!root.cycle.includes(placement.point)) return false;
         const introduction = inChain.find((app) => app.introduces.includes(placement.point));
         if (

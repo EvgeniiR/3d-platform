@@ -43,6 +43,14 @@ export function introductionMatches(snapshot: ProofSnapshot, app: Application, p
   if (!record || record.origin !== 'auxiliary') return false;
   const definition = record.definition,
     binding = app.binding;
+  if (binding.kind === 'construction.foot-plane' && binding.foot === point && definition.kind === 'foot-plane') {
+    const carrier = snapshot.planes[binding.plane];
+    return (
+      !!carrier &&
+      'triple' in carrier &&
+      auxiliaryId(definition) === auxiliaryId({ kind: 'foot-plane', point: binding.point, plane: carrier.triple })
+    );
+  }
   if (binding.kind === 'angle.line-plane-distance' && binding.foot === point && definition.kind === 'foot-plane') {
     const carrier = snapshot.planes[binding.plane];
     return (

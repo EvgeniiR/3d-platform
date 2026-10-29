@@ -25,9 +25,23 @@ function sumAreas(areas: readonly Claim[]): Rad | null {
   }
   return sum;
 }
+const partitionSupport = (cycle: Cycle, parts: readonly Cycle[]): readonly Claim[] | null =>
+  certifiesPolygonPartition(cycle, parts) ? [convex(cycle)] : null;
+const areaSupport = (cycle: Cycle, parts: readonly Cycle[]) =>
+  certifiesPolygonPartition(cycle, parts)
+    ? [partition(cycle, parts), ...parts.map((part) => ({ kind: 'polygon-area-sq' as const, cycle: part }))]
+    : null;
 
 export const sectionPolygonPartition = makeRule({
   id: 'section.polygon-partition',
+  backwardKinds: ['polygon-partition'],
+  *backward(view) {
+    if (view.goal.kind === 'polygon-partition' && view.spend()) {
+      const { cycle, parts } = view.goal,
+        premises = partitionSupport(cycle, parts);
+      if (premises) yield { binding: { kind: 'section.polygon-partition', cycle, parts }, premises, conditions: [] };
+    }
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -48,7 +62,7 @@ export const sectionPolygonPartition = makeRule({
     },
   },
   hypotheses(_snapshot, { cycle, parts }) {
-    return certifiesPolygonPartition(cycle, parts) ? [convex(cycle)] : null;
+    return partitionSupport(cycle, parts);
   },
   conclude(_snapshot, { cycle, parts }) {
     return result(partition(cycle, parts), ...parts.map(convex));
@@ -57,6 +71,14 @@ export const sectionPolygonPartition = makeRule({
 
 export const sectionAreaPartition = makeRule({
   id: 'section.area-partition',
+  backwardKinds: ['polygon-area-sq'],
+  *backward(view) {
+    if (view.goal.kind !== 'polygon-area-sq') return;
+    for (const { cycle, parts } of polygonChordPartitions(view.goal.cycle, view.spend)) {
+      const premises = areaSupport(cycle, parts);
+      if (premises) yield { binding: { kind: 'section.area-partition', cycle, parts }, premises, conditions: [] };
+    }
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -86,8 +108,9 @@ export const sectionAreaPartition = makeRule({
     },
   },
   hypotheses(_snapshot, { cycle, parts }, facts) {
-    if (!certifiesPolygonPartition(cycle, parts)) return null;
-    const certificate = findClaim(facts, 'polygon-partition', (c) => factKey(c) === factKey(partition(cycle, parts)));
+    const schema = areaSupport(cycle, parts);
+    if (!schema) return null;
+    const certificate = findClaim(facts, 'polygon-partition', (c) => factKey(c) === factKey(schema[0] as Claim));
     if (!certificate) return null;
     const areas = parts.map((part) => facts.find((c) => areaMatches(c, part) && radSign(c.value) > 0 && !!radSqrt(c.value)));
     if (areas.some((c) => !c)) return null;

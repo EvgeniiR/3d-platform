@@ -1,3 +1,4 @@
+import { measureAuxiliaries, measurePlanId, measureRuleDemands } from './ruleDemands';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { deserialize, serialize } from 'node:v8';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -141,10 +142,10 @@ describe('cheaper native base-height measure arguments', () => {
       );
       expect(task.status).toBe('ready');
       if (task.status !== 'ready') throw Error(task.reason);
-      const elementary = task.plans.find((plan) => plan.recipe.id.endsWith('elementary'))!;
-      expect(Object.keys(elementary.recipe.auxiliaries)).toHaveLength(0);
-      expect(elementary.recipe.demands.filter((d) => d.binding.kind === 'regular.side-altitude')).toHaveLength(3);
-      expect(elementary.recipe.demands.some((d) => d.binding.kind === 'regular.chord')).toBe(false);
+      const elementary = task.plans.find((plan) => measurePlanId(plan).endsWith('elementary'))!;
+      expect(Object.keys(measureAuxiliaries(elementary))).toHaveLength(0);
+      expect(measureRuleDemands(elementary).filter((d) => d.binding.kind === 'regular.side-altitude')).toHaveLength(3);
+      expect(measureRuleDemands(elementary).some((d) => d.binding.kind === 'regular.chord')).toBe(false);
     }
     for (const ids of [
       ['S', 'A', 'B', 'C'],
@@ -158,10 +159,13 @@ describe('cheaper native base-height measure arguments', () => {
       );
       expect(task.status).toBe('ready');
       if (task.status !== 'ready') throw Error(task.reason);
-      const plan = task.plans[0];
-      expect(Object.keys(plan.recipe.auxiliaries)).toHaveLength(1);
-      expect(plan.recipe.demands.filter((d) => d.binding.kind === 'metric.isosceles-altitude')).toHaveLength(2);
-      expect(plan.recipe.demands.some((d) => d.binding.kind === 'pyramid.height-direction')).toBe(false);
+      // This contract checks the two-altitude native recipe, independently of other measure producers.
+      const plan = task.plans.find((candidate) => measurePlanId(candidate) === 'measure.tetra.isosceles-height');
+      expect(plan).toBeDefined();
+      if (!plan) throw Error('Missing native isosceles-height argument');
+      expect(Object.keys(measureAuxiliaries(plan))).toHaveLength(1);
+      expect(measureRuleDemands(plan).filter((d) => d.binding.kind === 'metric.isosceles-altitude')).toHaveLength(2);
+      expect(measureRuleDemands(plan).some((d) => d.binding.kind === 'pyramid.height-direction')).toBe(false);
     }
   });
 });

@@ -4,6 +4,7 @@ import type { MeasureScale } from '../../math/dimension';
 import { radFromInt } from '../../math/rad';
 import { v3int } from '../../math/vec3';
 import { immutable } from '../claim/identity';
+import { sectionArgumentFrame } from './argumentSource';
 import { applyMeasureScale } from '../dimensions';
 import { presentPublicSolution } from '../publicPresentation';
 import type { Pt, Solution } from '../types';
@@ -147,7 +148,7 @@ describe('native section dimensional publication readback', () => {
             frame.snapshot,
             frame.proof,
             frame.registry,
-            frame.recipe,
+            sectionArgumentFrame(frame.snapshot, frame.proof),
             createSectionRenderPolicy([frame.snapshot]),
             undefined,
             {},

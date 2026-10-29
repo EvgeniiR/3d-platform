@@ -1,3 +1,4 @@
+import { encodeDocumentPayload } from '../../src/app/documentPayload';
 /**
  * Parsing a submitted document record and what the whole migration was undertaken for:
  * **server-side validation of the content**.
@@ -145,7 +146,7 @@ export function parseDocumentRecord(body: unknown, expectedDocumentId?: string):
   try {
     // The limit is applied to the canonical record of the parsed document, not to the bytes
     // sent: the client's check is courtesy, the authority is this one.
-    payload = checkedCloudPayload(document);
+    payload = checkedCloudPayload(encodeDocumentPayload(document));
   } catch (error) {
     throw new ApiError(413, 'payload-too-large', reason(error, 'Работа слишком большая для облака.'), { cause: error });
   }

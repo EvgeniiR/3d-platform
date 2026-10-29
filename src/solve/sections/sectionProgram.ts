@@ -34,7 +34,8 @@ export interface NativeSectionProgramView {
   readonly task: PreparedSectionTask;
   readonly plan: ObjectivePlan;
   readonly input: Readonly<SolveInput>;
-  readonly recipe: SectionPlanRecipe;
+  /** Inert legacy finite-language data; current native sources carry no metric recipe. */
+  readonly recipe?: SectionPlanRecipe;
   readonly snapshot: ProofSnapshot;
   readonly context: ProofContext;
   readonly registry: RuleRegistry;
@@ -248,9 +249,13 @@ function checkSectionProgram(
     const task = immutable(request.task),
       candidate = immutable(request.candidate),
       store = immutable(request.store);
-    requireProgram(task.status === 'ready' && task.plans.length === 1 && task.input, 'One original native section task is required');
+    const sourceOnly = profile === 'native' && !!task.ordinary && task.plans.length === 0;
+    requireProgram(
+      task.status === 'ready' && (sourceOnly || task.plans.length === 1) && task.input,
+      'One original native section task is required',
+    );
     const selected = task.plans[0],
-      snapshot = selected.snapshot,
+      snapshot = sourceOnly ? task.ordinary!.source : selected.snapshot,
       context = task.context;
     requireProgram(task.question.kind === 'section' && snapshot.section?.kind === 'section', 'Native area section required');
     requireProgram(task.input.method === 'synthetic', 'Synthetic source required');
@@ -259,7 +264,7 @@ function checkSectionProgram(
     const { status: _quantityStatus, ...quantityData } = quantityResult;
     const quantity = Object.freeze(quantityData);
     requireProgram(
-      task.input.route === undefined && selected.recipe.route === undefined,
+      task.input.route === undefined && (sourceOnly || selected.recipe.route === undefined),
       'Qualified section route requires a consumed-method contract',
     );
     if (profile === 'native') {
@@ -283,7 +288,7 @@ function checkSectionProgram(
       );
     const limits = Object.freeze(searchLimits({ ...baseline, ...supplied }));
     const goalPolicy = sectionGoalPolicy(snapshot, context),
-      plan = Object.freeze({ id: selected.recipe.id, snapshot });
+      plan = Object.freeze({ id: sourceOnly ? task.ordinary!.owner : selected.recipe.id, snapshot });
     checkpoint('before-replay');
     assertStock(stats, profile);
     const runReplay = profile === 'native' ? replayAcyclicProgram : replayAncestorProgram;
@@ -354,7 +359,7 @@ function checkSectionProgram(
       task,
       plan,
       input: task.input,
-      recipe: selected.recipe,
+      ...(!sourceOnly ? { recipe: selected.recipe } : {}),
       snapshot,
       context,
       registry: SECTION_RULES,

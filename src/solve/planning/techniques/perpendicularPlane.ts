@@ -1,12 +1,16 @@
 /**
  * `angle.lines.perpendicular-plane`: two lines are perpendicular because one of them lies in a plane the other is perpendicular
  * to (a line normal to two intersecting lines of the plane, the height of a pyramid, a square's diagonal). The plane is found
- * by the prover's structural techniques from the index (`orthogonal`), which write the argument; this technique offers it as a
- * plan to the families that ask whether two directions are perpendicular and to the angle between lines that turns out to be 90 degrees.
+ * in the admitted source domain; its normal, incidence and direction witnesses remain open checked obligations. It serves
+ * direction-perpendicularity questions and angles between lines that turn out to be 90 degrees.
  */
+import { radIsZero } from '../../../math/rad';
+import { vDot, vSub } from '../../../math/vec3';
 import type { LineRef } from '../../claim/types';
-import { metricLine, orthogonalDemand, type MetricSpine } from '../metricDemands';
-import { defineTechnique, techniqueRoleKey, type TechniqueGoal, type TechniqueRole } from './types';
+import { canonicalLine } from '../../claim/identity';
+import { defineGoalTechnique, techniqueRoleKey, type TechniqueGoal, type TechniqueRole } from './types';
+
+const metricLine = (...points: [string, string]) => canonicalLine(points);
 
 interface PairRole extends TechniqueRole {
   readonly first: LineRef;
@@ -21,7 +25,8 @@ function pairOf(goal: TechniqueGoal): { readonly first: LineRef; readonly second
   return null;
 }
 
-export const perpendicularPlane = defineTechnique<PairRole>({
+export const perpendicularPlane = defineGoalTechnique<PairRole>({
+  language: 'goal-graph',
   id: 'angle.lines.perpendicular-plane',
   goals: ['perpendicular', 'angle'],
   argument: 'geometry',
@@ -31,14 +36,31 @@ export const perpendicularPlane = defineTechnique<PairRole>({
     // The lines keep the order of the question: the step that concludes names them as the statement does.
     const [first, second] = [metricLine(...pair.first), metricLine(...pair.second)];
     if (![...first, ...second].every((id) => index.position(id))) return;
+    const [a, b, c, d] = [...first, ...second].map((id) => index.position(id)!);
+    if (!radIsZero(vDot(vSub(b, a), vSub(d, c)))) return;
     yield { key: techniqueRoleKey(...first, ...second), constructions: 0, first, second };
   },
-  build(goal, role, s: MetricSpine) {
+  propose(goal, role) {
     const pair = pairOf(goal);
-    // A pair that is not perpendicular is no argument: the angle between lines is then read in a triangle.
-    if (!pair || !s.orthogonal(role.first, role.second)) return false;
-    if (pair.angle)
-      s.add({ kind: 'angle.lines-directions', first: role.first, second: role.second }, [orthogonalDemand(role.first, role.second)]);
-    return true;
+    if (!pair) return null;
+    const perpendicular = { kind: 'orthogonal-directions' as const, first: role.first, second: role.second };
+    const root = pair.angle && goal.kind === 'angle' ? { kind: 'angle' as const, target: goal.target } : perpendicular;
+    return {
+      root,
+      auxiliaries: {},
+      planes: {},
+      rows: pair.angle
+        ? [
+            {
+              target: root,
+              obligation: {
+                binding: { kind: 'angle.lines-directions', first: role.first, second: role.second },
+                premises: [perpendicular],
+                conditions: [],
+              },
+            },
+          ]
+        : [],
+    };
   },
 });

@@ -352,6 +352,27 @@ describe('proof render planning', () => {
     expect(plan.blocks[0].defines).toBeUndefined();
   });
 
+  it('inlines an authored definition while retaining the anchor of a newly introduced point', () => {
+    const f = fixture();
+    const authored = application(f.snapshot, { kind: 'construction.midpoint', point: 'authored', a: 'A', b: 'B' }, [
+      { kind: 'division', point: 'authored', a: 'A', b: 'B', t: half },
+    ]);
+    const consumer = application(
+      f.snapshot,
+      { kind: 'distance.zero', point: 'midpoint', plane: 'base' },
+      [{ kind: 'distance-sq', point: 'midpoint', plane: 'base', value: radFromInt(0) }],
+      [ref(authored), ref(f.applications[1])],
+    );
+    const apps = [f.applications[0], authored, f.applications[1], consumer];
+    const rules = rulesFor(apps, ['construction.midpoint', 'distance.zero']);
+    const plan = buildRenderPlan(f.snapshot, proofFor(f.snapshot, apps, rules), rules);
+    expect(plan.blocks).toHaveLength(2);
+    const declaration = plan.blocks.find((block) => block.applications.includes(authored))!;
+    expect(declaration.applications).toContain(consumer);
+    expect(declaration.defines).toBeUndefined();
+    expect(plan.blocks.find((block) => block.applications.includes(f.applications[1]))!.defines).toBe('midpoint');
+  });
+
   it('makes IDs and order independent of locale, dimensions, authored names and collection order', () => {
     const original = fixture();
     for (const locale of ['ru', 'en'] as const)

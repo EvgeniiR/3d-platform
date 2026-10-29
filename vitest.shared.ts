@@ -26,6 +26,11 @@ export const ISOLATED = [
   'src/solve/partsPublic.test.ts',
   'src/solve/perpendicularPublic.test.ts',
   'src/solve/claim/competition.test.ts',
+  // Supplies a controlled domain adapter while exercising actual continuation search and provider adoption.
+  'src/solve/exploration/schoolProofImprovement.test.ts',
+  'src/solve/exploration/schoolProofReplacementPolicy.test.ts',
+  // Restricts only the initial execution allowance while later distance search uses real adapters.
+  'src/solve/exploration/schoolProofPendingDistance.test.ts',
   'src/solve/skew/foundational.test.ts',
   'src/solve/planning/goalFallbacks.test.ts',
   'src/app/taskComputation.test.tsx',

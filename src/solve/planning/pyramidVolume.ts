@@ -1,4 +1,5 @@
 import type { ClaimDemand } from './demandTypes';
+import { bindSourceDeclarationPlanes } from '../rules/definitionBoxPrism';
 import { requirePlaneTriple, planeTriple } from '../claim/planes';
 /** Shared independent lateral-height volume construction for a square pyramid. */
 import { radEq, radFromRat } from '../../math/rad';
@@ -117,7 +118,14 @@ function complete(plan: Plan, binding: Pattern, facts: readonly Claim[]): readon
   switch (binding.kind) {
     case 'definition.regular-base':
       if (!binding.cycle) throw new Error('Missing demanded base cycle');
-      return [{ kind: binding.kind, source: 'figure', cycle: binding.cycle }];
+      return [
+        bindSourceDeclarationPlanes(plan.snapshot, {
+          kind: binding.kind,
+          source: 'figure',
+          cycle: binding.cycle,
+          ...(binding.planes ? { planes: binding.planes } : {}),
+        }),
+      ];
     case 'construction.midpoint':
     case 'construction.division': {
       const point = binding.point,

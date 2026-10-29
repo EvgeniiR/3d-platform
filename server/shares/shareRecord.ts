@@ -1,3 +1,4 @@
+import { encodeDocumentPayload } from '../../src/app/documentPayload';
 /**
  * Parsing a published snapshot at the server's boundary.
  *
@@ -74,7 +75,7 @@ export function parseShareSubmission(body: unknown): ShareSubmission {
     });
   }
 
-  const payload = JSON.stringify(parsed.document);
+  const payload = JSON.stringify(encodeDocumentPayload(parsed.document));
   if (utf8ByteSize(payload) > CLOUD_PAYLOAD_MAX_BYTES) {
     throw new ApiError(
       413,

@@ -36,7 +36,8 @@
     "solve:coverage": "node tools/solve/coverage.mjs",
     "solve:bench": "node tools/solve/bench.mjs",
     "solve:runtime": "node tools/solve/runtime.mjs",
-    "solve:grid": "node --max-old-space-size=2500 tools/solve/grid.mjs"
+    "solve:grid": "node --max-old-space-size=2500 tools/solve/grid.mjs",
+    "solve:probe": "node tools/solve/probe.mjs"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.2",

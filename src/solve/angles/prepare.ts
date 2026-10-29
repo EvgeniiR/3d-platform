@@ -1,15 +1,7 @@
+import { inspectSelectedMetricDefinitionClosure } from '../planning/structure/metricGoalCapabilities';
+import { ordinaryConstructorFrame } from '../planning/ordinaryConstructorFrame';
 import { observePhase } from '../observation';
 import { retainedPointPlane, ordinaryPointPlaneInput } from '../planning/pointPlaneInput';
-import { constructionGenerationStages } from '../planning/goalConstructions';
-import { recipeAlternatives } from '../planning/recipeAlternatives';
-import { NO_TECHNIQUES, planTechniques } from '../planning/techniques/plan';
-import {
-  budgetConstructionSources,
-  constructLineAngleGoals,
-  constructLinePlaneAngleGoals,
-  constructPlaneAngleGoals,
-  supportedGoalConstructions,
-} from '../planning/goalConstructions';
 import { figureVertices } from '../claim/sectionTruth';
 /** Original-source admission and structural capability selection precede bounded angle search. */
 import { planeFromPoints } from '../../geometry/section';
@@ -17,22 +9,22 @@ import { vEq } from '../../math/vec3';
 import { compare, immutable, planeId, stableKey } from '../claim/identity';
 import { proofContext } from '../claim/policy';
 import { resolvePoint } from '../claim/truth';
-import type { FigureSource, PlaneRecord, PointDefinition, Triple } from '../claim/types';
-import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
-import { routeKey } from '../routes';
+import type { FigureSource, PlaneRecord, ProofContext, ProofSnapshot, Triple } from '../claim/types';
+import { checkedFigureSource, createFigureSnapshot as createSourceSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
 import type { Pt, SolveInput } from '../types';
-import { ANGLE_PLANNERS, ANGLE_RULES } from './registry';
 import type { AngleKind, AnglePreparation, AngleQuestion } from './types';
+import { declareMetricSourcePlanes } from '../planning/structure/metricSourceCapabilities';
+import { authoredRelativeDefinition } from '../definitions/declarations';
 
 function nativePoints(source: FigureSource): readonly string[] {
   return figureVertices(source);
 }
-interface ParsedQuestion {
+export interface ParsedAngleQuestion {
   readonly question: AngleQuestion;
   readonly points: readonly Pt[];
   readonly planes: Readonly<Record<string, PlaneRecord>>;
 }
-type ParseResult = ParsedQuestion | Extract<AnglePreparation, { status: 'invalid-input' | 'outside-framework' }>;
+type ParseResult = ParsedAngleQuestion | Extract<AnglePreparation, { status: 'invalid-input' | 'outside-framework' }>;
 function readQuestion(kind: AngleKind, input: SolveInput): ParseResult {
   const fields =
     kind === 'angle-lines'
@@ -95,127 +87,99 @@ function readQuestion(kind: AngleKind, input: SolveInput): ParseResult {
   return { question, points, planes };
 }
 
-/** The first slice admits native points and authored midpoint/ratio closure, never coordinate auxiliaries. */
+/** Parse and authenticate the mathematical family source without enrolling any search backend. */
+export type AngleSourcePreparation =
+  | {
+      readonly status: 'ready';
+      readonly input: SolveInput;
+      readonly scene: NonNullable<SolveInput['scene']>;
+      readonly source: Exclude<FigureSource, { readonly kind: 'general-prism' | 'general-pyramid' }>;
+      readonly native: readonly string[];
+      readonly selected: readonly string[];
+      readonly parsed: ParsedAngleQuestion;
+      readonly base: ProofSnapshot;
+      readonly context: ProofContext;
+    }
+  | Extract<AnglePreparation, { status: 'invalid-input' | 'outside-framework' }>;
+export function prepareAngleSource(kind: AngleKind, input: SolveInput): AngleSourcePreparation {
+  const ordinary = ordinaryPointPlaneInput(input, kind === 'angle-planes' ? ['plane1', 'plane2'] : []);
+  if (typeof ordinary === 'string')
+    return ordinary === 'plane-form' ? { status: 'outside-framework', reason: ordinary } : { status: 'invalid-input', reason: ordinary };
+  input = ordinary;
+  if (input.method && input.method !== 'synthetic' && !(kind === 'angle-line-plane' && input.method === 'volume'))
+    return { status: 'outside-framework', reason: 'method' };
+  const parsed = readQuestion(kind, input);
+  if ('status' in parsed) return parsed;
+  if (!input.scene) return { status: 'outside-framework', reason: 'source-mode' };
+  const scene = structuredClone(input.scene);
+  const source = checkedFigureSource(scene, parsed.planes);
+  if (!source || source.kind === 'general-prism' || source.kind === 'general-pyramid')
+    return { status: 'outside-framework', reason: 'source-mode' };
+  const native = nativePoints(source),
+    nativeSet = new Set(native);
+  const selected = [...new Set(parsed.points.map((point) => point.id))].sort(compare);
+  const closure = allowedAngleClosure(scene, nativeSet, selected);
+  if (closure === 'invalid') return { status: 'invalid-input', reason: 'definitions' };
+  if (closure === 'outside') return { status: 'outside-framework', reason: 'closure' };
+  const base = createFigureSnapshot(scene, selected, parsed.planes, {}, 'definition-arena-v1');
+  if (!base) {
+    const domain = inspectSelectedMetricDefinitionClosure(scene, selected);
+    if (domain?.generation.capHit) return { status: 'outside-framework', reason: 'generation-budget', generation: [domain.generation] };
+    return { status: 'invalid-input', reason: 'definitions' };
+  }
+  for (const point of parsed.points) {
+    const position = resolvePoint(base, point.id);
+    if (!position || !vEq(position, point.position)) return { status: 'invalid-input', reason: 'point-mismatch' };
+  }
+  const context = proofContext({
+    ...(input.curriculum ? { curriculum: input.curriculum } : {}),
+    chapter: input.chapter ?? 'perpendicularity',
+    method: input.method === 'volume' ? 'volume' : 'synthetic',
+    allowBeyondSyllabus: false,
+  });
+  return { status: 'ready' as const, input, scene, source, native, selected, parsed, base, context };
+}
+
+function allowedAngleClosure(
+  scene: NonNullable<SolveInput['scene']>,
+  native: ReadonlySet<string>,
+  ids: readonly string[],
+): 'invalid' | 'outside' | 'allowed' {
+  const closure = selectedDefinitionClosure(scene, ids);
+  if (!closure) return 'invalid';
+  for (const id of closure) {
+    const point = scene.points.find((point) => point.id === id)!;
+    if (!native.has(id) && !authoredRelativeDefinition(point.def)) return 'outside';
+  }
+  return 'allowed';
+}
+
+/** Source admission and the value-free goal are independent of theorem discovery and presentation. */
 export function prepareAngle(kind: AngleKind, input: SolveInput): AnglePreparation {
   return observePhase('preparation', () => {
-    const ordinary = ordinaryPointPlaneInput(input, kind === 'angle-planes' ? ['plane1', 'plane2'] : []);
-    if (typeof ordinary === 'string')
-      return ordinary === 'plane-form' ? { status: 'outside-framework', reason: ordinary } : { status: 'invalid-input', reason: ordinary };
-    input = ordinary;
-    if (input.method && input.method !== 'synthetic' && !(kind === 'angle-line-plane' && input.method === 'volume'))
-      return { status: 'outside-framework', reason: 'method' };
-    const parsed = readQuestion(kind, input);
-    if ('status' in parsed) return parsed;
-    if (!input.scene) return { status: 'outside-framework', reason: 'source-mode' };
-    const scene = structuredClone(input.scene);
-    const source = checkedFigureSource(scene, parsed.planes);
-    if (!source || source.kind === 'general-prism' || source.kind === 'general-pyramid')
-      return { status: 'outside-framework', reason: 'source-mode' };
-    const native = nativePoints(source),
-      nativeSet = new Set(native);
-    const selected = [...new Set(parsed.points.map((point) => point.id))].sort(compare);
-    function allowedClosure(ids: readonly string[]): 'invalid' | 'outside' | 'allowed' {
-      const closure = selectedDefinitionClosure(scene, ids);
-      if (!closure) return 'invalid';
-      for (const id of closure) {
-        const point = scene.points.find((point) => point.id === id)!;
-        if (!nativeSet.has(id) && !['midpoint', 'on-line', 'ratio'].includes(point.def.kind)) return 'outside';
-      }
-      return 'allowed';
-    }
-    const closure = allowedClosure(selected);
-    if (closure === 'invalid') return { status: 'invalid-input', reason: 'definitions' };
-    if (closure === 'outside') return { status: 'outside-framework', reason: 'closure' };
-    const base = createFigureSnapshot(scene, selected, parsed.planes, {});
-    if (!base) return { status: 'invalid-input', reason: 'definitions' };
-    for (const point of parsed.points) {
-      const position = resolvePoint(base, point.id);
-      if (!position || !vEq(position, point.position)) return { status: 'invalid-input', reason: 'point-mismatch' };
-    }
-    const context = proofContext({
-      ...(input.curriculum ? { curriculum: input.curriculum } : {}),
-      chapter: input.chapter ?? 'perpendicularity',
-      method: input.method === 'volume' ? 'volume' : 'synthetic',
-      allowBeyondSyllabus: false,
-    });
-    const planner = ANGLE_PLANNERS[kind];
-    const specialized = planner?.(immutable({ question: parsed.question, base, context, route: input.route })) ?? [];
-    if (new Set(specialized.map((recipe) => recipe.id)).size !== specialized.length)
-      throw new Error('Angle planner must declare uniquely named recipes');
-    const generated =
-      context.method === 'synthetic' && !input.route
-        ? parsed.question.kind === 'angle-lines'
-          ? constructLineAngleGoals(base, parsed.question.target)
-          : parsed.question.kind === 'angle-line-plane'
-            ? constructLinePlaneAngleGoals(base, parsed.question.target)
-            : constructPlaneAngleGoals(base, parsed.question.target)
-        : undefined;
-    const generation = generated ? supportedGoalConstructions(generated, ANGLE_RULES) : undefined;
-    const techniques = input.route
-      ? NO_TECHNIQUES
-      : planTechniques({ kind: 'angle', target: parsed.question.target }, base, context, ANGLE_RULES);
-    let recipes = recipeAlternatives([...specialized, ...techniques.plans, ...(generation?.plans ?? [])]);
-    if (input.route) recipes = recipes.filter((recipe) => recipe.route && routeKey(recipe.route) === routeKey(input.route!));
-    const sourceBudget = budgetConstructionSources(recipes, generation?.diagnostics, (recipe) => recipe.auxiliaryAllowance ?? 3);
-    recipes = sourceBudget.plans;
-    if (!recipes.length)
-      return {
-        status: 'outside-framework',
-        reason: input.route ? 'route' : sourceBudget.diagnostics.unsearched ? 'generation-budget' : 'configuration',
-        ...(input.route ? {} : { generation: [...constructionGenerationStages(sourceBudget.diagnostics), ...techniques.stages] }),
-      };
-    if (new Set(recipes.map((recipe) => recipe.id)).size !== recipes.length)
-      throw new Error('Angle planner must declare uniquely named recipes');
-    const plans = [];
-    for (const recipe of recipes) {
-      if (recipe.demands.some((demand) => !recipe.ruleIds.includes(demand.binding.kind)))
-        throw new Error('Invalid standalone angle recipe');
-      const witnesses = [...new Set([...selected, ...recipe.witnesses])].sort(compare);
-      const closure = allowedClosure(witnesses);
-      if (closure === 'invalid') return { status: 'invalid-input', reason: 'definitions' };
-      if (closure === 'outside') return { status: 'outside-framework', reason: 'closure' };
-      for (const [id, record] of Object.entries(base.planes)) {
-        if (recipe.planes[id] && stableKey(recipe.planes[id]) !== stableKey(record))
-          throw new Error('Angle recipe rewrites an existing plane definition');
-      }
-      const snapshot = createFigureSnapshot(scene, witnesses, { ...recipe.planes, ...base.planes }, recipe.auxiliaries);
-      if (!snapshot) return { status: 'invalid-input', reason: 'definitions' };
-      plans.push({ recipe, snapshot });
-    }
-    const closureIds = selectedDefinitionClosure(scene, selected)!;
-    const closureKinds = [...new Set([...closureIds].map((id) => base.points[id].definition.kind))].sort(
-      compare,
-    ) as PointDefinition['kind'][];
-    const pointRecords = base.points;
-    function role(id: string): unknown {
-      const at = native.indexOf(id);
-      if (at >= 0) return ['native', at];
-      const definition = pointRecords[id].definition;
-      if (definition.kind !== 'division') throw new Error('Unsupported selected angle role');
-      return ['division', role(definition.a), role(definition.b)];
-    }
+    const admitted = prepareAngleSource(kind, input);
+    if (admitted.status !== 'ready') return admitted;
+    if (admitted.input.route) return { status: 'outside-framework', reason: 'route' };
+    const { scene, source, selected, parsed, base, context } = admitted;
+    const closure = selectedDefinitionClosure(scene, selected)!;
+    const closureKinds = [...new Set([...closure].map((id) => base.points[id].definition.kind))].sort(compare);
     return immutable({
       status: 'ready',
-      generation: [...constructionGenerationStages(sourceBudget.diagnostics), ...techniques.stages],
       question: parsed.question,
       context,
-      plans,
+      incremental: { source: ordinaryConstructorFrame(declareMetricSourcePlanes(base))! },
       capability: {
-        generation: sourceBudget.diagnostics,
-        partition: stableKey([
-          kind,
-          source.kind,
-          source.mode,
-          parsed.points.map((point) => role(point.id)),
-          closureKinds,
-          recipes.map((recipe) => recipe.id).sort(compare),
-        ]),
+        partition: stableKey([kind, source.kind, source.mode, parsed.question, closureKinds]),
         sourceKind: source.kind,
         sourceMode: source.mode,
         closureKinds,
-        recipeIds: recipes.map((recipe) => recipe.id).sort(compare),
-        route: input.route,
       },
     });
   });
+}
+
+/** Source admission owns one constructor inventory context before any world is compiled. */
+function createFigureSnapshot(...args: Parameters<typeof createSourceSnapshot>) {
+  const snapshot = createSourceSnapshot(...args);
+  return snapshot ? ordinaryConstructorFrame(snapshot) : null;
 }

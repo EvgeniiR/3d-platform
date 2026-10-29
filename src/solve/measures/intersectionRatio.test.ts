@@ -1,3 +1,4 @@
+import { measureAuxiliaries, measurePlanDescriptor } from './ruleDemands';
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderToString } from 'katex';
 import { canonicalDocument, parseDocument } from '../../app/persist';
@@ -36,8 +37,8 @@ describe('authored tetrahedron median intersections', () => {
     const task = prepareMeasure('segment-ratio', input);
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') throw Error(task.reason);
-    expect(Object.keys(task.plans[0].recipe.auxiliaries)).toHaveLength(4);
-    expect(task.plans[0].recipe.auxiliaryAllowance).toBe(4);
+    expect(Object.keys(measureAuxiliaries(task.plans[0]))).toHaveLength(4);
+    expect(measurePlanDescriptor(task.plans[0]).auxiliaryAllowance).toBe(4);
     const outcome = solvePreparedMeasure(task);
     expect(outcome.status, 'error' in outcome ? outcome.error : outcome.status).toBe('proved');
     if (outcome.status !== 'proved') throw Error(outcome.status);
@@ -211,14 +212,35 @@ describe('authored tetrahedron median intersections', () => {
     expect(solve('segment-ratio', input)).toMatchObject({ ok: false, error: expect.stringContaining('без смещения плоскости') });
   });
 
-  it('refuses missing midpoint structure without borrowing a coordinate ratio', () => {
+  it('keeps an unanswered goal when the median recipe does not apply without borrowing a coordinate ratio', () => {
     const loaded = source();
+    const originalInput = {
+      ...assembleSolveInput({ scene: loaded.scene, taskKind: 'segment-ratio', slots: loaded.slots }),
+      method: 'synthetic' as const,
+    };
+    const originalTask = prepareMeasure('segment-ratio', originalInput);
+    if (originalTask.status !== 'ready') throw Error(originalTask.reason);
+    const original = solvePreparedMeasure(originalTask);
+    expect(original.status).toBe('proved');
+    if (original.status !== 'proved') throw Error(original.status);
     loaded.scene.points.find((point) => point.id === 'K')!.def = { kind: 'ratio', a: 'B', b: 'D', m: '1', n: '2' };
     const input = {
       ...assembleSolveInput({ scene: loaded.scene, taskKind: 'segment-ratio', slots: loaded.slots }),
       method: 'synthetic' as const,
     };
-    expect(prepareMeasure('segment-ratio', input)).toMatchObject({ status: 'outside-framework', reason: 'configuration' });
+    const task = prepareMeasure('segment-ratio', input);
+    expect(task.status).toBe('ready');
+    if (task.status !== 'ready') throw Error(task.reason);
+    expect(task.plans.map((plan) => measurePlanDescriptor(plan).id)).toEqual(['graph.segment-ratio']);
+    const snapshot = task.plans[0].snapshot;
+    expect(snapshot.points.K).toMatchObject({ origin: 'given', definition: { kind: 'division', a: 'B', b: 'D', t: parseExact('1/3') } });
+    const unanswered = solvePreparedMeasure(task);
+    expect(unanswered).toMatchObject({ status: 'not-found', reason: 'closure-exhausted', stats: { caps: [] } });
+    expect('solution' in unanswered).toBe(false);
+    expect(
+      replay(snapshot, original.candidate, original.store, MEASURE_RULES, { auxiliaries: 4 }, FIGURE_AUTHORITY, { context: task.context })
+        .ok,
+    ).toBe(false);
     expect(solve('segment-ratio', input).ok).toBe(false);
     expect(solve('segment-ratio', { ...input, method: 'coordinate' }).ok).toBe(true);
   });

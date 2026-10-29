@@ -4,7 +4,7 @@ import { sectionRenderingFromProof } from './sectionRendering';
 import type { SectionExplanationProfile } from './sectionPublicationTypes';
 import { classifyPolygon } from '../../geometry/polygonKind';
 import type { PointId, RenderedProof, RenderPlan } from '../claim/types';
-import type { PresentationRecord } from '../claim/presentationFinalize';
+import type { PresentationObservation, PresentationRecord } from '../claim/presentationFinalize';
 import { sectionKindAnswer } from '../sectionKind';
 import type { Solution, SolveInput } from '../types';
 import { SECTION_RULES } from './registry';
@@ -14,6 +14,7 @@ import type { SectionOutcome } from './solve';
 import { renderSectionSolution } from './templates';
 import { sectionTaskOrderFrame } from './taskOrderFrame';
 import type { NativeSectionRuleSourceContext } from './nativeSectionRuleSource';
+import { sectionArgumentFrame } from './argumentSource';
 
 type ProvedSection = Pick<Extract<SectionOutcome, { readonly status: 'proved' }>, 'snapshot' | 'proof' | 'planId'> & {
   readonly renderPlan: import('../claim/schoolRenderPlanTypes').SchoolRenderPlan | NativeSectionRulePlan;
@@ -27,7 +28,7 @@ type ProvedSection = Pick<Extract<SectionOutcome, { readonly status: 'proved' }>
  */
 export function presentSectionInTaskOrder(
   input: SolveInput,
-  prepared: PreparedSectionTask,
+  _prepared: PreparedSectionTask,
   outcome: ProvedSection,
   cycleIds: readonly PointId[],
   explanationProfile?: SectionExplanationProfile,
@@ -38,18 +39,18 @@ export function presentSectionInTaskOrder(
   readonly rendered: RenderedProof;
   readonly plan: RenderPlan | NativeSectionRulePlan;
   readonly gaps: readonly string[];
-  readonly derivation: PresentationRecord;
+  readonly derivation: PresentationRecord | PresentationObservation;
 } | null {
   const frame = sectionTaskOrderFrame(input, outcome.snapshot, outcome.proof.points, cycleIds);
   if (!frame) return null;
   const { polygon, labels, fixedNames } = frame;
-  const recipe = prepared.plans.find((plan) => plan.recipe.id === outcome.planId)!.recipe;
+  const recipe = sectionArgumentFrame(outcome.snapshot, outcome.proof);
   const raw = renderSectionSolution(
     outcome.snapshot,
     outcome.proof,
     SECTION_RULES,
     recipe,
-    createSectionRenderPolicy(prepared.plans.map((plan) => plan.snapshot)),
+    createSectionRenderPolicy([outcome.snapshot]),
     'kind' in outcome.renderPlan && outcome.renderPlan.kind === 'school-continuation' ? undefined : outcome.renderPlan,
     fixedNames,
     explanationProfile,

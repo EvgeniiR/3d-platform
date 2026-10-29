@@ -14,9 +14,9 @@ import { sectionDiagonalMidpoints } from '../rules/sectionShapes';
 import { parallelogramSupplement } from '../rules/parallelogramSupplement';
 import { GENERAL_DEFINITION_RULES } from '../rules/generalDefinitions';
 import { COSINE_LENGTH_RULES } from '../rules/cosineLength';
-/** Standalone composition; production measure dispatch has a separate activation gate. */
+/** The declared measure language is independent of question preparation and optional accelerators. */
 import type { RuleRegistry } from '../claim/types';
-import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
+import { METRIC_RULES } from '../rules/metricRegistry';
 import { ELEMENTARY_METRIC_RULES } from '../rules/elementaryMetric';
 import { ANGLE_METRIC_RULES } from '../rules/angleMetric';
 import { MEASURE_READING_RULES } from '../rules/measureReadings';
@@ -34,7 +34,7 @@ export const MEASURE_ACTIVATION_ENABLED: boolean = true;
 
 const unique = new Map<string, RuleRegistry[number]>();
 for (const rule of [
-  ...POINT_PLANE_RULES,
+  ...METRIC_RULES,
   ...PARALLEL_PROJECTION_RULES,
   parallelTransitive,
   positionDivisionOutside,

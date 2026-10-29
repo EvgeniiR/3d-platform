@@ -17,6 +17,9 @@ export interface DistanceRecipe {
   readonly witnesses: readonly PointId[];
   readonly ruleIds: readonly RuleId[];
   readonly demands: readonly RuleDemand[];
+  readonly metricGoal?: import('./metricFamilyGoals').MetricFamilyGoal;
+  /** Discovery stays within this declared finite theorem script; original checks and replay still apply. */
+  readonly finiteOnly?: true;
   readonly route?: RouteCode;
   /** Reserved for the named generic point-plane projection; other recipes retain three. */
   readonly auxiliaryAllowance?: 4;
@@ -34,6 +37,7 @@ interface DistanceStrategyInput {
 export interface PreparedDistancePlan {
   readonly recipe: DistanceRecipe;
   readonly snapshot: ProofSnapshot;
+  readonly goalGraph?: import('./goalGraph').FiniteGoalGraph;
 }
 
 export type DistancePlanner = (input: DistanceStrategyInput) => readonly DistanceRecipe[];

@@ -10,7 +10,7 @@ const CONGRUENCE_NOTES = {
   'section.congruent-cevians':
     'Треугольники равны по трём сторонам. Равные направленные доли дают равные отрезки из соответствующих вершин. Поэтому меньшие треугольники равны по двум сторонам и углу между ними; соответствующие стороны равны.',
 } as const;
-export const isEqualSegment = (app: Application): boolean => app.binding.kind === 'metric.equal-segment';
+const isEqualSegment = (app: Application): boolean => app.binding.kind === 'metric.equal-segment';
 export const isCongruence = (app: Application): boolean => app.binding.kind === 'metric.congruent-right-triangles';
 
 const refKey = (ref: LineRef) => [...ref].sort().join('\0');
@@ -40,13 +40,13 @@ const hypotenusesTransferred = (applications: readonly Application[]): boolean =
  * Rows the congruences of one step save by sharing their lines: the first prints three rows for all of them, and none for
  * the hypotenuses that the equal-segment transfers of the step state anyway.
  */
-export const congruenceRowSavings = (applications: readonly Application[]): number => {
+const congruenceRowSavings = (applications: readonly Application[]): number => {
   const count = applications.filter(isCongruence).length;
   return count ? 3 * (count - 1) + (hypotenusesTransferred(applications) ? 1 : 0) : 0;
 };
 
 /** Rows the equal-segment transfers of one step save by printing one chain per length: all but the first take none. */
-export const equalSegmentRowSavings = (applications: readonly Application[]): number =>
+const equalSegmentRowSavings = (applications: readonly Application[]): number =>
   Math.max(0, applications.filter(isEqualSegment).length - 1);
 
 /** Equalities `x = y` joined into chains by their shared members: `AA₁=AB` and `AD=AB` give `AA₁, AB, AD`. */

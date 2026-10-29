@@ -152,13 +152,15 @@ describe('a selected right prism or pyramid is named by its certificate', () => 
 
   it('names the two tetrahedra on alternate vertices of a cube regular, and never those of a box that is not a cube', () => {
     // The default tier leaves out the fractional cube and the box of three equal edges (they stand for the cube); `DEEP=1` takes all five.
-    for (const [template, params, regular] of ([
-      ['cube', { a: '3' }, true],
-      ['cube', { a: '7/3' }, true],
-      ['box', { a: '3', b: '3', c: '3' }, true],
-      ['box', { a: '2', b: '3', c: '5' }, false],
-      ['box', { a: '3', b: '3', c: '4' }, false],
-    ] as const).filter((_case, at) => DEEP || at === 0 || at >= 3))
+    for (const [template, params, regular] of (
+      [
+        ['cube', { a: '3' }, true],
+        ['cube', { a: '7/3' }, true],
+        ['box', { a: '3', b: '3', c: '3' }, true],
+        ['box', { a: '2', b: '3', c: '5' }, false],
+        ['box', { a: '3', b: '3', c: '4' }, false],
+      ] as const
+    ).filter((_case, at) => DEEP || at === 0 || at >= 3))
       for (const vertices of [
         ['A', 'C', 'B1', 'D1'],
         ['B', 'D', 'A1', 'C1'],

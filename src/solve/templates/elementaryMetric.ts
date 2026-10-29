@@ -2,7 +2,7 @@ import { createBatchedCongruenceTemplate, createSectionCongruenceTemplate } from
 /** Elementary school derivations from independently replayed metric applications. */
 import { tr } from '../../i18n/messages';
 import { radToPlain, radToTex, rootValue, valueInContextTex } from '../../math/format';
-import { RAD_ONE, radAbs, radAdd, radEq, radFromRat, radIsOne, radMul, radNeg, radSign, radSquare, radSub, type Rad } from '../../math/rad';
+import { RAD_ONE, radAbs, radAdd, radEq, radFromRat, radIsOne, radMul, radNeg, radSign, radSub, type Rad } from '../../math/rad';
 import { rat } from '../../math/rational';
 import type { Application, Claim, LineRef, ProofSnapshot, ReplayedProof } from '../claim/types';
 import {
@@ -14,6 +14,7 @@ import {
   substitutionLines,
 } from '../helpers';
 import {
+  consumedSlots,
   createMathNames,
   divisionPlace,
   partsRatio,
@@ -31,6 +32,23 @@ const plainCoefficient = (value: Rad) => {
   const text = radToPlain(value);
   return /[+-]/.test(text.replace(/^\(.*\)\/\d+$/, '')) ? `(${text})` : text;
 };
+/** The consumed hypotenuse producer supplies the right angle for an exact algebraic reduction. */
+export function rightTriangleFootReduction(
+  app: Application,
+  proof: ReplayedProof,
+  needed: ReadonlyMap<string, ReadonlySet<number>>,
+): boolean {
+  if (app.binding.kind !== 'metric.foot-line-lengths') return false;
+  const outputs = app.outputs.filter((_, at) => needed.get(app.id)?.has(at));
+  if (!outputs.some((claim) => claim.kind === 'length-sq') || outputs.some((claim) => claim.kind === 'division')) return false;
+  const base = proof.applications.find(({ id }) => id === app.premises[1]?.app);
+  return (
+    base?.binding.kind === 'metric.pythagoras' &&
+    base.binding.at === app.binding.point &&
+    sameSegment([base.binding.a, base.binding.b], [app.binding.a, app.binding.b])
+  );
+}
+
 /** Conservative physical-row envelopes for composition by the family render policy. */
 export function elementaryMetricFormulaProfile(app: Application, needed: ReadonlyMap<string, ReadonlySet<number>>): number | null {
   const outputs = app.outputs.filter((_, at) => needed.get(app.id)?.has(at));
@@ -55,6 +73,7 @@ export function elementaryMetricFormulaProfile(app: Application, needed: Readonl
 export function createElementaryMetricTemplate(snapshot: ProofSnapshot, proof: ReplayedProof, math: ReturnType<typeof createMathTemplate>) {
   if (proof.snapshot !== snapshot.id) throw new Error('Elementary template needs its checked snapshot');
   const archive = new Map(proof.applications.map((app) => [app.id, app]));
+  const consumed = consumedSlots(proof);
   return (app: Application, context: MathApplicationContext): MathFragment | null => {
     if (archive.get(app.id) !== app) throw new Error('Elementary template received an application outside its checked proof');
     if (app.binding.kind === 'metric.congruent-right-triangles')
@@ -268,11 +287,8 @@ export function createElementaryMetricTemplate(snapshot: ProofSnapshot, proof: R
           ab = line([a, b]),
           vm = line([vertex, midpoint]);
         title ||= tr('Высота равнобедренного треугольника {{0}}', [[vertex, a, b].map(plain).join('')]);
-        lines.push(
-          `${va}^{2}=${radToTex(measured(vertex, a))}=${vb}^{2}`,
-          `${line([a, midpoint])}=${line([midpoint, b])}=\\dfrac{${ab}}2`,
-          `${vm}\\perp ${ab}`,
-        );
+        if (!context.presentation?.establishedEqualSides) lines.push(`${va}^{2}=${radToTex(measured(vertex, a))}=${vb}^{2}`);
+        lines.push(`${line([a, midpoint])}=${line([midpoint, b])}=\\dfrac{${ab}}2`, `${vm}\\perp ${ab}`);
         if (needed.some((c) => c.kind === 'length-sq'))
           lines.push(
             `${vm}^{2}=${va}^{2}-\\dfrac{${ab}^{2}}4`,
@@ -303,6 +319,22 @@ export function createElementaryMetricTemplate(snapshot: ProofSnapshot, proof: R
           second = measured(point, b),
           base = measured(a, b);
         const height = needed.find((c): c is Extract<Claim, { kind: 'length-sq' }> => c.kind === 'length-sq');
+        if (height && rightTriangleFootReduction(app, proof, consumed)) {
+          title = tr('Высота прямоугольного треугольника {{0}}', [[a, point, b].map(plain).join('')]);
+          lines.push(
+            `${ph}^{2}=\\dfrac{${pa}^{2}\\cdot ${pb}^{2}}{${ab}^{2}}`,
+            `${ph}^{2}=\\dfrac{${factor(first)}\\cdot ${factor(second)}}{${radToTex(base)}}=${radToTex(height.value)}`,
+            `${ph}=${rootValue(height.value).tex}`,
+          );
+          notes.push(
+            tr(
+              'Подставляем равенство Пифагора в формулы проекции и длины перпендикуляра; получаем произведение квадратов катетов, делённое на квадрат гипотенузы.',
+            ),
+          );
+          triangleCues(point, a, b);
+          retain(point, foot);
+          break;
+        }
         const zero = app.outputs.some((c) => c.kind === 'on-line');
         const incidence = needed.some((c) => c.kind === 'on-line');
         const showHeight = !!height || incidence;
@@ -311,33 +343,30 @@ export function createElementaryMetricTemplate(snapshot: ProofSnapshot, proof: R
             ? tr('Точка {{0}} на прямой {{1}}', [plain(point), plainLine(a, b)])
             : tr('Основание и длина перпендикуляра')
           : tr('Проекция {{0}} на прямую {{1}}', [plainLine(point, a), plainLine(a, b)]);
-        // The projection of the side `pa` on the line is read from the cosine law; its sign says on which side of `a` the foot lies.
+        // The original rule establishes the directed division and the altitude,
+        // not the projection length (which belongs to metric.division-length).
         const numerator = radSub(radAdd(first, base), second),
-          outward = radSign(numerator) < 0,
           projection = line([a, foot]);
-        const terms = outward
-          ? [{ tex: `${pb}^{2}` }, { tex: `${pa}^{2}`, negative: true }, { tex: `${ab}^{2}`, negative: true }]
-          : [{ tex: `${pa}^{2}` }, { tex: `${ab}^{2}` }, { tex: `${pb}^{2}`, negative: true }];
-        const substituted = outward
-          ? [substitutedTerm(second), { ...substitutedTerm(first), negative: true }, { ...substitutedTerm(base), negative: true }]
-          : [substitutedTerm(first), substitutedTerm(base), { ...substitutedTerm(second), negative: true }];
-        const [identity] = substitutionLines(`2\\,${ab}\\cdot ${projection}`, terms, '');
-        const substitution = substitutionLines(`2\\,${ab}\\cdot ${projection}`, substituted, radToTex(radAbs(numerator)));
+        const terms = [{ tex: `${pa}^{2}` }, { tex: `${ab}^{2}` }, { tex: `${pb}^{2}`, negative: true }];
+        const substituted = [substitutedTerm(first), substitutedTerm(base), { ...substitutedTerm(second), negative: true }];
+        const ratio = `\\dfrac{\\overline{${projection}}}{${ab}}`,
+          left = `2\\,${ab}\\cdot \\overline{${projection}}`,
+          [identity] = substitutionLines(left, terms, '');
+        const substitution = substitutionLines(left, substituted, radToTex(numerator));
         // The sum that stands in two rows closes on the second one, so the value costs no row of its own.
         const closed =
           substitution.length === 2
-            ? [substitution[0].replace(/\\end\{aligned\}$/, `=${radToTex(radAbs(numerator))}\\end{aligned}`)]
+            ? [substitution[0].replace(/\\end\{aligned\}$/, `=${radToTex(numerator)}\\end{aligned}`)]
             : substitution;
-        const length = rootValue(radMul(radSquare(t), base));
         lines.push(
           identity,
           ...closed,
-          `${projection}=${quotientSubstitutionTex([substitutedTerm(radAbs(numerator))], ['2', valueInContextTex(rootValue(base), 'factor')])}=${length.tex}`,
+          `${ratio}=${quotientSubstitutionTex([substitutedTerm(numerator)], ['2', factor(base)])}=${radToTex(t)}`,
         );
         if (showHeight) {
           lines.push(
-            `${ph}^{2}=${pa}^{2}-${projection}^{2}`,
-            `${ph}^{2}=${radToTex(first)}-${valueInContextTex(length, 'power-base')}^{2}=${height ? radToTex(height.value) : '0'}`,
+            `${ph}^{2}=${pa}^{2}-\\left(${ratio}\\right)^{2}${ab}^{2}`,
+            `${ph}^{2}=${radToTex(first)}-${valueInContextTex(t, 'power-base')}^{2}\\cdot ${factor(base)}=${height ? radToTex(height.value) : '0'}`,
             incidence ? `${tex(point)}\\in ${ab}` : `${ph}=${rootValue(height!.value).tex}`,
           );
         }
@@ -354,18 +383,13 @@ export function createElementaryMetricTemplate(snapshot: ProofSnapshot, proof: R
         notes.push(
           incidence
             ? tr(
-                'Из найденных квадратов сторон получаем {{0}}² = 0, поэтому точка лежит на прямой основания; отрезок нулевой длины не задаёт направление.',
-                [plainLine(point, foot)],
+                'По теореме косинусов находим отношение направленной проекции стороны к основанию. Нулевая высота означает, что точка лежит на прямой основания.',
               )
             : height
               ? tr(
-                  'Используем перпендикуляр и три найденные стороны. Проекцию {{0}} на прямую {{1}} находим по теореме косинусов, затем {{2}} — по теореме Пифагора.',
-                  [plainLine(point, a), plainLine(a, b), plainLine(point, foot)],
+                  'По теореме косинусов находим отношение направленной проекции стороны к основанию, затем длину перпендикуляра — по теореме Пифагора.',
                 )
-              : tr('Используем перпендикуляр и три найденные стороны. Проекцию {{0}} на прямую {{1}} находим по теореме косинусов.', [
-                  plainLine(point, a),
-                  plainLine(a, b),
-                ]),
+              : tr('По теореме косинусов находим отношение направленной проекции стороны к основанию.'),
         );
         if (side) notes[notes.length - 1] += ` ${side}`;
         triangleCues(point, a, b);

@@ -1,4 +1,4 @@
-/** Immutable native measure questions and bounded recipe preparation. */
+/** Source-owned measure questions; finite proposal types remain available to optional accelerators. */
 import type { Rad } from '../../math/rad';
 import type { LineRef, ProofContext, ProofSnapshot, Tetra, Triple } from '../claim/types';
 import type { DistanceRecipe } from '../planning/distanceTypes';
@@ -33,8 +33,7 @@ export type MeasureRecipe = Omit<DistanceRecipe, 'auxiliaryAllowance' | 'argumen
     | 'parallel-projection'
     | 'directed-scale-ratio'
     | 'measured-lengths-ratio'
-    /** A plan of the technique registry; the technique id is in the plan id. */
-    | 'technique';
+    | 'goal-graph';
 };
 export interface MeasureStrategyInput {
   readonly question: MeasureQuestion;
@@ -42,15 +41,27 @@ export interface MeasureStrategyInput {
   readonly context: ProofContext;
   readonly route?: RouteCode;
 }
-export interface PreparedMeasurePlan {
+export interface PreparedMeasureRecipePlan {
   readonly recipe: MeasureRecipe;
   readonly snapshot: ProofSnapshot;
+  readonly goalGraph?: import('../planning/goalGraph').FiniteGoalGraph;
+  readonly plan?: never;
 }
+export interface PreparedMeasureGoalPlan {
+  readonly plan: import('../planning/goalPlan').GoalPlanDescriptor;
+  readonly snapshot: ProofSnapshot;
+  readonly goalGraph: import('../planning/goalGraph').FiniteGoalGraph;
+  readonly recipe?: never;
+}
+export type PreparedMeasurePlan = PreparedMeasureRecipePlan | PreparedMeasureGoalPlan;
 export interface PreparedMeasureTask {
   readonly status: 'ready';
   readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
   readonly question: MeasureQuestion;
   readonly context: ProofContext;
+  /** Authenticated source; retained discovery owns its growing definition domain. */
+  readonly source?: ProofSnapshot;
+  /** Compatibility payload for explicit finite proposal clients; production preparation leaves it empty. */
   readonly plans: readonly PreparedMeasurePlan[];
   readonly capability: {
     readonly generation?: import('../planning/goalConstructions').GoalConstructionDiagnostics;

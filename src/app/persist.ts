@@ -1,3 +1,4 @@
+import { encodeDocumentExport } from './documentPayload';
 import { parseStoredClassVariants } from './classVariantsCodec';
 import { tr } from '../i18n/messages';
 /**
@@ -85,6 +86,7 @@ import {
   type CenterView,
   type ClassVariantsSet,
   type DocumentEnvelope,
+  type ReadDocumentEnvelope,
   type DocumentState,
   type PresentationState,
   type StatementNode,
@@ -273,7 +275,8 @@ function definitionPlanePart(value: Record<string, unknown>, path: string, issue
 function offsetLengthPart(value: unknown, path: string, issues: Issues): OffsetLength | null {
   if (!isRecord(value)) return issues.error(path, tr('нужна длина: значение или две точки'));
   if (value.kind === 'to-point') {
-    if (!isString(value.from) || !isString(value.to)) return issues.error(path, tr('нужны две точки, расстояние между которыми задаёт длину'));
+    if (!isString(value.from) || !isString(value.to))
+      return issues.error(path, tr('нужны две точки, расстояние между которыми задаёт длину'));
     return { kind: 'to-point', from: value.from, to: value.to };
   }
   if (value.kind !== 'expr') return issues.error(`${path}.kind`, tr('длина задаётся значением или двумя точками'));
@@ -1735,6 +1738,15 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   //
   // A field added to this release joins that list, as with v18.
   29: (raw) => ({ ...raw, version: 30 }),
+  // v31 protects semantic school moves and local proof-replacement intent from older progress readers (D-076).
+  // Existing printed-step histories retain their exact version-one vocabulary for explicit fresh restoration.
+  30: (raw) => ({ ...raw, version: 31 }),
+  // School exploration may retain a bounded selected acyclic argument for fresh reconstruction.
+  31: (raw) => ({ ...raw, version: 32 }),
+  // v33 protects the selected intent's exact sibling-argument alias from older progress readers (D-076).
+  32: (raw) => ({ ...raw, version: 33 }),
+  // v34 protects source-owned selected arguments across the ordinary family binding languages (D-076).
+  33: (raw) => ({ ...raw, version: 34 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
@@ -2033,11 +2045,21 @@ export interface DocumentArchive {
   format: 'stereometry-archive';
   version: 1;
   exportedAt: string;
+  draft: ReadDocumentEnvelope | null;
+  scenes: ReadDocumentEnvelope[];
+}
+
+interface ParsedDocumentArchive extends Omit<DocumentArchive, 'draft' | 'scenes'> {
   draft: DocumentEnvelope | null;
   scenes: DocumentEnvelope[];
 }
 
 export function downloadJson(value: DocumentState | DocumentArchive, filename: string): void {
+  downloadRawJson(encodeDocumentExport(value), filename);
+}
+
+/** Recovery exports carry opaque bytes/data; a current codec must not repair them on the way out. */
+export function downloadRawJson(value: unknown, filename: string): void {
   const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -2051,7 +2073,7 @@ export function downloadJson(value: DocumentState | DocumentArchive, filename: s
 
 export type ImportedFile =
   | { kind: 'document'; document: DocumentState; warnings: DocumentIssue[] }
-  | { kind: 'archive'; archive: DocumentArchive; warnings: DocumentIssue[] };
+  | { kind: 'archive'; archive: ParsedDocumentArchive; warnings: DocumentIssue[] };
 
 /**
  * Reconciling the file's faces with the hull — only here, on import.
@@ -2110,7 +2132,8 @@ function parseEnvelope(raw: unknown, path: string, issues: Issues): DocumentEnve
   return envelopeDocument(parsed.document, { createdAt }, updatedAt);
 }
 
-export type ArchiveOutcome = { ok: true; archive: DocumentArchive; warnings: DocumentIssue[] } | { ok: false; errors: DocumentIssue[] };
+export type ArchiveOutcome =
+  { ok: true; archive: ParsedDocumentArchive; warnings: DocumentIssue[] } | { ok: false; errors: DocumentIssue[] };
 
 export function parseArchive(raw: unknown): ArchiveOutcome {
   const issues = new Issues();

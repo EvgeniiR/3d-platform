@@ -8,13 +8,16 @@ import { SECTION_AUTHORITY, sectionCapability } from '../rules/sectionSources';
 import { TraceBoundaryBuilder, contained, direction, member, nc, on, parallel } from './traceBoundaryBuilder';
 import type { SectionPlanner } from './types';
 const HALF = radDiv(RAD_ONE, radFromInt(2))!;
-export const tetrahedronMidpointSectionAreaPlanner: SectionPlanner = ({ base, context, question, route }) => {
+const tetrahedronMidpointSection = (
+  { base, context, question, route }: Parameters<SectionPlanner>[0],
+  boundaryOnly: boolean,
+): ReturnType<SectionPlanner> => {
   const cap = sectionCapability(base);
   if (
     cap?.family !== 'midpoint-section' ||
     cap.orbit !== 'tetrahedron-midpoint-square' ||
     figureCapabilities(base.figure)?.kind !== 'regular-tetrahedron' ||
-    question.kind !== 'section' ||
+    (!boundaryOnly && question.kind !== 'section') ||
     base.section?.kind !== question.kind ||
     base.section.plane !== question.plane ||
     route ||
@@ -46,6 +49,7 @@ export const tetrahedronMidpointSectionAreaPlanner: SectionPlanner = ({ base, co
   ]);
   b.online(L, [B, D]);
   const corner = b.finish('section.tetrahedron-midpoint-square.corners', [M, N, K, L]);
+  if (boundaryOnly) return [corner];
   const cycle = corner.cycle as Square;
   b.transitive([M, N], [B, C], [K, L]);
   b.transitive([N, K], [A, D], [M, L]);
@@ -138,3 +142,5 @@ export const tetrahedronMidpointSectionAreaPlanner: SectionPlanner = ({ base, co
     }),
   ];
 };
+export const tetrahedronMidpointSectionCorners: SectionPlanner = (input) => tetrahedronMidpointSection(input, true);
+export const tetrahedronMidpointSectionAreaPlanner: SectionPlanner = (input) => tetrahedronMidpointSection(input, false);

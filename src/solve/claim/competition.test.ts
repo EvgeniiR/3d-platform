@@ -13,7 +13,7 @@ import { isSchoolContinuationPlan, schoolPlanRootBlock } from './schoolRenderPla
 import type { RenderPlan, ReplayedProof } from './types';
 import { replay, searchLimits } from './replay';
 import { search } from './search';
-import { sectionInitialSlots } from './competitionSchedule';
+import { sectionConstructionSlots, sectionInitialSlots } from './competitionSchedule';
 import type { Claim, GoalProofPolicy, ProofContext, RenderPolicy, RuleBinding, RuleRegistry, SearchResult, SearchStats } from './types';
 
 // Search is deliberately cached: these tests exercise competition and real public replay, not enumeration.
@@ -420,6 +420,13 @@ describe('bounded immutable plan competition', () => {
     const skewed = ['direct', 'fan', 'direct', 'direct', 'fan'].map((searchClass) => ({ searchClass }));
     expect(sectionInitialSlots(skewed)).toBe(4);
     expect(sectionInitialSlots(skewed.slice(0, 3))).toBe(3);
+    const { a } = fixture();
+    const sameBoundary = ['fan', 'partition', 'projection', 'strip'].map((searchClass) => ({
+      ...a.plan,
+      searchClass,
+      searchApproach: 'one-boundary',
+    }));
+    expect(sectionConstructionSlots(sameBoundary)).toBe(4);
   });
 
   it('broadens only default section allocation while preserving explicit batches, engines and shared caller ceilings', () => {
@@ -485,6 +492,109 @@ describe('bounded immutable plan competition', () => {
     expect(result.attempts.map(({ allocatedLimits }) => allocatedLimits.proposals)).toEqual([20, 20, 20, 20]);
     expect(result.candidates?.unsearchedPlanIds).toEqual(['fan-1']);
     expect(result.stats.proposals).toBe(80);
+  });
+
+  it('gives independent section boundaries useful slices before sibling formulas and still reaches a rare projection', () => {
+    const { request, a } = fixture();
+    const snapshot = freezeSnapshot({ ...a.plan.snapshot, section: { kind: 'section', plane: 'base', goalCorners: [] } });
+    const alternate = freezeSnapshot({ ...snapshot, reservedNames: ['independent-boundary'] });
+    const plans = [
+      ...Array.from({ length: 20 }, (_, index) => ({
+        ...a.plan,
+        id: `fan-${String(index).padStart(2, '0')}`,
+        snapshot,
+        searchClass: 'fan',
+        searchApproach: 'trace-boundary',
+        searchOrigin: 'generated' as const,
+        searchPriority: index,
+      })),
+      {
+        ...a.plan,
+        id: 'structural',
+        snapshot: alternate,
+        searchClass: 'fan',
+        searchApproach: 'midpoint-boundary',
+        searchOrigin: 'declared' as const,
+        searchPriority: 100,
+      },
+      {
+        ...a.plan,
+        id: 'generated-midpoint-fan',
+        snapshot: alternate,
+        searchClass: 'fan',
+        searchApproach: 'midpoint-boundary',
+        searchOrigin: 'generated' as const,
+        searchPriority: 1,
+      },
+      { ...a.plan, id: 'projection', snapshot, searchClass: 'projection', searchApproach: 'trace-boundary', searchPriority: 1 },
+    ];
+    const limits = { proposals: 120, combinations: 120, expansions: 120, goals: 120 };
+    searchMock.mockImplementation(({ limits }) =>
+      missed({ proposals: limits!.proposals, combinations: limits!.combinations, expansions: limits!.expansions, goals: limits!.goals }),
+    );
+    for (const inventory of [plans, [...plans].reverse()]) {
+      const result = compete({ ...request, plans: inventory, teaching: { domain: 'section', weights: null }, limits });
+      expect(result.attempts.map(({ id }) => id)).toEqual(['fan-00', 'structural', 'projection']);
+      expect(result.attempts.map(({ allocatedLimits }) => allocatedLimits.combinations)).toEqual([40, 40, 40]);
+      expect(result.stats).toMatchObject(limits);
+      expect(result.candidates?.scheduling?.pendingFamilies).toEqual([]);
+      // Explicit batch experiments retain the ordinary technique order and the same caller ceilings.
+      const explicit = compete({
+        ...request,
+        plans: inventory,
+        teaching: { domain: 'section', weights: null },
+        limits,
+        candidateBatchSize: 3,
+      });
+      expect(explicit.attempts.map(({ id }) => id)).toEqual(['fan-00', 'projection', 'generated-midpoint-fan']);
+      expect(explicit.stats).toMatchObject(limits);
+    }
+  });
+
+  it('spends a boundary second slice on an unvisited technique before another generated copy of its original fan', () => {
+    const { request, a } = fixture();
+    const snapshot = freezeSnapshot({ ...a.plan.snapshot, section: { kind: 'section', plane: 'base', goalCorners: [] } });
+    const alternate = freezeSnapshot({ ...snapshot, reservedNames: ['another-boundary'] });
+    const plans = ['trace', 'midpoint'].flatMap((boundary) => [
+      ...['fan', 'partition', 'projection', 'strip'].map((searchClass, index) => ({
+        ...a.plan,
+        id: `${boundary}-${searchClass}`,
+        snapshot: boundary === 'trace' ? snapshot : alternate,
+        searchClass,
+        searchApproach: boundary,
+        searchOrigin: 'generated' as const,
+        searchPriority: index + (boundary === 'midpoint' ? 1 : 0),
+      })),
+      ...(boundary === 'midpoint'
+        ? [
+            {
+              ...a.plan,
+              id: 'original-midpoint-fan',
+              snapshot: alternate,
+              searchClass: 'fan',
+              searchApproach: boundary,
+              searchOrigin: 'declared' as const,
+              searchPriority: 100,
+            },
+          ]
+        : []),
+    ]);
+    const limits = { proposals: 120, combinations: 120, expansions: 120, goals: 120 };
+    searchMock.mockImplementation(({ limits }) =>
+      missed({ proposals: limits!.proposals, combinations: limits!.combinations, expansions: limits!.expansions, goals: limits!.goals }),
+    );
+    for (const inventory of [plans, [...plans].reverse()]) {
+      const result = compete({ ...request, plans: inventory, teaching: { domain: 'section', weights: null }, limits });
+      expect(result.attempts.map(({ id }) => id)).toEqual(['trace-fan', 'original-midpoint-fan', 'trace-partition', 'midpoint-projection']);
+      expect(result.attempts.map(({ allocatedLimits }) => allocatedLimits.combinations)).toEqual([30, 30, 30, 30]);
+      expect(result.stats).toMatchObject(limits);
+      expect(result.candidates?.unsearchedPlanIds).toEqual(
+        expect.arrayContaining(['midpoint-fan', 'midpoint-partition', 'trace-projection', 'trace-strip', 'midpoint-strip']),
+      );
+      expect(new Set([...result.attempts.map(({ id }) => id), ...result.candidates!.unsearchedPlanIds])).toEqual(
+        new Set(plans.map(({ id }) => id)),
+      );
+    }
   });
 
   it('keeps a zero candidate budget observable without searching or rejecting mathematical plans', () => {
@@ -1058,6 +1168,70 @@ it('distinguishes invalid proof, final-format rejection and incomplete teaching 
 });
 
 describe('engineering engine routing', () => {
+  it('defers an unknown target grammar without pruning its useful checked cooutput', () => {
+    const { request, a, rules } = fixture();
+    const registry = rules.map((rule) => (rule.id === direct.kind ? graphRule(direct, [R], [X, GOAL]) : rule));
+    const admitted = application(a.plan.snapshot, { kind: 'source.admit', source: 'edge' }, [], [R]);
+    const root = application(a.plan.snapshot, direct, [ref(admitted)], [X, GOAL]);
+    const payload = candidate([admitted, root]);
+    const certificate = { ...payload.candidate, root: ref(root, 1) };
+    const checked = replay(a.plan.snapshot, certificate, payload.store, registry, {}, fixtureAuthority, {
+      context: request.context,
+      goalPolicy: accept,
+    });
+    if (!checked.ok) throw Error(checked.error);
+    const delayed: CompetitionPlan = { ...a.plan, id: 'a-unknown-target', rules: registry, deferInitialSearch: true };
+    const plain = { ...a.plan, id: 'z-initial', rules: [...registry] };
+    searchMock.mockImplementation((r) =>
+      r.rules === registry
+        ? {
+            status: 'proved',
+            candidate: certificate,
+            store: payload.store,
+            proof: checked.proof,
+            renderPlan: buildRenderPlan(r.snapshot, checked.proof, registry, { policy: whole }),
+            stats: stats(),
+            search: 'exhausted',
+          }
+        : missed(),
+    );
+    const result = compete({ ...request, registry, plans: [delayed, plain] });
+    expect(result.status).toBe('proved');
+    if (result.status !== 'proved') throw Error(result.status);
+    expect(result.planId).toBe(delayed.id);
+    expect(searchMock.mock.calls.map(([r]) => r.rules)).toEqual([plain.rules, registry]);
+    expect(result.proof.root.output).toBe(1);
+    expect(result.proof.applications.at(-1)!.outputs).toEqual([X, GOAL]);
+    expect(result.candidates?.scheduling?.deferredInitialPlanIds).toEqual([delayed.id]);
+    searchMock.mockClear();
+    compete({ ...request, registry, plans: [delayed, plain], candidateBatchSize: 1 });
+    expect(searchMock).toHaveBeenCalledTimes(2);
+    expect(searchMock.mock.calls[0][0].rules).toBe(registry);
+  });
+
+  it('searches the ordinary tranche when every grammar has unknown target support', () => {
+    const { request } = fixture();
+    const plans = request.plans.map((plan) => ({ ...plan, deferInitialSearch: true as const }));
+    expect(compete({ ...request, plans }).status).toBe('proved');
+    expect(searchMock).toHaveBeenCalledTimes(2);
+    expect(searchMock.mock.calls.every(([r]) => r.limits!.proposals! <= searchLimits().proposals)).toBe(true);
+  });
+
+  it('extracts open goal programs through isolated inference workspaces while preserving the explicit compact control', () => {
+    const { request } = fixture();
+    const plans = request.plans.map((plan) => ({ ...plan, language: 'goal-graph' as const }));
+    expect(compete({ ...request, plans }).status).toBe('proved');
+    const defaults = searchMock.mock.calls.map(([r]) => r);
+    expect(defaults).toHaveLength(2);
+    expect(defaults[0].workspace).toBeDefined();
+    expect(defaults[0].workspace).not.toBe(defaults[1].workspace);
+    expect(defaults.every((r) => r.retainWorkspace === undefined)).toBe(true);
+    searchMock.mockClear();
+    expect(compete({ ...request, plans, engine: 'compact' }).status).toBe('proved');
+    expect(searchMock.mock.calls.every(([r]) => r.workspace === undefined)).toBe(true);
+    expect(searchMock.mock.calls.map(([r]) => r.limits)).toEqual(defaults.map((r) => r.limits));
+  });
+
   it('preserves compact nonsection defaults and accepts the explicit compact control', () => {
     const { request } = fixture();
     const ordinary = compete(request);

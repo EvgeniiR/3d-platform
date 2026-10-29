@@ -11,10 +11,11 @@ import { metricAffineLength, metricDivisionLength } from '../rules/elementaryMet
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { sourceAdmit } from '../rules/pilotSources';
 import { focusRules } from '../planning/focus';
-import type { PreparedAnglePlan, RuleDemand } from './types';
+import type { RuleDemand } from './types';
+import type { DistancePlan } from '../planning/goalPlan';
 
-const focusAngleRules = (prepared: PreparedAnglePlan, registry: readonly RuleSpec[]) =>
-  focusRules(prepared.snapshot, prepared.recipe.demands, registry, prepared.recipe.ruleIds, { finiteOnly: true });
+const focusAngleRules = (prepared: DistancePlan, registry: readonly RuleSpec[]) =>
+  focusRules(prepared.snapshot, prepared.recipe!.demands, registry, prepared.recipe!.ruleIds, { finiteOnly: true });
 
 function fixture(external = false) {
   const scene = templateScene('tetrahedron', { a: '3' });
@@ -29,13 +30,13 @@ function fixture(external = false) {
   const facts = Object.keys(snapshot.sources).flatMap((source) => checked(sourceAdmit, { kind: 'source.admit', source }));
   const length = (a: string, b: string) =>
     facts.find((claim) => claim.kind === 'length-sq' && claim.segment.includes(a) && claim.segment.includes(b))!;
-  const prepare = (demands: readonly RuleDemand[], ruleIds = demands.map((demand) => demand.binding.kind)): PreparedAnglePlan => ({
+  const prepare = (demands: readonly RuleDemand[], ruleIds = demands.map((demand) => demand.binding.kind)): DistancePlan => ({
     snapshot,
     recipe: { id: 'test.real-checked-demands', argument: 'geometry', auxiliaries: {}, planes: {}, witnesses: [], ruleIds, demands },
   });
   return { snapshot, checked, facts, length, prepare };
 }
-function proposals(rule: RuleSpec, snapshot: PreparedAnglePlan['snapshot'], claims: readonly Claim[], limit = 1000) {
+function proposals(rule: RuleSpec, snapshot: DistancePlan['snapshot'], claims: readonly Claim[], limit = 1000) {
   let spent = 0;
   const view: RuleView = { snapshot, facts: claims.map((claim) => ({ key: factKey(claim), claim })), spend: () => ++spent <= limit };
   return { proposals: [...rule.propose(view)], spent };

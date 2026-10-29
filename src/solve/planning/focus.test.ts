@@ -9,7 +9,7 @@ import { search } from '../claim/search';
 import type { Claim, FactEntry, FactRevision, RuleBinding, RuleSpec, RuleView } from '../claim/types';
 import { boundPremises, makeRule, matchingShape } from '../rules/pilotIncidence';
 import { metricPythagoras } from '../rules/pilotMetric';
-import { focusRules as inferRules } from './focus';
+import { continueFocusedRules, focusRules as inferRules } from './focus';
 const focusRules: typeof inferRules = (snapshot, demands, registry, ruleIds, options) =>
   inferRules(snapshot, demands, registry, ruleIds, { finiteOnly: true, ...options });
 
@@ -399,5 +399,28 @@ describe('finite focused proposal enumeration', () => {
     expect([...seen!.byKey!.keys()]).toEqual(seen!.facts.map((entry) => entry.key));
     expect(seen!.byShape).toBeUndefined();
     expect(seen!.factRevision).toBeUndefined();
+  });
+
+  it('uses checked continuation ports as compiler inventory without turning them into facts or broadening finite scripts', () => {
+    const known = { kind: 'length-sq' as const, segment: ['A', 'D'] as const };
+    const foreign: Claim = { ...known, value: q('1') };
+    let seen: readonly FactEntry[] = [];
+    const probe: RuleSpec = {
+      ...metricPythagoras,
+      *propose(view) {
+        seen = view.facts;
+      },
+    };
+    const focused = inferRules(snapshot, [], [probe], undefined, { goals: [{ kind: 'length-sq', segment: ['B', 'C'] }] });
+    const continued = continueFocusedRules(snapshot, focused, [known]);
+    collect(focused[0], entries([R, X, foreign]));
+    expect(seen.map((entry) => entry.key)).not.toContain(factKey(foreign));
+    collect(continued[0], entries([R, X, foreign]));
+    expect(seen.map((entry) => entry.key)).toContain(factKey(foreign));
+    collect(continued[0], []);
+    expect(seen).toEqual([]);
+    expect(continued[0].check).toBe(probe.check);
+    const finite = focusRules(snapshot, [{ binding, facts: [R] }], [probe]);
+    expect(continueFocusedRules(snapshot, finite, [known])[0].deferredDiscovery).toBeUndefined();
   });
 });

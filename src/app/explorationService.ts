@@ -1,3 +1,5 @@
+import { createExplorationTransport, createExplorationSearchTransport } from './solverRuntimeTransport';
+import { stableKey } from '../solve/claim/identity';
 import type { ExplorationCompletion, ExplorationFailure, ExplorationLanguage, ExplorationView } from '../solve/exploration/types';
 import { probeNativeSectionExploration } from '../solve/exploration/nativeSectionSupport';
 import { schoolProofExplorationHint } from './explorationAvailability';
@@ -14,6 +16,7 @@ import type {
   ExplorationCommand,
   ExplorationResponse,
   ExplorationSearchCommand,
+  ExplorationSearchControlCommand,
   ExplorationSearchResponse,
   ExplorationReplayAction,
   ExplorationUnsupportedReason,
@@ -22,6 +25,7 @@ import type {
   NativeExplorationRestoreIntent,
   SupportedExplorationLanguage,
   SupportedExplorationView,
+  SupportedExplorationCompletion,
 } from './explorationProtocol';
 import type { SchoolProofExplorationLanguage } from '../solve/exploration/schoolProofLanguage';
 import { stepBackTarget } from './explorationChain';
@@ -37,7 +41,7 @@ export interface ExplorationSnapshot<L extends ExplorationLanguage = Exploration
   readonly view: ExplorationView<L> | null;
   readonly root: string | null;
   readonly completion: ExplorationCompletion<L> | null;
-  readonly restoredSelection: ExplorationCompletion<NativeSectionExplorationLanguage> | null;
+  readonly restoredSelection: SupportedExplorationCompletion | null;
   readonly error: string | null;
   readonly rejection: ExplorationFailure | null;
   /**
@@ -45,6 +49,7 @@ export interface ExplorationSnapshot<L extends ExplorationLanguage = Exploration
    * having shown every way it could find.
    */
   readonly search: 'idle' | 'running' | 'stopped' | 'exhausted';
+  readonly searchStop?: 'not-started' | 'ceiling' | 'generator-limit' | 'error';
   /** The ways the search added at the shown goal since the teacher arrived at the shown state. */
   readonly searchFound: number;
   /** The ways of the shown goal added since the teacher's last command: the display marks them new. */
@@ -81,7 +86,7 @@ export interface ExplorationSearchWorker {
   onmessage: ((event: MessageEvent<ExplorationSearchResponse>) => void) | null;
   onerror: ((event: ErrorEvent) => void) | null;
   onmessageerror: ((event: MessageEvent) => void) | null;
-  postMessage(command: ExplorationSearchCommand): void;
+  postMessage(command: ExplorationSearchCommand | ExplorationSearchControlCommand): void;
   terminate(): void;
 }
 
@@ -110,10 +115,12 @@ export const idleExploration = <L extends ExplorationLanguage = ExplorationLangu
 type Operation = ExplorationSessionOperation;
 
 export interface ExplorationRestoreIntent {
+  readonly argument?: import('../solve/argumentSelection/types').StoredArgumentIntent;
   /** The stored language; a session of another language never satisfies this intent. */
   readonly profile?: SchoolProofExplorationLanguage['profile'];
   readonly history: readonly ExplorationReplayAction[];
   readonly activeGoal?: SchoolProofExplorationLanguage['goal'];
+  readonly selected?: import('./solutionProgressTypes').StoredSchoolProofExplorationProgress;
 }
 export type SavedExplorationIntent = ExplorationRestoreIntent | NativeExplorationRestoreIntent;
 
@@ -122,7 +129,7 @@ export type SavedExplorationIntent = ExplorationRestoreIntent | NativeExploratio
  * retries re-admit and re-perform the checked prefix rather than trusting a serialized view.
  */
 export function createExplorationService(
-  createWorker: () => ExplorationWorker = () => new Worker(new URL('./explorationWorker.ts', import.meta.url), { type: 'module' }),
+  createWorker: () => ExplorationWorker = createExplorationTransport,
   host: { readonly now?: () => number; readonly createSearchWorker?: () => ExplorationSearchWorker } = {},
 ) {
   let snapshot = idleExploration<SupportedExplorationLanguage>();
@@ -137,24 +144,26 @@ export function createExplorationService(
   let sequence = 0;
   let disposed = false;
   const now = host.now ?? (() => performance.timeOrigin + performance.now());
-  const createSearchWorker =
-    host.createSearchWorker ??
-    ((): ExplorationSearchWorker => new Worker(new URL('./explorationSearchWorker.ts', import.meta.url), { type: 'module' }));
+  const createSearchWorker = host.createSearchWorker ?? createExplorationSearchTransport;
 
-  // The search for further ways runs in its own worker. Its findings return here and reach the session as plain data,
-  // one small batch at a time, so a teacher's move waits at most for one batch of re-checks and never for a search.
+  // Further search owns an independently cancellable transport channel; migrated geometry shares the source's
+  // mathematical worker realm. Findings return as plain data in small batches for fresh session checks.
   interface SearchRecord {
     /** The next wave to run and the consecutive waves before it that added no method choice. */
     wave: number;
     quiet: number;
     phase: 'running' | 'stopped' | 'exhausted';
+    stop?: ExplorationSnapshot['searchStop'];
   }
   /** Proofs per adoption command: a teacher's move can wait only behind this many re-checks. */
   const ADOPTION_BATCH = 4;
   let searchWorker: ExplorationSearchWorker | null = null;
   let searchJob = 0;
+  let searchPaused = false;
+  let searchBinding: ExplorationSearchControlCommand | null = null;
   /** The state of the path being searched, its latest search specification, and what each searched path has reached. */
   let searchState: string | null = null;
+  let searchContext: string | null = null;
   let searchSpec: SchoolProofSearchJob | null = null;
   const records = new Map<string, SearchRecord>();
   let backlog: { readonly state: string; readonly job: number; readonly proofs: readonly SchoolProofTransfer[] }[] = [];
@@ -196,13 +205,14 @@ export function createExplorationService(
     const found = record?.found.size ?? 0;
     snapshot = {
       ...next,
+      searchStop: recordOf()?.stop,
       searchFound: found,
       searchNew: record && record.fresh.size ? [...record.fresh] : NO_WAYS,
       searchOutcome: found > 0 && (next.search === 'exhausted' || next.search === 'stopped') ? 'found' : 'none',
     };
     listeners.forEach((listener) => listener());
   };
-  /** Ends the running search worker; what the search has reached stays recorded, so it can resume. */
+  /** Discards an obsolete source/path frontier; a user pause keeps the worker instead. */
   const haltSearch = () => {
     if (searchWorker) {
       searchWorker.onmessage = null;
@@ -211,6 +221,13 @@ export function createExplorationService(
       searchWorker.terminate();
     }
     searchWorker = null;
+    searchBinding = null;
+    searchPaused = false;
+  };
+  const pauseSearch = () => {
+    if (!searchWorker || !searchBinding || searchPaused) return;
+    searchPaused = true;
+    searchWorker.postMessage({ ...searchBinding, type: 'pause' });
   };
   const stop = () => {
     if (optimizationTimer !== undefined) clearTimeout(optimizationTimer);
@@ -232,6 +249,7 @@ export function createExplorationService(
     records.clear();
     waysSeen.clear();
     searchState = null;
+    searchContext = null;
     searchSpec = null;
   };
   const fail = (error: unknown, finiteStop: ExplorationSnapshot['optimizationStop'] = 'worker-error') => {
@@ -321,6 +339,7 @@ export function createExplorationService(
     if (
       !view ||
       view.status !== 'complete' ||
+      view.outline?.nodes.some((node) => node.goal.id === view.activeGoal?.id && node.status === 'proved') ||
       snapshot.completion ||
       snapshot.status !== 'supported' ||
       snapshot.busy ||
@@ -332,7 +351,7 @@ export function createExplorationService(
     send({ type: 'complete', state: view.state.id });
   };
   const wanted = () => tabVisible && (surfaceOpen || snapshot.restoring);
-  const recordOf = () => (searchState === null ? undefined : records.get(searchState));
+  const recordOf = () => (searchContext === null ? undefined : records.get(searchContext));
   /** What the card shows of the search: it keeps looking until the last found batch is adopted. */
   const shownSearch = (): ExplorationSnapshot['search'] => {
     const record = recordOf();
@@ -340,7 +359,7 @@ export function createExplorationService(
     if (record.phase === 'exhausted' && (adopting || backlog.length || deferred)) return 'running';
     return record.phase;
   };
-  /** Follows the session's active state: a new state starts (or resumes) its own search, the same state keeps its search. */
+  /** A path and a focused replacement goal own separate bounded searches; adoption does not reset their progress. */
   const trackSearch = (stateId: string, spec: SchoolProofSearchJob | null | undefined): ExplorationSnapshot['search'] => {
     if (mode !== 'synchronous') return 'idle';
     searchSpec = spec ?? null;
@@ -348,14 +367,23 @@ export function createExplorationService(
       haltSearch();
       backlog = [];
       searchState = null;
+      searchContext = null;
       return 'idle';
     }
-    if (searchState !== stateId) {
+    const context = stableKey({ state: stateId, replacement: spec.replacement ?? null });
+    if (searchContext !== context) {
       // A path change ends the search of the old path; what it found for it is stale.
       haltSearch();
-      backlog = backlog.filter((item) => item.state === stateId);
+      backlog = [];
       searchState = stateId;
-      if (!records.has(stateId)) records.set(stateId, { wave: 1, quiet: 0, phase: 'running' });
+      searchContext = context;
+      if (!records.has(context))
+        records.set(context, {
+          wave: 1,
+          quiet: 0,
+          phase: snapshot.restoring ? 'running' : 'stopped',
+          ...(snapshot.restoring ? {} : { stop: 'not-started' }),
+        });
     }
     return shownSearch();
   };
@@ -377,7 +405,7 @@ export function createExplorationService(
       return;
     }
     const shown = shownSearch();
-    if (shown !== snapshot.search) publish({ ...snapshot, search: shown });
+    if (shown !== snapshot.search || record?.stop !== snapshot.searchStop) publish({ ...snapshot, search: shown });
   };
   /** Sends the next found batch to the session when it is free for it. */
   const flushBacklog = () => {
@@ -410,38 +438,61 @@ export function createExplorationService(
       flushBacklog();
       return;
     }
-    // A finished or failed search has shown every way it could find; a failing search never fails the session.
+    // A resource pause retains its pending producer; a completed or failed producer releases its worker.
     if (data.type === 'finished') {
       record.wave = data.wave;
       record.quiet = data.quiet;
     }
-    haltSearch();
-    record.phase = 'exhausted';
+    if (data.type === 'finished' && data.end === 'ceiling') pauseSearch();
+    else haltSearch();
+    record.phase = data.type === 'finished' && data.end === 'exhausted' ? 'exhausted' : 'stopped';
+    record.stop = data.type === 'finished' && data.end !== 'exhausted' ? data.end : data.type === 'error' ? 'error' : undefined;
     refreshSearch();
   };
   /** Starts, or resumes where it was left, the search of the active path when it is wanted and nothing runs. */
   const maybeSearch = () => {
     const record = recordOf();
-    if (disposed || searchWorker || !record || record.phase !== 'running' || !searchSpec || searchState === null) return;
-    if (!request || !transportView || snapshot.status !== 'supported' || !wanted()) return;
+    if (disposed || !record || record.phase !== 'running' || !searchSpec || searchState === null) return;
+    if (!wanted()) {
+      pauseSearch();
+      return;
+    }
+    if (!request || !transportView || snapshot.status !== 'supported') return;
+    if (searchWorker) {
+      if (searchPaused && searchBinding) {
+        searchPaused = false;
+        searchWorker.postMessage({ ...searchBinding, type: 'resume' });
+      }
+      return;
+    }
     const original = request,
       generation = epoch,
       job = ++searchJob,
-      state = searchState;
+      state = searchState,
+      context = searchContext;
     let created: ExplorationSearchWorker;
     try {
       created = createSearchWorker();
     } catch {
-      record.phase = 'exhausted';
+      record.phase = 'stopped';
+      record.stop = 'error';
       refreshSearch();
       return;
     }
     searchWorker = created;
-    const current = () => !disposed && searchWorker === created && request === original && epoch === generation && searchState === state;
+    searchBinding = { type: 'pause', key: original.key, epoch: generation, job };
+    const current = () =>
+      !disposed &&
+      searchWorker === created &&
+      request === original &&
+      epoch === generation &&
+      searchState === state &&
+      searchContext === context;
     const ended = () => {
       if (!current()) return;
       haltSearch();
-      record.phase = 'exhausted';
+      record.phase = 'stopped';
+      record.stop = 'error';
       refreshSearch();
     };
     created.onmessage = ({ data }) => {
@@ -530,6 +581,8 @@ export function createExplorationService(
               ...envelope,
               request: original,
               resume: prefix,
+              selected: saved?.selected,
+              ...(saved?.argument ? { argument: saved.argument } : {}),
               focus: saved?.activeGoal,
             };
     if (finite || nativeBudget) {
@@ -639,6 +692,10 @@ export function createExplorationService(
               fail('Exploration response does not belong to this session');
               return;
             }
+            if (data.restoredSelection && (data.restoring || stableKey(data.restoredSelection.binding) !== stableKey(binding))) {
+              fail('Selected argument does not belong to this session');
+              return;
+            }
             transportView = data.view;
             if (!data.restoring) pendingRestoreIntent = null;
             adopting = false;
@@ -648,6 +705,7 @@ export function createExplorationService(
               status: 'supported',
               busy: false,
               restoring: data.restoring,
+              restoredSelection: data.restoredSelection ?? snapshot.restoredSelection,
               view: data.restoring && snapshot.view ? snapshot.view : data.view,
               root: data.root ?? (data.view.history.length === 0 ? data.view.state.id : snapshot.root),
               completion: null,
@@ -664,11 +722,12 @@ export function createExplorationService(
               return;
             }
             adopting = false;
-            const record = searchState === null ? undefined : records.get(searchState);
+            const record = recordOf();
             if (data.saturated && record) {
-              // The session's own accounting reached a ceiling: nothing more can join, so the search has nothing left to do.
-              record.phase = 'exhausted';
-              haltSearch();
+              // The receiving session is full; keep the source-bound frontier paused until its context is discarded.
+              record.phase = 'stopped';
+              record.stop = 'ceiling';
+              pauseSearch();
               backlog = [];
             }
             let search = snapshot.search;
@@ -683,17 +742,23 @@ export function createExplorationService(
                 fail('Exploration response does not belong to this session');
                 return;
               }
+              if (data.restoredSelection && (data.restoring || stableKey(data.restoredSelection.binding) !== stableKey(binding))) {
+                fail('Selected argument does not belong to this session');
+                return;
+              }
               transportView = data.view;
               if (!data.restoring) pendingRestoreIntent = null;
               search = trackSearch(data.view.state.id, data.search ?? null);
               publish({
                 ...snapshot,
                 restoring: data.restoring,
+                restoredSelection: data.restoredSelection ?? snapshot.restoredSelection,
                 view: data.restoring && snapshot.view ? snapshot.view : data.view,
                 search,
               });
             }
             continueSearching();
+            autoComplete();
             break;
           }
           case 'completed': {
@@ -970,15 +1035,17 @@ export function createExplorationService(
       const record = recordOf();
       if (!record || record.phase !== 'running') return false;
       record.phase = 'stopped';
-      haltSearch();
+      record.stop = undefined;
+      pauseSearch();
       refreshSearch();
       return true;
     },
     /** The teacher lets a stopped search go on from where it stopped. */
     resumeSearch() {
       const record = recordOf();
-      if (!record || record.phase !== 'stopped') return false;
+      if (!record || record.phase !== 'stopped' || (record.stop && record.stop !== 'not-started')) return false;
       record.phase = 'running';
+      record.stop = undefined;
       maybeSearch();
       refreshSearch();
       return true;
@@ -990,7 +1057,7 @@ export function createExplorationService(
     attend(open: boolean, visible: boolean) {
       surfaceOpen = open;
       tabVisible = visible;
-      if (!wanted()) haltSearch();
+      if (!wanted()) pauseSearch();
       else maybeSearch();
     },
     focus(goal: string) {

@@ -14,7 +14,7 @@ import type { PartRole, Square } from '../claim/types';
 import { partsOutcome, PARTS_ACTIVATION_ENABLED } from '../partsPublic';
 import { pyramidCut, pyramidPartVertices } from '../rules/pyramidParts';
 import { partSourceAuthority } from './authority';
-import { preparePartVolume } from './prepare';
+import { preparePartSource } from './prepare';
 import { PART_RULES } from './registry';
 import { solvePartVolume, partGoalPolicy } from './solve';
 import type { PartSolveInput } from './types';
@@ -197,9 +197,9 @@ describe('square pyramid selected-volume family', () => {
       for (const h of ['1', '3'])
         for (const t of ['1/5', '1/3', '1/2', '2/3', '4/5']) {
           const f = fixture(a, h, t),
-            task = preparePartVolume('solid-volume-ratio', f.input('small', 'remainder'));
+            task = preparePartSource('solid-volume-ratio', f.input('small', 'remainder'));
           if (task.status !== 'ready') throw Error('Strict common cut rejected');
-          const snapshot = task.plans[0].snapshot,
+          const snapshot = task.snapshot,
             divisions = Object.values(snapshot.sources)
               .map((s) => s.claim)
               .filter((c) => c.kind === 'division');
@@ -216,7 +216,7 @@ describe('square pyramid selected-volume family', () => {
     for (const t of ['0', '1', '-1/3', '4/3', '1/2']) {
       const f = fixture();
       f.scene.points.find((p) => p.id === 'F')!.def = { kind: 'on-line', a: 'S', b: 'B', t };
-      expect(preparePartVolume('solid-volume-ratio', f.input('small', 'remainder')).status).not.toBe('ready');
+      expect(preparePartSource('solid-volume-ratio', f.input('small', 'remainder')).status).not.toBe('ready');
     }
     for (const mutation of ['duplicate', 'wrong', 'coordinates', 'interior'] as const) {
       const f = fixture();
@@ -225,12 +225,12 @@ describe('square pyramid selected-volume family', () => {
       else
         f.scene.points.find((p) => p.id === 'E')!.def =
           mutation === 'coordinates' ? { kind: 'coords', x: '0', y: '0', z: '6' } : { kind: 'on-line', a: 'S', b: 'C', t: '1/3' };
-      expect(preparePartVolume('solid-volume-ratio', f.input('small', 'remainder')).status).not.toBe('ready');
+      expect(preparePartSource('solid-volume-ratio', f.input('small', 'remainder')).status).not.toBe('ready');
     }
   }, 60000);
 });
 function prepareQuestion(input: PartSolveInput) {
-  const task = preparePartVolume('solid-volume', input);
+  const task = preparePartSource('solid-volume', input);
   if (task.status !== 'ready') throw Error('Missing task');
   return task.question;
 }

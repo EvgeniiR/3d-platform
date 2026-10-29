@@ -163,6 +163,10 @@ describe('paid section corner role admission', () => {
       y: Claim = { kind: 'on-line', point: 'Y', line: ['C', 'D'] };
     expect(existence(snapshot, ['X', 'Y'], [x, y])).toEqual([x, y]);
     expect(existence(snapshot, ['X'], [])).toBeNull();
-    expect(existence(snapshot, ['X'], [{ kind: 'on-line', point: 'X', line: ['B', 'D'] }])).toBeNull();
+    // Both incidences are checked cooutputs of the same meet introduction; an unrelated line is not a meet witness.
+    expect(existence(snapshot, ['X'], [{ kind: 'on-line', point: 'X', line: ['B', 'D'] }])).toEqual([
+      { kind: 'on-line', point: 'X', line: ['B', 'D'] },
+    ]);
+    expect(existence(snapshot, ['X'], [{ kind: 'on-line', point: 'X', line: ['A', 'B'] }])).toBeNull();
   });
 });

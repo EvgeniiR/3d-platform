@@ -5,6 +5,7 @@
  * midpoints and the lengths a step reads fold into the step that first uses them.
  */
 import { definePresentation } from '../presentationView';
+import { medianPlaneDistance } from '../medianPlaneDistance';
 import { fitting, joinWhileFits } from './stepFit';
 
 const GROUNDS = ['perpendicular.planes', 'perpendicular.two-directions', 'perpendicular.three'] as const;
@@ -17,6 +18,8 @@ export const distancePointPlane = definePresentation({
     const rows = view.rows,
       feet = view.apps(...FEET);
     if (!rows || !feet.length || !view.apps(...GROUNDS).length) return null;
+    // A single checked median and normal criterion have one shared bounded mathematical paragraph in both distance renderers.
+    if (medianPlaneDistance(view.proof) && rows(view.proof.applications) <= 9) return [view.proof.applications.map((app) => app.id)];
     // What the perpendicularity of the dropped line stands on (an isosceles median, a regular side's altitude) is stated before it.
     const ancestors = new Set<string>(),
       queue = [...feet];

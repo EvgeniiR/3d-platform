@@ -1,3 +1,4 @@
+import { encodeDocumentPayload } from './documentPayload';
 import { tr } from '../i18n/messages';
 /**
  * A link to a scene.
@@ -124,7 +125,7 @@ export function shareUrlById(shareId: string): string {
 }
 
 export function shareUrlEmbedded(document: DocumentState): string {
-  return `${base()}#s=${toBase64Url(JSON.stringify(document))}`;
+  return `${base()}#s=${toBase64Url(JSON.stringify(encodeDocumentPayload(document)))}`;
 }
 
 export type IncomingShare =

@@ -343,4 +343,4 @@ export function classifyTetra(ctx: GridContext, corners: readonly Vec[]): GridCl
 }
 
 export type { Line, Plane };
-export { lineOfRefs, lineThrough };
+export { lineOfRefs };

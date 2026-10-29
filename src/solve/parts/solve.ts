@@ -1,13 +1,12 @@
 /** One bounded competition with original body authority and a request-bound semantic root. */
 import { radEq } from '../../math/rad';
-import { compete, ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import type { CompetitionCertificate, CompetitionResult } from '../claim/competition';
 import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import { factKey, immutable, stableKey } from '../claim/identity';
 import type { GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
-import { focusRules } from '../planning/focus';
 import type { Solution } from '../types';
 import { partConfiguration, partSourceAuthority } from './authority';
-import { preparePartVolume } from './prepare';
+import { preparePartSource } from './prepare';
 import { PART_RULES } from './registry';
 import { createPartRenderPolicy } from './renderPolicy';
 import { renderPartSolution } from './templates';
@@ -18,8 +17,12 @@ import {
   type PartQuestion,
   type PartSolveInput,
   type PartValue,
-  type PreparedPartTask,
+  type PreparedPartSource,
 } from './types';
+import { solveOrdinaryFamily } from '../claim/ordinaryFamily';
+import { partGoalPattern } from './discovery';
+import { partQuestionMathematics } from '../rules/partRoles';
+import { ordinarySourceChecks } from '../rules/ordinarySourceChecks';
 export { requestedPartValue } from './value';
 
 export interface PartSolveOptions {
@@ -28,7 +31,7 @@ export interface PartSolveOptions {
   readonly candidateBudget?: number;
 }
 export type PartOutcome = (
-  | Exclude<PartPreparation, PreparedPartTask>
+  | Exclude<PartPreparation, PreparedPartSource>
   | Exclude<CompetitionResult<PartValue>, { status: 'proved' }>
   | (CompetitionCertificate<PartValue> & {
       readonly status: 'proved';
@@ -40,13 +43,13 @@ export type PartOutcome = (
       readonly visibleSteps: number;
     })
   | (CompetitionCertificate<PartValue> & { readonly status: 'render-error'; readonly reason: 'presentation'; readonly error: string })
-) & { readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[] };
+) & { readonly ordinary?: import('../claim/ordinaryFamily').OrdinaryFamilyDiagnostics };
 
 export function partGoalPolicy(snapshot: ProofSnapshot, question: PartQuestion): GoalProofPolicy {
   const target = immutable(question),
     id = snapshot.id;
   return Object.freeze<GoalProofPolicy>({
-    id: `parts-root:${stableKey({ id, target })}`,
+    id: `parts-root:${stableKey({ id, target: partQuestionMathematics(target) })}`,
     accept(candidate, proof) {
       if (candidate.id !== id || proof.snapshot !== id || proof.context.method !== 'synthetic') return false;
       const configuration = partConfiguration(candidate, target),
@@ -70,47 +73,40 @@ export function partGoalPolicy(snapshot: ProofSnapshot, question: PartQuestion):
 }
 const SURFACE_GOALS = 24;
 export function solvePartVolume(kind: PartKind, input: PartSolveInput, options: PartSolveOptions = {}): PartOutcome {
-  const task = preparePartVolume(kind, input);
-  return task.status === 'ready' ? solvePreparedPartVolume(task, options) : task;
+  const task = preparePartSource(kind, input);
+  return task.status === 'ready' ? solvePreparedPartSource(task, options) : task;
 }
-export function solvePreparedPartVolume(task: PreparedPartTask, options: PartSolveOptions = {}): PartOutcome {
-  if (task.context.method !== 'synthetic') return { status: 'outside-framework', reason: 'method' };
-  if (
-    !task.plans.length ||
-    new Set(task.plans.map((plan) => plan.recipe.id)).size !== task.plans.length ||
-    task.plans.some(
-      ({ snapshot, recipe }) =>
-        !partConfiguration(snapshot, task.question) || recipe.demands.some((demand) => !recipe.ruleIds.includes(demand.binding.kind)),
-    )
-  )
-    return { status: 'invalid-input', reason: 'definitions' };
-  const registry = options.rules ?? PART_RULES,
-    policy = createPartRenderPolicy(task.plans.map((plan) => plan.snapshot));
-  const searched = compete<PartValue>({
-    plans: task.plans.map(({ recipe, snapshot }) => ({
-      id: recipe.id,
-      ...(task.question.kind === 'solid-surface-area' || task.question.kind === 'polyhedron-kind'
-        ? {}
-        : { requiredChapters: ['volumes' as const] }),
-      snapshot,
-      rules: focusRules(snapshot, recipe.demands, registry, recipe.ruleIds),
-      goal: (claim) => requestedPartValue(task.question, claim) !== null,
-      goalPolicy: partGoalPolicy(snapshot, task.question),
-    })),
+/** Production selected-body solving owns one authenticated source and an open theorem language. */
+export function solvePreparedPartSource(task: PreparedPartSource, options: PartSolveOptions = {}): PartOutcome {
+  const registry = options.rules ?? PART_RULES;
+  const searched = solveOrdinaryFamily<PartValue>({
+    task: {
+      owner: 'ordinary.selected-body.acyclic-v1',
+      source: task.snapshot,
+      context: task.context,
+      goal: partGoalPattern(task.question, task.configuration),
+    },
+    rules: registry,
+    authority: partSourceAuthority(task.question),
+    goalPolicy: (snapshot) => partGoalPolicy(snapshot, task.question),
+    renderPolicy: (snapshot) => createPartRenderPolicy([snapshot]),
+    stableChecks: [
+      ...ordinarySourceChecks(registry),
+      ...PART_RULES.filter(
+        (rule) =>
+          (rule.id === 'volume.pyramid-whole' || rule.id === 'volume.pyramid-cut' || rule.id === 'structure.box-centre-frame') &&
+          registry.some((current) => current.id === rule.id && current.check === rule.check),
+      ).map((rule) => rule.check),
+    ],
     teaching: { domain: 'selected-volume' },
     candidateBudget: options.candidateBudget,
-    context: task.context,
-    authority: partSourceAuthority(task.question),
-    registry,
-    renderPolicy: policy,
     limits: {
       ...options.limits,
       auxiliaries: Math.min(options.limits?.auxiliaries ?? 3, 3),
       goalCorners: 0,
-      // A face sum has many equal-valued derivations of its lengths; the first few rank by cost, all would be printed.
       ...(task.question.kind === 'solid-surface-area' ? { goals: Math.min(options.limits?.goals ?? SURFACE_GOALS, SURFACE_GOALS) } : {}),
     },
-    readValue: (_plan, claim) => requestedPartValue(task.question, claim),
+    readValue: (claim) => requestedPartValue(task.question, claim),
     equalValues: (a, b) =>
       'squared' in a && 'squared' in b
         ? radEq(a.squared, b.squared)
@@ -119,24 +115,19 @@ export function solvePreparedPartVolume(task: PreparedPartTask, options: PartSol
           : 'terms' in a && 'terms' in b
             ? stableKey(a.terms) === stableKey(b.terms)
             : 'family' in a && 'family' in b && a.family === b.family && a.n === b.n,
-    finalize: (plan, proof, renderPlan) =>
+    finalize: (snapshot, proof, plan) =>
       finalizePresentation(
-        renderPartSolution(plan.snapshot, proof, registry, task.question, policy, ordinaryRenderPlan(renderPlan)),
+        renderPartSolution(snapshot, proof, registry, task.question, createPartRenderPolicy([snapshot]), plan),
         proof,
-        plan.snapshot,
+        snapshot,
       ),
     gaps: presentationGaps,
   });
-  const found = {
-    ...searched,
-    generation: task.generation,
-    ...(searched.status === 'proved' && task.generation?.some((stage) => stage.capHit) ? { search: 'bounded' as const } : {}),
-  };
-  if (found.status !== 'proved') return found;
+  if (searched.status !== 'proved') return searched;
   try {
-    const result = found.finalized as Finalized<ReturnType<typeof renderPartSolution>>;
+    const result = searched.finalized as Finalized<ReturnType<typeof renderPartSolution>>;
     return {
-      ...found,
+      ...searched,
       finish: 'semantic-proof',
       solution: result.solution,
       rendered: result.rendered,
@@ -145,6 +136,6 @@ export function solvePreparedPartVolume(task: PreparedPartTask, options: PartSol
       visibleSteps: result.solution.steps.length,
     };
   } catch (error) {
-    return { ...found, status: 'render-error', reason: 'presentation', error: error instanceof Error ? error.message : String(error) };
+    return { ...searched, status: 'render-error', reason: 'presentation', error: error instanceof Error ? error.message : String(error) };
   }
 }

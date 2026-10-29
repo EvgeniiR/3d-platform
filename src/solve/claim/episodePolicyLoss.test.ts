@@ -76,7 +76,12 @@ function compareNative(native: NativeEpisodeAlternatives, locale: AppLocale) {
       authority: manifest.authority,
       fact: manifest.rootFact,
       objective() {
-        const objective = teachingObjective({ context: workspace.context, registry: workspace.registry, plans: [plan], weights: SECTION_TEACHING_WEIGHTS });
+        const objective = teachingObjective({
+          context: workspace.context,
+          registry: workspace.registry,
+          plans: [plan],
+          weights: SECTION_TEACHING_WEIGHTS,
+        });
         const ledger: Ledger = { objective, classifiedBeforeConstruction: membership.length, ratings: [] };
         ledgers.push(ledger);
         return {

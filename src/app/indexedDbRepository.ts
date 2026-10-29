@@ -1,6 +1,7 @@
+import { encodeOutboxOperation } from './documentPayload';
 import { tr } from '../i18n/messages';
 import type { AppLocale } from '../i18n/locale';
-import { envelopeDocument, type DocumentEnvelope, type DocumentState } from './document';
+import { envelopeDocument, type DocumentEnvelope, type ReadDocumentEnvelope, type DocumentState } from './document';
 import type { DraftHistoryRecord } from './history';
 import {
   isAccountPersistenceScope,
@@ -31,11 +32,13 @@ import {
   putDraftOperation,
   putOperation,
   recoveryView,
+  readOutboxOperation,
   rejectedEntry,
   resolveDurability,
   retryOperation,
   sceneTitleKey,
   storedTitleKey,
+  storedEnvelope,
   unreadableOrder,
   usedTitleKeys,
   type NewOutboxOperation,
@@ -64,11 +67,11 @@ function unreadableRange(scope: PersistenceScope): IDBKeyRange {
   return IDBKeyRange.bound([scope, UNREADABLE_PREFIX], [scope, `${UNREADABLE_PREFIX}￿`]);
 }
 
-type StoredDraft = { scope: PersistenceScope; key: string; value: DocumentEnvelope; synced?: CloudSyncPoint };
-type StoredUnreadable = { scope: PersistenceScope; key: string; value: DocumentEnvelope; shelvedAt: string };
+type StoredDraft = { scope: PersistenceScope; key: string; value: DocumentEnvelope<unknown>; synced?: CloudSyncPoint };
+type StoredUnreadable = { scope: PersistenceScope; key: string; value: DocumentEnvelope<unknown>; shelvedAt: string };
 type StoredDraftHistory = { scope: PersistenceScope; key: string; value: DraftHistoryRecord };
-type StoredRecovery = DocumentEnvelope & { scope: PersistenceScope; recoveryId: string };
-type StoredOutbox = OutboxOperation & { scope: PersistenceScope };
+type StoredRecovery = DocumentEnvelope<unknown> & { scope: PersistenceScope; recoveryId: string };
+type StoredOutbox = OutboxOperation<DocumentEnvelope<unknown>> & { scope: PersistenceScope };
 type StoredRejected = RejectedOperation & { scope: PersistenceScope };
 type StoredCursor = { scope: PersistenceScope; seq: number };
 /**
@@ -76,23 +79,23 @@ type StoredCursor = { scope: PersistenceScope; seq: number };
  * fields are derived and local: they are not part of the document or the envelope and do not
  * leave the device.
  */
-type StoredScene = DocumentEnvelope & { scope: PersistenceScope; titleKey: string; synced?: CloudSyncPoint };
+type StoredScene = DocumentEnvelope<unknown> & { scope: PersistenceScope; titleKey: string; synced?: CloudSyncPoint };
 
 function toStoredScene(scope: PersistenceScope, envelope: DocumentEnvelope, synced?: CloudSyncPoint): StoredScene {
-  return { ...envelope, scope, titleKey: storedTitleKey(envelope), ...(synced === undefined ? {} : { synced }) };
+  return { ...storedEnvelope(envelope), scope, titleKey: storedTitleKey(envelope), ...(synced === undefined ? {} : { synced }) };
 }
 
-function fromStoredScene(scene: StoredScene | DocumentEnvelope): DocumentEnvelope {
+function fromStoredScene(scene: StoredScene | DocumentEnvelope<unknown>): DocumentEnvelope<unknown> {
   const { scope: _scope, titleKey: _titleKey, synced: _synced, ...envelope } = scene as StoredScene;
   return envelope;
 }
 
-function fromStoredRecovery(recovery: StoredRecovery): DocumentEnvelope {
+function fromStoredRecovery(recovery: StoredRecovery): DocumentEnvelope<unknown> {
   const { scope: _scope, recoveryId: _recoveryId, ...envelope } = recovery;
   return envelope;
 }
 
-function recoveryKey(envelope: DocumentEnvelope): string {
+function recoveryKey(envelope: DocumentEnvelope<unknown>): string {
   return `${envelope.updatedAt}:${envelope.documentId}:${envelope.revision}`;
 }
 
@@ -127,12 +130,12 @@ function openTransaction(
 }
 
 /** Puts a document on the recovery shelf by the rules of `planRecoveryShelving`. */
-async function shelveRecovery(store: IDBObjectStore, scope: PersistenceScope, envelope: DocumentEnvelope): Promise<void> {
+async function shelveRecovery(store: IDBObjectStore, scope: PersistenceScope, envelope: DocumentEnvelope<unknown>): Promise<void> {
   const scoped = (await request(store.getAll() as IDBRequest<StoredRecovery[]>)).filter((item) => item.scope === scope);
   const plan = planRecoveryShelving(scoped, envelope);
   if (!plan) return;
   for (const stale of plan.remove) store.delete([scope, stale.recoveryId]);
-  if (plan.saved) store.put({ ...plan.saved, scope, recoveryId: recoveryKey(plan.saved) } satisfies StoredRecovery);
+  if (plan.saved) store.put({ ...storedEnvelope(plan.saved), scope, recoveryId: recoveryKey(plan.saved) } satisfies StoredRecovery);
 }
 
 /**
@@ -148,14 +151,14 @@ async function shelveRecovery(store: IDBObjectStore, scope: PersistenceScope, en
 async function shelveUnreadableDraft(
   store: IDBObjectStore,
   scope: PersistenceScope,
-  envelope: DocumentEnvelope,
+  envelope: DocumentEnvelope<unknown>,
   now: string,
 ): Promise<void> {
   const rows = await request(store.getAll(unreadableRange(scope)) as IDBRequest<StoredUnreadable[]>);
   const shelved = rows.map((row) => ({ row, envelope: row.value, shelvedAt: row.shelvedAt }));
   const plan = planUnreadableShelving(shelved, { envelope, shelvedAt: now });
   if (!plan) return;
-  store.put({ scope, key: unreadableKey(envelope.documentId), value: envelope, shelvedAt: now } satisfies StoredUnreadable);
+  store.put({ scope, key: unreadableKey(envelope.documentId), value: storedEnvelope(envelope), shelvedAt: now } satisfies StoredUnreadable);
   for (const extra of plan.remove) store.delete([scope, extra.row.key]);
 }
 
@@ -167,7 +170,7 @@ async function queue(outbox: IDBObjectStore, scope: PersistenceScope, operation:
       if (queued.scope === scope && isSupersededByDraft(queued)) outbox.delete(queued.id);
     }
   }
-  outbox.add({ scope, ...operation });
+  outbox.add({ scope, ...encodeOutboxOperation(operation) });
 }
 
 export class IndexedDbSceneRepository implements SceneRepository {
@@ -212,7 +215,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
    * that cannot take the copy fails the read, and a failed read stops autosave — so the
    * row survives a full disk instead of being overwritten by the work that follows it.
    */
-  async getDraft(): Promise<DocumentEnvelope | null> {
+  async getDraft(): Promise<ReadDocumentEnvelope | null> {
     const db = await this.open();
     const { tx, done } = openTransaction(db, 'draft', 'readwrite');
     const store = tx.objectStore('draft');
@@ -225,7 +228,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
     return checked;
   }
 
-  async listUnreadableDrafts(): Promise<DocumentEnvelope[]> {
+  async listUnreadableDrafts(): Promise<ReadDocumentEnvelope[]> {
     const db = await this.open();
     const tx = db.transaction('draft', 'readonly');
     const all = await request(tx.objectStore('draft').getAll(unreadableRange(this.scope)) as IDBRequest<StoredUnreadable[]>);
@@ -260,7 +263,12 @@ export class IndexedDbSceneRepository implements SceneRepository {
     const store = tx.objectStore('draft');
     const current = await request(store.get([this.scope, DRAFT_KEY]) as IDBRequest<StoredDraft | undefined>);
     const envelope = envelopeDocument(document, current?.value);
-    store.put({ scope: this.scope, key: DRAFT_KEY, value: envelope, synced: current?.synced } satisfies StoredDraft);
+    store.put({
+      scope: this.scope,
+      key: DRAFT_KEY,
+      value: storedEnvelope(envelope),
+      synced: current?.synced,
+    } satisfies StoredDraft);
     if (this.isAccount) await queue(tx.objectStore('outbox'), this.scope, putDraftOperation(envelope));
     await done;
     return envelope;
@@ -277,20 +285,25 @@ export class IndexedDbSceneRepository implements SceneRepository {
     // The confirmed point belongs to the **row** of the cloud draft, not to the document in it:
     // opening another document replaces the content of the same row with one write and one `seq`
     // shift. Resetting it here would declare one's own edit someone else's.
-    drafts.put({ scope: this.scope, key: DRAFT_KEY, value: envelope, synced: current?.synced } satisfies StoredDraft);
+    drafts.put({
+      scope: this.scope,
+      key: DRAFT_KEY,
+      value: storedEnvelope(envelope),
+      synced: current?.synced,
+    } satisfies StoredDraft);
     if (this.isAccount) await queue(tx.objectStore('outbox'), this.scope, putDraftOperation(envelope));
     await done;
     return envelope;
   }
 
-  async getScene(documentId: string): Promise<DocumentEnvelope | null> {
+  async getScene(documentId: string): Promise<ReadDocumentEnvelope | null> {
     const db = await this.open();
     const tx = db.transaction('scenes', 'readonly');
     const scene = await request(tx.objectStore('scenes').get([this.scope, documentId]) as IDBRequest<StoredScene | undefined>);
     return checkFormat(scene ? fromStoredScene(scene) : null);
   }
 
-  async findSceneByTitle(title: string): Promise<DocumentEnvelope | null> {
+  async findSceneByTitle(title: string): Promise<ReadDocumentEnvelope | null> {
     const key = sceneTitleKey(title);
     if (!key) return null;
     const db = await this.open();
@@ -298,7 +311,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
     const scene = await request(
       tx.objectStore('scenes').index('scopeTitleKey').get([this.scope, key]) as IDBRequest<StoredScene | undefined>,
     );
-    return scene ? fromStoredScene(scene) : null;
+    return checkFormat(scene ? fromStoredScene(scene) : null);
   }
 
   async suggestUniqueSceneTitle(title: string, excludeDocumentId?: string, forceSuffix = false): Promise<string> {
@@ -335,7 +348,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
     if (match && match.documentId !== document.documentId) {
       if (!overwrite || overwrite.documentId !== match.documentId || overwrite.revision !== match.revision) {
         tx.abort();
-        throw new SceneTitleConflictError(fromStoredScene(match));
+        throw new SceneTitleConflictError(checkFormat(fromStoredScene(match)));
       }
       scenes.delete([this.scope, match.documentId]);
       if (this.isAccount) await queue(tx.objectStore('outbox'), this.scope, deleteOperation(match.documentId, match.synced?.seq ?? null));
@@ -367,7 +380,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
     return firstOperations(
       all.filter((item) => item.scope === this.scope),
       limit,
-    );
+    ).map(readOutboxOperation);
   }
 
   async completeOperation(id: number): Promise<void> {
@@ -422,7 +435,10 @@ export class IndexedDbSceneRepository implements SceneRepository {
     rejected.delete(id);
     const draft = await request(tx.objectStore('draft').get([this.scope, DRAFT_KEY]) as IDBRequest<StoredDraft | undefined>);
     const scene = await request(tx.objectStore('scenes').get([this.scope, entry.documentId]) as IDBRequest<StoredScene | undefined>);
-    const operation = retryOperation(entry, { draft: draft?.value ?? null, scene: scene ? fromStoredScene(scene) : null });
+    const operation = retryOperation(entry, {
+      draft: checkFormat(draft?.value ?? null),
+      scene: checkFormat(scene ? fromStoredScene(scene) : null),
+    });
     if (operation) await queue(tx.objectStore('outbox'), this.scope, operation);
     await done;
   }
@@ -456,20 +472,25 @@ export class IndexedDbSceneRepository implements SceneRepository {
     const db = await this.open();
     const { tx, done } = openTransaction(db, 'draft', 'readwrite');
     const synced: CloudSyncPoint = { documentId: envelope.documentId, revision: envelope.revision, seq };
-    tx.objectStore('draft').put({ scope: this.scope, key: DRAFT_KEY, value: envelope, synced } satisfies StoredDraft);
+    tx.objectStore('draft').put({
+      scope: this.scope,
+      key: DRAFT_KEY,
+      value: storedEnvelope(envelope),
+      synced,
+    } satisfies StoredDraft);
     await done;
   }
 
-  async preserveDraftRecovery(envelope: DocumentEnvelope): Promise<void> {
+  async preserveDraftRecovery(envelope: ReadDocumentEnvelope): Promise<void> {
     await this.preserveRecovery(envelope);
   }
 
-  async preserveSceneRecovery(envelope: DocumentEnvelope): Promise<void> {
+  async preserveSceneRecovery(envelope: ReadDocumentEnvelope): Promise<void> {
     await this.preserveRecovery(envelope);
   }
 
   /** Recovery is a shared shelf: a deleted draft branch and a scene are equal. */
-  private async preserveRecovery(envelope: DocumentEnvelope): Promise<void> {
+  private async preserveRecovery(envelope: ReadDocumentEnvelope): Promise<void> {
     const db = await this.open();
     const { tx, done } = openTransaction(db, 'recovery', 'readwrite');
     await shelveRecovery(tx.objectStore('recovery'), this.scope, envelope);
@@ -539,7 +560,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
     );
   }
 
-  async listAllScenes(): Promise<DocumentEnvelope[]> {
+  async listAllScenes(): Promise<ReadDocumentEnvelope[]> {
     const db = await this.open();
     const tx = db.transaction('scenes', 'readonly');
     const range = IDBKeyRange.bound([this.scope], [this.scope, []]);
@@ -551,7 +572,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
     return pageOf(await this.listAllScenes(), cursor, limit);
   }
 
-  async listRecovery(limit = 5): Promise<DocumentEnvelope[]> {
+  async listRecovery(limit = 5): Promise<ReadDocumentEnvelope[]> {
     const db = await this.open();
     const tx = db.transaction('recovery', 'readonly');
     const all = (await request(tx.objectStore('recovery').getAll() as IDBRequest<StoredRecovery[]>)).filter(

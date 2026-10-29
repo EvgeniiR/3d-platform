@@ -1,5 +1,5 @@
 import { factKey } from '../claim/identity';
-import type { Claim, LineRef, ProofContext, ProofSnapshot } from '../claim/types';
+import type { Claim, ClaimPattern, LineRef, ProofContext, ProofSnapshot } from '../claim/types';
 import type { DistanceRecipe, PreparedDistancePlan } from '../planning/distanceTypes';
 import type { SolveInput } from '../types';
 
@@ -32,6 +32,9 @@ export interface PreparedPositionTask {
   readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
   readonly question: PositionQuestion;
   readonly context: ProofContext;
+  readonly source: ProofSnapshot;
+  readonly goal: ClaimPattern;
+  readonly goals: readonly ClaimPattern[];
   readonly plans: readonly PreparedDistancePlan[];
   readonly capability: {
     readonly partition: string;

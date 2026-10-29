@@ -52,7 +52,15 @@ describe('source-derived perpendicular square-pyramid criteria', () => {
         goalPolicy: perpendicularGoalPolicy(outcome.snapshot, prepared.question),
       }),
     ).toMatchObject({ ok: true });
-    expect(outcome.proof.applications.flatMap((a) => a.introduces)).toHaveLength(1);
+    const introductions = outcome.proof.applications.flatMap((a) => a.introduces);
+    expect(introductions.length).toBeLessThanOrEqual(1);
+    if (!introductions.length) {
+      // The original square-diagonals theorem can directly prove the two native diagonals perpendicular.
+      expect(reference.kind).toBe('prove-lines-perpendicular');
+      expect(['square.diagonals', 'square.diagonal-directions']).toContain(
+        outcome.proof.applications.find((app) => app.id === outcome.proof.root.app)?.rule,
+      );
+    }
     expect(outcome.solution.steps.length).toBeLessThanOrEqual(reference.ceiling);
     // The exact oracle is consulted only after source admission, search and fresh replay succeed.
     const direction = (line: readonly string[]) => vSub(resolvePoint(outcome.snapshot, line[1])!, resolvePoint(outcome.snapshot, line[0])!);
@@ -127,13 +135,17 @@ describe('square-pyramid source scope and exact invariants', () => {
       }
   });
 
-  it('preserves exchanged plane fields and refuses a search whose proposal budget is exhausted', () => {
+  it('preserves exchanged plane fields, bounds fresh work and reuses checked evidence', () => {
     for (const reference of references.filter((r) => r.kind === 'prove-planes-perpendicular')) {
       const scene = templateScene('pyramid', { n: '4', a: 'sqrt(2)', h: '11/3' });
       const slots = { plane1: [...reference.slots.plane2].reverse(), plane2: [...reference.slots.plane1].reverse() };
-      const { task, result } = searched(reference.kind, assembleSolveInput({ scene, slots }));
+      const input = assembleSolveInput({ scene, slots });
+      const fresh = preparePerpendicular(reference.kind, { ...input, method: 'synthetic' });
+      if (fresh.status !== 'ready') throw Error(fresh.status);
+      expect(solvePreparedPerpendicular(fresh, { rules: PERPENDICULAR_RULES, limits: { proposals: 1 } }).status).toBe('not-found');
+      const { task, result } = searched(reference.kind, input);
       expect(result.visibleSteps).toBeLessThanOrEqual(reference.ceiling);
-      expect(solvePreparedPerpendicular(task, { rules: PERPENDICULAR_RULES, limits: { proposals: 1 } }).status).toBe('not-found');
+      expect(solvePreparedPerpendicular(task, { rules: PERPENDICULAR_RULES, limits: { proposals: 1 } }).status).toBe('proved');
     }
   });
 

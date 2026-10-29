@@ -5,16 +5,18 @@
  * structural index: a vertex, and a far point on each carrier, ranked by how few points are built and how simple the
  * triangle is (right, then isosceles).
  */
-import { RAD_ONE, radEq, radIsZero, radSign, radSub } from '../../../math/rad';
-import { vDot, vLenSq, vSub } from '../../../math/vec3';
+import { radEq, radIsZero, radSign } from '../../../math/rad';
+import { vCross, vDot, vLenSq, vSub } from '../../../math/vec3';
 import { compare, stableKey } from '../../claim/identity';
 import type { LineRef, PointId } from '../../claim/types';
-import { angleInTriangle } from '../angleInTriangle';
-import type { ClaimDemand } from '../demandTypes';
-import { metricLine, type MetricSpine } from '../metricDemands';
-import { appendParallelDirections, parallelDemand } from '../schoolConstructions';
+import type { ClaimPattern } from '../../claim/types';
+import { definitionParents } from '../../claim/truth';
+import { planeId } from '../../claim/identity';
+import { canonicalLine } from '../../claim/identity';
 import type { StructuralIndex } from '../structure/types';
-import { defineTechnique, techniqueRoleKey, type TechniqueRole } from './types';
+import { defineGoalTechnique, techniqueRoleKey, type TechniqueRole } from './types';
+
+const metricLine = (...points: [string, string]) => canonicalLine(points);
 
 /** A ray of the angle: the question's line, the parallel carrier it moves to, and the far end of the ray on that carrier. */
 interface Ray {
@@ -95,75 +97,88 @@ function* carrierRoles(index: StructuralIndex, first: LineRef, second: LineRef):
   yield* found;
 }
 
-/** The segment through shares of two sides of a native face triangle is parallel to the third side. */
-function midline(s: MetricSpine, line: LineRef, carrier: LineRef): boolean {
-  for (const [x, y] of [line, [line[1], line[0]] as LineRef])
-    for (const [m, n] of [carrier, [carrier[1], carrier[0]] as LineRef]) {
-      const left = s.division(m),
-        right = s.division(n);
-      if (!left || !right) continue;
-      for (const apex of [left.a, left.b]) {
-        if (![right.a, right.b].includes(apex)) continue;
-        if ((left.a === apex ? left.b : left.a) !== x || (right.a === apex ? right.b : right.a) !== y) continue;
-        const share = (d: NonNullable<typeof left>) => (d.a === apex ? d.t : radSub(RAD_ONE, d.t));
-        if (!radEq(share(left), share(right))) continue;
-        if (!s.construct(m) || !s.construct(n) || !s.noncollinear(apex, x, y)) continue;
-        if (s.thalesConverse(apex, [x, y], [m, n], left, right)) return true;
-      }
-    }
-  return false;
-}
-
-/** The question's line is parallel to its carrier: a sub-line, a native direction, or a midline. */
-export function carried(s: MetricSpine, line: LineRef, carrier: LineRef): boolean {
-  if (sameLine(line, carrier)) return true;
-  return (
-    s.commit((t) => line.every((point) => t.onLine(point, carrier)) && t.parallelOnLine(line, carrier)) ||
-    s.commit((t) => appendParallelDirections(t, line, carrier)) ||
-    s.commit((t) => midline(t, line, carrier))
-  );
-}
-
-export const parallelCarrier = defineTechnique<CarrierRole>({
+export const parallelCarrier = defineGoalTechnique<CarrierRole>({
+  language: 'goal-graph',
   id: 'angle.lines.parallel-carrier',
   goals: ['angle'],
   argument: 'geometry',
   *roles(goal, index) {
     if (goal.kind === 'angle' && goal.target.kind === 'lines') yield* carrierRoles(index, goal.target.first, goal.target.second);
   },
-  build(goal, role, s) {
-    if (goal.kind !== 'angle' || goal.target.kind !== 'lines') return false;
-    const name = (id: PointId) => s.indexPoint(id);
-    const at = name(role.at);
-    if (!at) return false;
-    const rays: { line: LineRef; far: PointId; evidence: ClaimDemand[] }[] = [];
-    for (const ray of role.rays) {
-      const far = name(ray.far),
-        ends = ray.carrier.map(name);
-      if (!far || ends.some((id) => !id)) return false;
-      const carrier = metricLine(ends[0]!, ends[1]!);
-      const line = ray.line.map(name);
-      if (line.some((id) => !id)) return false;
-      const target = metricLine(line[0]!, line[1]!);
-      if (sameLine(target, [at, far])) {
-        rays.push({ line: target, far, evidence: [] });
-        continue;
-      }
-      if (!carried(s, target, carrier)) return false;
-      const evidence: ClaimDemand[] = sameLine(target, carrier) ? [] : [parallelDemand(target, carrier)];
-      for (const point of [at, far]) {
-        if (!s.membership(point, { kind: 'line', line: carrier })) return false;
-        evidence.push({ kind: 'on-line', point, line: carrier });
-      }
-      rays.push({ line: target, far, evidence });
+  propose(goal, role, index, work) {
+    if (goal.kind !== 'angle' || goal.target.kind !== 'lines') return null;
+    const auxiliaries: Record<string, import('./types').TechniqueProposal['auxiliaries'][string]> = {};
+    const admit = (id: string): void => {
+      if (index.base.points[id] || auxiliaries[id]) return;
+      const definition = index.virtual.get(id);
+      if (!definition) throw Error('Technique role leaves its structural definition domain');
+      for (const parent of definitionParents(definition)) admit(parent);
+      auxiliaries[id] = { origin: 'auxiliary', preferredName: 'M', definition };
+    };
+    const rays = [...role.rays].sort((a, b) => compare(a.far, b.far));
+    for (const point of [role.at, ...rays.flatMap((ray) => [...ray.line, ...ray.carrier, ray.far])]) admit(point);
+    const premises: ClaimPattern[] = [];
+    for (const ray of rays) {
+      if (sameLine(ray.line, [role.at, ray.far])) continue;
+      if (!sameLine(ray.line, ray.carrier)) premises.push({ kind: 'parallel-directions', first: ray.line, second: ray.carrier });
+      if (!sameLine(ray.carrier, [role.at, ray.far]))
+        for (const point of [role.at, ray.far]) premises.push({ kind: 'on-line', point, line: ray.carrier });
     }
-    const [one, two] = rays.sort((p, q) => compare(p.far, q.far));
-    if (one.far === two.far || !angleInTriangle(s, at, one.far, two.far)) return false;
-    s.add({ kind: 'angle.lines', first: one.line, second: two.line, at, a: one.far, b: two.far }, [
-      ...one.evidence,
-      ...two.evidence,
-      { kind: 'angle', target: { kind: 'rays', at, first: one.far, second: two.far } },
-    ]);
-    return true;
+    premises.push({ kind: 'angle', target: { kind: 'rays', at: role.at, first: rays[0].far, second: rays[1].far } });
+    const planes: Record<string, import('../../claim/types').PlaneRecord> = {};
+    const normalGoals: Extract<ClaimPattern, { kind: 'line-perp-plane' }>[] = [];
+    const triangle = [role.at, ...rays.map((ray) => ray.far)];
+    const frame = [
+      ...new Set([...triangle, ...index.structure.laterals.filter((line) => line.some((point) => triangle.includes(point))).flat()]),
+    ];
+    for (const at of triangle) {
+      const [a, b] = triangle.filter((point) => point !== at);
+      for (const [normal, line] of [
+        [
+          [at, a],
+          [at, b],
+        ],
+        [
+          [at, b],
+          [at, a],
+        ],
+      ] as [LineRef, LineRef][])
+        for (const third of frame) {
+          if (!work.spend()) return null;
+          if (line.includes(third)) continue;
+          const p = index.position(line[0])!,
+            q = index.position(line[1])!,
+            r = index.position(third)!;
+          const n0 = index.position(normal[0])!,
+            n1 = index.position(normal[1])!;
+          if (
+            radIsZero(vLenSq(vCross(vSub(q, p), vSub(r, p)))) ||
+            !radIsZero(vDot(vSub(n1, n0), vSub(q, p))) ||
+            !radIsZero(vDot(vSub(n1, n0), vSub(r, p)))
+          )
+            continue;
+          const triple = [line[0], line[1], third] as const;
+          const plane = planeId(triple);
+          planes[plane] = { triple };
+          normalGoals.push({ kind: 'line-perp-plane', line: metricLine(...normal), plane });
+        }
+    }
+    const root: ClaimPattern = { kind: 'angle', target: goal.target };
+    return {
+      root,
+      auxiliaries,
+      planes,
+      normalGoals,
+      rows: [
+        {
+          target: root,
+          obligation: {
+            binding: { kind: 'angle.lines', first: rays[0].line, second: rays[1].line, at: role.at, a: rays[0].far, b: rays[1].far },
+            premises,
+            conditions: [],
+          },
+        },
+      ],
+    };
   },
 });

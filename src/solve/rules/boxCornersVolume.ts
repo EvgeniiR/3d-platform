@@ -4,7 +4,7 @@ import { validateFigureSource } from './figureSources';
 import { findClaim, line, makeRule, orthogonal, result, sameLine } from './pilotIncidence';
 
 /** Native incidence, rather than equal edge values, fixes the five-piece dissection. */
-function dissection(snapshot: ProofSnapshot, tetra: Tetra): readonly [LineRef, LineRef, LineRef] | null {
+export function boxCornerVolumeAxes(snapshot: ProofSnapshot, tetra: Tetra): readonly [LineRef, LineRef, LineRef] | null {
   const box = validateFigureSource(snapshot);
   if (box?.kind !== 'box' || tetra.length !== 4 || new Set(tetra).size !== 4) return null;
   const { bottom: b, top: t } = box;
@@ -27,6 +27,25 @@ function dissection(snapshot: ProofSnapshot, tetra: Tetra): readonly [LineRef, L
 
 export const volumeBoxCorners = makeRule({
   id: 'volume.box-corners',
+  theorem: {
+    outputKinds: ['tetra-volume-sq'],
+    reads: ['length-sq', 'orthogonal-directions'],
+    outputs: (binding) => [{ kind: 'tetra-volume-sq', tetra: binding.tetra }],
+    dependencies: (binding) => ({ points: binding.tetra, planes: [] }),
+  },
+  backwardKinds: ['tetra-volume-sq'],
+  *backward(view) {
+    if (view.goal.kind !== 'tetra-volume-sq' || !view.spend()) return;
+    const tetra = view.goal.tetra,
+      axes = boxCornerVolumeAxes(view.snapshot, tetra);
+    if (!axes) return;
+    const [x, y, z] = axes;
+    yield {
+      binding: { kind: 'volume.box-corners', tetra },
+      premises: [orthogonal(x, y), orthogonal(x, z), orthogonal(y, z), ...axes.map((segment) => ({ kind: 'length-sq' as const, segment }))],
+      conditions: ['positive-lengths'],
+    };
+  },
   family: 'formula',
   chapter: 'volumes',
   cost: 3,
@@ -41,7 +60,7 @@ export const volumeBoxCorners = makeRule({
     yield { kind: 'volume.box-corners', tetra: [b[1], b[3], t[0], t[2]] };
   },
   hypotheses(snapshot, binding, facts) {
-    const axes = dissection(snapshot, binding.tetra);
+    const axes = boxCornerVolumeAxes(snapshot, binding.tetra);
     if (!axes) return null;
     const [x, y, z] = axes;
     const lengths = axes.map((axis) => findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, axis) && radSign(claim.value) > 0));

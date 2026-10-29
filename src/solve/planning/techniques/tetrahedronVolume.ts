@@ -1,24 +1,18 @@
-/**
- * `volume.tetra.base-height`: V = ⅓·S·h for a tetrahedron one of whose vertices has a known foot on the plane of the opposite
- * face. The foot is a point of the structural index (the apex over the centre, a vertex over a vertex), the base area is the
- * area of the triangle by the cheapest school argument, and the height is the segment from the apex to the foot.
- */
-import { compare } from '../../claim/identity';
-import type { PointId, Triple } from '../../claim/types';
-import { lengthDemand, metricLine, type MetricSpine } from '../metricDemands';
-import { registeredTriangle } from '../../measures/recipes';
-import { ensureMember } from '../schoolConstructions';
+/** Open tetrahedron base/height scheme with its complete triangle-area ancestry. */
+import { compare, canonicalLine } from '../../claim/identity';
+import type { ClaimPattern, PointId, Triple } from '../../claim/types';
 import type { StructuralIndex } from '../structure/types';
-import { appendTriangleArea } from './triangleArea';
-import { defineTechnique, techniqueRoleKey, type TechniqueRole } from './types';
-
-interface VolumeRole extends TechniqueRole {
+import { techniqueObjects } from './objects';
+import { tetrahedronBasePlanes } from '../tetrahedronVolumeGoalGraph';
+import { TRIANGLE_AREA_TECHNIQUES, triangleAreaConstructionContext, type TriangleRole } from './triangleArea';
+import { defineGoalTechnique, techniqueRoleKey, type TechniqueRole, type TechniqueProposal, type GoalTechnique } from './types';
+export interface VolumeRole extends TechniqueRole {
   readonly apex: PointId;
   readonly base: Triple;
   readonly foot: PointId;
+  readonly area?: { readonly technique: GoalTechnique; readonly role: TechniqueRole };
 }
-
-function* volumeRoles(tetra: readonly PointId[], index: StructuralIndex): Iterable<VolumeRole> {
+export function* tetrahedronBaseHeightRoles(tetra: readonly PointId[], index: StructuralIndex): Iterable<VolumeRole> {
   const found: VolumeRole[] = [];
   for (const apex of tetra) {
     const base = tetra.filter((point) => point !== apex) as unknown as Triple;
@@ -33,37 +27,85 @@ function* volumeRoles(tetra: readonly PointId[], index: StructuralIndex): Iterab
   yield* found.sort((x, y) => x.constructions - y.constructions || compare(x.key, y.key));
 }
 
-export const tetrahedronVolumeBaseHeight = defineTechnique<VolumeRole>({
+export const tetrahedronVolumeBaseHeight = defineGoalTechnique<VolumeRole>({
+  language: 'goal-graph',
   id: 'volume.tetra.base-height',
   goals: ['tetra-volume'],
   argument: 'geometry',
-  roles: (goal, index) => (goal.kind === 'tetra-volume' ? volumeRoles(goal.tetra, index) : []),
-  build(goal, role, s) {
-    if (goal.kind !== 'tetra-volume') return false;
-    const base = registeredTriangle(s, role.base);
-    // The plane of the base is named by the base itself; where the figure's own face holds the base, that face names it instead.
-    const face = [...s.structure.faces, ...s.structure.rings.map((entry) => entry.cycle)].find((cycle) => base.every((point) => cycle.includes(point)));
-    const names = [base, ...(face ? [[face[0], face[1], face[2]] as Triple] : [])];
-    // The base names its own plane, as the board does, unless the face saves more than a theorem.
-    const costs = names.map((name) => s.probe((t) => appendVolume(t, role, base, t.carrier(name))));
-    const order = costs
-      .flatMap((found, at) => (found.value ? [{ at, cost: found.cost + (at === 0 ? 0 : 1) }] : []))
-      .sort((x, y) => x.cost - y.cost || x.at - y.at);
-    return order.some(({ at }) => s.commit((t) => appendVolume(t, role, base, t.carrier(names[at]))));
+  *roles(goal, index) {
+    if (goal.kind !== 'tetra-volume') return;
+    const volumes = [...tetrahedronBaseHeightRoles(goal.tetra, index)];
+    const areaRoles = function* (constructing: boolean): Iterable<VolumeRole> {
+      for (const volume of volumes) {
+        const height = techniqueObjects(index);
+        height.point(volume.foot);
+        const areaGoal = { kind: 'triangle-area' as const, triangle: volume.base };
+        for (const technique of TRIANGLE_AREA_TECHNIQUES) {
+          let read = 0;
+          for (const role of technique.roles(areaGoal, index)) {
+            if (read++ >= 8) break;
+            const area = triangleAreaConstructionContext(index, role as TriangleRole).objects.auxiliaries;
+            const addsConstruction = Object.keys(area).some((point) => !height.auxiliaries[point]);
+            if (addsConstruction !== constructing) continue;
+            yield {
+              ...volume,
+              key: techniqueRoleKey(volume.key, technique.id, role.key),
+              constructions: Object.keys({ ...height.auxiliaries, ...area }).length,
+              area: { technique, role },
+            };
+          }
+        }
+      }
+    };
+    // Allocate source-height and constructed-area families before formula siblings; limits still count every emitted role/world.
+    const families = [volumes[Symbol.iterator](), areaRoles(true)[Symbol.iterator](), areaRoles(false)[Symbol.iterator]()];
+    while (families.length)
+      for (let at = 0; at < families.length;) {
+        const next = families[at].next();
+        if (next.done) families.splice(at, 1);
+        else {
+          yield next.value;
+          at++;
+        }
+      }
+  },
+  propose(goal, role, index, work) {
+    if (goal.kind !== 'tetra-volume') return null;
+    const objects = techniqueObjects(index);
+    Object.assign(objects.planes, tetrahedronBasePlanes(goal.tetra));
+    const base = role.base.map((p) => objects.point(p)) as unknown as Triple;
+    const foot = objects.point(role.foot),
+      apex = objects.point(role.apex);
+    const plane = objects.plane(base);
+    const root: ClaimPattern = { kind: 'tetra-volume-sq', tetra: goal.tetra };
+    const normal = { kind: 'line-perp-plane' as const, line: canonicalLine([apex, foot]), plane };
+    const rows: TechniqueProposal['rows'][number][] = [
+      {
+        target: root,
+        obligation: {
+          binding: { kind: 'volume.base-height', tetra: [apex, ...base], apex, base, basePlane: plane, foot },
+          premises: [
+            { kind: 'triangle-area-sq', triangle: base },
+            ...base.map((point) => ({ kind: 'in-plane' as const, point, plane })),
+            { kind: 'in-plane', point: foot, plane },
+            normal,
+            { kind: 'length-sq', segment: canonicalLine([apex, foot]) },
+          ],
+          conditions: [],
+        },
+      },
+    ];
+    const normalGoals = [normal];
+    const metricFrame = new Set([...base, apex, foot]);
+    if (role.area) {
+      const proposal = role.area.technique.propose({ kind: 'triangle-area', triangle: base }, role.area.role, index, work);
+      if (!proposal) return null;
+      Object.assign(objects.auxiliaries, proposal.auxiliaries);
+      Object.assign(objects.planes, proposal.planes);
+      rows.push(...proposal.rows);
+      normalGoals.push(...(proposal.normalGoals ?? []));
+      for (const point of proposal.metricFrame ?? []) metricFrame.add(point);
+    }
+    return { root, auxiliaries: objects.auxiliaries, planes: objects.planes, rows, normalGoals, metricFrame: [...metricFrame] };
   },
 });
-
-function appendVolume(s: MetricSpine, role: VolumeRole, base: Triple, plane: ReturnType<MetricSpine['carrier']>): boolean {
-  const foot = s.foot(role.apex, plane);
-  if (!foot || foot === role.apex || foot !== role.foot && foot !== s.indexPoint(role.foot)) return false;
-  if (![...base, foot].every((point) => ensureMember(s, point, plane))) return false;
-  if (!appendTriangleArea(s, base) || !s.ensureLength(role.apex, foot)) return false;
-  s.add({ kind: 'volume.base-height', tetra: [role.apex, ...base], apex: role.apex, base, basePlane: plane, foot }, [
-    { kind: 'triangle-area-sq', triangle: base },
-    ...base.map((point) => ({ kind: 'in-plane' as const, point, plane })),
-    { kind: 'in-plane', point: foot, plane },
-    { kind: 'line-perp-plane', line: metricLine(role.apex, foot), plane },
-    lengthDemand(role.apex, foot),
-  ]);
-  return true;
-}

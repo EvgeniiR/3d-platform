@@ -1,3 +1,4 @@
+import { measurePlanId } from './ruleDemands';
 import { describe, expect, it, vi } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
@@ -40,11 +41,12 @@ describe('finite ratio preparation', () => {
         expect(task.context.chapter).toBe('volumes');
         expect(task.question).toEqual({ kind: 'segment-ratio', numerator: s1, denominator: s2 });
         // The measured-lengths goal construction is a second, independent alternative beside the declared scale recipe.
-        expect(task.plans.map((plan) => plan.recipe.id)).toHaveLength(2);
-        expect(task.plans.filter((plan) => plan.recipe.id.startsWith('goal.')).map((plan) => plan.recipe.id)).toEqual([
+        expect(task.plans.map((plan) => measurePlanId(plan))).toHaveLength(2);
+        expect(task.plans.filter((plan) => measurePlanId(plan).startsWith('goal.')).map((plan) => measurePlanId(plan))).toEqual([
           'goal.measured-ratio',
         ]);
-        const { recipe, snapshot } = task.plans.find((plan) => !plan.recipe.id.startsWith('goal.'))!;
+        const { recipe, snapshot } = task.plans.find((plan) => !measurePlanId(plan).startsWith('goal.'))!;
+        if (!recipe) throw Error('Expected the retained scale recipe');
         expect(recipe.argument).toBe('directed-scale-ratio');
         expect(recipe.demands.filter((d) => d.binding.kind === 'section.thales-converse')).toHaveLength(1);
         expect(recipe.demands.filter((d) => d.binding.kind === 'measure.ratio-scale')).toHaveLength(1);
@@ -76,8 +78,9 @@ describe('finite ratio preparation', () => {
       if (task.status !== 'ready') throw Error(task.reason);
       expect(task.context).toEqual({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
       // The declared measured-lengths recipe and the goal construction are the same argument: one plan remains.
-      expect(task.plans.map((plan) => plan.recipe.id)).toEqual(['goal.measured-ratio']);
+      expect(task.plans.map((plan) => measurePlanId(plan))).toEqual(['goal.measured-ratio']);
       const { recipe } = task.plans[0];
+      if (!recipe) throw Error('Expected the retained ratio recipe');
       expect(recipe.argument).toBe('measured-lengths-ratio');
       expect(Object.keys(recipe.auxiliaries)).toHaveLength(0);
       expect(recipe.demands.find((d) => d.binding.kind === 'measure.ratio-lengths')?.binding).toEqual({

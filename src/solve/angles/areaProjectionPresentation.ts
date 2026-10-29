@@ -1,5 +1,7 @@
 /** Complete semantic partition: each equal-height construction stays beside its right triangle. */
 import type { Application, ReplayedProof } from '../claim/types';
+import { noteEstimate } from '../planning/techniques/presentations/stepFit';
+import { NOTE_BUDGET } from '../types';
 
 export function areaProjectionArgument(proof: ReplayedProof): boolean {
   return proof.applications.find((app) => app.id === proof.root.app)?.rule === 'angle.area-projection';
@@ -10,7 +12,13 @@ export function areaProjectionGroups(
 ): string[][] {
   const assigned = new Set<string>(),
     groups: string[][] = [];
-  const metrics = applications.filter((app) => app.binding.kind === 'metric.parallel-heights');
+  const metrics = applications.filter((app) => {
+    const b = app.binding;
+    if (b.kind !== 'metric.parallel-heights') return false;
+    // An equality of existing points at the same height is ordinary side-length support.
+    // A helper introduced by this proof still owns its explicit construction event.
+    return b.helper !== b.second || app.introduces.length > 0 || applications.some((parent) => parent.introduces.includes(b.helper));
+  });
   for (const metric of metrics) {
     const b = metric.binding;
     if (b.kind !== 'metric.parallel-heights') continue;
@@ -21,14 +29,29 @@ export function areaProjectionGroups(
   }
   const later = applications.filter((app) => app.rule.startsWith('area.') || app.rule === 'angle.area-projection');
   later.forEach((app) => assigned.add(app.id));
+  const remaining = applications.filter((app) => !assigned.has(app.id));
+  const support = new Set<string>();
+  for (const app of remaining)
+    if (
+      (app.rule === 'source.admit' ||
+        app.rule.startsWith('definition.') ||
+        app.rule.startsWith('incidence.') ||
+        app.rule === 'projection.foot-plane') &&
+      app.premises.every((ref) => support.has(ref.app))
+    )
+      support.add(app.id);
+  // Establish the projection's independent source facts together before its metric
+  // calculations; extracted application order must not strand one foot in its own step.
+  const ordered = [...remaining.filter((app) => support.has(app.id)), ...remaining.filter((app) => !support.has(app.id))];
   const initial: Application[][] = [];
-  for (const app of applications.filter((app) => !assigned.has(app.id))) {
+  for (const app of ordered) {
     let group = initial.at(-1);
     if (
       !group ||
       app.rule === 'inverse.box-edge' ||
       group.some((member) => member.rule === 'inverse.box-edge') ||
       rowCount([...group, app]) > 9 ||
+      noteEstimate([...group, app]) > NOTE_BUDGET ||
       group.flatMap((member) => member.introduces).length + app.introduces.length > 1
     ) {
       group = [];

@@ -1,6 +1,6 @@
 import { tr } from '../i18n/messages';
 import type { AppLocale } from '../i18n/locale';
-import { copyDocument, type DocumentEnvelope, type DocumentState } from './document';
+import { copyDocument, type DocumentEnvelope, type ReadDocumentEnvelope, type DocumentState } from './document';
 import type { DraftHistoryRecord } from './history';
 import { cleanSceneTitle } from './repositoryPolicy';
 
@@ -10,7 +10,7 @@ import { cleanSceneTitle } from './repositoryPolicy';
  */
 
 export interface ScenePage {
-  items: DocumentEnvelope[];
+  items: ReadDocumentEnvelope[];
   cursor: string | null;
 }
 
@@ -34,7 +34,7 @@ export interface SceneOverwriteToken {
 }
 
 export class SceneTitleConflictError extends Error {
-  constructor(readonly scene: DocumentEnvelope) {
+  constructor(readonly scene: ReadDocumentEnvelope) {
     super(tr('Задача «{{0}}» уже существует', [scene.title]));
     this.name = 'SceneTitleConflictError';
   }
@@ -48,8 +48,8 @@ export class SceneTitleConflictError extends Error {
  * goes here in the same transaction as the scene itself — and stays here until the send is
  * confirmed. Order is kept: the queue is read in ascending key order.
  */
-export type OutboxOperation = (
-  | { id: number; operation: 'put'; documentId: string; envelope: DocumentEnvelope; createdAt: string }
+export type OutboxOperation<Envelope = ReadDocumentEnvelope> = (
+  | { id: number; operation: 'put'; documentId: string; envelope: Envelope; createdAt: string }
   /**
    * A deletion carries away the row's `seq` that the cloud had confirmed at the time of the
    * deletion: by then the scene itself is already deleted locally, and there will be nowhere to
@@ -57,7 +57,7 @@ export type OutboxOperation = (
    * seen the row" and run into a conflict out of nowhere.
    */
   | { id: number; operation: 'delete'; documentId: string; seq: number | null; createdAt: string }
-  | { id: number; operation: 'put-draft'; documentId: string; envelope: DocumentEnvelope; createdAt: string }
+  | { id: number; operation: 'put-draft'; documentId: string; envelope: Envelope; createdAt: string }
 ) & { lastError?: string };
 
 /**
@@ -126,7 +126,7 @@ export function isAccountPersistenceScope(scope: PersistenceScope): boolean {
 export interface SceneRepository {
   /** Device data and each account's cache lie in non-overlapping namespaces. */
   readonly scope: PersistenceScope;
-  getDraft(): Promise<DocumentEnvelope | null>;
+  getDraft(): Promise<ReadDocumentEnvelope | null>;
   /** Local undo companion; it never enters envelopes, exports, recovery, or cloud. */
   getDraftHistory(): Promise<DraftHistoryRecord | null>;
   saveDraftHistory(history: DraftHistoryRecord): Promise<void>;
@@ -137,10 +137,10 @@ export interface SceneRepository {
    * Drafts put aside on read: this version did not open them, but did not lose them either.
    * They cannot be opened — only exported as a file or removed at the teacher's decision.
    */
-  listUnreadableDrafts(): Promise<DocumentEnvelope[]>;
+  listUnreadableDrafts(): Promise<ReadDocumentEnvelope[]>;
   discardUnreadableDraft(documentId: string): Promise<void>;
-  getScene(documentId: string): Promise<DocumentEnvelope | null>;
-  findSceneByTitle(title: string): Promise<DocumentEnvelope | null>;
+  getScene(documentId: string): Promise<ReadDocumentEnvelope | null>;
+  findSceneByTitle(title: string): Promise<ReadDocumentEnvelope | null>;
   suggestUniqueSceneTitle(title: string, excludeDocumentId?: string, forceSuffix?: boolean): Promise<string>;
   saveScene(
     document: DocumentState,
@@ -152,8 +152,8 @@ export interface SceneRepository {
   deleteScene(documentId: string): Promise<void>;
   listScenes(cursor?: string | null, limit?: number): Promise<ScenePage>;
   /** A complete scoped snapshot for local search; no repeated payload reads per page. */
-  listAllScenes(): Promise<DocumentEnvelope[]>;
-  listRecovery(limit?: number): Promise<DocumentEnvelope[]>;
+  listAllScenes(): Promise<ReadDocumentEnvelope[]>;
+  listRecovery(limit?: number): Promise<ReadDocumentEnvelope[]>;
   storageUsage(): Promise<StorageUsage | null>;
   /** Changes not yet sent to the cloud, in the order they appeared. */
   pendingOperations(limit?: number): Promise<OutboxOperation[]>;
@@ -180,13 +180,13 @@ export interface SceneRepository {
   removeRemoteScene(documentId: string): Promise<void>;
   /** The cloud draft is a separate account document, not a named scene. */
   acceptRemoteDraft(envelope: DocumentEnvelope, seq: number): Promise<void>;
-  preserveDraftRecovery(envelope: DocumentEnvelope): Promise<void>;
+  preserveDraftRecovery(envelope: ReadDocumentEnvelope): Promise<void>;
   /**
    * The cloud branch of a **named** scene that a local deletion caught up with. The deletion
    * is carried out — it is the teacher's decision — but someone else's edit does not vanish
    * without a trace.
    */
-  preserveSceneRecovery(envelope: DocumentEnvelope): Promise<void>;
+  preserveSceneRecovery(envelope: ReadDocumentEnvelope): Promise<void>;
   draftSyncedPoint(): Promise<CloudSyncPoint | null>;
   markDraftSynced(point: CloudSyncPoint): Promise<void>;
   /**
@@ -208,7 +208,7 @@ export interface SceneRepository {
  * The source is neither changed nor deleted; a new id and a free name rule out merging the
  * two namespaces even on a repeated transfer.
  */
-export async function copyEnvelopeToAccount(source: DocumentEnvelope, target: SceneRepository): Promise<DocumentEnvelope> {
+export async function copyEnvelopeToAccount(source: ReadDocumentEnvelope, target: SceneRepository): Promise<DocumentEnvelope> {
   if (!isAccountPersistenceScope(target.scope)) throw new Error(tr('Копию можно добавить только в аккаунт'));
   if (source.incompatible) throw new Error(tr('Задача записана в прежнем формате — сначала выгрузите её файлом'));
   const desired = cleanSceneTitle(source.title || source.payload.scene.title);

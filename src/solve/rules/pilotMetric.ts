@@ -1,5 +1,8 @@
+import { theoremLength } from './theoremDeclaration';
 import { pythagorasBackward } from './backwardMetric';
-import { auxiliaryId, compare } from '../claim/identity';
+import { incrementalDistanceRoots } from './incrementalDistances';
+import { compare } from '../claim/identity';
+import { constructionDefinitionMatches, definitionIntroduces, definitionOutputs } from '../definitions/declarations';
 import type { BoundRuleView, Claim, LineRef, ProofSnapshot } from '../claim/types';
 import { RAD_ZERO, RAD_ONE, radSub, radAdd, radDiv, radIsZero, radMul, radSign } from '../../math/rad';
 import { vCross, vIsZero, vSub } from '../../math/vec3';
@@ -33,7 +36,7 @@ export const constructionFootLine = makeRule({
   print: 'step',
   *bindings(view) {
     for (const [foot, record] of Object.entries(view.snapshot.points).sort(([a], [b]) => compare(a, b)))
-      if (record.origin === 'auxiliary' && record.definition.kind === 'foot-line')
+      if (record.definition.kind === 'foot-line')
         yield { kind: 'construction.foot-line', point: record.definition.point, line: record.definition.line, foot };
   },
   bound: {
@@ -41,11 +44,8 @@ export const constructionFootLine = makeRule({
       const record = view.snapshot.points[binding.foot],
         definition = record?.definition;
       if (
-        record?.origin !== 'auxiliary' ||
         definition?.kind !== 'foot-line' ||
-        definition.point !== binding.point ||
-        !sameLine(definition.line, binding.line) ||
-        auxiliaryId(definition) !== binding.foot
+        !constructionDefinitionMatches(view.snapshot, binding.foot, { kind: 'foot-line', point: binding.point, line: binding.line })
       )
         return false;
       const point = position(view.snapshot, binding.point),
@@ -60,11 +60,8 @@ export const constructionFootLine = makeRule({
     const record = snapshot.points[binding.foot],
       definition = record?.definition;
     if (
-      record?.origin !== 'auxiliary' ||
       definition?.kind !== 'foot-line' ||
-      definition.point !== binding.point ||
-      !sameLine(definition.line, binding.line) ||
-      auxiliaryId(definition) !== binding.foot
+      !constructionDefinitionMatches(snapshot, binding.foot, { kind: 'foot-line', point: binding.point, line: binding.line })
     )
       return null;
     const point = position(snapshot, binding.point),
@@ -72,17 +69,62 @@ export const constructionFootLine = makeRule({
       vector = direction(snapshot, binding.line);
     if (!point || !a || !vector || vIsZero(vCross(vSub(point, a), vector)) || !position(snapshot, binding.foot)) return null;
     return {
-      outputs: [
-        { kind: 'foot-line', point: binding.point, line: binding.line, foot: binding.foot },
-        { kind: 'on-line', point: binding.foot, line: binding.line },
-        orthogonal(line(binding.point, binding.foot), binding.line),
-      ],
-      introduces: [binding.foot],
+      outputs: definitionOutputs(binding.foot, { kind: 'foot-line', point: binding.point, line: binding.line }),
+      introduces: definitionIntroduces(record, binding.foot),
+    };
+  },
+});
+/** A declared perpendicular to a plane keeps the same checked meaning for authored and generated feet. */
+export const constructionFootPlane = makeRule({
+  id: 'construction.foot-plane',
+  family: 'construction',
+  chapter: 'perpendicularity',
+  cost: 0,
+  print: 'step',
+  *bindings(view) {
+    for (const [foot, record] of Object.entries(view.snapshot.points).sort(([a], [b]) => compare(a, b))) {
+      if (!view.spend()) return;
+      if (record.definition.kind !== 'foot-plane') continue;
+      for (const [plane, carrier] of Object.entries(view.snapshot.planes)) {
+        if (!view.spend()) return;
+        if (
+          'triple' in carrier &&
+          constructionDefinitionMatches(view.snapshot, foot, { kind: 'foot-plane', point: record.definition.point, plane: carrier.triple })
+        )
+          yield { kind: 'construction.foot-plane', point: record.definition.point, plane, foot };
+      }
+    }
+  },
+  hypotheses(snapshot, binding, facts) {
+    const plane = snapshot.planes[binding.plane];
+    return plane &&
+      'triple' in plane &&
+      constructionDefinitionMatches(snapshot, binding.foot, { kind: 'foot-plane', point: binding.point, plane: plane.triple }) &&
+      direction(snapshot, [binding.point, binding.foot]) &&
+      planeNormal(snapshot, binding.plane)
+      ? existence(snapshot, [binding.point, ...plane.triple], facts)
+      : null;
+  },
+  conclude(snapshot, binding) {
+    const plane = snapshot.planes[binding.plane],
+      record = snapshot.points[binding.foot];
+    if (!plane || !('triple' in plane) || !record) return null;
+    return {
+      outputs: definitionOutputs(binding.foot, { kind: 'foot-plane', point: binding.point, plane: plane.triple }, binding.plane),
+      introduces: definitionIntroduces(record, binding.foot),
     };
   },
 });
 export const metricPythagoras = makeRule({
   id: 'metric.pythagoras',
+  theorem: {
+    outputKinds: ['length-sq'],
+    reads: ['orthogonal-directions', 'length-sq'],
+    outputs: (binding) => {
+      return [theoremLength(binding.a, binding.b)];
+    },
+    dependencies: (binding) => ({ points: [binding.at, binding.a, binding.b], planes: [] }),
+  },
   backward: pythagorasBackward('metric.pythagoras'),
   backwardKinds: ['length-sq'],
   family: 'planimetry',
@@ -119,13 +161,21 @@ export const metricPythagoras = makeRule({
     const first = premises[1],
       second = premises[2];
     return first.kind === 'length-sq' && second.kind === 'length-sq'
-      ? result({ kind: 'length-sq', segment: line(binding.a, binding.b), value: radAdd(first.value, second.value) })
+      ? result(theoremLength(binding.a, binding.b, radAdd(first.value, second.value)))
       : null;
   },
 });
 /** Pythagoras solved for a leg; the right angle is evidence, never inferred from lengths. */
 export const metricPythagorasLeg = makeRule({
   id: 'metric.pythagoras-leg',
+  theorem: {
+    outputKinds: ['length-sq'],
+    reads: ['orthogonal-directions', 'length-sq'],
+    outputs: (binding) => {
+      return [theoremLength(binding.at, binding.b)];
+    },
+    dependencies: (binding) => ({ points: [binding.at, binding.a, binding.b], planes: [] }),
+  },
   backward: pythagorasBackward('metric.pythagoras-leg'),
   backwardKinds: ['length-sq'],
   family: 'planimetry',
@@ -165,11 +215,19 @@ export const metricPythagorasLeg = makeRule({
       hypotenuse = premises[2];
     if (leg.kind !== 'length-sq' || hypotenuse.kind !== 'length-sq') return null;
     const value = radSub(hypotenuse.value, leg.value);
-    return radSign(value) > 0 ? result({ kind: 'length-sq', segment: line(binding.at, binding.b), value }) : null;
+    return radSign(value) > 0 ? result(theoremLength(binding.at, binding.b, value)) : null;
   },
 });
 export const metricRightTriangleAltitude = makeRule({
   id: 'metric.right-triangle-altitude',
+  theorem: {
+    outputKinds: ['length-sq'],
+    reads: ['foot-line', 'orthogonal-directions', 'length-sq'],
+    outputs: (binding) => {
+      return [theoremLength(binding.at, binding.foot)];
+    },
+    dependencies: (binding) => ({ points: [binding.at, binding.a, binding.b, binding.foot], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -221,6 +279,15 @@ export const metricRightTriangleAltitude = makeRule({
 });
 export const distancePerpendicular = makeRule({
   id: 'distance.perpendicular',
+  theorem: {
+    inverse: incrementalDistanceRoots,
+    outputKinds: ['distance-sq'],
+    reads: ['in-plane', 'line-perp-plane', 'length-sq'],
+    outputs: (binding) => {
+      return [{ kind: 'distance-sq', point: binding.point, plane: binding.plane }];
+    },
+    dependencies: (binding) => ({ points: [binding.point, binding.foot], planes: [binding.plane] }),
+  },
   family: 'definition',
   chapter: 'perpendicularity',
   cost: 0,
@@ -265,6 +332,15 @@ export const distancePerpendicular = makeRule({
 });
 export const distanceZero = makeRule({
   id: 'distance.zero',
+  theorem: {
+    inverse: incrementalDistanceRoots,
+    outputKinds: ['distance-sq'],
+    reads: ['in-plane'],
+    outputs: (binding) => {
+      return [{ kind: 'distance-sq', point: binding.point, plane: binding.plane }];
+    },
+    dependencies: (binding) => ({ points: [binding.point], planes: [binding.plane] }),
+  },
   family: 'definition',
   chapter: 'perpendicularity',
   cost: 0,
@@ -339,6 +415,15 @@ function scaleConclude(binding: ScaleBinding, premises: readonly Claim[], invers
  */
 export const distanceAffineScale = makeRule({
   id: 'distance.affine-scale',
+  theorem: {
+    inverse: incrementalDistanceRoots,
+    outputKinds: ['distance-sq'],
+    reads: ['division', 'in-plane', 'distance-sq'],
+    outputs: (binding) => {
+      return [{ kind: 'distance-sq', point: binding.inverse ? binding.b : binding.point, plane: binding.plane }];
+    },
+    dependencies: (binding) => ({ points: [binding.point, binding.a, binding.b], planes: [binding.plane] }),
+  },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 1,
@@ -370,6 +455,15 @@ export const distanceAffineScale = makeRule({
  */
 export const distanceShareScale = makeRule({
   id: 'distance.share-scale',
+  theorem: {
+    inverse: incrementalDistanceRoots,
+    outputKinds: ['distance-sq'],
+    reads: ['division', 'in-plane', 'distance-sq'],
+    outputs: (binding) => {
+      return [{ kind: 'distance-sq', point: binding.point, plane: binding.plane }];
+    },
+    dependencies: (binding) => ({ points: [binding.point, binding.a, binding.b], planes: [binding.plane] }),
+  },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 5,

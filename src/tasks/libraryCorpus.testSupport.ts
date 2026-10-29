@@ -234,12 +234,7 @@ export function inSampledBook(task: LibraryTask): boolean {
 let sampled: Set<string> | undefined;
 const sampledIds = (): Set<string> => (sampled ??= new Set(sampledBook().map((task) => task.id)));
 
-/** `librarySolutions` over `sampledLibraryPairs`: the solutions a default-tier sweep of the book reads. */
-export function sampledLibrarySolutions(keep: Iterable<string> = []): LibraryCase[] {
-  return sampledLibraryPairs(keep).flatMap(({ task, method }) => solvedCase(task, method));
-}
-
-/** `sampledLibrarySolutions` that lets the worker deliver its messages between the pairs: a minute of solving in one turn times the test runner's RPC out. */
+/** The sampled-book solutions, yielding between pairs so the test worker can deliver its messages. */
 export async function sampledLibrarySolutionsYielding(keep: Iterable<string> = []): Promise<LibraryCase[]> {
   const cases: LibraryCase[] = [];
   for (const { task, method } of sampledLibraryPairs(keep)) {

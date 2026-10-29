@@ -14,6 +14,7 @@ export function transferOf(competition: string, entry: CompetitionPool['candidat
   const store: Record<string, Application> = {};
   for (const id of entry.candidate.applications) store[id] = entry.store[id];
   return {
+    snapshot: entry.plan.snapshot,
     competition,
     plan: entry.plan.id,
     candidate: entry.candidate,
@@ -26,7 +27,7 @@ export function transferOf(competition: string, entry: CompetitionPool['candidat
 /** The printed argument every family finalizes to: the solution before the solve's public presentation, its stage map and names. */
 export interface FinalizedPublication {
   readonly solution: Solution;
-  readonly rendered: Pick<RenderedProof, 'names' | 'diagnostics'>;
+  readonly rendered: Pick<RenderedProof, 'names' | 'diagnostics' | 'pointAliases'>;
   readonly derivation?: PresentationRecord;
 }
 /** Reads a family's finalized value; undefined when it is not a printed school argument. */

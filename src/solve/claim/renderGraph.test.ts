@@ -98,6 +98,45 @@ const text: GraphBlockTemplate<Fragment> = (block, naming) => {
 };
 
 describe('the shared presentation kernel', () => {
+  it('pins performed aliases and reserves absent worksheet points without changing semantic identities', () => {
+    const { graph, scene, anchors } = fixture();
+    const pinned = { ...scene, namePins: { points: { P: 'H7', worksheet: 'H2' }, reserved: ['H3'] } };
+    const plan = buildGraphRenderPlan(graph, { anchors });
+    const rendered = renderGraphProof(graph, pinned, plan, text, { P: 'K', Q: 'H7' });
+    expect(rendered.names).toMatchObject({ A: 'Authored A', P: 'H7', Q: 'H4' });
+    expect(rendered.names.worksheet).toBeUndefined();
+    expect(allocateRenderNames(graph, pinned, { P: 'K', Q: 'H7' })).toEqual(rendered.names);
+    expect(rendered.steps.flatMap((step) => step.lines).join(' ')).toContain('H7');
+    expect(allocateRenderNames(graph, scene)).toMatchObject({ P: 'H2', Q: 'H3' });
+  });
+
+  it('rejects ambiguous pins and conflicts with authored or externally reserved names', () => {
+    const { graph, scene } = fixture();
+    const conflicts: readonly Readonly<Record<string, string>>[] = [
+      { P: 'H₂', Q: 'H2' },
+      { P: 'B' },
+      { absent: 'B' },
+      { A: 'Other' },
+      { P: 'H1' },
+    ];
+    for (const points of conflicts) {
+      expect(() => allocateRenderNames(graph, { ...scene, namePins: { points } })).toThrow(/pinned/);
+    }
+    expect(allocateRenderNames(graph, { ...scene, namePins: { points: { A: 'Authored A', P: 'K' } } })).toMatchObject({
+      A: 'Authored A',
+      P: 'K',
+      Q: 'H2',
+    });
+  });
+
+  it('retains pinned aliases under independent application permutations without using equal positions as names', () => {
+    const { graph, scene } = fixture(true);
+    const pinned = { ...scene, namePins: { points: { P: 'K', Q: 'L' } } };
+    const reordered = { ...graph, order: ['source', 'second', 'first', 'goal'] };
+    expect(allocateRenderNames(reordered, pinned)).toEqual(allocateRenderNames(graph, pinned));
+    expect(allocateRenderNames(reordered, pinned).P).not.toBe(allocateRenderNames(reordered, pinned).collision);
+  });
+
   it('uses semantic priorities only among dependency-ready blocks and preserves introduction order', () => {
     const policy: GraphRenderPolicy<Fragment> = {
       id: 'fixture.ready-priority',
@@ -138,6 +177,9 @@ describe('the shared presentation kernel', () => {
     );
     expect(semantic).toBe('P');
     expect(rendered.names.P).toBe('H');
+    expect(rendered.pointAliases).toEqual(aliased.pointAliases);
+    expect(Object.isFrozen(rendered.pointAliases)).toBe(true);
+    expect(Object.isFrozen(rendered.pointAliases![0])).toBe(true);
     expect(allocateRenderNames(graph, aliased, { P: 'H' })).toEqual(rendered.names);
     const first = rendered.steps.find(
       (step) => step.id === plan.blocks.find((block) => block.applications.some((app) => app.id === 'first'))!.id,

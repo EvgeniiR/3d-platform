@@ -1,3 +1,4 @@
+import { measurePlanId, measureRuleDemands } from '../measures/ruleDemands';
 import { writeFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
@@ -221,7 +222,7 @@ describe('ordinary measure competition and public explanation', () => {
       },
       task = prepareMeasure('segment-length', input);
     if (task.status !== 'ready') throw Error(task.reason);
-    expect(task.plans.some(({ recipe }) => recipe.id === 'measure.length.affine-gram')).toBe(false);
+    expect(task.plans.some((plan) => measurePlanId(plan) === 'measure.length.affine-gram')).toBe(false);
     const recipe = tetraDivisionLengthRecipe(snapshot, target, task.context);
     if (!recipe) throw Error('Missing compiled measure adapter');
     const own = [{ recipe, snapshot }],
@@ -247,10 +248,10 @@ describe('ordinary measure competition and public explanation', () => {
           {
             base: '9f213cf53afcd79c92f5cb9484510174868545f4',
             prior: {
-              plans: prior.map(({ recipe }) => recipe.id),
+              plans: prior.map(measurePlanId),
               score: old.selection!.score,
               coverage: old.derivation.coverage,
-              demands: prior.map(({ recipe }) => recipe.demands.length),
+              demands: prior.map((plan) => measureRuleDemands(plan).length),
               stats: old.stats,
               lines: old.solution.steps.map((step) => step.lines),
             },

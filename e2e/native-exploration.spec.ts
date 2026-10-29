@@ -70,6 +70,7 @@ async function advance(page: Page): Promise<void> {
   const panel = card(page).locator('.exploration__move');
   if ((await panel.locator('.btn--primary').count()) === 0) await press(panel.locator('.exploration__way-head').first());
   await press(panel.locator('.btn--primary').first());
+  await expect(panel).toHaveAttribute('aria-busy', 'false', { timeout: 35_000 });
 }
 async function performFirst(page: Page, method: 'rectangle' | 'fan'): Promise<void> {
   await press(
@@ -80,6 +81,7 @@ async function performFirst(page: Page, method: 'rectangle' | 'fan'): Promise<vo
       }),
   );
   await press(card(page).locator('.exploration__move .btn--primary'));
+  await expect(card(page).locator('.exploration__move')).toHaveAttribute('aria-busy', 'false', { timeout: 35_000 });
   await expect(steps(page)).toHaveCount(0);
   for (let turn = 0; turn < 32 && (await steps(page).count()) === 0; turn++) await advance(page);
   await expect(steps(page)).toHaveCount(1);
@@ -120,6 +122,7 @@ test('reopens a freshly checked native selection and an independent active path,
   await expect(steps(page)).toHaveCount(0);
   await performFirst(page, 'fan');
   const prefix = await card(page).locator('.exploration__steps').textContent();
+  const prefixSteps = await steps(page).count();
   await press(card(page).getByRole('button', { name: 'Back to the problem', exact: true }));
   await press(page.getByRole('button', { name: 'Solution walkthrough', exact: true }));
   await expect(walkthrough(page).getByRole('button', { name: 'Hide answer', exact: true })).toBeVisible();
@@ -139,7 +142,7 @@ test('reopens a freshly checked native selection and an independent active path,
   await expect(walkthrough(page).locator('.step.is-current')).toHaveCount(1);
   await expect(walkthrough(page).getByTestId('walkthrough-answer').locator('.katex-mathml annotation')).toHaveText(/^S\s*=\s*25$/);
   await press(walkthrough(page).getByRole('button', { name: 'Return to exploration', exact: true }));
-  await expect(steps(page)).toHaveCount(1, { timeout: 35_000 });
+  await expect(steps(page)).toHaveCount(prefixSteps, { timeout: 35_000 });
   await expect(card(page).locator('.exploration__steps')).toHaveText(prefix!);
   await page.screenshot({ path: test.info().outputPath('native-restored-independent-prefix.png') });
   await complete(page);
@@ -163,6 +166,7 @@ test('cold recovery checks an ordinary selected walkthrough and native prefix be
   await openExplorer(page);
   await performFirst(page, 'rectangle');
   const prefix = await card(page).locator('.exploration__steps').textContent();
+  const prefixSteps = await steps(page).count();
   await waitForStoredWork(page);
   const saved = JSON.parse(await readDraft(page)).find((row: { key: string }) => row.key === 'current').value.payload;
   expect(saved.solutionProgress.walkthrough.selection.kind).toBe('ordinary');
@@ -170,7 +174,7 @@ test('cold recovery checks an ordinary selected walkthrough and native prefix be
   await page.reload();
   await waitForScene(page, false, ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1']);
   await expect(card(page)).toBeVisible({ timeout: 35_000 });
-  await expect(steps(page)).toHaveCount(1, { timeout: 35_000 });
+  await expect(steps(page)).toHaveCount(prefixSteps, { timeout: 35_000 });
   await expect(card(page).locator('.exploration__steps')).toHaveText(prefix!);
   await expect(card(page).locator('.exploration__pending')).toHaveCount(0);
   await press(card(page).getByRole('button', { name: 'Back to the problem', exact: true }));

@@ -108,6 +108,17 @@ afterEach(() => {
 });
 
 describe('checked native section Explorer enrollment', () => {
+  it('keeps the native capability distinct from generic checked ordinary continuation', async () => {
+    const admitted = await createNativeSectionExplorationJob({ request: request(), operation: operation(1) });
+    expect(admitted.status).toBe('ready');
+    if (admitted.status !== 'ready') throw Error(admitted.reason);
+    const view = value(admitted.job.session.view());
+    expect(view.capabilities.generativeContinuation).toBe('unsupported');
+    expect(view.capabilities.construction).toBe('unsupported');
+    expect(view.capabilities.arbitraryTheorem).toBe('unsupported');
+    admitted.job.session.cancel();
+  });
+
   it('stages real rectangle and fan methods, performs an actual later premise, backtracks and publishes the same native witness', async () => {
     const original = request(),
       firstOperation = operation(1),

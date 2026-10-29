@@ -103,7 +103,7 @@ it('blocks a generic view whose goals or choices carry no readable title', async
   expect(explorationPresentationReady(untitled)).toBe(false);
   await render(snapshot(untitled));
   expect(container.textContent).toContain('Could not continue exploring');
-  expect(container.textContent).not.toContain('Looking for other ways');
+  expect(container.textContent).not.toContain('Extended research');
 });
 
 it('shows one panel with the verb of the goal, its title and what it serves', async () => {
@@ -214,7 +214,7 @@ it('shows no search status and no search buttons for a path that needs no search
 it('shows the count and a stop button while the search runs, beside the ways already found', async () => {
   await render(snapshot(schoolView(), { search: 'running', searchFound: 2 }));
   const line = container.querySelector('.exploration__search');
-  expect(line?.textContent).toContain('Looking for other ways… found 2');
+  expect(line?.textContent).toContain('Extended research… found 2');
   expect(container.textContent).toContain('Heron formula for triangle ABC');
   const stop = button('Stop');
   expect(stop?.disabled).toBe(false);
@@ -238,6 +238,19 @@ it('offers to go on with a stopped search without hiding the shown ways', async 
   await act(async () => button('Search further')?.click());
   expect(onResumeSearch).toHaveBeenCalledOnce();
   expect(button('Stop')).toBeUndefined();
+});
+
+it('distinguishes resumable research from terminal resource and enumeration stops', async () => {
+  await render(snapshot(schoolView(), { search: 'stopped', searchStop: 'not-started' }));
+  expect(container.textContent).toContain('“Search further” starts extended research. You can stop and resume it.');
+  expect(button('Search further')).toBeDefined();
+  for (const stop of ['ceiling', 'generator-limit', 'error'] as const) {
+    await render(snapshot(schoolView(), { search: 'stopped', searchStop: stop }));
+    expect(container.textContent).not.toContain('Search finished');
+    expect(button('Search further')).toBeUndefined();
+    if (stop !== 'error') expect(container.textContent).toContain('This search cannot resume');
+    expect(container.textContent).toContain('Heron formula for triangle ABC');
+  }
 });
 
 it('says what the search showed when it ends, and never that a way is impossible', async () => {
@@ -318,7 +331,7 @@ it('writes the performed steps down in order, the newest open and the earlier on
 it('localizes the search labels in Russian', async () => {
   setAppLocale('ru');
   await render(snapshot(schoolView(), { search: 'running', searchFound: 1 }));
-  expect(container.textContent).toContain('Ищем другие способы… найдено 1');
+  expect(container.textContent).toContain('Длительный поиск способов… найдено 1');
   expect(button('Остановить')).toBeDefined();
   await render(snapshot(schoolView(), { search: 'stopped' }));
   expect(container.textContent).toContain('Поиск остановлен');

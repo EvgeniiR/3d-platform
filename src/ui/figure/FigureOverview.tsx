@@ -43,7 +43,18 @@ export function FigureOverview({
   // longer arrive: the list itself removes the highlight when it leaves the screen.
   useEffect(() => () => onHover(null), [onHover]);
   const groups = useMemo(
-    () => catalogGroups({ scene, resolved, circles, polyhedra, sections, bodies, faces, edges, task: { taskKind: state.taskKind, slots: state.slots } }),
+    () =>
+      catalogGroups({
+        scene,
+        resolved,
+        circles,
+        polyhedra,
+        sections,
+        bodies,
+        faces,
+        edges,
+        task: { taskKind: state.taskKind, slots: state.slots },
+      }),
     [scene, resolved, circles, polyhedra, sections, bodies, faces, edges, state.taskKind, state.slots],
   );
   // The teacher's own objects, kind by kind; a kind the scene has none of is not listed — a

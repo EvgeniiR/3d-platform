@@ -1,4 +1,3 @@
-import { finalizeCachedCompetition } from '../claim/competition.testSupport';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
@@ -12,8 +11,9 @@ import { buildRenderPlan } from '../claim/render';
 import { replay, searchLimits } from '../claim/replay';
 import { holds } from '../claim/truth';
 import type { Candidate } from '../claim/types';
-import * as competition from '../claim/competition';
+import * as ordinaryFamily from '../claim/ordinaryFamily';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
+import { withCompetitionScope } from '../claim/competitionScope';
 import type { SolveInput } from '../types';
 import { preparePosition } from './prepare';
 import { POSITION_ADAPTER_RULES } from './registry';
@@ -62,13 +62,17 @@ function certify(id: string, kind: PositionKind, input: SolveInput, auxiliaryCou
   expect(outcome.stats.caps.filter((cap) => cap !== 'alternatives')).toEqual([]);
   expect(outcome.proof.context).toEqual(prepared.context);
   expect(outcome.proof.applications.flatMap((app) => app.introduces)).toHaveLength(auxiliaryCount);
-  if (auxiliaryCount === 0) expect(outcome.proof.applications.some((app) => app.rule === 'position.native-outside')).toBe(true);
+  if (auxiliaryCount === 0 && !outcome.proof.applications.some((app) => app.rule === 'position.native-outside')) {
+    const root = outcome.store[outcome.proof.root.app];
+    expect(root.binding).toMatchObject({ kind: 'position.parallel-lines', witness: { kind: 'noncollinear' } });
+    expect(root.premises.some((ref) => outcome.store[ref.app].outputs[ref.output].kind === 'noncollinear')).toBe(true);
+  }
   expect(
     outcome.proof.applications
       .filter((app) => app.rule === 'source.admit')
       .every((app) => app.outputs.every((claim) => claim.kind === 'in-plane' || claim.kind === 'division')),
   ).toBe(true);
-  // Unspent work is recycled between batches; closure storage is local to each plan.
+  // The retained ordinary owner receives one unchanged search envelope.
   for (const cap of ['proposals', 'combinations', 'expansions', 'goals'] as const)
     expect(outcome.attempts.reduce((sum, attempt) => sum + attempt.found.stats[cap], 0)).toBeLessThanOrEqual(searchLimits()[cap]);
   for (const attempt of outcome.attempts)
@@ -118,7 +122,7 @@ function certify(id: string, kind: PositionKind, input: SolveInput, auxiliaryCou
   expect(FIGURE_AUTHORITY.validate(stale)).toBe(false);
   const goals = [];
   for (const attempt of outcome.attempts) {
-    const snapshot = prepared.plans.find((plan) => plan.recipe.id === attempt.id)!.snapshot,
+    const snapshot = outcome.snapshot,
       store = attempt.found.store;
     for (const app of Object.values(store))
       for (let output = 0; output < app.outputs.length; output++) {
@@ -160,31 +164,43 @@ function certify(id: string, kind: PositionKind, input: SolveInput, auxiliaryCou
   save(goals);
   expect(goals.length).toBeGreaterThan(0);
   expect(outcome.proof.quality!.cost).toBe(Math.min(...goals.map((goal) => goal.proof.quality!.cost)));
-  const currentPlan = buildRenderPlan(outcome.snapshot, outcome.proof, POSITION_ADAPTER_RULES, {
-    policy: positionRenderPolicy(outcome.snapshot),
-  });
-  const execute = vi
-    .spyOn(competition, 'compete')
-    .mockImplementation((request) => finalizeCachedCompetition(request, { ...outcome, status: 'proved', renderPlan: currentPlan }));
-  const presented = solvePreparedPosition(prepared, { rules: POSITION_ADAPTER_RULES });
+  const execute = vi.spyOn(ordinaryFamily, 'solveOrdinaryFamily');
+  const publish = () =>
+    withCompetitionScope(
+      {
+        id: `position-certificate-${id}`,
+        inject: () => ({
+          plan: 'ordinary.position.v1',
+          snapshot: outcome.snapshot,
+          candidate: outcome.candidate,
+          store: outcome.store,
+          limits: outcome.attempts[0].allocatedLimits,
+        }),
+      },
+      () => solvePreparedPosition(prepared, { rules: POSITION_ADAPTER_RULES }),
+    );
+  const presented = publish();
   expect(presented.status).toBe('proved');
   if (presented.status !== 'proved') throw new Error(JSON.stringify(presented));
   expect(presented.proofBlocks).toBeLessThanOrEqual(blocks);
-  expect(presented.stats).toBe(outcome.stats);
+  if (kind === 'prove-line-plane-parallel') {
+    expect(presented.derivation.semantics.contract).toBe('semantic-explanation-v1');
+    expect(presented.derivation.gaps).toEqual([]);
+    expect(presented.proof.quality).toEqual(outcome.proof.quality);
+  }
+  expect(execute).toHaveBeenCalledOnce();
   save(goals, presented);
   execute.mockClear();
   const render = vi.spyOn(templates, 'renderPositionSolution').mockImplementation(() => {
     throw new Error('Presentation boundary fixture');
   });
   try {
-    const failed = solvePreparedPosition(prepared, { rules: POSITION_ADAPTER_RULES });
+    const failed = publish();
     expect(failed.status).toBe('not-found');
     if (failed.status !== 'not-found') throw new Error(failed.status);
     expect(failed.reason).toBe('presentation');
     expect(failed.finalizationRejected?.[0].error).toContain('Presentation boundary fixture');
-    expect(failed.finalizationRejected?.[0].root).toBe(outcome.proof.root);
-    expect(failed.stats).toBe(outcome.stats);
-    expect(failed.attempts).toBe(outcome.attempts);
+    expect(failed.finalizationRejected?.some((rejected) => rejected.root.fact === outcome.proof.root.fact)).toBe(true);
     expect(execute).toHaveBeenCalledOnce();
   } finally {
     render.mockRestore();
@@ -208,7 +224,7 @@ describe('native strict-position certificates', () => {
   });
   it('passes each original chapter and explicit quota envelope to competition without rewriting them', () => {
     const { kind, input } = book('supplement1-box-proof-aa1-dd1c1'),
-      execute = vi.spyOn(competition, 'compete').mockImplementation(() => {
+      execute = vi.spyOn(ordinaryFamily, 'solveOrdinaryFamily').mockImplementation(() => {
         throw new Error('Competition boundary fixture');
       });
     for (const chapter of ['parallelism', 'perpendicularity', 'volumes'] as const) {
@@ -216,12 +232,13 @@ describe('native strict-position certificates', () => {
         limits = { proposals: 37, combinations: 11 };
       expect(() => solvePreparedPosition(task, { rules: POSITION_ADAPTER_RULES, limits })).toThrow('Competition boundary fixture');
       const request = execute.mock.calls.at(-1)![0];
-      expect(request.context).toBe(task.context);
-      expect(request.context.chapter).toBe(chapter);
-      expect(request.context.method).toBe('synthetic');
-      expect(request.limits).toEqual({ ...limits, auxiliaries: 3 });
-      expect(request.plans.length).toBe(task.plans.length);
-      expect(request.plans[0].snapshot).toBe(task.plans[0].snapshot);
+      expect(request.task.context).toBe(task.context);
+      expect(request.task.context.chapter).toBe(chapter);
+      expect(request.task.context.method).toBe('synthetic');
+      expect(request.limits).toEqual(limits);
+      expect(task.plans).toEqual([]);
+      expect(request.task.source).toBe(task.source);
+      expect(request.task.owner).toBe('ordinary.position.v1');
     }
     expect(execute).toHaveBeenCalledTimes(3);
   });
@@ -262,17 +279,18 @@ describe('native strict-position certificates', () => {
         method: 'synthetic',
       },
       0,
-      id === 'scaled-prism-bases' ? 3 : 2,
+      // Long authored labels keep every checked implication within the same note budget by using one extra paragraph.
+      id === 'scaled-prism-bases' || id === 'rotated-box-line-plane' ? 3 : 2,
     );
   });
   it('retains bounded failure, original context and explicit quotas without retry', () => {
     const { kind, input } = book('supplement1-box-proof-aa1-dd1c1'),
       task = ready(kind, { ...input, chapter: 'parallelism' });
-    const execute = vi.spyOn(competition, 'compete');
+    const execute = vi.spyOn(ordinaryFamily, 'solveOrdinaryFamily');
     const result = solvePreparedPosition(task, { rules: POSITION_ADAPTER_RULES, limits: { proposals: 0 } });
     expect(result.status).toBe('not-found');
     expect(execute).toHaveBeenCalledOnce();
-    expect(execute.mock.calls[0][0].context).toBe(task.context);
+    expect(execute.mock.calls[0][0].task.context).toBe(task.context);
     expect(execute.mock.calls[0][0].authority).toBe(FIGURE_AUTHORITY);
     if (result.status !== 'not-found') throw new Error(result.status);
     expect(result.reason).toBe('budget');
@@ -283,7 +301,7 @@ describe('native strict-position certificates', () => {
       assembleSolveInput({ scene: templateScene('prism', { n: '6', a: '4', h: '8' }), slots: { l1: ['A', 'B1'], l2: ['D', 'E1'] } }),
       { rules: POSITION_ADAPTER_RULES },
     );
-    expect(outside.status).toBe('outside-framework');
-    expect(execute).toHaveBeenCalledOnce();
+    expect(outside.status).toBe('not-found');
+    expect(execute).toHaveBeenCalledTimes(2);
   });
 });

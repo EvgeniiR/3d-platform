@@ -96,16 +96,22 @@ describe('semantic directed translation', () => {
       replay(snapshot, invalid.candidate, invalid.store, TRANSLATION_RULES, undefined, authority, { context: PILOT_PROOF_CONTEXT }).ok,
     ).toBe(false);
   });
-  it('refuses fixed, authored, misidentified and zero-direction constructions', () => {
+  it('checks authored translations without introducing them and refuses fixed, misidentified and zero-direction constructions', () => {
     const { snapshot, point, binding } = fixture();
     const { id: _id, ...input } = snapshot;
-    for (const record of [
-      { origin: 'given', definition },
-      { origin: 'auxiliary', definition: { kind: 'fixed', position: resolvePoint(snapshot, point)! } },
-    ] satisfies PointRecord[]) {
-      const changed = freezeSnapshot({ ...input, points: { ...input.points, [point]: record } });
-      expect(constructionTranslation.check(changed, binding, [])).toBeNull();
-    }
+    const authored = freezeSnapshot({ ...input, points: { ...input.points, [point]: { origin: 'given', definition } } });
+    expect(constructionTranslation.check(authored, binding, [])).toEqual({
+      outputs: constructionTranslation.check(snapshot, binding, [])!.outputs,
+      introduces: [],
+    });
+    const fixed = freezeSnapshot({
+      ...input,
+      points: {
+        ...input.points,
+        [point]: { origin: 'auxiliary', definition: { kind: 'fixed', position: resolvePoint(snapshot, point)! } },
+      },
+    });
+    expect(constructionTranslation.check(fixed, binding, [])).toBeNull();
     const zero = fixture('0');
     expect(constructionTranslation.check(zero.snapshot, zero.binding, [])).toBeNull();
     const bad = freezeSnapshot({ ...input, points: { ...input.points, impostor: { origin: 'auxiliary', definition } } });

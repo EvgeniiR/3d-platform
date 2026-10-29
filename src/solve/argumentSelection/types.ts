@@ -1,71 +1,86 @@
 /** Persisted requests for choices, never computed evidence or publication authority. */
-import type { Claim, PointDefinition, ProofContext, RuleBinding } from '../claim/types';
+import type { Claim, Placement, PlaneRecord, PointDefinition, ProofContext, RuleBinding } from '../claim/types';
+import type { RouteCode } from '../routes';
+import type { Rad } from '../../math/rad';
 
-export const ARGUMENT_PROFILE = 'ordinary-school-argument-v1' as const;
+/** Stable mathematical owner identity independent of the current discovery backend. */
+export const ANGLE_ARGUMENT_OWNER = 'ordinary.angle.acyclic-v1' as const;
+export const LEGACY_ARGUMENT_PROFILE = 'ordinary-school-argument-v1' as const;
+export const ARGUMENT_PROFILE = 'ordinary-school-argument-v2' as const;
 export const ARGUMENT_LIMITS = Object.freeze({ bytes: 65536, nodes: 128, ports: 2048, depth: 24, string: 1024, entries: 8192 });
-export type ArgumentKind = 'distance-point-plane' | 'solid-volume';
+export const ARGUMENT_KINDS = [
+  'angle-lines',
+  'angle-line-plane',
+  'angle-planes',
+  'dihedral-edge',
+  'distance-point-line',
+  'distance-point-plane',
+  'distance-skew-lines',
+  'segment-length',
+  'segment-ratio',
+  'triangle-area',
+  'tetrahedron-volume',
+  'solid-volume',
+  'solid-surface-area',
+  'volume-ratio',
+  'polyhedron-kind',
+  'prove-lines-parallel',
+  'prove-line-plane-parallel',
+  'prove-planes-parallel',
+  'prove-lines-skew',
+  'lines-position',
+  'prove-segments-concurrent',
+  'prove-lines-perpendicular',
+  'prove-line-plane-perpendicular',
+  'prove-planes-perpendicular',
+  'section',
+  'section-kind',
+  'segment-plane-ratio',
+  'segment-plane-length',
+] as const;
+export type ArgumentKind = (typeof ARGUMENT_KINDS)[number];
 export interface ExactLiteral {
   readonly terms: readonly { readonly r: string; readonly n: string; readonly d: string }[];
 }
-type StructuralRule =
-  | 'source.admit'
-  | 'definition.box'
-  | 'definition.prism'
-  | 'definition.regular-base'
-  | 'incidence.definition'
-  | 'incidence.affine'
-  | 'construction.midpoint'
-  | 'metric.pythagoras'
-  | 'area.base-altitude'
-  | 'area.equilateral'
-  | 'volume.base-height'
-  | 'distance.from-volume'
-  | 'section.area-rectangle'
-  | 'regular.side-altitude'
-  | 'incidence.line-in-plane'
-  | 'incidence.point-on-contained-line'
-  | 'perpendicular.plane-direction'
-  | 'area.right-triangle'
-  | 'area.heron'
-  | 'regular.centre'
-  | 'pyramid.height-direction'
-  | 'pyramid.stated-height'
-  | 'solid.pyramid-volume';
-export type StoredBinding =
-  | Extract<RuleBinding, { kind: StructuralRule }>
-  | (Omit<Extract<RuleBinding, { kind: 'construction.division' }>, 't'> & { readonly t: ExactLiteral });
-type RoleKind =
-  | 'length-sq'
-  | 'triangle-area-sq'
-  | 'tetra-volume-sq'
-  | 'solid-volume-sq'
-  | 'distance-sq'
-  | 'polygon-area-sq'
-  | 'regular-polygon'
-  | 'polygon-centre'
-  | 'square'
-  | 'division'
-  | 'in-plane'
-  | 'on-line'
-  | 'line-in-plane'
-  | 'orthogonal-directions'
-  | 'parallel-directions'
-  | 'equal-directed-segments'
-  | 'line-perp-plane';
-export type OutputRole = { [K in RoleKind]: Omit<Extract<Claim, { kind: K }>, 'value' | 't'> }[RoleKind];
-export type StoredDefinition =
-  | Extract<PointDefinition, { kind: 'midpoint' | 'foot-line' | 'foot-plane' }>
-  | (Omit<Extract<PointDefinition, { kind: 'division' }>, 't'> & { readonly t: ExactLiteral });
+/** Exact literals occur only where an original binding or relative definition chooses them. */
+export type StoredValue<T> = T extends Rad
+  ? ExactLiteral
+  : T extends readonly unknown[]
+    ? { readonly [K in keyof T]: StoredValue<T[K]> }
+    : T extends object
+      ? { readonly [K in keyof T]: StoredValue<T[K]> }
+      : T;
+export type StoredBinding = StoredValue<RuleBinding>;
+export type OutputRole = { [K in Claim['kind']]: Omit<Extract<Claim, { kind: K }>, 'value' | 't' | 'scale' | 'terms'> }[Claim['kind']];
+export type StoredDefinition = StoredValue<PointDefinition>;
+export type ArgumentFamily =
+  | 'point-line'
+  | 'point-plane'
+  | 'skew'
+  | 'solid'
+  | 'angle'
+  | 'measure'
+  | 'position'
+  | 'perpendicular'
+  | 'section'
+  | 'part'
+  | 'classification'
+  | 'trace-measure';
 export interface ArgumentOwner {
-  readonly family: 'point-plane' | 'solid';
+  readonly family: ArgumentFamily;
+  /** Stable auxiliary names for a selected argument; authored source labels are read fresh. */
+  readonly names?: readonly { readonly point: string; readonly name: string }[];
   readonly plan: string;
   readonly argument: string;
   readonly requiredChapters: readonly 'volumes'[];
   readonly points: readonly string[];
   readonly givenDefinitions: readonly { readonly id: string; readonly definition: StoredDefinition }[];
   readonly auxiliaries: readonly { readonly id: string; readonly definition: StoredDefinition }[];
-  readonly planes: readonly { readonly id: string; readonly triple: readonly [string, string, string] }[];
+  readonly planes: readonly (
+    { readonly id: string; readonly triple: readonly [string, string, string] } | { readonly id: string; readonly definition: PlaneRecord }
+  )[];
   readonly sources: readonly { readonly id: string; readonly role: OutputRole; readonly origin: string }[];
+  readonly section?: { readonly goalCorners: readonly Placement[] };
 }
 interface ArgumentPort {
   readonly producer: number;
@@ -81,10 +96,11 @@ export interface ArgumentNode {
   readonly introduces: readonly string[];
 }
 export interface StoredArgumentIntent {
-  readonly profile: typeof ARGUMENT_PROFILE;
+  readonly profile: typeof ARGUMENT_PROFILE | typeof LEGACY_ARGUMENT_PROFILE;
   readonly kind: ArgumentKind;
   readonly context: ProofContext;
-  readonly route: null;
+  readonly route: RouteCode | null;
+  readonly selectedRoute?: RouteCode;
   readonly sourceFingerprint: string;
   readonly owner: ArgumentOwner;
   readonly nodes: readonly ArgumentNode[];

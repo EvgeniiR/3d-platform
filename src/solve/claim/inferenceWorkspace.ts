@@ -1,9 +1,12 @@
 /** Immutable inference records shared only by exact source and semantic proof context (D-100). */
 import { applicationId, factKey, hasSnapshotIdentity, immutable, isImmutableData, stableKey } from './identity';
 import { applicationCost, proofContext, ruleAllowed } from './policy';
+import { freezeConstructorCatalogue } from './constructorCatalogue';
 import { bindingPoints } from './replay';
+import { compatibleSourceExtension, mathematicalPoint, preservesOriginalMathematics } from './sourceLifecycle';
+import { snapshotReadFootprint, type SnapshotReadFootprint } from './snapshotReadFootprint';
 import type { RuleCheckMemo } from './ruleCheckMemo';
-import { claimPoints, definitionParents, holds } from './truth';
+import { claimPoints, definitionParents, holds, resolvePoint } from './truth';
 import type { InferenceEdge, InferenceGraph, InferenceSupportRef } from './inferenceExtraction';
 import type {
   Application,
@@ -14,6 +17,7 @@ import type {
   ProofSnapshot,
   RuleBinding,
   RuleRegistry,
+  RuleSpec,
   SearchLimits,
   SourceAuthority,
 } from './types';
@@ -22,7 +26,7 @@ export interface InferenceMaterializationLimits {
   readonly nodes: number;
   readonly encodedBytes: number;
 }
-const INFERENCE_MATERIALIZATION_LIMITS: InferenceMaterializationLimits = Object.freeze({
+export const INFERENCE_MATERIALIZATION_LIMITS: InferenceMaterializationLimits = Object.freeze({
   nodes: 4096,
   encodedBytes: 1_048_576,
 });
@@ -63,7 +67,7 @@ export interface InferenceWorkspace extends InferenceGraph {
   readonly authorized: boolean;
   fact(key: string): number | undefined;
   witness(fact: number): InferenceSupportRef | undefined;
-  establish(fact: number, support: InferenceSupportRef): void;
+  establish(fact: number, support: InferenceSupportRef, options?: { readonly preferred: true }): void;
   intern(
     binding: RuleBinding,
     premises: readonly number[],
@@ -82,6 +86,43 @@ export interface InferenceWorkspace extends InferenceGraph {
     readonly encodedBytes: number;
     readonly materialization: Readonly<InferenceMaterializationStats>;
   };
+}
+
+export interface InferenceExtensionStats {
+  readonly checked: number;
+  readonly reused: number;
+  readonly extensions: number;
+  readonly retainedTemplates: number;
+  readonly invalidations: number;
+}
+export interface ExtensibleInferenceWorkspace extends InferenceWorkspace {
+  readonly source: ProofSnapshot;
+  /** Append immutable definitions under the original source authority; a refusal closes this session. */
+  extend(snapshot: ProofSnapshot): { readonly ok: true } | { readonly ok: false; readonly reason: string };
+  extensionStatistics(): InferenceExtensionStats;
+}
+
+/**
+ * A request-owned growing arena. Its original premises and complete source frame remain fixed;
+ * ordinary workspaces retain their existing fixed-world sharing contract.
+ */
+export function createExtensibleInferenceWorkspace(
+  input: ProofSnapshot,
+  context: ProofContext,
+  registry: RuleRegistry,
+  authority: SourceAuthority,
+  materializationLimits: InferenceMaterializationLimits = INFERENCE_MATERIALIZATION_LIMITS,
+  definitionStableChecks: readonly RuleSpec['check'][] = [],
+): ExtensibleInferenceWorkspace {
+  return createWorkspace(
+    input,
+    context,
+    registry,
+    authority,
+    materializationLimits,
+    true,
+    definitionStableChecks,
+  ) as ExtensibleInferenceWorkspace;
 }
 
 // Factory membership authenticates the producer object, not a caller's choice of authority.
@@ -139,6 +180,7 @@ function producerMetadataFrame(registry: RuleRegistry) {
     visit(rule.backwardKinds);
     visit(rule.boundDiscovery);
     visit(rule.discovery);
+    visit(rule.theorem);
   }
   return {
     work,
@@ -194,20 +236,31 @@ export function createInferenceWorkspace(
   authority: SourceAuthority,
   inputMaterializationLimits: InferenceMaterializationLimits = INFERENCE_MATERIALIZATION_LIMITS,
 ): InferenceWorkspace {
+  return createWorkspace(input, inputContext, inputRegistry, authority, inputMaterializationLimits, false);
+}
+function createWorkspace(
+  input: ProofSnapshot,
+  inputContext: ProofContext,
+  inputRegistry: RuleRegistry,
+  authority: SourceAuthority,
+  inputMaterializationLimits: InferenceMaterializationLimits,
+  extensible: boolean,
+  definitionStableChecks: readonly RuleSpec['check'][] = [],
+): InferenceWorkspace {
   const materializationLimits = Object.freeze({ ...inputMaterializationLimits });
   for (const limit of Object.values(materializationLimits))
     if (!Number.isSafeInteger(limit) || limit < 0) throw Error('Invalid materialization cache limit');
-  const snapshot = immutable(input),
+  const originalSnapshot = immutable(input),
     context = proofContext(inputContext);
   const registry = Object.freeze(inputRegistry.map((rule) => Object.freeze({ ...rule })));
   if (new Set(registry.map((rule) => rule.id)).size !== registry.length) throw Error('Duplicate rule registration');
   const producerFrame = producerMetadataFrame(registry);
   const namespace = immutable({});
-  const sourceKey = stableKey(snapshot),
-    contextKey = stableKey(context);
+  const contextKey = stableKey(context);
   const validate = authority.validate,
-    goalCorner = authority.goalCorner;
-  const authorized = hasSnapshotIdentity(snapshot) && validate(snapshot);
+    goalCorner = authority.goalCorner,
+    compatibleExtension = authority.compatibleExtension;
+  const originallyAuthorized = hasSnapshotIdentity(originalSnapshot) && validate(originalSnapshot);
   const metadata = (rules: RuleRegistry) =>
     stableKey(
       rules
@@ -215,10 +268,20 @@ export function createInferenceWorkspace(
         .sort((a, b) => a.id.localeCompare(b.id)),
     );
   const registryKey = metadata(registry);
-  const make = (archive?: WorkspaceArchive): InferenceWorkspace => {
+  // This policy belongs to an audited original-rule package, never a serialized graph,
+  // source hash or discovery hook. Unknown checker callbacks remain read-tracked.
+  const stableChecks = new Set(definitionStableChecks);
+  if ([...stableChecks].some((check) => !registry.some((rule) => rule.check === check)))
+    throw Error('Extension policy names a foreign rule checker');
+  const make = (archive?: WorkspaceArchive, initialSnapshot = originalSnapshot, allowExtension = extensible): InferenceWorkspace => {
+    let snapshot = initialSnapshot,
+      authorized = originallyAuthorized,
+      sourceKey = stableKey(snapshot);
+    const extension = { checked: 0, reused: 0, extensions: 0, retainedTemplates: 0, invalidations: 0 };
+    const footprints: SnapshotReadFootprint[] = [];
     // Weak keys do not retain a support's ancestry; each immutable application is charged in full.
     // Forks share checked templates but start a fresh memo, including its admission bounds.
-    const materialized = new WeakMap<InferenceSupportRef['node'], Application>();
+    let materialized = new WeakMap<InferenceSupportRef['node'], Application>();
     const materialization: InferenceMaterializationStats = {
       visits: 0,
       hits: 0,
@@ -254,10 +317,14 @@ export function createInferenceWorkspace(
     let factView = Object.freeze([...facts]),
       edgeView = Object.freeze([...edges]);
     const workspace: InferenceWorkspace = {
-      snapshot,
+      get snapshot() {
+        return snapshot;
+      },
       context,
       registry,
-      authorized,
+      get authorized() {
+        return authorized;
+      },
       namespace,
       get facts() {
         return factView;
@@ -267,14 +334,14 @@ export function createInferenceWorkspace(
       },
       fact: (key) => factIds.get(key),
       witness: (fact) => witnesses[fact],
-      establish(fact, support) {
+      establish(fact, support, options) {
         if (
           support.node.namespace !== namespace ||
           support.node.edge !== edges[support.node.inference] ||
           edges[support.node.inference]?.outputs[support.output] !== fact
         )
           throw Error('Foreign inference support');
-        if (!witnesses[fact]) witnesses[fact] = immutable(support);
+        if (!witnesses[fact] || options?.preferred) witnesses[fact] = immutable(support);
       },
       producers: (fact) => Object.freeze([...(producers.get(fact) ?? [])]),
       intern(binding, premises, memo, capacity) {
@@ -283,13 +350,24 @@ export function createInferenceWorkspace(
         if (!authorized || premises.some((id) => !facts[id])) return null;
         const rule = registry.find((item) => item.id === binding.kind);
         if (!rule || !ruleAllowed(rule, context)) return null;
+        const key = stableKey([rule.id, rule.revision, binding, premises]);
+        const previous = templateIds.get(key);
+        if (allowExtension && previous !== undefined) {
+          extension.reused++;
+          return { edge: edges[previous], added: false };
+        }
         const inputs = premises.map((id) => facts[id]);
-        const checked = memo ? memo.check(snapshot, context, rule, binding, inputs) : rule.check(snapshot, binding, inputs);
+        extension.checked++;
+        const footprint = allowExtension && !stableChecks.has(rule.check) ? snapshotReadFootprint(snapshot) : undefined;
+        // A memo hit cannot stand in for observation of an unknown checker's reads.
+        const checked = footprint
+          ? rule.check(footprint.snapshot, binding, inputs)
+          : memo
+            ? memo.check(snapshot, context, rule, binding, inputs)
+            : rule.check(snapshot, binding, inputs);
         if (!checked || !checked.outputs.length || checked.introduces.length > 1) return null;
         const keys = checked.outputs.map(factKey);
         if (new Set(keys).size !== keys.length || !checked.outputs.every((claim) => holds(snapshot, claim))) return null;
-        const key = stableKey([rule.id, rule.revision, binding, premises]);
-        const previous = templateIds.get(key);
         if (previous !== undefined) return { edge: edges[previous], added: false };
         const introduced = new Set(checked.introduces);
         let required: string[];
@@ -322,6 +400,7 @@ export function createInferenceWorkspace(
           requires: required,
           estimate: applicationCost(rule, checked, context),
         });
+        if (footprint) footprints.push(footprint);
         templateIds.set(key, edge.id);
         edges.push(edge);
         factView = Object.freeze([...facts]);
@@ -334,6 +413,7 @@ export function createInferenceWorkspace(
         return { edge, added: true };
       },
       materialize(root, memo) {
+        if (allowExtension && !authorized) throw Error('Invalidated inference source');
         const store: Record<string, Application> = Object.create(null);
         const built = new Map<InferenceSupportRef['node'], Application>();
         const active = new Set<InferenceSupportRef['node']>();
@@ -362,7 +442,7 @@ export function createInferenceWorkspace(
           // Identity ownership certifies the whole record; a caller's shallow freeze is insufficient.
           const cacheable = isImmutableData(ref.node);
           const cached = cacheable ? materialized.get(ref.node) : undefined;
-          if (cached) {
+          if (cached && cached.snapshot === snapshot.id) {
             materialization.hits++;
             if (
               stableKey(cached.premises) !== stableKey(premises) ||
@@ -427,16 +507,76 @@ export function createInferenceWorkspace(
       },
       matches(other, otherContext, otherRegistry, otherAuthority) {
         return (
+          (!allowExtension || authorized) &&
           otherAuthority === authority &&
           otherAuthority.validate === validate &&
           otherAuthority.goalCorner === goalCorner &&
+          otherAuthority.compatibleExtension === compatibleExtension &&
           stableKey(other) === sourceKey &&
           stableKey(proofContext(otherContext)) === contextKey &&
           metadata(otherRegistry) === registryKey &&
           otherRegistry.every((rule) => registry.find((item) => item.id === rule.id)?.check === rule.check)
         );
       },
-      fork: () => make({ facts, templates: edges, witnesses }),
+      fork: () => {
+        if (allowExtension && !authorized) throw Error('Invalidated inference source');
+        return make({ facts, templates: edges, witnesses }, snapshot, false);
+      },
+      ...(allowExtension && {
+        source: originalSnapshot,
+        extend(nextInput: ProofSnapshot) {
+          const reject = (reason: string) => {
+            if (authorized) extension.invalidations += edges.length;
+            authorized = false;
+            return { ok: false as const, reason };
+          };
+          if (!authorized) return reject('Session source is invalidated');
+          if (authority.validate !== validate || authority.goalCorner !== goalCorner || authority.compatibleExtension !== compatibleExtension || !producerFrame.valid())
+            return reject('Source authority or rule metadata changed');
+          const next = immutable(nextInput);
+          if (!hasSnapshotIdentity(next) || !validate(next)) return reject('Unauthenticated source extension');
+          // Compare the complete original frame, not just names in a theorem conclusion.
+          // Every rule may read figure dimensions, original givens or admission metadata.
+          const frame = ({ id: _id, points: _points, constructors: _constructors, ...data }: ProofSnapshot) => data;
+          if (!preservesOriginalMathematics(snapshot, next)) return reject('Original mathematical source changed');
+          const familyExtension = compatibleExtension?.(snapshot, next) === true;
+          if (compatibleExtension && !familyExtension) return reject('Family source extension policy rejected the domain');
+          const evolvingSource = familyExtension || compatibleSourceExtension(snapshot, next);
+          if (!evolvingSource && stableKey(frame(next)) !== stableKey(frame(snapshot))) return reject('Original source frame changed');
+          if ((snapshot.section || next.section) && !familyExtension) return reject('Section construction authority is not extensible');
+          for (const [point, record] of Object.entries(snapshot.points))
+            if (
+              !next.points[point] ||
+              stableKey(evolvingSource ? mathematicalPoint(next.points[point]) : next.points[point]) !==
+                stableKey(evolvingSource ? mathematicalPoint(record) : record)
+            )
+              return reject('An existing object definition changed');
+          for (const [point, record] of Object.entries(next.points))
+            if (!snapshot.points[point] && record.origin !== 'auxiliary' && !evolvingSource)
+              return reject('A new source point is not a definition');
+          if (!next.constructors) return reject('Missing constructor catalogue');
+          if (!evolvingSource && snapshot.constructors && stableKey(snapshot.constructors.limits) !== stableKey(next.constructors.limits))
+            return reject('Constructor bounds changed');
+          const givens = { ...next, points: Object.fromEntries(Object.entries(next.points).filter(([, p]) => p.origin === 'given')) };
+          const auxiliaries = Object.fromEntries(Object.entries(next.points).filter(([, p]) => p.origin === 'auxiliary'));
+          const catalogue = freezeConstructorCatalogue(givens, auxiliaries, next.section?.goalCorners ?? [], next.constructors.limits);
+          if (!catalogue.ok || stableKey(catalogue.catalogue) !== stableKey(next.constructors))
+            return reject('Unauthenticated constructor catalogue');
+          if (!Object.keys(auxiliaries).every((point) => resolvePoint(next, point))) return reject('Unresolved object definition');
+          if (stableKey(next) === sourceKey) return { ok: true as const };
+          if (footprints.some((footprint) => !footprint.compatible(next)))
+            return reject('A checked inference depends on the changed object domain');
+          snapshot = next;
+          sourceKey = stableKey(next);
+          // Concrete application ids bind their final source snapshot; templates and their
+          // checked outputs retain their identities, while materialization binds them afresh.
+          materialized = new WeakMap();
+          extension.extensions++;
+          extension.retainedTemplates += edges.length;
+          return { ok: true as const };
+        },
+        extensionStatistics: () => Object.freeze({ ...extension }),
+      }),
       statistics() {
         const nodes = new Set<InferenceSupportRef['node']>();
         let witnessLinks = 0;
@@ -460,6 +600,14 @@ export function createInferenceWorkspace(
         };
       },
     };
+    if (!allowExtension) {
+      // Fixed-world consumers authenticate the original data-property descriptors;
+      // mutations remain observable to that guard rather than failing at assignment.
+      Object.defineProperties(workspace, {
+        snapshot: { value: snapshot, writable: true, configurable: true, enumerable: true },
+        authorized: { value: authorized, writable: true, configurable: true, enumerable: true },
+      });
+    }
     ownedWorkspaces.set(workspace, {
       prototype: Object.getPrototypeOf(workspace),
       properties: Object.getOwnPropertyDescriptors(workspace),

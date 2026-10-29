@@ -1,3 +1,5 @@
+import { incrementalAngleRoots } from './incrementalAngles';
+import { incrementalPerpendicular } from './perpendicularInverse';
 import { auxiliaryId, factKey, stableKey } from '../claim/identity';
 import type { AngleValue, Claim, LineRef, RuleView } from '../claim/types';
 import { RAD_ONE, RAD_ZERO, radDiv, radIsZero, radSign, radSub } from '../../math/rad';
@@ -63,6 +65,15 @@ function index(view: RuleView) {
 
 export const perpendicularPlanes = makeRule({
   id: 'perpendicular.planes',
+  theorem: {
+    inverse: incrementalPerpendicular,
+    outputKinds: ['planes-perpendicular'],
+    reads: ['line-in-plane', 'line-perp-plane'],
+    outputs: (binding) => {
+      return [{ kind: 'planes-perpendicular', first: binding.first, second: binding.second }];
+    },
+    dependencies: (binding) => ({ points: [...binding.line], planes: [binding.first, binding.second] }),
+  },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,
@@ -104,20 +115,19 @@ export const perpendicularPlanes = makeRule({
 
 export const perpendicularPlaneSection = makeRule({
   id: 'perpendicular.plane-section',
+  theorem: { inverse: incrementalPerpendicular },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,
   bound: {
-    domain(view, { first, second, edge, line: carrier, at }) {
+    domain(view, { first, second, edge, line: carrier }) {
       const { snapshot } = view;
       return (
         first !== second &&
         !!direction(snapshot, edge) &&
         !!direction(snapshot, carrier) &&
         !!planeNormal(snapshot, first) &&
-        !!planeNormal(snapshot, second) &&
-        // This is an enumerator guard in the read slice, not an extra replay premise.
-        !!view.lookup(member(at, first))
+        !!planeNormal(snapshot, second)
       );
     },
     *select(view, { first, second, edge, line: carrier, at }) {
@@ -259,6 +269,13 @@ export const perpendicularThree = makeRule({
 
 export const angleLinePlaneProjection = makeRule({
   id: 'angle.line-plane-projection',
+  theorem: {
+    inverse: incrementalAngleRoots,
+    outputs: (binding) => {
+      return [{ kind: 'angle', target: { kind: 'line-plane', line: binding.line, plane: binding.plane } }];
+    },
+    dependencies: (binding) => ({ points: [...binding.line, binding.at, binding.far, binding.foot], planes: [binding.plane] }),
+  },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,
@@ -336,6 +353,16 @@ export const angleLinePlaneProjection = makeRule({
  * `along` lies on that line; it is not claimed to be the projection of `far`. */
 export const angleLinePlaneSection = makeRule({
   id: 'angle.line-plane-section',
+  theorem: {
+    inverse: incrementalAngleRoots,
+    outputs: (binding) => {
+      return [{ kind: 'angle', target: { kind: 'line-plane', line: binding.line, plane: binding.plane } }];
+    },
+    dependencies: (binding) => ({
+      points: [...binding.line, binding.at, binding.far, binding.along],
+      planes: [binding.plane, binding.section],
+    }),
+  },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,
@@ -393,6 +420,13 @@ export const angleLinePlaneSection = makeRule({
 
 export const angleLinePlaneNormal = makeRule({
   id: 'angle.line-plane-normal',
+  theorem: {
+    inverse: incrementalAngleRoots,
+    outputs: (binding) => {
+      return [{ kind: 'angle', target: { kind: 'line-plane', line: binding.line, plane: binding.plane } }];
+    },
+    dependencies: (binding) => ({ points: [...binding.line, ...binding.normal], planes: [binding.plane] }),
+  },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,
@@ -442,10 +476,56 @@ export const angleLinePlaneNormal = makeRule({
 
 export const angleLinePlaneDistance = makeRule({
   id: 'angle.line-plane-distance',
+  theorem: {
+    inverse: incrementalAngleRoots,
+    outputs: (binding) => {
+      return [
+        { kind: 'angle', target: { kind: 'line-plane', line: binding.line, plane: binding.plane } },
+        ...(binding.foot
+          ? [
+              { kind: 'foot-plane' as const, point: binding.far, plane: binding.plane, foot: binding.foot },
+              { kind: 'angle' as const, target: { kind: 'rays' as const, at: binding.at, first: binding.far, second: binding.foot } },
+            ]
+          : []),
+      ];
+    },
+    dependencies: (binding) => ({
+      points: [...binding.line, binding.at, binding.far, ...(binding.foot ? [binding.foot] : [])],
+      planes: [binding.plane],
+    }),
+  },
   family: 'formula',
   chapter: 'perpendicularity',
   cost: 1,
   print: 'step',
+  bound: {
+    domain: (view, binding) =>
+      !!direction(view.snapshot, binding.line) &&
+      !!direction(view.snapshot, [binding.at, binding.far]) &&
+      !!planeNormal(view.snapshot, binding.plane),
+    *select(view, { line: carrier, plane, at, far }) {
+      const membership = boundPremises(view, [member(at, plane)]);
+      if (!membership) return;
+      const realizations: (readonly Claim[])[] = [];
+      const endpoints = boundPremises(view, [on(at, carrier), on(far, carrier)]);
+      if (endpoints) realizations.push(endpoints);
+      if (!sameLine(carrier, [at, far]))
+        for (const kind of ['parallel-directions', 'equal-directed-segments'] as const)
+          for (const relation of view.matching(kind, (claim) => !!parallelRelation([claim], carrier, [at, far]))) {
+            if (!view.spend()) return;
+            realizations.push([relation]);
+          }
+      for (const height of view.matching(
+        'distance-sq',
+        (claim) => claim.point === far && claim.plane === plane && radSign(claim.value) >= 0,
+      ))
+        for (const metric of view.matching('length-sq', (claim) => sameLine(claim.segment, [at, far]) && radSign(claim.value) > 0))
+          for (const realized of realizations) {
+            if (!view.spend()) return;
+            yield [...membership, ...realized, height, metric];
+          }
+    },
+  },
   *bindings(view) {
     const data = index(view);
     if (!data) return;
@@ -524,6 +604,13 @@ export const angleLinePlaneDistance = makeRule({
 /** Parallel to a line of the plane, or in it: the line's direction lies in the plane, so the angle is zero. */
 export const angleLinePlaneParallel = makeRule({
   id: 'angle.line-plane-parallel',
+  theorem: {
+    inverse: incrementalAngleRoots,
+    outputs: (binding) => {
+      return [{ kind: 'angle', target: { kind: 'line-plane', line: binding.line, plane: binding.plane } }];
+    },
+    dependencies: (binding) => ({ points: [...binding.line, ...binding.parallel], planes: [binding.plane] }),
+  },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,
@@ -546,6 +633,13 @@ export const angleLinePlaneParallel = makeRule({
 
 export const angleLinePlaneParallelPlane = makeRule({
   id: 'angle.line-plane-parallel-plane',
+  theorem: {
+    inverse: incrementalAngleRoots,
+    outputs: (binding) => {
+      return [{ kind: 'angle', target: { kind: 'line-plane', line: binding.line, plane: binding.plane } }];
+    },
+    dependencies: (binding) => ({ points: [...binding.line], planes: [binding.plane, binding.reference] }),
+  },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 1,

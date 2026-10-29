@@ -2,6 +2,7 @@
 import { appLocale } from '../../i18n/locale';
 import { immutable } from '../claim/identity';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
+import { ANGLE_RULES } from '../angles/registry';
 import { MEASURE_RULES } from '../measures/registry';
 import type { ExplorationRequest } from './types';
 
@@ -23,6 +24,7 @@ export function ownExplorationRequest(original: ExplorationRequest) {
   visit(original, true);
   // Registry and authority are fixed provider inputs, including nested metadata and callback references.
   visit(MEASURE_RULES);
+  if (original.kind === 'angle-planes') visit(ANGLE_RULES);
   visit(FIGURE_AUTHORITY);
   const request = immutable(original);
   return {

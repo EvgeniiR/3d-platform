@@ -1,9 +1,24 @@
 /** Checked polygon theorems, independent of a section goal or coordinate classification. */
-import { factKey } from '../claim/identity';
-import type { Claim, Cycle, LineRef, RuleRegistry, Square, SectionShapeProperty, SectionKindValue, RuleView } from '../claim/types';
+import { canonicalLine, factKey, stableKey } from '../claim/identity';
+import { factShape } from '../claim/factShape';
+import { holds, resolvePoint } from '../claim/truth';
+import type {
+  Claim,
+  Cycle,
+  LineRef,
+  RuleBinding,
+  RuleRegistry,
+  Square,
+  SectionShapeProperty,
+  SectionKindValue,
+  RuleView,
+  ProofSnapshot,
+  ClaimPattern,
+  BackwardObligation,
+} from '../claim/types';
 import { RAD_ONE, RAD_ZERO, radAdd, radEq, radFromRat, radSign } from '../../math/rad';
 import { rat } from '../../math/rational';
-import { vCross, vIsZero } from '../../math/vec3';
+import { vCross, vIsZero, vLenSq, vSub } from '../../math/vec3';
 import { boundPremises, direction, findClaim, makeRule, sameLine, result } from './pilotIncidence';
 import { directedScaleValue } from './sectionRatios';
 
@@ -174,6 +189,26 @@ function* provedCycles(view: RuleView): Iterable<Cycle> {
 /** Equal positive measured squares or an established directed equality; unsigned carriers only. */
 export const sectionEqualLength = makeRule({
   id: 'section.equal-length',
+  backwardKinds: ['equal-length'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'equal-length' || sameLine(goal.first, goal.second)) return;
+    const binding = { kind: 'section.equal-length' as const, first: goal.first, second: goal.second };
+    if (!view.spend()) return;
+    yield {
+      binding,
+      conditions: [],
+      premises: [
+        { kind: 'length-sq', segment: canonicalLine(goal.first) },
+        { kind: 'length-sq', segment: canonicalLine(goal.second) },
+      ],
+    };
+    for (const second of [goal.second, [goal.second[1], goal.second[0]] as LineRef]) {
+      if (!view.spend()) return;
+      const equality: Claim = { kind: 'equal-directed-segments', first: goal.first, second };
+      if (holds(view.snapshot, equality)) yield { binding, conditions: [], premises: [equality] };
+    }
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -222,6 +257,16 @@ export const sectionEqualLength = makeRule({
 });
 
 /** A parallelogram's diagonals bisect each other; an existing midpoint is never re-emitted. */
+export function diagonalMidpointTheoremConclusions({
+  cycle,
+  point,
+}: Extract<RuleBinding, { kind: 'section.diagonal-midpoints' }>): readonly Extract<Claim, { kind: 'division' }>[] {
+  const [a, b, c, d] = cycle;
+  return [
+    { kind: 'division', point, a, b: c, t: HALF },
+    { kind: 'division', point, a: b, b: d, t: HALF },
+  ];
+}
 export const sectionDiagonalMidpoints = makeRule({
   id: 'section.diagonal-midpoints',
   family: 'planimetry',
@@ -281,15 +326,34 @@ export const sectionDiagonalMidpoints = makeRule({
     );
     return midpoint ? [...shape, midpoint] : [...shape, { kind: 'on-line', point, line: [a, c] }, { kind: 'on-line', point, line: [b, d] }];
   },
-  conclude(_snapshot, { cycle, point }, premises) {
-    const [a, b, c, d] = cycle;
-    return newResults(premises, { kind: 'division', point, a, b: c, t: HALF }, { kind: 'division', point, a: b, b: d, t: HALF });
+  conclude(_snapshot, binding, premises) {
+    return newResults(premises, ...diagonalMidpointTheoremConclusions(binding));
   },
 });
 
 /** The segment joining opposite side midpoints passes through the diagonal centre. */
 export const sectionParallelogramBimedian = makeRule({
   id: 'section.parallelogram-bimedian',
+  bound: {
+    domain: (_view, { cycle, centre, first, second }) => distinctCycle(cycle, 4) && new Set([...cycle, centre, first, second]).size === 7,
+    *select(view, { cycle, centre, first, second }) {
+      const [a, b, c, d] = cycle;
+      for (const property of ['parallelogram', 'rectangle', 'rhombus', 'square'] as const) {
+        if (!view.spend()) return;
+        const shape = view.lookup(property === 'square' ? { kind: 'square', cycle } : { kind: 'shape', cycle, property });
+        if (!shape) continue;
+        for (const o of view.matching(
+          'division',
+          (h) => h.point === centre && radEq(h.t, HALF) && (sameLine([h.a, h.b], [a, c]) || sameLine([h.a, h.b], [b, d])),
+        ))
+          for (const p of view.matching('division', (h) => h.point === first && radEq(h.t, HALF) && sameLine([h.a, h.b], [a, b])))
+            for (const q of view.matching('division', (h) => h.point === second && radEq(h.t, HALF) && sameLine([h.a, h.b], [c, d]))) {
+              if (!view.spend()) return;
+              yield [shape, o, p, q];
+            }
+      }
+    },
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -335,6 +399,73 @@ const PROPERTIES: readonly SectionShapeProperty[] = [
   'right-trapezoid',
   'isosceles-trapezoid',
 ];
+
+/** Coordinates only screen candidate premises; every returned obligation still needs an original checked producer. */
+function proposedShapeFacts(snapshot: ProofSnapshot, cycle: Cycle, spend: () => boolean): readonly Claim[] {
+  const facts: Claim[] = [convex(cycle)],
+    lines: LineRef[] = [];
+  const propose = (claim: Claim) => {
+    if (holds(snapshot, claim)) facts.push(claim);
+  };
+  for (const property of PROPERTIES) {
+    if (!spend()) return facts;
+    propose({ kind: 'shape', cycle, property });
+  }
+  if (cycle.length === 4) propose({ kind: 'square', cycle: cycle as Square });
+  propose({ kind: 'regular-polygon', cycle });
+  for (let first = 0; first < cycle.length; first++)
+    for (let second = first + 1; second < cycle.length; second++) {
+      if (!spend()) return facts;
+      const line = canonicalLine([cycle[first], cycle[second]]),
+        a = resolvePoint(snapshot, line[0]),
+        b = resolvePoint(snapshot, line[1]);
+      if (!a || !b) continue;
+      lines.push(line);
+      facts.push({ kind: 'length-sq', segment: line, value: vLenSq(vSub(b, a)) });
+    }
+  for (let first = 0; first < lines.length; first++)
+    for (let second = first + 1; second < lines.length; second++)
+      for (const kind of [
+        'parallel-directions',
+        'orthogonal-directions',
+        'not-parallel-directions',
+        'not-orthogonal-directions',
+        'equal-length',
+        'unequal-length',
+      ] as const) {
+        if (!spend()) return facts;
+        propose({ kind, first: lines[first], second: lines[second] });
+      }
+  return facts;
+}
+function pattern(claim: Claim): ClaimPattern {
+  if (claim.kind !== 'length-sq') return claim as ClaimPattern;
+  return { kind: 'length-sq', segment: claim.segment };
+}
+function* shapeObligations(
+  snapshot: ProofSnapshot,
+  cycle: Cycle,
+  binding: RuleBinding,
+  spend: () => boolean,
+  select: (facts: readonly Claim[]) => readonly Claim[] | null,
+): Iterable<BackwardObligation> {
+  const proposed = proposedShapeFacts(snapshot, cycle, spend),
+    seen = new Set<string>();
+  const variants = [
+    proposed,
+    proposed.filter((claim) => claim.kind !== 'square' && claim.kind !== 'regular-polygon'),
+    proposed.filter((claim) => !['square', 'regular-polygon', 'equal-length', 'orthogonal-directions'].includes(claim.kind)),
+  ];
+  for (const facts of variants) {
+    if (!spend()) return;
+    const premises = select(facts)?.map(pattern);
+    if (!premises) continue;
+    const key = stableKey(premises.map(factShape));
+    if (seen.has(key)) continue;
+    seen.add(key);
+    yield { binding, premises, conditions: [] };
+  }
+}
 /** Finite alternatives: triangle side equality; parallelogram + angle/side; strict trapezoid. */
 function propertyEvidence(cycle: Cycle, property: SectionShapeProperty, facts: readonly Claim[]): Claim[] | null {
   if (!distinctCycle(cycle, cycle.length) || cycle.length < 3 || cycle.length > 40) return null;
@@ -400,6 +531,23 @@ function propertyEvidence(cycle: Cycle, property: SectionShapeProperty, facts: r
 // certifying their full Cartesian selector requires a separate literal-list completeness audit.
 export const sectionShape = makeRule({
   id: 'section.shape',
+  backwardKinds: ['shape'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'shape') return;
+    yield* shapeObligations(
+      view.snapshot,
+      goal.cycle,
+      { kind: 'section.shape', cycle: goal.cycle, property: goal.property },
+      view.spend,
+      (facts) =>
+        propertyEvidence(
+          goal.cycle,
+          goal.property,
+          facts.filter((claim) => factKey(claim) !== factKey(goal)),
+        ),
+    );
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -449,6 +597,7 @@ function regularEvidence(cycle: Cycle, facts: readonly Claim[]): Claim[] | null 
     : null;
 }
 const KINDS: readonly SectionKindValue[] = [...PROPERTIES, 'square', 'isosceles-right-triangle', 'regular-polygon', 'polygon'];
+export const supportedSectionKind = (value: string): value is SectionKindValue => KINDS.some((kind) => kind === value);
 function classificationEvidence(cycle: Cycle, value: SectionKindValue, facts: readonly Claim[]): Claim[] | null {
   const shape = (property: SectionShapeProperty) => lookup(facts, { kind: 'shape', cycle, property });
   if (value === 'regular-polygon') return regularEvidence(cycle, facts);
@@ -498,6 +647,21 @@ function classificationEvidence(cycle: Cycle, value: SectionKindValue, facts: re
 // their first-match exclusions are not certified as restriction-stable.
 export const sectionKindGoal = makeRule({
   id: 'section.kind-goal',
+  backwardKinds: ['section-kind'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'section-kind') return;
+    yield* shapeObligations(
+      view.snapshot,
+      goal.cycle,
+      { kind: 'section.kind-goal', plane: goal.plane, cycle: goal.cycle, value: goal.value },
+      view.spend,
+      (facts) => {
+        const selected = classificationEvidence(goal.cycle, goal.value, facts);
+        return selected && unique([{ kind: 'section-boundary', plane: goal.plane, cycle: goal.cycle }, convex(goal.cycle), ...selected]);
+      },
+    );
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,

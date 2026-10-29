@@ -10,7 +10,10 @@ import { TraceBoundaryBuilder, member, direction, equal, parallel } from './trac
 import type { SectionPlanner } from './types';
 
 const HALF = radDiv(RAD_ONE, radFromInt(2))!;
-const hexagonalPrismSectionPlanner: SectionPlanner = ({ base, context, question, route }) => {
+const hexagonalPrismSection = (
+  { base, context, question, route }: Parameters<SectionPlanner>[0],
+  boundaryOnly = false,
+): ReturnType<SectionPlanner> => {
   const cap = sectionCapability(base),
     f = base.figure;
   if (
@@ -94,6 +97,7 @@ const hexagonalPrismSectionPlanner: SectionPlanner = ({ base, context, question,
   const proposed = midpointSectionCycle(cap, g.goals);
   if (!proposed) return [];
   const corner = g.finish('section.hexagonal-prism.opposite-edges', proposed);
+  if (boundaryOnly) return [corner];
   const P = g.goals.find((goal) => goal.edge.includes(C))!.point,
     Q = g.goals.find((goal) => goal.edge.includes(F))!.point;
   // A complete fan competes through generic area rules; every required length is a
@@ -172,6 +176,7 @@ const hexagonalPrismSectionPlanner: SectionPlanner = ({ base, context, question,
 };
 
 export const hexagonalPrismSectionAreaPlanner: SectionPlanner = (input) =>
-  input.question.kind === 'section' ? hexagonalPrismSectionPlanner(input) : [];
+  input.question.kind === 'section' ? hexagonalPrismSection(input) : [];
 export const hexagonalPrismSectionKindPlanner: SectionPlanner = (input) =>
-  input.question.kind === 'section-kind' ? hexagonalPrismSectionPlanner(input) : [];
+  input.question.kind === 'section-kind' ? hexagonalPrismSection(input) : [];
+export const hexagonalPrismSectionCorners: SectionPlanner = (input) => hexagonalPrismSection(input, true);

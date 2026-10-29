@@ -1,25 +1,21 @@
+/** Source-only perpendicular admission; theorem roles remain open until checked discovery. */
+import { ordinaryConstructorFrame } from '../planning/ordinaryConstructorFrame';
 import { ordinaryPointPlaneInput } from '../planning/pointPlaneInput';
-import { constructionGenerationStages } from '../planning/goalConstructions';
-import { recipeAlternatives } from '../planning/recipeAlternatives';
-import { planTechniques } from '../planning/techniques/plan';
-import { budgetConstructionSources, constructPerpendicularGoals, supportedGoalConstructions } from '../planning/goalConstructions';
-import { PERPENDICULAR_RULES } from './registry';
+import { declareMetricSourcePlanes } from '../planning/structure/metricSourceCapabilities';
+import { relativeDefinitionEligible } from '../definitions/declarations';
 import { planeFromPoints } from '../../geometry/section';
-import { radEq, radFromRat } from '../../math/rad';
-import { rat } from '../../math/rational';
 import { vEq } from '../../math/vec3';
 import { immutable, planeId, stableKey } from '../claim/identity';
 import { proofContext } from '../claim/policy';
-import { resolvePoint } from '../claim/truth';
+import { holds, resolvePoint } from '../claim/truth';
 import type { LineRef, PlaneRecord, Triple } from '../claim/types';
 import { figureCapabilities } from '../rules/figureCapabilities';
 import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
 import type { SolveInput } from '../types';
-import { planPerpendicular } from './strategies';
 import type { PerpendicularKind, PerpendicularPreparation, PerpendicularQuestion } from './types';
 
 /** Coordinates validate the scene; native roles and authored point definitions select school criteria. */
-export function preparePerpendicular(kind: PerpendicularKind, input: SolveInput): PerpendicularPreparation {
+export function preparePerpendicularSource(kind: PerpendicularKind, input: SolveInput): PerpendicularPreparation {
   const ordinary = ordinaryPointPlaneInput(
     input,
     kind === 'prove-line-plane-perpendicular' ? ['plane'] : kind === 'prove-planes-perpendicular' ? ['plane1', 'plane2'] : [],
@@ -87,23 +83,23 @@ export function preparePerpendicular(kind: PerpendicularKind, input: SolveInput)
   const selected = [...new Set(fields.flatMap((field) => input.slots[field].map((p) => p.id)))].sort();
   const closure = selectedDefinitionClosure(scene, selected);
   if (!closure) return { status: 'invalid-input', reason: 'definitions' };
-  const base = createFigureSnapshot(scene, selected, planes, {});
-  if (!base) return { status: 'invalid-input', reason: 'definitions' };
-  if (
-    [...closure].some((id) => {
-      if (native.includes(id)) return false;
-      const d = base.points[id]?.definition;
-      if (source.kind !== 'regular-pyramid') return !d || (d.kind !== 'midpoint' && d.kind !== 'division');
-      return !(
-        d &&
-        (d.kind === 'midpoint' || (d.kind === 'division' && radEq(d.t, radFromRat(rat(1, 2))))) &&
-        source.base.includes(d.a) &&
-        source.base.includes(d.b) &&
-        Math.abs(source.base.indexOf(d.a) - source.base.indexOf(d.b)) === 2
-      );
-    })
-  )
+  const selectedPoints = fields.flatMap((field) => input.slots[field]);
+  for (let a = 0; a < selectedPoints.length; a++)
+    for (let b = a + 1; b < selectedPoints.length; b++)
+      for (let c = b + 1; c < selectedPoints.length; c++) {
+        const triple: Triple = [selectedPoints[a].id, selectedPoints[b].id, selectedPoints[c].id];
+        if (
+          new Set(triple).size === 3 &&
+          planeFromPoints(selectedPoints[a].position, selectedPoints[b].position, selectedPoints[c].position)
+        )
+          planes[planeId(triple)] ??= { triple };
+      }
+  const admitted = createFigureSnapshot(scene, selected, planes, {}, 'definition-arena-v1');
+  if (!admitted) return { status: 'invalid-input', reason: 'definitions' };
+  if ([...closure].some((id) => !native.includes(id) && !relativeDefinitionEligible(admitted.points[id].definition)))
     return { status: 'outside-framework', reason: 'closure' };
+  const base = ordinaryConstructorFrame(declareMetricSourcePlanes(admitted));
+  if (!base) return { status: 'outside-framework', reason: 'configuration' };
   for (const point of [
     ...fields.flatMap((field) => input.slots[field]),
     ...(input.allPoints ?? []).filter((p) => native.includes(p.id) || closure.has(p.id)),
@@ -124,41 +120,18 @@ export function preparePerpendicular(kind: PerpendicularKind, input: SolveInput)
       : question.kind === 'prove-line-plane-perpendicular'
         ? { kind: 'line-perp-plane' as const, line: question.line, plane: question.plane }
         : { kind: 'planes-perpendicular' as const, first: question.first, second: question.second };
-  const generation = supportedGoalConstructions(constructPerpendicularGoals(base, goal), PERPENDICULAR_RULES);
-  const techniques = planTechniques({ kind: 'perpendicular', goal }, base, context, PERPENDICULAR_RULES);
-  const proposedRecipes = recipeAlternatives([...planPerpendicular({ base, context, question }), ...techniques.plans, ...generation.plans]);
-  const sourceBudget = budgetConstructionSources(proposedRecipes, generation.diagnostics);
-  const recipes = sourceBudget.plans;
-  if (!recipes.length)
-    return {
-      status: 'outside-framework',
-      reason: sourceBudget.diagnostics.unsearched ? 'generation-budget' : 'configuration',
-      generation: [...constructionGenerationStages(sourceBudget.diagnostics), ...techniques.stages],
-    };
-  const plans = recipes.map((recipe) => {
-    const snapshot = createFigureSnapshot(scene, selected, recipe.planes, recipe.auxiliaries);
-    if (!snapshot) throw new Error('Invalid native perpendicular recipe');
-    return { recipe, snapshot };
-  });
+  if (!holds(base, goal)) return { status: 'outside-framework', reason: 'configuration' };
   return immutable({
     status: 'ready',
-    generation: [...constructionGenerationStages(sourceBudget.diagnostics), ...techniques.stages],
     question,
     context,
-    plans,
-    capability: {
-      generation: sourceBudget.diagnostics,
-      partition: stableKey([
-        kind,
-        source.kind,
-        'mode' in source ? source.mode : null,
-        fields.map((field) => input.slots[field].map((p) => native.indexOf(p.id))),
-        [...closure].map((id) => native.indexOf(id)).sort((a, b) => a - b),
-        sizes,
-        recipes.map((r) => r.id),
-      ]),
-      recipeIds: recipes.map((r) => r.id),
-      sourceKind: source.kind,
-    },
+    source: base,
+    goal,
+    plans: [],
+    capability: { partition: stableKey([kind, source.kind, question]), recipeIds: [], sourceKind: source.kind },
   });
+}
+
+export function preparePerpendicular(kind: PerpendicularKind, input: SolveInput): PerpendicularPreparation {
+  return preparePerpendicularSource(kind, input);
 }

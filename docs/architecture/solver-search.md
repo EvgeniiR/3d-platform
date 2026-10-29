@@ -4,7 +4,8 @@ This is the design reference for the typed proof framework in `src/solve/`. Star
 [solver.md](solver.md) for methods, adapters and the walkthrough; [state.md](state.md) owns document
 storage and [tasks.md](tasks.md#problem-variants) owns variant generation. D-091 defines a complete
 mathematical method, D-100 defines competition between arguments, and D-016 defines saved intent
-in the [decision record](../adr.md).
+in the [decision record](../adr.md). The measured behaviour of the geometric method and the
+direction for making it general are in [solver-direction.md](../solver-direction.md).
 
 ## Pipeline and authority
 
@@ -15,8 +16,8 @@ Exact structured question
   → concrete proof with ordered producer/output references
   → independent original-rule replay and goal checks
   → complete-proof ranking and retained candidates
-  → family formatter and independent displayed-derivation checks
-  → localized steps, answer, cues and quantity restoration
+  → independently checked semantic explanation or scoped native certificate publication
+  → localized formatting, output checks, cues and quantity restoration
 ```
 
 These stages answer different questions. Source admission establishes which givens and definitions a
@@ -52,28 +53,39 @@ witnesses, different ways to obtain one quantity and the dependencies of unused 
 
 The immutable source snapshot binds the structured givens, point definitions, semantic plane carriers,
 source authority and exact quantities. Template premises apply only while the template reproduces the
-current geometry. A constructor catalogue admits exact definitions with separate enumeration,
-auxiliary and ancestry bounds; changing that catalogue or construction context creates another
-namespace. Coordinates can propose or certify geometry, but cannot supply a missing school premise,
+current geometry. Common definition packages own authored/generated semantics, eligibility, dependencies and checked introduction roles, while original theorem declarations own discovery/output metadata; the incremental owner separates authenticated givens, an eligible definition inventory, its lazily activated domain and the selected argument, retaining checked work across compatible helper, name and research-bound changes under observed checker dependencies and cumulative work charges. A constructor catalogue admits exact definitions with separate enumeration,
+auxiliary and ancestry bounds, and fixed-world compilers namespace that catalogue. Coordinates can propose
+or certify geometry, but cannot supply a missing school premise,
 construction or theorem (D-091). Semantic plane carriers come from definitions: native endpoints can
 be recovered from two distinct authored collinear anchors, and three equal-share points on rays from
 one vertex share a homothetic carrier parallel to the ray-end plane; all consumers use the same
 carrier recognition in `planning/planeCarrier.ts`.
 
 Independent replay checks the current source, original rule hypotheses, full outputs, ordered evidence,
-construction ownership and goal/curriculum restrictions. The ordinary ancestor language and the native
-acyclic program language have separate admission rules: a proof admitted by one is not automatically
-admitted by the other. In the ancestor language, every full output bundle is disjoint from its strict
-descendants' bundles; selecting only a convenient output cannot remove an ancestral conflict.
+construction ownership and goal/curriculum restrictions. Ordinary solving, checked fragments, adoption
+and selected-argument reconstruction accept acyclic producer programs; explicit finite ancestor
+membership additionally requires every full output bundle to be disjoint from its strict descendants'
+bundles. Search normalization may exclude repeated templates along one branch;
+this is a bounded discovery restriction, not a mathematical rejection of repeated cooutputs.
 
-Immutable inference records may be shared only within the same source, registry and proof context.
-Concrete extraction still retains each plan's goal and publication obligations. Mutable agenda state,
-construction ownership, point names and selected history remain context-owned. Completed-support
-interning recognizes complete ordered payloads, and materialization reuses only identical immutable
+Immutable inference records and checked theorem fragments share the same source authority, registry and proof
+context; the opt-in point arena preserves independent checked templates across compatible definition
+growth, conservatively invalidating its session on original-frame or existing-definition edits. Concrete
+fragment ports retain ordered producers and full cooutputs: composition authenticates
+compatible construction unions, and local replacement rebuilds compatible downstream applications under
+fresh replay; ordinary family adapters rebuild their goal and publication obligations for an adopted snapshot.
+Available worksheet outputs remain separate from the exact ports a continuation must consume.
+Mutable agenda state, construction ownership, point names and selected history remain context-owned;
+metric transactions run once on private forks and adopt their constructed points and theorem requests only
+on success. Completed-support interning recognizes complete ordered payloads, and materialization reuses only identical immutable
 applications; saturating an interner stops retention rather than deleting alternatives. Request-local
 hypothesis caches are byte-bounded and cannot turn a matching value into source authority.
+Repeated publication reuses a private accepted result only for the same family frame, complete checked root and allocated-name ledger within its issuing job; cache saturation leaves fresh publication available.
 Diagnostic arithmetic is audited for complete candidates or explicit replay, avoiding repeated work
 while discovery is still building a proof.
+Ordinary family adapters share their authenticated agenda and live, demand-tabled extraction cursor
+between quick publication, Explorer and continued research in one bounded worker owner; selected semantic argument closures reconstruct through original acyclic replay,
+method checks and the same bilingual publisher without requiring search enrollment or rediscovery.
 
 `sections/qualifiedNativeSection.ts` retains two source-job-local certificates over deeply owned
 immutable references: one reuses the exact raw-descriptor index, and the other reuses a checked
@@ -85,39 +97,31 @@ receipt retention, and serialized selectors supply neither these certificates no
 
 ## Discovery and extraction
 
-`planning/` compiles value-free metric goals into bounded AND/OR theorem alternatives within a
-fixed point/rule domain. Its point domain is closed under construction definitions, and its identity
-includes the source, curriculum context, rule revisions, domain and publisher. The affine/Gram
-compiler independently checks admitted source equations and reconstructs ordinary school theorem
-applications; an algebraic demand is not itself a synthetic proof.
+Source-only family adapters authenticate the question independently of proposal catalogues.
+`planning/incrementalSearch.ts` retains tabled consumers, original checked rows and typed point,
+plane and fact wakeups over the common definition arena. Original theorem packages own inverse
+roles, ordered prerequisites and optional fact-driven proposers; one retained proposer per original
+rule consumes shared checked-fact revisions, and declared dependency kinds activate relevant
+producers without making their discovery hints mathematical authority. Constructor admission and
+original replay remain independent checks, including for authored and generated definitions.
 
-Goal cursors emit atomic grammar events under cumulative limits. Newly supplied checked facts can
-change scheduling without enlarging the declared language. A completed compiler-origin capability is
-separate from a serializable graph or a frozen prefix. Expanded recipes complement goal-driven
-inference; they do not confer a preferred rank. Discovery serves finite ready demands and targeted
-transfers promptly while resuming independent fact-driven work cyclically. One active closure is
-resumed in bounded agenda dispatches, with distinct construction snapshots considered before formula
-siblings of a technique. Captured shape indexes accelerate theorem discovery without changing the
-original theorem check or ordered-premise semantics.
-Default section allocation derives initial tranche capacity from eligible active-technique plans,
-preserving canonical order, explicit batches and the shared work envelope rather than guaranteeing
-repeated coverage of each technique.
+Angles, distances, measures, qualitative relations, sections and solid quantities adapt this owner to
+their own root, method and publication obligations. Specialized exact boundary and trace algorithms
+supply checked construction certificates; native section programs retain an explicitly scoped
+constructor-free theorem language. Source admission, constructor inventory, table residency, concrete
+support retention and cumulative work have separate limits. Widening extraction work resumes its
+original synchronization, producer and product cursors without refunding prior work.
 
-Techniques (`planning/techniques/`, D-101) are plan producers beside the family recipes. A technique names a
-teacher's move and finds its roles in the structural index of the source snapshot (`planning/structure/`): native
-faces and rings, the normals of planes with their feet, parallel and equal classes, edge midpoints and face centres as
-virtual points. Exact coordinates only propose a role; the plan justifies it with demanded theorems on a structural
-`MetricSpine`, which skips any fact technique whose rule the family does not register, and replay checks it like any
-other plan. The figure kind is read once, in the figure provider; a technique never reads a figure kind, base size,
-source mode or vertex index. Role search is bounded (`TECHNIQUE_LIMITS`: roles, plans per technique and per
-question, three constructions; a technique may declare a larger construction or proposal allowance for its own
-plans), and a technique plan enters the family's ordinary alternatives, so competition, publication, exploration and
-saved arguments treat it like a recipe. Recipes that a technique replaces without loss are retired; the remaining
-ones stay until a technique variant covers them.
+Optional techniques and fixed-domain compiler utilities propose school arguments; their graphs,
+recipe identifiers and priorities grant no source or replay authority to an ordinary adapter. Explicit
+finite experiments retain their declared grammar and membership checks separately from universal
+acyclic replay. The affine/Gram compiler independently checks source equations and lowers them to
+original school theorem applications; an algebraic demand is not itself a synthetic proof.
 
 `claim/` extracts concrete supports from checked inference records. The support arena represents
 families by demanded fact and remaining depth; productions retain the original template, selected
-output and ordered child roles. Each repeated role can choose a different concrete producer. Full
+output and ordered child roles, while live extraction retains queried producer and ordered-product
+cursors with explicit late-inference wakeups, residency bounds and open-domain waiting states. Each repeated role can choose a different concrete producer. Full
 bundles, concrete wiring, constructed-point ancestry and the allowed roots survive decoding and fresh
 replay. A set of rule/resource names or a semantic fact graph loses this information and cannot replace
 the concrete certificate. Complete section goal-program lowering also requires its family-owned
@@ -127,7 +131,8 @@ finalizer; a generic completed goal graph does not grant that authority.
 Extraction streams combinations and reserves products, references, nodes and retained content before
 allocation. Queue estimates order exploration; they are not certified lower bounds. A compact graph
 can describe many concrete proofs, and a small visit count says little about the cost of enumerating
-its products. Explicit work, structural and byte ceilings therefore remain independent.
+its products. Worksheet inventory has its own bounded envelope; final proofs retain the family's
+construction caps, while extraction work, structural and byte ceilings remain independent.
 
 ## Ranking and publication
 
@@ -165,11 +170,17 @@ in diagnostics. Consequently, exact selection under the current policy must pres
 and publication effects, not just the cheapest mathematical witness.
 
 `claim/presentationFinalize.ts` is the common boundary between checked proof and finished family
-output. Its displayed-derivation contract independently reads the proof and final stages: stage
-ownership and dependency order, consumed conclusions with their mathematical objects and exact
-values, operands, supported printed arithmetic and drawn perpendicular witnesses. Family extensions
-add obligations such as section ratio laws. The ordinary generic audit reports qualitative chains and
-unparsed equations separately; an empty gap list does not mean all narration is validated.
+output; ordinary section rendering uses one presentation selected for its snapshot, allocated names and
+locale for grouping, templates and dependency-ready stage order, composing checked phases with unique application
+ownership and exact boundary ports while unsupported contractions retain ordinary fragments locally.
+Legacy measure and angle paragraph refinements check source-, name- and locale-aware whole-application groups before ranking and display, retaining ordinary boundaries when a join exceeds reading bounds or creates a cycle.
+Ordinary typed publishers check assertions, concrete ordered operands, original declaration and
+introduction closure, and qualitative justifications against the replayed proof. Mathematical rows
+and notes consume those checked nodes, with the same semantic paragraphs fitting both languages
+independently of discovery and price. Proposed semantics are freshly checked and actual output
+regenerated: missing content remains an explicit obligation, while an altered assertion rejects
+publication. Optional legacy grouping and cue hints cannot replace these checks or veto the generic
+original-graph presentation; string observations alone issue no ordinary publication authority.
 
 The native section publisher has its own checked row/stage partition and explanation profiles. It
 retains private checked rendering plans, validates actual bilingual relations, equations, dependencies
@@ -249,7 +260,8 @@ ideas, pool-regime effects and final publication choices.
 ## Guided solution exploration
 
 `exploration/` owns the source-bound session, generic goal/action language, backtracking and
-completion; providers supply checked mathematical choices. The UI presents open obligations,
+completion; providers supply checked mathematical choices and, in the generic profile, bounded ordinary
+continuation from checked fragments, with arbitrary theorem and construction input unavailable. The UI presents open obligations,
 performed facts and retained compatible continuations separately. A method is offered from an actual
 consumed witness, not merely because an action label or unused theorem occurs in a catalogue. A
 shape probe permits an admission attempt; it is not a guarantee that a continuation exists.
@@ -259,37 +271,29 @@ provider serves every question the synthetic method answers with a checked schoo
 cube/box section questions the native provider refuses (its profile is the box-diagonal rectangle frame); the app offers
 the native entry first and falls back to this one on a native refusal, never when a native saved path is restored. Its witnesses are complete proofs that the ordinary
 solve retains and publishes: a scoped seam (`claim/competitionScope.ts`) reads each competition's ranked pool
-and constrains its goal policies, so every published solution is the ordinary one. Admission is the first
-retained witness, found by the ordinary solve; a question none retains is refused as unsupported input. A macro
-is one printed step (at most the macro budget per witness). The retained pool is a bounded sample of proofs, not
-all of them. Goals and choices are value-free claims and rule bindings; titles come from
-`exploration/schoolProofNames.ts`, and the card enables controls only when every goal, choice, requirement,
+and constrains its goal policies, so every published solution is the ordinary one. Admission uses an ordinary retained witness, while source-admitted point-line, point-plane and skew distance preparations may open only an unanswered value-free goal until prolonged search supplies a freshly published witness.
+Semantic moves follow constructor and theorem applications with their exact ports and inline supports,
+independently of printed cards (at most the move budget per witness). The retained pool is a bounded sample
+of proofs, not all of them. Goals and choices are value-free claims and rule bindings; titles come from
+`claim/schoolProofNames.ts`, and the card enables controls only when every goal, choice, requirement,
 produced item and history entry has a title and every perform choice states whether it calculates or
 establishes. A path names only the points on its board, the scene's and those built by performed steps: a
 point the proof builds is announced by the claim that places it, building it is a choice of its own offered
 before any goal that mentions it, and a figure whose vertices are still to be built (the section polygon with
 its shape and centre) is titled by its plane alone. A choice is named by the theorem that concludes its goal
 under any definition or transfer (a second one when the same step concludes with it). Choices that show the
-teacher the same theorems, requirements and consequences are one choice, however their legs, lines or vertices are
-ordered; choices of one goal that would still read alike are named by their idea (a vector carried to a point, a
-perpendicular to a plane, a right triangle) or else told apart by what each uses.
+teacher the same theorems, requirements and consequences are one choice only under declared undirected
+theorem symmetries; directed, ordered and repeated roles remain distinct, and choices of one goal that would
+still read alike are named by their idea or told apart by what each uses.
 
-Further ways come from a search worker that is separate from the session worker, so a teacher's command never waits
-behind a search. It runs waves of the ordinary solve under the active path's performed conclusions and unperformed
-choices, each wave with a doubled budget (`scale` of the competition scope), reads the competition pools instead of
-re-solving per witness, and streams every wave's new distinct proofs as plain data (candidate, store, plan id). It
-stops after two consecutive waves add no method choice, after the last, still finite, wave, or when the exploration's
-own memory accounting (`schoolProofAccounting.ts`) reaches a ceiling; no wall-clock limit ends it, only the teacher.
-The session never trusts a found proof: adoption replays the candidate freshly against its own plan, rebuilds the
-render plan, and lets the family publish and audit it exactly as the ordinary solve does (the scope's `inject` makes the
-competition skip its search), so a tampered or stale proof is refused. Adoption keeps the revision, so issued choice
-refs stay valid, and appends choices without reordering. The search belongs to the active path: a path change restarts
-it, and it pauses while the exploration is left or the tab is hidden. The card shows a status line with a stop control
-and, after a stop or when the search ends, says only what the search showed, never that a way is impossible.
+“Search further” opts into a source/path-owned worker that resumes ordinary competition discovery and extraction cursors in event-loop slices, keeps cumulative work diagnostics and distinct equal-quality compatible arguments, and pauses with its resident frontier when stopped, hidden or at a reported memory boundary; declared generator restrictions remain distinct from complete domain exhaustion. Adoption freshly replays and publishes transferred candidates through the ordinary family boundary, appends choices without invalidating issued handles, and never replaces the selected proof; changing the active path discards its obsolete transport and compatibility query, while ordinary
+family owners retain compatible source-owned mathematical work.
 The view also carries a value-free outline of the path's goal tree and, per choice, a session-stable way id and which
-requirements are known; the card's written solution and map are presentation of them. A press that chooses a way and
-performs its step, and a run of moves that need no decision, are single worker commands that add ordinary history events,
-so saved intent is unchanged; a proved root is completed at once.
+requirements are known; local replacement of a proved goal preflights exact ports, rechecks compatible
+descendants and the ordinary final root, retains unused checked work separately and derives dependency-safe
+proof order. A state and its proved replacement target have a separate bounded search purpose, while compound
+choices and automatic moves record semantic goal/action intent without history indices; a proved root is
+completed at once.
 
 The native entry profile admits plain-scale cube/box vertex-plane section questions; the worker freshly admits the
 original three native dimensions and source geometry. Source-bound local choices fix the intended
@@ -319,8 +323,9 @@ state is reused in the same job and operation only when the complete current vie
 captured intent matches the saved active intent; distinct active history is replayed from the root.
 An ordinary selected walkthrough is published by the ordinary worker before joining the independent
 native restore. The app adopts matching disclosure only after both required providers validate, retaining recovery intent on failure.
-School-proof histories replay through one synchronous worker session; a saved choice the fresh session
-does not offer yet keeps the search running until it appears; when the teacher stops the search or it ends
+Selected and active school-proof histories replay through one fresh source-owned session with independent
+states and shared checked witnesses, retaining version-one printed-step intent for an explicit unique current-choice bridge; a saved choice the fresh session does not offer yet
+keeps the search running until it appears; when the teacher stops the search or it ends
 without that choice, the stale-path recovery shows and the saved intent is kept. The
 profile stores claims and rule bindings as bounded plain JSON, validated structurally only; the fresh
 provider decides whether they still apply. An entry is offered from a shape probe, the session is created
@@ -345,14 +350,17 @@ current family formatter and quantity boundary. The mathematical source fingerpr
 guard, never authority; request freshness uses the full selector identity including source binding,
 separately from semantic argument identity. Current names and locale are chosen at publication.
 
-The first ordinary selector profile admits point-to-plane distance and whole-solid volume programs in
-its closed rule/binding language; its structural series path supports the retained cube/pyramid
-programs. Same-source reopening may retain exact numeric division bindings, but cross-number series
-transport refuses those bindings. Other families and selected Explorer completions require an explicit
-bridge; they cannot silently become ordinary selected arguments. Without a pinned choice, typed
-unsupported implicit capture or series preparation retains automatic generation for ordinary
-method/source profiles outside reconstruction; stale, invalid, capacity or inconclusive results do not
-justify that fallback.
+Version-two ordinary selectors carry bounded structural bindings and relative definitions across the
+supported school families, while the first profile keeps its strict compatibility grammar. Fresh
+source-owned adapters, current original registries, independent replay and semantic publication validate
+their meaning without discovery plans; independently checked native and coordinate producers retain
+their original certificate languages. Selected trace measures validate their route against consumed original carriers, with
+alternative availability queried separately; auxiliary aliases are display requests subordinate to
+current teacher names, while malformed or ambiguous aliases reject. Structural series retains distance
+and volume consumers: same-source reopening admits exact numeric choices, while cross-number transport
+refuses numeric division bindings. Selected Explorer completions carry their bounded argument alongside
+independent active intent; unsupported implicit capture may retain automatic generation where no choice
+is pinned, while stale, invalid, capacity or inconclusive selections do not authorize that fallback.
 
 A well-formed unavailable or stale selection remains saved while its old answer, steps and cues stay
 hidden. A source edit requires explicit recheck of the same argument; successful recheck can refresh

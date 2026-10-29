@@ -33,6 +33,8 @@ describe('audited task-book method advertisements', () => {
   });
 
   it.each([
+    'supplement1-box-plane-a1dc1',
+    'supplement1-box-plane-nbm',
     'supplement1-tetrahedron-plane-dm-parallel-an',
     'supplement1-box-plane-cm-b1d',
     'supplement1-cube-proof-planes-ab1d1-c1bd',

@@ -1,3 +1,4 @@
+import { distancePlanDescriptor } from '../planning/goalPlan';
 import { describe, expect, it } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { serialize } from 'node:v8';
@@ -11,7 +12,7 @@ import { factKey, planeId, stableKey } from '../claim/identity';
 import { searchLimits, replay } from '../claim/replay';
 import { search } from '../claim/search';
 import { holds } from '../claim/truth';
-import type { AngleTarget, PlaneRecord, ProofContext, RuleRegistry, Triple } from '../claim/types';
+import type { AngleTarget, PlaneRecord, ProofContext, ProofSnapshot, ReplayedProof, RuleRegistry, Triple } from '../claim/types';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import { ANGLE_METRIC_RULES } from '../rules/angleMetric';
@@ -27,6 +28,8 @@ import { sectionThalesConverse } from '../rules/sectionRatios';
 import { focusAngleRules } from './demands';
 import { planDihedral } from './dihedralStrategies';
 import { angleMethodPolicy } from './methodPolicy';
+import { checkedTeachingQuality, scoreTeachingQuality, TEACHING_WEIGHTS } from '../claim/teachingQuality';
+import { repeatedFactApplications } from '../claim/teachingObjective';
 import { ANGLE_RULES } from './registry';
 import { ANGLE_RENDER_POLICY } from './renderPolicy';
 import { prepareAngle } from './prepare';
@@ -168,7 +171,7 @@ function goalApplications(store: ReturnType<typeof search>['store'], question: A
   );
 }
 
-function deleteCriticalPremises(result: ReturnType<typeof proveNative>) {
+function deleteCriticalPremises(result: { readonly snapshot: ProofSnapshot; readonly found: { readonly proof: ReplayedProof } }) {
   const byId = new Map(result.found.proof.applications.map((app) => [app.id, app]));
   const critical = new Set([
     'angle.dihedral-realization',
@@ -202,7 +205,7 @@ describe('native box dihedral closure', () => {
     ['cube-dihedral-abc1', 'dihedral.native-box-transport', 3],
     ['cube-planes-angle', 'dihedral.native-box-plane-section', 4],
   ] as const)(
-    'checks the actual book competition for %s: the winning plan, its printed steps, strictly cheaper than the rival',
+    'checks the actual book competition for %s: its printed steps and strict quality advantage over the independent rival',
     (id, winner, steps) => {
       const task = findLibraryTask(id)!,
         loaded = loadLibraryTask(task);
@@ -223,11 +226,10 @@ describe('native box dihedral closure', () => {
       const prepared = prepareAngle(task.kind, input);
       expect(prepared.status).toBe('ready');
       if (prepared.status !== 'ready') throw Error(prepared.reason);
-      const existingPlanIds = [
-        winner,
-        task.kind === 'angle-planes' ? 'dihedral.common-perpendicular' : 'dihedral.translated-perpendicular',
-      ];
-      expect(prepared.plans.map((plan) => plan.recipe.id)).toEqual(expect.arrayContaining(existingPlanIds));
+      const independentWinner = checkedAttempt(attempt(book(id), winner, true));
+      const independentRival = checkedAttempt(
+        attempt(book(id), task.kind === 'angle-planes' ? 'dihedral.common-perpendicular' : 'dihedral.translated-perpendicular', true),
+      );
       const outcome = solvePreparedAngle(prepared, { rules: ANGLE_RULES });
       const directory = process.env.DIHEDRAL_CLOSURE_CERTIFICATES_DIR;
       if (directory && 'attempts' in outcome) {
@@ -247,38 +249,53 @@ describe('native box dihedral closure', () => {
       }
       expect(outcome.status, 'error' in outcome ? outcome.error : 'reason' in outcome ? outcome.reason : outcome.status).toBe('proved');
       if (outcome.status !== 'proved') throw Error(outcome.status);
-      expect(outcome.planId).toBe(winner);
+      expect(outcome.planId).toBe('ordinary.angle.acyclic-v1');
       expect(outcome.solution.steps).toHaveLength(steps);
       // The angle domains rank by the teaching objective, so "cheaper" is the ranking score, not the base cost.
       const selection = outcome.selection;
       expect(selection?.mode).toBe('teaching');
       for (const rival of selection?.scores ?? [])
         if (rival.plan !== outcome.planId) expect(selection!.score, `${rival.plan} is dearer`).toBeLessThan(rival.score);
+      const qualityScore = (snapshot: ProofSnapshot, proof: ReplayedProof) => {
+        const rated = scoreTeachingQuality(checkedTeachingQuality(snapshot, proof, ANGLE_RULES), TEACHING_WEIGHTS);
+        expect(rated).not.toBeNull();
+        if (!rated) throw Error('Unmeasured independently checked argument');
+        return rated.score + repeatedFactApplications(proof);
+      };
+      expect(qualityScore(outcome.snapshot, outcome.proof)).toBeLessThanOrEqual(
+        qualityScore(independentWinner.snapshot, independentWinner.found.proof),
+      );
+      expect(qualityScore(outcome.snapshot, outcome.proof)).toBeLessThan(
+        qualityScore(independentRival.snapshot, independentRival.found.proof),
+      );
       expect(outcome.solution.answerTex).toBe(task.expected);
       expect(outcome.proof.context).toEqual(prepared.context);
-      expect(outcome.attempts.length).toBeLessThanOrEqual(prepared.plans.length);
+      expect(outcome.attempts).toHaveLength(1);
       for (const key of ['proposals', 'combinations', 'expansions', 'goals'] as const)
         expect(outcome.stats[key]).toBeLessThanOrEqual(searchLimits()[key]);
       for (const attempt of outcome.attempts) {
         expect(attempt.found.stats.proposals).toBeLessThanOrEqual(attempt.allocatedLimits.proposals);
         expect(attempt.allocatedLimits.auxiliaries).toBe(3);
       }
-      const winning = outcome.attempts.find((a) => a.id === outcome.planId)!,
-        plan = prepared.plans.find((p) => p.recipe.id === outcome.planId)!;
-      const result = checkedAttempt({
-        ...plan,
-        found: winning.found,
-        limits: winning.allocatedLimits,
-        policy: angleMethodPolicy(plan.snapshot, prepared.question, plan.recipe.argument),
-      });
-      deleteCriticalPremises(result);
-      expect(result.root.kind === 'angle' && result.root.target).toEqual(prepared.question.target);
+      const policy = angleMethodPolicy(outcome.snapshot, prepared.question, 'geometry');
+      expect(
+        replay(outcome.snapshot, outcome.candidate, outcome.store, ANGLE_RULES, undefined, FIGURE_AUTHORITY, {
+          context: prepared.context,
+          goalPolicy: policy,
+        }).ok,
+      ).toBe(true);
+      const root = outcome.proof.applications.find((application) => application.id === outcome.proof.root.app)!.outputs[
+        outcome.proof.root.output
+      ];
+      expect(holds(outcome.snapshot, root)).toBe(true);
+      deleteCriticalPremises({ snapshot: outcome.snapshot, found: outcome });
+      expect(root.kind === 'angle' && root.target).toEqual(prepared.question.target);
     },
   );
   it('proves the signed native transport without a constructed or substituted side', () => {
     const input = nativeInput(templateScene('cube', { a: '3' }), 'D', 'C1', ['A', 'B']);
     const result = proveNative(input, 3);
-    expect(result.recipe.id).toBe('dihedral.native-box-transport');
+    expect(distancePlanDescriptor(result, 'angle').id).toBe('dihedral.native-box-transport');
     expect(result.recipe.auxiliaries).toEqual({});
     expect(result.root.kind === 'angle' && result.root.target).toEqual(input.question.target);
     deleteCriticalPremises(result);
@@ -286,7 +303,7 @@ describe('native box dihedral closure', () => {
   it('chooses the unsigned native plane witness below the lifted corner', () => {
     const input = nativeInput(templateScene('cube', { a: '3' }), ['A', 'B', 'C'], ['B', 'D', 'C1']);
     const result = proveNative(input, 13, ['alternatives'], 'dihedral.native-box-plane-section');
-    expect(result.recipe.id).toBe('dihedral.native-box-plane-section');
+    expect(distancePlanDescriptor(result, 'angle').id).toBe('dihedral.native-box-plane-section');
     expect(Object.keys(result.recipe.auxiliaries)).toHaveLength(1);
     expect(result.found.proof.applications.filter((app) => app.rule === 'metric.pythagoras')).toHaveLength(3);
     expect(result.found.proof.applications.some((app) => app.rule === 'angle.cosine')).toBe(false);
@@ -480,7 +497,7 @@ describe('finite dihedral argument recipes', () => {
               },
             };
             const result = prove(input);
-            expect(result.recipe.id).toBe('dihedral.native-pyramid-midline');
+            expect(distancePlanDescriptor(result, 'angle').id).toBe('dihedral.native-pyramid-midline');
             expect(result.found.proof.cost).toBe(12);
             expect(result.found.stats.caps.every((cap) => cap === 'alternatives')).toBe(true);
             expect(targetKey(result.root.kind === 'angle' ? result.root.target : input.question.target)).toBe(

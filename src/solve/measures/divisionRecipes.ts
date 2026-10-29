@@ -14,7 +14,7 @@ export function admittedMeasurePoints(base: ProofSnapshot, selected: readonly st
   const figure = figureCapabilities(base.figure);
   if (!figure || !base.admission) return false;
   const native = new Set(nativeMeasurePoints(figure));
-  const visit = (point: string, active: Set<string>): boolean => {
+  const inspect = (point: string, active: Set<string>): boolean => {
     if (native.has(point)) return true;
     if (active.has(point)) return false;
     const d = base.points[point]?.definition;
@@ -54,6 +54,14 @@ export function admittedMeasurePoints(base: ProofSnapshot, selected: readonly st
       visit(d.b, next) &&
       Object.values(base.sources).some((source) => source.origin.kind === 'point-definition' && source.origin.point === point)
     );
+  };
+  // Shared ancestors authorize the same source definition once, rather than expanding every dependency path.
+  const admitted = new Map<string, boolean>();
+  const visit = (point: string, active: Set<string>): boolean => {
+    if (admitted.has(point)) return admitted.get(point)!;
+    const result = inspect(point, active);
+    admitted.set(point, result);
+    return result;
   };
   return selected.every((point) => visit(point, new Set()));
 }

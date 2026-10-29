@@ -3,8 +3,15 @@ import { ANGLE_RENDER_POLICY } from '../../../angles/renderPolicy';
 import { techniquePartition } from '../presentation';
 import { midpointSectionProof, pyramidFootProof, stageRules } from './proofs.testSupport';
 
-/** What a stage is made of, regardless of the order inside it and of the letters on the figure. */
-const signature = (rules: readonly (readonly string[])[]) => rules.map((stage) => [...stage].sort().join(' '));
+// Equivalent carrier triples can obtain the same source normal from an admitted
+// given or its centre definition; compare the mathematical stages after that closure.
+const signature = (rules: readonly (readonly string[])[]) =>
+  rules.map((stage) =>
+    stage
+      .filter((rule) => !['source.admit', 'regular.centre', 'pyramid.height-direction'].includes(rule))
+      .sort()
+      .join(' '),
+  );
 const rows = () => 0;
 
 describe('dihedral.foot-perpendicular: the section through the midpoints of a base side and a diagonal', () => {
@@ -35,6 +42,8 @@ describe('dihedral.foot-perpendicular: the section through the midpoints of a ba
       const rules = stageRules(proof, stages!);
       expect(rules).toHaveLength(anchors.length);
       anchors.forEach((anchor, at) => expect(rules[at], `${edge.join('')}: step ${at + 1}`).toContain(anchor));
+      expect(stages!.flat()).toHaveLength(proof.applications.length);
+      expect(new Set(stages!.flat())).toEqual(new Set(proof.applications.map((app) => app.id)));
       return signature(rules);
     });
     for (const found of signatures) expect(found).toEqual(signatures[0]);
@@ -42,11 +51,29 @@ describe('dihedral.foot-perpendicular: the section through the midpoints of a ba
 
   it('keeps the centre alone in its step and the side facts in the step that uses them', () => {
     const proof = midpointSectionProof(['A', 'B'], 'D', 'S');
-    const rules = stageRules(proof, techniquePartition(proof)!);
-    expect(rules[0]).toEqual(['source.admit', 'construction.midpoint', 'square.centre']);
+    const stages = techniquePartition(proof)!,
+      rules = stageRules(proof, stages),
+      archive = new Map(proof.applications.map((app) => [app.id, app]));
+    expect([...rules[0]].sort()).toEqual(['source.admit', 'construction.midpoint', 'square.centre'].sort());
+    const centre = stages[0].map((id) => archive.get(id)!).find((app) => app.rule === 'square.centre')!;
+    // The source square and the independent midpoint can be ordered either way,
+    // but both must precede the centre that reads them.
+    expect(centre.premises.map((ref) => archive.get(ref.app)!.rule).sort()).toEqual(['construction.midpoint', 'source.admit']);
+    for (const [at, stage] of stages.entries())
+      for (const [index, id] of stage.entries())
+        for (const premise of archive.get(id)!.premises) {
+          const owner = stages.findIndex((candidate) => candidate.includes(premise.app));
+          expect(owner).toBeLessThanOrEqual(at);
+          if (owner === at) expect(stage.indexOf(premise.app)).toBeLessThan(index);
+        }
     expect(rules[2]).toEqual(['section.native-face', 'section.noncollinear', 'section.thales-converse']);
-    expect(rules[4]).toEqual(['projection.foot-plane', 'incidence.line-in-plane', 'perpendicular.three']);
-    expect(rules[5]).toEqual(['pyramid.stated-height', 'angle.right-ratio', 'angle.dihedral-realization']);
+    // A stated length can join the perpendicular step that first uses it.
+    expect(rules[4].filter((rule) => rule !== 'source.admit').sort()).toEqual(
+      ['projection.foot-plane', 'incidence.line-in-plane', 'perpendicular.three'].sort(),
+    );
+    expect(rules[5][0]).toBe('pyramid.stated-height');
+    expect(['angle.right-ratio', 'angle.right-tangent']).toContain(rules[5][1]);
+    expect(rules[5].slice(2)).toEqual(['angle.dihedral-realization']);
   });
 });
 
@@ -76,12 +103,14 @@ describe('dihedral.foot-perpendicular: the angle read at the foot of the height'
     expect(rules).toHaveLength(5);
     expect(at('projection.foot-plane')).toBe(0);
     expect(rules[0]).toContain('pyramid.height-direction');
-    expect(at('metric.isosceles-altitude', 'parallel.perpendicular-transfer')).toBe(1);
+    expect(at('metric.isosceles-altitude', 'parallel.perpendicular-transfer', 'regular.radius')).toBe(1);
     expect(at('perpendicular.three')).toBe(2);
     expect(at('angle.right-ratio', 'angle.right-tangent')).toBe(3);
     expect(at('angle.planes')).toBe(4);
     // A step introduces at most one point.
-    expect(stages.every((stage) => proof.applications.filter((app) => stage.includes(app.id)).flatMap((app) => app.introduces).length <= 1)).toBe(true);
+    expect(
+      stages.every((stage) => proof.applications.filter((app) => stage.includes(app.id)).flatMap((app) => app.introduces).length <= 1),
+    ).toBe(true);
   });
 
   it('puts the theorem of three perpendiculars before the right triangle that gives the angle, on every face', () => {

@@ -105,7 +105,7 @@ function run(original: ReturnType<typeof input>, method: 'synthetic' | 'traces' 
   expect(prepared.status).toBe('ready');
   if (prepared.status !== 'ready') throw new Error(prepared.reason);
   // The planner under test proposes at most two recipes; the open generator adds its own rivals beside them.
-  const proposed = prepared.plans.filter((plan) => !plan.recipe.id.includes('.generated.'));
+  const proposed = prepared.plans.filter((plan) => plan.origin === 'declared' && !plan.goalGraph);
   expect(proposed.length).toBeLessThanOrEqual(2);
   const { recipe, snapshot } = proposed[0];
   expect(recipe.demands.length).toBeLessThanOrEqual(160);

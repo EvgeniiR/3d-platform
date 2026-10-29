@@ -23,11 +23,10 @@ describe('native measure preparation', () => {
     expect(prepared.context).toEqual({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
     expect(input).toEqual(before);
     expect(Object.isFrozen(prepared)).toBe(true);
-    for (const plan of prepared.plans) {
-      expect(FIGURE_AUTHORITY.validate(plan.snapshot)).toBe(true);
-      expect(plan.snapshot.admission!.scene).toEqual(input.scene);
-      expect(Object.keys(plan.recipe.auxiliaries).length).toBeLessThanOrEqual(3);
-    }
+    expect(FIGURE_AUTHORITY.validate(prepared.source!)).toBe(true);
+    expect(prepared.source!.admission!.scene).toEqual(input.scene);
+    expect(Object.values(prepared.source!.points).filter((point) => point.origin === 'auxiliary')).toEqual([]);
+    expect(prepared.plans).toEqual([]);
     const explicit = prepareMeasure('triangle-area', { ...input, chapter: 'volumes', method: 'synthetic' });
     expect(explicit.status === 'ready' && explicit.context.chapter).toBe('volumes');
   });
@@ -64,11 +63,9 @@ describe('native measure preparation', () => {
       );
       expect(prepared.status).toBe('ready');
       if (prepared.status !== 'ready') throw Error(prepared.reason);
-      expect(prepared.plans.length).toBeGreaterThan(0);
-      for (const plan of prepared.plans) {
-        expect(FIGURE_AUTHORITY.validate(plan.snapshot)).toBe(true);
-        expect(plan.snapshot.admission!.scene).toEqual(source);
-      }
+      expect(FIGURE_AUTHORITY.validate(prepared.source!)).toBe(true);
+      expect(prepared.source!.admission!.scene).toEqual(source);
+      expect(prepared.plans).toEqual([]);
     }
   });
   it('rejects repeated and coplanar measure fields before search', () => {

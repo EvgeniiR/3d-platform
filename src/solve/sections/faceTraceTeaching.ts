@@ -1,3 +1,4 @@
+import { hexagonalPrismContourTeachingModel } from './hexagonalPrismTeaching';
 import { metricTraceTeachingStages } from './metricTraceTeaching';
 import { parallelTraceTeachingStages } from './parallelTraceTeaching';
 /** A face meeting and its signed location form one complete checked teaching event. */
@@ -21,6 +22,11 @@ export function faceTraceTeachingModel(snapshot: ProofSnapshot, proof: ReplayedP
     if (!claim || factKey(claim) !== ref.fact) throw Error('Face event has foreign evidence');
     return claim;
   };
+  const contour = hexagonalPrismContourTeachingModel(snapshot, proof);
+  for (const stage of contour?.stages ?? []) {
+    stages.push(stage);
+    stage.applications.forEach((id) => assigned.add(id));
+  }
   const events = proof.applications.filter((a) => a.binding.kind === 'section.parallelogram-trace-division');
   const ancestry = (a: Application, ids = new Set<string>()): Set<string> => {
     if (ids.has(a.id)) return ids;
@@ -153,6 +159,7 @@ export function faceTraceTeachingModel(snapshot: ProofSnapshot, proof: ReplayedP
     stages.push(...metricTraceTeachingStages(snapshot, proof, assigned));
     return stages.length ? { stages, stageOf: new Map(stages.flatMap((s, i) => s.applications.map((id) => [id, i] as const))) } : null;
   } catch {
-    return null;
+    // An optional metric event cannot discard an independently checked contour.
+    return contour;
   }
 }

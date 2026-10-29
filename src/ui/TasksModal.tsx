@@ -2,11 +2,11 @@ import { appLocale } from '../i18n/locale';
 import { trRich } from './trRich';
 import { tr } from '../i18n/messages';
 import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { DocumentEnvelope, DocumentState, SceneSyncState } from '../app/document';
+import type { ReadDocumentEnvelope as DocumentEnvelope, DocumentState, SceneSyncState } from '../app/document';
 import type { CatalogBackend, CatalogDetail, CatalogPublication, TaskbookTarget } from '../app/catalog';
 import { partitionByFavorite } from '../app/favorites';
 import type { FavoritesController } from '../app/useFavorites';
-import { downloadJson } from '../app/persist';
+import { downloadJson, downloadRawJson } from '../app/persist';
 import { documentDisplayTitle } from '../app/displayTitle';
 import { LIBRARY, libraryStatementText, type LibraryTask } from '../tasks/library';
 import { offeredTaskSpecs } from '../solve/kindActivation';
@@ -374,7 +374,7 @@ function SceneCard({ item, kind, props }: { item: DocumentEnvelope; kind: SceneC
         is the save of the current work above the list. */}
       <div className="scene-card__actions">
         {item.incompatible ? (
-          <Button onClick={() => downloadJson(item.payload, unreadable ? unreadableDraftTitle(item) : item.title || 'scene')}>
+          <Button onClick={() => downloadRawJson(item.payload, unreadable ? unreadableDraftTitle(item) : item.title || 'scene')}>
             {tr('Выгрузить файл')}
           </Button>
         ) : device ? (
@@ -393,7 +393,15 @@ function SceneCard({ item, kind, props }: { item: DocumentEnvelope; kind: SceneC
       {actions ? (
         <div className="tasks-card-secondary">
           {!item.incompatible ? <Button onClick={() => props.onCopy(item.payload)}>{tr('Сохранить копию')}</Button> : null}
-          {!unreadable ? <Button onClick={() => downloadJson(item.payload, item.title || 'scene')}>{tr('Скачать файл')}</Button> : null}
+          {!unreadable ? (
+            <Button
+              onClick={() =>
+                item.incompatible ? downloadRawJson(item.payload, item.title || 'scene') : downloadJson(item.payload, item.title || 'scene')
+              }
+            >
+              {tr('Скачать файл')}
+            </Button>
+          ) : null}
           {kind === 'saved' ? (
             <Button variant="danger" onClick={() => props.onDelete(item)}>
               {tr('Удалить')}

@@ -1,3 +1,4 @@
+import { measurePlanId } from './ruleDemands';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'katex';
 import { setAppLocale } from '../../i18n/locale';
@@ -78,7 +79,7 @@ describe('bounded native triangle subdivision metrics', () => {
     const prepared = prepareMeasure(kind, input);
     if (prepared.status !== 'ready') throw Error(JSON.stringify(prepared));
     // The measured-sides goal construction is one more alternative beside the declared subdivision recipes.
-    expect(prepared.plans.filter((plan) => !plan.recipe.id.startsWith('goal.')).length).toBeLessThanOrEqual(2);
+    expect(prepared.plans.filter((plan) => !measurePlanId(plan).startsWith('goal.')).length).toBeLessThanOrEqual(2);
     const outcome = solvePreparedMeasure(prepared);
     expect(outcome.status, 'error' in outcome ? outcome.error : outcome.status).toBe('proved');
     if (outcome.status !== 'proved') throw Error(outcome.status);
@@ -223,7 +224,7 @@ describe('bounded native triangle subdivision metrics', () => {
     const goalOnly = (input: ReturnType<typeof assembleSolveInput>) => {
       const prepared = withTechniques([], () => prepareMeasure('triangle-area', input));
       if (prepared.status !== 'ready') throw Error(prepared.status);
-      expect(prepared.plans.map((plan) => plan.recipe.id)).toEqual(['goal.measured-triangle']);
+      expect(prepared.plans.map((plan) => measurePlanId(plan))).toEqual(['goal.measured-triangle']);
       const outcome = solvePreparedMeasure(prepared);
       if (outcome.status !== 'proved') throw Error(outcome.status);
       expect(outcome.planId).toBe('goal.measured-triangle');

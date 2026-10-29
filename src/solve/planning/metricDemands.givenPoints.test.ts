@@ -47,7 +47,8 @@ describe('metric auxiliary lookup among given-only definitions', () => {
     expect(spine.addAux({ kind: 'midpoint', a: 'D', b: 'A' })).toBe(created);
     expect(Object.keys(spine.auxiliaries)).toEqual([created]);
     expect(stableKey(base)).toBe(before);
-    expect(() => spine.addAux(base.points.G.definition)).toThrow('given-only');
+    expect(spine.addAux(base.points.G.definition)).toBe('G');
+    expect(Object.keys(spine.auxiliaries)).toEqual([created]);
     expect(() => spine.addAux(base.points.A.definition)).toThrow('semantic construction');
   });
 

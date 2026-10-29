@@ -3,7 +3,8 @@ import { tr } from '../../i18n/messages';
 import { radToTex, rootValue } from '../../math/format';
 import { radAdd, radEq, radFromInt, radMul, radNeg, radSign, radSub } from '../../math/rad';
 import type { Application, ReplayedProof } from '../claim/types';
-import { equalityChainTex, quotientSubstitutionTex, substitutedTerm } from '../helpers';
+import { conversionLines, equalityChainTex, quotientSubstitutionTex, substitutedTerm } from '../helpers';
+import { factKey } from '../claim/identity';
 import type { AngleFragmentRenderer } from './angleTypes';
 import { createMathNames } from './math';
 
@@ -31,6 +32,48 @@ export function conciseCosineProfile(app: Application, proof: ReplayedProof): nu
   const data = operands(app, proof);
   return data ? (data.equal ? 4 : 8) : null;
 }
+/** A measured acute ray angle and the exact requested line angle consuming it form one terminal paragraph. */
+export function cosineLineReading(proof: ReplayedProof, applications: readonly Application[]) {
+  if (applications.length !== 2) return null;
+  const reading = applications.find((app) => app.id === proof.root.app);
+  if (reading?.binding.kind !== 'angle.lines') return null;
+  const archive = new Map(proof.applications.map((app) => [app.id, app]));
+  const angles = reading.premises.filter((ref) => archive.get(ref.app)?.outputs[ref.output]?.kind === 'angle');
+  if (angles.length !== 1) return null;
+  const angle = angles[0];
+  const producer = archive.get(angle.app);
+  if (!producer || !applications.includes(producer)) return null;
+  const data = operands(producer, proof),
+    output = reading.outputs[proof.root.output];
+  if (
+    !data ||
+    !angle ||
+    producer.outputs[angle.output] !== data.result ||
+    factKey(data.result) !== angle.fact ||
+    radSign(radSub(radAdd(data.first.value, data.second.value), data.opposite.value)) <= 0 ||
+    data.result.value.cosSign !== 1 ||
+    output?.kind !== 'angle' ||
+    output.target.kind !== 'lines' ||
+    output.value.cosSign !== 1 ||
+    !radEq(output.value.cosSquared, data.result.value.cosSquared)
+  )
+    return null;
+  // The signed checked cosine, not its nonnegative square, justifies identifying the two acute angles.
+  // The concise format has one label, two symbolic rows, two substitution rows and at most two quotient rows.
+  const cosineRows = data.equal ? 4 : 7;
+  const readingRows = conversionLines('arccos', rootValue(output.value.cosSquared)).length + 1;
+  return { producer, reading, rows: cosineRows + readingRows };
+}
+
+/** The already computed ray cosine serves its conversions; the final equality identifies the requested acute angle. */
+export function cosineLineReadingLines(lines: readonly string[]): readonly string[] {
+  return lines
+    .slice(1)
+    .map((line, at, kept) =>
+      at === kept.length - 1 ? line.replace(/^\\varphi=/, '\\varphi=\\theta=') : line.replaceAll('\\varphi', '\\theta'),
+    );
+}
+
 export function createConciseCosineTemplate(proof: ReplayedProof): AngleFragmentRenderer {
   return (app, context) => {
     const data = operands(app, proof);

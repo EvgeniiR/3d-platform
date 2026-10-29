@@ -498,14 +498,14 @@ function simpleDerivation(
     if (def.length.kind === 'expr') {
       const height = parseExact(def.length.value);
       heightSq = radMul(height, height);
-      heightLines.push(`h=${radToTex(height)},\quad h^2=${radToTex(heightSq)}`);
+      heightLines.push(`h=${radToTex(height)},\\quad h^2=${radToTex(heightSq)}`);
     } else {
       const from = at(def.length.from),
         to = at(def.length.to);
       if (!from || !to) return null;
       heightRefs = [from, to];
       heightSq = vLenSq(vSub(to.position, from.position));
-      heightLines.push(`h=|${vectorTex(from, to)}|,\quad h^2=${radToTex(heightSq)}`);
+      heightLines.push(`h=|${vectorTex(from, to)}|,\\quad h^2=${radToTex(heightSq)}`);
     }
     const normalSq = vLenSq(n);
     const ratio = radDiv(heightSq, normalSq);
@@ -519,9 +519,9 @@ function simpleDerivation(
     before = cutting.steps.map((step, index) => ({ ...step, id: `derive-${point.id}-plane${index === 0 ? '-normal' : ''}` }));
     lines = [
       ...heightLines,
-      `k=\dfrac{h}{|\vec n|}=\sqrt{\dfrac{h^2}{|\vec n|^2}}=\sqrt{\dfrac{${radToTex(heightSq)}}{${radToTex(normalSq)}}}=${radToTex(k)}`,
-      `\vec n\cdot${vectorTex(origin, toward)}=${radToTex(vDot(vSub(toward.position, origin.position), n))}${side > 0 ? '>0' : '<0'}`,
-      `${name}=${text(p)}${sign > 0 ? '+' : '-'}k\vec n=${coord(point)}`,
+      `k=\\dfrac{h}{|\\vec n|}=\\sqrt{\\dfrac{h^2}{|\\vec n|^2}}=\\sqrt{\\dfrac{${radToTex(heightSq)}}{${radToTex(normalSq)}}}=${radToTex(k)}`,
+      `\\vec n\\cdot${vectorTex(origin, toward)}=${radToTex(vDot(vSub(toward.position, origin.position), n))}${side > 0 ? '>0' : '<0'}`,
+      `${name}=${text(p)}${sign > 0 ? '+' : '-'}k\\vec n=${coord(point)}`,
     ];
     note = tr(
       'Перпендикуляр к плоскости направлен вдоль её нормали, а его длина равна h. Знак скалярного произведения нормали и вектора к заданной точке показывает, с какой стороны от плоскости она лежит; по эту сторону (или по другую, если так сказано) откладываем k·n.',

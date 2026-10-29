@@ -1,35 +1,19 @@
+/** Source-only qualitative admission. Discovery owns theorem and construction choices. */
 import { figureVertices } from '../claim/sectionTruth';
-import { boundConstructedPlans, constructionStages } from '../planning/sourceGoalGeneration';
-import { generatePositionGoals } from './goalGeneration';
-import { withoutDisabledRecipes } from '../planning/techniques/legacy';
-import { planTechniques } from '../planning/techniques/plan';
-import { POSITION_ADAPTER_RULES } from './registry';
-/** Native P0 capability is selected before search and retains its immutable source envelope. */
 import { planeFromPoints } from '../../geometry/section';
 import { vEq } from '../../math/vec3';
-import { compare, immutable, planeId, stableKey } from '../claim/identity';
+import { auxiliaryId, canonicalLine, compare, immutable, planeId, stableKey } from '../claim/identity';
 import { proofContext } from '../claim/policy';
-import { resolvePoint } from '../claim/truth';
-import type { PlaneRecord, Triple } from '../claim/types';
+import { holds, resolvePoint } from '../claim/truth';
+import type { ClaimPattern, PlaneRecord, PointDefinition, ProofSnapshot, Triple } from '../claim/types';
 import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
+import { relativeDefinitionEligible } from '../definitions/declarations';
+import { ordinaryConstructorFrame } from '../planning/ordinaryConstructorFrame';
+import { declareMetricSourcePlanes } from '../planning/structure/metricSourceCapabilities';
 import type { Pt, SolveInput } from '../types';
-import { planPosition } from './strategies';
-import { planPositionClosure } from './closureStrategies';
-import { planHomotheticPlanes } from './homotheticPlanes';
-import { planCommonPoint } from './commonPoint';
-import { planSkewDiagonals } from './skewDiagonals';
-import { planDiagonalPlanes } from './diagonalPlanes';
-import { planPositionConcurrency } from './concurrencyRecipes';
 import type { PositionKind, PositionPreparation, PositionQuestion } from './types';
 
-export function preparePosition(
-  kind: PositionKind,
-  input: SolveInput,
-  options: {
-    planners?: readonly ((input: import('./types').PositionPlannerInput) => readonly import('./types').PositionRecipe[])[];
-    concurrencyPlanners?: readonly (typeof planPositionConcurrency)[];
-  } = {},
-): PositionPreparation {
+export function preparePositionSource(kind: PositionKind, input: SolveInput): PositionPreparation {
   if (input.method && input.method !== 'synthetic') return { status: 'outside-framework', reason: 'method' };
   if (input.route) return { status: 'outside-framework', reason: 'route' };
   const fields =
@@ -64,6 +48,8 @@ export function preparePosition(
       return { status: 'invalid-input', reason: 'geometry' };
   }
   const line = (field: string) => input.slots[field].map((p) => p.id) as unknown as readonly [string, string];
+  if (kind === 'prove-segments-concurrent' && new Set(fields.map((field) => stableKey(canonicalLine(line(field))))).size !== 3)
+    return { status: 'invalid-input', reason: 'geometry' };
   const plane = (field: string) => {
     const points = input.slots[field],
       triple = points.map((p) => p.id) as unknown as Triple,
@@ -103,15 +89,19 @@ export function preparePosition(
   const selected = [...new Set(points.map((p) => p.id))].sort(compare),
     closure = selectedDefinitionClosure(scene, selected);
   if (!closure) return { status: 'invalid-input', reason: 'definitions' };
-  if (
-    [...closure].some(
-      (id) =>
-        !native.includes(id) && !['midpoint', 'ratio', 'on-line'].includes(scene.points.find((point) => point.id === id)?.def.kind ?? ''),
-    )
-  )
+  for (let a = 0; a < points.length; a++)
+    for (let b = a + 1; b < points.length; b++)
+      for (let c = b + 1; c < points.length; c++) {
+        const triple: Triple = [points[a].id, points[b].id, points[c].id];
+        if (new Set(triple).size === 3 && planeFromPoints(points[a].position, points[b].position, points[c].position))
+          records[planeId(triple)] ??= { triple };
+      }
+  const admitted = createFigureSnapshot(scene, selected, records, {}, 'definition-arena-v1');
+  if (!admitted) return { status: 'invalid-input', reason: 'definitions' };
+  if ([...closure].some((id) => !native.includes(id) && !relativeDefinitionEligible(admitted.points[id].definition)))
     return { status: 'outside-framework', reason: 'closure' };
-  const base = createFigureSnapshot(scene, selected, records, {});
-  if (!base) return { status: 'invalid-input', reason: 'definitions' };
+  const base = ordinaryConstructorFrame(declareMetricSourcePlanes(admitted));
+  if (!base) return { status: 'outside-framework', reason: 'configuration' };
   for (const point of points) {
     const actual = resolvePoint(base, point.id);
     if (!actual || !vEq(actual, point.position)) return { status: 'invalid-input', reason: 'point-mismatch' };
@@ -122,61 +112,76 @@ export function preparePosition(
     method: 'synthetic',
     allowBeyondSyllabus: false,
   });
-  const generic = generatePositionGoals(base, question);
-  const accelerated =
-    question.kind === 'prove-segments-concurrent'
-      ? (options.concurrencyPlanners ?? [planPositionConcurrency]).flatMap((planner) =>
-          planner(immutable({ base, segments: question.segments, context })),
-        )
-      : (
-          options.planners ?? [
-            planPosition,
-            planPositionClosure,
-            planHomotheticPlanes,
-            planCommonPoint,
-            planSkewDiagonals,
-            planDiagonalPlanes,
-          ]
-        ).flatMap((planner) => planner(immutable({ base, question, context })));
-  const techniques = planTechniques({ kind: 'position', question }, base, context, POSITION_ADAPTER_RULES);
-  const bounded = boundConstructedPlans(withoutDisabledRecipes([...accelerated, ...techniques.plans, ...generic.plans])),
-    recipes = bounded.plans;
-  const generation = {
-    ...generic.generation,
-    emitted: recipes.length,
-    unsearched: generic.generation.unsearched + bounded.generation.unsearched,
-  };
-  if (!recipes.length) return { status: 'outside-framework', reason: 'configuration' };
-  if (new Set(recipes.map((r) => r.id)).size !== recipes.length) throw new Error('Invalid position plan competition');
-  const plans = recipes.map((recipe) => {
-    if (
-      recipe.argument !== 'geometry' ||
-      recipe.auxiliaryAllowance !== undefined ||
-      recipe.demands.some((d) => !recipe.ruleIds.includes(d.binding.kind))
-    )
-      throw new Error('Invalid native position recipe');
-    for (const [id, record] of Object.entries(base.planes))
-      if (stableKey(recipe.planes[id]) !== stableKey(record)) throw new Error('Position recipe rewrites an original plane');
-    const snapshot = createFigureSnapshot(scene, selected, recipe.planes, recipe.auxiliaries);
-    if (!snapshot) throw new Error('Native position recipe has invalid source definitions');
-    return { recipe, snapshot };
-  });
+  const goals = positionGoals(base, question);
+  if (
+    question.kind !== 'prove-segments-concurrent' &&
+    question.kind !== 'lines-position' &&
+    !holds(base, goals[0] as import('../claim/types').Claim)
+  )
+    return { status: 'outside-framework', reason: 'configuration' };
+  if (
+    question.kind === 'lines-position' &&
+    goals.some((goal) => goal.kind === 'line-position' && goal.value === 'coincident' && holds(base, goal))
+  )
+    return { status: 'outside-framework', reason: 'configuration' };
   return immutable({
     status: 'ready',
-    generation: [...constructionStages('position-goals', generation), ...techniques.stages],
     question,
     context,
-    plans,
-    capability: {
-      partition: stableKey([
-        kind,
-        source.kind,
-        'mode' in source ? source.mode : source.base.given.mode,
-        points.map((p) => native.indexOf(p.id)),
-        recipes.map((r) => r.id),
-      ]),
-      recipeIds: recipes.map((r) => r.id),
-      sourceKind: source.kind,
-    },
+    source: base,
+    goal: goals[0],
+    goals,
+    plans: [],
+    capability: { partition: stableKey([kind, source.kind, question]), recipeIds: [], sourceKind: source.kind },
   });
+}
+
+/** Kept as the public entry; optional historical planner arguments never grant discovery or source authority. */
+export function preparePosition(
+  kind: PositionKind,
+  input: SolveInput,
+  _options: {
+    planners?: readonly ((input: import('./types').PositionPlannerInput) => readonly import('./types').PositionRecipe[])[];
+    concurrencyPlanners?: readonly (typeof import('./concurrencyRecipes').planPositionConcurrency)[];
+  } = {},
+): PositionPreparation {
+  return preparePositionSource(kind, input);
+}
+
+function positionGoals(snapshot: ProofSnapshot, question: PositionQuestion): ClaimPattern[] {
+  if (question.kind === 'prove-segments-concurrent') {
+    const [a, b] = question.segments[0];
+    return [{ kind: 'segments-concurrent', segments: question.segments, point: auxiliaryId({ kind: 'midpoint', a, b }) }];
+  }
+  if (question.kind === 'prove-line-plane-parallel') return [{ kind: 'line-plane-parallel', line: question.line, plane: question.plane }];
+  if (question.kind === 'prove-planes-parallel') return [{ kind: 'planes-parallel', first: question.first, second: question.second }];
+  const { first, second } = question;
+  if (question.kind === 'prove-lines-parallel') return [{ kind: 'line-position', first, second, value: 'parallel' }];
+  if (question.kind === 'prove-lines-skew') return [{ kind: 'line-position', first, second, value: 'skew' }];
+  // A virtual role may screen a requested classification, but supplies neither an admitted object nor evidence.
+  const virtual: readonly PointDefinition[] = [
+    { kind: 'midpoint', a: first[0], b: first[1] },
+    { kind: 'line-intersection', first, second },
+  ];
+  const candidates: ClaimPattern[] = [
+    { kind: 'line-position', first, second, value: 'parallel' },
+    { kind: 'line-position', first, second, value: 'skew' },
+    { kind: 'line-position', first, second, value: 'coincident' },
+    ...[...Object.keys(snapshot.points), ...virtual.map(auxiliaryId)].map((point): ClaimPattern => ({
+      kind: 'line-position',
+      first,
+      second,
+      value: 'intersecting',
+      point,
+    })),
+  ];
+  const possible = candidates.filter((claim) => {
+    if (holds(snapshot, claim as import('../claim/types').Claim)) return true;
+    if (claim.kind !== 'line-position' || claim.value !== 'intersecting') return false;
+    const definition = virtual.find((definition) => auxiliaryId(definition) === claim.point);
+    return (
+      !!definition && holds({ ...snapshot, points: { ...snapshot.points, [claim.point]: { origin: 'auxiliary', definition } } }, claim)
+    );
+  });
+  return possible.length ? possible : candidates;
 }

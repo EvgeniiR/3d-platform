@@ -10,6 +10,7 @@ import { solve } from '../solvers';
 import { prepareSolid } from './prepare';
 import { SOLID_RULES } from './registry';
 import { solidGoalPolicy, solveSolid } from './solve';
+import { stableKey } from '../claim/identity';
 
 afterEach(() => setAppLocale('ru'));
 describe('school proofs from general triangular pyramid conditions', () => {
@@ -33,7 +34,7 @@ describe('school proofs from general triangular pyramid conditions', () => {
           const input = { ...assembleSolveInput({ scene, taskKind: 'solid-volume', slots: {} }), method: 'synthetic' as const },
             task = prepareSolid('solid-volume', input),
             out = solveSolid('solid-volume', input);
-          expect(out.status, `${id}/${locale}/${expected}: ${'error' in out ? out.error : ''}`).toBe('proved');
+          expect(out.status, `${id}/${locale}/${expected}: ${'error' in out ? out.error : stableKey(out.ordinary)}`).toBe('proved');
           if (task.status !== 'ready' || out.status !== 'proved') throw Error(out.status);
           expect('squared' in out.value && radEq(out.value.squared, radSquare(parseExact(expected)))).toBe(true);
           expect(out.proof.applications.some((app) => app.rule === 'definition.general-height')).toBe(true);

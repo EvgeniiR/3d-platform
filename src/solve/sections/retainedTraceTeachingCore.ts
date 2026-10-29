@@ -101,11 +101,13 @@ export function checkedTraceTeaching(
   proof: ReplayedProof,
   reviewedProducers: readonly RuleBinding['kind'][] = [],
   maximumScalarTerms: 1 | 2 = 1,
+  admission: 'complete' | 'phases' = 'complete',
 ) {
   const reviewed = new Set<string>(reviewedProducers);
   if (
     snapshot.id !== proof.snapshot ||
-    proof.applications.some((a) => !CORNER_RULES.has(a.rule) && !METRIC_RULES.has(a.rule) && !reviewed.has(a.rule))
+    (admission === 'complete' &&
+      proof.applications.some((a) => !CORNER_RULES.has(a.rule) && !METRIC_RULES.has(a.rule) && !reviewed.has(a.rule)))
   )
     throw Error(
       'Unexpected retained trace producer: ' +
@@ -206,8 +208,12 @@ export function checkedTraceTeaching(
     ids.forEach((id) => assigned.add(id));
     stages.push({ id, title, note, noteBound, applications: [...ids], rows });
   }
-  function finish(maximum: number): SectionTeachingModel {
-    if (assigned.size !== archive.size || stages.length > maximum) throw Error('Incomplete retained trace teaching model');
+  function finish(maximum: number, partial = false): SectionTeachingModel {
+    if ((!partial && assigned.size !== archive.size) || stages.length > maximum) throw Error('Incomplete retained trace teaching model');
+    const owned = new Set(stages.flatMap((stage) => stage.applications));
+    const applications = proof.applications.filter((app) => owned.has(app.id));
+    if (applications.some((app) => !CORNER_RULES.has(app.rule) && !METRIC_RULES.has(app.rule) && !reviewed.has(app.rule)))
+      throw Error('A compact phase contains an unreviewed producer');
     const shown = new Set(
       stages.flatMap((stage) => stage.rows.flatMap((row) => (coverage.get(row) ?? []).map((claim) => `${row.app}:${factKey(claim)}`))),
     );
@@ -230,7 +236,7 @@ export function checkedTraceTeaching(
         );
       });
     };
-    for (const app of proof.applications) {
+    for (const app of applications) {
       if (!(
         app.rule.startsWith('metric.') ||
         app.rule.startsWith('area.') ||
@@ -244,7 +250,7 @@ export function checkedTraceTeaching(
       const hidden = consumed(app).find((claim) => !identityCovered(app, claim));
       if (hidden) throw Error(`A trace stage would hide ${app.rule}:${hidden.kind}`);
     }
-    for (const app of proof.applications)
+    for (const app of applications)
       for (const out of app.outputs) {
         if (out.kind === 'length-sq' || out.kind === 'triangle-area-sq' || out.kind === 'polygon-area-sq') root(out.value);
         if (out.kind === 'division') literal(out.t);
@@ -273,6 +279,34 @@ export function checkedTraceTeaching(
     }
     return { stages, stageOf: new Map(stages.flatMap((stage, i) => stage.applications.map((id) => [id, i] as const))) };
   }
+  /** Failed compact phases retain their actual producers as ordinary checked imports. */
+  const reserve = (roots: readonly Application[]) => {
+    const before = new Set(assigned);
+    const visit = (app: Application) => {
+      if (assigned.has(app.id)) return;
+      assigned.add(app.id);
+      app.premises.forEach((ref) => {
+        output(ref);
+        visit(archive.get(ref.app)!);
+      });
+    };
+    roots.forEach(visit);
+    return [...assigned].filter((id) => !before.has(id));
+  };
+  const phase = (roots: readonly Application[], build: () => void, maximum: number) => {
+    const before = new Set(assigned),
+      count = stages.length;
+    try {
+      build();
+      finish(maximum, true);
+      return { admitted: true, applications: [...assigned].filter((id) => !before.has(id)), stages: stages.slice(count) };
+    } catch {
+      stages.splice(count);
+      assigned.clear();
+      before.forEach((id) => assigned.add(id));
+      return { admitted: false, applications: reserve(roots), stages: [] };
+    }
+  };
   const intro = (app: Application) =>
     row(app, (n) => {
       const d = app.binding;
@@ -321,7 +355,11 @@ export function checkedTraceTeaching(
       return `${n.line([d.a, d.b])}^{2}=${n.line([d.at, d.a])}^{2}+${n.line([d.at, d.b])}^{2}=${literal(u)}+${literal(v)}=${literal(out)}`;
     });
   return {
+    snapshot,
     archive,
+    assigned: (id: string) => assigned.has(id),
+    reserve,
+    phase,
     topological,
     consumed,
     output,

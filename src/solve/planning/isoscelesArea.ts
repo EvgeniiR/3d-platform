@@ -2,7 +2,8 @@ import { radEq } from '../../math/rad';
 import { vLenSq, vSub } from '../../math/vec3';
 import type { Triple } from '../claim/types';
 import { resolvePoint } from '../claim/truth';
-import { MetricSpine, lengthDemand as length, orthogonalDemand as orthogonal } from './metricDemands';
+import { MetricSpine, lengthDemand as length } from './metricDemands';
+import { planarAltitude } from './planeProjection';
 
 /** The vertex whose two sides are equal (exact positions decide the candidate only; the proof proves the equality). */
 export function isoscelesApex(s: MetricSpine, triangle: Triple): string | null {
@@ -20,21 +21,15 @@ export function isoscelesApex(s: MetricSpine, triangle: Triple): string | null {
  */
 export function appendIsoscelesBaseAltitudeArea(s: MetricSpine, triangle: Triple, vertex: string): boolean {
   const [a, b] = triangle.filter((point) => point !== vertex);
-  const foot = s.addAux({ kind: 'midpoint', a, b }, 'M');
-  const division = s.division(foot);
-  if (!division || !s.construct(foot) || ![a, b].every((end) => s.ensureLength(vertex, end)) || !s.ensureLength(a, b)) return false;
-  s.add({ kind: 'metric.isosceles-altitude', vertex, a, b, midpoint: foot }, [
-    division,
-    length(vertex, a),
-    length(vertex, b),
-    length(a, b),
-  ]);
-  if (!s.membership(foot, { kind: 'line', line: [a, b] })) return false;
-  s.add({ kind: 'area.base-altitude', triangle, vertex, foot }, [
-    { kind: 'on-line', point: foot, line: [a, b] },
-    orthogonal([vertex, foot], [a, b]),
-    length(a, b),
-    length(vertex, foot),
-  ]);
-  return true;
+  return (
+    s.commitValue(
+      (t) => {
+        const altitude = planarAltitude(t, vertex, [a, b]);
+        if (!altitude || !t.ensureLength(a, b)) return null;
+        t.add({ kind: 'area.base-altitude', triangle, vertex, foot: altitude.foot }, [length(a, b), ...altitude.premises]);
+        return true;
+      },
+      { supported: true },
+    ) !== null
+  );
 }

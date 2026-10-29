@@ -1,12 +1,11 @@
+import { renderSemanticProof } from '../claim/semanticPublication';
 import { isSectionExplanationProfile, type SectionExplanationProfile } from './sectionPublicationTypes';
 import { sectionRenderRoot, sectionRenderingFromProof } from './sectionRendering';
 import { NATIVE_SECTION_RULE_PROFILE } from './nativeSectionRuleObligations';
 import type { NativeSectionPublicationMeter } from './nativeSectionPublicationBudget';
 import type { NativeSectionRuleSourceContext } from './nativeSectionRuleSource';
 import { renderNativeSectionRules, type NativeSectionRulePlan } from './nativeSectionRuleRender';
-import type { PresentationRecord } from '../claim/presentationFinalize';
-import { withoutRestatedLines } from '../restatedLines';
-import { faceTraceTeachingModel } from './faceTraceTeaching';
+import type { PresentationRecord, PresentationObservation } from '../claim/presentationFinalize';
 import { regularityWitnesses } from '../templates/focusedWitnesses';
 import { witnessCues } from '../templates/witnesses';
 import { createTrapezoidStripTemplate, trapezoidStripProfile } from '../templates/trapezoidStrip';
@@ -31,7 +30,7 @@ import { RAD_ZERO } from '../../math/rad';
 import { vCross, vEq, vIsZero, vSub } from '../../math/vec3';
 import { canonicalLine, factKey, stableKey } from '../claim/identity';
 import { semanticPlaneCue } from '../claim/planeCue';
-import { buildRenderPlan, renderProof } from '../claim/render';
+import { buildRenderPlan } from '../claim/render';
 import type {
   Application,
   BlockTemplate,
@@ -73,12 +72,16 @@ import { createParallelPropertiesTemplate, parallelPropertiesProfile } from '../
 import { renderGeneralSourceCosine } from '../templates/generalSourceMetric';
 import { cosineLengthProfile } from '../templates/cosineLength';
 import type { SectionPlanRecipe } from './types';
-import { midpointSectionTeachingModel } from './midpointSectionTeaching';
-import { sectionTeachingModel } from './teachingModel';
+import { selectedSectionPresentation, sectionPolicyForNames } from './renderPolicy';
 import { createTeachingTemplate } from './teachingTemplate';
 import { sectionProjectionDiagram } from './projectionDiagram';
 
-export function sectionFormulaProfile(app: Application, consumed: ReadonlyMap<string, ReadonlySet<number>>, proof?: ReplayedProof): number {
+export function sectionFormulaProfile(
+  app: Application,
+  consumed: ReadonlyMap<string, ReadonlySet<number>>,
+  proof?: ReplayedProof,
+  snapshot?: ProofSnapshot,
+): number {
   if (app.rule === 'source.admit') return app.outputs.filter((_, at) => consumed.get(app.id)?.has(at)).length;
   const root = proof && proof.applications.find((parent) => parent.id === proof.root.app)?.outputs[proof.root.output];
   const classification = root?.kind === 'section-kind' ? proof : undefined;
@@ -107,7 +110,7 @@ export function sectionFormulaProfile(app: Application, consumed: ReadonlyMap<st
     projectionDivisionProfile(app, consumed) ??
     positionProfile(app, consumed) ??
     sectionIncidenceProfile(app, consumed) ??
-    sectionRatiosProfile(app, consumed) ??
+    sectionRatiosProfile(app, consumed, snapshot, proof) ??
     sectionShapesProfile(app, consumed, classification) ??
     sectionAreaProfile(app, consumed) ??
     linearAngleProfile(app, consumed) ??
@@ -154,9 +157,18 @@ const SECTION_RULE_TEMPLATE_FACTORIES = [
 ];
 
 /** Pure registered per-application fragments; whole-proof teaching contractions stay with their callers. */
-export function createSectionRuleFragment(snapshot: ProofSnapshot, proof: ReplayedProof): AngleFragmentRenderer {
+export function createSectionRuleFragment(
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+  options: { readonly linearScale?: true } = {},
+): AngleFragmentRenderer {
   const math = createMathTemplate(snapshot, proof);
-  const fragments = SECTION_RULE_TEMPLATE_FACTORIES.map((factory) => factory(snapshot, proof, math));
+  // Native clause readback requires the squared law, even when the ordinary length explanation admits a shorter linear transfer.
+  const fragments = SECTION_RULE_TEMPLATE_FACTORIES.map((factory) =>
+    factory === createSectionRatiosTemplate
+      ? createSectionRatiosTemplate(snapshot, proof, math, options.linearScale ? {} : { squaredScale: true })
+      : factory(snapshot, proof, math),
+  );
   const semantic = createSectionSemanticTemplate(snapshot, proof, math);
   return (app, context) => {
     if (app.rule === 'parallel.on-line') {
@@ -171,26 +183,22 @@ export function createSectionRuleFragment(snapshot: ProofSnapshot, proof: Replay
   };
 }
 
-export function createSectionMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof): BlockTemplate {
-  const teaching = midpointSectionTeachingModel(snapshot, proof) ?? sectionTeachingModel(snapshot, proof);
+export function createSectionMathTemplate(
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+  fixedNames: Readonly<Record<string, string>> = {},
+): BlockTemplate {
+  const presentation = selectedSectionPresentation(snapshot, proof, fixedNames).presentation();
+  const teaching = presentation.kind === 'semantic' ? presentation.model : undefined;
   const compact = teaching && createTeachingTemplate(snapshot, proof, teaching);
-  const events = !teaching && faceTraceTeachingModel(snapshot, proof);
-  const eventTemplate = events && createTeachingTemplate(snapshot, proof, events);
+  const ordinary = !teaching || (presentation.kind === 'semantic' && !!presentation.phases);
   const math = createMathTemplate(snapshot, proof);
   const consumed = consumedSlots(proof);
   const extensions: readonly AngleFragmentRenderer[] = [
-    ...(!teaching ? [createSectionSemanticTemplate(snapshot, proof, math)] : []),
+    ...(ordinary ? [createSectionSemanticTemplate(snapshot, proof, math)] : []),
     ...SECTION_RULE_TEMPLATE_FACTORIES.map((factory) => factory(snapshot, proof, math)),
   ];
   return (block, naming) => {
-    if (
-      eventTemplate &&
-      events.stages.some(
-        (stage) =>
-          stage.applications.length === block.applications.length && block.applications.every((app) => stage.applications.includes(app.id)),
-      )
-    )
-      return eventTemplate(block, naming);
     if (
       compact &&
       teaching!.stages.some(
@@ -203,7 +211,7 @@ export function createSectionMathTemplate(snapshot: ProofSnapshot, proof: Replay
       lines: string[] = [],
       notes: string[] = [],
       fragments: AngleMathFragment[] = [];
-    const semanticNotes = !teaching ? sectionSemanticBlockNotes(block.applications) : [];
+    const semanticNotes = ordinary ? sectionSemanticBlockNotes(block.applications) : [];
     let title = '';
     for (const app of block.applications) {
       const applicationNaming = block.grouped ? naming.forApplication(app.id) : naming;
@@ -436,7 +444,7 @@ export interface SectionRendering<P extends SectionExplanationProfile | undefine
   readonly plan: P extends typeof NATIVE_SECTION_RULE_PROFILE ? NativeSectionRulePlan : RenderPlan;
   readonly rendered: RenderedProof;
   readonly gaps: readonly string[];
-  readonly derivation: PresentationRecord;
+  readonly derivation: P extends undefined ? PresentationRecord : PresentationObservation;
 }
 
 /** Unscaled semantic output. No views, public question decoration or production activation here. */
@@ -473,9 +481,13 @@ export function renderSectionSolution<P extends SectionExplanationProfile | unde
   } else {
     if (suppliedPlan && 'kind' in suppliedPlan && suppliedPlan.kind === 'native-section-rule-plan')
       throw Error('A native rule display plan cannot be used as an ordinary application plan');
-    plan = (suppliedPlan as RenderPlan | undefined) ?? buildRenderPlan(snapshot, proof, rules, { policy });
-    complete = renderProof(snapshot, proof, plan, createSectionMathTemplate(snapshot, proof), fixedNames);
+    plan =
+      (suppliedPlan as RenderPlan | undefined) ??
+      buildRenderPlan(snapshot, proof, rules, { policy: sectionPolicyForNames(policy, fixedNames) });
+    const semantic = renderSemanticProof(snapshot, proof, plan, createSectionMathTemplate(snapshot, proof, fixedNames), fixedNames);
+    plan = semantic.plan;
+    complete = semantic.rendered;
   }
-  const rendered = structural ? complete : { ...complete, steps: withoutRestatedLines(complete.steps) };
+  const rendered = complete;
   return sectionRenderingFromProof(snapshot, proof, recipe, plan, rendered) as SectionRendering<P>;
 }

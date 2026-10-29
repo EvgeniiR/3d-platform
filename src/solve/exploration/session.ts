@@ -91,6 +91,8 @@ interface ChoiceData<L extends ExplorationLanguage> {
   readonly revision: number;
   readonly kind: ExplorationNextChoice<L>['kind'];
   readonly macro: ExplorationMacro<L>;
+  readonly home?: ExplorationWitness<L>;
+  readonly presentation?: ExplorationPresentation;
 }
 
 /** Private construction: callers only obtain sessions through an original-source provider admission. */
@@ -104,7 +106,7 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
     supportedMethods: ['synthetic'],
     construction: 'unsupported',
     arbitraryTheorem: 'unsupported',
-    generativeContinuation: 'unsupported',
+    generativeContinuation: provider.generativeContinuation ?? 'unsupported',
     persistence: 'unsupported',
   });
 
@@ -163,6 +165,7 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
   });
   states.set(root.ref, root);
   let active = root;
+  provider.prefix.activate?.(root.prefix);
   const fail = <T>(reason: Extract<ExplorationResult<T>, { ok: false }>['reason']): ExplorationResult<T> => ({ ok: false, reason });
   const guard = () => {
     if (running) return 'unsupported-operation' as const;
@@ -187,7 +190,20 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
             w.projection.macros.some((macro) => macro.target === goal && provider.choiceKey(macro) === key),
         ) && provider.prefix.compatible(state.prefix, w),
     );
-  const givens = () => new Map(provider.givens.map((claim) => [factKey(claim), claim]));
+  const preferred = (witnesses: readonly ExplorationWitness<L>[]) => {
+    const selected = provider.selectWitness?.(witnesses);
+    return selected && witnesses.includes(selected) ? selected : witnesses[0];
+  };
+  let givenSource: readonly Claim[] | undefined,
+    givenFacts = new Map<string, Claim>();
+  const givens = () => {
+    const source = provider.givens;
+    if (source !== givenSource) {
+      givenSource = source;
+      givenFacts = new Map(source.map((claim) => [factKey(claim), claim]));
+    }
+    return givenFacts;
+  };
   const known = (state: StateData<L>, claim: Claim) => state.performed.has(factKey(claim)) || givens().has(factKey(claim));
   const knownFor = (state: StateData<L>) => (claim: Claim) => known(state, claim);
   /** The claims a requirement or consequence is shown through on this path: points still to be built are built first. */
@@ -195,6 +211,7 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
     provider.stated
       ? provider.stated(claim, {
           known: knownFor(state),
+          presentation: { prefix: state.prefix },
           ...(produced ? { produced } : {}),
           offered: (shown) => {
             const goal = provider.goalOf(shown);
@@ -223,17 +240,53 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
   };
   const committedMacro = (state: StateData<L>, goal: string) =>
     macrosAt(state, goal).find((m) => provider.choiceKey(m) === state.commitments.get(goal));
-  const quantity = (state: StateData<L>, key: string) =>
-    pool(state)
+  const quantity = (state: StateData<L>, key: string): L['goal'] => {
+    const retained = pool(state)
       .map((w) => w.projection.valuefreegoals[key])
-      .find(Boolean)!;
-  const goalKnown = (state: StateData<L>, key: string) =>
-    [...state.performed.values(), ...provider.givens].some((claim) => {
-      const q = provider.goalOf(claim);
-      return q && provider.goalKey(q) === key;
-    });
+      .find(Boolean);
+    if (retained) return retained;
+    if (provider.pendingGoal && provider.goalKey(provider.pendingGoal) === key) return provider.pendingGoal;
+    const prior = state.history.find((event) => provider.goalKey(event.target) === key);
+    if (prior) return prior.target;
+    throw Error('A displayed goal has no checked mathematical description');
+  };
+  const replacementGoal = (state: StateData<L>, goal: string) =>
+    state === active && state.proofs.has(goal) && !!provider.prefix.canReplace && !!provider.prefix.replace;
+  const replacementsAt = (state: StateData<L>, goal: string, home = preferred(pool(state))) => {
+    if (!home || !state.proofs.has(goal) || !provider.prefix.canReplace || !provider.prefix.replace) return [];
+    const result = new Map<string, ExplorationMacro<L>>();
+    for (const witness of provider.witnesses)
+      for (const macro of witness.projection.macros) {
+        const key = provider.choiceKey(macro);
+        if (
+          macro.target === goal &&
+          key !== state.commitments.get(goal) &&
+          !result.has(key) &&
+          provider.prefix.canReplace(state.prefix, witness, macro, home)
+        )
+          result.set(key, macro);
+      }
+    return [...result.values()];
+  };
+  const knownGoals = new WeakMap<StateData<L>, { readonly given: readonly Claim[]; readonly keys: ReadonlySet<string> }>();
+  const goalKnown = (state: StateData<L>, key: string) => {
+    const given = provider.givens;
+    let cached = knownGoals.get(state);
+    if (!cached || cached.given !== given) {
+      const keys = new Set<string>();
+      for (const claim of [...state.performed.values(), ...given]) {
+        const goal = provider.goalOf(claim);
+        if (goal) keys.add(provider.goalKey(goal));
+      }
+      cached = { given, keys };
+      knownGoals.set(state, cached);
+    }
+    return cached.keys.has(key);
+  };
+  const rootGoalOf = (state: StateData<L>) =>
+    pool(state)[0]?.projection.rootGoal ?? (provider.pendingGoal && provider.goalKey(provider.pendingGoal));
   const open = (state: StateData<L>): string[] => {
-    const rootGoal = pool(state)[0]?.projection.rootGoal;
+    const rootGoal = rootGoalOf(state);
     const result = new Set<string>();
     const visit = (key: string) => {
       if (result.has(key) || goalKnown(state, key)) return;
@@ -248,16 +301,17 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
     if (rootGoal) visit(rootGoal);
     return [...result];
   };
+  const readyMove = (state: StateData<L>, witness: ExplorationWitness<L>, macro: ExplorationMacro<L>) =>
+    macro.requires.every((port) => known(state, port.claim)) &&
+    (macro.sourceRequires ?? []).every((source) => givens().has(factKey(source.claim))) &&
+    provider.prefix.ready(state.prefix, witness, macro);
   const ready = (state: StateData<L>, macro: ExplorationMacro<L>) => {
-    const witness = pool(state).find((entry) => entry.projection.macros.includes(macro));
-    return (
-      !!witness &&
-      macro.requires.every((port) => known(state, port.claim)) &&
-      (macro.sourceRequires ?? []).every((source) => givens().has(factKey(source.claim))) &&
-      provider.prefix.ready(state.prefix, witness, macro)
+    const key = provider.choiceKey(macro);
+    return pool(state).some((witness) =>
+      witness.projection.macros.some((move) => provider.choiceKey(move) === key && readyMove(state, witness, move)),
     );
   };
-  const explained = (claim: Claim, origin: ExplorationKnown<L>['origin']): ExplorationKnown<L> => {
+  const explained = (claim: Claim, origin: ExplorationKnown<L>['origin'], state: StateData<L>): ExplorationKnown<L> => {
     const key = factKey(claim);
     let ref = factRefs.get(key);
     if (!ref) {
@@ -265,7 +319,7 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
       factRefs.set(key, ref);
     }
     const q = provider.goalOf(claim),
-      tex = provider.factText(claim);
+      tex = provider.factText(claim, { prefix: state.prefix });
     return Object.freeze({ ref, origin, ...(q ? { quantity: immutable(q) } : {}), tex });
   };
   /** The distinct goals the ports are shown as on this path. */
@@ -284,20 +338,23 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
    * The presentation of every method choice at a goal on this path. Choices that would read alike are told apart by what
    * each of them uses, so a goal never offers two choices with one title.
    */
-  const presentationsAt = (state: StateData<L>, goal: string): Map<string, ExplorationPresentation> => {
+  const presentationsAt = (
+    state: StateData<L>,
+    goal: string,
+    alternatives?: readonly ExplorationMacro<L>[],
+  ): Map<string, ExplorationPresentation> => {
     const result = new Map<string, ExplorationPresentation>();
     if (!provider.actionPresentation) return result;
     // A committed method keeps the title it was chosen under, though it is now alone at its goal.
     const committed = committedMacro(state, goal),
       chosen =
-        committed &&
-        state.history.find((event) => event.kind === 'choose-method' && provider.goalKey(event.target) === goal)?.presentation;
-    if (committed && chosen) return result.set(provider.choiceKey(committed), chosen);
+        committed && state.history.find((event) => event.kind === 'choose-method' && provider.goalKey(event.target) === goal)?.presentation;
+    if (!alternatives && committed && chosen) return result.set(provider.choiceKey(committed), chosen);
     const known = knownFor(state);
-    const macros = macrosAt(state, goal);
+    const macros = alternatives ?? macrosAt(state, goal);
     const titles = new Map<string, ExplorationMacro<L>[]>();
     for (const macro of macros) {
-      const presentation = provider.actionPresentation(macro.action, known);
+      const presentation = provider.actionPresentation(macro.action, known, { prefix: state.prefix, macro });
       result.set(provider.choiceKey(macro), presentation);
       titles.set(presentation.title, [...(titles.get(presentation.title) ?? []), macro]);
     }
@@ -307,10 +364,14 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
       const qualified = provider.distinguish(
         group.map((macro) => ({
           action: macro.action,
+          macro,
           presentation: result.get(provider.choiceKey(macro))!,
-          requires: provider.goalPresentation ? requirementsOf(state, macro).map((entry) => provider.goalPresentation!(entry, known)) : [],
+          requires: provider.goalPresentation
+            ? requirementsOf(state, macro).map((entry) => provider.goalPresentation!(entry, known, { prefix: state.prefix }))
+            : [],
         })),
         known,
+        { prefix: state.prefix },
       );
       group.forEach((macro, index) => result.set(provider.choiceKey(macro), qualified[index]));
     }
@@ -321,7 +382,7 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
     state: StateData<L>,
     presentations: (goal: string) => Map<string, ExplorationPresentation>,
   ): ExplorationOutline<L> | undefined => {
-    const rootGoal = pool(state)[0]?.projection.rootGoal;
+    const rootGoal = rootGoalOf(state);
     if (!rootGoal) return undefined;
     const known = knownFor(state),
       given = new Set(provider.givens.flatMap((claim) => [provider.goalOf(claim)].flatMap((q) => (q ? [provider.goalKey(q)] : [])))),
@@ -364,7 +425,7 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
         immutable({
           goal: goalRef(key),
           quantity: goal,
-          ...(provider.goalPresentation ? { presentation: provider.goalPresentation(goal, known) } : {}),
+          ...(provider.goalPresentation ? { presentation: provider.goalPresentation(goal, known, { prefix: state.prefix }) } : {}),
           status,
           ...(method ? { method } : {}),
           children: required.map((entry) => goalRef(provider.goalKey(entry))),
@@ -372,6 +433,7 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
           ...(choose ? { chosenFrom: chosen === 0 ? root.ref : state.history[chosen - 1].state } : {}),
           ...(choose?.kind === 'choose-method' && choose.offered !== undefined ? { offered: choose.offered } : {}),
           ...(performed === -1 ? {} : { step: performed }),
+          ...(proved && replacementGoal(state, key) ? { replaceable: true } : {}),
         }),
       );
       for (const entry of required) visit(provider.goalKey(entry), entry);
@@ -381,7 +443,9 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
   };
   const render = (state: StateData<L>, focus?: ExplorationGoal): ExplorationResult<ExplorationView<L>> => {
     const available = open(state);
-    if (focus && (!goalKeys.has(focus) || !available.includes(goalKeys.get(focus)!))) return fail('foreign-handle');
+    const focusedKey = focus && goalKeys.get(focus);
+    const replacing = !!focusedKey && goalKnown(state, focusedKey) && replacementGoal(state, focusedKey);
+    if (focus && (!focusedKey || (!available.includes(focusedKey) && !replacing))) return fail('foreign-handle');
     const known = knownFor(state);
     const atGoal = new Map<string, Map<string, ExplorationPresentation>>();
     const presentations = (goal: string) => {
@@ -395,14 +459,16 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
       return {
         ref: goalRef(key),
         quantity: quantity(state, key),
-        ...(provider.goalPresentation ? { presentation: immutable(provider.goalPresentation(quantity(state, key), known)) } : {}),
+        ...(provider.goalPresentation
+          ? { presentation: immutable(provider.goalPresentation(quantity(state, key), known, { prefix: state.prefix })) }
+          : {}),
         status: !macro ? 'choose-method' : ready(state, macro) ? 'ready' : 'waiting-premises',
         ...(macro ? { committed: macro.action } : {}),
         ...(committed ? { committedPresentation: immutable(committed) } : {}),
       };
     });
     const selected = focus
-      ? available.find((key) => goalRef(key) === focus)
+      ? focusedKey
       : (available.find((key) => {
           const macro = committedMacro(state, key);
           return macro && ready(state, macro);
@@ -412,12 +478,22 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
     const next: ExplorationNextChoice<L>[] = [];
     if (selected && state === active && provider.status !== 'pending' && !cancelled && !invalid) {
       const committed = committedMacro(state, selected);
-      const candidates = committed ? (ready(state, committed) ? [committed] : []) : macrosAt(state, selected);
+      const home = replacing ? preferred(pool(state)) : undefined;
+      const alternatives = replacing ? replacementsAt(state, selected, home) : undefined;
+      const alternativePresentations = alternatives ? presentationsAt(state, selected, alternatives) : undefined;
+      const candidates = alternatives ?? (committed ? (ready(state, committed) ? [committed] : []) : macrosAt(state, selected));
       for (const macro of candidates.slice(0, provider.limits.choices)) {
         const ref = issue('choice'),
-          kind = committed ? ('perform' as const) : ('choose-method' as const);
-        choices.set(ref, { state, revision, kind, macro });
-        const presentation = presentations(selected).get(provider.choiceKey(macro));
+          kind = replacing ? ('replace-method' as const) : committed ? ('perform' as const) : ('choose-method' as const);
+        const presentation = (alternativePresentations ?? presentations(selected)).get(provider.choiceKey(macro));
+        choices.set(ref, {
+          state,
+          revision,
+          kind,
+          macro,
+          ...(home ? { home } : {}),
+          ...(presentation ? { presentation: immutable(presentation) } : {}),
+        });
         const produces = descriptions(state, macro.produces, macro),
           requires = requirementsOf(state, macro);
         next.push(
@@ -433,8 +509,12 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
             requiresKnown: Object.freeze(requires.map((goal) => goalKnown(state, provider.goalKey(goal)))),
             ...(provider.goalPresentation
               ? {
-                  producesPresentation: immutable(produces.map((goal) => provider.goalPresentation!(goal, known))),
-                  requiresPresentation: immutable(requires.map((goal) => provider.goalPresentation!(goal, known))),
+                  producesPresentation: immutable(
+                    produces.map((goal) => provider.goalPresentation!(goal, known, { prefix: state.prefix })),
+                  ),
+                  requiresPresentation: immutable(
+                    requires.map((goal) => provider.goalPresentation!(goal, known, { prefix: state.prefix })),
+                  ),
                 }
               : {}),
           }),
@@ -442,7 +522,7 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
       }
     }
     const outline = outlineOf(state, presentations);
-    const rootGoal = pool(state)[0]?.projection.rootGoal;
+    const rootGoal = rootGoalOf(state);
     const status = cancelled
       ? 'cancelled'
       : provider.status === 'pending'
@@ -462,11 +542,13 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
         capabilities: CAPABILITIES,
         world: state === root ? worldFor(pool(state)) : state.world,
         points: immutable(provider.input.scene!.points.map((p) => ({ id: p.id, name: p.name }))),
-        givens: Object.freeze(provider.givens.map((claim) => explained(claim, 'given')).filter((fact) => fact.tex)),
-        proven: Object.freeze([...state.performed.values()].map((claim) => explained(claim, 'performed'))),
+        givens: Object.freeze(provider.givens.map((claim) => explained(claim, 'given', state)).filter((fact) => fact.tex)),
+        proven: Object.freeze([...state.performed.values()].map((claim) => explained(claim, 'performed', state))),
         openGoals: immutable(openGoals),
         ...(selected ? { activeGoal: goalRef(selected) } : {}),
         history: state.history,
+        ...(preferred(pool(state))?.argument ? { argument: preferred(pool(state))!.argument } : {}),
+        ...provider.prefix.record?.(state.prefix, state.history),
         ...(outline ? { outline } : {}),
         choices: Object.freeze(next),
         continuation: immutable<ExplorationView<L>['continuation']>({
@@ -478,11 +560,102 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
       }),
     };
   };
+  const replaceTransition = (
+    state: StateData<L>,
+    macro: ExplorationMacro<L>,
+    home?: ExplorationWitness<L>,
+    shown?: ExplorationPresentation,
+  ): StateData<L> | undefined => {
+    const witness = provider.witnesses.find((entry) => entry.projection.macros.includes(macro));
+    const replaces = state.proofs.get(macro.target);
+    if (!witness || replaces === undefined || !provider.prefix.replace) return undefined;
+    running = true;
+    try {
+      const result = provider.prefix.replace(state.prefix, witness, macro, home);
+      if (!result) return undefined;
+      if (
+        [...state.commitments].some(
+          ([goal, key]) =>
+            !goalKnown(state, goal) &&
+            !result.witness.projection.macros.some((move) => move.target === goal && provider.choiceKey(move) === key),
+        )
+      )
+        return undefined;
+      provider.assertCurrent();
+      if (cancelled) return undefined;
+      const ref = issue('state'),
+        commitments = new Map(state.commitments),
+        performed = new Map(state.performed),
+        proofs = new Map(state.proofs),
+        requirements = new Map(state.requirements);
+      commitments.set(macro.target, provider.choiceKey(macro));
+      requirements.set(macro.target, requirementsOf(state, macro));
+      for (const claim of result.claims) {
+        performed.set(factKey(claim), claim);
+        const goal = provider.goalOf(claim);
+        if (goal && !proofs.has(provider.goalKey(goal))) proofs.set(provider.goalKey(goal), state.history.length);
+      }
+      for (const [goal, index] of proofs) if (index === replaces) proofs.set(goal, state.history.length);
+      proofs.set(macro.target, state.history.length);
+      const presentation = shown ?? provider.actionPresentation?.(macro.action, knownFor(state), { prefix: state.prefix });
+      const event: ExplorationHistoryEvent<L> = immutable({
+        kind: 'replace',
+        state: ref,
+        target: quantity(state, macro.target),
+        action: macro.action,
+        automatic: false,
+        ...(presentation ? { presentation } : {}),
+        ...(provider.goalPresentation
+          ? { targetPresentation: provider.goalPresentation(quantity(state, macro.target), knownFor(state), { prefix: state.prefix }) }
+          : {}),
+        explanation: result.explanation,
+        replaces,
+        retained: [],
+        worksheet: [],
+      });
+      const history = [...state.history, event];
+      const record = provider.prefix.record?.(result.prefix, history);
+      if (!record) return undefined;
+      const completeEvent: ExplorationHistoryEvent<L> = immutable({
+        ...event,
+        retained: record.proofOrder.filter((index) => index < state.history.length),
+        worksheet: record.worksheet,
+      });
+      const child: StateData<L> = Object.freeze({
+        ref,
+        parent: state,
+        commitments,
+        performed,
+        requirements,
+        proofs,
+        prefix: result.prefix,
+        world: worldFor([result.witness]),
+        history: Object.freeze([...state.history, completeEvent]),
+      });
+      states.set(ref, child);
+      stateCount++;
+      active = child;
+      provider.prefix.activate?.(child.prefix);
+      revision++;
+      return child;
+    } catch {
+      try {
+        provider.assertCurrent();
+      } catch {
+        invalid = true;
+      }
+      return undefined;
+    } finally {
+      running = false;
+    }
+  };
   const transition = (
     state: StateData<L>,
     macro: ExplorationMacro<L>,
-    kind: ExplorationNextChoice<L>['kind'],
+    kind: 'choose-method' | 'perform',
     automatic: boolean,
+    chosenWitness?: ExplorationWitness<L>,
+    shown?: ExplorationPresentation,
   ): StateData<L> | undefined => {
     const key = provider.choiceKey(macro),
       survivors = pool(state).filter((w) => w.projection.macros.some((m) => provider.choiceKey(m) === key));
@@ -494,17 +667,28 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
     let prefix = state.prefix;
     let explanation: Extract<ExplorationHistoryEvent<L>, { kind: 'perform' }>['explanation'] | undefined;
     if (kind === 'choose-method') {
+      const witness = survivors.find((entry) => entry.projection.macros.includes(macro));
+      if (!witness) return undefined;
+      if (provider.prefix.announce) {
+        const announced = provider.prefix.announce(state.prefix, witness, macro);
+        if (!announced || !provider.prefix.compatible(announced, witness)) return undefined;
+        prefix = announced;
+      }
       commitments.set(macro.target, key);
       requirements.set(macro.target, descriptions(state, [...macro.requires, ...(macro.sourceRequires ?? [])]));
     } else {
       if (commitments.get(macro.target) !== key || !ready(state, macro)) return undefined;
-      const witness = survivors.find((entry) => entry.projection.macros.includes(macro));
+      const candidates = survivors.filter((entry) =>
+        entry.projection.macros.some((move) => provider.choiceKey(move) === key && readyMove(state, entry, move)),
+      );
+      const witness = chosenWitness ? (candidates.includes(chosenWitness) ? chosenWitness : undefined) : preferred(candidates);
       if (!witness) return undefined;
+      macro = witness.projection.macros.find((move) => provider.choiceKey(move) === key && readyMove(state, witness, move))!;
       running = true;
       try {
         const nextPrefix = provider.prefix.extend(state.prefix, witness, macro);
         if (!nextPrefix || !provider.prefix.compatible(nextPrefix, witness)) return undefined;
-        explanation = witness.explain(macro, new Set([...givens().keys(), ...state.performed.keys()]));
+        explanation = witness.explain(macro, new Set([...givens().keys(), ...state.performed.keys()]), { prefix: nextPrefix });
         prefix = nextPrefix;
         provider.assertCurrent();
         if (cancelled) return undefined;
@@ -534,14 +718,14 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
       }
     }
     const ref = issue('state');
-    const shown = presentationsAt(state, macro.target).get(key);
+    shown ??= presentationsAt(state, macro.target).get(key);
     const event: ExplorationHistoryEvent<L> = Object.freeze({
       state: ref,
       target: quantity(state, macro.target),
       action: macro.action,
       ...(shown ? { presentation: immutable(shown) } : {}),
       ...(provider.goalPresentation
-        ? { targetPresentation: immutable(provider.goalPresentation(quantity(state, macro.target), knownFor(state))) }
+        ? { targetPresentation: immutable(provider.goalPresentation(quantity(state, macro.target), knownFor(state), { prefix })) }
         : {}),
       automatic,
       ...(kind === 'perform' ? { kind, explanation: explanation! } : { kind, offered: macrosAt(state, macro.target).length }),
@@ -560,6 +744,7 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
     states.set(ref, child);
     stateCount++;
     active = child;
+    provider.prefix.activate?.(child.prefix);
     revision++;
     return child;
   };
@@ -604,9 +789,15 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
       if (selected.state !== data || selected.revision !== revision) return fail('stale-choice');
       if (provider.status === 'pending') return fail('pending');
       if (stateCount >= provider.limits.states || data.history.length >= provider.limits.history) return fail('capacity');
+      if (selected.kind === 'replace-method') {
+        const donor = provider.witnesses.find((witness) => witness.projection.macros.includes(selected.macro));
+        if (!donor || !provider.prefix.canReplace?.(data.prefix, donor, selected.macro, selected.home)) return fail('stale-choice');
+        const child = replaceTransition(data, selected.macro, selected.home, selected.presentation);
+        return child ? render(child) : fail(cancelled ? 'cancelled' : invalid ? 'binding-changed' : 'no-continuation');
+      }
       if (!open(data).includes(selected.macro.target)) return fail('stale-choice');
       if (selected.kind === 'perform' && !ready(data, selected.macro)) return fail('missing-premises');
-      const child = transition(data, selected.macro, selected.kind, false);
+      const child = transition(data, selected.macro, selected.kind, false, undefined, selected.presentation);
       return child ? render(child) : fail(cancelled ? 'cancelled' : invalid ? 'binding-changed' : 'no-continuation');
     },
     backtrack(state, ancestor) {
@@ -620,6 +811,7 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
       while (at && at !== target) at = at.parent;
       if (!at) return fail('not-an-ancestor');
       active = target;
+      provider.prefix.activate?.(target.prefix);
       revision++;
       return render(active);
     },
@@ -630,25 +822,35 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
       if (!data) return fail('foreign-handle');
       if (data !== active) return fail('inactive-state');
       if (provider.status === 'pending') return fail('pending');
-      const witness = pool(data)[0];
+      const witness = preferred(pool(data));
       if (!witness) return fail('no-continuation');
-      // Reserve the whole bounded auto-fill before publishing or changing the active prefix.
-      const remaining = witness.projection.macros.filter((m) => !goalKnown(data, m.target));
-      if (stateCount + 2 * remaining.length > provider.limits.states) return fail('capacity');
-      // Each unknown target performs once; an existing compatible commitment needs no new choose event.
-      const targets = new Set(remaining.map((macro) => macro.target)),
-        historyEvents = targets.size + [...targets].filter((target) => !data.commitments.has(target)).length;
-      if (data.history.length + historyEvents > provider.limits.history) return fail('capacity');
+      // Each semantic bundle performs once and proves all its cooutputs. Reserving
+      // every exported goal separately would reject a path that fits the same history limit.
+      const groups = new Map<string, ExplorationMacro<L>[]>();
+      for (const macro of witness.projection.macros.filter((move) => !goalKnown(data, move.target))) {
+        const key = stableKey(macro.applications);
+        groups.set(key, [...(groups.get(key) ?? []), macro]);
+      }
+      const historyEvents = [...groups.values()].reduce(
+        (count, moves) => count + 1 + (moves.some((move) => data.commitments.get(move.target) === provider.choiceKey(move)) ? 0 : 1),
+        0,
+      );
+      if (stateCount + historyEvents > provider.limits.states || data.history.length + historyEvents > provider.limits.history)
+        return fail('capacity');
       const requirements = new Map(witness.projection.macros.map((m) => [m.target, m.semanticKey]));
       let publication: ReturnType<ExplorationWitness<L>['publish']>;
       running = true;
       try {
-        publication = witness.publish(requirements);
+        publication = witness.publish(requirements, data.prefix);
         provider.assertCurrent();
         if (cancelled) return fail('cancelled');
       } catch {
-        invalid = true;
-        return fail('binding-changed');
+        try {
+          provider.assertCurrent();
+        } catch {
+          invalid = true;
+        }
+        return fail(invalid ? 'binding-changed' : 'no-continuation');
       } finally {
         running = false;
       }
@@ -657,6 +859,7 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
       const abort = (reason: 'cancelled' | 'binding-changed' | 'no-continuation'): ExplorationResult<ExplorationCompletion<L>> => {
         if (active !== data) {
           active = data;
+          provider.prefix.activate?.(data.prefix);
           revision++;
         }
         // Allocated states still consume the session budget; the unpublished suffix is never returned.
@@ -673,7 +876,7 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
         const select = openGoals.find((goal) => !current.commitments.has(goal));
         const macro = perform ?? witness.projection.macros.find((macro) => macro.target === select);
         if (!macro) return abort('no-continuation');
-        const next = transition(current, macro, perform ? 'perform' : 'choose-method', true);
+        const next = transition(current, macro, perform ? 'perform' : 'choose-method', true, witness);
         if (!next) return abort(cancelled ? 'cancelled' : invalid ? 'binding-changed' : 'no-continuation');
         current = next;
       }
@@ -687,6 +890,21 @@ export function createGuidedSession<L extends ExplorationLanguage = ExplorationL
         )
       )
         return abort('no-continuation');
+      running = true;
+      try {
+        publication = witness.publish(requirements, current.prefix);
+        provider.assertCurrent();
+        if (cancelled) return abort('cancelled');
+      } catch {
+        try {
+          provider.assertCurrent();
+        } catch {
+          invalid = true;
+        }
+        return abort(invalid ? 'binding-changed' : 'no-continuation');
+      } finally {
+        running = false;
+      }
       return {
         ok: true,
         value: Object.freeze({ binding, state: current.ref, ...publication, automatic: Object.freeze(current.history.slice(before)) }),

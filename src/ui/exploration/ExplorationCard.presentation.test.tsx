@@ -12,7 +12,7 @@ import {
 } from '../../solve/exploration/types';
 import type { Pt } from '../../solve/types';
 import { ExplorationCard } from './ExplorationCard';
-import { explorationCues, explorationPresentationReady } from './presentation';
+import { explorationCues, explorationPresentationReady, explorationRequirements, explorationRequirementLine } from './presentation';
 
 // This closed fixture tests presentation only. It is neither a native provider nor checked evidence.
 interface PresentedLanguage extends ExplorationLanguage {
@@ -252,4 +252,16 @@ it('draws only performed typed geometry, retaining the entire ordered polygon an
       points,
     ),
   ).toEqual([]);
+});
+
+it('does not add an operation to a provider supplied complete construction action', () => {
+  for (const locale of ['ru', 'en'] as const) {
+    setAppLocale(locale);
+    const title = locale === 'ru' ? 'Построить точку H — середину отрезка BD' : 'Construct the midpoint H of BD';
+    const view = presentedView();
+    const choice = { ...view.choices[0], requiresPresentation: [{ title, titleForm: 'action' as const, operation: 'construct' as const }] };
+    expect(explorationRequirementLine(explorationRequirements(choice))).toBe(title);
+    expect(render({ ...view, choices: [choice] })).not.toContain(locale === 'ru' ? 'построить Построить' : 'construct Construct');
+    expect(explorationRequirementLine(explorationRequirements({ ...choice, requiresKnown: [true] }))).toBe(`✓ ${title}`);
+  }
 });

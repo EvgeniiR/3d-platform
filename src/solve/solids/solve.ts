@@ -1,13 +1,12 @@
 import { publishSolidArgument } from './publish';
-import { constructionSchedule } from '../planning/constructionSchedule';
 /** One common competition with original source authority and an exact whole-solid measure root. */
 import { RAD_ZERO, radEq } from '../../math/rad';
-import { compete, ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
-import { presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
+import { type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+import { type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import { canonicalSurfaceTerms, factKey, immutable, stableKey } from '../claim/identity';
 import type { Claim, GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
 import { nativeMeasurePoints } from '../measures/recipes';
-import { focusRules } from '../planning/focus';
+import { solveOrdinaryFamily } from '../claim/ordinaryFamily';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { SolidMeasureRenderingLimit } from '../templates/solidMeasures';
 import type { Solution, SolveInput } from '../types';
@@ -46,7 +45,10 @@ export type SolidOutcome = (
         readonly summands: number;
       };
     })
-) & { readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[] };
+) & {
+  readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
+  readonly ordinary?: import('../claim/ordinaryFamily').OrdinaryFamilyDiagnostics;
+};
 
 export function solidGoal(question: SolidQuestion) {
   const target = immutable(question),
@@ -101,41 +103,34 @@ export function solveSolid(kind: SolidKind, input: SolveInput, options: SolidSol
 export function solvePreparedSolid(task: PreparedSolidTask, options: SolidSolveOptions = {}): SolidOutcome {
   if (task.context.method !== 'synthetic' && !(task.question.kind === 'solid-volume' && task.context.method === 'volume'))
     return { status: 'outside-framework', reason: 'method' };
-  if (
-    !task.plans.length ||
-    new Set(task.plans.map((p) => p.recipe.id)).size !== task.plans.length ||
-    task.plans.some(({ snapshot }) => !exactNativeTarget(snapshot, task.question))
-  )
-    return { status: 'invalid-input', reason: 'definitions' };
+  if (!exactNativeTarget(task.source, task.question)) return { status: 'invalid-input', reason: 'definitions' };
   const registry = options.rules ?? SOLID_RULES,
-    goal = solidGoal(task.question),
-    policy = createSolidRenderPolicy(task.plans.map((p) => p.snapshot));
-  const searched = compete<SolidValue>({
-    plans: task.plans.map(({ recipe, snapshot }) => ({
-      id: recipe.id,
-      ...(task.question.kind === 'solid-volume' ? { requiredChapters: ['volumes' as const] } : {}),
-      ...constructionSchedule(recipe),
-      snapshot,
-      rules: focusRules(snapshot, recipe.demands, registry, recipe.ruleIds),
-      goal,
-      goalPolicy: solidGoalPolicy(snapshot, task.question),
-    })),
+    goal = solidGoal(task.question);
+  const searched = solveOrdinaryFamily<SolidValue>({
+    task: {
+      source: task.source,
+      context: task.context,
+      owner: 'ordinary.solid.v1',
+      goal:
+        task.question.kind === 'solid-volume'
+          ? { kind: 'solid-volume-sq', vertices: task.question.vertices }
+          : { kind: 'solid-surface-area', vertices: task.question.vertices },
+    },
     teaching: { domain: task.question.kind },
     candidateBudget: options.candidateBudget,
-    context: task.context,
     authority: FIGURE_AUTHORITY,
-    registry,
-    renderPolicy: policy,
+    rules: registry,
+    goalPolicy: (snapshot) => solidGoalPolicy(snapshot, task.question),
+    renderPolicy: (snapshot) => createSolidRenderPolicy([snapshot]),
     limits: { ...options.limits, auxiliaries: Math.min(options.limits?.auxiliaries ?? 3, 3) },
-    readValue: (_plan, claim) =>
+    readValue: (claim) =>
       !goal(claim) ? null : claim.kind === 'solid-volume-sq' ? { squared: claim.value } : { terms: canonicalSurfaceTerms(claim.terms)! },
     equalValues: (a, b) =>
       'squared' in a && 'squared' in b
         ? radEq(a.squared, b.squared)
         : 'terms' in a && 'terms' in b && stableKey(canonicalSurfaceTerms(a.terms)) === stableKey(canonicalSurfaceTerms(b.terms)),
-    finalize: (plan, proof, renderPlan) =>
-      publishSolidArgument(plan.snapshot, proof, registry, task.question, policy, ordinaryRenderPlan(renderPlan)),
-    gaps: presentationGaps,
+    finalize: (snapshot, proof, renderPlan) =>
+      publishSolidArgument(snapshot, proof, registry, task.question, createSolidRenderPolicy([snapshot]), renderPlan),
   });
   const found = {
     ...searched,
@@ -148,6 +143,7 @@ export function solvePreparedSolid(task: PreparedSolidTask, options: SolidSolveO
     return {
       ...found,
       finish: 'semantic-proof',
+      renderPlan: result.plan,
       solution: result.solution,
       rendered: result.rendered,
       derivation: result.derivation,

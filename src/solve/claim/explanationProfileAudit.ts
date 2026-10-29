@@ -12,7 +12,7 @@ import { admitExplanationProfile, type ExplanationProfileRequest } from './expla
 import { EXPLANATION_PROFILE, EXPLANATION_PROFILE_SPEC } from './explanationProfileObligations';
 import type { ExplanationProfileArtifact } from './explanationProfileRender';
 import { canonicalLine, factKey, stableKey } from './identity';
-import { checkPrintedProof, type PresentationRecord } from './presentationFinalize';
+import { inspectPrintedProof, DISPLAYED_DERIVATION_CONTRACT, type PresentationRecord } from './presentationFinalize';
 import { readTexQuantity } from './texArithmetic';
 import { resolvePlane } from './truth';
 import type { Application, Claim, LineRef, ProofSnapshot, ReplayedProof } from './types';
@@ -445,12 +445,17 @@ export function auditExplanationProfile(request: ExplanationProfileRequest, prin
     requireArtifact(metric(root), 'unsupported root value');
     const answer = readTexQuantity(printed.answerTex);
     requireArtifact(answer && radSign(answer.value) > 0 && radEq(radSquare(answer.value), root.value), 'final answer changed');
-    const derivation = checkPrintedProof(
+    const observations = inspectPrintedProof(
       proof,
       { solution: { steps: [...printed.steps] }, rendered: { names: printed.names, diagnostics: printed.diagnostics } },
       snapshot,
     );
-    requireArtifact(derivation.gaps.length === 0, `existing derivation contract: ${derivation.gaps.join('; ')}`);
+    requireArtifact(observations.gaps.length === 0, `existing derivation contract: ${observations.gaps.join('; ')}`);
+    const derivation: PresentationRecord = {
+      ...observations,
+      contract: DISPLAYED_DERIVATION_CONTRACT,
+      semantics: { contract: 'independently-checked-artifact-v1', profile: EXPLANATION_PROFILE },
+    };
     return {
       ok: true,
       contract: EXPLANATION_PROFILE,

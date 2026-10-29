@@ -1,8 +1,10 @@
 import type { InferenceWorkspace } from './inferenceWorkspace';
+import type { CheckedFragmentData } from './checkedFragments';
+import type { PreparedCheckedContinuation } from './checkedFragmentWorkspace';
 import type { ExtractionStats } from './inferenceExtraction';
 import type { RuleCheckMemo } from './ruleCheckMemo';
 import type { ProofQuality } from './proofQuality';
-import type { SchoolContinuationPolicy } from './schoolRenderPlanTypes';
+import type { SchoolContinuationPolicy, SchoolRenderPlan } from './schoolRenderPlanTypes';
 import type { PlaneRef } from '../../model/planeRef';
 import type { Rad } from '../../math/rad';
 import type { RootSumTerm } from '../../math/format';
@@ -296,11 +298,14 @@ export interface ProofSnapshot {
   readonly admission?: {
     readonly scene: Scene;
     readonly selected: readonly PointId[];
+    /** Authenticated eligible definitions and active discovery membership have separate lifetimes. */
+    readonly lifecycle?: 'definition-arena-v1';
+    readonly initialSelected?: readonly PointId[];
     readonly question?: { readonly kind: 'section' | 'section-kind'; readonly plane: Readonly<PlaneRef> };
   };
   readonly section?: SectionRequest;
   /** A richer constructor domain changes the content-addressed workspace namespace. */
-  readonly constructors?: import('../planning/constructorCatalogue').ConstructorCatalogue;
+  readonly constructors?: import('./constructorCatalogue').ConstructorCatalogue;
   readonly figure?: FigureSource;
   readonly reservedNames: readonly string[];
 }
@@ -622,7 +627,7 @@ interface BindingFields {
   'section.area-projection': { readonly cycle: Cycle; readonly projected: Cycle; readonly first: PlaneId; readonly second: PlaneId };
   'section.area-goal': { readonly plane: PlaneId; readonly cycle: Cycle };
   'section.kind-goal': { readonly plane: PlaneId; readonly cycle: Cycle; readonly value: SectionKindValue };
-  'definition.octahedron': { readonly source: 'figure' };
+  'definition.octahedron': { readonly source: 'figure'; readonly planes?: readonly PlaneId[] };
   'construction.translation': { readonly point: PointId; readonly origin: PointId; readonly from: PointId; readonly to: PointId };
   'incidence.translation': {
     readonly point: PointId;
@@ -765,10 +770,10 @@ interface BindingFields {
   'regular.central-angle': { readonly cycle: Cycle; readonly centre: PointId; readonly first: PointId; readonly second: PointId };
   'volume.box-corners': { readonly tetra: Tetra };
 
-  'definition.box': { readonly source: 'figure' };
-  'definition.prism': { readonly source: 'figure' };
+  'definition.box': { readonly source: 'figure'; readonly planes?: readonly PlaneId[] };
+  'definition.prism': { readonly source: 'figure'; readonly planes?: readonly PlaneId[] };
   'recognition.regular-tetrahedron': { readonly vertices: Tetra };
-  'definition.regular-base': { readonly source: 'figure'; readonly cycle: Cycle };
+  'definition.regular-base': { readonly source: 'figure'; readonly cycle: Cycle; readonly planes?: readonly PlaneId[] };
   'construction.division': { readonly point: PointId; readonly a: PointId; readonly b: PointId; readonly t: Rad };
   'regular.centre': { readonly cycle: Cycle; readonly centre: PointId; readonly medianMidpoint?: PointId };
   'regular.radius': { readonly cycle: Cycle; readonly centre: PointId; readonly vertex: PointId; readonly sideMidpoint?: PointId };
@@ -839,7 +844,13 @@ interface BindingFields {
     readonly foot: PointId;
   };
   'volume.trirectangular': { readonly vertex: PointId; readonly ends: Triple };
-  'volume.affine-scale': { readonly fixed: Triple; readonly a: PointId; readonly b: PointId; readonly point: PointId };
+  'volume.affine-scale': {
+    readonly fixed: Triple;
+    readonly a: PointId;
+    readonly b: PointId;
+    readonly point: PointId;
+    readonly plane?: PlaneId;
+  };
   'distance.from-volume': { readonly point: PointId; readonly plane: PlaneId; readonly base: Triple };
 
   'source.admit': { readonly source: SourceId };
@@ -860,6 +871,7 @@ interface BindingFields {
   'incidence.definition': { readonly point: PointId; readonly carrier: Carrier };
   'incidence.affine': { readonly point: PointId; readonly carrier: Carrier };
   'incidence.line-in-plane': { readonly line: LineRef; readonly plane: PlaneId };
+  'incidence.normal-projection': { readonly point: PointId; readonly foot: PointId; readonly line: LineRef; readonly plane: PlaneId };
   'incidence.point-on-contained-line': { readonly point: PointId; readonly line: LineRef; readonly plane: PlaneId };
   'perpendicular.plane-direction': { readonly normal: LineRef; readonly line: LineRef; readonly plane: PlaneId };
   'perpendicular.two-directions': {
@@ -870,6 +882,7 @@ interface BindingFields {
     readonly intersection: PointId;
   };
   'construction.foot-line': { readonly point: PointId; readonly line: LineRef; readonly foot: PointId };
+  'construction.foot-plane': { readonly point: PointId; readonly plane: PlaneId; readonly foot: PointId };
   'metric.pythagoras-leg': { readonly at: PointId; readonly a: PointId; readonly b: PointId };
   'metric.pythagoras': { readonly at: PointId; readonly a: PointId; readonly b: PointId };
   'metric.right-triangle-altitude': { readonly at: PointId; readonly a: PointId; readonly b: PointId; readonly foot: PointId };
@@ -960,7 +973,7 @@ export interface BoundRuleView extends RuleView {
 }
 interface BoundDiscovery {
   readonly version: 1;
-  propose(view: RuleView, binding: RuleBinding): Iterable<RuleProposal>;
+  propose(view: RuleView, binding: RuleBinding, shapes?: readonly string[]): Iterable<RuleProposal>;
 }
 export type RuleFamily = 'definition' | 'planimetry' | 'stereometry' | 'formula' | 'construction' | 'strategy' | 'beyond-syllabus';
 export type Chapter = 'foundations' | 'planimetry' | 'parallelism' | 'perpendicularity' | 'polyhedra' | 'volumes';
@@ -997,6 +1010,8 @@ interface DiscoveryDependencies {
   propose?(view: RuleView): Iterable<RuleProposal>;
 }
 interface FiniteDiscoveryDemand {
+  /** Orders ready goal levels cyclically; never a proof-quality score or a producer filter. */
+  readonly goalDepth?: number;
   readonly binding: RuleBinding;
   readonly shapes: readonly string[];
 }
@@ -1008,14 +1023,14 @@ interface FiniteDiscovery {
    * nothing else can run, so a demand satisfied by other premises is delayed, never dropped.
    */
   readonly gated?: boolean;
-  propose(view: RuleView, binding: RuleBinding): Iterable<RuleProposal>;
+  propose(view: RuleView, binding: RuleBinding, shapes?: readonly string[]): Iterable<RuleProposal>;
 }
 export interface AgendaDiagnostics {
   readonly inference?: {
     readonly manifest: 'compact-inference-v1';
     readonly inheritedTemplates: number;
     readonly concreteApplications: number;
-    readonly extractionGoalLimit: number;
+    readonly extractionGoalLimit: number | null;
     readonly pendingTemplates: readonly { readonly rule: string; readonly reason: string }[];
     readonly pendingTemplateCount: number;
     readonly facts: number;
@@ -1027,6 +1042,16 @@ export interface AgendaDiagnostics {
     readonly materializations: number;
     readonly materialization?: ReturnType<InferenceWorkspace['statistics']>['materialization'];
     readonly extractionCharges: number;
+    readonly recoveryCaptureCells?: number;
+    readonly recoveryCapturePeak?: number;
+    readonly recoveryCaptureLimit?: number;
+    readonly recoveryActive?: number;
+    readonly recoveryActivePeak?: number;
+    readonly recoveryDeferred?: number;
+    readonly recoveryDeferredPeak?: number;
+    readonly recoveryQueueCells?: number;
+    readonly recoveryQueuePeak?: number;
+    readonly recoveryQueueLimit?: number;
     readonly extraction: Readonly<ExtractionStats>;
   };
   /** Lookup counts belong to this search; retained capacity belongs to its bounded request-local memo. */
@@ -1086,6 +1111,10 @@ export interface BackwardObligation {
   readonly conditions: readonly ('positive-lengths' | 'equal-lengths' | 'positive-difference' | 'nondegenerate-triangle')[];
 }
 export interface BackwardView {
+  /** Proposal-only exact geometry screening; original hypotheses and checkers remain mandatory. */
+  readonly geometricScreening?: true;
+  /** Actual checked conclusions; original hypotheses still retain their ordered producer ports. */
+  readonly facts?: readonly Claim[];
   readonly snapshot: ProofSnapshot;
   readonly goal: ClaimPattern;
   /** Frozen finite object domain; metadata cannot invent a point or a numeric parameter. */
@@ -1093,6 +1122,8 @@ export interface BackwardView {
   readonly spend: () => boolean;
 }
 export interface RuleSpec {
+  /** Reusable value-free declaration; original check remains the only theorem authority. */
+  readonly theorem?: TheoremDeclaration;
   readonly backwardKinds?: readonly ClaimPattern['kind'][];
   backward?(view: BackwardView): Iterable<BackwardObligation>;
   /** Explicitly audited domain and local-selector capability, never inferred from a rule ID. */
@@ -1113,6 +1144,27 @@ export interface RuleSpec {
   propose(view: RuleView): Iterable<RuleProposal>;
   /** Pure, deterministic verification of the complete hypothesis schema and recomputation of all outputs. */
   check(snapshot: ProofSnapshot, binding: RuleBinding, premises: readonly Claim[]): RuleResult | null;
+}
+export interface ObjectDependencies {
+  readonly points: readonly PointId[];
+  readonly planes: readonly PlaneId[];
+}
+export interface TheoremDeclaration {
+  /** Untrusted inverse/acquisition roles owned by this registered theorem package. */
+  readonly inverse?: (
+    view: import('../rules/incrementalGeometry').IncrementalGeometryView,
+  ) => import('../rules/incrementalGeometry').IncrementalGeometryCursor;
+  /** Absent kinds keep a finite adapter's theorem outside independent fact discovery. */
+  readonly outputKinds?: readonly Claim['kind'][];
+  readonly reads?: readonly Claim['kind'][];
+  /** Checked-fact role discovery subscribes before broad source scans; true uses reads, a subset excludes already tabled operands. */
+  readonly backwardFacts?: true | readonly Claim['kind'][];
+  /** One retained original proposer joins checked facts for this rule, independently of the number of consumers. */
+  readonly forwardFacts?: true | readonly Claim['kind'][];
+  /** Value-free target roles; the original checker recomputes the full bundle, including numeric cooutputs. */
+  outputs?(binding: RuleBinding): readonly ClaimPattern[] | undefined;
+  /** Absent dependencies require conservative domain-change discovery. */
+  dependencies?(binding: RuleBinding): ObjectDependencies | undefined;
 }
 export type RuleRegistry = readonly RuleSpec[];
 export interface Application extends RuleResult {
@@ -1146,11 +1198,27 @@ export interface SearchLimits {
 export interface SourceAuthority {
   readonly validate: (snapshot: ProofSnapshot) => boolean;
   readonly goalCorner?: (snapshot: ProofSnapshot, point: PointId) => { readonly plane: PlaneId; readonly edge: LineRef } | null;
+  /** Original family policy for compatible growing definition/certificate domains, checked after both source admissions. */
+  readonly compatibleExtension?: (previous: ProofSnapshot, next: ProofSnapshot) => boolean;
 }
 /** The actual focused registry and producer policy passed to one bounded search. */
 export interface SearchExecution {
+  readonly continuation?: {
+    readonly manifest: 'checked-fragment-continuation-v1';
+    readonly outputs: number;
+    /** Charged once by the issued preparation; lowering does not replay the same private certificate. */
+    readonly preparation: {
+      readonly operations: number;
+      readonly applications: number;
+      readonly orderedRoles: number;
+      readonly fullOutputs: number;
+    };
+  };
   readonly planning?: {
     readonly manifest: 'object-obligations-v1';
+    readonly capReasons?: readonly string[];
+    readonly missingCapabilities?: readonly string[];
+    readonly depthBoundaryCount?: number;
     readonly scopeExamined: number;
     readonly goals: number;
     readonly alternatives: number;
@@ -1187,7 +1255,7 @@ export interface ReplayedProof {
 }
 export type ReplayResult = { readonly ok: true; readonly proof: ReplayedProof } | { readonly ok: false; readonly error: string };
 export interface CompletedGoal<Plan extends GraphRenderPlan<unknown> = RenderPlan> {
-  /** Present when an independently evaluated finite root retains its own original archive. */
+  /** Independent concrete archive retained by a finite root or a prolonged incumbent snapshot. */
   readonly store?: ApplicationStore;
   readonly candidate: Candidate;
   readonly proof: ReplayedProof;
@@ -1220,6 +1288,10 @@ export type IncompleteMeasurementPolicy =
   | 'measured-first';
 /** Every candidate an objective has rated in one competition, including those later omitted by a retention limit. */
 export interface ObjectiveMeasurement {
+  /** Earlier examined candidates can determine pool fallback after their inferior payloads are released. */
+  readonly historicalUnmeasured?: boolean;
+  readonly historicalUnknown?: readonly string[];
+  /** Actual evaluations; memo hits do not count, and evicted candidates may be evaluated again. */
   readonly rated: number;
   readonly measured: number;
   readonly unmeasured: number;
@@ -1237,6 +1309,17 @@ export interface CompleteProofObjective {
   readonly rank: (plan: ObjectivePlan, proof: ReplayedProof, registry: RuleRegistry) => ObjectiveRating | ObjectiveRejection;
 }
 export interface SearchRequest<Presentation extends SchoolContinuationPolicy | undefined = undefined> extends ReplayOptions {
+  /** Prolonged scheduling removes cumulative work quotas; archive/retention/depth limits still apply. */
+  readonly prolongedWork?: true;
+  readonly onResidentCapacity?: () => void;
+  readonly onCheckpoint?: (result: SearchResult<SchoolRenderPlan>) => void;
+  readonly publicationClass?: (goal: CompletedGoal<SchoolRenderPlan>) => 'complete' | 'incomplete' | 'rejected';
+  /** Untrusted concrete fragments: freshly checked and imported without promoting conclusions to givens. */
+  readonly continuation?: readonly CheckedFragmentData[];
+  /** Private freshly checked forest prepared before family construction-context enrollment. */
+  readonly preparedContinuation?: PreparedCheckedContinuation;
+  /** The owning compiler can recompile its same declared language using freshly verified value-free ports. */
+  readonly continuationRules?: (snapshot: ProofSnapshot, known: readonly ClaimPattern[]) => RuleRegistry;
   /** Internal compact-engine boundary; public SolveInput and certificates keep their existing shape. */
   readonly workspace?: InferenceWorkspace;
   readonly retainWorkspace?: (workspace: InferenceWorkspace) => void;
@@ -1262,7 +1345,11 @@ export interface SearchRequest<Presentation extends SchoolContinuationPolicy | u
    */
   readonly producers?: 'all' | 'first' | 'first-then-all';
 }
-export type SearchResult<Plan extends GraphRenderPlan<unknown> = RenderPlan> = { readonly agenda?: AgendaDiagnostics } & (
+export type SearchResult<Plan extends GraphRenderPlan<unknown> = RenderPlan> = {
+  readonly agenda?: AgendaDiagnostics;
+  /** Historical pricing observation, independent of which concrete candidates remain resident. */
+  readonly objectiveObservation?: { readonly unmeasured: boolean; readonly unknown: readonly string[] };
+} & (
   | {
       readonly status: 'proved';
       readonly completedGoals?: readonly CompletedGoal<Plan>[];
@@ -1283,7 +1370,7 @@ export type SearchResult<Plan extends GraphRenderPlan<unknown> = RenderPlan> = {
 );
 
 export type RenderBlock = GraphRenderBlock<Application>;
-/** Pure semantic refinement, valid for partial proofs and independent of locale or rendered text. */
+/** Presentation-only refinement; context-sensitive admission never changes proof authority or quality. */
 export interface RenderPolicy {
   readonly id: string;
   /** Semantic preference among dependency-ready blocks; never adds a proof dependency. */

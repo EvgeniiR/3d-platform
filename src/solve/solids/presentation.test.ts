@@ -5,7 +5,7 @@ import { parseExact } from '../../math/parse';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { application, candidate, ref } from '../claim/core.testSupport';
-import { factKey, stableKey } from '../claim/identity';
+import { auxiliaryId, factKey, planeId, stableKey } from '../claim/identity';
 import { buildRenderPlan } from '../claim/render';
 import { replay } from '../claim/replay';
 import * as search from '../claim/search';
@@ -17,6 +17,7 @@ import { SOLID_RULES } from './registry';
 import { createSolidRenderPolicy, solidBlockProfile } from './renderPolicy';
 import { solidGoalPolicy } from './solve';
 import { renderSolidSolution } from './templates';
+import { admitConstructionWorld } from '../planning/constructionRequests';
 
 afterEach(() => {
   setAppLocale('ru');
@@ -33,16 +34,20 @@ it('composes the checked central axes, both radius metrics and whole volume with
     method: 'synthetic',
   });
   if (task.status !== 'ready') throw Error(task.reason);
-  const selected = task.plans.find(({ recipe }) => recipe.id.endsWith(':central-axes'))!,
-    snapshot = selected.snapshot,
-    figure = snapshot.figure;
+  const figure = task.source.figure;
   if (figure?.kind !== 'regular-octahedron') throw Error('Expected octahedron');
-  const axesBinding = selected.recipe.demands
-    .map((demand) => demand.binding)
-    .find((binding) => binding.kind === 'octahedron.central-axes')!;
-  if (axesBinding.kind !== 'octahedron.central-axes') throw Error('Expected common-axis binding');
-  const { centre, plane } = axesBinding,
-    [a, b, c] = figure.equator;
+  const [a, b, c] = figure.equator,
+    definition = { kind: 'midpoint' as const, a, b: c },
+    centre = auxiliaryId(definition),
+    plane = planeId([a, b, c]),
+    admitted = admitConstructionWorld(
+      task.source,
+      { [centre]: { origin: 'auxiliary', definition, preferredName: 'O' } },
+      task.source.constructors!.limits,
+    );
+  if (!admitted.ok) throw Error(admitted.reason);
+  const snapshot = admitted.snapshot,
+    axesBinding = { kind: 'octahedron.central-axes' as const, equator: figure.equator, poles: figure.poles, centre, plane };
   const apps: Application[] = [],
     evidence = new Map<string, EvidenceRef>();
   const add = (binding: RuleBinding, inputs: readonly Claim[] = []) => {
@@ -146,7 +151,7 @@ it('composes the checked central axes, both radius metrics and whole volume with
     expect(Object.values(rendered.rendered.diagnostics).flat().sort()).toEqual(proof.applications.map((app) => app.id).sort());
     for (const [at, step] of rendered.solution.steps.entries()) {
       const rows = step.lines.reduce((count, line) => count + line.split('\\\\').length, 0),
-        profile = solidBlockProfile(plan.blocks[at].applications, snapshot, proof);
+        profile = solidBlockProfile(rendered.plan.blocks[at].applications, snapshot, proof);
       expect(rows).toBeLessThanOrEqual(Math.min(9, profile.rows));
       expect((step.note ?? '').length).toBeLessThanOrEqual(Math.min(340, profile.notes));
       expect(step.cues.length).toBeGreaterThan(0);

@@ -48,7 +48,7 @@ describe('direct lateral-face altitude volume arguments', () => {
         ).toBe('proved');
         if (outcome.status !== 'proved') throw Error(outcome.status);
         const { snapshot, checkedProof: proof } = outcome;
-        const { target, targetPlane } = task.plans[0].roles;
+        const { point: target, plane: targetPlane } = task.question;
         const goalPolicy = pointPlaneMethodPolicy(snapshot, { point: target, plane: targetPlane }, 'volume');
         expect(
           replay(snapshot, outcome.proof, outcome.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {

@@ -60,8 +60,7 @@ const NOTES: Readonly<Record<string, string>> = {
   'parallel.transitive': 'Если два ненулевых направления параллельны одному и тому же направлению, то они параллельны между собой.',
   'parallel.on-line': 'Две различные точки на прямой определяют её направление.',
   'perpendicular.parallel-normal': 'Прямая, параллельная перпендикуляру к плоскости, также перпендикулярна этой плоскости.',
-  'projection.foot-plane':
-    'Точка лежит в плоскости, а соединяющая её с исходной точкой прямая перпендикулярна плоскости. Значит, это основание перпендикуляра.',
+  'projection.foot-plane': 'Конец перпендикуляра к плоскости, лежащий в ней, является ортогональной проекцией исходной точки.',
 };
 export function sectionSemanticBlockNotes(apps: readonly Application[]) {
   const rules = new Set<string>(apps.map((app) => app.rule));

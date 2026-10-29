@@ -113,8 +113,12 @@ it('preserves strict distinctions, native labels and source-bound replay under i
     const result = solve('prove-lines-skew', input);
     expect(result.ok, result.ok ? '' : result.error).toBe(true);
     if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('no certificate');
+    const certificate = solvePosition('prove-lines-skew', input, { rules: POSITION_ADAPTER_RULES });
+    if (certificate.status !== 'proved') throw new Error(certificate.status);
     const proof = result.diagnostics.proof,
-      selected = p.plans.find((p) => p.snapshot.id === proof.snapshot)!;
+      selected = { snapshot: certificate.snapshot };
+    expect(proof.snapshot).toBe(selected.snapshot.id);
+    expect(p.plans).toEqual([]);
     const graph = candidate(proof.applications),
       options = { context: p.context, goalPolicy: positionGoalPolicy(selected.snapshot, p.question) };
     expect(replay(selected.snapshot, graph.candidate, graph.store, POSITION_ADAPTER_RULES, undefined, FIGURE_AUTHORITY, options).ok).toBe(

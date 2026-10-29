@@ -6,7 +6,7 @@ import { pyramidLineGroups } from './footPerpendicularTeaching';
 import { parallelPropertiesProfile } from '../templates/parallelProperties';
 /** Semantic presentation partition shared by angle search ranking and final rendering. */
 import { equalIsoscelesCalculations, equalIsoscelesProfile } from '../templates/equalIsosceles';
-import { conciseCosineProfile } from '../templates/cosineCalculation';
+import { conciseCosineProfile, cosineLineReading } from '../templates/cosineCalculation';
 import { checkedEqualSideCosine } from '../templates/equalSideCosine';
 import { RAD_ONE, radDiv, radEq, radFromInt, radIsZero, radSign, radSub } from '../../math/rad';
 import { rootValue } from '../../math/format';
@@ -15,7 +15,7 @@ import type { Application, Claim, RenderBlock, RenderPolicy, ReplayedProof } fro
 import { NOTE_BUDGET } from '../types';
 import { consumedSlots, formulaProfile } from '../templates/math';
 import { compactCalculations } from '../templates/givenLengths';
-import { foldCongruenceGroups } from '../templates/premiseFolds';
+import { foldCongruenceGroups, foldGuardGroups } from '../templates/premiseFolds';
 import { sharedRowSavings } from '../templates/sectionCongruence';
 import { elementaryMetricFormulaProfile } from '../templates/elementaryMetric';
 import { regularExtensionProfile } from '../templates/regularExtension';
@@ -55,6 +55,7 @@ const SHARED = new Set([
   'pyramid.stated-apothem',
   'square.centre',
   'square.diagonal-directions',
+  'square.diagonals',
   'square.midpoint-radius',
   'parallel.midpoint-transfer',
   'parallel.perpendicular-transfer',
@@ -79,6 +80,7 @@ const SHARED = new Set([
   'perpendicular.plane-direction',
   'perpendicular.two-directions',
   'construction.foot-line',
+  'construction.foot-plane',
   'metric.pythagoras-leg',
   'metric.pythagoras',
   'metric.right-triangle-altitude',
@@ -363,6 +365,20 @@ export function equalSideCosine(app: Application, proof: ReplayedProof): boolean
 }
 /** Pack full Pythagorean substitutions and their roots into the existing nine-row envelope. */
 export function compactAngleCalculations(applications: readonly Application[], proof: ReplayedProof): boolean {
+  const connectedTriangle =
+    applications.some((app) => app.binding.kind === 'perpendicular.two-directions') &&
+    applications.some(
+      (app) =>
+        app.binding.kind === 'metric.pythagoras' &&
+        applications.some(
+          (consumer) =>
+            (consumer.binding.kind === 'angle.right-ratio' || consumer.binding.kind === 'angle.right-tangent') &&
+            consumer.premises.some((ref) => ref.app === app.id && app.outputs[ref.output].kind === 'length-sq'),
+        ),
+    );
+  // The normal criterion and its angle use this same complete right-triangle
+  // calculation. Keep the substituted square and evaluated root on one row.
+  if (connectedTriangle) return true;
   if (
     !applications.every((app) => app.rule === 'source.admit' || app.rule === 'metric.pythagoras') ||
     equalPythagoreanCalculations(applications, proof).length
@@ -376,7 +392,7 @@ export function compactAngleCalculations(applications: readonly Application[], p
   );
 }
 function blockRows(applications: readonly Application[], proof: ReplayedProof): number {
-  return unsharedRows(applications, proof) - sharedRowSavings(applications);
+  return cosineLineReading(proof, applications)?.rows ?? unsharedRows(applications, proof) - sharedRowSavings(applications);
 }
 function unsharedRows(applications: readonly Application[], proof: ReplayedProof): number {
   if (compactAngleCalculations(applications, proof)) {
@@ -745,6 +761,10 @@ const NOTE_LENGTH: Readonly<Record<string, number>> = {
   'incidence.noncollinear-plane': 140,
   'section.nonparallel': 80,
   'section.native-face': 85,
+  'section.parallelogram-bimedian': 210,
+  'section.diagonal-midpoints': 145,
+  'section.parallelogram': 165,
+  'construction.midpoint': 35,
   'section.noncollinear': 80,
   'section.plane-definition': 70,
   'section.direction-transfer': 75,
@@ -761,7 +781,7 @@ export const ANGLE_RENDER_POLICY: RenderPolicy = {
   id: 'angle-school-blocks-v2',
   partition(proof) {
     const technique = techniquePartition(proof, { rows: (apps) => blockRows(apps, proof) });
-    if (technique) return technique;
+    if (technique) return foldGuardGroups(technique, proof, (apps) => blockRows(apps, proof) <= 9 && noteLength(apps) <= NOTE_BUDGET);
     const carriers = authoredPlaneCarrierGroups(proof);
     if (carriers) return carriers;
     const structural = structuralDiagonalGroups(proof);
@@ -831,6 +851,8 @@ export const ANGLE_RENDER_POLICY: RenderPolicy = {
       : schoolGroups(blocks, proof);
   },
   split(block, proof) {
+    const terminal = cosineLineReading(proof, block.applications);
+    if (terminal && terminal.rows <= 9) return [block.applications.map((app) => app.id)];
     if (areaProjectionArgument(proof)) return areaProjectionGroups(block.applications, (apps) => blockRows(apps, proof));
     if (nativeBoxIntersectionArgument(proof)) {
       const levels = new Map<string, number>(),
@@ -1053,6 +1075,10 @@ export const ANGLE_RENDER_POLICY: RenderPolicy = {
       }
       if (current.length) groups.push(current);
     }
-    return mergePresentationParts(groups, proof);
+    return foldGuardGroups(
+      mergePresentationParts(groups, proof),
+      proof,
+      (apps) => blockRows(apps, proof) <= 9 && noteLength(apps) <= NOTE_BUDGET,
+    );
   },
 };

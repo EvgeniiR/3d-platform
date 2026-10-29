@@ -21,7 +21,7 @@ import { holds } from '../claim/truth';
 import { partsOutcome } from '../partsPublic';
 import { solidSurfaceSum } from '../rules/solidMeasures';
 import { partSourceAuthority } from './authority';
-import { preparePartVolume } from './prepare';
+import { preparePartSource } from './prepare';
 import { PART_RULES } from './registry';
 import { partGoalPolicy, solvePartVolume } from './solve';
 import type { PartSolveInput } from './types';
@@ -159,9 +159,9 @@ describe('selected slabs and layer prisms of a box', () => {
 describe('selected body certificates and face lists', () => {
   const f = slab('3', '2', '5', '1/2', 'lower');
   const snapshotOf = () => {
-    const task = preparePartVolume('solid-surface-area', f.input());
+    const task = preparePartSource('solid-surface-area', f.input());
     if (task.status !== 'ready') throw Error(`prepare ${task.status}`);
-    return task.plans[0].snapshot;
+    return task.snapshot;
   };
 
   it('accepts only a strictly convex planar base translated along its normal', () => {
@@ -199,7 +199,7 @@ describe('selected body certificates and face lists', () => {
   });
 
   it('rejects face lists that omit, repeat or add a face of the selected body', () => {
-    const task = preparePartVolume('solid-surface-area', f.input());
+    const task = preparePartSource('solid-surface-area', f.input());
     if (task.status !== 'ready') throw Error('prepare');
     const solved = solvePartVolume('solid-surface-area', f.input());
     if (solved.status !== 'proved') throw Error(solved.status);
@@ -232,7 +232,7 @@ describe('selected body certificates and face lists', () => {
     for (const kind of ['solid-volume', 'solid-surface-area'] as const) {
       const solved = solvePartVolume(kind, f.input());
       if (solved.status !== 'proved') throw Error(solved.status);
-      const task = preparePartVolume(kind, f.input());
+      const task = preparePartSource(kind, f.input());
       if (task.status !== 'ready') throw Error('prepare');
       const authority = partSourceAuthority(task.question),
         goalPolicy = partGoalPolicy(solved.snapshot, task.question);
@@ -279,13 +279,13 @@ describe('selected body certificates and face lists', () => {
     scene.points.push({ id: 'Z', name: 'Z', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'A1', t: '1/2' } });
     const alias = withPolyhedron(scene, ['A', 'B', 'C', 'D', 'P1', 'P2', 'P3', 'Z']);
     const input = (id: string): PartSolveInput => ({ method: 'synthetic', slots: {}, scene: alias, targetSlots: { body: id } });
-    expect(preparePartVolume('solid-surface-area', input(polyhedronId(f.vertices))).status).toBe('ready');
-    expect(preparePartVolume('solid-surface-area', input(polyhedronId(['A', 'B', 'C', 'D', 'P1', 'P2', 'P3', 'Z']))).status).not.toBe(
+    expect(preparePartSource('solid-surface-area', input(polyhedronId(f.vertices))).status).toBe('ready');
+    expect(preparePartSource('solid-surface-area', input(polyhedronId(['A', 'B', 'C', 'D', 'P1', 'P2', 'P3', 'Z']))).status).not.toBe(
       'ready',
     );
-    expect(preparePartVolume('solid-volume', input(polyhedronId(['A', 'B', 'C', 'D', 'P1', 'P2', 'P3', 'Z']))).status).not.toBe('ready');
+    expect(preparePartSource('solid-volume', input(polyhedronId(['A', 'B', 'C', 'D', 'P1', 'P2', 'P3', 'Z']))).status).not.toBe('ready');
     // An unauthored body is no body: the request names nothing.
-    expect(preparePartVolume('solid-surface-area', input('polyhedron:missing')).status).not.toBe('ready');
+    expect(preparePartSource('solid-surface-area', input('polyhedron:missing')).status).not.toBe('ready');
     // The whole figure keeps its own pipeline: the selected-body route never answers for it.
     expect(partsOutcome('solid-surface-area', { ...input('figure'), targetSlots: { body: 'figure' } })).toBeNull();
   });

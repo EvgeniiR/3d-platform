@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { approximateBytes, RETENTION_CEILINGS } from './schoolProofAccounting';
-import { atCeiling, LAST_WAVE, QUIET_WAVES, runWaves, type SearchProgress, type WaveOutcome } from './schoolProofSearchControl';
+import { atCeiling, runSearchSlice, runWaves, type SearchProgress, type WaveOutcome } from './schoolProofSearchControl';
 
 const none: WaveOutcome<string> = { found: [], newChoices: 0, macros: 0, bytes: 0 };
 const start: SearchProgress = { wave: 1, quiet: 0, retention: { witnesses: 1, macros: 4, bytes: 1000 } };
@@ -23,60 +23,31 @@ function source(
   };
 }
 
-describe('the search waves', () => {
-  it('stops after consecutive waves add no method choice, and any wave that adds one starts the count again', () => {
-    const quiet = source([{}, { found: ['a'], newChoices: 2 }, {}, {}]);
-    const result = runWaves(quiet.run, start);
-    expect(result).toMatchObject({ end: 'quiet', progress: { wave: 5, quiet: QUIET_WAVES } });
-    // The quiet wave before the fruitful one did not count towards the end.
-    expect(quiet.ran).toEqual([1, 2, 3, 4]);
+describe('resumable search allowances', () => {
+  it('continues through silent slices and the old final-wave boundary until the producer reports completion', () => {
+    const run = source([...Array.from({ length: 12 }, () => ({})), { end: 'exhausted' }]);
+    expect(runWaves(run.run, start)).toMatchObject({ end: 'exhausted', progress: { wave: 14, quiet: 13 } });
+    expect(run.ran).toHaveLength(13);
   });
-
-  it('streams every wave at once, with the position from which it would resume', () => {
-    const seen: { found: readonly string[]; progress: SearchProgress }[] = [];
-    const run = source([{ found: ['a', 'b'], newChoices: 2 }], (found, progress) => void seen.push({ found, progress }));
-    runWaves(run.run, start);
-    expect(seen.map((entry) => entry.found)).toEqual([['a', 'b'], [], []]);
-    expect(seen[0].progress).toMatchObject({ wave: 2, quiet: 0 });
-    expect(seen.at(-1)!.progress).toMatchObject({ wave: 4, quiet: 2 });
-  });
-
-  it('runs the last wave and no further, however many choices keep appearing', () => {
-    const endless = source(Array.from({ length: 20 }, () => ({ found: ['x'], newChoices: 1 })));
-    const result = runWaves(endless.run, start);
-    expect(result).toMatchObject({ end: 'waves' });
-    expect(endless.ran).toEqual(Array.from({ length: LAST_WAVE }, (_, index) => index + 1));
-  });
-
-  it('resumes where a paused search was left', () => {
-    const resumed = source([]);
-    const result = runWaves(resumed.run, { wave: 3, quiet: 1, retention: start.retention });
-    expect(resumed.ran).toEqual([3]);
-    expect(result).toMatchObject({ end: 'quiet', progress: { wave: 4, quiet: 2 } });
-  });
-
-  it('is abandoned the moment the receiver refuses what a wave found', () => {
+  it('streams each completed allowance with cumulative retention and the next cursor', () => {
+    const seen: SearchProgress[] = [];
     const run = source(
-      [
-        { found: ['a'], newChoices: 1 },
-        { found: ['b'], newChoices: 1 },
-      ],
-      () => false,
+      [{ found: ['a'], newChoices: 1, macros: 2, bytes: 10 }, { end: 'generator-limit' }],
+      (_, progress) => void seen.push(progress),
     );
+    expect(runWaves(run.run, start)).toMatchObject({ end: 'generator-limit' });
+    expect(seen[0]).toMatchObject({ wave: 2, quiet: 0, retention: { witnesses: 2, macros: 6, bytes: 1010 } });
+    expect(seen[1]).toMatchObject({ wave: 3, quiet: 1 });
+  });
+  it('returns after one slice without declaring pending work exhausted', () => {
+    const run = source([]);
+    expect(runSearchSlice(run.run, { ...start, wave: 20, quiet: 19 })).toEqual({ progress: { ...start, wave: 21, quiet: 20 } });
+    expect(run.ran).toEqual([20]);
+  });
+  it('abandons immediately when the receiver rejects a batch', () => {
+    const run = source([{ found: ['a'] }], () => false);
     expect(runWaves(run.run, start)).toBe('abandoned');
     expect(run.ran).toEqual([1]);
-  });
-
-  it('is bounded by no clock: the same script ends the same way however long a wave takes', () => {
-    let spent = 0;
-    const slow = source([{ found: ['a'], newChoices: 1 }]);
-    const wave = slow.run.wave;
-    slow.run.wave = (n) => {
-      spent += 10 * 60 * 1000;
-      return wave(n);
-    };
-    expect(runWaves(slow.run, start)).toMatchObject({ end: 'quiet' });
-    expect(spent).toBe(3 * 10 * 60 * 1000);
   });
 });
 
@@ -86,6 +57,17 @@ describe('the memory ceilings', () => {
     const result = runWaves(heavy.run, start);
     expect(result).toMatchObject({ end: 'ceiling' });
     expect(heavy.ran).toEqual([1]);
+  });
+
+  it('keeps the source-owned aggregate recovery inventory distinct from ordinary retention', () => {
+    const retention = { witnesses: RETENTION_CEILINGS.witnesses, macros: RETENTION_CEILINGS.macros, bytes: RETENTION_CEILINGS.bytes };
+    const ceilings = { witnesses: 2 * retention.witnesses, macros: 2 * retention.macros, bytes: 2 * retention.bytes };
+    const run = source([{ end: 'generator-limit' }]);
+    expect(runSearchSlice({ ...run.run, ceilings }, { ...start, retention })).toMatchObject({ end: 'generator-limit' });
+    expect(run.ran).toEqual([1]);
+    expect(atCeiling(retention)).toBe(true);
+    expect(atCeiling(retention, ceilings)).toBe(false);
+    expect(atCeiling(ceilings, ceilings)).toBe(true);
   });
 
   it('counts witnesses, macros and bytes alike and refuses a search that begins at a ceiling', () => {

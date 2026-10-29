@@ -1,52 +1,21 @@
-import { finalizePresentation } from '../claim/presentationFinalize';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { deserialize, serialize } from 'node:v8';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { parseExact } from '../../math/parse';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { templateScene } from '../../test/scenes';
-import { factKey, stableKey } from '../claim/identity';
+import { factKey } from '../claim/identity';
 import { replay } from '../claim/replay';
 import { holds } from '../claim/truth';
 import * as searchModule from '../claim/search';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { prepareMeasure } from './prepare';
 import { MEASURE_RULES } from './registry';
-import { measureGoal, measureGoalPolicy, solveMeasure, solvePreparedMeasure, type MeasureOutcome } from './solve';
+import { measureGoal, measureGoalPolicy, solveMeasure, solvePreparedMeasure } from './solve';
 import { renderMeasureSolution } from './templates';
 import { measureBlockRows } from './renderPolicy';
 import { measureAssembly } from './qualityAssemblies';
-import type { MeasureKind, PreparedMeasureTask } from './types';
-
-/** Presentation iterations reuse the exact retained search; ordinary CI still runs the fixed gates. */
-function bookOutcome(id: string, task: PreparedMeasureTask): MeasureOutcome {
-  if (!process.env.MEASURE_PROOF_REPLAY) return solvePreparedMeasure(task);
-  const cached = deserialize(readFileSync(`${process.env.MEASURE_PROOF_REPLAY}/measures-divisions-${id}.bin`)) as {
-    task: PreparedMeasureTask;
-    outcome: MeasureOutcome;
-  };
-  expect(stableKey(cached.task)).toBe(stableKey(task));
-  const outcome = cached.outcome;
-  if (outcome.status !== 'proved' && outcome.status !== 'render-error') return outcome;
-  const rendered = finalizePresentation(
-    renderMeasureSolution(outcome.snapshot, outcome.proof, MEASURE_RULES, task.question),
-    outcome.proof,
-    outcome.snapshot,
-  );
-  return {
-    ...outcome,
-    status: 'proved',
-    finish: 'semantic-proof',
-    solution: rendered.solution,
-    rendered: rendered.rendered,
-    derivation: rendered.derivation,
-    renderPlan: rendered.plan,
-    proofBlocks: rendered.plan.blocks.length,
-    visibleSteps: rendered.solution.steps.length,
-  };
-}
+import type { MeasureKind } from './types';
 
 function book(id: string) {
   const source = findLibraryTask(id)!;
@@ -88,12 +57,9 @@ describe('authored division measure roots', () => {
       task = prepareMeasure(kind, input);
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') throw Error(task.reason);
-    expect(task.plans.length).toBeGreaterThan(0);
-    expect(task.plans.length).toBeLessThanOrEqual(8);
-    expect(new Set(task.plans.map((plan) => stableKey(plan.recipe.demands))).size).toBe(task.plans.length);
-    const outcome = bookOutcome(id, task);
-    if (process.env.MEASURE_PROOF_CACHE)
-      writeFileSync(`${process.env.MEASURE_PROOF_CACHE}/measures-divisions-${id}.bin`, serialize({ input, task, outcome }));
+    expect(task.plans).toEqual([]);
+    expect(task.source && FIGURE_AUTHORITY.validate(task.source)).toBe(true);
+    const outcome = solvePreparedMeasure(task);
     expect(outcome.status, 'error' in outcome ? outcome.error : JSON.stringify('stats' in outcome ? outcome.stats : outcome)).toBe(
       'proved',
     );
@@ -172,6 +138,11 @@ describe('authored division measure roots', () => {
         const rows = step.lines.reduce((n, line) => n + 1 + (line.match(/\\\\/g)?.length ?? 0), 0);
         expect(rows).toBeLessThanOrEqual(9);
         if (quality) expect(rows).toBeLessThanOrEqual(measureBlockRows(rendered.plan.blocks[index].applications, outcome.proof));
+        if (id === 'supplement1-cube-km') {
+          // The compact projection's envelope measures the printed rows once,
+          // including the normal-to-contained-line implication.
+          expect(measureBlockRows(rendered.plan.blocks[index].applications, outcome.proof)).toBe(rows);
+        }
         expect(step.cues.length).toBeGreaterThan(0);
         if (locale === 'en') expect(step.note).not.toMatch(/[\u0400-\u04ff]/);
       }

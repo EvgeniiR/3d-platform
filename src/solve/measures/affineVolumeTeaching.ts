@@ -1,6 +1,7 @@
 /** Complete base-height and successive common-base volume comparisons, in dependency order. */
 import { RAD_ONE, radAsRat, radSign, radSub } from '../../math/rad';
 import type { Application, ReplayedProof } from '../claim/types';
+import { CONSTRUCTOR_DECLARATION_RULES } from '../definitions/declarations';
 
 /** Every scaling retains its own division and incidence premises; no equality of the edge shares is assumed. */
 export function affineVolumeStages(proof: ReplayedProof): readonly (readonly Application[])[] | null {
@@ -56,7 +57,10 @@ export function affineVolumeComparisonStage(apps: readonly Application[], proof:
       (app) =>
         app.rule !== 'volume.affine-scale' &&
         !app.rule.startsWith('incidence.') &&
-        !(app.rule === 'source.admit' && app.outputs.every((claim) => claim.kind === 'division')),
+        !(
+          (app.rule === 'source.admit' || (CONSTRUCTOR_DECLARATION_RULES.includes(app.rule) && !app.introduces.length)) &&
+          app.outputs.every((claim) => claim.kind === 'division')
+        ),
     )
   )
     return null;

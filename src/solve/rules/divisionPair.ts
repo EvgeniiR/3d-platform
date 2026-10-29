@@ -1,3 +1,4 @@
+import { theoremLength } from './theoremDeclaration';
 /** Same-carrier lengths from proved directed shares, including defining endpoints. */
 import { RAD_ONE, RAD_ZERO, radEq, radMul, radSign, radSquare, radSub, type Rad } from '../../math/rad';
 import { compare } from '../claim/identity';
@@ -15,10 +16,36 @@ function located(facts: readonly Claim[], point: string, a: string, b: string): 
 
 export const metricDivisionPair = makeRule({
   id: 'metric.division-pair',
+  theorem: {
+    outputKinds: ['length-sq'],
+    reads: ['division', 'length-sq'],
+    outputs: (binding) => {
+      return [theoremLength(binding.first, binding.second)];
+    },
+    dependencies: (binding) => ({ points: [binding.first, binding.second, binding.a, binding.b], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
   print: 'step',
+  bound: {
+    domain: ({ snapshot }, binding) => binding.first !== binding.second && !!direction(snapshot, [binding.a, binding.b]),
+    *select(view, binding) {
+      const located = (point: string) =>
+        point === binding.a || point === binding.b
+          ? [...view.matching('on-line', (claim) => claim.point === point && sameLine(claim.line, [binding.a, binding.b]))]
+          : [...view.matching('division', (claim) => claim.point === point && sameLine([claim.a, claim.b], [binding.a, binding.b]))];
+      for (const first of located(binding.first))
+        for (const second of located(binding.second))
+          for (const base of view.matchingShape(
+            { kind: 'length-sq', segment: [binding.a, binding.b] },
+            (claim) => claim.kind === 'length-sq' && radSign(claim.value) > 0,
+          )) {
+            if (!view.spend()) return;
+            yield [first, second, base];
+          }
+    },
+  },
   *bindings(view) {
     const carriers = new Map<string, { line: LineRef; points: Set<string>; measured: boolean }>();
     for (const { claim } of view.facts) {

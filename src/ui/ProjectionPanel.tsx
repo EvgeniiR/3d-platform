@@ -250,9 +250,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   // "Fill surfaces" there is no fill and so no region (D-073).
   const polyhedronAreas = useMemo(
     () =>
-      props.filled
-        ? projection.polyhedra.flatMap((polyhedron) => polyhedron.faces.map((corners) => ({ id: polyhedron.id, corners })))
-        : [],
+      props.filled ? projection.polyhedra.flatMap((polyhedron) => polyhedron.faces.map((corners) => ({ id: polyhedron.id, corners }))) : [],
     [projection, props.filled],
   );
 

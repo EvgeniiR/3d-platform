@@ -1,11 +1,13 @@
 import { tetrahedronEdges } from '../claim/sectionTruth';
 import { tetrahedronRegularityPremises, figureCapabilities } from '../rules/figureCapabilities';
 import { inverseBoxDemands } from './inverseDimensionDemands';
+import { bindSourceDeclarationPlanes } from '../rules/definitionBoxPrism';
 import { planeDependencies, planeAnchors, requirePlaneTriple } from '../claim/planes';
 /** Pure typed requests for finite theorem applications; no search or source admission. */
 import { RAD_ZERO, radEq, radFromRat } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { factKey, stableKey } from '../claim/identity';
+import { definitionDeclarations, definitionWitnesses } from '../definitions/declarations';
 import type { Carrier, Claim, Cycle, LineRef, ProofSnapshot, RuleBinding, RuleId, Tetra, Triple } from '../claim/types';
 
 // Metric demands identify the measured object, never its numerical value.
@@ -49,6 +51,7 @@ export class Plan {
     for (const { binding, facts } of inverseBoxDemands(snapshot.figure)) this.add(binding, facts);
   }
   add(binding: Pattern, facts: readonly Claim[] = []) {
+    binding = bindSourceDeclarationPlanes(this.snapshot, binding);
     if (
       binding.kind === 'definition.regular-base' ||
       binding.kind === 'pyramid.height-direction' ||
@@ -67,26 +70,19 @@ export class Plan {
     return [...new Set(points)].flatMap((point) => {
       const record = this.snapshot.points[point];
       if (!record || record.origin === 'given') return [];
-      const d = record.definition;
-      if (d.kind === 'midpoint' || d.kind === 'division')
-        return [{ kind: 'division', point, a: d.a, b: d.b, t: d.kind === 'midpoint' ? radFromRat(rat(1, 2)) : d.t } as Claim];
-      return d.kind === 'foot-line' ? [{ kind: 'foot-line', point: d.point, line: d.line, foot: point } as Claim] : [];
+      return definitionWitnesses(point, record.definition).slice(0, 1);
     });
   }
   division(point: string): Claim {
-    const d = this.snapshot.points[point].definition;
-    if (d.kind !== 'midpoint' && d.kind !== 'division') throw new Error('Expected semantic division');
-    return { kind: 'division', point, a: d.a, b: d.b, t: d.kind === 'midpoint' ? radFromRat(rat(1, 2)) : d.t };
+    const division = definitionWitnesses(point, this.snapshot.points[point].definition).find((claim) => claim.kind === 'division');
+    if (!division) throw new Error('Expected semantic division');
+    return division;
   }
   construct(point: string) {
-    const d = this.snapshot.points[point].definition;
-    if (d.kind === 'face-center') return;
-    if (d.kind === 'fixed' || d.kind === 'translation' || d.kind === 'line-intersection' || d.kind === 'parallel-intersection') return;
-    if (d.kind === 'foot-line')
-      this.add({ kind: 'construction.foot-line', point: d.point, line: d.line, foot: point }, this.evidence([d.point, ...d.line]));
-    else if (d.kind === 'midpoint' || d.kind === 'division')
-      this.add({ kind: d.kind === 'midpoint' ? 'construction.midpoint' : 'construction.division', point }, this.evidence([d.a, d.b]));
+    const declaration = [...definitionDeclarations(this.snapshot, point)].find((entry) => !entry.prerequisites.length);
+    if (declaration) this.add(declaration.binding, this.evidence(declaration.existenceParents));
   }
+
   membership(point: string, carrier: Carrier): Claim {
     const claim = member(point, carrier),
       key = shape(claim);

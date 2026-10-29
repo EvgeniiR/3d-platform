@@ -1,5 +1,8 @@
+import { footLineMetricPrerequisites } from './footLineMetricPrerequisites';
+import { incrementalPerpendicular } from './perpendicularInverse';
+import { theoremLength } from './theoremDeclaration';
 import { compare, factKey } from '../claim/identity';
-import type { BoundRuleView, Claim, LineRef, RuleView } from '../claim/types';
+import type { BoundRuleView, Claim, LineRef, RuleBinding, RuleView } from '../claim/types';
 import { RAD_ONE, radAdd, radDiv, radEq, radFromRat, radMul, radMulRat, radSign, radSquare, radSub, type Rad } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { findClaim, line, makeRule, orthogonal, result, sameLine } from './pilotIncidence';
@@ -80,6 +83,18 @@ function* boundSides(view: BoundRuleView, vertex: string, a: string, b: string):
 
 export const metricDivisionLength = makeRule({
   id: 'metric.division-length',
+  backwardKinds: ['length-sq'],
+  *backward(view) {
+    for (const obligation of footLineMetricPrerequisites(view)) if (obligation.binding.kind === 'metric.division-length') yield obligation;
+  },
+  theorem: {
+    outputKinds: ['length-sq'],
+    reads: ['division', 'length-sq'],
+    outputs: (binding) => {
+      return [theoremLength(binding.point, binding.a), theoremLength(binding.point, binding.b)];
+    },
+    dependencies: (binding) => ({ points: [binding.point, binding.a, binding.b], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -117,10 +132,29 @@ export const metricDivisionLength = makeRule({
 
 export const metricAffineLength = makeRule({
   id: 'metric.affine-length',
+  backwardKinds: ['length-sq'],
+  *backward(view) {
+    for (const obligation of footLineMetricPrerequisites(view)) if (obligation.binding.kind === 'metric.affine-length') yield obligation;
+  },
+  theorem: {
+    outputKinds: ['length-sq'],
+    reads: ['division', 'length-sq'],
+    outputs: (binding) => {
+      return [theoremLength(binding.point, binding.vertex)];
+    },
+    dependencies: (binding) => ({ points: [binding.point, binding.a, binding.b, binding.vertex], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 2,
   print: 'step',
+  bound: {
+    domain: () => true,
+    *select(view, binding) {
+      for (const d of boundDivision(view, binding.point, binding.a, binding.b))
+        for (const triangle of boundSides(view, binding.vertex, binding.a, binding.b)) if (noncollinear(triangle)) yield [d, ...triangle];
+    },
+  },
   *bindings(view) {
     const index = lengthIndex(view);
     if (!index) return;
@@ -150,6 +184,14 @@ export const metricAffineLength = makeRule({
 
 export const metricPythagorasConverse = makeRule({
   id: 'metric.pythagoras-converse',
+  theorem: {
+    outputKinds: ['orthogonal-directions'],
+    reads: ['length-sq'],
+    outputs: (binding) => {
+      return [{ kind: 'orthogonal-directions', first: [binding.at, binding.a], second: [binding.at, binding.b] }];
+    },
+    dependencies: (binding) => ({ points: [binding.at, binding.a, binding.b], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -173,6 +215,18 @@ export const metricPythagorasConverse = makeRule({
 
 export const metricIsoscelesAltitude = makeRule({
   id: 'metric.isosceles-altitude',
+  theorem: {
+    inverse: incrementalPerpendicular,
+    outputKinds: ['length-sq', 'orthogonal-directions'],
+    reads: ['division', 'length-sq'],
+    outputs: (binding) => {
+      return [
+        theoremLength(binding.vertex, binding.midpoint),
+        { kind: 'orthogonal-directions', first: [binding.vertex, binding.midpoint], second: [binding.a, binding.b] },
+      ];
+    },
+    dependencies: (binding) => ({ points: [binding.vertex, binding.a, binding.b, binding.midpoint], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -219,8 +273,28 @@ export const metricIsoscelesAltitude = makeRule({
   },
 });
 
+function footLineLengthOutputs(binding: Extract<RuleBinding, { kind: 'metric.foot-line-lengths' }>, t: Rad, height: Rad): readonly Claim[] {
+  return [
+    { kind: 'division', point: binding.foot, a: binding.a, b: binding.b, t },
+    radSign(height) > 0
+      ? length(line(binding.point, binding.foot), height)
+      : { kind: 'on-line', point: binding.point, line: line(binding.a, binding.b) },
+  ];
+}
 export const metricFootLineLengths = makeRule({
   id: 'metric.foot-line-lengths',
+  backwardKinds: ['division'],
+  *backward(view) {
+    for (const obligation of footLineMetricPrerequisites(view))
+      if (obligation.binding.kind === 'metric.foot-line-lengths') yield obligation;
+  },
+  theorem: {
+    outputKinds: ['length-sq', 'division', 'on-line'],
+    reads: ['foot-line', 'length-sq'],
+    // The directed share and zero-height branch depend on original premise values, not this binding alone.
+    outputs: () => undefined,
+    dependencies: (binding) => ({ points: [binding.point, binding.a, binding.b, binding.foot], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -262,19 +336,19 @@ export const metricFootLineLengths = makeRule({
     if (!t) return null;
     const height = radSub(first.value, radMul(radSquare(t), base.value));
     if (radSign(height) < 0) return null;
-    const outputs: Claim[] = [{ kind: 'division', point: binding.foot, a: binding.a, b: binding.b, t }];
-    outputs.push(
-      radSign(height) > 0
-        ? length(line(binding.point, binding.foot), height)
-        : { kind: 'on-line', point: binding.point, line: line(binding.a, binding.b) },
-    );
-    return result(...outputs);
+    return result(...footLineLengthOutputs(binding, t, height));
   },
 });
 
 /** SAS congruence of right triangles transfers a hypotenuse without evaluating it again. */
 export const metricCongruentRightTriangles = makeRule({
   id: 'metric.congruent-right-triangles',
+  theorem: {
+    outputs: (binding) => {
+      return [{ kind: 'equal-length', first: [binding.first[1], binding.first[2]], second: [binding.second[1], binding.second[2]] }];
+    },
+    dependencies: (binding) => ({ points: [...binding.first, ...binding.second], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,

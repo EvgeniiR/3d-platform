@@ -6,7 +6,7 @@ import { finiteCatalogueData, createFinitePlanCatalogue } from './finitePlanCata
 import { createInferenceWorkspace, isOwnedInferenceWorkspace } from './inferenceWorkspace';
 import { factKey, immutable, stableKey } from './identity';
 import { costly, sessionFixture } from './finiteCompetitionSession.testSupport';
-import { replay, searchLimits } from './replay';
+import { replay, replayAncestorProgram, searchLimits } from './replay';
 import type { Claim, CompleteProofObjective } from './types';
 
 function drain<Value>(session: FiniteCompetitionSession<Value>, supply = 64) {
@@ -67,7 +67,16 @@ function outputFixture(extra: Claim) {
     f.authority,
     { context: f.request.context, goalPolicy: plan.goalPolicy },
   );
-  return { ...f, independentlyChecked };
+  const ancestorMembership = replayAncestorProgram(
+    plan.snapshot,
+    { root: ref(goalApp, 1), applications: [admitted.id, goalApp.id] },
+    { [admitted.id]: admitted, [goalApp.id]: goalApp },
+    f.rules,
+    searchLimits(),
+    f.authority,
+    { context: f.request.context, goalPolicy: plan.goalPolicy },
+  );
+  return { ...f, independentlyChecked, ancestorMembership };
 }
 
 describe('one finite outer competition session', () => {
@@ -149,11 +158,10 @@ describe('one finite outer competition session', () => {
     expect(app.premises[0]).toEqual(app.premises[1]);
   });
 
-  it('retains the original independent replay self-conclusion fence', () => {
+  it('excludes a mathematically valid repeated cooutput from its declared finite ancestor language', () => {
     const f = outputFixture(R);
-    expect(f.independentlyChecked.ok).toBe(false);
-    if (f.independentlyChecked.ok) throw Error('fixture');
-    expect(f.independentlyChecked.error).toBe('Conclusion depends on itself');
+    expect(f.independentlyChecked.ok).toBe(true);
+    expect(f.ancestorMembership).toMatchObject({ ok: false, error: 'Conclusion depends on itself' });
     const result = drain(createFiniteCompetitionSession(f.request, f.catalogue(), wide));
     expect(result.status).toBe('not-found');
     expect(result.outerCompletion.verdict).toBe('exhausted-no-admissible-proof-in-declared-catalogue');

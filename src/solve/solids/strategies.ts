@@ -17,25 +17,8 @@ import {
   appendPyramidFace,
   appendRegularArea,
   appendTrianglePolygon,
+  appendPyramidHeight,
 } from './nativeAreas';
-
-/** The source apothem and base inradius determine the altitude without an extra named side foot. */
-function appendPyramidHeight(plan: MetricSpine, centre: string): boolean {
-  const f = figureCapabilities(plan.base.figure);
-  if (f?.kind !== 'regular-pyramid') return false;
-  if (f.mode !== 'side-apothem' || ![3, 4, 6].includes(f.base.length)) return plan.pyramidHeight(centre);
-  if (!plan.ensureLength(f.base[0], f.base[1])) return false;
-  const origin: ClaimDemand = { kind: 'polygon-centre', point: centre, cycle: f.base },
-    normal: ClaimDemand = { kind: 'line-perp-plane', line: metricLine(f.apex, centre), plane: f.basePlane };
-  plan.add({ kind: 'pyramid.height-direction', apex: f.apex, centre, base: f.basePlane }, [origin]);
-  plan.add({ kind: 'pyramid.apothem-height', apex: f.apex, centre, base: f.basePlane }, [
-    { kind: 'regular-polygon', cycle: f.base },
-    origin,
-    normal,
-    lengthDemand(f.base[0], f.base[1]),
-  ]);
-  return true;
-}
 
 function baseHeightS0({ base, question }: SolidStrategyInput): readonly SolidRecipe[] {
   const figure = figureCapabilities(base.figure);

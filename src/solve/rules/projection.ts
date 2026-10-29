@@ -1,4 +1,5 @@
 import { rat } from '../../math/rational';
+import { incrementalDistanceRoots } from './incrementalDistances';
 import { factKey, stableKey } from '../claim/identity';
 import type { Claim, LineRef } from '../claim/types';
 import { radSign, radEq, radFromRat } from '../../math/rad';
@@ -10,6 +11,33 @@ type Parallel = Extract<Claim, { kind: 'parallel-directions' | 'equal-directed-s
 
 export const distanceParallelLine = makeRule({
   id: 'distance.parallel-line',
+  theorem: {
+    inverse: incrementalDistanceRoots,
+    outputKinds: ['equal-plane-distances'],
+    reads: ['on-line', 'parallel-directions', 'equal-directed-segments', 'line-in-plane'],
+    outputs: (binding) => [{ kind: 'equal-plane-distances', first: binding.point, second: binding.other, plane: binding.plane }],
+    dependencies: (binding) => ({ points: [binding.point, binding.other, ...binding.line, ...binding.carrier], planes: [binding.plane] }),
+  },
+  bound: {
+    domain: ({ snapshot }, { point, other, line: target, carrier, plane }) =>
+      point !== other && !!direction(snapshot, target) && !!direction(snapshot, carrier) && !!planeNormal(snapshot, plane),
+    *select(view, { point, other, line: target, carrier, plane }) {
+      const members = boundPremises(view, [
+        { kind: 'on-line', point, line: target },
+        { kind: 'on-line', point: other, line: target },
+        { kind: 'line-in-plane', line: carrier, plane },
+      ]);
+      if (!members) return;
+      for (const kind of ['parallel-directions', 'equal-directed-segments'] as const)
+        for (const relation of view.matching(
+          kind,
+          (c) => (sameLine(c.first, target) && sameLine(c.second, carrier)) || (sameLine(c.second, target) && sameLine(c.first, carrier)),
+        )) {
+          if (!view.spend()) return;
+          yield [members[0], members[1], relation, members[2]];
+        }
+    },
+  },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 1,
@@ -67,6 +95,15 @@ export const distanceParallelLine = makeRule({
 
 export const distanceEqualTransfer = makeRule({
   id: 'distance.equal-transfer',
+  theorem: {
+    inverse: incrementalDistanceRoots,
+    outputKinds: ['distance-sq'],
+    reads: ['equal-plane-distances', 'distance-sq'],
+    outputs: (binding) => {
+      return [{ kind: 'distance-sq', point: binding.point, plane: binding.plane }];
+    },
+    dependencies: (binding) => ({ points: [binding.point, binding.other], planes: [binding.plane] }),
+  },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 1,
@@ -105,6 +142,19 @@ export const projectionFootPlane = makeRule({
   family: 'definition',
   chapter: 'perpendicularity',
   cost: 0,
+  backwardKinds: ['foot-plane'],
+  *backward({ snapshot, goal, spend }) {
+    if (goal.kind !== 'foot-plane' || !direction(snapshot, [goal.point, goal.foot]) || !planeNormal(snapshot, goal.plane) || !spend())
+      return;
+    yield {
+      binding: { kind: 'projection.foot-plane', point: goal.point, foot: goal.foot, plane: goal.plane },
+      premises: [
+        { kind: 'in-plane', point: goal.foot, plane: goal.plane },
+        { kind: 'line-perp-plane', line: line(goal.point, goal.foot), plane: goal.plane },
+      ],
+      conditions: [],
+    };
+  },
   bound: {
     domain: ({ snapshot }, { point, plane, foot }) => !!direction(snapshot, [point, foot]) && !!planeNormal(snapshot, plane),
     *select(view, { point, plane, foot }) {
@@ -143,6 +193,13 @@ export const projectionFootPlane = makeRule({
 /** The perpendicular-distance rule remains available when a separate foot claim is unnecessary. */
 export const distanceFromFoot = makeRule({
   id: 'distance.from-foot',
+  theorem: {
+    inverse: incrementalDistanceRoots,
+    outputKinds: ['distance-sq'],
+    reads: ['foot-plane', 'length-sq'],
+    outputs: (binding) => [{ kind: 'distance-sq', point: binding.point, plane: binding.plane }],
+    dependencies: (binding) => ({ points: [binding.point, binding.foot], planes: [binding.plane] }),
+  },
   family: 'definition',
   chapter: 'perpendicularity',
   cost: 0,
@@ -174,6 +231,15 @@ export const distanceFromFoot = makeRule({
 /** Reflection about a point of a plane preserves that plane and unsigned distances to it. */
 export const distanceCentralSymmetry = makeRule({
   id: 'distance.central-symmetry',
+  theorem: {
+    inverse: incrementalDistanceRoots,
+    outputKinds: ['equal-plane-distances'],
+    reads: ['division', 'in-plane'],
+    outputs: (binding) => {
+      return [{ kind: 'equal-plane-distances', first: binding.first, second: binding.second, plane: binding.plane }];
+    },
+    dependencies: (binding) => ({ points: [binding.first, binding.second, binding.centre], planes: [binding.plane] }),
+  },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 1,

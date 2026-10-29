@@ -1,4 +1,7 @@
 import { observePhase } from '../observation';
+import { CONSTRUCTOR_DECLARATION_RULES } from '../definitions/declarations';
+import { appLocale } from '../../i18n/locale';
+import { activeCompetitionScope } from './competitionScope';
 import { describeTeachingMotifs } from './teachingMotifs';
 import { checkSchoolPresentation, prepareSchoolPresentation, schoolPresentationGraph } from './schoolPresentation';
 import { isSchoolContinuationPlan, schoolPlanRootBlock } from './schoolRenderPlan';
@@ -20,7 +23,7 @@ import {
   renderFingerprint as fingerprint,
   renderTopologicalOrder as topological,
 } from './renderGraph';
-import type { RenderGraph, RenderScene } from './renderGraphTypes';
+import type { RenderGraph, RenderNamePins, RenderScene } from './renderGraphTypes';
 import type {
   AppId,
   Application,
@@ -31,11 +34,27 @@ import type {
   RenderedProof,
   RenderPlan,
   RenderPlanOptions,
+  RenderPolicy,
   ReplayedProof,
   RuleRegistry,
 } from './types';
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+/** Ephemeral presentation provenance: copied or serialized partitions acquire no owner. */
+const issuedRenderPlans = new WeakMap<
+  RenderPlan,
+  {
+    readonly policy: RenderPolicy;
+    readonly snapshot: ProofSnapshot;
+    readonly proof: ReplayedProof;
+    readonly context: string;
+  }
+>();
+
+/** Metadata only; all supplied plans still pass the original graph and naming validation. */
+export function renderPlanIssuance(plan: RenderPlan) {
+  return issuedRenderPlans.get(plan);
+}
 function requireRender(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Proof renderer: ${message}`);
 }
@@ -185,7 +204,9 @@ export function buildRenderPlan(
     const spec = specs.get(app.rule);
     requireRender(spec && Number.isSafeInteger(spec.cost) && spec.cost >= 0, 'missing rule or invalid cost');
     cost += applicationCost(spec, app, proof.context);
-    if (spec.print === 'step' || app.introduces.length) anchors.add(app.id);
+    // An authored definition is already on the worksheet; only a new construction needs its own anchor.
+    const authoredDeclaration = !app.introduces.length && CONSTRUCTOR_DECLARATION_RULES.includes(app.rule);
+    if ((spec.print === 'step' && !authoredDeclaration) || app.introduces.length) anchors.add(app.id);
   }
   requireRender(cost === proof.cost, 'replayed cost mismatch');
   const policy = options.policy;
@@ -210,6 +231,16 @@ export function buildRenderPlan(
     proof,
     plan.blocks.map((block) => block.applications.map((app) => app.id)),
   );
+  if (policy)
+    issuedRenderPlans.set(
+      plan,
+      Object.freeze({
+        policy,
+        snapshot,
+        proof,
+        context: stableKey({ locale: appLocale(), pins: currentRenderNamePins() }),
+      }),
+    );
   return plan;
 }
 
@@ -242,8 +273,13 @@ export function renderProof(
   return renderGraphProof(graph, scene, plan, template, fixedNames);
 }
 
+export function currentRenderNamePins(): RenderNamePins | undefined {
+  return activeCompetitionScope()?.renderNames;
+}
+
 function renderScene(snapshot: ProofSnapshot, proof: ReplayedProof): RenderScene {
   return {
+    namePins: currentRenderNamePins(),
     points: Object.fromEntries(
       Object.entries(snapshot.points).map(([id, point]) => [
         id,

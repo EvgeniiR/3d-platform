@@ -1,3 +1,4 @@
+import { readablePayload } from '../test/documentPayload';
 import { describe, expect, it } from 'vitest';
 import { solve } from '../solve/solvers';
 import { solveParts } from '../tasks/taskSolveInput';
@@ -79,7 +80,7 @@ describe('solution progress capture capacity', () => {
     const repository = new MemorySceneRepository();
     const saved = toDocumentState(recorded);
     await repository.saveDraft(saved);
-    expect((await repository.getDraft())?.payload.solutionProgress).toEqual(captured.progress);
+    expect(readablePayload(await repository.getDraft()).solutionProgress).toEqual(captured.progress);
     const parsed = parseDocument(JSON.parse(JSON.stringify(saved)));
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
     expect(parsed.warnings).toEqual([]);

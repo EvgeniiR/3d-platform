@@ -25,6 +25,8 @@ export interface PreparedSolidTask {
   readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
   readonly question: SolidQuestion;
   readonly context: ProofContext;
+  /** Authenticated source and question precede every discovery or optional acceleration. */
+  readonly source: ProofSnapshot;
   readonly plans: readonly { readonly recipe: SolidRecipe; readonly snapshot: ProofSnapshot }[];
   readonly capability: { readonly partition: string; readonly recipeIds: readonly string[] };
 }

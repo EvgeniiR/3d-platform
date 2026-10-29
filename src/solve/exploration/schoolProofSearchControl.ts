@@ -1,71 +1,63 @@
-/**
- * The control of a search that goes on while resources allow: waves of growing budgets, each streaming what it found,
- * until further waves stop adding method choices, the exploration's own memory accounting reaches its ceiling or the
- * waves reach their last, still finite, budget. No wall-clock deadline ends a search; the teacher or the surface does.
- */
+/** Slice accounting for a source-bound search; silence never certifies exhaustion. */
 import { RETENTION_CEILINGS } from './schoolProofAccounting';
 import type { SchoolProofRetention } from './schoolProofSearchTypes';
-
-/** Consecutive waves that add no method choice before the search counts as exhausted. */
-export const QUIET_WAVES = 2;
-/** The last wave: its budget is `2 ** LAST_WAVE` times the ordinary one. */
-export const LAST_WAVE = 6;
 
 export interface WaveOutcome<T> {
   readonly found: readonly T[];
   readonly newChoices: number;
+  readonly improvedWitnesses?: number;
   readonly macros: number;
   readonly bytes: number;
+  /** Only the producer can distinguish a finished domain from a resource or generator restriction. */
+  readonly end?: SearchEnd;
 }
-export type SearchEnd =
-  /** `QUIET_WAVES` consecutive waves added no method choice. */
-  | 'quiet'
-  /** The accounting reached a ceiling. */
-  | 'ceiling'
-  /** The last wave ran. */
-  | 'waves';
+export type SearchEnd = 'exhausted' | 'ceiling' | 'generator-limit';
 export interface SearchProgress {
-  /** The next wave to run. */
   readonly wave: number;
-  /** Consecutive waves so far that added no method choice. */
+  /** Diagnostic only; consecutive slices without discoveries never stop research. */
   readonly quiet: number;
   readonly retention: SchoolProofRetention;
 }
 export interface SearchRun<T> {
-  /** Runs one wave; it may take as long as it needs and cannot be interrupted, only abandoned with its worker. */
+  readonly ceilings?: SchoolProofRetention;
   wave(wave: number): WaveOutcome<T>;
-  /** Receives what a finished wave found, possibly nothing, immediately; returning false abandons the run. */
   stream(found: readonly T[], progress: SearchProgress): boolean | void;
 }
-
-/** Whether what the exploration retains has reached a ceiling of its accounting. */
-export function atCeiling(retention: SchoolProofRetention, witnessCapacity: number = RETENTION_CEILINGS.witnesses): boolean {
-  return (
-    retention.witnesses >= witnessCapacity || retention.macros >= RETENTION_CEILINGS.macros || retention.bytes >= RETENTION_CEILINGS.bytes
-  );
+export function atCeiling(retention: SchoolProofRetention, capacity: number | SchoolProofRetention = RETENTION_CEILINGS): boolean {
+  const ceilings = typeof capacity === 'number' ? { ...RETENTION_CEILINGS, witnesses: capacity } : capacity;
+  return retention.witnesses >= ceilings.witnesses || retention.macros >= ceilings.macros || retention.bytes >= ceilings.bytes;
 }
-
-/**
- * Runs waves from `from` until a stop rule holds. Retention starts from what the session reports and grows with what
- * each wave streams; the session applies the same ceilings when it adopts, so the search never outruns it.
- */
+/** Runs a single allowance and preserves the producer's pending frontier for the next call. */
+export function runSearchSlice<T>(
+  source: SearchRun<T>,
+  from: SearchProgress,
+): { readonly end?: SearchEnd; readonly progress: SearchProgress } | 'abandoned' {
+  if (atCeiling(from.retention, source.ceilings)) return { end: 'ceiling', progress: from };
+  const outcome = source.wave(from.wave);
+  const progress = {
+    wave: from.wave + 1,
+    quiet: outcome.newChoices > 0 || (outcome.improvedWitnesses ?? 0) > 0 ? 0 : from.quiet + 1,
+    retention: {
+      witnesses: from.retention.witnesses + outcome.found.length,
+      macros: from.retention.macros + outcome.macros,
+      bytes: from.retention.bytes + outcome.bytes,
+    },
+  };
+  if (source.stream(outcome.found, progress) === false) return 'abandoned';
+  return {
+    progress,
+    ...(outcome.end ? { end: outcome.end } : atCeiling(progress.retention, source.ceilings) ? { end: 'ceiling' as const } : {}),
+  };
+}
+/** Synchronous harness adapter. Production workers yield to their event loop between slices. */
 export function runWaves<T>(
   source: SearchRun<T>,
   from: SearchProgress,
 ): { readonly end: SearchEnd; readonly progress: SearchProgress } | 'abandoned' {
-  let progress = from;
   for (;;) {
-    if (atCeiling(progress.retention)) return { end: 'ceiling', progress };
-    const outcome = source.wave(progress.wave);
-    const retention = {
-      witnesses: progress.retention.witnesses + outcome.found.length,
-      macros: progress.retention.macros + outcome.macros,
-      bytes: progress.retention.bytes + outcome.bytes,
-    };
-    const quiet = outcome.newChoices > 0 ? 0 : progress.quiet + 1;
-    progress = { wave: progress.wave + 1, quiet, retention };
-    if (source.stream(outcome.found, progress) === false) return 'abandoned';
-    if (quiet >= QUIET_WAVES) return { end: 'quiet', progress };
-    if (progress.wave > LAST_WAVE) return { end: 'waves', progress };
+    const next = runSearchSlice(source, from);
+    if (next === 'abandoned') return next;
+    if (next.end) return { end: next.end, progress: next.progress };
+    from = next.progress;
   }
 }

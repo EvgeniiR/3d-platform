@@ -101,11 +101,11 @@ describe('triangle area projection angle source acceptance', () => {
       const prepared = prepareAngle('angle-planes', input);
       expect(prepared.status).toBe('ready');
       if (prepared.status !== 'ready') throw Error(prepared.reason);
-      expect(prepared.plans.length).toBeLessThanOrEqual(3);
-      expect(prepared.plans.some((plan) => plan.recipe.id === 'planes.triangle-area-projection')).toBe(true);
+      expect(ANGLE_RULES.find((rule) => rule.id === 'angle.area-projection')?.theorem?.inverse).toBeTypeOf('function');
       const outcome = solvePreparedAngle(prepared, { rules: ANGLE_RULES });
       expect(outcome.status, JSON.stringify(outcome.status)).toBe('proved');
       if (outcome.status !== 'proved') continue;
+      expect(outcome.proof.applications.some((application) => application.rule === 'angle.area-projection')).toBe(true);
       expect(radEq(outcome.value.cosSquared, parseExact(expected))).toBe(true);
       expect(outcome.solution.steps.length).toBeLessThanOrEqual(CEILING);
       expect(new Set(outcome.solution.steps.map((step) => step.title)).size).toBe(outcome.solution.steps.length);
@@ -192,7 +192,7 @@ describe('triangle area projection angle source acceptance', () => {
           ),
     ).toBe('proved');
     if (outcome.status !== 'proved') return;
-    expect(outcome.planId).toBe('planes.triangle-area-projection');
+    expect(outcome.proof.applications.find((application) => application.id === outcome.proof.root.app)?.rule).toBe('angle.area-projection');
     const areas = outcome.proof.applications.flatMap((app) => app.outputs).filter((claim) => claim.kind === 'triangle-area-sq');
     expect(areas.some((claim) => claim.triangle.includes('M') && radEq(claim.value, parseExact('153')))).toBe(true);
     expect(areas.some((claim) => claim.triangle.includes('A') && radEq(claim.value, parseExact('36')))).toBe(true);

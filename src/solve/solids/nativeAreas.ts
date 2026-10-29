@@ -1,3 +1,4 @@
+import { figureCapabilities } from '../rules/figureCapabilities';
 /** Finite native face measurements assembled from checked school theorems. */
 import { factKey } from '../claim/identity';
 import type { Cycle, Square, Triple } from '../claim/types';
@@ -192,4 +193,23 @@ export function appendPyramidApothemFace(plan: MetricSpine, cycle: Triple): bool
 export function appendCongruentFaces(plan: MetricSpine, faces: readonly Cycle[], extra: readonly ClaimDemand[] = []): void {
   const representative = faces[0];
   if (faces.length > 1) plan.add({ kind: 'area.native-congruent-faces', representative, faces }, [polygon(representative), ...extra]);
+}
+
+/** The source apothem and base inradius determine the altitude without an extra named side foot. */
+export function appendPyramidHeight(plan: MetricSpine, centre: string): boolean {
+  const f = figureCapabilities(plan.base.figure);
+  if (f?.kind !== 'regular-pyramid') return false;
+  if (f.mode !== 'side-apothem' || ![3, 4, 6].includes(f.base.length)) return plan.pyramidHeight(centre);
+  if (!plan.ensureLength(f.base[0], f.base[1])) return false;
+  const origin: ClaimDemand = { kind: 'polygon-centre', point: centre, cycle: f.base },
+    normal: ClaimDemand = { kind: 'line-perp-plane', line: line(f.apex, centre), plane: f.basePlane };
+  plan.add({ kind: 'pyramid.height-direction', apex: f.apex, centre, base: f.basePlane }, [origin]);
+  plan.add({ kind: 'pyramid.apothem-height', apex: f.apex, centre, base: f.basePlane }, [
+    { kind: 'regular-polygon', cycle: f.base },
+    origin,
+    normal,
+    length(f.base[0], f.base[1]),
+  ]);
+  plan.registerLength(f.apex, centre);
+  return true;
 }

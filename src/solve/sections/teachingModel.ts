@@ -1,3 +1,4 @@
+import { projectedPolygonAreaTeachingModel } from './projectedPolygonAreaTeaching';
 import { nativeSectionTeachingModel } from './nativeSectionTeaching';
 import type { NamedWitnesses } from '../templates/witnesses';
 import { pyramidProjectedHeightTeachingModel } from './pyramidProjectedHeightTeaching';
@@ -23,6 +24,8 @@ import { retainedTraceAreaTeachingModel } from './retainedTraceAreaTeaching';
 import { diagonalPrismAreaTeachingModel } from './diagonalPrismAreaTeaching';
 import type { createMathNames } from '../templates/math';
 
+import type { SectionTeachingPhase } from './teachingPhases';
+
 type Names = ReturnType<typeof createMathNames>;
 const quotient = (numerator: string, denominator: string) => quotientSubstitutionTex([{ tex: numerator }], [denominator]);
 export interface TeachingRow {
@@ -45,6 +48,7 @@ export interface TeachingStage {
   readonly rows: readonly TeachingRow[];
 }
 export interface SectionTeachingModel {
+  readonly phases?: readonly SectionTeachingPhase[];
   readonly stages: readonly TeachingStage[];
   readonly stageOf: ReadonlyMap<string, number>;
 }
@@ -755,6 +759,7 @@ export function sectionTeachingModel(snapshot: ProofSnapshot, proof: ReplayedPro
     const model =
       nativeSectionTeachingModel(snapshot, proof) ??
       prismAreaTeachingModel(snapshot, proof) ??
+      projectedPolygonAreaTeachingModel(snapshot, proof) ??
       hexagonalPrismTeachingModel(snapshot, proof) ??
       diagonalPrismAreaTeachingModel(snapshot, proof) ??
       pyramidProjectedHeightTeachingModel(snapshot, proof) ??
@@ -779,22 +784,6 @@ export function sectionTeachingModel(snapshot: ProofSnapshot, proof: ReplayedPro
   } catch {
     return null;
   }
-}
-
-/** Join only whole existing blocks. Splitting later restores the model's exact stages. */
-export function teachingGroups(blocks: readonly RenderBlock[], model: SectionTeachingModel): readonly (readonly string[])[] {
-  const owners = model.stages.map((_, i) => i);
-  const find = (i: number): number => (owners[i] === i ? i : (owners[i] = find(owners[i])));
-  for (const block of blocks) {
-    const stages = block.applications.map((app) => model.stageOf.get(app.id)!);
-    for (const i of stages) owners[find(i)] = find(stages[0]);
-  }
-  const groups = new Map<number, string[]>();
-  for (const block of blocks) {
-    const key = find(model.stageOf.get(block.applications[0].id)!);
-    groups.set(key, [...(groups.get(key) ?? []), ...block.applications.map((app) => app.id)]);
-  }
-  return [...groups.values()];
 }
 
 /** Partition only a complete union of checked teaching stages. */

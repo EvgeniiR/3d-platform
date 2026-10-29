@@ -1,7 +1,7 @@
 /** Main-thread shape hint for the generic school-proof exploration; the worker's provider admits the mathematics. */
 import { finiteMetadataEnvelope } from '../claim/finitePlanCatalogue';
 import { KIND_METHODS } from '../methodSupport';
-import { admittedLimits } from './limits';
+import { admittedSchoolProofLimits } from './limits';
 import type { ExplorationAdmission, ExplorationRequest } from './types';
 
 type Refusal = Extract<ExplorationAdmission, { status: 'unsupported' }>['reason'];
@@ -24,7 +24,7 @@ export function probeSchoolProofExploration(request: ExplorationRequest): School
     )
       return { supported: false, reason: 'constraints' };
     if (!request.input.scene || request.input.surfaceError) return { supported: false, reason: 'input' };
-    admittedLimits(request);
+    admittedSchoolProofLimits(request);
     return { supported: true };
   } catch {
     return { supported: false, reason: 'input' };

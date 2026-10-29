@@ -1,0 +1,63 @@
+/** Need-owned acquisition of indexed definitions and semantic carriers; these proposals carry no evidence. */
+import { planeId } from '../claim/identity';
+import { definitionParents } from '../definitions/declarations';
+import type { Triple } from '../claim/types';
+import { resolvePoint } from '../claim/truth';
+import { virtualCandidates } from '../planning/structure/virtualPoints';
+import { structuralIndex } from '../planning/structure';
+import type { IncrementalGeometryEvent, IncrementalGeometryView } from './incrementalGeometry';
+
+export function* acquireIndexedDefinition(
+  view: IncrementalGeometryView,
+  id: string,
+  preferredName = 'M',
+  active = new Set<string>(),
+): Generator<IncrementalGeometryEvent, string | null, string | null> {
+  if (view.snapshot().points[id]) return id;
+  if (!view.spend() || active.has(id)) return null;
+  const snapshot = view.snapshot(),
+    index = structuralIndex(snapshot);
+  let definition = index.virtual.get(id);
+  // The positional screen can collapse an eligible virtual parent onto an authored
+  // point. Keep its original definition available so admission, rather than that
+  // coordinate coincidence, decides whether the authored point is reusable.
+  if (!definition)
+    for (const candidate of virtualCandidates(
+      index.structure.faces,
+      index.structure.rings.map((ring) => ring.cycle),
+      new Set(snapshot.admission?.selected ?? []),
+      (point) => resolvePoint(snapshot, point),
+    )) {
+      if (!view.spend()) return null;
+      if (candidate.id === id) {
+        definition = candidate.definition;
+        break;
+      }
+    }
+  if (!definition || (definition.kind !== 'midpoint' && definition.kind !== 'division')) return null;
+  active.add(id);
+  const parents: string[] = [];
+  for (const parent of definitionParents(definition)) {
+    const admitted = yield* acquireIndexedDefinition(view, parent, preferredName, active);
+    if (!admitted) {
+      active.delete(id);
+      return null;
+    }
+    parents.push(admitted);
+  }
+  active.delete(id);
+  return yield {
+    kind: 'acquire',
+    request: { kind: 'definition', definition: { ...definition, a: parents[0], b: parents[1] }, preferredName },
+  };
+}
+
+export function* acquireSemanticPlane(
+  view: IncrementalGeometryView,
+  triple: Triple,
+): Generator<IncrementalGeometryEvent, string | null, string | null> {
+  const id = planeId(triple);
+  if (view.snapshot().planes[id]) return id;
+  if (!view.spend()) return null;
+  return yield { kind: 'acquire', request: { kind: 'plane', triple } };
+}

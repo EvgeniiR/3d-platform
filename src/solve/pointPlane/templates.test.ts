@@ -8,7 +8,8 @@ import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import { NOTE_BUDGET } from '../types';
-import { solvePointPlane, type PointPlaneOutcome } from './solve';
+import { solvePreparedPointPlane, type PointPlaneOutcome } from './solve';
+import { preparePointPlane } from './prepare';
 import { renderPointPlaneSolution } from './templates';
 
 type Proved = Extract<PointPlaneOutcome, { status: 'proved' }>;
@@ -29,7 +30,9 @@ function proof(id: string, method: 'synthetic' | 'volume' = 'synthetic'): Proved
     method,
     scale: SYMBOL_SCALE,
   };
-  const result = solvePointPlane(input, { rules: POINT_PLANE_RULES });
+  const prepared = preparePointPlane(input);
+  if (prepared.status !== 'ready') throw new Error(prepared.reason);
+  const result = solvePreparedPointPlane(prepared, { rules: POINT_PLANE_RULES });
   if (result.status !== 'proved') throw new Error(`${key}: ${result.status}`);
   cache.set(key, result);
   return result;

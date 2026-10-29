@@ -216,4 +216,85 @@ describe('generic school-proof session in the exploration worker', () => {
       });
     });
   });
+  it('bridges a v1 theorem only to its uniquely offered checked v2 action and refuses stale intent explicitly', () => {
+    const move = { ...heronAction, kind: 'school-move' as const };
+    const initial = {
+      ...schoolView({ choices: [schoolChoice('move', 'goal', move)] }),
+      capabilities: { ...schoolView().capabilities, actions: 'school-proof-moves-v2' as const },
+    };
+    const fresh = fakeSession(initial);
+    const execute = createExplorationExecutor(() => ({ status: 'ready', session: fresh.session }), searching());
+    expect(create(execute, { resume: [{ kind: 'choose-method', target: areaGoal, action: heronAction }] })).toMatchObject({
+      type: 'view',
+      restoring: false,
+      view: { history: [{ action: { kind: 'school-move' } }] },
+    });
+    const stale = fakeSession({ ...initial, choices: [] });
+    const refuse = createExplorationExecutor(() => ({ status: 'ready', session: stale.session }), searching());
+    expect(create(refuse, { resume: [{ kind: 'choose-method', target: areaGoal, action: heronAction }] })).toMatchObject({
+      type: 'rejected',
+      reason: 'binding-changed',
+    });
+    expect(stale.session.choose).not.toHaveBeenCalled();
+  });
+
+  it('resolves proved outline focus and cancellation through the issued session handles', () => {
+    const node = { goal: handle('goal', 'proved'), quantity: areaGoal, status: 'proved' as const, children: [], replaceable: true };
+    const initial: SchoolView = {
+      ...schoolView({ status: 'complete', choices: [] }),
+      openGoals: [],
+      activeGoal: undefined,
+      outline: { root: node.goal, nodes: [node] },
+    };
+    const { session } = fakeSession(initial);
+    const execute = createExplorationExecutor(() => ({ status: 'ready', session }), searching());
+    create(execute);
+    expect(execute({ ...envelope, sequence: 2, type: 'focus', session: 'generic', state: 'root', goal: 'proved' }).type).toBe('view');
+    expect(session.view).toHaveBeenLastCalledWith(initial.state, node.goal);
+    expect(execute({ ...envelope, sequence: 3, type: 'adopt', session: 'generic', state: 'root', job: 1, proofs: [] }).type).toBe(
+      'adopted',
+    );
+    expect(session.view).toHaveBeenLastCalledWith(initial.state, node.goal);
+    expect(execute({ ...envelope, sequence: 4, type: 'focus', session: 'generic', state: 'root', goal: '' }).type).toBe('view');
+    expect(session.view).toHaveBeenLastCalledWith(initial.state);
+  });
+
+  it('keeps a saved replacement pending at a proved goal until a freshly adopted alternative is offered', () => {
+    const move = { ...heronAction, kind: 'school-move' as const },
+      node = {
+        goal: handle('goal', 'proved'),
+        quantity: areaGoal,
+        status: 'proved' as const,
+        children: [],
+      };
+    const initial: SchoolView = {
+      ...schoolView({ status: 'complete', choices: [] }),
+      openGoals: [],
+      activeGoal: undefined,
+      outline: { root: node.goal, nodes: [node] },
+    };
+    const { session, show } = fakeSession(initial);
+    const searchTools = searching(() => {
+      const next: SchoolView = {
+        ...initial,
+        outline: { root: node.goal, nodes: [{ ...node, replaceable: true }] },
+        choices: [{ ...schoolChoice('replacement', 'proved', move), kind: 'replace-method' }],
+      };
+      show(next);
+      return { ok: true, value: { view: next, adoption: { adopted: 1, refused: [], saturated: false } } };
+    });
+    const execute = createExplorationExecutor(() => ({ status: 'ready', session }), searchTools);
+    expect(create(execute, { resume: [{ kind: 'replace', target: areaGoal, action: move }] })).toMatchObject({
+      type: 'view',
+      restoring: true,
+      search: JOB,
+    });
+    expect(searchTools.job).toHaveBeenLastCalledWith(session, initial.state, areaGoal);
+    expect(session.choose).not.toHaveBeenCalled();
+    expect(execute({ ...envelope, sequence: 2, type: 'adopt', session: 'generic', state: 'root', job: 1, proofs: [PROOF] })).toMatchObject({
+      type: 'adopted',
+      restoring: false,
+    });
+    expect(session.choose).toHaveBeenCalledWith(initial.state, expect.objectContaining({ id: 'replacement' }));
+  });
 });

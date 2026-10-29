@@ -1,3 +1,4 @@
+import { encodeDocumentPayload, encodeReadableEnvelope } from '../app/documentPayload';
 import { appLocale } from '../i18n/locale';
 import { tr } from '../i18n/messages';
 /**
@@ -41,7 +42,7 @@ import {
   isCloudRevision,
   isCloudTimestamp,
 } from '../app/cloudLimits';
-import { envelopeDocument, type DocumentEnvelope } from '../app/document';
+import { envelopeDocument, type DocumentEnvelope, type ReadDocumentEnvelope } from '../app/document';
 import { parseDocument } from '../app/persist';
 import {
   isShareId,
@@ -81,11 +82,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * The client-side limit check is a courtesy, not protection: the server `413` is authoritative.
  * But giving the reason before sending is cheaper than uploading a megabyte for the same answer.
  */
-function toBody(envelope: DocumentEnvelope): DocumentBody {
+function toBody(envelope: ReadDocumentEnvelope): DocumentBody {
   try {
     // The size is measured on the compact form, but an object is what goes out: the payload was a
     // string only because Firestore does not store an array inside an array.
-    checkedCloudPayload(envelope.payload);
+    const payload = encodeReadableEnvelope(envelope).payload;
+    checkedCloudPayload(payload);
     return {
       documentId: checkedCloudDocumentId(envelope.documentId),
       revision: checkedCloudRevision(envelope.revision),
@@ -93,7 +95,7 @@ function toBody(envelope: DocumentEnvelope): DocumentBody {
       updatedAt: checkedCloudTimestamp(envelope.updatedAt, 'updatedAt'),
       source: envelope.source,
       title: checkedCloudTitle(envelope.title),
-      payload: envelope.payload,
+      payload,
     };
   } catch (error) {
     // A retry is pointless: the same body gives the same answer. The work stays on disk and the
@@ -157,7 +159,7 @@ export class HttpBackend implements CloudBackend {
     private readonly base: string = CLOUD_API_BASE,
   ) {}
 
-  async putScene(envelope: DocumentEnvelope, expected: CloudPrecondition): Promise<CloudWriteAck> {
+  async putScene(envelope: ReadDocumentEnvelope, expected: CloudPrecondition): Promise<CloudWriteAck> {
     const body = toBody(envelope);
     const answer = await this.send(`/scenes/${encodeURIComponent(body.documentId)}`, {
       method: 'PUT',
@@ -198,7 +200,7 @@ export class HttpBackend implements CloudBackend {
     return { seq: answer.seq, full: answer.full === true, changes, deleted, seenIds, unreadable };
   }
 
-  async putDraft(envelope: DocumentEnvelope, expected: CloudPrecondition): Promise<CloudWriteAck> {
+  async putDraft(envelope: ReadDocumentEnvelope, expected: CloudPrecondition): Promise<CloudWriteAck> {
     const body = toBody(envelope);
     const answer = await this.send('/draft', { method: 'PUT', headers: precondition(expected), body });
     return seqOf(answer, body.documentId);
@@ -218,7 +220,7 @@ export class HttpBackend implements CloudBackend {
 
   async publishShare(record: ShareRecord): Promise<void> {
     const shareId = checkedCloudShareId(record.shareId);
-    checkedCloudPayload(record.payload);
+    checkedCloudPayload(encodeDocumentPayload(record.payload));
     await this.send('/shares', {
       method: 'POST',
       body: {
@@ -227,7 +229,7 @@ export class HttpBackend implements CloudBackend {
         shareId,
         createdAt: checkedCloudTimestamp(record.createdAt, 'createdAt'),
         title: checkedCloudTitle(record.title),
-        payload: record.payload,
+        payload: encodeDocumentPayload(record.payload),
       },
     });
   }

@@ -18,7 +18,8 @@ describe('the trace method with the parallels a figure states', () => {
         const fig = fixture(id, params);
         const before = outcomes.stuck + outcomes.noStart;
         let cell = 0;
-        for (const triple of parallelTriples(fig, sweepSize(100, 220))) if (cell++ % HALVES_STATED === half) checkCell(fig, label, triple, outcomes);
+        for (const triple of parallelTriples(fig, sweepSize(100, 220)))
+          if (cell++ % HALVES_STATED === half) checkCell(fig, label, triple, outcomes);
         refusedOn.set(label, (refusedOn.get(label) ?? 0) + outcomes.stuck + outcomes.noStart - before);
       }, 240000);
     }

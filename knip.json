@@ -1,6 +1,26 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["scripts/*.mjs", "src/**/*.test.{ts,tsx}", "server/**/*.test.ts", "e2e/**/*.spec.ts", "playwright*.ts", "vitest.isolated.config.ts", "tools/solve/*.mjs", "src/solve/bench/corpus.ts", "src/solve/bench/coverage.ts"],
-  "project": ["src/**/*.{ts,tsx}", "server/**/*.ts", "e2e/**/*.ts", "scripts/*.mjs", "*.ts", "tools/solve/*.mjs"],
-  "ignoreBinaries": ["ffmpeg"]
+  "entry": [
+    "scripts/*.mjs",
+    "src/**/*.test.{ts,tsx}",
+    "server/**/*.test.ts",
+    "e2e/**/*.spec.ts",
+    "playwright*.ts",
+    "vitest.isolated.config.ts",
+    "tools/solve/*.mjs",
+    "src/solve/bench/corpus.ts",
+    "src/solve/bench/coverage.ts",
+    "src/solve/bench/gridCli.ts"
+  ],
+  "project": [
+    "src/**/*.{ts,tsx}",
+    "server/**/*.ts",
+    "e2e/**/*.ts",
+    "scripts/*.mjs",
+    "*.ts",
+    "tools/solve/*.mjs"
+  ],
+  "ignoreBinaries": [
+    "ffmpeg"
+  ]
 }

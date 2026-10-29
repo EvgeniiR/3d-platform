@@ -44,6 +44,7 @@ export function extendNativeSectionAreaRecipes(
   base: ProofSnapshot,
   context: ProofContext,
   corner: SectionPlanRecipe,
+  openMetricAreaCycles: readonly Cycle[] = [],
 ): readonly SectionPlanRecipe[] {
   const cap = sectionCapability(base);
   if (
@@ -59,6 +60,9 @@ export function extendNativeSectionAreaRecipes(
     Object.keys(corner.auxiliaries).length
   )
     return [];
+  // Ordinary enrolled corner consumers keep their boundary producer and open triangle goals.
+  // Native program/continuation consumers still request the closed compatibility language explicitly.
+  if (cap.orbit === 'box-corner-triangle' && openMetricAreaCycles.some((cycle) => sameCycle(cycle, corner.cycle))) return [];
   for (const [id, record] of Object.entries(base.planes))
     if (corner.planes[id] && stableKey(corner.planes[id]) !== stableKey(record)) return [];
   const s = new MetricSpine(base);

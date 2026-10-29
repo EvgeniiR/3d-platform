@@ -1,15 +1,17 @@
+import { isSchoolProofMove } from './schoolProofMoves';
 /**
- * Printed walkthrough steps of one published, independently checked ordinary school proof as guided-exploration macros.
- * A step is a macro because the proof is shown, performed and explained step by step; the step's own applications
- * stay inside it. The projection reads a finished checked proof and issues no proof or publication authority.
+ * Constructor and theorem moves of one independently checked ordinary school proof.
+ * Complete application bundles and ordered proof ports determine the moves; printed cards do not.
+ * The projection reads a finished checked proof and issues no proof or publication authority.
  */
-import { factKey, immutable, stableKey } from '../claim/identity';
+import { factKey, immutable, isImmutableData, stableKey } from '../claim/identity';
 import { valueFreeClaim, valueFreeKey } from '../claim/valueFree';
-import type { Application, Claim, EvidenceRef, ProofSnapshot, ReplayedProof, RuleBinding } from '../claim/types';
+import type { Application, Claim, EvidenceRef, ProofSnapshot, ReplayedProof, RuleBinding, RuleRegistry } from '../claim/types';
 import type { ExplorationMacro, ExplorationPort, ExplorationProjection } from './model';
 import { choiceTheorems } from './schoolProofTheorems';
 import {
   SCHOOL_PROOF_EXPLORATION_ACTIONS,
+  LEGACY_SCHOOL_PROOF_EXPLORATION_ACTIONS,
   type SchoolProofAction,
   type SchoolProofExplorationLanguage,
   type SchoolProofGoal,
@@ -23,9 +25,11 @@ export interface SchoolProofProjectionInput {
   readonly proof: ReplayedProof;
   readonly snapshot: ProofSnapshot;
   /** Printed step id to the applications that step owns (`SemanticProofDiagnostics.blocks`). */
-  readonly blocks: Readonly<Record<string, readonly string[]>>;
+  readonly blocks?: Readonly<Record<string, readonly string[]>>;
   /** The published steps in reading order. */
-  readonly stepIds: readonly string[];
+  readonly stepIds?: readonly string[];
+  /** Original theorem meaning separates a mathematical move from definition support; print metadata is ignored. */
+  readonly rules?: RuleRegistry;
   readonly maxMacros: number;
 }
 
@@ -37,13 +41,22 @@ function valueFreeBinding(binding: RuleBinding): RuleBinding {
   return binding.kind === 'section.kind-goal' ? { ...binding, value: 'polygon' } : binding;
 }
 /** Whether a claim names the point anywhere in its fields. */
-export function claimMentions(claim: Claim, point: string): boolean {
+function claimMentions(claim: Claim, point: string): boolean {
   const visit = (value: unknown): boolean =>
     value === point ||
     (Array.isArray(value) ? value.some(visit) : !!value && typeof value === 'object' && Object.values(value).some(visit));
   return visit(claim);
 }
-export const schoolGoalOf = (claim: Claim): SchoolProofGoal => ({ claim: valueFreeClaim(claim) });
+const goalDescriptors = new WeakMap<Claim, SchoolProofGoal>();
+export const schoolGoalOf = (claim: Claim): SchoolProofGoal => {
+  if (!isImmutableData(claim)) return { claim: valueFreeClaim(claim) };
+  let goal = goalDescriptors.get(claim);
+  if (!goal) {
+    goal = immutable({ claim: valueFreeClaim(claim) });
+    goalDescriptors.set(claim, goal);
+  }
+  return goal;
+};
 export const schoolGoalKey = (goal: SchoolProofGoal): string => factKey(goal.claim);
 
 /** The identity of one method choice: where it lands, which theorem and which binding of it. */
@@ -87,10 +100,42 @@ export function performsAction(regions: ReturnType<typeof actionRegions>, action
   return regions.get(`${action.rule}|${stableKey(action.binding)}`)?.targets.has(schoolGoalKey(action.target)) ?? false;
 }
 
+/** Explicit version-one bridge: only this entry interprets printed-step ownership. */
+export function projectPrintedSchoolProof(input: SchoolProofProjectionInput): SchoolProofProjectionResult {
+  return projectGroups(input, true);
+}
+
 export function projectSchoolProof(input: SchoolProofProjectionInput): SchoolProofProjectionResult {
+  if (!input.rules) return { status: 'unsupported', reason: 'missing-semantic-rule-metadata' };
+  const { proof } = input;
+  const metadata = new Map(input.rules.map((rule) => [rule.id, rule]));
+  if (proof.applications.some((app) => !metadata.has(app.rule))) return { status: 'unsupported', reason: 'unregistered-move-rule' };
+  const figure = (app: Application) => !app.premises.length && !app.introduces.length;
+  const anchors = proof.applications.filter((app) => !figure(app) && isSchoolProofMove(app, metadata.get(app.rule)!, proof.root.app));
+  const anchorIds = new Set(anchors.map((app) => app.id));
+  const apps = new Map(proof.applications.map((app) => [app.id, app]));
+  const owned = new Map<string, string>(),
+    groups = new Map(anchors.map((app) => [app.id, [] as string[]]));
+  const take = (app: Application, owner: string) => {
+    if (figure(app) || owned.has(app.id) || (anchorIds.has(app.id) && app.id !== owner)) return;
+    app.premises.forEach((ref) => {
+      const parent = apps.get(ref.app);
+      if (parent) take(parent, owner);
+    });
+    owned.set(app.id, owner);
+    groups.get(owner)!.push(app.id);
+  };
+  anchors.forEach((app) => take(app, app.id));
+  if (proof.applications.some((app) => !figure(app) && !owned.has(app.id)))
+    return { status: 'unsupported', reason: 'unowned-semantic-support' };
+  return projectGroups({ ...input, blocks: Object.fromEntries(groups), stepIds: anchors.map((app) => app.id) }, false);
+}
+
+function projectGroups(input: SchoolProofProjectionInput, legacy: boolean): SchoolProofProjectionResult {
   const unsupported = (reason: string): SchoolProofProjectionResult => ({ status: 'unsupported', reason });
   try {
-    const { proof, snapshot, blocks } = input;
+    const { proof, snapshot } = input;
+    const blocks = input.blocks ?? {};
     if (proof.snapshot !== snapshot.id || proof.context.method !== 'synthetic') return unsupported('source-or-context');
     if (proof.applications.length > MAX_APPLICATIONS) return unsupported('projection-capacity');
     const apps = new Map<string, Application>(proof.applications.map((app) => [app.id, app]));
@@ -107,7 +152,7 @@ export function projectSchoolProof(input: SchoolProofProjectionInput): SchoolPro
     for (const fact of Object.values(snapshot.sources)) givenClaims.set(factKey(fact.claim), fact.claim);
 
     const position = new Map(proof.applications.map((app, index) => [app.id, index]));
-    const order = new Map(input.stepIds.map((id, index) => [id, index]));
+    const order = new Map((input.stepIds ?? []).map((id, index) => [id, index]));
     const stepOf = new Map<string, number>();
     for (const [id, owned] of Object.entries(blocks)) {
       const index = order.get(id);
@@ -129,10 +174,14 @@ export function projectSchoolProof(input: SchoolProofProjectionInput): SchoolPro
 
     // Source side conditions and cross-step boundaries.
     const steps = [...new Set(stepOf.values())].sort((a, b) => a - b);
+    const orderedInputs = new Map<number, ExplorationPort[]>();
+    const inputRoles = new Map<number, { consumer: string; role: number; port: ExplorationPort }[]>();
     const consumed = new Map<number, Map<string, ExplorationPort>>(),
       required = new Map<number, Map<string, ExplorationPort>>(),
       sources = new Map<number, Map<string, { readonly source: string; readonly claim: Claim }>>();
     for (const step of steps) {
+      orderedInputs.set(step, []);
+      inputRoles.set(step, []);
       consumed.set(step, new Map());
       required.set(step, new Map());
       sources.set(step, new Map());
@@ -150,7 +199,9 @@ export function projectSchoolProof(input: SchoolProofProjectionInput): SchoolPro
       const best = earliest.get(ref.fact);
       if (!best || before(ref, best)) earliest.set(ref.fact, ref);
     }
-    const canonical = (ref: EvidenceRef) => earliest.get(ref.fact) ?? ref;
+    // Semantic moves retain the exact producer of each ordered port. The legacy
+    // projector keeps its historical earliest-producer convention only for v1 restoration.
+    const canonical = (ref: EvidenceRef) => (legacy ? (earliest.get(ref.fact) ?? ref) : ref);
     const rootPort = port(canonical(proof.root));
     consumed.get(stepOf.get(rootPort.ref.app)!)!.set(`${rootPort.ref.app}.${rootPort.ref.output}`, rootPort);
     // A point the proof builds is announced by the first output of its introduction that names it. That claim is a
@@ -180,7 +231,7 @@ export function projectSchoolProof(input: SchoolProofProjectionInput): SchoolPro
     const givens = new Map<string, Claim>();
     for (const app of regular) {
       const step = stepOf.get(app.id)!;
-      for (const original of app.premises) {
+      for (const [role, original] of app.premises.entries()) {
         const ref = canonical(original),
           premise = port(ref),
           producer = apps.get(ref.app)!;
@@ -198,6 +249,8 @@ export function projectSchoolProof(input: SchoolProofProjectionInput): SchoolPro
         if (from === step) continue;
         consumed.get(from)!.set(`${ref.app}.${ref.output}`, premise);
         required.get(step)!.set(`${ref.app}.${ref.output}`, premise);
+        orderedInputs.get(step)!.push(premise);
+        inputRoles.get(step)!.push({ consumer: app.id, role, port: premise });
       }
     }
 
@@ -214,7 +267,7 @@ export function projectSchoolProof(input: SchoolProofProjectionInput): SchoolPro
         (a, b) => position.get(a.ref.app)! - position.get(b.ref.app)! || a.ref.output - b.ref.output,
       );
       if (!produces.length) return unsupported('step-without-conclusion');
-      const requires = [...required.get(step)!.values()],
+      const requires = legacy ? [...required.get(step)!.values()] : orderedInputs.get(step)!,
         sourceRequires = [...sources.get(step)!.values()];
       for (const premise of requires) goalFor(premise.claim);
       const seen = new Set<string>();
@@ -226,7 +279,7 @@ export function projectSchoolProof(input: SchoolProofProjectionInput): SchoolPro
         const stepApps = regular.filter((app) => stepOf.get(app.id) === step);
         const introduced = [...(introducedBy.get(step) ?? [])];
         const action: SchoolProofAction = {
-          kind: 'school-step',
+          kind: legacy ? 'school-step' : 'school-move',
           rule: owner.rule,
           binding: valueFreeBinding(owner.binding),
           target: goals[target],
@@ -241,6 +294,20 @@ export function projectSchoolProof(input: SchoolProofProjectionInput): SchoolPro
             produces,
             applications: stepApps.map((app) => app.id),
             selectedOutput: produced.ref,
+            ...(!legacy
+              ? {
+                  roles: {
+                    inputs: inputRoles.get(step)!,
+                    outputs: stepApps.flatMap((app) =>
+                      app.outputs.map((claim, output) => ({
+                        producer: app.id,
+                        output,
+                        port: { ref: { app: app.id, output, fact: factKey(claim) }, claim },
+                      })),
+                    ),
+                  },
+                }
+              : {}),
             ...(introduced.length ? { introduces: introduced } : {}),
             basis: choiceTheorems(owner, stepApps, new Set(produces.map((entry) => entry.ref.app))),
           } satisfies SchoolProofMacro),
@@ -250,7 +317,7 @@ export function projectSchoolProof(input: SchoolProofProjectionInput): SchoolPro
     if (macros.length > input.maxMacros) return unsupported('macro-budget');
     return immutable({
       status: 'projected',
-      profile: SCHOOL_PROOF_EXPLORATION_ACTIONS,
+      profile: legacy ? LEGACY_SCHOOL_PROOF_EXPLORATION_ACTIONS : SCHOOL_PROOF_EXPLORATION_ACTIONS,
       world: stableKey(proof.applications.map((app) => app.id)),
       rootGoal: goalFor(root.claim),
       rootOutput: proof.root,

@@ -1,18 +1,13 @@
 /** Finite inverse-dimension spines; patterns request evidence, never its numeric value. */
 import { RAD_ZERO } from '../../math/rad';
 import type { Claim, FigureSource, RuleBinding } from '../claim/types';
-import { boxAxes, boxAxisDirectedEdges, inverseBoxInputs } from '../rules/inverseDimensions';
-import { orthogonal } from '../rules/pilotIncidence';
+import { boxAxisDirectedEdges, inverseBoxEdgeRoles } from '../rules/inverseDimensions';
 
 export function inverseBoxDemands(figure: FigureSource | undefined): readonly { binding: RuleBinding; facts: readonly Claim[] }[] {
   if (figure?.kind !== 'box' || figure.mode === 'edges') return [];
-  const [x, y, z] = boxAxes(figure);
-  const facts: Claim[] = [
-    orthogonal(x, y),
-    orthogonal(x, z),
-    orthogonal(y, z),
-    ...inverseBoxInputs(figure).map((segment) => ({ kind: 'length-sq' as const, segment, value: RAD_ZERO })),
-  ];
+  const facts: readonly Claim[] = inverseBoxEdgeRoles(figure).map((role) =>
+    role.kind === 'length-sq' ? { ...role, value: RAD_ZERO } : role,
+  ) as readonly Claim[];
   const result: { binding: RuleBinding; facts: readonly Claim[] }[] = [
     { binding: { kind: 'definition.box', source: 'figure' }, facts: [] },
     ...([0, 1, 2] as const)

@@ -168,8 +168,10 @@ describe('checked division-pair fragments', () => {
       expect(fragment.lines[0]).not.toContain('\\overline{AA}');
       expect(fragment.lines.at(-1)).toBe('AF=3');
     }
-    // AB itself is already the required length premise; it cannot create a self-dependent DAG.
-    expect(() => fixture('-1/2', '3/2', false, 'A', 'B')).toThrow('Conclusion depends on itself');
+    // Repeating the stated carrier length is redundant but remains an acyclic proof.
+    const whole = fixture('-1/2', '3/2', false, 'A', 'B');
+    expect(whole.app.outputs.at(-1)).toMatchObject({ kind: 'length-sq', segment: ['A', 'B'] });
+    expect(render(whole).lines.at(-1)).toBe('AB=2');
   });
   it('keeps fractional and radical substitutions within the row and note budgets', () => {
     for (const scale of ['1/3', 'sqrt(2)/3', '1+sqrt(2)']) {

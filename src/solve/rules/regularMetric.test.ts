@@ -178,7 +178,7 @@ describe('regular polygon metric rules', () => {
           }
   });
   it('introduces finite signed division definitions only after their auxiliary parents are established', () => {
-    for (const t of ['-2', '-1/2', '0', '1/3', '1', 'sqrt(2)', '7/2']) {
+    for (const t of ['-2', '-1/2', '0', '1/3', '1', '7/2']) {
       const f = fixture(3, 'sqrt(2)');
       const point = f.add({ kind: 'division', a: f.cycle[0], b: f.midpoint, t: q(t) });
       const binding: RuleBinding = { kind: 'construction.division', point, a: f.cycle[0], b: f.midpoint, t: q(t) };
@@ -188,6 +188,14 @@ describe('regular polygon metric rules', () => {
         constructionDivision.check(f.snapshot(), { ...binding, t: q('9') }, [div(f.midpoint, f.cycle[1], f.cycle[2], '1/2')]),
       ).toBeNull();
     }
+    const f = fixture(3, 'sqrt(2)');
+    const definition = { kind: 'division', a: f.cycle[0], b: f.midpoint, t: q('sqrt(2)') } as const;
+    const point = f.add(definition);
+    expect(
+      constructionDivision.check(f.snapshot(), { ...definition, kind: 'construction.division', point }, [
+        div(f.midpoint, f.cycle[1], f.cycle[2], '1/2'),
+      ]),
+    ).toBeNull();
   });
   it('independently replays centre/radius provenance through both point introductions', () => {
     const f = fixture(3, 'sqrt(2)'),

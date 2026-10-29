@@ -2,7 +2,7 @@
 import { RAD_ONE, RAD_ZERO, radEq, radSign, radSub } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import type { Claim, Cycle, LineRef, RuleBinding, Square } from '../claim/types';
-import { definitionBox, definitionPrism } from '../rules/definitionBoxPrism';
+import { bindSourceDeclarationPlanes, definitionBox, definitionPrism, sourceDeclarationPlanes } from '../rules/definitionBoxPrism';
 import { definitionRegularBase } from '../rules/definitionRegular';
 import { definitionGeneralBase, definitionGeneralExtrusion } from '../rules/generalDefinitions';
 import { sectionShape } from '../rules/sectionShapes';
@@ -26,7 +26,7 @@ function shape(g: TraceBoundaryBuilder, face: Square): Shape | null {
     }
     const definitions = [definitionBox, definitionPrism, definitionGeneralBase, definitionGeneralExtrusion];
     for (const rule of definitions) {
-      const binding = { kind: rule.id, source: 'figure' } as RuleBinding;
+      const binding = bindSourceDeclarationPlanes(g.s.snapshot, { kind: rule.id, source: 'figure' } as RuleBinding);
       const checked = rule.check(g.s.snapshot, binding, []);
       if (checked) {
         g.s.add(binding);
@@ -34,7 +34,12 @@ function shape(g: TraceBoundaryBuilder, face: Square): Shape | null {
       }
     }
     for (const cycle of g.native.filter((f) => f.length === 4)) {
-      const binding = { kind: 'definition.regular-base' as const, source: 'figure' as const, cycle };
+      const binding = {
+        kind: 'definition.regular-base' as const,
+        source: 'figure' as const,
+        cycle,
+        planes: sourceDeclarationPlanes(g.s.snapshot),
+      };
       const checked = definitionRegularBase.check(g.s.snapshot, binding, []);
       if (checked) {
         g.s.add(binding);

@@ -14,7 +14,7 @@ function skew(t = '1/2', reverse = false) {
   return assembleSolveInput({ scene, slots: reverse ? { l1: ['M', 'D'], l2: ['N', 'A'] } : { l1: ['A', 'N'], l2: ['D', 'M'] } });
 }
 
-describe('finite P1 position recipes before search', () => {
+describe('source-owned qualitative roles before common search', () => {
   it('matches equal signed pyramid shares and opposite base edges with actual reversed source definitions', () => {
     for (const [t, reversedT] of [
       ['1/3', '2/3'],
@@ -38,18 +38,18 @@ describe('finite P1 position recipes before search', () => {
           );
           expect(task.status).toBe('ready');
           if (task.status !== 'ready') throw new Error(task.status);
-          const { recipe, snapshot } = task.plans[0];
-          expect(recipe.id).toBe('position.division-parallel');
-          expect(recipe.auxiliaries).toEqual({});
-          expect(recipe.ruleIds).toEqual(
-            expect.arrayContaining([
-              'section.thales-converse',
-              'regular.parallel-chords',
-              'parallel.transitive',
-              'position.division-outside',
-            ]),
+          expect(task.plans).toEqual([]);
+          expect(task.source.sources['definition.N'].claim).toMatchObject({ kind: 'division', point: 'N', a: b, b: 'S' });
+          const outcome = solvePosition(
+            'prove-lines-parallel',
+            assembleSolveInput({ scene, slots: exchange ? { l1: opposite.reverse(), l2: ['N', 'M'] } : { l1: ['M', 'N'], l2: opposite } }),
+            { rules: POSITION_ADAPTER_RULES },
           );
-          expect(snapshot.sources['definition.N'].claim).toMatchObject({ kind: 'division', point: 'N', a: b, b: 'S' });
+          expect(outcome.status).toBe('proved');
+          if (outcome.status !== 'proved') throw new Error(outcome.status);
+          expect(outcome.proof.applications.flatMap((app) => app.introduces)).toEqual([]);
+          expect(outcome.proof.applications.some((app) => app.rule === 'section.thales-converse')).toBe(true);
+          expect(outcome.proof.applications.some((app) => app.rule === 'position.parallel-lines')).toBe(true);
         }
     for (const t of ['1', '2/3']) {
       const scene = templateScene('pyramid', { n: '4', a: '6', h: '5' });
@@ -59,15 +59,14 @@ describe('finite P1 position recipes before search', () => {
       );
       const input = assembleSolveInput({ scene, slots: { l1: ['M', 'N'], l2: ['C', 'D'] } });
       if (t === '2/3') {
-        // MN is not parallel to CD: no recipe applies.
+        // The false strict goal is refused before discovery.
         expect(preparePosition('prove-lines-parallel', input).status).toBe('outside-framework');
         continue;
       }
-      // Share 1 puts M, N on the base vertices A, B: the native division recipe does not apply to this endpoint
-      // identity, and only the goal-driven position proof serves AB parallel to CD.
+      // Share 1 keeps the authored endpoint identities and derives their checked carrier incidences.
       const task = preparePosition('prove-lines-parallel', input);
       if (task.status !== 'ready') throw new Error(task.status);
-      expect(task.plans.every((plan) => plan.recipe.id.startsWith('goal.position.'))).toBe(true);
+      expect(task.plans).toEqual([]);
       const outcome = solvePosition('prove-lines-parallel', input, { rules: POSITION_ADAPTER_RULES });
       expect(outcome.status).toBe('proved');
       if (outcome.status !== 'proved') throw new Error(outcome.status);
@@ -80,12 +79,14 @@ describe('finite P1 position recipes before search', () => {
         const task = preparePosition('prove-lines-skew', skew(t, reverse));
         expect(task.status).toBe('ready');
         if (task.status !== 'ready') throw new Error(task.status);
-        expect(task.plans[0].recipe.id).toBe('position.division-skew');
-        expect(task.plans[0].recipe.auxiliaries).toEqual({});
-        expect(task.plans[0].snapshot.sources['definition.N'].origin).toEqual({ kind: 'point-definition', point: 'N' });
-        expect(task.plans[0].snapshot.points.N.name).toBe('TeacherN');
-        expect(task.plans[0].recipe.ruleIds).toContain('section.noncollinear-transfer');
-        expect(task.plans[0].recipe.ruleIds).toContain('position.native-outside');
+        expect(task.plans).toEqual([]);
+        expect(task.source.sources['definition.N'].origin).toEqual({ kind: 'point-definition', point: 'N' });
+        expect(task.source.points.N.name).toBe('TeacherN');
+        const outcome = solvePosition('prove-lines-skew', skew(t, reverse), { rules: POSITION_ADAPTER_RULES });
+        expect(outcome.status).toBe('proved');
+        if (outcome.status !== 'proved') throw new Error(outcome.status);
+        expect(outcome.proof.applications.flatMap((app) => app.introduces)).toEqual([]);
+        expect(outcome.proof.applications.some((app) => app.rule === 'position.native-outside')).toBe(true);
       }
     expect(preparePosition('prove-lines-skew', skew('1'))).toEqual({ status: 'outside-framework', reason: 'configuration' });
   });
@@ -102,12 +103,18 @@ describe('finite P1 position recipes before search', () => {
           );
         expect(task.status).toBe('ready');
         if (task.status !== 'ready') throw new Error(task.status);
-        const { recipe } = task.plans[0];
-        expect(recipe.id).toBe('position.crossing-diagonals');
-        expect(Object.values(recipe.auxiliaries)).toHaveLength(1);
-        expect(Object.values(recipe.auxiliaries)[0].definition.kind).toBe('midpoint');
-        expect(recipe.ruleIds).toContain('section.diagonal-midpoints');
-        expect(recipe.ruleIds).not.toContain('construction.line-intersection');
+        expect(task.plans).toEqual([]);
+        const outcome = solvePosition(
+          'lines-position',
+          assembleSolveInput({ scene, slots: reverse ? { l1: [...l2].reverse(), l2: [...l1].reverse() } : { l1: [...l1], l2: [...l2] } }),
+          { rules: POSITION_ADAPTER_RULES },
+        );
+        expect(outcome.status).toBe('proved');
+        if (outcome.status !== 'proved') throw new Error(outcome.status);
+        expect(outcome.proof.applications.flatMap((app) => app.introduces)).toHaveLength(1);
+        expect(outcome.proof.applications.some((app) => app.rule === 'construction.midpoint')).toBe(true);
+        expect(outcome.proof.applications.some((app) => app.rule === 'section.diagonal-midpoints')).toBe(true);
+        expect(outcome.proof.applications.some((app) => app.rule === 'construction.line-intersection')).toBe(false);
       }
   });
 });

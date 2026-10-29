@@ -91,10 +91,11 @@ export class TraceBoundaryBuilder {
     const definition = this.s.snapshot.points[point]?.definition;
     if (definition?.kind === 'line-intersection' && [definition.first, definition.second].some((l) => sameLine(l, carrier))) return;
     if (definition?.kind === 'parallel-intersection' && sameLine(definition.carrier, carrier)) return;
-    const d = this.share(point, ...carrier);
-    this.online(carrier[0], carrier);
-    this.online(carrier[1], carrier);
-    this.s.add({ kind: 'incidence.affine', point, carrier: { kind: 'line', line: carrier } }, [d, ...carrier.map((p) => on(p, carrier))]);
+    const d = this.shares.get(point);
+    if (!d || !sameLine([d.a, d.b], carrier)) throw Error('A trace incidence needs a retained division');
+    this.online(d.a, carrier);
+    this.online(d.b, carrier);
+    this.s.add({ kind: 'incidence.affine', point, carrier: { kind: 'line', line: carrier } }, [d, on(d.a, carrier), on(d.b, carrier)]);
   }
   /** The plane through `triple`, whose three points are members by the plane's own definition. */
   carry(triple: Triple): string {
@@ -266,7 +267,7 @@ export class TraceBoundaryBuilder {
       const inside = triangle.filter(supported);
       if (inside.length !== 2) continue;
       const outside = triangle.find((p) => !inside.includes(p))!,
-        d = this.shares.get(outside),
+        d = this.native.flat().includes(outside) ? undefined : this.shares.get(outside),
         plane = this.facePlane(f);
       if (d && !f.includes(d.a) && !f.includes(d.b)) {
         const carrier = line(d.a, d.b);
@@ -484,7 +485,7 @@ export class TraceBoundaryBuilder {
     this.s.add({ kind: 'section.boundary', plane: this.question.plane, cycle, placements, faces }, [
       ...cycle.map((p) => member(p, this.question.plane)),
       ...cycle.flatMap((p) => [
-        ...(this.shares.has(p) ? [this.shares.get(p)!] : []),
+        ...(this.shares.has(p) && !this.native.flat().includes(p) ? [this.shares.get(p)!] : []),
         ...this.goals.filter((goal) => goal.point === p).map((goal) => on(p, goal.edge)),
       ]),
       nc([cycle[0], cycle[1], cycle[2]]),

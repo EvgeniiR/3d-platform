@@ -1,4 +1,3 @@
-import { finalizeCachedCompetition } from '../claim/competition.testSupport';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addPoint } from '../../model/sceneObjects';
 import { templateScene } from '../../test/scenes';
@@ -7,10 +6,10 @@ import { SYMBOL_SCALE } from '../../math/dimension';
 import { radDiv, radEq, radSub, radSquare } from '../../math/rad';
 import { vDot, vSub } from '../../math/vec3';
 import { setAppLocale } from '../../i18n/locale';
-import { replay } from '../claim/replay';
+import { replay, searchLimits } from '../claim/replay';
 import { application, candidate, ref } from '../claim/core.testSupport';
 import { factKey, freezeSnapshot } from '../claim/identity';
-import * as competition from '../claim/competition';
+import * as ordinary from '../claim/ordinaryFamily';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import type { Application, Claim, SearchLimits } from '../claim/types';
 import { NOTE_BUDGET, type SolveInput } from '../types';
@@ -20,9 +19,9 @@ import { pointLineGoalPolicy, solvePointLine, solvePreparedPointLine, type Point
 import { POINT_LINE_RENDER_POLICY } from './renderPolicy';
 import * as templates from './templates';
 
-function input(point: string, line: string[] = ['B', 'C']): SolveInput {
+function input(point: string, line: string[] = ['B', 'C'], edge = '4'): SolveInput {
   return {
-    ...assembleSolveInput({ scene: templateScene('cube', { a: '4' }), slots: { point: [point], line } }),
+    ...assembleSolveInput({ scene: templateScene('cube', { a: edge }), slots: { point: [point], line } }),
     method: 'synthetic',
     scale: SYMBOL_SCALE,
   };
@@ -53,9 +52,18 @@ function squaredDistance(value: SolveInput) {
 
 describe('standalone point-line assembly', () => {
   let positive: ReturnType<typeof proved>, zero: ReturnType<typeof proved>;
+  let diagnostics: ordinary.OrdinaryFamilyDiagnostics;
   beforeAll(() => {
-    positive = proved(solvePointLine(input('A1'), { rules: POINT_LINE_RULES }));
-    zero = proved(solvePointLine(input('A', ['A', 'B']), { rules: POINT_LINE_RULES }));
+    const execute = vi.spyOn(ordinary, 'solveOrdinaryFamily');
+    try {
+      positive = proved(solvePointLine(input('A1'), { rules: POINT_LINE_RULES }));
+      const checked = execute.mock.results[0];
+      if (checked.type !== 'return') throw Error('The common executor did not return');
+      diagnostics = checked.value.ordinary;
+      zero = proved(solvePointLine(input('A', ['A', 'B']), { rules: POINT_LINE_RULES }));
+    } finally {
+      execute.mockRestore();
+    }
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -138,22 +146,42 @@ describe('standalone point-line assembly', () => {
 
   it('passes the same policy, explicit context, original authority and exact identity reader to the one executor', () => {
     const task = ready(input('A1'));
-    const execute = vi.spyOn(competition, 'compete').mockImplementation((request) => finalizeCachedCompetition(request, positive));
+    const execute = vi.spyOn(ordinary, 'solveOrdinaryFamily');
     solvePreparedPointLine(task, { rules: POINT_LINE_RULES });
     expect(execute).toHaveBeenCalledOnce();
     const request = execute.mock.calls[0][0];
     expect(request.authority).toBe(FIGURE_AUTHORITY);
-    expect(request.context).toBe(task.context);
-    expect(request.renderPolicy).toBe(POINT_LINE_RENDER_POLICY);
+    expect(request.task).toBe(task.ordinary);
+    expect(request.task.context).toBe(task.context);
+    expect(request.task.owner).toBe('ordinary.point-line.v1');
+    expect(request.goalPolicy(positive.snapshot).accept(positive.snapshot, positive.proof)).toBe(true);
+    expect(request.renderPolicy(positive.snapshot)).toBe(POINT_LINE_RENDER_POLICY);
     const root = positive.proof.applications.find((app) => app.id === positive.proof.root.app)!.outputs[positive.proof.root.output];
-    expect(request.readValue(request.plans[0], root)).toEqual(positive.value);
+    expect(request.readValue(root)).toEqual(positive.value);
     if (root.kind !== 'distance-to-line-sq') throw new Error('Expected checked line distance');
-    expect(request.readValue(request.plans[0], { ...root, point: 'D1' })).toBeNull();
-    expect(request.readValue(request.plans[0], { ...root, line: ['A', 'B'] })).toBeNull();
+    expect(request.readValue({ ...root, point: 'D1' })).toBeNull();
+    expect(request.readValue({ ...root, line: ['A', 'B'] })).toBeNull();
   });
 
   it('retains checked attempts when all final presentations fail', () => {
-    vi.spyOn(competition, 'compete').mockImplementation((request) => finalizeCachedCompetition(request, positive));
+    vi.spyOn(ordinary, 'solveOrdinaryFamily').mockImplementation((request) => {
+      try {
+        return {
+          ...positive,
+          ordinary: diagnostics,
+          finalized: request.finalize(positive.snapshot, positive.proof, positive.renderPlan),
+        };
+      } catch (error) {
+        return {
+          status: 'not-found',
+          reason: 'presentation',
+          attempts: positive.attempts,
+          stats: positive.stats,
+          ordinary: diagnostics,
+          finalizationRejected: [{ plan: request.task.owner, root: positive.proof.root, error: String(error) }],
+        };
+      }
+    });
     vi.spyOn(templates, 'renderPointLineSolution').mockImplementation(() => {
       throw new Error('Injected presentation failure');
     });
@@ -165,15 +193,18 @@ describe('standalone point-line assembly', () => {
   });
 
   it('retains a bounded failure and the executor quota allocation without a second search', () => {
-    const task = ready(input('A1')),
+    const task = ready(input('A1', ['B', 'C'], '5')),
       limits: Partial<SearchLimits> = { proposals: 0 };
-    const execute = vi.spyOn(competition, 'compete');
+    const execute = vi.spyOn(ordinary, 'solveOrdinaryFamily');
     const result = solvePreparedPointLine(task, { rules: POINT_LINE_RULES, limits });
     expect(result.status).toBe('not-found');
     if (result.status !== 'not-found') throw new Error(result.status);
     expect(result.reason).toBe('budget');
     expect(execute).toHaveBeenCalledOnce();
-    expect(result.attempts.every((attempt) => attempt.allocatedLimits.auxiliaries === 3)).toBe(true);
+    expect(execute.mock.calls[0][0].limits).toBe(limits);
+    expect(result.attempts).toHaveLength(1);
+    expect(result.attempts[0].id).toBe(task.ordinary.owner);
+    expect(result.attempts[0].allocatedLimits.auxiliaries).toBe(searchLimits().auxiliaries);
     expect(result.attempts.reduce((total, attempt) => total + attempt.allocatedLimits.proposals, 0)).toBe(0);
     expect(result.stats.caps).toContain('proposals');
   });

@@ -55,12 +55,18 @@ describe('section theorem registry', () => {
         expect(prepared.context).toEqual({ method, chapter: 'planimetry', allowBeyondSyllabus: false });
         expect(prepared.plans.length).toBeGreaterThan(0);
         expect(new Set(prepared.plans.map((plan) => plan.recipe.id)).size).toBe(prepared.plans.length);
-        const { recipe, snapshot, limits } = prepared.plans[0];
+        const { recipe, snapshot, limits } = prepared.plans.find((plan) =>
+          orbit === 'box-corner-triangle' ? !!plan.goalGraph : plan.recipe.id === `section.native.${orbit}.corners.area`,
+        )!;
         expect(SECTION_AUTHORITY.validate(snapshot)).toBe(true);
         expect(recipe.question).toEqual(prepared.question);
         expect(limits).toEqual({ goalCorners: 0, auxiliaries: 8 });
         expect(recipe.goalCorners).toEqual([]);
-        expect(Object.keys(recipe.auxiliaries)).toHaveLength(orbit === 'pyramid12-axial-triangle' ? 1 : 0);
+        expect(Object.keys(recipe.auxiliaries)).toHaveLength(
+          orbit === 'pyramid12-axial-triangle' || orbit === 'box-edge-point-triangle' ? 1 : 0,
+        );
+        if (orbit === 'box-edge-point-triangle')
+          expect(Object.values(recipe.auxiliaries).map((record) => record.definition)).toEqual([{ kind: 'midpoint', a: 'B', b: 'D' }]);
         expect(recipe.traceEvents).toHaveLength(recipe.cycle.length);
         expect(recipe.ruleIds.every((id) => SECTION_RULES.some((rule) => rule.id === id))).toBe(true);
         expect(recipe.demands.some((d) => d.binding.kind === 'section.area-goal')).toBe(true);

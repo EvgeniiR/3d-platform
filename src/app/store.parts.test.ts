@@ -150,7 +150,7 @@ describe('volume target persistence boundary', () => {
     expect(restored.activeSlot).toBeNull();
     expect(restored.hideAnswer).toBe(true);
     expect(canonicalDocument(toDocumentState(restored))).toEqual(canonicalDocument(parsed.document));
-    expect(DOCUMENT_VERSION).toBe(30);
+    expect(parsed.document.version).toBe(DOCUMENT_VERSION);
   });
 
   it('migrates v23 without rewriting old lesson fields and rejects a newer format', () => {

@@ -5,7 +5,10 @@ import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import type { SolveInput } from '../types';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
-import { prepareAngle } from './prepare';
+import { templateScene } from '../../test/scenes';
+import { stableKey } from '../claim/identity';
+import { withCompetitionScope } from '../claim/competitionScope';
+import { prepareAngle, prepareAngleSource } from './prepare';
 import type { AngleKind } from './types';
 
 function book(id: string): { kind: AngleKind; input: SolveInput } {
@@ -21,6 +24,28 @@ function book(id: string): { kind: AngleKind; input: SolveInput } {
 }
 
 describe('angle preparation admission boundary', () => {
+  it('keeps authenticated source admission independent of the requested proof language', () => {
+    const input = {
+      ...assembleSolveInput({
+        scene: templateScene('pyramid', { n: '4', a: '6', h: '4' }),
+        taskKind: 'angle-planes',
+        slots: { plane1: ['S', 'A', 'B'], plane2: ['A', 'B', 'C'] },
+      }),
+      method: 'synthetic' as const,
+    };
+    const source = prepareAngleSource('angle-planes', input);
+    if (source.status !== 'ready') throw Error(source.reason);
+    const prepared = withCompetitionScope({ id: 'materialized-angle-source-contract', proofLanguage: 'full-cooutput-ancestor-v1' }, () =>
+      prepareAngle('angle-planes', input),
+    );
+    expect(prepared.status).toBe('ready');
+    if (prepared.status !== 'ready') throw Error(prepared.reason);
+    const snapshot = prepared.incremental!.source;
+    expect(snapshot.admission?.lifecycle).toBe('definition-arena-v1');
+    expect(stableKey(snapshot.admission)).toBe(stableKey(source.base.admission));
+    expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
+    for (const [point, record] of Object.entries(source.base.points)) expect(snapshot.points[point]).toEqual(record);
+  });
   it.each(['cube-midpoint-angle', 'school-box-diagonal-base', 'cube-planes-angle', 'school-octahedron-obtuse-dihedral'])(
     'prepares %s from immutable original source and keeps target plane spelling',
     (id) => {
@@ -30,18 +55,18 @@ describe('angle preparation admission boundary', () => {
       expect(prepared.status).toBe('ready');
       if (prepared.status !== 'ready') throw Error(prepared.reason);
       expect(prepared.context).toEqual({ chapter: input.chapter, method: 'synthetic', allowBeyondSyllabus: false });
-      expect(prepared.plans.length).toBeGreaterThan(0);
+      expect(prepared.incremental?.source).toBeDefined();
       expect(Object.isFrozen(prepared)).toBe(true);
-      for (const plan of prepared.plans) {
-        expect(FIGURE_AUTHORITY.validate(plan.snapshot)).toBe(true);
-        expect(plan.snapshot.admission!.scene).toEqual(before);
-        expect(Object.isFrozen(plan.snapshot.admission!.scene)).toBe(true);
+      for (const snapshot of [prepared.incremental!.source]) {
+        expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
+        expect(snapshot.admission!.scene).toEqual(before);
+        expect(Object.isFrozen(snapshot.admission!.scene)).toBe(true);
         for (const field of ['plane', 'plane1', 'plane2']) {
           if (!input.slots[field]) continue;
           const points = input.slots[field].map((point) => point.id);
-          expect(
-            Object.values(plan.snapshot.planes).some((plane) => 'triple' in plane && plane.displayOrder?.join() === points.join()),
-          ).toBe(true);
+          expect(Object.values(snapshot.planes).some((plane) => 'triple' in plane && plane.displayOrder?.join() === points.join())).toBe(
+            true,
+          );
         }
       }
       expect(input.scene).toEqual(before);

@@ -454,8 +454,8 @@ export class PointerController {
               : hit.kind === 'polyhedron'
                 ? { kind: 'polyhedron', id: hit.id }
                 : hit.kind === 'body'
-                ? { kind: 'body', id: hit.id }
-                : { kind: 'face', ids: hit.pointIds };
+                  ? { kind: 'body', id: hit.id }
+                  : { kind: 'face', ids: hit.pointIds };
     // The context action keeps the same location as ordinary placement, including
     // circle contours outside a supporting face. An existing point needs only its ID.
     const place: ScenePickHit | null = !hit

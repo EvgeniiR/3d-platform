@@ -1,3 +1,4 @@
+import { distancePlanDescriptor } from '../planning/goalPlan';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { DEEP, sweepSize } from '../../test/deep.testSupport';
 import { serialize } from 'node:v8';
@@ -20,6 +21,7 @@ import { ANGLE_RULES } from './registry';
 import { prepareAngle } from './prepare';
 import { solvePreparedAngle } from './solve';
 import { planLines } from './lineStrategies';
+import { incrementalAngleRoots } from '../rules/incrementalAngles';
 import { LINE_TEST_CONTEXT, LINE_TEST_RULES, proveLines } from './lineStrategies.testSupport';
 
 function expectSharedBounds(outcome: Extract<ReturnType<typeof solvePreparedAngle>, { status: 'proved' }>) {
@@ -144,8 +146,11 @@ describe('finite school line-angle recipes', () => {
 // These small semantic orbits are separate from the book matrix and retain every certificate.
 describe('native pedagogy reuse', () => {
   function native(result: ReturnType<typeof proveLines>) {
-    const reused = result.successes.find((attempt) => attempt.recipe.id === 'lines.reuse');
-    expect(reused, JSON.stringify(result.attempts.map((a) => ({ id: a.recipe.id, status: a.found.status })))).toBeDefined();
+    const reused = result.successes.find((attempt) => distancePlanDescriptor(attempt, 'angle').id === 'lines.reuse');
+    expect(
+      reused,
+      JSON.stringify(result.attempts.map((a) => ({ id: distancePlanDescriptor(a, 'angle').id, status: a.found.status }))),
+    ).toBeDefined();
     expect(new Set(result.recipes.map((recipe) => recipe.id)).size).toBe(result.recipes.length);
     expect(reused!.proof!.applications.some((app) => app.rule === 'construction.translation')).toBe(false);
     // Replay already checked the full DAG; each school premise is individually indispensable.
@@ -365,7 +370,7 @@ describe('native tetrahedron opposite-edge reuse', () => {
         second: LineRef = [names.get(two[0])!, names.get(two[1])!];
       const result = proveLines(scene, second, first);
       expect(result.recipes.map((recipe) => recipe.id)).toEqual(expect.arrayContaining(['lines.reuse']));
-      const attempt = result.successes.find((attempt) => attempt.recipe.id === 'lines.reuse')!;
+      const attempt = result.successes.find((attempt) => distancePlanDescriptor(attempt, 'angle').id === 'lines.reuse')!;
       expect(attempt).toBeDefined();
       expect(Object.keys(attempt.recipe.auxiliaries)).toHaveLength(1);
       verify(attempt, 6);
@@ -400,7 +405,7 @@ describe('native tetrahedron opposite-edge reuse', () => {
         def: ratio ? { kind: 'on-line', a, b, t: '1/2' } : { kind: 'midpoint', a, b },
       });
       const result = proveLines(scene, ['B', 'A'], ['D', 'C'], ['teacher-H']);
-      const attempt = result.successes.find((attempt) => attempt.recipe.id === 'lines.reuse')!;
+      const attempt = result.successes.find((attempt) => distancePlanDescriptor(attempt, 'angle').id === 'lines.reuse')!;
       expect(attempt).toBeDefined();
       expect(Object.keys(attempt.recipe.auxiliaries)).toHaveLength(0);
       expect(
@@ -443,37 +448,49 @@ describe('native tetrahedron opposite-edge reuse', () => {
     };
     const prepared = prepareAngle('angle-lines', input);
     if (prepared.status !== 'ready') throw Error(prepared.status);
-    expect(prepared.plans.some(({ recipe }) => recipe.demands.some(({ binding }) => binding.kind === 'metric.isosceles-altitude'))).toBe(
-      true,
-    );
-    expect(prepared.plans.some(({ recipe }) => recipe.demands.some(({ binding }) => binding.kind === 'construction.translation'))).toBe(
-      true,
-    );
+    const proposals = planLines({ base: prepared.incremental!.source, question: prepared.question, context: prepared.context });
+    expect(proposals.some((proposal) => proposal.demands.some(({ binding }) => binding.kind === 'metric.isosceles-altitude'))).toBe(true);
+    const source = prepared.incremental!.source;
+    const cursor = incrementalAngleRoots({
+      goal: { kind: 'angle', target: prepared.question.target },
+      snapshot: () => source,
+      points: () => Object.keys(source.points),
+      context: prepared.context,
+      spend: () => true,
+    });
+    let translationOffered = false;
+    for (let event = cursor.next(); !event.done; event = cursor.next(null)) {
+      if (
+        event.value.kind === 'acquire' &&
+        event.value.request.kind === 'definition' &&
+        event.value.request.definition.kind === 'translation'
+      ) {
+        translationOffered = true;
+        break;
+      }
+    }
+    expect(translationOffered).toBe(true);
     const outcome = solvePreparedAngle(prepared, { rules: ANGLE_RULES });
     expect(outcome.status).toBe('proved');
     if (outcome.status !== 'proved') throw Error(outcome.status);
     expect(outcome.proof.applications.some((app) => app.rule === 'construction.translation')).toBe(false);
     expect(outcome.proof.cost).toBeLessThanOrEqual(6);
     expect(outcome.solution.answerTex).toBe(task.expected);
-    expect(outcome.attempts.length).toBeLessThanOrEqual(prepared.plans.length);
+    expect(outcome.attempts).toHaveLength(1);
     expectSharedBounds(outcome);
     const directory = process.env.ANGLE_LINES_CERTIFICATES_DIR;
     if (directory) {
       mkdirSync(directory, { recursive: true });
-      const attempts = outcome.attempts.map((attempt) => {
-        const plan = prepared.plans.find((plan) => plan.recipe.id === attempt.id)!;
-        return {
-          recipe: plan.recipe,
-          snapshot: plan.snapshot,
-          found: attempt.found,
-          ...(attempt.found.status === 'proved' ? { proof: attempt.found.proof } : {}),
-        };
-      });
+      const attempts = outcome.attempts.map((attempt) => ({
+        owner: attempt.id,
+        snapshot: outcome.snapshot,
+        found: attempt.found,
+        ...(attempt.found.status === 'proved' ? { proof: attempt.found.proof } : {}),
+      }));
       writeFileSync(
         `${directory}/actual-book.bin`,
         serialize({
           target: prepared.question.target,
-          recipes: prepared.plans.map((plan) => plan.recipe),
           attempts,
           successes: attempts.filter((attempt) => attempt.proof),
           outcome,
@@ -491,10 +508,10 @@ describe('elementary line-angle closure', () => {
     const outcome = solvePreparedAngle(prepared, { rules: ANGLE_RULES });
     expect(outcome.status, 'error' in outcome ? outcome.error : outcome.status).toBe('proved');
     if (outcome.status !== 'proved') throw Error(outcome.status);
-    expect(outcome.planId).toBe('lines.reuse');
+    expect(outcome.planId).toBe('ordinary.angle.acyclic-v1');
     expect(outcome.proof.cost).toBe(cost);
     expect(outcome.proof.applications.flatMap((app) => app.introduces)).toEqual([]);
-    expect(outcome.attempts.length).toBeLessThanOrEqual(prepared.plans.length);
+    expect(outcome.attempts).toHaveLength(1);
     expectSharedBounds(outcome);
     expect(
       outcome.proof.applications.some((app) =>
@@ -548,15 +565,10 @@ describe('elementary line-angle closure', () => {
           [second[1], second[0]],
         ],
       ] as const) {
-        const reversed = prepareAngle('angle-lines', input(scene, one, two));
-        if (reversed.status !== 'ready') throw Error(reversed.status);
-        // A ray realization whose meaning equals the goal-driven plan is merged into it in one of the spellings (the
-        // smaller id wins), so the same set of proof rules must still be present, though under another id.
-        const ruleSet = (plan: { recipe: { ruleIds: readonly string[] } }) => [...plan.recipe.ruleIds].sort().join('|');
-        const reversedIds = new Set(reversed.plans.map((plan) => plan.recipe.id)),
-          reversedRules = new Set(reversed.plans.map(ruleSet));
-        for (const plan of result.prepared.plans.filter((candidate) => candidate.recipe.id.startsWith('lines.')))
-          expect(reversedIds.has(plan.recipe.id) || reversedRules.has(ruleSet(plan))).toBe(true);
+        const reversed = run(input(scene, one, two), `hex-role-${index}-reversed-${one.join('-')}`, 2);
+        expect(reversed.outcome.value).toEqual(result.outcome.value);
+        expect(reversed.outcome.proof.applications.filter((app) => app.rule === 'regular.side-altitude')).toHaveLength(1);
+        expect(reversed.outcome.proof.applications.filter((app) => app.rule === 'perpendicular.three')).toHaveLength(1);
       }
     }
   });
@@ -589,23 +601,26 @@ describe('elementary line-angle closure', () => {
         ),
       ).toBe(false);
       expect(result.outcome.solution.answerTex).toBe('\\varphi = 30^\\circ');
-      const reversed = prepareAngle('angle-lines', input(scene, [vertex, a], [vertex, 'authored-M']));
-      if (reversed.status !== 'ready') throw Error(reversed.status);
-      expect(reversed.plans.map((plan) => plan.recipe.id)).toEqual(
-        expect.arrayContaining(result.prepared.plans.filter((plan) => plan.recipe.id.startsWith('lines.')).map((plan) => plan.recipe.id)),
-      );
+      const reversed = run(input(scene, [vertex, a], [vertex, 'authored-M']), `tetra-median-${index}-reversed`, 3);
+      expect(reversed.outcome.value).toEqual(result.outcome.value);
+      expect(reversed.outcome.proof.applications.filter((app) => app.rule === 'metric.isosceles-altitude')).toHaveLength(1);
     }
   });
   it('does not invent endpoint altitudes or a midpoint from adjacent roles and unequal shares', () => {
     const prism = templateScene('prism', { n: '6', a: '2', h: '3', origin: 'vertex' });
     const p = prepareAngle('angle-lines', input(prism, ['A', 'B1'], ['A', 'F']));
     if (p.status !== 'ready') throw Error(p.status);
-    expect(p.plans.flatMap((p) => p.recipe.demands).some((d) => d.binding.kind === 'perpendicular.three')).toBe(false);
+    const prismProof = solvePreparedAngle(p, { rules: ANGLE_RULES });
+    expect(['proved', 'not-found']).toContain(prismProof.status);
+    if (prismProof.status === 'proved') expect(prismProof.proof.applications.some((app) => app.rule === 'perpendicular.three')).toBe(false);
     const tetra = templateScene('tetrahedron', { a: '2' });
     tetra.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'on-line', a: 'B', b: 'C', t: '1/3' } });
     const t = prepareAngle('angle-lines', input(tetra, ['A', 'M'], ['A', 'B']));
     if (t.status !== 'ready') throw Error(t.status);
-    expect(t.plans.flatMap((p) => p.recipe.demands).some((d) => d.binding.kind === 'metric.isosceles-altitude')).toBe(false);
+    const tetraProof = solvePreparedAngle(t, { rules: ANGLE_RULES });
+    expect(['proved', 'not-found']).toContain(tetraProof.status);
+    if (tetraProof.status === 'proved')
+      expect(tetraProof.proof.applications.some((app) => app.rule === 'metric.isosceles-altitude')).toBe(false);
   });
   it.each([
     ['school-prism6-three-perpendiculars', 2],
@@ -640,37 +655,42 @@ describe('diagonals of a parallelogram of a box', () => {
     ['A', 'B', 'C', 'D'],
   ];
   // The default tier takes the criterion on two edges (two of them), the vertical section and the face; `DEEP=1` takes all five.
-  it.each(sections.filter((_section, at) => DEEP || [0, 3, 4].includes(at)))('has a midpoint recipe for the diagonals of %s%s%s%s in both orientations', (p, q, r, t) => {
-    const scene = templateScene('box', { a: '2', b: '3', c: '5' });
-    for (const [first, second] of [
-      [
-        [p, r],
-        [q, t],
-      ],
-      [
-        [r, p],
-        [t, q],
-      ],
-      [
-        [q, t],
-        [p, r],
-      ],
-    ] as LineRef[][]) {
-      const result = proveLines(scene, first, second);
-      const midpoint = result.attempts.find((attempt) =>
-        attempt.recipe.demands.some((demand) => demand.binding.kind === 'section.diagonal-midpoints'),
-      );
-      expect(midpoint, `${first.join('')} / ${second.join('')}`).toBeDefined();
-      // The recipe is complete: the search proves it, and it is the cheaper of the plans.
-      expect(midpoint!.found.status).toBe('proved');
-      const other = result.attempts.filter((attempt) => attempt !== midpoint && attempt.found.status === 'proved');
-      for (const attempt of other) expect(midpoint!.proof!.cost).toBeLessThan(attempt.proof!.cost);
-      const root = midpoint!.proof!.applications.find((app) => app.id === midpoint!.proof!.root.app)!.outputs[midpoint!.proof!.root.output];
-      const u = vSub(resolvePoint(midpoint!.snapshot, first[1])!, resolvePoint(midpoint!.snapshot, first[0])!),
-        v = vSub(resolvePoint(midpoint!.snapshot, second[1])!, resolvePoint(midpoint!.snapshot, second[0])!);
-      expect(root.kind === 'angle' && root.value.cosSquared).toEqual(radDiv(radSquare(vDot(u, v)), radMul(vLenSq(u), vLenSq(v))));
-    }
-  });
+  it.each(sections.filter((_section, at) => DEEP || [0, 3, 4].includes(at)))(
+    'has a midpoint recipe for the diagonals of %s%s%s%s in both orientations',
+    (p, q, r, t) => {
+      const scene = templateScene('box', { a: '2', b: '3', c: '5' });
+      for (const [first, second] of [
+        [
+          [p, r],
+          [q, t],
+        ],
+        [
+          [r, p],
+          [t, q],
+        ],
+        [
+          [q, t],
+          [p, r],
+        ],
+      ] as LineRef[][]) {
+        const result = proveLines(scene, first, second);
+        const midpoint = result.attempts.find((attempt) =>
+          attempt.recipe.demands.some((demand) => demand.binding.kind === 'section.diagonal-midpoints'),
+        );
+        expect(midpoint, `${first.join('')} / ${second.join('')}`).toBeDefined();
+        // The recipe is complete: the search proves it, and it is the cheaper of the plans.
+        expect(midpoint!.found.status).toBe('proved');
+        const other = result.attempts.filter((attempt) => attempt !== midpoint && attempt.found.status === 'proved');
+        for (const attempt of other) expect(midpoint!.proof!.cost).toBeLessThan(attempt.proof!.cost);
+        const root = midpoint!.proof!.applications.find((app) => app.id === midpoint!.proof!.root.app)!.outputs[
+          midpoint!.proof!.root.output
+        ];
+        const u = vSub(resolvePoint(midpoint!.snapshot, first[1])!, resolvePoint(midpoint!.snapshot, first[0])!),
+          v = vSub(resolvePoint(midpoint!.snapshot, second[1])!, resolvePoint(midpoint!.snapshot, second[0])!);
+        expect(root.kind === 'angle' && root.value.cosSquared).toEqual(radDiv(radSquare(vDot(u, v)), radMul(vLenSq(u), vLenSq(v))));
+      }
+    },
+  );
   it('is not offered for lines that are not the two diagonals of one parallelogram', () => {
     const scene = templateScene('box', { a: '2', b: '3', c: '5' });
     for (const [first, second] of [

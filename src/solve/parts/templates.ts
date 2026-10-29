@@ -1,10 +1,11 @@
+import { renderSemanticProof } from '../claim/semanticPublication';
 import { volumeComparisonWitnesses } from '../templates/focusedWitnesses';
 import { witnessCues } from '../templates/witnesses';
 /** Shared checked fragments pass through the common proof renderer exactly once. */
 import { tr } from '../../i18n/messages';
 import { displayName, escapeName, radToTex, rootSumValue, rootValue } from '../../math/format';
 import { canonicalLine, factKey, stableKey } from '../claim/identity';
-import { buildRenderPlan, renderProof } from '../claim/render';
+import { buildRenderPlan } from '../claim/render';
 import type { BlockTemplate, LineRef, ProofSnapshot, RenderPlan, RenderPolicy, ReplayedProof, RuleRegistry } from '../claim/types';
 import { abbreviatedName, relationChain } from '../helpers';
 import { polyhedronKindLabel } from '../../geometry/polyhedronKind';
@@ -119,8 +120,8 @@ export function renderPartSolution(
   const root = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
   if (!root || proof.root.fact !== factKey(root) || !requestedPartValue(question, root))
     throw Error('Part root differs from its ordered request');
-  const plan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy }),
-    rendered = renderProof(snapshot, proof, plan, createPartBlockTemplate(snapshot, proof));
+  const originalPlan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy });
+  const { plan, rendered } = renderSemanticProof(snapshot, proof, originalPlan, createPartBlockTemplate(snapshot, proof));
   const volume = (body: PartBody) =>
     `V_{${abbreviatedName(body.displayOrder.map((id) => escapeName(rendered.names[id] ?? snapshot.points[id].name ?? id)))}}`;
   const value = requestedPartValue(question, root)!;

@@ -1,8 +1,10 @@
+import { metricSectionAreaRecipes, compileMetricSectionAreaGraph, legacySectionAreaEnabled } from './metricAreaGoalGraph';
+import { SECTION_RULES } from './registry';
 import { observePhase } from '../observation';
 import { freezeConstructorCatalogue, SECTION_CONSTRUCTOR_LIMITS } from '../planning/constructorCatalogue';
 import { generateSectionAreaProposals, normalizeSectionBoundaryObligations, sectionConstructionKey } from './goalGeneration';
 import { generateSectionKindProposals } from './kindGoalGeneration';
-import { sourceTraceSectionBoundaries } from './sourceTraceSectionStrategies';
+import { sectionPreparationRequest } from './preparationRequest';
 import { sectionBoundaryInventory } from '../rules/sectionBoundaryInventory';
 /** Bounded section admission from the original task; planners supply requests, not facts. */
 import { radIsZero } from '../../math/rad';
@@ -23,14 +25,20 @@ import { routeKey } from '../routes';
 import type { SolveInput } from '../types';
 import { DEFAULT_SECTION_AUXILIARIES, type SectionPlanner, type SectionPlanRecipe } from './types';
 import { validateSectionRecipeInventory } from './recipeAdmission';
+import { authoredRelativeDefinition } from '../definitions/declarations';
 import type { GenerationStage } from '../planning/generationAccounting';
 
 interface PreparedSectionPlan {
+  /** Scheduling provenance only; neither a source assertion nor a completed-proof certificate. */
+  readonly origin?: 'declared' | 'generated';
   readonly recipe: SectionPlanRecipe;
+  readonly goalGraph?: import('../planning/goalGraph').FiniteGoalGraph;
   readonly snapshot: ProofSnapshot;
   readonly limits: { readonly goalCorners: number; readonly auxiliaries: number };
 }
 export interface PreparedSectionTask {
+  readonly ordinary?: import('../claim/ordinaryFamilyTypes').OrdinaryFamilyTask;
+  readonly source?: PreparedSectionSource;
   readonly input?: SolveInput;
   readonly status: 'ready';
   readonly question: SectionPlanRecipe['question'];
@@ -116,21 +124,20 @@ export function prepareSectionSource(
   if (points.some((p) => !resolved.byId.get(p.id)?.position || !vEq(resolved.byId.get(p.id)!.position!, p.position)))
     return { status: 'invalid-input', reason: 'point-mismatch' };
   const native = new Set(figureVertices(source));
-  if (
-    [...closure].some(
-      (id) => !native.has(id) && !['midpoint', 'on-line', 'ratio'].includes(scene.points.find((p) => p.id === id)!.def.kind),
-    )
-  )
+  if ([...closure].some((id) => !native.has(id) && !authoredRelativeDefinition(scene.points.find((p) => p.id === id)!.def)))
     return { status: 'outside-framework', reason: 'closure' };
   const plane = semanticPlaneId(record),
     question = { kind, plane };
-  const figure = createFigureSnapshot(scene, selected, { [plane]: record }, {});
+  const figure = createFigureSnapshot(scene, selected, { [plane]: record }, {}, 'definition-arena-v1');
   if (!figure) return { status: 'invalid-input', reason: 'geometry' };
   const { id: _baseId, ...baseData } = figure;
+  const constructors = freezeConstructorCatalogue(figure, {}, [], SECTION_CONSTRUCTOR_LIMITS);
+  if (!constructors.ok) return { status: 'invalid-input', reason: 'definitions' };
   const base = freezeSnapshot({
     ...baseData,
-    admission: { ...figure.admission!, question: { kind, plane: ref } },
+    admission: { ...figure.admission!, initialSelected: selected, question: { kind, plane: ref } },
     section: { ...question, goalCorners: [] },
+    constructors: constructors.catalogue,
   });
   const actual = resolvePlane(base, plane);
   if (
@@ -312,17 +319,31 @@ export function prepareSection(
   planners: SectionPlanner | readonly SectionPlanner[],
 ): SectionPreparation {
   return observePhase('preparation', () => {
-    const admitted = prepareSectionSource(input, kind);
+    const request = sectionPreparationRequest(input, kind);
+    const admitted = request.source;
     if (admitted.status !== 'ready') return admitted;
     const { base, context, question, capability } = admitted;
     const validateRecipe = (recipe: SectionPlanRecipe) => validateSectionRecipeInventory(admitted, recipe);
-    const planningInput = immutable({ base, context, question, route: input.route });
-    const accelerated = (typeof planners === 'function' ? [planners] : planners).flatMap((planner) => planner(planningInput));
+    const boundaryGeneration = request.boundaries();
+    const boundaries = boundaryGeneration.plans;
+    const metric =
+      kind === 'section' && !input.route
+        ? metricSectionAreaRecipes(base, boundaries, context, SECTION_RULES)
+        : { recipes: [], generation: [] };
+    const planningInput = immutable({
+      base,
+      context,
+      question,
+      route: input.route,
+      openMetricAreaCycles: metric.recipes.map((recipe) => recipe.cycle),
+    });
+    const accelerated = (
+      legacySectionAreaEnabled() || kind !== 'section' ? (typeof planners === 'function' ? [planners] : planners) : []
+    ).flatMap((planner) => planner(planningInput));
     if (new Set(accelerated.map((recipe) => recipe.id)).size !== accelerated.length)
       throw new Error('Section accelerators must supply uniquely named proposals');
     accelerated.forEach(validateRecipe);
-    const boundaryGeneration = sourceTraceSectionBoundaries(planningInput);
-    const boundaries = boundaryGeneration.plans;
+    request.assertCurrent();
     const constructionKeys = new Set<string>();
     const constructionSeeds = [...boundaries, ...accelerated].filter((recipe) => {
       const key = sectionConstructionKey(base, recipe);
@@ -330,11 +351,12 @@ export function prepareSection(
       constructionKeys.add(key);
       return true;
     });
-    const generated = constructionSeeds.map((recipe) => ({
+    const generated = (legacySectionAreaEnabled() || kind !== 'section' ? constructionSeeds : []).map((recipe) => ({
       boundary: recipe.id,
       ...(kind === 'section' ? generateSectionAreaProposals(base, recipe) : generateSectionKindProposals(base, recipe)),
     }));
     const generation: GenerationStage[] = [
+      ...metric.generation,
       {
         id: 'boundary',
         examined: boundaryGeneration.stats.visited,
@@ -354,7 +376,7 @@ export function prepareSection(
         },
       })),
     ];
-    const proposed = [...accelerated, ...generated.flatMap((generation) => generation.plans)];
+    const proposed = [...metric.recipes, ...accelerated, ...generated.flatMap((generation) => generation.plans)];
     // Repeated accelerators may discover the same semantic request. Deduplicate the complete
     // proposal, without merging competing snapshots or borrowing another plan's constructions.
     const signatures = new Set<string>();
@@ -401,7 +423,16 @@ export function prepareSection(
         reason: generation.some((stage) => stage.capHit) ? 'generation-budget' : 'configuration',
         generation,
       };
-    const plans = recipes.map((recipe) => worlds.plan(recipe));
+    const declared = new Set(accelerated.map((recipe) => recipe.id));
+    const plans = recipes.map((recipe) => {
+      const plan = worlds.plan(recipe);
+      if (recipe.metricAreaGraph) {
+        const compiled = compileMetricSectionAreaGraph(plan.snapshot, context, recipe, SECTION_RULES);
+        generation.push(...compiled.generation);
+        return { ...plan, recipe: compiled.recipe, goalGraph: compiled.goalGraph, origin: 'generated' as const };
+      }
+      return { ...plan, origin: declared.has(recipe.id) ? ('declared' as const) : ('generated' as const) };
+    });
     return immutable({ status: 'ready', input, question, context, capability, plans, generation });
   });
 }

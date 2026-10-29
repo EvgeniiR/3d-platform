@@ -1,5 +1,5 @@
 /** Export the shown document independently of the debounced local draft write. */
-import { envelopeDocument, type DocumentState } from './document';
+import { envelopeDocument, type DocumentState, type DocumentEnvelope } from './document';
 import type { DocumentArchive } from './persist';
 import type { SceneRepository } from './repository';
 
@@ -7,7 +7,7 @@ export async function createDocumentArchive(
   current: DocumentState,
   repository: Pick<SceneRepository, 'listAllScenes'>,
   now = new Date().toISOString(),
-): Promise<DocumentArchive> {
+): Promise<DocumentArchive & { draft: DocumentEnvelope }> {
   // A single scoped read avoids page boundaries shifting while the library changes.
   const scenes = await repository.listAllScenes();
   const previous = scenes.find((scene) => scene.documentId === current.documentId);

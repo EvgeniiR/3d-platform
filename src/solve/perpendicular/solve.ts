@@ -1,12 +1,11 @@
-import { competeTiered } from '../planning/techniques/tiers';
-import { constructionSchedule } from '../planning/constructionSchedule';
-import { ordinaryRenderPlan, type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
+/** Perpendicularity consumes one source-bound ordinary theorem language. */
+import { solveOrdinaryFamily } from '../claim/ordinaryFamily';
+import type { CompetitionCertificate, CompetitionResult } from '../claim/competition';
+import { finalizePresentation, presentationGaps, type PresentationRecord } from '../claim/presentationFinalize';
 import { factKey, hasSnapshotIdentity, immutable, stableKey } from '../claim/identity';
 import type { GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
-import { focusRules } from '../planning/focus';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import type { Solution } from '../types';
-import { PERPENDICULAR_RULES } from './registry';
 import { PERPENDICULAR_RENDER_POLICY } from './renderPolicy';
 import { renderPerpendicularSolution } from './templates';
 import {
@@ -24,6 +23,7 @@ export type PerpendicularOutcome = { readonly generation?: readonly import('../p
       readonly status: 'proved';
       readonly finish: 'semantic-proof';
       readonly rendered: RenderedProof;
+      readonly derivation: PresentationRecord;
       readonly solution: Solution;
       readonly proofBlocks: number;
       readonly visibleSteps: number;
@@ -69,39 +69,33 @@ export function solvePreparedPerpendicular(
   options: { rules: RuleRegistry; limits?: Partial<SearchLimits>; candidateBudget?: number },
 ): PerpendicularOutcome {
   if (task.context.method !== 'synthetic') return { status: 'outside-framework', reason: 'method' };
-  if (
-    !task.plans.length ||
-    new Set(task.plans.map((p) => p.recipe.id)).size !== task.plans.length ||
-    task.plans.some(
-      ({ recipe, snapshot }) =>
-        recipe.argument !== 'geometry' ||
-        recipe.auxiliaryAllowance !== undefined ||
-        recipe.demands.some((demand) => !recipe.ruleIds.includes(demand.binding.kind)) ||
-        !FIGURE_AUTHORITY.validate(snapshot),
-    ) ||
-    PERPENDICULAR_RULES.some((rule) => options.rules.find((r) => r.id === rule.id) !== rule)
-  )
-    return { status: 'invalid-input', reason: 'definitions' };
-  const searched = competeTiered<PerpendicularConclusion>('perpendicular', {
-    plans: task.plans.map(({ recipe, snapshot }) => ({
-      id: recipe.id,
-      ...constructionSchedule(recipe),
-      snapshot,
-      rules: focusRules(snapshot, recipe.demands, options.rules, recipe.ruleIds),
-      goal: (claim) => requestedPerpendicular(task.question, claim) !== null,
-      goalPolicy: perpendicularGoalPolicy(snapshot, task.question),
-    })),
-    teaching: { domain: 'perpendicular' },
-    candidateBudget: options.candidateBudget,
-    context: task.context,
+  const searched = solveOrdinaryFamily<PerpendicularConclusion>({
+    task: { source: task.source, context: task.context, goal: task.goal, owner: 'ordinary.perpendicular.v1' },
+    rules: options.rules,
     authority: FIGURE_AUTHORITY,
-    registry: options.rules,
-    renderPolicy: PERPENDICULAR_RENDER_POLICY,
-    limits: options.limits,
-    readValue: (_plan, claim) => requestedPerpendicular(task.question, claim),
+    goalPolicy: (snapshot) => perpendicularGoalPolicy(snapshot, task.question),
+    renderPolicy: () => PERPENDICULAR_RENDER_POLICY,
+    readValue: (claim) => requestedPerpendicular(task.question, claim),
     equalValues: (a, b) => factKey(a) === factKey(b),
-    finalize: (plan, proof, renderPlan) =>
-      renderPerpendicularSolution(plan.snapshot, proof, options.rules, task.question, ordinaryRenderPlan(renderPlan)),
+    limits: options.limits,
+    candidateBudget: options.candidateBudget,
+    teaching: { domain: 'perpendicular' },
+    stableChecks: options.rules
+      .filter((rule) =>
+        [
+          'source.admit',
+          'definition.box',
+          'definition.prism',
+          'definition.regular-base',
+          'definition.octahedron',
+          'pyramid.height-direction',
+          'pyramid.stated-height',
+        ].includes(rule.id),
+      )
+      .map((rule) => rule.check),
+    finalize: (snapshot, proof, renderPlan) =>
+      finalizePresentation(renderPerpendicularSolution(snapshot, proof, options.rules, task.question, renderPlan), proof, snapshot),
+    gaps: presentationGaps,
   });
   const result = {
     ...searched,
@@ -110,12 +104,15 @@ export function solvePreparedPerpendicular(
   };
   if (result.status !== 'proved') return result;
   try {
-    const { solution, plan, rendered } = result.finalized as ReturnType<typeof renderPerpendicularSolution>;
+    const { solution, plan, rendered, derivation } = result.finalized as ReturnType<typeof renderPerpendicularSolution> & {
+      derivation: PresentationRecord;
+    };
     return {
       ...result,
       finish: 'semantic-proof',
       solution,
       rendered,
+      derivation,
       renderPlan: plan,
       proofBlocks: plan.blocks.length,
       visibleSteps: solution.steps.length,

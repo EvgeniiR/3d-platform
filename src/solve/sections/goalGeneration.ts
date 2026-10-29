@@ -13,9 +13,9 @@ import { observePhase } from '../observation';
 /** Goal-directed school area proposals; construction snapshots stay independent between alternatives. */
 import { radEq, radIsZero } from '../../math/rad';
 import { vCross, vDot, vIsZero, vLenSq, vSub } from '../../math/vec3';
-import { immutable, isImmutableData, stableKey } from '../claim/identity';
+import { factKey, immutable, isImmutableData, stableKey } from '../claim/identity';
 import { resolvePoint } from '../claim/truth';
-import type { Cycle, LineRef, ProofSnapshot, Square, Triple } from '../claim/types';
+import type { Cycle, LineRef, ProofSnapshot, RuleBinding, Square, Triple } from '../claim/types';
 import type { ClaimDemand } from '../planning/demandTypes';
 import { MetricSpine, lengthDemand as length, metricLine as line, orthogonalDemand as right } from '../planning/metricDemands';
 import {
@@ -28,10 +28,16 @@ import {
 import { trapezoidStripLayouts } from '../rules/trapezoidStrip';
 import { appendPolygonShapeDemands } from '../planning/polygonShapeDemands';
 import { appendIsoscelesBaseAltitudeArea } from '../planning/isoscelesArea';
+import { planarAltitudeRequests, retainedPlanarAltitude } from '../planning/planeProjection';
+import {
+  appendSlantHeight,
+  triangleAreaPlaneAltitude,
+  triangleAreaThreePerpendiculars,
+} from '../planning/techniques/imperativeTriangleArea';
 import { readsByTangent } from '../rules/angleMetric';
 import { TriangleCandidateGeometryMemo } from './triangleCandidateGeometry';
 import { DEFAULT_SECTION_AUXILIARIES, type SectionPlanRecipe } from './types';
-const convex = (cycle: Cycle): ClaimDemand => ({ kind: 'convex-polygon', cycle });
+const convex = (cycle: Cycle): Extract<ClaimDemand, { kind: 'convex-polygon' }> => ({ kind: 'convex-polygon', cycle });
 const member = (point: string, plane: string): ClaimDemand => ({ kind: 'in-plane', point, plane });
 const on = (point: string, carrier: LineRef): ClaimDemand => ({ kind: 'on-line', point, line: carrier });
 const planeFoot = (point: string, plane: string, foot: string): ClaimDemand => ({ kind: 'foot-plane', point, plane, foot });
@@ -155,6 +161,16 @@ function* triangleMethods(seed: MetricSpine, t: Triple, geometry: TriangleCandid
   for (const vertex of t) {
     yield AREA_INSPECTION;
     const [a, b] = t.filter((p) => p !== vertex);
+    if (planarAltitudeRequests(seed, vertex, [a, b]).length) {
+      if (!(yield AREA_CONSTRUCTION)) return;
+      yield areaState(1);
+      const reused = seed.fork(),
+        altitude = retainedPlanarAltitude(reused, vertex, [a, b]);
+      if (altitude && reused.ensureLength(a, b)) {
+        reused.add({ kind: 'area.base-altitude', triangle: t, vertex, foot: altitude.foot }, [length(a, b), ...altitude.premises]);
+        yield { kind: 'value', value: reused };
+      }
+    }
     for (const foot of candidates.pointIds()) {
       yield AREA_INSPECTION;
       if (foot === vertex) continue;
@@ -190,6 +206,20 @@ function* triangleMethods(seed: MetricSpine, t: Triple, geometry: TriangleCandid
     if (!appendIsoscelesBaseAltitudeArea(s, t, vertex)) continue;
     median = true;
     yield { kind: 'value', value: s };
+  }
+  // The structural index also names virtual feet and centres: these checked
+  // techniques serve section triangles just as they serve standalone area goals.
+  for (const technique of [triangleAreaPlaneAltitude, triangleAreaThreePerpendiculars]) {
+    const goal = { kind: 'triangle-area' as const, triangle: t };
+    let examined = 0;
+    for (const role of technique.roles(goal, seed.index)) {
+      yield AREA_INSPECTION;
+      if (examined++ >= 4) break;
+      if (!(yield AREA_CONSTRUCTION)) return;
+      yield areaState(1);
+      const s = seed.fork(false, true);
+      if (s.guarded((fork) => technique.append(goal, role, fork))) yield { kind: 'value', value: s };
+    }
   }
   for (const kind of ['area.equilateral', 'area.heron'] as const) {
     yield AREA_INSPECTION;
@@ -380,6 +410,73 @@ function* shapePlans(base: ProofSnapshot, recipe: SectionPlanRecipe, effects: Ar
     }
   }
 }
+/** A native rectangle with corner triangles removed has an area before any fan is measured. */
+function* rectangleCornerCuts(seed: MetricSpine, cycle: Cycle): AreaSequence<MetricSpine> {
+  for (const face of seed.structure.faces) {
+    yield AREA_INSPECTION;
+    if (face.length !== 4) continue;
+    const rectangle = face as Square;
+    const cuts: Extract<RuleBinding, { kind: 'section.area-corner-cuts' }>['cuts'][number][] = [];
+    for (let corner = 0; corner < 4; corner++) {
+      if (cycle.includes(face[corner])) continue;
+      const previous: LineRef = [face[(corner + 3) % 4], face[corner]],
+        next: LineRef = [face[corner], face[(corner + 1) % 4]];
+      const incoming = cycle.filter((p) => !face.includes(p) && seed.onLine(p, previous)),
+        outgoing = cycle.filter((p) => !face.includes(p) && seed.onLine(p, next));
+      if (incoming.length !== 1 || outgoing.length !== 1) break;
+      cuts.push({ corner: corner as 0 | 1 | 2 | 3, incoming: incoming[0], outgoing: outgoing[0] });
+    }
+    if (!cuts.length) continue;
+    const outline = face.flatMap((p, i) => {
+      const cut = cuts.find((cut) => cut.corner === i);
+      return cut ? [cut.incoming, cut.outgoing] : [p];
+    });
+    if (factKey(convex(outline)) !== factKey(convex(cycle))) continue;
+    if (!(yield AREA_CONSTRUCTION)) return;
+    yield areaState(1);
+    const s = seed.fork();
+    const shape = appendPolygonShapeDemands(s, rectangle);
+    if (!s.ensureLength(face[0], face[1]) || !s.ensureLength(face[1], face[2])) continue;
+    s.add({ kind: 'section.area-rectangle', cycle: rectangle }, [
+      { kind: 'shape', cycle: rectangle, property: 'rectangle' },
+      length(face[0], face[1]),
+      length(face[1], face[2]),
+      ...shape,
+    ]);
+    const placements: ClaimDemand[] = [],
+      areas: ClaimDemand[] = [];
+    let valid = true;
+    for (const cut of cuts) {
+      const at = face[cut.corner],
+        triangle: Triple = [at, cut.incoming, cut.outgoing];
+      const divisions = [cut.incoming, cut.outgoing].map((p) => s.division(p));
+      if (
+        divisions.some((d) => !d) ||
+        !s.orthogonal([at, cut.incoming], [at, cut.outgoing]) ||
+        !s.ensureLength(at, cut.incoming) ||
+        !s.ensureLength(at, cut.outgoing)
+      ) {
+        valid = false;
+        break;
+      }
+      s.add({ kind: 'area.right-triangle', triangle, rightVertex: at }, [
+        right([at, cut.incoming], [at, cut.outgoing]),
+        length(at, cut.incoming),
+        length(at, cut.outgoing),
+      ]);
+      placements.push(...(divisions as ClaimDemand[]));
+      areas.push({ kind: 'triangle-area-sq', triangle });
+    }
+    if (!valid) continue;
+    s.add({ kind: 'section.area-corner-cuts', rectangle, outline: cycle, cuts }, [
+      { kind: 'shape', cycle: rectangle, property: 'rectangle' },
+      { kind: 'polygon-area-sq', cycle: rectangle },
+      ...placements,
+      ...areas,
+    ]);
+    yield { kind: 'value', value: s };
+  }
+}
 /** Every vertex-rooted fan is available to a child polygon, without a size-specific formula gate. */
 function* polygonMetrics(seed: MetricSpine, cycle: Cycle, geometry: TriangleCandidateGeometryMemo): AreaSequence<MetricSpine> {
   yield AREA_INSPECTION;
@@ -394,6 +491,7 @@ function* polygonMetrics(seed: MetricSpine, cycle: Cycle, geometry: TriangleCand
     yield* perpendicularDiagonals(seed, cycle as Square);
     yield* quadrilaterals(seed, cycle as Square);
   }
+  yield* rectangleCornerCuts(seed, cycle);
   yield* measuredFans(seed, cycle, geometry);
 }
 /** A complete quadrilateral has two possible base pairs and four possible altitude vertices. */
@@ -660,15 +758,21 @@ function* inclinationMethods(seed: MetricSpine, recipe: SectionPlanRecipe, plane
         const far = recipe.cycle[k],
           foot = projected[k];
         if (far === foot) continue;
-        for (const at of edge) {
+        for (const existing of [...edge, null]) {
           yield AREA_INSPECTION;
-          const [a, b, c, d] = [edge[0], edge[1], at, foot].map((id) => resolvePoint(seed.snapshot, id));
-          if (!a || !b || !c || !d || at === foot || !radIsZero(vDot(vSub(a, b), vSub(c, d)))) continue;
+          if (existing) {
+            const [a, b, c, d] = [edge[0], edge[1], existing, foot].map((id) => resolvePoint(seed.snapshot, id));
+            if (!a || !b || !c || !d || existing === foot || !radIsZero(vDot(vSub(a, b), vSub(c, d)))) continue;
+          }
           if (!(yield AREA_CONSTRUCTION)) return;
           yield areaState(1);
           const s = seed.fork();
-          if (!s.orthogonal(edge, [at, foot]) || !s.membership(at, { kind: 'line', line: edge })) continue;
-          s.add({ kind: 'projection.foot-line', point: foot, line: edge, foot: at }, [on(at, edge), right([foot, at], edge)]);
+          // A common edge need not meet its projected altitude at an endpoint.
+          // The same three-perpendiculars construction supplies that missing foot.
+          const at = existing ?? appendSlantHeight(s, far, edge, foot);
+          if (!at) continue;
+          if (existing && (!s.orthogonal(edge, [at, foot]) || !s.membership(at, { kind: 'line', line: edge }))) continue;
+          if (existing) s.add({ kind: 'projection.foot-line', point: foot, line: edge, foot: at }, [on(at, edge), right([foot, at], edge)]);
           s.contained(edge, plane);
           s.add({ kind: 'perpendicular.three', point: far, projection: foot, foot: at, plane, line: edge }, [
             planeFoot(far, plane, foot),

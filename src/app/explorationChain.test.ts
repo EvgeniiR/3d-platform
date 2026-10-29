@@ -1,7 +1,6 @@
 /** Chained and forced moves on real generic sessions through the worker's executor, and the step back that undoes a chain. */
 import { describe, expect, it } from 'vitest';
-import { libraryRequest } from '../solve/exploration/schoolProofExploration.testSupport';
-import { searchStateOf, searchWave } from '../solve/exploration/schoolProofSearch';
+import { libraryRequest, searchUntil } from '../solve/exploration/schoolProofExploration.testSupport';
 import type { ExplorationRequest } from '../solve/exploration/types';
 import { stepBackTarget } from './explorationChain';
 import { createExplorationExecutor } from './explorationExecution';
@@ -97,16 +96,24 @@ describe('on to the next choice', () => {
     expect(completed.type).toBe('completed');
   }, 240_000);
 
-  it('does not move at a goal with several ways', () => {
+  it('does not move at a goal with several ways', async () => {
     const request = libraryRequest('prism6-diagonals');
     const run = driver(request);
     const job = run.job!;
-    const wave = searchWave(request, job, searchStateOf(job), 1);
-    const adopted = run.send({ type: 'adopt', state: run.view.state.id, job: 1, proofs: structuredClone([...wave.found]) });
+    let diagnostics: unknown;
+    const found = await searchUntil(request, job, (batch, outcome) => {
+      diagnostics = { end: outcome.end, work: outcome.diagnostics };
+      return batch.length > 0;
+    });
+    expect(found.length, JSON.stringify(diagnostics)).toBeGreaterThan(0);
+    const adopted = run.send({ type: 'adopt', state: run.view.state.id, job: 1, proofs: structuredClone([...found]) });
     expect(adopted).toMatchObject({ type: 'adopted', stale: false });
-    const ways = (adopted as Extract<ExplorationResponse, { type: 'adopted' }>).view!.choices.length;
+    expect((adopted as Extract<ExplorationResponse, { type: 'adopted' }>).adopted).toBeGreaterThan(0);
+    let before = (adopted as Extract<ExplorationResponse, { type: 'adopted' }>).view!;
+    // Common final definitions precede the meaningful choice between prerequisite arguments.
+    for (let turn = 0; before.choices.length === 1 && before.status !== 'complete' && turn < 12; turn++) before = run.forced();
+    const ways = before.choices.length;
     expect(ways).toBeGreaterThanOrEqual(2);
-    const before = (adopted as Extract<ExplorationResponse, { type: 'adopted' }>).view!;
     const after = run.forced();
     expect(after.history).toHaveLength(before.history.length);
     expect(after.choices).toHaveLength(ways);

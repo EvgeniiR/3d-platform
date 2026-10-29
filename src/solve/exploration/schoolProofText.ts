@@ -6,7 +6,7 @@ import { radToTex, rootValue } from '../../math/format';
 import { radIsZero, radSign } from '../../math/rad';
 import type { PlaneDef } from '../../model/planeRef';
 import { valueFreeClaim } from '../claim/valueFree';
-import type { AngleTarget, Claim, PlaneRecord, RuleId, SectionKindValue, SectionShapeProperty } from '../claim/types';
+import type { AngleTarget, Claim, LineRef, PlaneRecord, RuleId, SectionKindValue, SectionShapeProperty } from '../claim/types';
 import type { ExplorationPresentation } from './types';
 import { schoolConstructionTitle, schoolGoalTitle, schoolTheoremLabel } from './schoolProofNames';
 import type { SchoolProofAction, SchoolProofGoal } from './schoolProofLanguage';
@@ -502,6 +502,10 @@ export interface SchoolChoiceInfo {
   readonly theorems: readonly RuleId[];
   /** The point this choice builds when its goal announces one. */
   readonly builds?: string;
+  /** The exact checked announcement, before value-free goal projection. */
+  readonly construction?: Claim;
+  /** Normal carrier consumed by the same projection-and-distance argument. */
+  readonly normalProjection?: LineRef;
 }
 
 /**
@@ -517,13 +521,20 @@ export function schoolActionPresentation(info: SchoolChoiceInfo, naming: SchoolP
     planes = [...(target.planes ?? []), ...premise.flatMap((entry) => entry.planes ?? [])],
     points = [...(target.points ?? []), ...premise.flatMap((entry) => entry.points ?? [])];
   const labels = [...new Set(info.theorems.map((rule) => schoolTheoremLabel(rule)).filter((label): label is string => !!label))];
+  const normalTitle =
+    info.normalProjection && info.normalProjection.every((point) => !naming.built || naming.built(point))
+      ? tr('через прямую {{0}}, перпендикулярную плоскости', [info.normalProjection.map((point) => naming.point(point)).join('')], locale)
+      : undefined;
   const title = info.builds
-    ? schoolConstructionTitle(action.target.claim, info.builds, goalNamesOf(naming))
-    : labels.length > 1
-      ? tr('{{0}} и {{1}}', [labels[0], labels[1]], locale)
-      : (labels[0] ?? info.stepTitle);
+    ? schoolConstructionTitle(info.construction ?? action.target.claim, info.builds, goalNamesOf(naming))
+    : normalTitle
+      ? normalTitle
+      : labels.length > 1
+        ? tr('{{0}} и {{1}}', [labels[0], labels[1]], locale)
+        : (labels[0] ?? info.stepTitle);
   return {
     title,
+    ...(info.builds ? { titleForm: 'action' as const } : {}),
     ...(target.operation ? { operation: info.builds ? ('construct' as const) : target.operation } : {}),
     ...(points.length ? { points: [...new Set(points)] } : {}),
     ...(segments.length ? { segments } : {}),

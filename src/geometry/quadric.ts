@@ -147,8 +147,7 @@ export function solidContains(solid: Solid, at: Vec, tolerance: number): boolean
   const along = dot(offset, axis.direction);
   if (along < -tolerance || along > axis.height + tolerance) return false;
   const across = length(reject(offset, axis.direction));
-  const radius =
-    solid.kind === 'cylinder' ? solid.radius : solid.radius * (1 - Math.min(Math.max(along, 0), axis.height) / axis.height);
+  const radius = solid.kind === 'cylinder' ? solid.radius : solid.radius * (1 - Math.min(Math.max(along, 0), axis.height) / axis.height);
   return across <= radius + tolerance;
 }
 

@@ -1,8 +1,9 @@
+import { RAD_ONE, radDiv } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import { sectionParallelogram } from '../rules/sectionShapes';
-/** Native incidence closes only along source-admitted parallel directions. */
+/** Native incidence closes through retained divisions and source-admitted parallel directions. */
 import type { Claim, LineRef, RuleBinding } from '../claim/types';
-import { definitionBox, definitionPrism } from '../rules/definitionBoxPrism';
+import { bindSourceDeclarationPlanes, definitionBox, definitionPrism, sourceDeclarationPlanes } from '../rules/definitionBoxPrism';
 import { definitionGeneralBase, definitionGeneralExtrusion } from '../rules/generalDefinitions';
 import { definitionRegularBase } from '../rules/definitionRegular';
 import { regularParallelChords } from '../rules/parallelProperties';
@@ -13,7 +14,12 @@ export function regularNativeCycles(g: TraceBoundaryBuilder) {
   let cycles = regularCache.get(g);
   if (!cycles) {
     cycles = g.native.filter(
-      (cycle) => definitionRegularBase.check(g.s.snapshot, { kind: 'definition.regular-base', source: 'figure', cycle }, []) !== null,
+      (cycle) =>
+        definitionRegularBase.check(
+          g.s.snapshot,
+          { kind: 'definition.regular-base', source: 'figure', cycle, planes: sourceDeclarationPlanes(g.s.snapshot) },
+          [],
+        ) !== null,
     );
     regularCache.set(g, cycles);
   }
@@ -22,7 +28,7 @@ export function regularNativeCycles(g: TraceBoundaryBuilder) {
 export function nativeParallelFacts(g: TraceBoundaryBuilder): Claim[] {
   const facts: Claim[] = [];
   for (const rule of [definitionBox, definitionPrism, definitionGeneralBase, definitionGeneralExtrusion]) {
-    const binding = { kind: rule.id, source: 'figure' as const } as RuleBinding;
+    const binding = bindSourceDeclarationPlanes(g.s.snapshot, { kind: rule.id, source: 'figure' as const } as RuleBinding);
     const checked = rule.check(g.s.snapshot, binding, []);
     if (checked) {
       g.s.add(binding);
@@ -109,6 +115,29 @@ export function sourceParallel(
   return false;
 }
 export function extendNativeDirectionTrace(g: TraceBoundaryBuilder, known: ReadonlySet<string>, skip = 0): string | null {
+  // A retained nonzero division and two plane memberships also expose its other native endpoint.
+  // This adds no point: the inverse relation and transported incidence keep their original theorem ports.
+  const native = new Set(g.native.flat());
+  for (const division of g.shares.values()) {
+    if (!known.has(division.point)) continue;
+    for (const [anchor, point] of [
+      [division.a, division.b],
+      [division.b, division.a],
+    ]) {
+      if (!known.has(anchor) || known.has(point) || !native.has(point)) continue;
+      const share = g.share(division.point, anchor, point),
+        t = radDiv(RAD_ONE, share.t);
+      if (!t) continue;
+      if (skip-- > 0) continue;
+      const inverse = g.solveDivision({ point, a: anchor, b: division.point }, t, [division]);
+      g.s.add({ kind: 'incidence.affine', point, carrier: { kind: 'plane', plane: g.question.plane } }, [
+        inverse,
+        member(anchor, g.question.plane),
+        member(division.point, g.question.plane),
+      ]);
+      return point;
+    }
+  }
   const facts = nativeParallelFacts(g),
     reached = [...known];
   const references = [

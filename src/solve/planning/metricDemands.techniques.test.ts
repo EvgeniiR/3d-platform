@@ -118,7 +118,8 @@ describe('fact techniques of the structural metric spine', () => {
     const open = spineOn(scene, true);
     expect(open.orthogonal(['A', 'B'], ['C', 'D'])).toBe(true);
     const used = [...new Set(open.demands.map(({ binding }) => binding.kind))].sort();
-    const lacking = (id: string) => new MetricSpine(createFigureSnapshot(scene, [], {}, {})!, false, true, new Set(used.filter((kind) => kind !== id)));
+    const lacking = (id: string) =>
+      new MetricSpine(createFigureSnapshot(scene, [], {}, {})!, false, true, new Set(used.filter((kind) => kind !== id)));
     const plain = new MetricSpine(createFigureSnapshot(scene, [], {}, {})!, false, true, new Set(used));
     expect(plain.orthogonal(['A', 'B'], ['C', 'D'])).toBe(true);
     expect(plain.demands).toEqual(open.demands);

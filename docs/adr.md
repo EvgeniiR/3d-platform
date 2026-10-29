@@ -632,11 +632,13 @@ body tasks show the applicable method as text instead of offering an empty compa
 ## D-100. Competing arguments retain independent proof provenance
 
 One question often has several valid school arguments. Plans may share immutable checked inference
-records only within an identical source
-snapshot, rule registry and semantic proof context; each extracted certificate retains its concrete
-producer/output provenance, construction ownership and plan-specific goal and presentation obligations.
-Mutable search state, points and names never leak between plans, and a different construction catalogue
-or source snapshot requires a separate workspace. Among retained printable proofs, the winner minimizes
+records only under the same original source authority, rule registry and semantic proof context; each
+extracted certificate retains its concrete producer/output provenance, construction ownership and
+plan-specific goal and presentation obligations. Fixed-world plans bind the complete construction
+snapshot; an opt-in incremental arena may preserve checked records across freshly authenticated
+append-only point definitions only while the full original frame, existing definitions and actual
+checker dependencies remain compatible. Mutable search state and names stay session-owned, and an
+original-source or existing-definition edit invalidates that arena instead of transporting old authority. Among retained printable proofs, the winner minimizes
 checked mathematical work and auxiliary
 construction burden under the explicit curriculum context, then a stable semantic signature; plan
 identity breaks a remaining tie.

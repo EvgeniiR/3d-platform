@@ -6,6 +6,7 @@ import { preparePerpendicular } from './perpendicular/prepare';
 import { PERPENDICULAR_RULES } from './perpendicular/registry';
 import type { PerpendicularPreparation } from './perpendicular/types';
 import { solvePreparedPerpendicular } from './perpendicular/solve';
+import { retainedEvidence } from './claim/presentationFinalize';
 import { isPerpendicularTaskKind, type MethodSolveOutcome, type PerpendicularTaskKind, type SolveInput, type TaskKind } from './types';
 
 export const PERPENDICULAR_ACTIVATION_ENABLED: boolean = true;
@@ -49,7 +50,7 @@ export function perpendicularOutcome(
     search: execution,
     finish: 'semantic-proof',
     solution: outcome.solution,
-    diagnostics: { kind: 'semantic-proof', proof: outcome.proof, blocks: outcome.rendered.diagnostics },
+    diagnostics: retainedEvidence(outcome.proof, outcome.rendered, outcome.snapshot, outcome.derivation),
   };
 }
 

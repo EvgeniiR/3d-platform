@@ -140,6 +140,7 @@ export function completeTeachingWitnesses(applications: readonly Application[], 
         segment([b.point, b.foot], 'result');
         footCarrier(b.foot, b.line);
         break;
+      case 'construction.foot-plane':
       case 'projection.foot-plane':
         segment([b.point, b.foot], 'result');
         planes.push({ plane: b.plane, color: 'aux' });

@@ -1,3 +1,4 @@
+import { withCompetitionScope } from '../claim/competitionScope';
 import { preparePointPlane } from './prepare';
 /** Agent-derived school references: exact formulas, not human-reviewed reference enrollment. */
 import { DEEP } from '../../test/deep.testSupport';
@@ -6,7 +7,7 @@ import { templateScene } from '../../test/scenes';
 import { resolveScene } from '../../model/resolveScene';
 import type { Scene } from '../../model/types';
 import { parseExact } from '../../math/parse';
-import { radAdd, radDiv, radMul, radSquare } from '../../math/rad';
+import { radAdd, radDiv, radEq, radMul, radSquare } from '../../math/rad';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import { replay } from '../claim/replay';
@@ -55,10 +56,18 @@ function prove(request: SolveInput, expected: ReturnType<typeof schoolSquared>) 
     // non-volume competitor separately under the unchanged single-plan limits, even when it loses.
     const task = preparePointPlane(request);
     if (task.status !== 'ready') throw Error(task.status);
-    const plan = task.plans.find((candidate) => candidate.argumentPlan === 'geometry');
-    expect(plan).toBeDefined();
-    if (!plan) throw Error('Missing independent reflected-section candidate');
-    result = check(solvePreparedPointPlane({ ...task, plans: [plan] }, { rules: POINT_PLANE_RULES }));
+    result = check(
+      withCompetitionScope(
+        {
+          id: 'reflected-affine-original-proof',
+          accept: (_owner, _snapshot, proof) =>
+            !proof.applications.some((app) => app.rule === 'distance.from-volume') &&
+            proof.applications.some((app) => app.rule === 'distance.central-symmetry') &&
+            proof.applications.some((app) => app.rule === 'perpendicular.plane-section'),
+        },
+        () => solvePreparedPointPlane(task, { rules: POINT_PLANE_RULES }),
+      ),
+    );
   }
   const rules = result.checkedProof.applications.map((app) => app.rule);
   if (request.method === 'synthetic') {
@@ -106,9 +115,54 @@ it('retains rational, radical and equivalent original dimension definitions with
     { definition: 'face-diagonals', baseDiagonal: 'sqrt(13)', faceDiagonalAB: 'sqrt(20)', faceDiagonalAD: '5' },
   ] as Record<string, string>[])
     for (const method of ['synthetic', 'volume'] as const) {
-      const result = prove(input(templateScene('box', params), method), schoolSquared('2', '3', '4'));
-      expect(result.checkedProof.applications.some((app) => app.rule === 'inverse.box-edge')).toBe(true);
-      expect(result.snapshot.figure?.kind === 'box' && result.snapshot.figure.mode).not.toBe('edges');
+      const request = input(templateScene('box', params), method),
+        prepared = preparePointPlane(request);
+      if (prepared.status !== 'ready') throw Error(prepared.status);
+      expect(POINT_PLANE_RULES.find((rule) => rule.id === 'inverse.box-edge')).toBeDefined();
+      const result = prove(request, schoolSquared('2', '3', '4'));
+      const consumedGivens = result.checkedProof.applications.filter((app) => app.rule === 'source.admit').flatMap((app) => app.outputs);
+      const diagonals =
+        params.definition === 'space-diagonal'
+          ? [{ segment: ['A', 'C1'], value: params.spaceDiagonal }]
+          : [
+              { segment: ['A', 'C'], value: params.baseDiagonal },
+              { segment: ['A', 'B1'], value: params.faceDiagonalAB },
+              { segment: ['A', 'D1'], value: params.faceDiagonalAD },
+            ];
+      for (const { segment, value } of diagonals)
+        expect(
+          consumedGivens.some(
+            (claim) =>
+              claim.kind === 'length-sq' &&
+              segment.every((point) => claim.segment.includes(point)) &&
+              radEq(claim.value, radSquare(parseExact(value))),
+          ),
+        ).toBe(true);
+      expect(result.snapshot.figure?.kind === 'box' && result.snapshot.figure.mode).toBe(params.definition);
+      const inverseOnly = solvePointPlane(request, {
+        rules: POINT_PLANE_RULES.map((rule) => (rule.id === 'metric.pythagoras-leg' ? { ...rule, check: () => null } : rule)),
+      });
+      expect(inverseOnly.status).toBe('proved');
+      if (inverseOnly.status !== 'proved') throw Error(inverseOnly.status);
+      expect(inverseOnly.checkedProof.applications.some((app) => app.rule === 'inverse.box-edge')).toBe(true);
+      expect(radEq(inverseOnly.squared, result.squared)).toBe(true);
+      const root = inverseOnly.checkedProof.applications.find((app) => app.id === inverseOnly.checkedProof.root.app)!.outputs[
+        inverseOnly.checkedProof.root.output
+      ];
+      if (root.kind !== 'distance-sq') throw Error('Wrong distance root');
+      const restored = replay(
+        inverseOnly.snapshot,
+        inverseOnly.proof,
+        inverseOnly.applications,
+        POINT_PLANE_RULES,
+        undefined,
+        FIGURE_AUTHORITY,
+        {
+          context: inverseOnly.checkedProof.context,
+          goalPolicy: pointPlaneMethodPolicy(inverseOnly.snapshot, root, inverseOnly.argumentPlan),
+        },
+      );
+      expect(restored.ok, restored.ok ? '' : restored.error).toBe(true);
     }
 }, 60_000);
 

@@ -1,3 +1,4 @@
+import { createExtensibleInferenceWorkspace } from '../claim/inferenceWorkspace';
 /** Frozen ordinary references through real public search, a fresh source replay and final bilingual steps. */
 import { appendFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -109,42 +110,40 @@ function accept(reference: (typeof ORDINARY_TYPED_ACCEPTANCE_REFERENCES)[number]
     expect(result.ok, !result.ok ? result.error : '').toBe(true);
     if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected searched public typed proof');
     const { proof } = result.diagnostics;
-    let snapshot: ProofSnapshot, rules: RuleRegistry, goalPolicy: GoalProofPolicy;
+    const snapshot = result.diagnostics.snapshot;
+    if (!snapshot) throw Error('The public proof must retain its source domain');
+    let sourceSnapshot: ProofSnapshot, rules: RuleRegistry, goalPolicy: GoalProofPolicy;
     if (source.kind === 'distance-point-plane') {
       const fresh = preparePointPlane(input);
       if (fresh.status !== 'ready') throw Error('Fresh point-plane source admission required');
-      const plan = fresh.plans.find((plan) => plan.snapshot.id === proof.snapshot);
-      if (!plan) throw Error('Winner has no independent source plan');
-      snapshot = plan.snapshot;
+      sourceSnapshot = fresh.source;
       rules = POINT_PLANE_RULES;
-      goalPolicy = pointPlaneMethodPolicy(snapshot, { point: plan.roles.target, plane: plan.roles.targetPlane }, plan.argumentPlan);
+      goalPolicy = pointPlaneMethodPolicy(snapshot, fresh.question, reference.method === 'volume' ? 'volume' : 'geometry');
     } else if (source.kind === 'distance-point-line') {
       const fresh = preparePointLine(input);
       if (fresh.status !== 'ready') throw Error('Fresh point-line source admission required');
-      const plan = fresh.plans.find((plan) => plan.snapshot.id === proof.snapshot);
-      if (!plan) throw Error('Winner has no independent source plan');
-      snapshot = plan.snapshot;
+      sourceSnapshot = fresh.source;
       rules = POINT_LINE_RULES;
       goalPolicy = pointLineGoalPolicy(snapshot, fresh.question);
     } else if (source.kind === 'distance-skew-lines') {
       const fresh = prepareSkew(input);
       if (fresh.status !== 'ready') throw Error('Fresh skew-line source admission required');
-      const plan = fresh.plans.find((plan) => plan.snapshot.id === proof.snapshot);
-      if (!plan) throw Error('Winner has no independent source plan');
-      snapshot = plan.snapshot;
+      sourceSnapshot = fresh.source;
       rules = SKEW_RULES;
-      goalPolicy = skewMethodPolicy(snapshot, fresh.originalSkewQuestion, plan.recipe.argument);
+      goalPolicy = skewMethodPolicy(snapshot, fresh.originalSkewQuestion, reference.method === 'volume' ? 'volume' : 'geometry');
     } else {
       if (!['angle-lines', 'angle-line-plane', 'angle-planes', 'dihedral-edge'].includes(source.kind))
         throw Error('Unexpected enrolled family');
       const fresh = prepareAngle(source.kind as 'angle-lines' | 'angle-line-plane' | 'angle-planes' | 'dihedral-edge', input);
       if (fresh.status !== 'ready') throw Error('Fresh angle source admission required');
-      const plan = fresh.plans.find((plan) => plan.snapshot.id === proof.snapshot);
-      if (!plan) throw Error('Winner has no independent source plan');
-      snapshot = plan.snapshot;
+      if (!fresh.incremental) throw Error('Angle source is missing');
+      sourceSnapshot = fresh.incremental.source;
       rules = ANGLE_RULES;
-      goalPolicy = angleMethodPolicy(snapshot, fresh.question, plan.recipe.argument);
+      goalPolicy = angleMethodPolicy(snapshot, fresh.question, reference.method === 'volume' ? 'volume' : 'geometry');
     }
+    expect(createExtensibleInferenceWorkspace(sourceSnapshot, proof.context, rules, FIGURE_AUTHORITY).extend(snapshot)).toEqual({
+      ok: true,
+    });
     const store = Object.fromEntries(proof.applications.map((app) => [app.id, app]));
     const checked = replay(
       snapshot,

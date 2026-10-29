@@ -303,6 +303,9 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
               ),
             ),
           );
+          // An algebraic cosine need not itself be a finite radical sum. State its checked square as well,
+          // so later angle readings use an explicit exact scalar rather than an unevaluated root.
+          if (!cosine(angle().value).exact) lines.push(`\\cos^{2}\\theta=${radToTex(angle().value.cosSquared)}`);
         }
         segments.push([right, a === right ? b : a]);
         notes.push(
@@ -355,13 +358,16 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
           segments.push([at, first], [at, second]);
           angles.push({ at, first, second });
         }
+        // A named carrier replacement already explains an acute transfer. An obtuse
+        // ray angle still needs the separate non-obtuse line-angle reading.
+        const tie = replacedLineTie();
         const reason =
-          replacedLineTie() +
-          (premise.value.cosSign < 0
-            ? tr(
+          premise.value.cosSign < 0
+            ? tie +
+              tr(
                 'Принадлежность и параллельность задают направления прямых. Угол между прямыми не больше 90°, поэтому берём модуль косинуса найденного угла между лучами.',
               )
-            : tr('Принадлежность и параллельность задают направления прямых; найденный угол между лучами даёт угол между прямыми.'));
+            : tie || tr('Принадлежность и параллельность задают направления прямых; найденный угол между лучами даёт угол между прямыми.');
         notes.push(reason + (byLegs.length ? '' : conversionNote('arccos', c, reason)));
         break;
       }

@@ -13,6 +13,8 @@ import { volumePartVertices } from '../rules/volumeParts';
 import { selectedShapes } from '../solids/selectedShape';
 import { FIGURE_TARGET } from '../types';
 import { requestedBodies, type PartBody, type PartConfiguration, type PartQuestion } from './types';
+import { sameRequestedPartBody, partQuestionMathematics } from '../rules/partRoles';
+import { compatibleSourceExtension } from '../claim/sourceLifecycle';
 
 const setKey = (vertices: readonly string[]) => stableKey([...vertices].sort());
 function originalPartBody(scene: Scene, id: string): PartBody | null {
@@ -23,14 +25,8 @@ function originalPartBody(scene: Scene, id: string): PartBody | null {
     return null;
   return immutable({ id, vertices: [...body.refs].sort(), displayOrder: [...body.refs] });
 }
-/** Native vertices of the internal parent; a box contributes its corner tetrahedron. */
-export function partParentVertices(figure: ProofSnapshot['figure']): readonly string[] | null {
-  if (figure?.kind === 'box') return [figure.bottom[0], figure.bottom[1], figure.bottom[3], figure.top[0]];
-  if (figure?.kind === 'regular-pyramid' && figure.base.length === 4) return [figure.apex, ...figure.base];
-  if (figure?.kind === 'regular-tetrahedron' || figure?.kind === 'six-edge-tetrahedron') return figure.vertices;
-  if (figure?.kind === 'general-pyramid' && figure.base.kind === 'triangle') return [figure.apex, ...figure.base.cycle];
-  return null;
-}
+export { partParentVertices } from '../rules/partVertices';
+import { partParentVertices } from '../rules/partVertices';
 function nativeParentBody(snapshot: ProofSnapshot): PartBody | null {
   const vertices = partParentVertices(snapshot.figure);
   return vertices ? immutable({ id: polyhedronId(vertices), vertices: [...vertices].sort(), displayOrder: vertices }) : null;
@@ -65,7 +61,7 @@ function selectedShapeConfiguration(snapshot: ProofSnapshot, question: PartQuest
   const { scene, selected } = snapshot.admission,
     body = requestedPartBody(scene, question.body.id, snapshot.figure),
     closure = selectedDefinitionClosure(scene, selected);
-  if (!body || stableKey(body) !== stableKey(question.body) || !closure || body.vertices.some((id) => !closure.has(id))) return null;
+  if (!body || !sameRequestedPartBody(body, question.body) || !closure || body.vertices.some((id) => !closure.has(id))) return null;
   const shapes = selectedShapes(body.vertices, (id) => resolvePoint(snapshot, id));
   return shapes.length ? immutable({ family: 'selected-shape', whole: body, shapes, roles: { [body.id]: 'whole' } }) : null;
 }
@@ -78,7 +74,7 @@ function nativePartConfiguration(snapshot: ProofSnapshot, question: PartQuestion
   if (question.kind === 'solid-volume') {
     const body = requestedPartBody(scene, question.body.id, figure),
       frame = boxCentreBody(snapshot, question.body.vertices);
-    if (body && stableKey(body) === stableKey(question.body) && frame && validSelectedHull(snapshot, body))
+    if (body && sameRequestedPartBody(body, question.body) && frame && validSelectedHull(snapshot, body))
       return immutable({ family: 'face-centres', whole: body, ...frame, roles: { [body.id]: 'whole' } });
   }
   const parentVertices = partParentVertices(figure);
@@ -91,7 +87,7 @@ function nativePartConfiguration(snapshot: ProofSnapshot, question: PartQuestion
   if (!closure || [...tetra, ...bodies.flatMap((body) => body.vertices)].some((id) => !closure.has(id))) return null;
   for (const body of bodies) {
     const original = requestedPartBody(scene, body.id, figure);
-    if (!original || stableKey(body) !== stableKey(original) || !validSelectedHull(snapshot, body)) return null;
+    if (!original || !sameRequestedPartBody(body, original) || !validSelectedHull(snapshot, body)) return null;
   }
   const extra = [...new Set(bodies.flatMap((body) => body.vertices))].filter((id) => !tetra.includes(id));
   const roles: Record<string, PartRole> = { [whole.id]: 'whole' };
@@ -138,9 +134,24 @@ function nativePartConfiguration(snapshot: ProofSnapshot, question: PartQuestion
   return immutable({ family: 'tetra', whole, tetra, cut: paired, roles });
 }
 
+const sourceAuthorities = new Map<string, SourceAuthority>();
+const SOURCE_AUTHORITY_RESIDENCY = 4;
 export function partSourceAuthority(question: PartQuestion): SourceAuthority {
   const frozen = immutable(question);
-  return Object.freeze({ validate: (snapshot: ProofSnapshot) => partConfiguration(snapshot, frozen) !== null });
+  const key = stableKey(partQuestionMathematics(frozen)),
+    known = sourceAuthorities.get(key);
+  if (known) {
+    sourceAuthorities.delete(key);
+    sourceAuthorities.set(key, known);
+    return known;
+  }
+  const authority = Object.freeze({
+    validate: (snapshot: ProofSnapshot) => partConfiguration(snapshot, frozen) !== null,
+    compatibleExtension: (previous: ProofSnapshot, next: ProofSnapshot) => compatibleSourceExtension(previous, next),
+  });
+  sourceAuthorities.set(key, authority);
+  while (sourceAuthorities.size > SOURCE_AUTHORITY_RESIDENCY) sourceAuthorities.delete(sourceAuthorities.keys().next().value!);
+  return authority;
 }
 
 function pyramidPartConfiguration(snapshot: ProofSnapshot, question: PartQuestion): PartConfiguration | null {
@@ -157,7 +168,7 @@ function pyramidPartConfiguration(snapshot: ProofSnapshot, question: PartQuestio
   if (!closure || [apex, ...base, ...bodies.flatMap((b) => b.vertices)].some((id) => !closure.has(id))) return null;
   for (const body of bodies) {
     const original = requestedPartBody(scene, body.id, figure);
-    if (!original || stableKey(body) !== stableKey(original) || !validSelectedHull(snapshot, body)) return null;
+    if (!original || !sameRequestedPartBody(body, original) || !validSelectedHull(snapshot, body)) return null;
   }
   const extra = [...new Set(bodies.flatMap((b) => b.vertices))].filter((id) => !whole.vertices.includes(id));
   const roles: Record<string, PartRole> = { [whole.id]: 'whole' };

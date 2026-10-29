@@ -52,7 +52,7 @@ function certify(scene: Scene, first: LineRef, second: LineRef, squared: Rad, ma
   const result = solveSkew(taskInput, { rules: SKEW_RULES });
   expect(result.status, JSON.stringify(result.status === 'render-error' ? result.error : result.status)).toBe('proved');
   if (result.status !== 'proved') throw new Error(JSON.stringify(result));
-  expect(result.attempts).toHaveLength(prepared.plans.length);
+  expect(result.attempts.map((attempt) => attempt.id)).toEqual([prepared.ordinary.owner]);
   expect(radEq(result.squared, squared)).toBe(true);
   const [a, b, c, d] = [...taskInput.slots.l1, ...taskInput.slots.l2].map((point) => point.position);
   const normal = vCross(vSub(b, a), vSub(d, c));
@@ -198,12 +198,9 @@ describe('native square-pyramid and box-axis skew references', () => {
     const diagonal = prepareSkew(input(scene, ['A', 'C'], ['B', 'S']));
     expect(diagonal).toMatchObject({ status: 'ready' });
     if (diagonal.status !== 'ready') throw new Error(diagonal.status);
-    expect(diagonal.plans.map((plan) => plan.recipe.id)).toEqual(['goal.skew-common-perpendicular', 'technique.distance.skew#["A","C","B","S"]']);
+    expect(diagonal.ordinary.goal).toMatchObject({ kind: 'distance-between-lines-sq' });
     certify(scene, ['A', 'C'], ['B', 'S'], radFromRat(rat(144, 17)), 10);
-    expect(prepareSkew({ ...input(scene, ['A', 'B'], ['C', 'S']), method: 'volume' })).toMatchObject({
-      status: 'outside-framework',
-      reason: 'configuration',
-    });
+    expect(prepareSkew({ ...input(scene, ['A', 'B'], ['C', 'S']), method: 'volume' })).toMatchObject({ status: 'ready' });
     const box = templateScene('box', { a: '2', b: '7', c: '11' });
     box.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } });
     expect(prepareSkew(input(box, ['M', 'B1'], ['B', 'C1']))).toMatchObject({ status: 'outside-framework', reason: 'configuration' });

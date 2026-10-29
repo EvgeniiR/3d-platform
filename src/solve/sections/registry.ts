@@ -15,7 +15,7 @@ import { retainedTraceSectionCorners } from './retainedTraceSectionStrategies';
 import { extendRetainedTraceSectionAreaRecipes } from './retainedTraceSectionAreaStrategies';
 /** Shared theorem objects only; the production dispatch owns activation. */
 import type { RuleRegistry } from '../claim/types';
-import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
+import { METRIC_RULES } from '../rules/metricRegistry';
 import { ANGLE_METRIC_RULES } from '../rules/angleMetric';
 import { ELEMENTARY_METRIC_RULES } from '../rules/elementaryMetric';
 import { TRANSLATION_RULES } from '../rules/translation';
@@ -74,7 +74,7 @@ export function composeSectionRules(...families: readonly RuleRegistry[]): RuleR
 }
 export const SECTION_RULES = composeSectionRules(
   QUALITATIVE_RELATION_RULES,
-  POINT_PLANE_RULES,
+  METRIC_RULES,
   ELEMENTARY_METRIC_RULES,
   ANGLE_METRIC_RULES,
   TRANSLATION_RULES,
@@ -129,7 +129,9 @@ export const pyramidSectionAreaPlanner: SectionPlanner = (input) =>
     : [];
 export const nativeSectionAreaPlanner: SectionPlanner = (input) =>
   input.question.kind === 'section'
-    ? nativeSectionCorners(input).flatMap((corner) => extendNativeSectionAreaRecipes(input.base, input.context, corner))
+    ? nativeSectionCorners(input).flatMap((corner) =>
+        extendNativeSectionAreaRecipes(input.base, input.context, corner, input.openMetricAreaCycles),
+      )
     : [];
 export const homotheticSectionAreaPlanner: SectionPlanner = (input) =>
   input.question.kind === 'section'

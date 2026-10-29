@@ -1,3 +1,4 @@
+import { measurePlanId } from './ruleDemands';
 import { finalizePresentation } from '../claim/presentationFinalize';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { deserialize, serialize } from 'node:v8';
@@ -62,7 +63,7 @@ describe('retained ratio measure roots', () => {
       task = prepareMeasure('segment-ratio', input);
     if (task.status !== 'ready') throw Error(task.reason);
     expect(task.plans.length).toBeGreaterThan(0);
-    expect(new Set(task.plans.map((plan) => plan.recipe.id)).size).toBe(task.plans.length);
+    expect(new Set(task.plans.map((plan) => measurePlanId(plan))).size).toBe(task.plans.length);
     const outcome = bookOutcome(id, task);
     const cache = process.env.MEASURE_PROOF_CACHE ? `${process.env.MEASURE_PROOF_CACHE}/measures-ratio-${id}.bin` : null;
     if (cache) writeFileSync(cache, serialize({ input, task, outcome }));
@@ -93,7 +94,7 @@ describe('retained ratio measure roots', () => {
     const allGoals = [];
     for (const attempt of outcome.attempts) {
       expect(attempt.allocatedLimits.auxiliaries).toBe(3);
-      const snapshot = task.plans.find((plan) => plan.recipe.id === attempt.id)!.snapshot,
+      const snapshot = task.plans.find((plan) => measurePlanId(plan) === attempt.id)!.snapshot,
         store = attempt.found.store,
         goal = measureGoal(task.question),
         options = { context: task.context, goalPolicy: measureGoalPolicy(snapshot, task.question) };

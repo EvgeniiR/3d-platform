@@ -4,7 +4,14 @@ import { angleAnswer, preferredAngle, radToTex, rootValue } from '../../math/for
 import { RAD_ONE, radEq, radIsZero, radSub } from '../../math/rad';
 import type { Claim, LineRef, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { NOTE_BUDGET } from '../types';
-import { angleFromValue, dividedSubstitutionTex, equalityChainTex, ratioSubstitutionTex, conversionLines, conversionNote } from '../helpers';
+import {
+  angleFromValue,
+  dividedSubstitutionTex,
+  equalityChainTex,
+  ratioSubstitutionTex,
+  conversionLines,
+  conversionNote,
+} from '../helpers';
 import { legTangentLine, legTangentProducer } from './angleMetric';
 import { createMathNames } from './math';
 import type { AngleFragmentProfile, AngleFragmentRenderer, AngleMathFragment, MathRuntime } from './angleTypes';

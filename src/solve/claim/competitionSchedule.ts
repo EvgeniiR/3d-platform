@@ -74,3 +74,51 @@ export function sectionInitialSlots(plans: readonly Pick<CompetitionPlan, 'searc
   }
   return [...counts.values()].reduce((sum, count) => sum + count, 0);
 }
+
+/** Boundary constructions get independent first chances before their terminal technique/formula variants. */
+export function sectionCandidateSchedule(plans: readonly CompetitionPlan[]): CompetitionPlan[] {
+  const ordinary = candidateSchedule(plans);
+  // Callers without the section adapter's boundary provenance keep the ordinary technique schedule.
+  if (ordinary.some((plan) => plan.searchApproach === undefined)) return ordinary;
+  const approaches = new Map<string, CompetitionPlan[]>();
+  for (const plan of ordinary) {
+    const lane = approaches.get(plan.searchApproach!) ?? [];
+    lane.push(plan);
+    approaches.set(plan.searchApproach!, lane);
+  }
+  // A producer's original request gets one independent starting program, without claiming it proves its goal.
+  const lanes = [...approaches.values()].map((lane) => {
+    const declared = lane.find((plan) => plan.searchOrigin === 'declared');
+    return declared ? [declared, ...lane.filter((plan) => plan !== declared)] : lane;
+  });
+  const result: CompetitionPlan[] = [],
+    visitedTechniques = new Set<string>();
+  for (let depth = 0; result.length < plans.length; depth++)
+    for (const lane of lanes)
+      if (lane.length) {
+        // Moving an original program to the front can leave its generated formula sibling
+        // immediately behind it. Preserve each boundary's first program, then spend its next
+        // opportunity on an unseen mathematical technique before repeating one elsewhere.
+        const fresh = depth === 0 ? -1 : lane.findIndex((plan) => !visitedTechniques.has(plan.searchClass ?? 'unclassified'));
+        const [plan] = lane.splice(fresh < 0 ? 0 : fresh, 1);
+        result.push(plan);
+        visitedTechniques.add(plan.searchClass ?? 'unclassified');
+      }
+  return result;
+}
+
+/** Preserve the existing breadth ceiling while sharing the first tranche by boundary construction. */
+export function sectionConstructionSlots(plans: readonly CompetitionPlan[]): number {
+  const techniqueSlots = sectionInitialSlots(plans);
+  if (plans.some((plan) => plan.searchApproach === undefined)) return techniqueSlots;
+  const counts = new Map<string, number>();
+  for (const plan of plans) counts.set(plan.searchApproach!, Math.min(2, (counts.get(plan.searchApproach!) ?? 0) + 1));
+  const techniques = new Set(plans.map((plan) => plan.searchClass ?? 'unclassified')).size;
+  return Math.max(
+    techniques,
+    Math.min(
+      techniqueSlots,
+      [...counts.values()].reduce((sum, count) => sum + count, 0),
+    ),
+  );
+}

@@ -73,16 +73,21 @@ it.each(['1/3', '4', 'sqrt(2)'])(
           expect(coordinate.ok && coordinate.solution.answerTex).toBe(result.solution.answerTex);
           const prepared = prepareAngle('angle-line-plane', { ...input, method: 'synthetic' });
           if (prepared.status !== 'ready') throw Error(prepared.status);
-          const plan = prepared.plans.find((p) => p.snapshot.id === proof.snapshot)!;
+          const snapshot = result.diagnostics.snapshot;
+          if (!snapshot) throw Error('Missing original checked source snapshot');
+          expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
           expect(
             replay(
-              plan.snapshot,
+              snapshot,
               { root: proof.root, applications: proof.applications.map((app) => app.id) },
               Object.fromEntries(proof.applications.map((app) => [app.id, app])),
               ANGLE_RULES,
               {},
               FIGURE_AUTHORITY,
-              { context: proof.context, goalPolicy: angleMethodPolicy(plan.snapshot, prepared.question, plan.recipe.argument) },
+              {
+                context: proof.context,
+                goalPolicy: angleMethodPolicy(snapshot, prepared.question, 'geometry'),
+              },
             ).ok,
           ).toBe(true);
           expect(proof.applications.some((app) => app.rule === 'incidence.replace-carrier')).toBe(true);

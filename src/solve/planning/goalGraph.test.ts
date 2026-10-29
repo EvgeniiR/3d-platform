@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { fixed, graphRule, q, world } from '../claim/core.testSupport';
 import { factShape } from '../claim/factShape';
 import { factKey, freezeSnapshot, stableKey } from '../claim/identity';
-import type { BackwardObligation, Claim, ClaimPattern, RuleRegistry } from '../claim/types';
+import type { BackwardObligation, Claim, ClaimPattern, RuleRegistry, RuleView } from '../claim/types';
 import { areaEquilateral, areaHeron, areaRightTriangle } from '../rules/triangleArea';
 import { metricPythagoras } from '../rules/pilotMetric';
 import { sourceAdmit } from '../rules/pilotSources';
-import { compileGoalGraph, type GoalGraphRequest } from './goalGraph';
+import { compileGoalGraph, createGoalGraphJob, type GoalGraphRequest } from './goalGraph';
 import { goalGraphRules } from './goalGraphRules';
 
 const snapshot = world();
@@ -172,7 +172,16 @@ it('adapts only the declared ordered premise lists while preserving raw checks a
   const c: Claim = { ...length('A', 'D'), value: q('1') } as Claim;
   const binding = { kind: 'metric.equal-segment', first: ['A', 'B'], second: ['B', 'C'] } as const;
   const outputs: Claim[] = [{ ...length('B', 'C'), value: q('2') } as Claim, c];
-  const rule = graphRule(binding, [a, b], outputs, 7);
+  const original = graphRule(binding, [a, b], outputs, 7);
+  const rule = {
+    ...original,
+    boundDiscovery: {
+      version: 1 as const,
+      propose(view: RuleView) {
+        return original.propose(view);
+      },
+    },
+  };
   const make = (includeActual: boolean) =>
     compileGoalGraph({
       ...request([rule]),
@@ -195,9 +204,146 @@ it('adapts only the declared ordered premise lists while preserving raw checks a
   expect(adapted.check).toBe(rule.check);
   expect(adapted.cost).toBe(7);
   expect(adapted.check(snapshot, binding, [a, b])?.outputs).toEqual(outputs);
+  if (adapted.discovery?.kind !== 'finite-demands') throw Error('Expected finite bound alternatives');
+  expect(adapted.discovery.demands.map((demand) => stableKey(demand.shapes)).sort()).toEqual(
+    [
+      [factShape(a), factShape(c)],
+      [factShape(a), factShape(b)],
+    ]
+      .map((shapes) => stableKey(shapes.sort()))
+      .sort(),
+  );
   if (!adapted.discovery?.propose) throw Error('Expected a discovery descriptor');
-  expect([
-    ...(adapted.discovery.kind === 'finite-demands' ? adapted.discovery.propose(view, binding) : adapted.discovery.propose(view)),
-  ]).toHaveLength(1);
+  expect([...adapted.discovery.propose(view, binding)]).toHaveLength(1);
   expect(factShape(outputs[1])).not.toBe(factShape(outputs[0]));
+});
+
+it('discovers an early checked OR producer and its later rival without waiting for an unrelated lane', async () => {
+  const { squareCentre } = await import('../rules/pilotSquarePyramid');
+  const { createProofAgenda } = await import('../claim/agenda');
+  const cycle = ['A', 'B', 'C', 'D'] as const;
+  const local = freezeSnapshot({
+    points: { A: fixed(0, 0, 0), B: fixed(2, 0, 0), C: fixed(2, 2, 0), D: fixed(0, 2, 0), O: fixed(1, 1, 0) },
+    planes: {},
+    sources: {},
+    reservedNames: [],
+  });
+  const square: Claim = { kind: 'square', cycle };
+  const early: Claim = { kind: 'division', point: 'O', a: 'A', b: 'C', t: q('1/2') };
+  const late: Claim = { kind: 'division', point: 'O', a: 'B', b: 'D', t: q('1/2') };
+  const binding = { kind: 'square.centre', square: cycle, centre: 'O' } as const;
+  const root: ClaimPattern = { kind: 'centre', point: 'O', square: cycle };
+  const declaredRule = {
+    ...squareCentre,
+    boundDiscovery: undefined,
+    *propose(): Iterable<import('../claim/types').RuleProposal> {
+      throw Error('A declared graph must not invoke theorem enumeration');
+    },
+  };
+  const compiled = compileGoalGraph({
+    ...request([declaredRule]),
+    snapshot: local,
+    roots: [root],
+    domain: { ...request([declaredRule]).domain, points: ['A', 'B', 'C', 'D', 'O'], expansionDepth: 1 },
+    *expand(view) {
+      if (view.goal.kind !== 'centre') return;
+      for (const division of [early, late]) yield { binding, premises: [square, division], conditions: [] };
+    },
+  });
+  const accepted: Claim[][] = [];
+  const facts = new Map<string, Claim>();
+  let spent = 0,
+    stopped = false;
+  const busy = {
+    ...squareCentre,
+    id: 'area.heron' as const,
+    discovery: { kind: 'finite-demands' as const, demands: [], *propose() {} },
+    *deferredDiscovery(view: RuleView) {
+      while (view.spend()) {
+        /* Charge unrelated work until the original quota. */
+      }
+    },
+  };
+  const agenda = createProofAgenda<string>({
+    rules: [...goalGraphRules(compiled, { gated: true, boundRequests: true }), busy],
+    view: (spend, shapes) => ({
+      snapshot: local,
+      spend,
+      facts: [...facts].filter(([, claim]) => !shapes || shapes.includes(factShape(claim))).map(([key, claim]) => ({ key, claim })),
+    }),
+    frontier: (key) => ({ revision: facts.has(key) ? 1 : 0, alternatives: facts.has(key) ? [key] : [] }),
+    identity: (key) => key,
+    spend() {
+      if (spent++ < 256) return true;
+      stopped = true;
+      return false;
+    },
+    stopped: () => stopped,
+    valid: () => true,
+    admit(proposal) {
+      const premises = proposal.premises.map((key) => facts.get(key)!);
+      const result = squareCentre.check(local, proposal.binding, premises);
+      expect(result?.outputs).toEqual([root]);
+      accepted.push(premises);
+      if (accepted.length === 1) publish(late);
+    },
+  });
+  function publish(claim: Claim) {
+    const key = factKey(claim);
+    facts.set(key, claim);
+    agenda.notify([claim], [key]);
+  }
+  publish(square);
+  publish(early);
+  agenda.run();
+  expect(accepted).toEqual([
+    [square, early],
+    [square, late],
+  ]);
+  expect(stopped).toBe(true);
+});
+
+it('resumes the same grounding past a quick work cap and matches the finite theorem alternatives', () => {
+  const bounded = compileGoalGraph({ ...request(), limits: { ...request().limits, work: 1 } });
+  expect(bounded.graph.enumeration).toBe('bounded');
+  const job = createGoalGraphJob({ ...request(), limits: { ...request().limits, work: 1 } });
+  let completed;
+  let last = 0;
+  for (let slices = 0; slices < 1024 && !completed; slices++) {
+    completed = job.resume(1);
+    expect(job.examined).toBeGreaterThanOrEqual(last);
+    last = job.examined;
+  }
+  expect(completed).toBeDefined();
+  expect(completed!.graph.enumeration).toBe('complete');
+  const root = completed!.graph.roots[0];
+  const methods = completed!.graph.alternatives
+    .filter((alternative) => alternative.target === root)
+    .map(({ binding }) => (binding.kind === 'area.right-triangle' ? `${binding.kind}:${binding.rightVertex}` : binding.kind))
+    .sort();
+  expect(methods).toEqual(['area.equilateral', 'area.heron', 'area.right-triangle:A', 'area.right-triangle:B', 'area.right-triangle:C']);
+  const ordinary = compileGoalGraph(request());
+  expect(completed!.graph.alternatives).toEqual(ordinary.graph.alternatives);
+  expect(completed!.graph.nodes).toEqual(ordinary.graph.nodes);
+});
+
+it('retains a paused grounding cursor at the resident row ceiling', () => {
+  const job = createGoalGraphJob({ ...request(), limits: { ...request().limits, alternatives: 1 } });
+  for (let at = 0; at < 1024 && !job.resourcePause.length; at++) expect(job.resume(1)).toBeUndefined();
+  expect(job.resourcePause).toEqual(['alternatives']);
+  const used = job.examined;
+  expect(job.resume(1)).toBeUndefined();
+  expect(job.examined).toBe(used);
+});
+
+it('owns the declaration and registry before the first grounding slice', () => {
+  const original = { ...request(), roots: [structuredClone(triangle)] };
+  const job = createGoalGraphJob(original);
+  original.roots.length = 0;
+  (original.registry as RuleRegistry[number][]).length = 0;
+  let completed;
+  for (let at = 0; at < 1024 && !completed; at++) completed = job.resume(1);
+  expect(completed?.graph.roots).toHaveLength(1);
+  expect(completed?.registry).toHaveLength(4);
+  expect(completed?.graph.enumeration).toBe('complete');
 });

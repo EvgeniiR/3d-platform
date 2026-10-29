@@ -375,10 +375,48 @@ function allocateRenderState<A extends RenderApplication>(
     aliasTargets.add(alias.target);
     names[alias.point] = target.name!;
   }
+  const pins = new Map(Object.entries(scene.namePins?.points ?? {})),
+    pinnedLabels = new Map<string, string>();
+  for (const [id, name] of pins) {
+    requireRender(!!id && typeof name === 'string' && !!name.trim(), 'invalid pinned point name');
+    const label = plainName(name);
+    requireRender(!pinnedLabels.has(label), 'pinned point names identify different points');
+    pinnedLabels.set(label, id);
+    const record = scene.points[id];
+    requireRender(record?.name === undefined || name === record.name, 'pinned name rewrites authored point');
+    requireRender(!pointAliases.has(id) || name === names[id], 'pinned name rewrites an authored alias');
+    requireRender(
+      Object.entries(scene.points).every(([other, point]) => other === id || point.name === undefined || plainName(point.name) !== label),
+      'pinned point name conflicts with authored point',
+    );
+    requireRender(!reserved.has(label) || record?.name === name || pointAliases.has(id), 'pinned point name is already reserved');
+  }
+  const worksheetLabels = new Set<string>();
+  for (const name of scene.namePins?.reserved ?? []) {
+    requireRender(typeof name === 'string' && !!name.trim(), 'invalid reserved worksheet name');
+    const label = plainName(name);
+    worksheetLabels.add(label);
+    reserved.add(label);
+  }
+  for (const label of pinnedLabels.keys()) reserved.add(label);
+  const selectedFixed: Record<string, string> = { ...fixedNames };
+  // Unperformed method lettering may yield to an announced point, but authored
+  // labels and checked point aliases retain their ordinary conflict checks.
+  for (const [id, name] of Object.entries(selectedFixed)) {
+    if (
+      scene.points[id]?.origin === 'auxiliary' &&
+      !pointAliases.has(id) &&
+      (pins.has(id) ||
+        worksheetLabels.has(plainName(name)) ||
+        (pinnedLabels.has(plainName(name)) && pinnedLabels.get(plainName(name)) !== id))
+    )
+      delete selectedFixed[id];
+  }
+  for (const [id, name] of pins) if (scene.points[id]) selectedFixed[id] = name;
   // A method may bind a constructed corner to the common section lettering. This
   // changes presentation only: source names and the checked proof remain untouched.
   const fixedLabels = new Set<string>();
-  for (const [id, name] of Object.entries(fixedNames)) {
+  for (const [id, name] of Object.entries(selectedFixed)) {
     const record = scene.points[id];
     requireRender(record && typeof name === 'string' && !!name.trim(), 'invalid fixed point name');
     requireRender(record.origin !== 'given' || name === record.name, 'fixed name rewrites authored point');
@@ -386,7 +424,10 @@ function allocateRenderState<A extends RenderApplication>(
     requireRender(!fixedLabels.has(label), 'duplicate fixed point name');
     fixedLabels.add(label);
     requireRender(!pointAliases.has(id) || name === names[id], 'fixed name rewrites an authored alias');
-    requireRender(record.origin === 'given' || pointAliases.has(id) || !reserved.has(label), 'fixed point name is already reserved');
+    requireRender(
+      record.origin === 'given' || pointAliases.has(id) || pins.get(id) === name || !reserved.has(label),
+      'fixed point name is already reserved',
+    );
     reserved.add(label);
     names[id] = name;
   }
@@ -556,5 +597,10 @@ export function renderGraphProof<A extends RenderApplication>(
     });
     diagnostics[block.id] = Object.freeze(block.applications.map((app) => app.id));
   }
-  return { steps, names, diagnostics: Object.freeze(diagnostics) };
+  return {
+    steps,
+    names,
+    diagnostics: Object.freeze(diagnostics),
+    ...(scene.pointAliases?.length ? { pointAliases: Object.freeze(scene.pointAliases.map((alias) => Object.freeze({ ...alias }))) } : {}),
+  };
 }

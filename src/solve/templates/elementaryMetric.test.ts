@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { parseExact as q } from '../../math/parse';
-import { rootValue } from '../../math/format';
-import { radAdd, radMul, radSquare, radSub, radToNumber } from '../../math/rad';
+import { radToTex, rootValue } from '../../math/format';
+import { radAdd, radEq, radMul, radSquare, radSub, radToNumber } from '../../math/rad';
+import { renderToString } from 'katex';
+import { readTexQuantity } from '../claim/texArithmetic';
 import { v3, vEq } from '../../math/vec3';
 import { application, candidate, ref } from '../claim/core.testSupport';
 import { freezeSnapshot } from '../claim/identity';
@@ -10,7 +12,9 @@ import { replay } from '../claim/replay';
 import { buildRenderPlan } from '../claim/render';
 import type { Claim, NamingContext, PointRecord, RuleBinding, RuleSpec } from '../claim/types';
 import { NOTE_BUDGET } from '../types';
-import { ELEMENTARY_METRIC_RULES } from '../rules/elementaryMetric';
+import { ELEMENTARY_METRIC_RULES, metricDivisionLength } from '../rules/elementaryMetric';
+import { metricPythagoras } from '../rules/pilotMetric';
+import { areaBaseAltitude } from '../rules/triangleArea';
 import { line } from '../rules/pilotIncidence';
 import { consumedSlots, createMathTemplate } from './math';
 import { createElementaryMetricTemplate, elementaryMetricFormulaProfile } from './elementaryMetric';
@@ -37,7 +41,16 @@ const source: RuleSpec = {
 /** Direct assembly of a real checked DAG; presentation fixtures do not run search. */
 function fixture(
   id: MetricId,
-  options: { t?: string; offset?: string; height?: string; scale?: string; output?: number; point?: string } = {},
+  options: {
+    t?: string;
+    offset?: string;
+    height?: string;
+    scale?: string;
+    output?: number;
+    point?: string;
+    hypotenuseProof?: boolean;
+    consumeDivision?: boolean;
+  } = {},
 ) {
   const { t = '1/2', offset = '1/2', height = '1/2', scale = '2', output = 0, point = 'P' } = options;
   const l = q(scale),
@@ -79,12 +92,20 @@ function fixture(
         : id === 'metric.foot-line-lengths'
           ? [foot, base, first, second]
           : [division, first, second, base];
+  const right: Claim = { kind: 'orthogonal-directions', first: line('V', 'A'), second: line('V', 'B') };
+  const consumerClaims: Claim[] = options.consumeDivision
+    ? [
+        { kind: 'on-line', point: 'H', line: line('A', 'H') },
+        { kind: 'orthogonal-directions', first: line('V', 'H'), second: line('A', 'H') },
+      ]
+    : [];
+  const sourceClaims = [...premises, ...(options.hypotenuseProof ? [right] : []), ...consumerClaims];
   const snapshot = freezeSnapshot({
     points,
     planes: {},
     reservedNames: [],
     sources: Object.fromEntries(
-      premises.map((claim, at) => [
+      sourceClaims.map((claim, at) => [
         String(at),
         {
           claim,
@@ -93,23 +114,66 @@ function fixture(
       ]),
     ),
   });
-  const apps = premises.map((claim, at) => application(snapshot, { kind: 'source.admit', source: String(at) }, [], [claim]));
+  const premiseApps = premises.map((claim, at) =>
+    options.hypotenuseProof && at === 1 ? null : application(snapshot, { kind: 'source.admit', source: String(at) }, [], [claim]),
+  );
+  const apps = premiseApps.filter((app): app is NonNullable<typeof app> => app !== null);
+  if (options.hypotenuseProof) {
+    if (id !== 'metric.foot-line-lengths') throw Error('The hypotenuse fixture measures a foot');
+    const admittedRight = application(snapshot, { kind: 'source.admit', source: String(premises.length) }, [], [right]);
+    const pythagoras: RuleBinding = { kind: 'metric.pythagoras', at: 'V', a: 'A', b: 'B' };
+    const checked = metricPythagoras.check(snapshot, pythagoras, [right, first, second]);
+    if (!checked) throw Error('Invalid checked hypotenuse fixture');
+    const derived = application(snapshot, pythagoras, [ref(admittedRight), ref(premiseApps[2]!), ref(premiseApps[3]!)], checked.outputs);
+    apps.push(admittedRight, derived);
+    premiseApps[1] = derived;
+  }
   const rule = ELEMENTARY_METRIC_RULES.find((rule) => rule.id === id)!;
   const checked = rule.check(snapshot, binding, premises);
   if (!checked) throw new Error(`Invalid metric fixture ${id}`);
   const root = application(
     snapshot,
     binding,
-    apps.map((app) => ref(app)),
+    premiseApps.map((app) => ref(app!)),
     checked.outputs,
   );
   apps.push(root);
-  const submitted = candidate(apps, root);
+  let final = root;
+  if (options.consumeDivision) {
+    if (id !== 'metric.foot-line-lengths') throw Error('The division consumer needs a foot');
+    const binding: RuleBinding = { kind: 'metric.division-length', point: 'H', a: 'A', b: 'B' };
+    const divided = metricDivisionLength.check(snapshot, binding, [root.outputs[0], base]);
+    if (!divided) throw Error('Invalid checked projection-length consumer');
+    const projection = application(snapshot, binding, [ref(root, 0), ref(premiseApps[1]!)], divided.outputs);
+    const extra = consumerClaims.map((claim, at) =>
+      application(
+        snapshot,
+        {
+          kind: 'source.admit',
+          source: String(premises.length + Number(Boolean(options.hypotenuseProof)) + at),
+        },
+        [],
+        [claim],
+      ),
+    );
+    const area: RuleBinding = { kind: 'area.base-altitude', triangle: ['A', 'H', 'V'], vertex: 'V', foot: 'H' };
+    const checkedArea = areaBaseAltitude.check(snapshot, area, [...consumerClaims, projection.outputs[0], root.outputs[1]]);
+    if (!checkedArea) throw Error('Invalid checked projection-and-height consumer');
+    final = application(snapshot, area, [ref(extra[0]), ref(extra[1]), ref(projection), ref(root, 1)], checkedArea.outputs);
+    apps.push(projection, ...extra, final);
+  }
+  const submitted = candidate(apps, final);
+  const rules = [
+    source,
+    rule,
+    ...(options.hypotenuseProof ? [metricPythagoras] : []),
+    ...(options.consumeDivision ? [metricDivisionLength, areaBaseAltitude] : []),
+  ];
   const result = replay(
     snapshot,
-    { ...submitted.candidate, root: ref(root, output) },
+    { ...submitted.candidate, root: ref(final, options.consumeDivision ? 0 : output) },
     submitted.store,
-    [source, rule],
+    rules,
     undefined,
     { validate: (actual) => actual.id === snapshot.id },
     { context: { chapter: 'planimetry', method: 'synthetic', allowBeyondSyllabus: false } },
@@ -117,9 +181,7 @@ function fixture(
   if (!result.ok) throw new Error(result.error);
   const proof = result.proof,
     app = proof.applications.find((app) => app.id === root.id)!;
-  const planned = buildRenderPlan(snapshot, proof, [source, rule]).blocks.find((block) =>
-    block.applications.some((entry) => entry.id === app.id),
-  )!;
+  const planned = buildRenderPlan(snapshot, proof, rules).blocks.find((block) => block.applications.some((entry) => entry.id === app.id))!;
   // The block never states the given division itself unless a test joins them (`stated`).
   const given = (entry: (typeof proof.applications)[number]) => entry.outputs.some((claim) => claim.kind === 'division');
   const block = { ...planned, applications: planned.applications.filter((entry) => entry.rule !== 'source.admit' || !given(entry)) };
@@ -200,7 +262,6 @@ function rendered(f: ReturnType<typeof fixture>) {
     assertNoStackedFractions(line);
   }
   expect(fragment.notes.join(' ').length).toBeLessThanOrEqual(NOTE_BUDGET);
-  // A point on a line is placed by the ratio of segments; no text names a share parameter `t` or a directed share.
   for (const text of [...fragment.lines, ...fragment.notes]) {
     expect(text).not.toMatch(/(?<![\p{L}\\])t(?![\p{L}])/u);
     expect(text).not.toMatch(/направленн(?:ая|ой|ую|ых) дол/);
@@ -309,7 +370,8 @@ describe('checked elementary metric fragments', () => {
     const quarter = rendered(fixture('metric.division-length', { t: '1/4' }));
     expect(quarter.lines).toEqual(['AP=\\dfrac{1}{4}\\,AB', 'AP=\\dfrac{1}{4}\\cdot 2=\\dfrac{1}{2}']);
     expect(quarter.notes[0]).toBe('P делит AB в отношении AP : PB = 1 : 3, поэтому AP = 1/4·AB.');
-    expect(() => fixture('metric.division-length', { t: '0', point: 'A' })).toThrow('Conclusion depends on itself');
+    const endpoint = fixture('metric.division-length', { t: '0', point: 'A' });
+    expect(rendered(endpoint).lines.at(-1)).toBe('BA=AB=2');
   });
   it('does not restate a given division in the block that already states it', () => {
     for (const [t, output, expected] of [
@@ -355,16 +417,18 @@ describe('checked elementary metric fragments', () => {
       const fragment = rendered(f);
       // The foot lies beyond A exactly when the side VB is longer than the sum of the squares VA² + AB² allows.
       const outward = radToNumber(q(offset)) < 0;
-      expect(fragment.lines[0]).toMatch(
-        outward
-          ? /^\\begin\{aligned\}2\\,AB\\cdot AH=\{\}&VB\^\{2\}-VA\^\{2\}\\\\&-AB\^\{2\}\\end\{aligned\}$/
-          : /^\\begin\{aligned\}2\\,AB\\cdot AH=\{\}&VA\^\{2\}\+AB\^\{2\}\\\\&-VB\^\{2\}\\end\{aligned\}$/,
-      );
-      expect(fragment.lines).toContain('VH^{2}=VA^{2}-AH^{2}');
+      expect(fragment.lines[0]).toBe('\\begin{aligned}2\\,AB\\cdot \\overline{AH}={}&VA^{2}+AB^{2}\\\\&-VB^{2}\\end{aligned}');
+      expect(fragment.lines).toContain('VH^{2}=VA^{2}-\\left(\\dfrac{\\overline{AH}}{AB}\\right)^{2}AB^{2}');
       expect(fragment.lines.at(-1)).toBe('VH=1');
-      // The printed length AH is the checked one: AH² = |offset|²·AB².
-      const projection = fragment.lines.find((line) => line.startsWith('AH='))!;
-      expect(projection.endsWith(`=${rootValue(radMul(radSquare(q(offset)), radSquare(q('2')))).tex}`)).toBe(true);
+      const division = fragment.lines.find((line) => line.startsWith('\\dfrac{\\overline{AH}}{AB}='))!;
+      expect(division.endsWith(`=${radToTex(q(offset))}`)).toBe(true);
+      for (const term of division.split('=').slice(1)) {
+        const read = readTexQuantity(term);
+        expect(read, term).not.toBeNull();
+        if (read) expect(radEq(read.value, q(offset))).toBe(true);
+      }
+      expect(fragment.lines.some((line) => /^AH=/.test(line))).toBe(false);
+      fragment.lines.forEach((line) => expect(() => renderToString(line, { throwOnError: true })).not.toThrow());
       expect(fragment.notes.join(' ').includes('тупой')).toBe(outward);
       expect(fragment.notes.join(' ').includes('лежит за точкой B')).toBe(radToNumber(q(offset)) > 1);
     }
@@ -391,7 +455,35 @@ describe('checked elementary metric fragments', () => {
     }
     const zero = rendered(fixture('metric.foot-line-lengths', { offset: '1/3', height: '0', output: 1 }));
     expect(zero.lines[2]).toContain(' : ');
-    expect(zero.lines[2]).toContain('=\\dfrac{2}{3}');
+    expect(zero.lines[2]).toContain('=\\dfrac{1}{3}');
+  });
+  it('reduces foot algebra only through the actual checked hypotenuse producer while retaining consumed division work', () => {
+    const compact = fixture('metric.foot-line-lengths', { output: 1, hypotenuseProof: true });
+    const given = fixture('metric.foot-line-lengths', { output: 1 });
+    const division = fixture('metric.foot-line-lengths', { output: 1, hypotenuseProof: true, consumeDivision: true });
+    for (const locale of ['ru', 'en'] as const) {
+      setAppLocale(locale);
+      const reduced = rendered(compact);
+      expect(reduced.lines).toEqual(['VH^{2}=\\dfrac{VA^{2}\\cdot VB^{2}}{AB^{2}}', 'VH^{2}=\\dfrac{2\\cdot 2}{4}=1', 'VH=1']);
+      expect(reduced.lines.reduce((sum, line) => sum + physicalRows(line), 0)).toBe(3);
+      expect(reduced.notes.join(' ')).toContain(locale === 'ru' ? 'равенство Пифагора' : 'Pythagorean equality');
+      const arithmetic = readTexQuantity('\\dfrac{2\\cdot 2}{4}');
+      expect(arithmetic?.value).toEqual(q('1'));
+      // Equal scalar data alone cannot replace the theorem's actual consumed ancestry.
+      const stated = rendered(given);
+      expect(stated.lines).toHaveLength(6);
+      expect(stated.lines[0]).toContain('\\overline{AH}');
+      expect(stated.lines.at(-1)).toBe('VH=1');
+      const retained = rendered(division);
+      expect(retained.lines).toHaveLength(6);
+      expect(retained.lines.some((line) => line.startsWith('\\dfrac{\\overline{AH}}{AB}='))).toBe(true);
+      expect(retained.lines.at(-1)).toBe('VH=1');
+    }
+    const hypotenuse = compact.proof.applications.find(({ id }) => id === compact.app.premises[1].app)!;
+    expect(hypotenuse.binding).toEqual({ kind: 'metric.pythagoras', at: 'V', a: 'A', b: 'B' });
+    expect(
+      hypotenuse.premises.map(({ app, output }) => compact.proof.applications.find(({ id }) => id === app)!.outputs[output].kind),
+    ).toEqual(['orthogonal-directions', 'length-sq', 'length-sq']);
   });
   it('composes only checked applications without mutating the proof or needing a family goal', () => {
     const f = fixture('metric.affine-length');

@@ -7,17 +7,11 @@ import { replay } from '../claim/replay';
 import { search } from '../claim/search';
 import type { ClaimPattern, RuleRegistry } from '../claim/types';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
-import { SKEW_RULES } from '../skew/registry';
-import { POINT_LINE_RULES } from '../pointLine/registry';
 import { ANGLE_RULES } from '../angles/registry';
 import { PERPENDICULAR_RULES } from '../perpendicular/registry';
-import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import { focusRules } from './focus';
 import {
-  constructPointLineGoals,
   constructLineAngleGoals,
-  constructPointPlaneGoals,
-  constructSkewGoals,
   constructLinePlaneAngleGoals,
   constructPlaneAngleGoals,
   constructPerpendicularGoals,
@@ -34,12 +28,6 @@ const base = createFigureSnapshot(
 describe('bounded shared school construction generation', () => {
   it.each([
     [
-      'point-line',
-      () => constructPointLineGoals(base, 'A1', ['B', 'C']),
-      POINT_LINE_RULES,
-      { kind: 'distance-to-line-sq', point: 'A1', line: ['B', 'C'] },
-    ],
-    [
       'line-angle',
       () => constructLineAngleGoals(base, { kind: 'lines', first: ['A', 'B'], second: ['A', 'C'] }),
       ANGLE_RULES,
@@ -52,22 +40,10 @@ describe('bounded shared school construction generation', () => {
       { kind: 'angle', target: { kind: 'lines', first: ['A', 'B1'], second: ['B', 'C1'] } },
     ],
     [
-      'skew-distance',
-      () => constructSkewGoals(base, ['A', 'B'], ['C', 'C1']),
-      SKEW_RULES,
-      { kind: 'distance-between-lines-sq', first: ['A', 'B'], second: ['C', 'C1'] },
-    ],
-    [
       'line-plane-angle',
       () => constructLinePlaneAngleGoals(base, { kind: 'line-plane', line: ['A', 'C1'], plane: 'base' }),
       ANGLE_RULES,
       { kind: 'angle', target: { kind: 'line-plane', line: ['A', 'C1'], plane: 'base' } },
-    ],
-    [
-      'point-plane',
-      () => constructPointPlaneGoals(base, 'A1', 'base'),
-      POINT_PLANE_RULES,
-      { kind: 'distance-sq', point: 'A1', plane: 'base' },
     ],
     [
       'plane-angle',

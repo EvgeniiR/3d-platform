@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { application, candidate, fixtureAuthority, fixed, graphRule, q, ref, R, source, world, X, Y } from './core.testSupport';
 import { factKey, freezeSnapshot, immutable, stableKey } from './identity';
 import { PILOT_PROOF_CONTEXT } from './policy';
-import { createReplaySession, replay as independentReplay } from './replay';
+import { createReplaySession, replayAncestorProgram, replay as independentReplay } from './replay';
 const replay = (snapshot: ProofSnapshot, graph: Candidate, store: ApplicationStore, rules: RuleRegistry, limits?: Partial<SearchLimits>) =>
   independentReplay(snapshot, graph, store, rules, limits, fixtureAuthority, { context: PILOT_PROOF_CONTEXT });
 import type { Claim, RuleBinding, RuleSpec, ProofSnapshot, Candidate, ApplicationStore, RuleRegistry, SearchLimits } from './types';
@@ -115,15 +115,17 @@ describe('independent immutable application replay', () => {
       expect(replay(snapshot, graph.candidate, graph.store, [])).toMatchObject({ error: 'Circular application evidence' });
     }
   });
-  it('rejects a zero-cost derivation which reintroduces an ancestor fact', () => {
+  it('accepts a zero-cost acyclic derivation while explicit ancestor membership excludes it', () => {
     const snapshot = world(),
       first = application(snapshot, { kind: 'source.admit', source: 'edge' }, [], [R]);
     const middle = application(snapshot, xBinding, [ref(first)], [X]);
     const backBinding: RuleBinding = { kind: 'distance.zero', point: 'A', plane: 'base' };
     const back = application(snapshot, backBinding, [ref(middle)], [R]);
     const graph = candidate([first, middle, back]);
+    const rules = [source(), graphRule(xBinding, [R], [X]), graphRule(backBinding, [X], [R])];
+    expect(replay(snapshot, graph.candidate, graph.store, rules).ok).toBe(true);
     expect(
-      replay(snapshot, graph.candidate, graph.store, [source(), graphRule(xBinding, [R], [X]), graphRule(backBinding, [X], [R])]),
+      replayAncestorProgram(snapshot, graph.candidate, graph.store, rules, {}, fixtureAuthority, { context: PILOT_PROOF_CONTEXT }),
     ).toMatchObject({ ok: false, error: 'Conclusion depends on itself' });
   });
   it('fixes the exact premise producer even if an alternative is added to the archive', () => {
@@ -210,16 +212,18 @@ describe('independent immutable application replay', () => {
     });
   });
 
-  it('checks unconsumed ancestor co-outputs but permits the same fact from unrelated sibling producers', () => {
+  it('checks complete cooutputs while accepting repeated facts from acyclic ancestor and sibling producers', () => {
     const snapshot = world();
     const secondBinding: RuleBinding = { kind: 'distance.zero', point: 'A', plane: 'base' };
     const rootBinding: RuleBinding = { kind: 'distance.perpendicular', point: 'D', foot: 'A', plane: 'base' };
     const first = application(snapshot, xBinding, [], [R, X]);
     const repeated = application(snapshot, secondBinding, [ref(first, 0)], [X]);
     const bad = candidate([first, repeated]);
-    expect(replay(snapshot, bad.candidate, bad.store, [graphRule(xBinding, [], [R, X]), graphRule(secondBinding, [R], [X])])).toMatchObject(
-      { ok: false, error: 'Conclusion depends on itself' },
-    );
+    const repeatedRules = [graphRule(xBinding, [], [R, X]), graphRule(secondBinding, [R], [X])];
+    expect(replay(snapshot, bad.candidate, bad.store, repeatedRules).ok).toBe(true);
+    expect(
+      replayAncestorProgram(snapshot, bad.candidate, bad.store, repeatedRules, {}, fixtureAuthority, { context: PILOT_PROOF_CONTEXT }),
+    ).toMatchObject({ ok: false, error: 'Conclusion depends on itself' });
 
     const sibling = application(snapshot, secondBinding, [], [R]);
     const root = application(snapshot, rootBinding, [ref(first, 1), ref(first, 0), ref(sibling)], [Y]);

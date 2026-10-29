@@ -31,3 +31,18 @@ describe('the production point-plane rule registry', () => {
     }
   });
 });
+
+it('admits the shared source prerequisite grammar through every distance consumer', async () => {
+  const { METRIC_SOURCE_PREREQUISITE_RULES } = await import('../planning/metricSourcePrerequisites');
+  const { POINT_LINE_RULES } = await import('../pointLine/registry');
+  const { SKEW_RULES } = await import('../skew/registry');
+  const common = new Map(POINT_PLANE_RULES.map((rule) => [rule.id, rule]));
+  for (const id of METRIC_SOURCE_PREREQUISITE_RULES) {
+    expect(common.has(id), id).toBe(true);
+    for (const registry of [POINT_LINE_RULES, SKEW_RULES])
+      expect(
+        registry.find((rule) => rule.id === id),
+        id,
+      ).toBe(common.get(id));
+  }
+});

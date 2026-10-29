@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { tr } from '../../i18n/messages';
 import type { ExplorationCompletion, ExplorationLanguage, ExplorationView } from '../../solve/exploration/types';
 import { Button, Formula } from '../atoms';
-import { explorationTitle } from './presentation';
+import { explorationNotebookSteps, explorationTitle } from './presentation';
 
 function StepExplanation({
   explanation,
@@ -32,8 +32,8 @@ function StepExplanation({
 }
 
 /**
- * The solution as it is being written: the statement, what is given, and every performed step in order. The newest step
- * is open and the earlier ones fold to a line, so the page reads like the class's notebook.
+ * The current checked proof follows its dependency order. Independent checked work and earlier justifications
+ * remain in separate records; the latest action is open even when replacement moves its proof before a dependent step.
  */
 export function ExplorationNotebook<L extends ExplorationLanguage = ExplorationLanguage>({
   view,
@@ -42,12 +42,42 @@ export function ExplorationNotebook<L extends ExplorationLanguage = ExplorationL
   view: ExplorationView<L>;
   statement?: ReactNode;
 }): ReactNode {
-  const steps = view.history.flatMap((event, index) => (event.kind === 'perform' ? [{ event, index }] : []));
+  const steps = explorationNotebookSteps(view);
+  const newestIndex = Math.max(-1, ...steps.proof.map(({ index }) => index), ...steps.worksheet.map(({ index }) => index));
   const newest = useRef<HTMLLIElement>(null);
   useEffect(() => {
     // happy-dom and old engines may lack it; the notebook still reads without scrolling.
     newest.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [steps.length]);
+  }, [view.state.id]);
+  const renderStep = (
+    event: (typeof steps.proof)[number]['event'],
+    index: number,
+    number?: number,
+    category?: 'worksheet' | 'previous',
+  ) => {
+    const latest = index === newestIndex,
+      last = event.explanation.lines.at(-1);
+    return (
+      <li
+        key={event.state.id}
+        ref={latest ? newest : undefined}
+        data-step={number}
+        data-history={index}
+        data-worksheet={category === 'worksheet' || undefined}
+        data-superseded={category === 'previous' || undefined}
+      >
+        <details key={`${event.state.id}:${latest}`} className={`exploration__step${latest ? ' is-latest' : ''}`} open={latest}>
+          <summary>
+            <span className="exploration__step-title">{explorationTitle(event.targetPresentation)}</span>
+            {!latest && last ? <Formula tex={last} /> : null}
+          </summary>
+          {event.kind === 'replace' ? <p>{tr('Доказательство заменено')}</p> : null}
+          <p className="exploration__step-method">{explorationTitle(event.presentation)}</p>
+          <StepExplanation explanation={event.explanation} />
+        </details>
+      </li>
+    );
+  };
   return (
     <div className="exploration__notebook">
       {statement ? (
@@ -65,25 +95,30 @@ export function ExplorationNotebook<L extends ExplorationLanguage = ExplorationL
           ))}
         </ul>
       </details>
-      {steps.length ? (
-        <ol className="exploration__steps">
-          {steps.map(({ event, index }, order) => {
-            const latest = order === steps.length - 1;
-            const last = event.kind === 'perform' ? event.explanation.lines.at(-1) : undefined;
-            return (
-              <li key={event.state.id} ref={latest ? newest : undefined} data-step={order + 1} data-history={index}>
-                <details key={`${event.state.id}:${latest}`} className={`exploration__step${latest ? ' is-latest' : ''}`} open={latest}>
-                  <summary>
-                    <span className="exploration__step-title">{explorationTitle(event.targetPresentation)}</span>
-                    {!latest && last ? <Formula tex={last} /> : null}
-                  </summary>
-                  <p className="exploration__step-method">{explorationTitle(event.presentation)}</p>
-                  {event.kind === 'perform' ? <StepExplanation explanation={event.explanation} /> : null}
-                </details>
-              </li>
-            );
-          })}
-        </ol>
+      {steps.proof.length ? (
+        <ol className="exploration__steps">{steps.proof.map(({ event, index }, order) => renderStep(event, index, order + 1))}</ol>
+      ) : null}
+      {steps.worksheet.length ? (
+        <details className="exploration__details">
+          <summary>
+            {tr('Другие проверенные шаги')} · {steps.worksheet.length}
+          </summary>
+          <p>{tr('Эти шаги остаются верными, но не используются в текущем доказательстве.')}</p>
+          <ol className="exploration__steps">
+            {steps.worksheet.map(({ event, index }) => renderStep(event, index, undefined, 'worksheet'))}
+          </ol>
+        </details>
+      ) : null}
+      {steps.previous.length ? (
+        <details className="exploration__details">
+          <summary>
+            {tr('Предыдущие доказательства')} · {steps.previous.length}
+          </summary>
+          <p>{tr('Эти доказательства заменены и не входят в текущую запись решения.')}</p>
+          <ol className="exploration__steps">
+            {steps.previous.map(({ event, index }) => renderStep(event, index, undefined, 'previous'))}
+          </ol>
+        </details>
       ) : null}
     </div>
   );

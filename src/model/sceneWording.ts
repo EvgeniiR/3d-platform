@@ -38,11 +38,7 @@ export function describeCircle(scene: Scene, circle: Pick<SceneCircle, 'kind' | 
  * «многогранник MNKPQR»: the points in the order the teacher chose them. The plane of a
  * section is named the same way — identity forgets the order, the words keep it.
  */
-export function describePolyhedron(
-  scene: Scene,
-  polyhedron: Pick<ScenePolyhedron, 'refs'>,
-  kind: PolyhedronKind | null = null,
-): string {
+export function describePolyhedron(scene: Scene, polyhedron: Pick<ScenePolyhedron, 'refs'>, kind: PolyhedronKind | null = null): string {
   const letters = polyhedron.refs.map((ref) => pointName(scene, ref)).join('');
   if (kind && kind.code !== 'polyhedron') return `${polyhedronKindLabel(kind)} ${letters}`;
   return tr('многогранник {{0}}', [letters]);
@@ -462,11 +458,18 @@ export function describeDefinition(
     case 'foot-plane':
       return tr('проекция {{0}} на плоскость {{1}}', [pointName(scene, def.point), definitionPlaneName(scene, def)]);
     case 'normal-offset': {
-      const length = def.length.kind === 'expr' ? (lengthText ?? def.length.value) : lineNameForDisplay(scene, def.length.from, def.length.to);
+      const length =
+        def.length.kind === 'expr' ? (lengthText ?? def.length.value) : lineNameForDisplay(scene, def.length.from, def.length.to);
       const args = [definitionPlaneName(scene, def), pointName(scene, def.point), length, pointName(scene, def.toward)];
       return def.opposite === true
-        ? tr('конец перпендикуляра к плоскости {{0}}, восставленного из {{1}}, длиной {{2}}, по другую сторону от плоскости, чем {{3}}', args)
-        : tr('конец перпендикуляра к плоскости {{0}}, восставленного из {{1}}, длиной {{2}}, по ту же сторону от плоскости, что и {{3}}', args);
+        ? tr(
+            'конец перпендикуляра к плоскости {{0}}, восставленного из {{1}}, длиной {{2}}, по другую сторону от плоскости, чем {{3}}',
+            args,
+          )
+        : tr(
+            'конец перпендикуляра к плоскости {{0}}, восставленного из {{1}}, длиной {{2}}, по ту же сторону от плоскости, что и {{3}}',
+            args,
+          );
     }
     case 'reflect-plane':
       return tr('симметрична {{0}} относительно плоскости {{1}}', [pointName(scene, def.point), definitionPlaneName(scene, def)]);

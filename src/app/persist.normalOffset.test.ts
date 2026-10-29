@@ -97,7 +97,7 @@ describe('the normal-offset point in the document', () => {
     const migrated = parseDocument({ ...old, scene: { ...old.scene, extraPoints: [] } });
     if (!migrated.ok) throw new Error(JSON.stringify(migrated.errors));
     expect(migrated.document.version).toBe(DOCUMENT_VERSION);
-    expect(DOCUMENT_VERSION).toBe(30);
+    expect(DOCUMENT_VERSION).toBe(34);
     expect(parseDocument(authored({}, DOCUMENT_VERSION + 1)).ok).toBe(false);
   });
 });

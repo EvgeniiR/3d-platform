@@ -1,7 +1,7 @@
 /** Equal outer bases let two adjacent trapezoid areas share their full perpendicular height. */
 import { radAdd, radDiv, radEq, radFromInt, radMul, radSign, radSqrt } from '../../math/rad';
 import { factKey } from '../claim/identity';
-import { certifiesPolygonPartition } from '../claim/polygonPartitions';
+import { certifiesPolygonPartition, polygonChordPartitions } from '../claim/polygonPartitions';
 import type { Claim, Cycle, LineRef, RuleBinding, RuleRegistry, Square } from '../claim/types';
 import { boundPremises, direction, findClaim, makeRule, result, sameLine } from './pilotIncidence';
 
@@ -36,6 +36,26 @@ function valid(b: Binding) {
 
 export const sectionAreaTrapezoidStrip = makeRule({
   id: 'section.area-trapezoid-strip',
+  backwardKinds: ['polygon-area-sq'],
+  *backward(view) {
+    if (view.goal.kind !== 'polygon-area-sq') return;
+    for (const partition of polygonChordPartitions(view.goal.cycle, view.spend))
+      for (const layout of trapezoidStripLayouts(partition.cycle, partition.parts))
+        for (const first of layout.bases[0])
+          for (const second of layout.bases[2]) {
+            if (!view.spend()) return;
+            const binding: Binding = { kind: 'section.area-trapezoid-strip', ...layout, transversal: [first, second] };
+            if (valid(binding) && [...binding.bases, binding.transversal].every((line) => !!direction(view.snapshot, line)))
+              yield {
+                binding,
+                premises: [
+                  ...support(binding),
+                  ...[...binding.bases, binding.transversal].map((segment) => ({ kind: 'length-sq' as const, segment })),
+                ],
+                conditions: [],
+              };
+          }
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 3,

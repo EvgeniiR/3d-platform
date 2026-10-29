@@ -21,7 +21,7 @@ export const orthogonal = (a: Vec, b: Vec): boolean => Math.abs(dot(a, b)) <= TO
 
 // ---- the declared figures ------------------------------------------------------------------------
 
-export interface GridVariant {
+interface GridVariant {
   readonly id: string;
   /** `core` runs in the regression grid; `full` adds the second dimension set and the other pyramid source modes. */
   readonly tier: 'core' | 'full';
@@ -97,7 +97,7 @@ export const GRID_FIGURES: readonly GridFigureDef[] = [
 export type Ref = string;
 export const vRef = (i: number): Ref => `v${i}`;
 export const mRef = (i: number, j: number): Ref => `m${Math.min(i, j)}.${Math.max(i, j)}`;
-export const kRef = (from: number, to: number): Ref => `k${from}.${to}`;
+const kRef = (from: number, to: number): Ref => `k${from}.${to}`;
 export const cRef = (set: readonly number[]): Ref => `c${[...set].sort((a, b) => a - b).join('.')}`;
 export const isVertexRef = (ref: Ref): boolean => ref.startsWith('v');
 export function refIndices(ref: Ref): number[] {
@@ -183,7 +183,7 @@ export function refPosition(figure: Pick<GridFigure, 'pos'>, ref: Ref): Vec {
 }
 
 /** The task of a figure with no question: the resolved scene gives the vertices. */
-export function figureTask(def: GridFigureDef, params: Readonly<Record<string, string>>): LibraryTask {
+function figureTask(def: GridFigureDef, params: Readonly<Record<string, string>>): LibraryTask {
   return {
     id: `grid/figure/${def.id}`,
     title: def.id,

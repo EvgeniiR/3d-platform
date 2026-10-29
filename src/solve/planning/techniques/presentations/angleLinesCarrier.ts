@@ -15,7 +15,23 @@ function carrier(view: PresentationView): string[][] | null {
   const triangle = view.parentsOf(view.root, 'angle');
   // Without a carrier the rays lie on the lines themselves, and the generic steps tell that shortly.
   if (!carriers.length || !triangle.length) return null;
-  const fine = foldBare(view, view.stages(carriers, triangle, [view.root]));
+  const carrierAncestors = new Set<string>();
+  const visit = (id: string) => {
+    if (carrierAncestors.has(id)) return;
+    carrierAncestors.add(id);
+    view.parents(view.archive.get(id)!).forEach((app) => visit(app.id));
+  };
+  carriers.forEach((app) => visit(app.id));
+  // The same checked polygon supplies the parallel carrier and its right
+  // inscribed angle; establish these planar facts before the spatial triangle.
+  const planarAngles = view
+    .apps('regular.inscribed-right-angle')
+    .filter((app) =>
+      app.premises.some(
+        (ref) => carrierAncestors.has(ref.app) && view.archive.get(ref.app)!.outputs[ref.output].kind === 'regular-polygon',
+      ),
+    );
+  const fine = foldBare(view, view.stages([...carriers, ...planarAngles], triangle, [view.root]));
   return joinWhileFits(view, rows, splitToFit(view, splitIntroductions(view, fine), 1, rows));
 }
 

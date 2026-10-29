@@ -6,14 +6,12 @@ import { createFigureSnapshot } from '../rules/figureSources';
 import { appendStructuralPolygonAngles } from './polygonAngleDemands';
 import { MetricSpine } from './metricDemands';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
-import { prepareSection } from '../sections/prepare';
-import { midpointSectionCorners, extendMidpointSectionKindRecipes } from '../sections/midpointSectionStrategies';
-import type { SectionPlanner } from '../sections/types';
-import { sectionSearchApproach, sectionSearchPriority } from '../sections/searchPriority';
-import { focusRules } from './focus';
 import { resolvePoint } from '../claim/truth';
-import { factKey, freezeSnapshot, stableKey } from '../claim/identity';
-import type { FactEntry } from '../claim/types';
+import { freezeSnapshot } from '../claim/identity';
+import { solveSection } from '../sections/solve';
+import { withCompetitionScope } from '../claim/competitionScope';
+import { replay } from '../claim/replay';
+import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { SECTION_RULES } from '../sections/registry';
 
 describe('targeted structural length demands', () => {
@@ -68,9 +66,7 @@ describe('targeted structural length demands', () => {
     expect(spine.ensureLength('B', 'D')).toBe(true);
     expect(spine.demands.filter((d) => d.binding.kind === 'metric.pythagoras')).toHaveLength(2);
   });
-  it('produces six directed interior angles and shared diagonal work for the midpoint hexagon', () => {
-    const planner: SectionPlanner = (args) =>
-      midpointSectionCorners(args).flatMap((c) => extendMidpointSectionKindRecipes(args.base, args.context, c));
+  it('checks six directed interior angles and shared diagonal work for the midpoint hexagon', () => {
     for (const size of ['1/3', '4']) {
       let scene = templateScene('cube', { a: size });
       for (const [name, a, b] of [
@@ -83,68 +79,36 @@ describe('targeted structural length demands', () => {
         ...assembleSolveInput({ scene, taskKind: 'section-kind', slots: { plane: ['M', 'N', 'K'] } }),
         method: 'synthetic' as const,
       };
-      const prepared = prepareSection(input, 'section-kind', planner);
-      expect(prepared.status).toBe('ready');
-      if (prepared.status !== 'ready') continue;
-      const structural = prepared.plans.find((p) => p.recipe.id.endsWith('.structural-kind'))!;
-      expect(structural.recipe.demands.filter((d) => d.binding.kind === 'angle.scaled-rays')).toHaveLength(6);
-      const rules = focusRules(structural.snapshot, structural.recipe.demands, SECTION_RULES, structural.recipe.ruleIds, {
-        finiteOnly: true,
-      });
-      const facts = new Map<string, FactEntry>(),
-        applied = new Set<string>();
-      for (let round = 0; round < structural.recipe.demands.length; round++) {
-        let progress = false;
-        for (const rule of rules)
-          for (const proposal of rule.propose({ snapshot: structural.snapshot, facts: [...facts.values()], spend: () => true })) {
-            const key = stableKey(proposal.binding);
-            if (applied.has(key)) continue;
-            const checked = rule.check(
-              structural.snapshot,
-              proposal.binding,
-              proposal.premises.map((k) => facts.get(k)!.claim),
-            );
-            expect(checked).not.toBeNull();
-            applied.add(key);
-            for (const claim of checked!.outputs)
-              if (!facts.has(factKey(claim))) {
-                facts.set(factKey(claim), { key: factKey(claim), claim });
-                progress = true;
-              }
-          }
-        if (!progress) break;
-      }
+      const result = withCompetitionScope(
+        {
+          id: 'structural-midpoint-hexagon',
+          accept: (_owner, _snapshot, proof) =>
+            proof.applications.filter(({ rule }) => rule === 'angle.scaled-rays').length === 6 &&
+            proof.applications.some(({ rule }) => rule === 'metric.congruent-right-triangles'),
+        },
+        () => solveSection(input, 'section-kind', { planners: [] }),
+      );
+      expect(result.status).toBe('proved');
+      if (result.status !== 'proved') throw Error(result.status);
+      expect(result.proof.applications.filter(({ rule }) => rule === 'angle.scaled-rays')).toHaveLength(6);
+      expect(result.proof.applications.filter(({ rule }) => rule === 'metric.pythagoras')).toHaveLength(2);
+      expect(result.proof.applications.some(({ rule }) => rule === 'metric.congruent-right-triangles')).toBe(true);
       expect(
-        [...facts.values()].some((f) => f.claim.kind === 'section-kind'),
-        structural.recipe.demands
-          .filter((d) => !applied.has(stableKey(d.binding)))
-          .map((d) => JSON.stringify(d.binding))
-          .join('\n'),
+        replay(result.snapshot, result.candidate, result.store, SECTION_RULES, undefined, SECTION_AUTHORITY, {
+          context: result.proof.context,
+        }).ok,
       ).toBe(true);
-
-      expect(structural.recipe.demands.filter((d) => d.binding.kind === 'metric.pythagoras')).toHaveLength(2);
-      expect(structural.recipe.demands.some((d) => d.binding.kind === 'metric.congruent-right-triangles')).toBe(true);
-      expect(sectionSearchPriority(structural.recipe, SECTION_RULES)).toBeLessThan(135);
-      expect(sectionSearchApproach({ ...structural.recipe, id: 'irrelevant-identity' }, structural.snapshot)).toBe(
-        sectionSearchApproach(structural.recipe, structural.snapshot),
-      );
-      const names = new Map(Object.keys(structural.snapshot.points).map((id, i) => [id, `Renamed${i}`]));
-      function rename(value: unknown): unknown {
-        if (typeof value === 'string') return names.get(value) ?? value;
-        if (Array.isArray(value)) return value.map(rename);
-        if (value && typeof value === 'object')
-          return Object.fromEntries(Object.entries(value).map(([k, v]) => [names.get(k) ?? k, rename(v)]));
-        return value;
-      }
       expect(
-        sectionSearchApproach(
-          rename(structural.recipe) as typeof structural.recipe,
-          rename(structural.snapshot) as typeof structural.snapshot,
-        ),
-      ).toBe(sectionSearchApproach(structural.recipe, structural.snapshot));
-      expect(sectionSearchPriority({ ...structural.recipe, demands: [...structural.recipe.demands].reverse() }, SECTION_RULES)).toBe(
-        sectionSearchPriority(structural.recipe, SECTION_RULES),
-      );
+        replay(
+          result.snapshot,
+          result.candidate,
+          result.store,
+          SECTION_RULES.filter(({ id }) => id !== 'angle.scaled-rays'),
+          undefined,
+          SECTION_AUTHORITY,
+          { context: result.proof.context },
+        ).ok,
+      ).toBe(false);
     }
   });
   it('does not infer regularity for an equilateral hexagon with unequal interior angles', () => {

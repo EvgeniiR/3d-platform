@@ -109,3 +109,41 @@ export function foldCongruenceGroups(
   }
   return result;
 }
+
+/** Fold a technical nondegeneracy argument into the theorem consuming it, without dropping its evidence. */
+export function foldGuardGroups(
+  groups: readonly (readonly AppId[])[],
+  proof: ReplayedProof,
+  fits: (applications: readonly Application[]) => boolean,
+): AppId[][] {
+  const apps = new Map(proof.applications.map((app) => [app.id, app]));
+  const order = new Map(proof.applications.map((app, at) => [app.id, at]));
+  const guard = (app: Application) =>
+    [
+      'section.noncollinear',
+      'section.nonparallel',
+      'incidence.noncollinear-plane',
+      'position.native-outside',
+      'position.division-outside',
+    ].includes(app.rule);
+  const preparatory = (app: Application) => restates(app) || guard(app) || app.rule === 'section.native-face';
+  let result = groups.map((group) => [...group]);
+  for (let at = result.length - 1; at >= 0; at--) {
+    const group = result[at];
+    if (!group || !group.some((id) => guard(apps.get(id)!)) || !group.every((id) => preparatory(apps.get(id)!))) continue;
+    const guards = new Set(group.filter((id) => guard(apps.get(id)!)));
+    const consumers = result.filter(
+      (other) => other !== group && other.some((id) => apps.get(id)!.premises.some((ref) => guards.has(ref.app))),
+    );
+    for (const consumer of consumers) {
+      const joined = [...group, ...consumer].sort((a, b) => order.get(a)! - order.get(b)!);
+      if (joined.flatMap((id) => apps.get(id)!.introduces).length > 1 || !fits(joined.map((id) => apps.get(id)!))) continue;
+      const next = result.filter((other) => other !== group && other !== consumer);
+      next.splice(Math.min(result.indexOf(group), result.indexOf(consumer)), 0, joined);
+      if (!acyclicGroups(next, apps)) continue;
+      result = next;
+      break;
+    }
+  }
+  return result;
+}

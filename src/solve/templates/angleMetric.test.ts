@@ -8,15 +8,18 @@ import { factKey, stableKey } from '../claim/identity';
 import { application, candidate, ref } from '../claim/core.testSupport';
 import { buildRenderPlan } from '../claim/render';
 import { replay } from '../claim/replay';
-import type { Application, NamingContext, ReplayedProof } from '../claim/types';
+import { search } from '../claim/search';
+import { AngleMetricSpine, metricLine } from '../angles/metricDemands';
+import { focusAngleRules } from '../angles/demands';
+import type { Application, Claim, NamingContext, ReplayedProof } from '../claim/types';
 import { angleLinesDirections } from '../rules/angleMetric';
-import { FIGURE_AUTHORITY } from '../rules/figureSources';
+import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { LINE_TEST_CONTEXT, LINE_TEST_RULES, proveLines } from '../angles/lineStrategies.testSupport';
 import { createMathTemplate, consumedSlots } from './math';
 import { angleMetricProfile, createAngleMetricTemplate } from './angleMetric';
 
 afterEach(() => setAppLocale('ru'));
-function renderer(f: ReturnType<typeof proveLines>['successes'][number], proof: ReplayedProof = f.proof!) {
+function renderer(f: Pick<ReturnType<typeof proveLines>['successes'][number], 'snapshot' | 'proof'>, proof: ReplayedProof = f.proof!) {
   const names = Object.fromEntries(Object.entries(f.snapshot.points).map(([id, record], i) => [id, record.name ?? `P${i}`]));
   const naming: NamingContext = {
     planeRef: (id) => planeReference(f.snapshot.planes[id]),
@@ -72,10 +75,65 @@ describe('checked elementary angle fragments', () => {
     expect(stableKey([f.snapshot, f.proof])).toBe(before);
     expect(() => r.fragment({ ...cosine })).toThrow('outside its checked proof');
   });
+  it('states the named parallel carrier transfer once for an acute line angle', () => {
+    const scene = templateScene('prism', { n: '6', a: '4', h: '2' });
+    scene.points.forEach((point, at) => {
+      point.name = `Point${at}`;
+    });
+    setAppLocale('en');
+    const found = proveLines(scene, ['A', 'B'], ['D', 'A1']).successes.find((attempt) => {
+      const root = attempt.proof!.applications.find((app) => app.id === attempt.proof!.root.app)!,
+        binding = root.binding;
+      return binding.kind === 'angle.lines' && [binding.first, binding.second].filter((line) => line.includes(binding.at)).length === 1;
+    });
+    expect(found).toBeDefined();
+    if (!found) throw Error('No checked single-carrier angle transfer');
+    const root = found.proof!.applications.find((app) => app.id === found.proof!.root.app)!,
+      fragment = renderer(found).fragment(root)!;
+    expect(root.outputs[0]).toMatchObject({ kind: 'angle', value: { cosSign: 1 } });
+    expect(fragment.notes.join(' ')).toMatch(/∥.+angle between.+equals the angle between/);
+    expect(fragment.notes.join(' ')).not.toContain('Incidences and parallelism');
+    expect(fragment.uses).toEqual(expect.arrayContaining(['A', 'B', 'D', 'A1']));
+  });
   it('prints only consumed directed equality slots and the paid median derivation', () => {
+    // The fragment contract belongs to this checked argument, independently of whether
+    // ordinary angle search chooses a shorter perpendicular argument on the same tetrahedron.
     const scene = templateScene('tetrahedron', { a: '6' }),
-      // Both recipes prove it; this is the one that translates a line and measures through the median.
-      f = proveLines(scene, ['A', 'B'], ['C', 'D']).successes.find((attempt) => attempt.recipe.id === 'lines.translate')!;
+      selected = ['A', 'B', 'C', 'D'],
+      base = createFigureSnapshot(scene, selected, {}, {})!,
+      spine = new AngleMetricSpine(base),
+      point = spine.addAux({ kind: 'translation', origin: 'A', from: 'C', to: 'D' }, 'X'),
+      midpoint = spine.addAux({ kind: 'midpoint', a: 'A', b: 'D' }, 'M');
+    expect(spine.construct(point) && spine.construct(midpoint)).toBe(true);
+    for (const [a, b] of [
+      ['B', midpoint],
+      ['B', 'C'],
+      ['C', midpoint],
+    ])
+      expect(spine.ensureLength(a, b)).toBe(true);
+    spine.add({ kind: 'metric.translation-length', point, origin: 'A', from: 'C', to: 'D', vertex: 'B', midpoint }, [
+      { kind: 'equal-directed-segments', first: ['A', point], second: ['C', 'D'] },
+      spine.division(midpoint)!,
+      { kind: 'length-sq', segment: metricLine('B', midpoint) },
+      { kind: 'length-sq', segment: metricLine('B', 'C') },
+      { kind: 'length-sq', segment: metricLine('C', midpoint) },
+    ]);
+    const recipe = spine.finish('translation-fragment-fixture')!,
+      snapshot = createFigureSnapshot(scene, selected, recipe.planes, recipe.auxiliaries)!,
+      found = search({
+        snapshot,
+        rules: focusAngleRules({ snapshot, recipe }, LINE_TEST_RULES),
+        authority: FIGURE_AUTHORITY,
+        context: LINE_TEST_CONTEXT,
+        goal: (claim: Claim) => claim.kind === 'length-sq' && claim.segment.includes(point) && claim.segment.includes('B'),
+      });
+    expect(found.status).toBe('proved');
+    if (found.status !== 'proved') throw Error(found.reason);
+    const fullReplay = replay(snapshot, found.candidate, found.store, LINE_TEST_RULES, undefined, FIGURE_AUTHORITY, {
+      context: LINE_TEST_CONTEXT,
+    });
+    if (!fullReplay.ok) throw Error(fullReplay.error);
+    const f = { snapshot, proof: fullReplay.proof };
     const translation = f.proof!.applications.find((app) => app.rule === 'construction.translation')!;
     const certificate = { root: ref(translation, 2), applications: [translation.id] };
     const checked = replay(f.snapshot, certificate, { [translation.id]: translation }, LINE_TEST_RULES, undefined, FIGURE_AUTHORITY, {

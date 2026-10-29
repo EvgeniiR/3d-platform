@@ -1,8 +1,4 @@
-import { finalizeCachedCompetition } from '../claim/competition.testSupport';
 import katex from 'katex';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { deserialize, serialize } from 'node:v8';
-import { immutable } from '../claim/identity';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { SYMBOL_SCALE } from '../../math/dimension';
@@ -11,7 +7,7 @@ import { lengthAnswer, rootValue } from '../../math/format';
 import { vCross, vDot, vLenSq, vSub } from '../../math/vec3';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
-import * as competition from '../claim/competition';
+import * as ordinary from '../claim/ordinaryFamily';
 import { replay, searchLimits } from '../claim/replay';
 import { buildRenderPlan, renderProof } from '../claim/render';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
@@ -35,7 +31,7 @@ const input = () => ({
 });
 function proved(result: SkewOutcome) {
   if (result.status !== 'proved')
-    throw new Error(JSON.stringify({ status: result.status, ...('error' in result ? { error: result.error } : {}) }));
+    throw new Error(JSON.stringify(result, (_key, value) => (typeof value === 'bigint' ? String(value) : value)));
   return result;
 }
 function ready() {
@@ -74,111 +70,83 @@ function boundedSums(tex: string) {
   for (const row of flat.split('\\\\')) inspect(row);
 }
 
-describe('standalone skew assembly with one actual paired adapter run', () => {
-  let result: ReturnType<typeof proved>;
+describe('standalone skew assembly through the common retained runtime', () => {
+  let result: ReturnType<typeof proved>, volume: ReturnType<typeof proved>;
+  let diagnostics: ordinary.OrdinaryFamilyDiagnostics;
   beforeAll(() => {
-    // An explicit external certificate supports presentation-only reruns without repeating search.
-    const replayCache = process.env.SKEW_ASSEMBLY_REPLAY_CERTIFICATE;
-    if (replayCache) {
-      const cached = immutable(deserialize(readFileSync(replayCache))) as ReturnType<typeof proved>;
-      const execute = vi.spyOn(competition, 'compete').mockImplementation((request) => {
-        const plans = ready().plans;
-        expect(request.plans.map((plan) => plan.snapshot.id)).toEqual(plans.map((plan) => plan.snapshot.id));
-        for (const attempt of cached.attempts) {
-          const plan = request.plans.find((plan) => plan.id === attempt.id)!;
-          if (attempt.found.status !== 'proved') throw new Error(attempt.found.status);
-          expect(
-            replay(
-              plan.snapshot,
-              attempt.found.candidate,
-              attempt.found.store,
-              request.registry,
-              attempt.allocatedLimits,
-              request.authority,
-              { context: request.context, goalPolicy: plan.goalPolicy },
-            ).ok,
-          ).toBe(true);
-        }
-        return cached;
-      });
+    const execute = vi.spyOn(ordinary, 'solveOrdinaryFamily');
+    try {
       result = proved(solveSkew(input(), { rules: SKEW_RULES }));
-      expect(execute).toHaveBeenCalledOnce();
+      const checked = execute.mock.results[0];
+      if (checked.type !== 'return') throw Error('The common executor did not return');
+      diagnostics = checked.value.ordinary;
+      volume = proved(solveSkew({ ...input(), method: 'volume' }, { rules: SKEW_RULES }));
+    } finally {
       execute.mockRestore();
-      return;
     }
-    const outcome = solveSkew(input(), { rules: SKEW_RULES });
-    const cache = process.env.SKEW_ASSEMBLY_CERTIFICATE;
-    if (cache) writeFileSync(cache, serialize(outcome));
-    result = proved(outcome);
   });
   afterEach(() => {
     vi.restoreAllMocks();
     setAppLocale('ru');
   });
 
-  it('keeps both independently checked arguments, fixed quotas, exact reading and original authority', () => {
+  it('keeps both independently checked methods, shared quotas, exact reading and original authority', () => {
     const task = ready(),
       slots = input().slots;
     const [a, b, c, d] = [...slots.l1, ...slots.l2].map((p) => p.position);
     const normal = vCross(vSub(b, a), vSub(d, c));
-    expect(radEq(result.squared, radDiv(radSquare(vDot(vSub(c, a), normal)), vLenSq(normal))!)).toBe(true);
-    expect(result.finish).toBe('semantic-proof');
-    expect(result.attempts.length).toBeGreaterThanOrEqual(2);
-    expect(result.attempts.length).toBeLessThanOrEqual(task.plans.length);
-    expect(result.stats.caps.every((cap) => cap === 'alternatives' || cap === 'proposals')).toBe(true);
-    expect(result.stats.pruned).toEqual([]);
-    for (const key of ['proposals', 'combinations', 'expansions', 'goals'] as const)
-      expect(result.stats[key]).toBeLessThanOrEqual(searchLimits()[key]);
-    for (const attempt of result.attempts)
-      for (const key of ['facts', 'applications'] as const) expect(attempt.allocatedLimits[key]).toBe(searchLimits()[key]);
-    for (const attempt of result.attempts) {
-      expect(attempt.allocatedLimits.auxiliaries).toBe(3);
-      if (attempt.found.status !== 'proved') {
-        expect(attempt.found).toMatchObject({ status: 'not-found', reason: 'budget' });
-        continue;
+    expect(result.proof.applications.some((app) => app.rule.startsWith('volume.') || app.rule === 'distance.from-volume')).toBe(false);
+    expect(volume.proof.applications.some((app) => app.rule === 'distance.lines-volume' || app.rule === 'distance.from-volume')).toBe(true);
+    for (const checked of [result, volume]) {
+      expect(radEq(checked.squared, radDiv(radSquare(vDot(vSub(c, a), normal)), vLenSq(normal))!)).toBe(true);
+      expect(checked.finish).toBe('semantic-proof');
+      expect(checked.attempts).toHaveLength(1);
+      expect(checked.attempts[0].id).toBe(task.ordinary.owner);
+      for (const cap of checked.stats.caps) expect(checked.attempts.some((attempt) => attempt.found.stats.caps.includes(cap))).toBe(true);
+      expect(checked.stats.pruned).toEqual([]);
+      for (const key of ['proposals', 'combinations', 'expansions', 'goals'] as const)
+        expect(checked.stats[key]).toBeLessThanOrEqual(searchLimits()[key]);
+      const context = checked.proof.context;
+      const policy = skewMethodPolicy(checked.snapshot, task.originalSkewQuestion);
+      expect(auditSkewMethod(checked.snapshot, checked.proof, task.originalSkewQuestion).ok).toBe(true);
+      for (const attempt of checked.attempts) {
+        for (const key of ['facts', 'applications', 'auxiliaries'] as const) expect(attempt.allocatedLimits[key]).toBe(searchLimits()[key]);
+        expect(attempt.found.status).toBe('proved');
+        if (attempt.found.status !== 'proved') throw Error(attempt.found.status);
+        const found = attempt.found;
+        expect(
+          replay(checked.snapshot, found.candidate, found.store, SKEW_RULES, attempt.allocatedLimits, FIGURE_AUTHORITY, {
+            context,
+            goalPolicy: policy,
+          }).ok,
+        ).toBe(true);
+        expect(
+          replay(
+            checked.snapshot,
+            found.candidate,
+            found.store,
+            SKEW_RULES,
+            attempt.allocatedLimits,
+            { validate: () => false },
+            { context, goalPolicy: policy },
+          ).ok,
+        ).toBe(false);
+        const omitted = { ...found.store };
+        const source = found.proof.applications.find((app) => app.rule === 'source.admit')!;
+        delete omitted[source.id];
+        expect(
+          replay(checked.snapshot, found.candidate, omitted, SKEW_RULES, undefined, FIGURE_AUTHORITY, { context, goalPolicy: policy }).ok,
+        ).toBe(false);
+        expect(
+          skewMethodPolicy(checked.snapshot, { ...task.originalSkewQuestion, second: ['C', 'D'] }).accept(checked.snapshot, found.proof),
+        ).toBe(false);
       }
-      const plan = task.plans.find((p) => p.recipe.id === attempt.id)!;
-      const found = attempt.found;
-      const policy = skewMethodPolicy(plan.snapshot, task.originalSkewQuestion, plan.recipe.argument);
-      expect(
-        replay(plan.snapshot, found.candidate, found.store, SKEW_RULES, attempt.allocatedLimits, FIGURE_AUTHORITY, {
-          context: task.context,
-          goalPolicy: policy,
-        }).ok,
-      ).toBe(true);
-      expect(
-        replay(
-          plan.snapshot,
-          found.candidate,
-          found.store,
-          SKEW_RULES,
-          attempt.allocatedLimits,
-          { validate: () => false },
-          { context: task.context, goalPolicy: policy },
-        ).ok,
-      ).toBe(false);
-      const omitted = { ...found.store };
-      const source = found.proof.applications.find((app) => app.rule === 'source.admit')!;
-      delete omitted[source.id];
-      expect(
-        replay(plan.snapshot, found.candidate, omitted, SKEW_RULES, undefined, FIGURE_AUTHORITY, {
-          context: task.context,
-          goalPolicy: policy,
-        }).ok,
-      ).toBe(false);
-      expect(
-        skewMethodPolicy(plan.snapshot, { ...task.originalSkewQuestion, second: ['C', 'D'] }, plan.recipe.argument).accept(
-          plan.snapshot,
-          found.proof,
-        ),
-      ).toBe(false);
     }
-    // Public volume audits the real consumed endpoint volume under its original method context.
-    const found = proved(solveSkew({ ...input(), method: 'volume' }, { rules: SKEW_RULES }));
+    expect(skewMethodPolicy(result.snapshot, task.originalSkewQuestion, 'volume').accept(result.snapshot, result.proof)).toBe(false);
     expect(
-      replay(found.snapshot, found.candidate, found.store, SKEW_RULES, undefined, FIGURE_AUTHORITY, {
+      replay(volume.snapshot, volume.candidate, volume.store, SKEW_RULES, undefined, FIGURE_AUTHORITY, {
         context: { ...task.context, method: 'volume' },
-        goalPolicy: skewMethodPolicy(found.snapshot, task.originalSkewQuestion, 'volume'),
+        goalPolicy: skewMethodPolicy(volume.snapshot, task.originalSkewQuestion, 'volume'),
       }).ok,
     ).toBe(true);
   });
@@ -187,13 +155,11 @@ describe('standalone skew assembly with one actual paired adapter run', () => {
     const task = ready();
     for (const locale of ['ru', 'en'] as const) {
       setAppLocale(locale);
-      for (const attempt of result.attempts) {
-        if (attempt.found.status !== 'proved') continue;
-        const prepared = task.plans.find((p) => p.recipe.id === attempt.id)!;
-        const proof = attempt.found.proof,
-          snapshot = prepared.snapshot;
+      for (const checked of [result, volume]) {
+        const proof = checked.proof,
+          snapshot = checked.snapshot;
         const plan = buildRenderPlan(snapshot, proof, SKEW_RULES, { policy: SKEW_RENDER_POLICY });
-        expect(plan).toEqual(attempt.found.renderPlan);
+        expect(plan).toEqual(checked.renderPlan);
         const rendered = templates.renderSkewSolution(snapshot, proof, SKEW_RULES, task.originalSkewQuestion, plan);
         if (proof.applications.some((app) => app.rule === 'distance.lines-volume')) {
           const idea = rendered.solution.steps[0];
@@ -257,31 +223,41 @@ describe('standalone skew assembly with one actual paired adapter run', () => {
   it('passes raw limits and the original context through one executor and keeps failures without retries', () => {
     const task = ready(),
       limits = { proposals: 0 };
-    const failure = { status: 'not-found', reason: 'budget', attempts: [], stats: result.stats } as const;
-    const execute = vi.spyOn(competition, 'compete').mockReturnValue(failure);
-    expect(solvePreparedSkew(task, { rules: SKEW_RULES, limits })).toEqual({ ...failure, generation: task.generation });
+    const failure = { status: 'not-found', reason: 'budget', attempts: [], stats: result.stats, ordinary: diagnostics } as const;
+    const execute = vi.spyOn(ordinary, 'solveOrdinaryFamily').mockReturnValue(failure);
+    expect(solvePreparedSkew(task, { rules: SKEW_RULES, limits })).toEqual(failure);
     expect(execute).toHaveBeenCalledOnce();
     const request = execute.mock.calls[0][0];
     expect(request.limits).toBe(limits);
-    expect(request.context).toBe(task.context);
+    expect(request.task).toBe(task.ordinary);
+    expect(request.task.context).toBe(task.context);
+    expect(request.task.owner).toBe('ordinary.skew.v1');
     expect(request.authority).toBe(FIGURE_AUTHORITY);
-    expect(request.renderPolicy).toBe(SKEW_RENDER_POLICY);
-    for (const plan of request.plans) {
-      const attempted = result.attempts.find((a) => a.id === plan.id);
-      if (!attempted) {
-        expect(result.candidates!.unsearchedPlanIds).toContain(plan.id);
-        continue;
-      }
-      const found = attempted.found;
-      if (found.status !== 'proved') continue;
-      expect(plan.goalPolicy.accept(plan.snapshot, found.proof)).toBe(true);
-      expect(auditSkewMethod(plan.snapshot, found.proof, task.originalSkewQuestion).ok).toBe(true);
-    }
+    expect(request.renderPolicy(result.snapshot)).toBe(SKEW_RENDER_POLICY);
+    expect(request.goalPolicy(result.snapshot).accept(result.snapshot, result.proof)).toBe(true);
+    expect(auditSkewMethod(result.snapshot, result.proof, task.originalSkewQuestion).ok).toBe(true);
+    const root = result.proof.applications.find((app) => app.id === result.proof.root.app)!.outputs[result.proof.root.output];
+    expect(request.readValue(root)).toEqual(result.squared);
+    if (root.kind !== 'distance-between-lines-sq') throw Error('Expected original-pair distance');
+    expect(request.readValue({ ...root, second: ['C', 'D'] })).toBeNull();
   });
 
   it('retains checked attempts on finalization failure and never relabels geometry as public volume', () => {
     const task = ready();
-    const execute = vi.spyOn(competition, 'compete').mockImplementation((request) => finalizeCachedCompetition(request, result));
+    const execute = vi.spyOn(ordinary, 'solveOrdinaryFamily').mockImplementation((request) => {
+      try {
+        return { ...result, ordinary: diagnostics, finalized: request.finalize(result.snapshot, result.proof, result.renderPlan) };
+      } catch (error) {
+        return {
+          status: 'not-found',
+          reason: 'presentation',
+          attempts: result.attempts,
+          stats: result.stats,
+          ordinary: diagnostics,
+          finalizationRejected: [{ plan: request.task.owner, root: result.proof.root, error: String(error) }],
+        };
+      }
+    });
     vi.spyOn(templates, 'renderSkewSolution').mockImplementation(() => {
       throw new Error('Injected fragment failure');
     });
@@ -294,7 +270,6 @@ describe('standalone skew assembly with one actual paired adapter run', () => {
     const relabelled = {
       ...task,
       context: { ...task.context, method: 'volume' as const },
-      plans: task.plans.filter((p) => p.recipe.argument === 'geometry'),
     };
     expect(solvePreparedSkew(relabelled, { rules: SKEW_RULES })).toMatchObject({ status: 'invalid-input' });
     expect(execute).not.toHaveBeenCalled();

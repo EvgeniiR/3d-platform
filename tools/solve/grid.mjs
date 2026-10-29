@@ -110,9 +110,8 @@ const readLines = (file) =>
 async function runChild(options) {
   const server = await openServer();
   try {
-    const load = (name) => server.ssrLoadModule(`/src/solve/bench/${name}.ts`);
-    const grid = await load('grid');
-    const record = await load('gridRecord');
+    const grid = await server.ssrLoadModule('/src/solve/bench/gridCli.ts');
+    const record = grid;
     const legacy = await server.ssrLoadModule('/src/solve/planning/techniques/legacy.ts');
     const tiers = await server.ssrLoadModule('/src/solve/planning/techniques/tiers.ts');
     const scoped = (run) =>
@@ -183,11 +182,10 @@ function stringifyLines(doc) {
 
 async function runParent(options) {
   const server = await openServer();
-  let grid, record, comparison;
+  let grid, record;
   try {
-    grid = await server.ssrLoadModule('/src/solve/bench/grid.ts');
-    record = await server.ssrLoadModule('/src/solve/bench/gridRecord.ts');
-    comparison = await server.ssrLoadModule('/src/solve/bench/comparisonExport.ts');
+    grid = await server.ssrLoadModule('/src/solve/bench/gridCli.ts');
+    record = grid;
   } finally {
     await server.close();
   }

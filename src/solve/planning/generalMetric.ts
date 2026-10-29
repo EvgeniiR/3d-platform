@@ -13,7 +13,11 @@ const same = (a: LineRef, b: LineRef) =>
 export function appendGeneralGivens(plan: MetricSpine): void {
   for (const [source, record] of Object.entries(plan.base.sources))
     if (record.origin.kind === 'template') plan.add({ kind: 'source.admit', source });
-  plan.add({ kind: 'definition.general-base', source: 'figure' });
+  if (
+    (plan.base.figure?.kind === 'general-prism' || plan.base.figure?.kind === 'general-pyramid') &&
+    plan.base.figure.base.kind === 'parallelogram'
+  )
+    plan.add({ kind: 'definition.general-base', source: 'figure' });
   if (plan.base.figure?.kind === 'general-prism') plan.add({ kind: 'definition.general-extrusion', source: 'figure' });
 }
 
@@ -52,7 +56,11 @@ export function appendGeneralNativeLength(plan: MetricSpine, a: string, b: strin
   if (f?.kind !== 'general-prism' && f?.kind !== 'general-pyramid') return false;
   for (const [source, record] of Object.entries(plan.base.sources))
     if (record.origin.kind === 'template') plan.add({ kind: 'source.admit', source });
-  plan.add({ kind: 'definition.general-base', source: 'figure' });
+  if (
+    (plan.base.figure?.kind === 'general-prism' || plan.base.figure?.kind === 'general-pyramid') &&
+    plan.base.figure.base.kind === 'parallelogram'
+  )
+    plan.add({ kind: 'definition.general-base', source: 'figure' });
   if (plan.base.figure?.kind === 'general-prism') plan.add({ kind: 'definition.general-extrusion', source: 'figure' });
   const cycle = f.base.cycle;
   const transfer = (target: LineRef, reference: LineRef): boolean => {

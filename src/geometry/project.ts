@@ -126,7 +126,7 @@ export interface ProjectionInput {
 }
 
 /** A polyhedron on points for the drawing: the visibility shell, and the colour of its fill. */
-export type ProjectionPolyhedron = PolyhedronShell & { fill?: number };
+type ProjectionPolyhedron = PolyhedronShell & { fill?: number };
 
 export interface ProjectedPoint {
   id: string;
@@ -478,7 +478,11 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
   const solids = input.bodies.map((body) => body.solid);
   const bodyIds = input.bodies.map((body) => body.id);
   const shells: readonly ProjectionPolyhedron[] = input.polyhedra ?? [];
-  const visibility = sceneVisibility({ faces: input.faces, centre: center, solids }, { kind: 'parallel', direction: view }, { bodyIds, shells });
+  const visibility = sceneVisibility(
+    { faces: input.faces, centre: center, solids },
+    { kind: 'parallel', direction: view },
+    { bodyIds, shells },
+  );
   const faces: ProjectedFace[] = input.faces.map((face, index) => {
     const normal = outwardNormal(face.corners, center);
     return {

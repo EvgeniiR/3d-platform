@@ -250,7 +250,7 @@ export function auditPointPlaneMethod(
   if (radIsZero(goalClaim.value) && rootApp.rule === 'distance.zero' && !usesVolumeDistance) return { ok: true };
   if (rootApp.binding.kind !== 'distance.from-volume' || rootApp.rule !== 'distance.from-volume') {
     // A transfer must not hide an unaudited intermediate volume-derived distance.
-    // Current finite recipes use a direct volume goal; wrapped uses fail closed.
+    // Volume programs use a direct volume goal; wrapped uses fail closed.
     return requiresVolume || usesVolumeDistance ? fail('missing-volume-root') : { ok: true };
   }
   if (radSign(goalClaim.value) <= 0) return fail('missing-volume-root');

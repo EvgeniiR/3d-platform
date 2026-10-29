@@ -1,20 +1,13 @@
-import { competeTiered } from '../planning/techniques/tiers';
-import { constructionSchedule } from '../planning/constructionSchedule';
 /** Standalone semantic angle adapter; a bounded failure never invokes a legacy solver. */
-import { RAD_ZERO, radEq } from '../../math/rad';
-import { factKey } from '../claim/identity';
-import { ordinaryRenderPlan, type CompetitionCertificate, type CompetitionEngine, type CompetitionResult } from '../claim/competition';
-import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
-import type { AngleValue, Claim, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
+import type { CompetitionCertificate, CompetitionEngine, CompetitionResult } from '../claim/competition';
+import type { Finalized, PresentationRecord } from '../claim/presentationFinalize';
+import type { AngleValue, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
 import { planeTriple } from '../claim/planes';
-import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import type { Solution, SolveInput } from '../types';
 import { prepareAngle } from './prepare';
-import { focusAngleRules } from './demands';
-import { angleMethodPolicy } from './methodPolicy';
-import { ANGLE_RENDER_POLICY } from './renderPolicy';
 import { renderAngleSolution } from './templates';
 import type { AngleKind, AnglePreparation, PreparedAngleTask } from './types';
+import { solveIncrementalAngle, type IncrementalAngleDiagnostics } from './incremental';
 
 export interface AngleSolveOptions {
   /** Engineering-only angle-lines comparison; public SolveInput never selects an engine. */
@@ -24,7 +17,10 @@ export interface AngleSolveOptions {
   readonly candidateBudget?: number;
 }
 type Certificate = CompetitionCertificate<AngleValue>;
-export type AngleOutcome = { readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[] } & (
+export type AngleOutcome = {
+  readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
+  readonly incremental?: IncrementalAngleDiagnostics;
+} & (
   | Exclude<AnglePreparation, PreparedAngleTask>
   | { readonly status: 'unsupported-method'; readonly reason: 'face-height-volume' | 'pyramid-height-volume' }
   | Exclude<CompetitionResult<AngleValue>, { status: 'proved' }>
@@ -57,7 +53,7 @@ export function solveAngle(kind: AngleKind, input: SolveInput, options: AngleSol
 function volumeHeightIsGiven(task: PreparedAngleTask): 'face-height-volume' | 'pyramid-height-volume' | null {
   const { question } = task;
   if (task.context.method !== 'volume' || question.kind !== 'angle-line-plane' || question.target.kind !== 'line-plane') return null;
-  const { snapshot } = task.plans[0] ?? {};
+  const snapshot = task.incremental?.source;
   const figure = snapshot?.figure;
   const triple = snapshot ? planeTriple(snapshot, question.target.plane) : null;
   if (!figure || !triple) return null;
@@ -82,39 +78,14 @@ export function solvePreparedAngle(task: PreparedAngleTask, options: AngleSolveO
     return { status: 'outside-framework', reason: 'method' };
   const circular = volumeHeightIsGiven(task);
   if (circular) return { status: 'unsupported-method', reason: circular };
-  const identity = factKey({ kind: 'angle', target: task.question.target, value: { cosSquared: RAD_ZERO, cosSign: 0 } });
-  const goal = (claim: Claim): claim is Extract<Claim, { kind: 'angle' }> =>
-    claim.kind === 'angle' && factKey({ ...claim, value: { cosSquared: RAD_ZERO, cosSign: 0 } }) === identity;
-  const searched = competeTiered<AngleValue>('angles', {
-    ...(options.engine !== undefined ? { engine: options.engine } : {}),
-    plans: task.plans.map((prepared) => ({
-      id: prepared.recipe.id,
-      ...(prepared.recipe.argument === 'volume' ? { requiredChapters: ['volumes' as const] } : {}),
-      ...constructionSchedule(prepared.recipe),
-      ...(prepared.recipe.auxiliaryAllowance === 4 ? { auxiliaryAllowance: 4 as const } : {}),
-      ...(prepared.recipe.proposalAllowance ? { proposalAllowance: prepared.recipe.proposalAllowance } : {}),
-      snapshot: prepared.snapshot,
-      rules: focusAngleRules(prepared, options.rules),
-      goal,
-      goalPolicy: angleMethodPolicy(prepared.snapshot, task.question, prepared.recipe.argument),
-    })),
-    teaching: { domain: task.question.kind },
-    candidateBudget: options.candidateBudget,
-    context: task.context,
-    authority: FIGURE_AUTHORITY,
-    registry: options.rules,
-    renderPolicy: ANGLE_RENDER_POLICY,
-    limits: options.limits,
-    readValue: (_plan, claim) => (goal(claim) ? claim.value : null),
-    equalValues: (first, second) => first.cosSign === second.cosSign && radEq(first.cosSquared, second.cosSquared),
-    finalize: (plan, proof, renderPlan) =>
-      finalizePresentation(
-        renderAngleSolution(plan.snapshot, proof, options.rules, task.question, ordinaryRenderPlan(renderPlan)),
-        proof,
-        plan.snapshot,
-      ),
-    gaps: presentationGaps,
-  });
+  if (!task.incremental) return { status: 'invalid-input', reason: 'definitions' };
+  return finishAngle(task, solveIncrementalAngle(task, options));
+}
+
+function finishAngle(
+  task: PreparedAngleTask,
+  searched: CompetitionResult<AngleValue> & { readonly incremental?: IncrementalAngleDiagnostics },
+): AngleOutcome {
   const found = {
     ...searched,
     generation: task.generation,

@@ -9,7 +9,7 @@ import { replay } from '../claim/replay';
 import { partsOutcome } from '../partsPublic';
 import { volumePartVertices } from '../rules/volumeParts';
 import { partSourceAuthority } from './authority';
-import { preparePartVolume } from './prepare';
+import { preparePartSource } from './prepare';
 import { PART_RULES } from './registry';
 import { partGoalPolicy, solvePartVolume } from './solve';
 import type { PartRole, Tetra, Triple } from '../claim/types';
@@ -117,7 +117,7 @@ describe('three-edge partitions of admitted tetrahedral figures', () => {
                 slots: {},
                 targetSlots: { numerator: target(numerator), denominator: target(denominator) },
               },
-              task = preparePartVolume('solid-volume-ratio', input),
+              task = preparePartSource('solid-volume-ratio', input),
               out = solvePartVolume('solid-volume-ratio', input);
             expect(out.status, `${id}/${shares}/${numerator}/${denominator}`).toBe('proved');
             if (out.status !== 'proved' || task.status !== 'ready') throw Error(out.status);

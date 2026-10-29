@@ -7,7 +7,7 @@ import { Modal } from '../Modals';
 import { ExplorationMove, type ExplorationChoose } from './ExplorationMove';
 import { ExplorationEnd, ExplorationNotebook } from './ExplorationNotebook';
 import { ExplorationOutline } from './ExplorationOutline';
-import { explorationPresentationReady, explorationTitle } from './presentation';
+import { explorationPresentationReady, explorationReplacementGoal, explorationTitle } from './presentation';
 import './exploration.css';
 
 export interface ExplorationCardProps<L extends ExplorationLanguage = ExplorationLanguage> {
@@ -84,9 +84,10 @@ export function ExplorationCard<L extends ExplorationLanguage = ExplorationLangu
   const presentationReady = !view || explorationPresentationReady(view);
   const actionable = snapshot.status === 'supported' && !waiting && !snapshot.rejection && presentationReady;
   const history = view?.history ?? [];
-  const performCount = history.filter((event) => event.kind === 'perform').length;
+  const performCount = history.filter((event) => event.kind === 'perform' || event.kind === 'replace').length;
+  const replacing = Boolean(view && explorationReplacementGoal(view));
   const ways = view?.choices.filter((choice) => choice.kind === 'choose-method') ?? [];
-  const ended = Boolean(view && (completion || view.status === 'complete'));
+  const ended = Boolean(!replacing && view && (completion || view.status === 'complete'));
   const movable = Boolean(view?.status === 'ready' && (view.choices.some((choice) => choice.kind === 'perform') || ways.length === 1));
   useLayoutEffect(() => {
     if (!collapsed) heading.current?.focus({ preventScroll: true });
@@ -209,7 +210,7 @@ export function ExplorationCard<L extends ExplorationLanguage = ExplorationLangu
           </strong>
           <Button onClick={onCancel}>{tr('Остановить проверку')}</Button>
         </section>
-      ) : view && !snapshot.restoring && (completion || view.status === 'complete') ? (
+      ) : view && !snapshot.restoring && !replacing && (completion || view.status === 'complete') ? (
         <ExplorationEnd
           view={view}
           completion={completion}
@@ -240,29 +241,31 @@ export function ExplorationCard<L extends ExplorationLanguage = ExplorationLangu
           }}
         />
       ) : null}
-      <footer className="exploration__footer">
-        {view && history.length ? (
-          <Button variant="ghost" disabled={!actionable} onClick={onStepBack}>
-            {tr('‹ Шаг назад')}
-          </Button>
-        ) : null}
-        {ended ? (
-          <Button disabled={!actionable || !snapshot.root} onClick={() => setConfirmRestart(true)}>
-            {tr('Начать заново')}
-          </Button>
-        ) : view ? (
-          <>
-            <Button disabled={!actionable || !movable} onClick={onForced}>
-              {tr('Дальше до развилки')}
+      {!replacing ? (
+        <footer className="exploration__footer">
+          {view && history.length ? (
+            <Button variant="ghost" disabled={!actionable} onClick={onStepBack}>
+              {tr('‹ Шаг назад')}
             </Button>
-            {performCount > 0 ? (
-              <Button disabled={!actionable} onClick={() => setConfirmCompletion(true)}>
-                {tr('Досказать решение')}
+          ) : null}
+          {ended ? (
+            <Button disabled={!actionable || !snapshot.root} onClick={() => setConfirmRestart(true)}>
+              {tr('Начать заново')}
+            </Button>
+          ) : view ? (
+            <>
+              <Button disabled={!actionable || !movable} onClick={onForced}>
+                {tr('Дальше до развилки')}
               </Button>
-            ) : null}
-          </>
-        ) : null}
-      </footer>
+              {performCount > 0 ? (
+                <Button disabled={!actionable} onClick={() => setConfirmCompletion(true)}>
+                  {tr('Досказать решение')}
+                </Button>
+              ) : null}
+            </>
+          ) : null}
+        </footer>
+      ) : null}
       {confirmRestart && snapshot.root ? (
         <Modal title={tr('Начать исследование заново?')} onClose={() => setConfirmRestart(false)}>
           <p>{tr('Записанные шаги пропадут.')}</p>

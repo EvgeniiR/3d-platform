@@ -1,3 +1,4 @@
+import { withCompetitionScope } from '../claim/competitionScope';
 import { expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { resolveScene } from '../../model/resolveScene';
@@ -15,9 +16,16 @@ function input(scene: Scene, method: 'synthetic' | 'volume'): SolveInput {
 function nonVolume(request: SolveInput) {
   const task = preparePointPlane(request);
   if (task.status !== 'ready') throw Error(task.status);
-  const plan = task.plans.find((candidate) => candidate.argumentPlan === 'geometry');
-  if (!plan) throw Error('Missing independent reflected-section candidate');
-  return solvePreparedPointPlane({ ...task, plans: [plan] }, { rules: POINT_PLANE_RULES });
+  return withCompetitionScope(
+    {
+      id: 'reflected-section-original-proof',
+      accept: (_owner, _snapshot, proof) =>
+        !proof.applications.some((app) => app.rule === 'distance.from-volume') &&
+        proof.applications.some((app) => app.rule === 'distance.central-symmetry') &&
+        proof.applications.some((app) => app.rule === 'perpendicular.plane-section'),
+    },
+    () => solvePreparedPointPlane(task, { rules: POINT_PLANE_RULES }),
+  );
 }
 it.each(['synthetic', 'volume'] as const)(
   'derives an unequal-box transversal distance by %s',

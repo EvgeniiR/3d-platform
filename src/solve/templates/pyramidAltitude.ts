@@ -2,11 +2,11 @@
 import { tr } from '../../i18n/messages';
 import { exactValue, radToTex, rootValue, valueInContextTex } from '../../math/format';
 import { radFromInt, radMul, radMulRat } from '../../math/rad';
-import type { Application, ProofSnapshot, ReplayedProof } from '../claim/types';
+import type { Application, Claim, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { productSubstitutionTex } from '../helpers';
 import { pyramidInradiusFactor } from '../rules/pyramidAltitude';
 import { createSectionGeometry } from './sectionIncidence';
-import type { AngleFragmentRenderer, MathRuntime } from './angleTypes';
+import type { AngleFragmentRenderer } from './angleTypes';
 
 const TRIANGLE_NOTE =
   'Здесь ρ — радиус вписанной окружности основания, l — заданная апофема. Апофема оканчивается в середине стороны. Отрезок от центра основания к этой середине лежит в основании и перпендикулярен высоте; применяем теорему Пифагора.';
@@ -36,7 +36,11 @@ export function pyramidAltitudeNoteProfile(app: Application, snapshot: ProofSnap
   const reason = RADIUS_NOTES[f.base.length as keyof typeof RADIUS_NOTES];
   return Math.max(...(['ru', 'en'] as const).map((locale) => `${tr(reason, [], locale)} ${tr(TRIANGLE_NOTE, [], locale)}`.length));
 }
-export function createPyramidAltitudeTemplate(snapshot: ProofSnapshot, proof: ReplayedProof, math: MathRuntime): AngleFragmentRenderer {
+export function createPyramidAltitudeTemplate(
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+  math: { premises(app: Application): readonly Claim[] },
+): AngleFragmentRenderer {
   const archive = new Map(proof.applications.map((app) => [app.id, app]));
   return (app, context) => {
     const b = app.binding;

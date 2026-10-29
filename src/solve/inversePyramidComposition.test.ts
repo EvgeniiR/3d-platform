@@ -8,7 +8,7 @@ import { solve } from './solvers';
 import type { SlotValue } from './types';
 import { solveSolid } from './solids/solve';
 import { solvePartVolume, partGoalPolicy } from './parts/solve';
-import { preparePartVolume } from './parts/prepare';
+import { preparePartSource } from './parts/prepare';
 import { partSourceAuthority } from './parts/authority';
 import { PART_RULES } from './parts/registry';
 import { pyramidPartVertices } from './rules/pyramidParts';
@@ -50,7 +50,7 @@ describe('original inverse pyramid dimensions compose across theorem families', 
         expect(
           outcome.proof.applications.some((app) => app.rule === (mode === 'apothem' ? 'pyramid.apothem-height' : 'metric.pythagoras-leg')),
         ).toBe(true);
-      const prep = preparePartVolume('solid-volume', input);
+      const prep = preparePartSource('solid-volume', input);
       if (prep.status !== 'ready') throw Error(prep.status);
       const fresh = replay(outcome.snapshot, outcome.candidate, outcome.store, PART_RULES, undefined, partSourceAuthority(prep.question), {
         context: outcome.proof.context,

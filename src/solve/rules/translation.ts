@@ -1,4 +1,6 @@
-import { auxiliaryId, compare, factKey } from '../claim/identity';
+import { incrementalAngleRoots } from './incrementalAngles';
+import { compare, factKey } from '../claim/identity';
+import { constructionDefinitionMatches, definitionIntroduces, definitionOutputs } from '../definitions/declarations';
 import type { Claim, PointDefinition, ProofSnapshot } from '../claim/types';
 import { radAdd, radEq, radFromRat, radMul, radMulRat, radSign, radSquare, radSub } from '../../math/rad';
 import { rat } from '../../math/rational';
@@ -21,6 +23,11 @@ const equality = (point: string, definition: Translation): Claim => ({
   first: [definition.origin, point],
   second: [definition.from, definition.to],
 });
+const planeMembership = ({ point, plane }: { readonly point: string; readonly plane: string }): Claim => ({
+  kind: 'in-plane',
+  point,
+  plane,
+});
 
 export const constructionTranslation = makeRule({
   id: 'construction.translation',
@@ -32,36 +39,46 @@ export const constructionTranslation = makeRule({
     for (const [point, record] of Object.entries(view.snapshot.points).sort(([a], [b]) => compare(a, b))) {
       if (!view.spend()) return;
       const definition = record.definition;
-      if (record.origin === 'auxiliary' && definition.kind === 'translation')
+      if (definition.kind === 'translation')
         yield { kind: 'construction.translation', point, origin: definition.origin, from: definition.from, to: definition.to };
     }
   },
   hypotheses(snapshot, { point, origin, from, to }, facts) {
     const definition: Translation = { kind: 'translation', origin, from, to };
-    return snapshot.points[point]?.origin === 'auxiliary' &&
-      matches(snapshot, point, definition) &&
-      auxiliaryId(definition) === point &&
-      direction(snapshot, [from, to]) &&
-      position(snapshot, point)
+    return constructionDefinitionMatches(snapshot, point, definition) && direction(snapshot, [from, to]) && position(snapshot, point)
       ? existence(snapshot, [origin, from, to], facts)
       : null;
   },
   conclude(snapshot, { point, origin, from, to }) {
     return {
-      outputs: [
-        equality(point, { kind: 'translation', origin, from, to }),
-        { kind: 'parallel-directions' as const, first: [origin, point] as const, second: [from, to] as const },
-        ...(direction(snapshot, [from, origin])
-          ? [{ kind: 'equal-directed-segments' as const, first: [to, point] as const, second: [from, origin] as const }]
-          : []),
-      ],
-      introduces: [point],
+      outputs: definitionOutputs(point, { kind: 'translation', origin, from, to }, undefined, !!direction(snapshot, [from, origin])),
+      introduces: definitionIntroduces(snapshot.points[point], point),
     };
   },
 });
 
 export const incidenceTranslation = makeRule({
   id: 'incidence.translation',
+  theorem: {
+    outputKinds: ['in-plane'],
+    reads: ['equal-directed-segments', 'in-plane'],
+    outputs: (binding) => [planeMembership(binding)],
+    dependencies: ({ point, origin, from, to, plane }) => ({ points: [point, origin, from, to], planes: [plane] }),
+  },
+  backwardKinds: ['in-plane'],
+  *backward({ snapshot, goal, spend }) {
+    if (goal.kind !== 'in-plane' || !spend()) return;
+    const d = snapshot.points[goal.point]?.definition;
+    if (d?.kind !== 'translation') return;
+    yield {
+      binding: { kind: 'incidence.translation', point: goal.point, origin: d.origin, from: d.from, to: d.to, plane: goal.plane },
+      premises: [
+        equality(goal.point, d),
+        ...[...new Set([d.origin, d.from, d.to])].map((point) => ({ kind: 'in-plane' as const, point, plane: goal.plane })),
+      ],
+      conditions: [],
+    };
+  },
   family: 'definition',
   chapter: 'parallelism',
   cost: 0,
@@ -95,12 +112,13 @@ export const incidenceTranslation = makeRule({
       ? [admitted, ...[...new Set([origin, from, to])].map((parent): Claim => ({ kind: 'in-plane', point: parent, plane }))]
       : null;
   },
-  conclude: (_snapshot, { point, plane }) => result({ kind: 'in-plane', point, plane }),
+  conclude: (_snapshot, binding) => result(planeMembership(binding)),
 });
 
 /** Diagonal bisection in a nondegenerate parallelogram, then the triangle median identity. */
 export const metricTranslationLength = makeRule({
   id: 'metric.translation-length',
+  theorem: { inverse: incrementalAngleRoots },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 2,

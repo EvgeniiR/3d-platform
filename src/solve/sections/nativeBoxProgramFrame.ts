@@ -12,6 +12,9 @@ import { sectionCompetitionAdmission } from './competitionAdmission';
 import { SECTION_RULES } from './registry';
 import { readNativeProgramQuantity } from './nativeProgramQuantity';
 import { recognizeNativeBoxProgramFamily } from './nativeBoxProgramFamily';
+import { authenticateSectionArgumentSnapshot } from './argumentSource';
+import { SECTION_AUTHORITY } from '../rules/sectionSources';
+import { sectionGoalPolicy } from './goalPolicy';
 
 const requireDeclarations: (condition: unknown, message: string) => asserts condition = (condition, message) => {
   if (!condition) throw Error(message);
@@ -121,34 +124,63 @@ function checkTaskFrame(
   );
   const admitted = prepareSectionSource(input, 'section');
   requireFrame(admitted.status === 'ready', 'current source admission failed');
-  const selected = task.plans.filter((item) => item.recipe.id === plan.id);
-  requireFrame(selected.length === 1 && stableKey(selected[0].snapshot) === stableKey(plan.snapshot), 'foreign selected plan');
-  const { recipe, snapshot } = selected[0];
-  requireFrame(
-    stableKey(task.context) === stableKey(admitted.context) &&
-      (!proof || stableKey(task.context) === stableKey(proof.context)) &&
-      stableKey(task.question) === stableKey(admitted.question) &&
-      stableKey(task.capability) === stableKey(admitted.capability),
-    'question, curriculum or source capability changed',
-  );
-  for (const key of ['admission', 'figure', 'sources', 'reservedNames'] as const)
-    requireFrame(stableKey(snapshot[key]) === stableKey(admitted.base[key]), `original ${key} changed`);
-  for (const key of ['points', 'planes'] as const)
-    for (const [id, record] of Object.entries(admitted.base[key]))
-      requireFrame(stableKey(snapshot[key][id]) === stableKey(record), 'original point, authored name or named plane order changed');
-  validateSectionRecipeInventory(admitted, recipe);
-  requireFrame(
-    stableKey(recipe.auxiliaries) ===
-      stableKey(Object.fromEntries(Object.entries(snapshot.points).filter(([, p]) => p.origin === 'auxiliary'))) &&
-      stableKey({ ...recipe.planes, ...admitted.base.planes }) === stableKey(snapshot.planes) &&
-      new Set(recipe.ruleIds).size === recipe.ruleIds.length &&
-      recipe.ruleIds.every((id) => SECTION_RULES.some((rule) => rule.id === id)) &&
-      (!proof || proof.applications.every((app) => recipe.ruleIds.includes(app.rule))) &&
-      (nativeTraceMetadata || recipe.traceEvents.length === 0) &&
-      stableKey(recipe.route) === stableKey(input.route),
-    'recipe auxiliary, plane or rule inventory differs from the selected source',
-  );
-  requireFrame(sectionCompetitionAdmission(task) === null, 'current recipe competition admission failed');
+  let snapshot: ProofSnapshot;
+  if (task.ordinary && task.plans.length === 0) {
+    snapshot = task.ordinary.source;
+    requireFrame(stableKey(snapshot) === stableKey(plan.snapshot), 'foreign native source snapshot');
+    const authenticated = authenticateSectionArgumentSnapshot(admitted, { auxiliaries: {}, goalCorners: [], planes: snapshot.planes });
+    requireFrame(
+      authenticated && stableKey(authenticated) === stableKey(snapshot) && SECTION_AUTHORITY.validate(snapshot),
+      'native source is not the current authenticated original declaration',
+    );
+    requireFrame(
+      stableKey(task.context) === stableKey(admitted.context) &&
+        stableKey(task.question) === stableKey(admitted.question) &&
+        stableKey(task.ordinary.context) === stableKey(task.context),
+      'native source question or curriculum changed',
+    );
+    requireFrame(
+      !proof || (stableKey(proof.context) === stableKey(task.context) && sectionGoalPolicy(snapshot, task.context).accept(snapshot, proof)),
+      'native proof does not answer the original section question',
+    );
+    checkNativeBoxProgramSourceDeclarations({
+      snapshot,
+      context: task.context,
+      plane: task.question.plane,
+      quantityKind: input.scale?.kind ?? 'plain',
+      quantity: input.scale,
+    });
+  } else {
+    const selected = task.plans.filter((item) => item.recipe.id === plan.id);
+    requireFrame(selected.length === 1 && stableKey(selected[0].snapshot) === stableKey(plan.snapshot), 'foreign selected plan');
+    const { recipe } = selected[0];
+    snapshot = selected[0].snapshot;
+    requireFrame(
+      stableKey(task.context) === stableKey(admitted.context) &&
+        (!proof || stableKey(task.context) === stableKey(proof.context)) &&
+        stableKey(task.question) === stableKey(admitted.question) &&
+        stableKey(task.capability) === stableKey(admitted.capability),
+      'question, curriculum or source capability changed',
+    );
+    for (const key of ['admission', 'figure', 'sources', 'reservedNames'] as const)
+      requireFrame(stableKey(snapshot[key]) === stableKey(admitted.base[key]), `original ${key} changed`);
+    for (const key of ['points', 'planes'] as const)
+      for (const [id, record] of Object.entries(admitted.base[key]))
+        requireFrame(stableKey(snapshot[key][id]) === stableKey(record), 'original point, authored name or named plane order changed');
+    validateSectionRecipeInventory(admitted, recipe);
+    requireFrame(
+      stableKey(recipe.auxiliaries) ===
+        stableKey(Object.fromEntries(Object.entries(snapshot.points).filter(([, p]) => p.origin === 'auxiliary'))) &&
+        stableKey({ ...recipe.planes, ...admitted.base.planes }) === stableKey(snapshot.planes) &&
+        new Set(recipe.ruleIds).size === recipe.ruleIds.length &&
+        recipe.ruleIds.every((id) => SECTION_RULES.some((rule) => rule.id === id)) &&
+        (!proof || proof.applications.every((app) => recipe.ruleIds.includes(app.rule))) &&
+        (nativeTraceMetadata || recipe.traceEvents.length === 0) &&
+        stableKey(recipe.route) === stableKey(input.route),
+      'recipe auxiliary, plane or rule inventory differs from the selected source',
+    );
+    requireFrame(sectionCompetitionAdmission(task) === null, 'current recipe competition admission failed');
+  }
   const native = Object.keys(snapshot.points);
   const points = proof?.points ?? Object.fromEntries(native.map((id) => [id, resolvePoint(snapshot, id)]));
   const validPoint = (point: NonNullable<typeof input.allPoints>[number]) =>
@@ -194,6 +226,10 @@ function checkTaskFrame(
 
 /** Validate current input and one selected world before any proof exists. No theorem is admitted here. */
 export function checkNativeBoxProgramTaskSource(task: PreparedSectionTask): void {
+  if (task.ordinary && task.plans.length === 0) {
+    checkTaskFrame(task, { id: task.ordinary.owner, snapshot: task.ordinary.source }, undefined, true);
+    return;
+  }
   requireFrame(task.plans.length === 1, 'one selected source world required');
   const selected = task.plans[0];
   checkTaskFrame(task, { id: selected.recipe.id, snapshot: selected.snapshot }, undefined, true);
@@ -256,5 +292,5 @@ function checkNativeJoinMetadata(task: PreparedSectionTask, planId: string): voi
 /** Additive P0 frame: retain checked native drawing declarations without admitting them as facts. */
 export function checkNativeBoxProgramTaskFrame(task: PreparedSectionTask, plan: ObjectivePlan, proof: ReplayedProof): void {
   checkTaskFrame(task, plan, proof, true);
-  checkNativeJoinMetadata(task, plan.id);
+  if (!task.ordinary || task.plans.length) checkNativeJoinMetadata(task, plan.id);
 }

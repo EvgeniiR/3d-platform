@@ -95,7 +95,7 @@ describe('perpendicularity public authoring and persisted preparation', () => {
       if (!parsed.ok) throw Error(`${kind}: ${JSON.stringify(parsed.errors)}`);
       expect(parsed.document).toEqual({ ...raw, version: DOCUMENT_VERSION });
     }
-    expect(DOCUMENT_VERSION).toBe(30);
+    expect(base.version).toBe(DOCUMENT_VERSION);
     expect(parseDocument({ ...base, version: DOCUMENT_VERSION + 1 }).ok).toBe(false);
   });
 

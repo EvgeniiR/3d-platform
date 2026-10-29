@@ -1,13 +1,12 @@
-import { competeTiered } from '../planning/techniques/tiers';
-import { publishPointPlaneArgument } from './publish';
-import { constructionSchedule } from '../planning/constructionSchedule';
+import { solveOrdinaryFamily, ordinarySourceChecks } from '../claim/ordinaryFamily';
+import { ordinaryDiscovery } from '../planning/ordinaryDiscovery';
+import { publishPointPlaneSemanticArgument, pointPlaneSemanticRenderPolicy } from './publish';
 /** Registry-injected point-plane adapter. Semantic output is finished once by the production boundary. */
 import { radEq, type Rad } from '../../math/rad';
 import type { CandidateAccounting, ProofSelection } from '../claim/competition';
-import { presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
-import { planeTriple } from '../claim/planes';
+import { type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import { stableKey } from '../claim/identity';
-import { searchLimits } from '../claim/replay';
+import { planeTriple } from '../claim/planes';
 import type {
   AgendaDiagnostics,
   ApplicationStore,
@@ -17,6 +16,7 @@ import type {
   RenderPlan,
   ReplayedProof,
   RuleRegistry,
+  RuleId,
   SearchExecution,
   SearchLimits,
   SearchStats,
@@ -26,11 +26,8 @@ import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import type { Solution, SolveInput } from '../types';
 import { preparePointPlane, type PointPlanePreparation, type PreparedPointPlaneTask } from './prepare';
 import { pointPlaneMethodPolicy } from './pointPlaneMethodPolicy';
-import { POINT_PLANE_RENDER_POLICY, renderPointPlaneSolution } from './templates';
-import { DISTANCE_RENDER_POLICY } from '../templates/distanceMath';
-import { focusRules } from '../planning/focus';
-import { focusPointPlaneRules } from './ruleDemands';
-import { rulesForPointPlaneStrategy, type PointPlaneArgumentPlan } from './strategies';
+import { renderPointPlaneSolution } from './templates';
+import type { PointPlaneArgumentPlan } from './strategies';
 
 export interface PointPlaneSolveOptions {
   readonly rules: RuleRegistry;
@@ -38,7 +35,9 @@ export interface PointPlaneSolveOptions {
   readonly candidateBudget?: number;
 }
 interface PlanDiagnostic {
-  readonly recipe?: string;
+  readonly planId: string;
+  /** Declared producers absent from the caller's registry; an open graph may retain other routes. */
+  readonly unavailableRules?: readonly RuleId[];
   readonly argumentPlan: PointPlaneArgumentPlan;
   readonly allocatedLimits: SearchLimits;
   readonly execution?: SearchExecution;
@@ -109,134 +108,74 @@ export type PointPlaneOutcome = {
  */
 function volumeHeightIsDistance(task: PreparedPointPlaneTask): 'tetrahedron-height-volume' | 'pyramid-height-volume' | null {
   if (task.context.method !== 'volume') return null;
-  if (task.strategy.id === 'tetrahedron-height') return 'tetrahedron-height-volume';
-  const [plan] = task.plans;
-  const figure = plan?.snapshot.figure;
-  if (figure?.kind !== 'regular-pyramid' || plan.roles.target !== figure.apex) return null;
-  const face = planeTriple(plan.snapshot, plan.roles.targetPlane);
-  return face?.every((point) => figure.base.includes(point)) ? 'pyramid-height-volume' : null;
+  const figure = task.source.figure,
+    face = planeTriple(task.source, task.question.plane);
+  if (
+    figure?.kind === 'regular-tetrahedron' &&
+    figure.vertices.includes(task.question.point) &&
+    face?.every((point) => point !== task.question.point && figure.vertices.includes(point))
+  )
+    return 'tetrahedron-height-volume';
+  if (figure?.kind === 'regular-pyramid' && task.question.point === figure.apex && face?.every((point) => figure.base.includes(point)))
+    return 'pyramid-height-volume';
+  return null;
 }
 
-/** Compete only the declared recipes within one fixed additive budget; bounded failure never retries legacy. */
+/** Source/method policy and publication are independent of theorem enumeration and selected optimizer plans. */
 export function solvePreparedPointPlane(task: PreparedPointPlaneTask, options: PointPlaneSolveOptions): PointPlaneOutcome {
+  if (task.source.id !== task.ordinary.source.id || stableKey(task.context) !== stableKey(task.ordinary.context))
+    return { status: 'invalid-input', reason: 'definitions', planDiagnostics: [] };
   const circular = volumeHeightIsDistance(task);
   if (circular) return { status: 'unsupported-method', reason: circular };
-  const plans = task.plans;
-  if (
-    !plans.length ||
-    new Set(plans.map((plan) => plan.recipe?.id ?? plan.argumentPlan)).size !== plans.length ||
-    plans.some((plan) => stableKey(plan.context) !== stableKey(task.context) || stableKey(plan.strategy) !== stableKey(task.strategy))
-  )
-    return { status: 'invalid-input', reason: 'definitions' };
-  // Preserve this adapter's existing invalid-budget argument behavior.
-  searchLimits(options.limits);
-  const searched = competeTiered<Rad>('pointPlane', {
-    plans: plans.map((prepared) => {
-      const { snapshot, roles, strategy, argumentPlan } = prepared;
-      return {
-        id: prepared.recipe?.id ?? argumentPlan,
-        ...(argumentPlan === 'volume' ? { requiredChapters: ['volumes' as const] } : {}),
-        ...(prepared.recipe
-          ? constructionSchedule(prepared.recipe)
-          : { searchClass: `distance.point-plane.${argumentPlan}`, searchPriority: 0 }),
-        snapshot,
-        renderPolicy: prepared.recipe ? DISTANCE_RENDER_POLICY : POINT_PLANE_RENDER_POLICY,
-        rules: prepared.recipe
-          ? focusRules(snapshot, prepared.recipe.demands, options.rules, prepared.recipe.ruleIds)
-          : focusPointPlaneRules(
-              prepared,
-              rulesForPointPlaneStrategy(strategy, argumentPlan, options.rules, snapshot.figure),
-              options.rules,
-            ),
-        goalPolicy: pointPlaneMethodPolicy(snapshot, { point: roles.target, plane: roles.targetPlane }, argumentPlan),
-        goal: (claim) => claim.kind === 'distance-sq' && claim.point === roles.target && claim.plane === roles.targetPlane,
-      };
-    }),
-    teaching: { domain: 'distance-point-plane' },
-    candidateBudget: options.candidateBudget,
-    context: task.context,
+  const result = solveOrdinaryFamily<Rad>({
+    task: task.ordinary,
+    rules: options.rules,
     authority: FIGURE_AUTHORITY,
-    registry: options.rules,
-    renderPolicy: POINT_PLANE_RENDER_POLICY,
+    discovery: ordinaryDiscovery,
+    stableChecks: ordinarySourceChecks(options.rules),
+    goalPolicy: (snapshot) => pointPlaneMethodPolicy(snapshot, task.question),
+    renderPolicy: () => pointPlaneSemanticRenderPolicy,
+    teaching: { domain: 'distance-point-plane' },
     limits: options.limits,
-    readValue: (plan, claim) => {
-      const roles = plans.find((prepared) => (prepared.recipe?.id ?? prepared.argumentPlan) === plan.id)?.roles;
-      return roles && claim.kind === 'distance-sq' && claim.point === roles.target && claim.plane === roles.targetPlane
-        ? claim.value
-        : null;
-    },
+    candidateBudget: options.candidateBudget,
+    readValue: (claim) =>
+      claim.kind === 'distance-sq' && claim.point === task.question.point && claim.plane === task.question.plane ? claim.value : null,
     equalValues: radEq,
-    finalize: (plan, proof, renderPlan) => {
-      const prepared = plans.find((item) => (item.recipe?.id ?? item.argumentPlan) === plan.id)!;
-      if ('kind' in renderPlan) throw Error('Unexpected school continuation plan');
-      return publishPointPlaneArgument(prepared, proof, options.rules, renderPlan);
-    },
-    gaps: presentationGaps,
+    finalize: (snapshot, proof, plan) => publishPointPlaneSemanticArgument(snapshot, proof, options.rules, task.question, plan),
   });
-  const result = {
-    ...searched,
-    generation: task.generation,
-    ...(searched.status === 'proved' && task.generation?.some((stage) => stage.capHit) ? { search: 'bounded' as const } : {}),
-  };
-  const planDiagnostics: PlanDiagnostic[] = result.attempts.map(({ id, allocatedLimits, execution, found }) => {
-    const prepared = plans.find((plan) => (plan.recipe?.id ?? plan.argumentPlan) === id)!;
-    const selected = result.status === 'proved' && result.planId === id;
-    const checkedProof = selected && result.status === 'proved' ? result.proof : found.status === 'proved' ? found.proof : undefined;
-    const candidate = selected && result.status === 'proved' ? result.candidate : found.status === 'proved' ? found.candidate : undefined;
-    return {
-      selected,
-      ...(found.status === 'proved' ? { discoveryBestRoot: found.proof.root } : {}),
-      argumentPlan: prepared.argumentPlan,
-      allocatedLimits,
-      ...(execution ? { execution } : {}),
-      ...(found.status === 'proved' ? { search: found.search } : {}),
-      stats: found.stats,
-      outcome: found.status,
-      applications: found.store,
-      ...(found.agenda?.renderRejected?.length ? { renderRejected: found.agenda.renderRejected } : {}),
-      ...(found.status === 'proved'
-        ? {
-            cost: checkedProof!.cost,
-            blocks: selected && result.status === 'proved' ? result.renderPlan.blocks.length : found.renderPlan.blocks.length,
-            proof: candidate,
-            checkedProof,
-          }
-        : { reason: found.reason }),
-      ...(prepared.recipe ? { recipe: prepared.recipe.id } : {}),
-    };
-  });
-  if (result.status === 'not-found')
-    return {
-      status: 'not-found',
-      candidates: result.candidates,
-      generation: task.generation,
-      reason: result.reason,
-      stats: result.stats,
-      planDiagnostics,
-      applications: result.attempts.length === 1 ? result.attempts[0].found.store : {},
-    };
-  if (result.status === 'invalid-input') {
-    if (result.reason === 'inconsistent-plans')
-      return { status: 'invalid-input', reason: 'inconsistent-plans', candidates: result.candidates, stats: result.stats, planDiagnostics };
-    return {
-      status: 'invalid-input',
-      reason: result.reason === 'plans' ? 'definitions' : 'replay',
-      candidates: result.candidates,
-      stats: result.stats,
-      planDiagnostics,
-    };
-  }
-  const prepared = plans.find((plan) => (plan.recipe?.id ?? plan.argumentPlan) === result.planId)!;
-  const { snapshot, argumentPlan } = prepared;
+  const argumentPlan = (proof?: ReplayedProof): PointPlaneArgumentPlan =>
+    proof?.applications.some((app) => app.rule === 'distance.from-volume') ? 'volume' : 'geometry';
+  const planDiagnostics: PlanDiagnostic[] = result.attempts.map(({ id, allocatedLimits, execution, found }) => ({
+    planId: id,
+    allocatedLimits,
+    ...(execution ? { execution } : {}),
+    stats: found.stats,
+    outcome: found.status,
+    applications: found.store,
+    selected: result.status === 'proved' && result.planId === id,
+    argumentPlan: found.status === 'proved' ? argumentPlan(found.proof) : task.context.method === 'volume' ? 'volume' : 'geometry',
+    ...(found.status === 'proved'
+      ? {
+          search: found.search,
+          checkedProof: found.proof,
+          proof: found.candidate,
+          discoveryBestRoot: found.proof.root,
+          cost: found.proof.cost,
+          blocks: found.renderPlan.blocks.length,
+        }
+      : { reason: found.reason }),
+  }));
+  if (result.status === 'not-found') return { ...result, planDiagnostics, applications: result.attempts[0]?.found.store ?? {} };
+  if (result.status === 'invalid-input')
+    return { ...result, reason: result.reason === 'inconsistent-plans' ? result.reason : 'replay', planDiagnostics };
   const certificate: PointPlaneCertificate = {
-    generation: task.generation,
-    selection: result.selection,
     candidates: result.candidates,
-    argumentPlan,
+    selection: result.selection,
+    argumentPlan: argumentPlan(result.proof),
     planDiagnostics,
     proof: result.candidate,
     checkedProof: result.proof,
-    snapshot,
+    snapshot: result.snapshot,
     applications: result.store,
     plan: result.renderPlan,
     squared: result.value,

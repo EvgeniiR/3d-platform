@@ -42,6 +42,16 @@ function source(a = '4', variant = 'native'): SolveInput {
     statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false, generator: { kind: 'library', taskId: task.id } },
   });
 }
+const volumeRivalRules = ANGLE_RULES.filter(
+  (rule) =>
+    ![
+      'angle.line-plane-projection',
+      'angle.line-plane-section',
+      'angle.line-plane-normal',
+      'angle.line-plane-parallel',
+      'angle.line-plane-parallel-plane',
+    ].includes(rule.id),
+);
 afterEach(() => setAppLocale('ru'));
 
 describe('source-derived named line-plane sine argument', () => {
@@ -72,10 +82,7 @@ describe('source-derived named line-plane sine argument', () => {
                 const prepared = prepareAngle('angle-line-plane', input);
                 if (prepared.status !== 'ready') throw Error(prepared.status);
                 // Retain the named-foot volume rival even when the complete perpendicular-section proof is cheaper.
-                const found = solvePreparedAngle(
-                  { ...prepared, plans: prepared.plans.filter((plan) => plan.recipe.id === 'line-plane.box-lateral-volume') },
-                  { rules: ANGLE_RULES },
-                );
+                const found = solvePreparedAngle(prepared, { rules: volumeRivalRules });
                 expect(found.status, `${a}/${b}/${c}/${renamed}/${method}/${locale}`).toBe('proved');
                 if (found.status !== 'proved') throw Error(found.status);
                 expect(radToNumber(found.value.cosSquared)).toBeCloseTo(1 - sineSquared, 12);
@@ -103,13 +110,9 @@ describe('source-derived named line-plane sine argument', () => {
             const input = { ...source(a, variant), method, scale: a === '1' ? SYMBOL_SCALE : null };
             const prepared = prepareAngle('angle-line-plane', input);
             if (prepared.status !== 'ready') throw Error(prepared.status);
-            const found = solvePreparedAngle(
-              { ...prepared, plans: prepared.plans.filter((plan) => plan.recipe.id === 'line-plane.box-lateral-volume') },
-              { rules: ANGLE_RULES },
-            );
+            const found = solvePreparedAngle(prepared, { rules: volumeRivalRules });
             expect(found.status, `${a}/${variant}/${method}/${locale}: ${'error' in found ? found.error : found.status}`).toBe('proved');
             if (found.status !== 'proved') throw Error(found.status);
-            expect(found.planId).toBe('line-plane.box-lateral-volume');
             const root = found.proof.applications.find((app) => app.id === found.proof.root.app)!;
             if (root.binding.kind !== 'angle.line-plane-distance' || !root.binding.foot) throw Error('Missing named foot');
             const { far, foot, plane } = root.binding;
@@ -175,7 +178,7 @@ describe('source-derived named line-plane sine argument', () => {
   it('rejects forged feet, missing metric or incidence premises, and an unowned construction on fresh replay', () => {
     const input = { ...source(), method: 'volume' as const };
     const found = solveAngle('angle-line-plane', input, { rules: ANGLE_RULES });
-    if (found.status !== 'proved') throw Error(found.status);
+    if (found.status !== 'proved') throw Error(JSON.stringify(found, (_key, value) => (typeof value === 'bigint' ? String(value) : value)));
     const root = found.proof.applications.find((app) => app.id === found.proof.root.app)!;
     if (root.binding.kind !== 'angle.line-plane-distance' || !root.binding.foot) throw Error('Missing named foot');
     const b = root.binding,

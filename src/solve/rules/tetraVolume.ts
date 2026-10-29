@@ -1,8 +1,12 @@
+import { affineScaleRoles, baseHeightRoles, trirectangularRoles } from './tetraVolumeRoles';
+import { incrementalMeasures } from './incrementalMeasures';
+import { incrementalDistanceRoots } from './incrementalDistances';
+import { holds } from '../claim/truth';
 import { planeTriple } from '../claim/planes';
 import { compare, factKey, stableKey } from '../claim/identity';
 import type { Claim, ProofSnapshot, RuleBinding, RuleRegistry, RuleView, Triple } from '../claim/types';
 import { RAD_ONE, radDiv, radFromInt, radIsZero, radMul, radSign, radSquare, radSub } from '../../math/rad';
-import { direction, findClaim, line, makeRule, orthogonal, planeNormal, result, sameLine } from './pilotIncidence';
+import { direction, findClaim, line, makeRule, planeNormal, result, sameLine } from './pilotIncidence';
 
 const sameVertices = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && stableKey([...a].sort(compare)) === stableKey([...b].sort(compare));
@@ -13,7 +17,7 @@ const area = (facts: readonly Claim[], triangle: Triple) =>
 const length = (facts: readonly Claim[], a: string, b: string) =>
   findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, line(a, b)) && radSign(claim.value) > 0);
 
-/** A finite strategy carrier supplies the plane; coordinates never select its incidence premises. */
+/** Legacy bindings retain their exact named triple; new bindings carry an explicitly checked plane. */
 function carrier(snapshot: ProofSnapshot, triple: Triple): string | undefined {
   return Object.keys(snapshot.planes)
     .sort(compare)
@@ -22,6 +26,15 @@ function carrier(snapshot: ProofSnapshot, triple: Triple): string | undefined {
 
 export const volumeBaseHeight = makeRule({
   id: 'volume.base-height',
+  theorem: {
+    outputKinds: ['tetra-volume-sq'],
+    reads: ['triangle-area-sq', 'in-plane', 'line-perp-plane', 'length-sq', 'division'],
+    inverse: incrementalMeasures,
+    outputs: (binding) => {
+      return [{ kind: 'tetra-volume-sq', tetra: binding.tetra }];
+    },
+    dependencies: (binding) => ({ points: [...binding.tetra, binding.apex, ...binding.base, binding.foot], planes: [binding.basePlane] }),
+  },
   family: 'formula',
   chapter: 'volumes',
   cost: 3,
@@ -71,13 +84,7 @@ export const volumeBaseHeight = makeRule({
       !planeNormal(snapshot, binding.basePlane)
     )
       return null;
-    return [
-      base,
-      ...binding.base.map((point) => member(point, binding.basePlane)),
-      member(binding.foot, binding.basePlane),
-      { kind: 'line-perp-plane', line: line(binding.apex, binding.foot), plane: binding.basePlane },
-      height,
-    ];
+    return baseHeightRoles(binding, base, height) as readonly Claim[];
   },
   conclude(_snapshot, binding, premises) {
     const base = premises[0],
@@ -90,6 +97,32 @@ export const volumeBaseHeight = makeRule({
 
 export const volumeTrirectangular = makeRule({
   id: 'volume.trirectangular',
+  theorem: {
+    outputKinds: ['tetra-volume-sq'],
+    reads: ['length-sq', 'orthogonal-directions'],
+    inverse: incrementalMeasures,
+    outputs: (binding) => {
+      return [{ kind: 'tetra-volume-sq', tetra: [binding.vertex, ...binding.ends] }];
+    },
+    dependencies: (binding) => ({ points: [binding.vertex, ...binding.ends], planes: [] }),
+  },
+  backwardKinds: ['tetra-volume-sq'],
+  *backward(view) {
+    if (view.goal.kind !== 'tetra-volume-sq') return;
+    const tetra = view.goal.tetra;
+    for (const vertex of tetra) {
+      if (!view.spend()) return;
+      const ends = tetra.filter((point) => point !== vertex) as unknown as Triple;
+      const binding = { kind: 'volume.trirectangular' as const, vertex, ends },
+        premises = trirectangularRoles(binding);
+      if (
+        premises
+          .filter((claim) => claim.kind === 'orthogonal-directions')
+          .every((claim) => holds(view.snapshot, claim as Extract<Claim, { kind: 'orthogonal-directions' }>))
+      )
+        yield { binding, premises, conditions: ['positive-lengths'] };
+    }
+  },
   family: 'formula',
   chapter: 'volumes',
   cost: 3,
@@ -129,7 +162,7 @@ export const volumeTrirectangular = makeRule({
     const [a, b, c] = binding.ends.map((end) => line(binding.vertex, end));
     const metrics = binding.ends.map((end) => length(facts, binding.vertex, end));
     if (!metrics.every((value) => value !== undefined) || ![a, b, c].every((edge) => direction(snapshot, edge))) return null;
-    return [...metrics, orthogonal(a, b), orthogonal(a, c), orthogonal(b, c)];
+    return trirectangularRoles(binding, metrics as readonly Claim[]) as readonly Claim[];
   },
   conclude(_snapshot, binding, premises) {
     const [x, y, z] = premises;
@@ -166,7 +199,7 @@ function* affineBindings(view: RuleView): Iterable<AffineBinding> {
         }
 }
 function affineHypotheses(snapshot: ProofSnapshot, binding: AffineBinding, facts: readonly Claim[]): readonly Claim[] | null {
-  const plane = carrier(snapshot, binding.fixed);
+  const plane = binding.plane ?? carrier(snapshot, binding.fixed);
   const division = findClaim(
     facts,
     'division',
@@ -192,10 +225,22 @@ function affineHypotheses(snapshot: ProofSnapshot, binding: AffineBinding, facts
     !planeNormal(snapshot, plane)
   )
     return null;
-  return [division, member(binding.a, plane), ...binding.fixed.map((point) => member(point, plane)), volume];
+  return affineScaleRoles(binding, plane, division, volume) as readonly Claim[];
 }
 const affineScaleRule = makeRule({
   id: 'volume.affine-scale',
+  theorem: {
+    outputKinds: ['tetra-volume-sq'],
+    reads: ['division', 'in-plane', 'tetra-volume-sq'],
+    inverse: incrementalMeasures,
+    outputs: (binding) => {
+      return [binding.point, binding.b].map((vertex) => ({ kind: 'tetra-volume-sq', tetra: [vertex, ...binding.fixed] }));
+    },
+    dependencies: (binding) => ({
+      points: [...binding.fixed, binding.a, binding.b, binding.point],
+      planes: binding.plane ? [binding.plane] : [],
+    }),
+  },
   family: 'stereometry',
   chapter: 'volumes',
   cost: 1,
@@ -249,6 +294,13 @@ export const volumeAffineScale = {
 
 export const distanceFromVolume = makeRule({
   id: 'distance.from-volume',
+  theorem: {
+    inverse: incrementalDistanceRoots,
+    outputKinds: ['distance-sq'],
+    reads: ['tetra-volume-sq', 'triangle-area-sq', 'in-plane'],
+    outputs: (binding) => [{ kind: 'distance-sq', point: binding.point, plane: binding.plane }],
+    dependencies: (binding) => ({ points: [binding.point, ...binding.base], planes: [binding.plane] }),
+  },
   family: 'definition',
   chapter: 'volumes',
   cost: 0,

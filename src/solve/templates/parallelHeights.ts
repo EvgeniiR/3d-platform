@@ -6,14 +6,15 @@ import type { Claim } from '../claim/types';
 import { createMathNames } from './math';
 import type { AngleFragmentProfile, AngleTemplateFactory } from './angleTypes';
 
-export const parallelHeightsProfile: AngleFragmentProfile = (app) => (app.rule === 'metric.parallel-heights' ? 7 : null);
+export const parallelHeightsProfile: AngleFragmentProfile = (app) =>
+  app.binding.kind === 'metric.parallel-heights' ? (app.binding.helper === app.binding.second ? 1 : 7) : null;
 export const createParallelHeightsTemplate: AngleTemplateFactory = (snapshot, proof, math) => {
   const archive = new Map(proof.applications.map((app) => [app.id, app]));
   return (app, context) => {
     const b = app.binding;
     if (b.kind !== 'metric.parallel-heights') return null;
     if (app.snapshot !== snapshot.id || archive.get(app.id) !== app) throw Error('Parallel heights template needs its checked application');
-    const { line, plain, plainLine, plane } = createMathNames(context.naming, context.onUse),
+    const { line, plainLine, plane } = createMathNames(context.naming, context.onUse),
       premises = math.premises(app);
     const length = (a: string, b: string) =>
       premises.find(
@@ -63,8 +64,7 @@ export const createParallelHeightsTemplate: AngleTemplateFactory = (snapshot, pr
     if (b.helper === b.second)
       notes.push(
         tr(
-          'Точки {{0}} и {{1}} имеют равные направленные доли на равных одинаково направленных перпендикулярах к плоскости. Поэтому соединяющий их отрезок параллелен и равен отрезку между основаниями перпендикуляров.',
-          [plain(b.first), plain(b.second)],
+          'Равные направленные доли на равных сонаправленных перпендикулярах к плоскости дают отрезок, параллельный и равный отрезку между их основаниями.',
         ),
       );
     else

@@ -14,8 +14,8 @@ import { SOLID_RULES } from './registry';
 import { preparePosition } from '../positions/prepare';
 import { solvePreparedPosition, positionGoalPolicy } from '../positions/solve';
 import { POSITION_ADAPTER_RULES } from '../positions/registry';
-import { preparePartVolume } from '../parts/prepare';
-import { solvePreparedPartVolume, partGoalPolicy } from '../parts/solve';
+import { preparePartSource } from '../parts/prepare';
+import { solvePreparedPartSource, partGoalPolicy } from '../parts/solve';
 import { PART_RULES } from '../parts/registry';
 import { partSourceAuthority } from '../parts/authority';
 
@@ -90,10 +90,10 @@ it('proves an ordered selected-volume ratio from authored common-apex divisions'
     slots: {},
     targetSlots: { numerator: polyhedronId(small), denominator: polyhedronId(whole) },
   };
-  const task = preparePartVolume('solid-volume-ratio', input, []);
+  const task = preparePartSource('solid-volume-ratio', input);
   if (task.status !== 'ready') throw Error(task.reason);
-  expect(task.plans.every((p) => p.recipe.id.startsWith('goal.parts.'))).toBe(true);
-  const outcome = solvePreparedPartVolume({ ...task, plans: task.plans.slice(0, 1) });
+  expect(task).not.toHaveProperty('plans');
+  const outcome = solvePreparedPartSource(task);
   if (outcome.status !== 'proved')
     throw Error(`${outcome.status}:${'error' in outcome ? outcome.error : 'reason' in outcome ? outcome.reason : ''}`);
   expect('ratio' in outcome.value && radEq(outcome.value.ratio, parseExact('1/24'))).toBe(true);
@@ -193,9 +193,9 @@ it('generates an absolute selected-part volume from a proved parent and an autho
   const small = ['A', 'M', 'N', 'K'];
   scene = withPolyhedron(scene, small);
   const input = { scene, method: 'synthetic' as const, slots: {}, targetSlots: { body: polyhedronId(small) } };
-  const task = preparePartVolume('solid-volume', input, []);
+  const task = preparePartSource('solid-volume', input);
   if (task.status !== 'ready') throw Error(task.reason);
-  const outcome = solvePreparedPartVolume({ ...task, plans: task.plans.slice(0, 1) });
+  const outcome = solvePreparedPartSource(task);
   if (outcome.status !== 'proved')
     throw Error(`${outcome.status}:${'error' in outcome ? outcome.error : 'reason' in outcome ? outcome.reason : ''}`);
   expect('squared' in outcome.value && radEq(outcome.value.squared, parseExact('25/576'))).toBe(true);
@@ -251,9 +251,9 @@ it('generates octahedron volume from source-admitted square bipyramid partitions
 it('derives a selected regular-tetrahedron volume from its independent native height', () => {
   const scene = templateScene('tetrahedron', { a: '2' }),
     input = { scene, method: 'synthetic' as const, slots: {}, targetSlots: { body: 'figure' } };
-  const task = preparePartVolume('solid-volume', input, []);
+  const task = preparePartSource('solid-volume', input);
   if (task.status !== 'ready') throw Error(task.reason);
-  const outcome = solvePreparedPartVolume({ ...task, plans: task.plans.slice(0, 1) });
+  const outcome = solvePreparedPartSource(task);
   if (outcome.status !== 'proved')
     throw Error(`${outcome.status}:${'error' in outcome ? outcome.error : 'reason' in outcome ? outcome.reason : ''}`);
   expect('squared' in outcome.value && radEq(outcome.value.squared, parseExact('8/9'))).toBe(true);

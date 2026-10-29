@@ -1,10 +1,11 @@
-import { auxiliaryId, compare, factKey } from '../claim/identity';
+import { compare, factKey } from '../claim/identity';
 import type { Claim, Square } from '../claim/types';
 import { parseExact } from '../../math/parse';
 import { radEq, radMul, radMulRat } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { boundExistence, boundPremises, existence, findClaim, line, makeRule, orthogonal, result } from './pilotIncidence';
 import { validateFigureSource } from './figureSources';
+import { constructionDefinitionMatches, definitionIntroduces, definitionOutputs } from '../definitions/declarations';
 
 const HALF = parseExact('1/2');
 const squareClaim = (cycle: Square): Claim => ({ kind: 'square', cycle });
@@ -23,7 +24,7 @@ export const constructionMidpoint = makeRule({
   print: 'step',
   *bindings(view) {
     for (const [point, record] of Object.entries(view.snapshot.points).sort(([a], [b]) => compare(a, b)))
-      if (record.origin === 'auxiliary' && record.definition.kind === 'midpoint')
+      if (record.definition.kind === 'midpoint')
         yield { kind: 'construction.midpoint', point, a: record.definition.a, b: record.definition.b };
   },
   bound: {
@@ -31,12 +32,9 @@ export const constructionMidpoint = makeRule({
       const record = view.snapshot.points[binding.point],
         definition = record?.definition;
       return (
-        record?.origin === 'auxiliary' &&
-        definition?.kind === 'midpoint' &&
-        definition.a === binding.a &&
-        definition.b === binding.b &&
+        !!definition &&
         binding.a !== binding.b &&
-        auxiliaryId(definition) === binding.point
+        constructionDefinitionMatches(view.snapshot, binding.point, { kind: 'midpoint', a: binding.a, b: binding.b })
       );
     },
     select: (view, binding) => boundExistence(view, [binding.a, binding.b]),
@@ -46,15 +44,15 @@ export const constructionMidpoint = makeRule({
     const record = snapshot.points[binding.point],
       definition = record?.definition;
     if (
-      record?.origin !== 'auxiliary' ||
-      definition?.kind !== 'midpoint' ||
-      definition.a !== binding.a ||
-      definition.b !== binding.b ||
+      !definition ||
       binding.a === binding.b ||
-      auxiliaryId(definition) !== binding.point
+      !constructionDefinitionMatches(snapshot, binding.point, { kind: 'midpoint', a: binding.a, b: binding.b })
     )
       return null;
-    return { outputs: [{ kind: 'division', point: binding.point, a: binding.a, b: binding.b, t: HALF }], introduces: [binding.point] };
+    return {
+      outputs: definitionOutputs(binding.point, { kind: 'midpoint', a: binding.a, b: binding.b }),
+      introduces: definitionIntroduces(record, binding.point),
+    };
   },
 });
 export const squareCentre = makeRule({

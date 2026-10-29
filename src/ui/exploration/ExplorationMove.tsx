@@ -13,6 +13,7 @@ import {
   explorationQuestion,
   explorationRequirementLine,
   explorationRequirements,
+  explorationReplacementGoal,
   explorationTitle,
   explorationWayLabel,
 } from './presentation';
@@ -41,23 +42,39 @@ function SearchStatus<L extends ExplorationLanguage>({
   snapshot,
   onStop,
   onResume,
+  replacement = false,
+  offered,
 }: {
+  replacement?: boolean;
+  offered?: number;
   snapshot: ExplorationSnapshot<L>;
   onStop?: () => void;
   onResume?: () => void;
 }): ReactNode {
-  const found = snapshot.searchFound;
+  const found = offered ?? snapshot.searchFound;
   return (
     <div className="exploration__search">
-      {snapshot.search === 'running' ? (
+      {snapshot.search === 'idle' ? (
+        <span>{tr('Готовим способы решения… Для сложных задач — до 15 секунд')}</span>
+      ) : snapshot.search === 'running' ? (
         <>
-          <span>{tr('Ищем другие способы… найдено {{0}}', [found])}</span>
+          <span>{tr('Длительный поиск способов… найдено {{0}}', [found])}</span>
           <Button onClick={onStop}>{tr('Остановить')}</Button>
         </>
       ) : snapshot.search === 'stopped' ? (
         <>
-          <span>{tr('Поиск остановлен')}</span>
-          <Button onClick={onResume}>{tr('Искать дальше')}</Button>
+          <span>
+            {snapshot.searchStop === 'not-started'
+              ? tr('«Искать дальше» включает длительный поиск способов. Его можно остановить и продолжить.')
+              : snapshot.searchStop === 'ceiling'
+                ? tr('Поиск остановлен: достигнут предел ресурсов. Продолжить этот поиск нельзя; найденные способы сохранены.')
+                : snapshot.searchStop === 'generator-limit'
+                  ? tr('Поиск остановлен на границе доступного перебора. Продолжить этот поиск нельзя; найденные способы сохранены.')
+                  : snapshot.searchStop === 'error'
+                    ? tr('Поиск прерван. Найденные способы сохранены.')
+                    : tr('Поиск остановлен')}
+          </span>
+          {(!snapshot.searchStop || snapshot.searchStop === 'not-started') && <Button onClick={onResume}>{tr('Искать дальше')}</Button>}
         </>
       ) : found > 0 ? (
         <span>
@@ -69,7 +86,11 @@ function SearchStatus<L extends ExplorationLanguage>({
           ).replace('{{0}}', String(found))}
         </span>
       ) : (
-        <span>{tr('Поиск закончен: новых способов нет. Это не значит, что их нет.')}</span>
+        <span>
+          {replacement
+            ? tr('Другое доказательство пока не найдено.')
+            : tr('Поиск закончен: новых способов нет. Это не значит, что их нет.')}
+        </span>
       )}
     </div>
   );
@@ -113,7 +134,9 @@ function Way<L extends ExplorationLanguage>({
                 {requirements.map((entry, index) => (
                   <li key={index} className={entry.known ? 'is-known' : undefined}>
                     <span aria-hidden="true">{entry.known ? '✓' : '○'}</span> {entry.title}{' '}
-                    <span className="exploration__need-state">{entry.known ? tr('известно') : entry.verb}</span>
+                    {entry.known || entry.verb ? (
+                      <span className="exploration__need-state">{entry.known ? tr('известно') : entry.verb}</span>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -123,7 +146,12 @@ function Way<L extends ExplorationLanguage>({
           <Button
             variant="primary"
             disabled={disabled}
-            onClick={() => onChoose(choice.ref.id, choice.requiresKnown.every(Boolean) ? { through: 'perform' } : undefined)}
+            onClick={() =>
+              onChoose(
+                choice.ref.id,
+                choice.kind !== 'replace-method' && choice.requiresKnown.every(Boolean) ? { through: 'perform' } : undefined,
+              )
+            }
           >
             {explorationWayLabel(choice)}
           </Button>
@@ -149,21 +177,31 @@ export function ExplorationMove<L extends ExplorationLanguage = ExplorationLangu
   onResumeSearch,
   onShowInMap,
 }: ExplorationMoveProps<L>): ReactNode {
-  const goal = view.openGoals.find((candidate) => candidate.ref.id === view.activeGoal?.id);
+  const proved = explorationReplacementGoal(view);
+  const replacing = Boolean(proved);
+  const goal =
+    view.openGoals.find((candidate) => candidate.ref.id === view.activeGoal?.id) ??
+    (proved
+      ? {
+          ref: proved.goal,
+          presentation: proved.presentation,
+          status: 'choose-method' as const,
+          committed: undefined,
+          committedPresentation: undefined,
+        }
+      : undefined);
   if (!goal) return null;
   const perform = view.choices.find((choice) => choice.kind === 'perform');
   const operation = explorationOperation(perform?.presentation ?? goal.presentation);
-  const ways = view.choices.filter((choice) => choice.kind === 'choose-method');
+  const ways = view.choices.filter((choice) => choice.kind === 'choose-method' || choice.kind === 'replace-method');
   const parent = outlineParent(view, goal.ref);
   const path = outlinePath(view, goal.ref).slice(0, -1);
   const searched =
     view.binding.profile === SCHOOL_PROOF_EXPLORATION_PROFILE &&
-    view.status === 'ready' &&
-    snapshot.search !== 'idle' &&
-    !snapshot.completion;
+    (replacing || (view.status === 'ready' && snapshot.search !== 'idle' && !snapshot.completion));
   const fresh = ways.filter((choice) => snapshot.searchNew.includes(choice.way));
   const single = ways.length === 1 ? ways[0] : undefined;
-  const construction = operation === 'construct' && single && single.requiresKnown.every(Boolean) ? single : undefined;
+  const construction = !replacing && operation === 'construct' && single && single.requiresKnown.every(Boolean) ? single : undefined;
   const open = selectedWay ?? (single && !construction ? single.way : null);
   const waiting =
     goal.committed && !perform
@@ -187,13 +225,21 @@ export function ExplorationMove<L extends ExplorationLanguage = ExplorationLangu
           </ol>
         </nav>
       ) : null}
-      <p className="exploration__eyebrow">{explorationEyebrow(operation, Boolean(perform))}</p>
+      <p className="exploration__eyebrow">{replacing ? tr('Заменить доказательство') : explorationEyebrow(operation, Boolean(perform))}</p>
       <h3>{explorationTitle(goal.presentation)}</h3>
+      {replacing ? (
+        <p>{tr('Остальные выполненные шаги будут проверены заново и сохранены, если они совместимы с новым доказательством.')}</p>
+      ) : null}
       {parent ? <p>{tr('Нужно для: {{0}}', [explorationTitle(parent.presentation)])}</p> : null}
       {fresh.length ? (
         <span className="sr-only" role="status" aria-live="polite">
           {tr('Найден ещё способ: {{0}}', [fresh.map((choice) => explorationTitle(choice.presentation)).join('; ')])}
         </span>
+      ) : null}
+      {replacing ? (
+        <Button variant="ghost" disabled={!actionable} onClick={() => onFocus('')}>
+          {tr('Продолжить без замены')}
+        </Button>
       ) : null}
       {perform ? (
         <>
@@ -219,7 +265,15 @@ export function ExplorationMove<L extends ExplorationLanguage = ExplorationLangu
         <>
           <div className="exploration__ways-head">
             <p>{ways.length > 1 ? explorationQuestion(operation) : null}</p>
-            {searched ? <SearchStatus snapshot={snapshot} onStop={onStopSearch} onResume={onResumeSearch} /> : null}
+            {searched ? (
+              <SearchStatus
+                snapshot={snapshot}
+                onStop={onStopSearch}
+                onResume={onResumeSearch}
+                replacement={replacing}
+                offered={replacing ? ways.length : undefined}
+              />
+            ) : null}
           </div>
           <ul className="exploration__ways">
             {ways.map((choice) => (
@@ -238,8 +292,16 @@ export function ExplorationMove<L extends ExplorationLanguage = ExplorationLangu
         </>
       ) : goal.status === 'choose-method' ? (
         <>
-          {searched ? <SearchStatus snapshot={snapshot} onStop={onStopSearch} onResume={onResumeSearch} /> : null}
           {searched ? (
+            <SearchStatus
+              snapshot={snapshot}
+              onStop={onStopSearch}
+              onResume={onResumeSearch}
+              replacement={replacing}
+              offered={replacing ? ways.length : undefined}
+            />
+          ) : null}
+          {searched && !replacing ? (
             <Callout kind="info">
               <p>
                 {snapshot.search === 'running'

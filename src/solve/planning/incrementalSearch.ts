@@ -1,0 +1,1230 @@
+/** Tabled backward obligations and checked semantic inferences over one growing definition arena. */
+import { factShape } from '../claim/factShape';
+import { auxiliaryId, canonicalLine, factKey, freezeSnapshot, immutable, planeId, stableKey } from '../claim/identity';
+import { isOwnedInferenceWorkspace, type InferenceWorkspace } from '../claim/inferenceWorkspace';
+import type {
+  BackwardObligation,
+  BackwardView,
+  Claim,
+  ClaimPattern,
+  FactEntry,
+  ProofContext,
+  ProofSnapshot,
+  RuleRegistry,
+  RuleProposal,
+  RuleSpec,
+  SourceAuthority,
+} from '../claim/types';
+import { ruleAllowed } from '../claim/policy';
+import { definitionParents, holds, resolvePlane } from '../claim/truth';
+import { constructionCandidates, admitConstructionWorld, type ConstructionRequest } from './constructionRequests';
+import { constructorPrerequisites } from './constructorPrerequisites';
+import { metricSourcePrerequisites } from './metricSourcePrerequisites';
+import type { IncrementalGeometryEvent, IncrementalGeometryView } from '../rules/incrementalGeometry';
+import { incrementalGeometry } from '../rules/incrementalGeometry';
+import { claimDependencies, obligationDependencies } from '../claim/objectDependencies';
+import {
+  definitionDomainIdentity,
+  eligibleDefinition,
+  activateFigureDefinition,
+  figureDefinitionArena,
+} from '../rules/figureDefinitionArena';
+import { definitionDeclarations } from '../definitions/declarations';
+import { ordinaryDiscovery } from './ordinaryDiscovery';
+
+export interface IncrementalSearchLimits {
+  readonly work: number;
+  readonly goals: number;
+  readonly rows: number;
+  readonly facts: number;
+  readonly applications: number;
+  readonly depth: number;
+  readonly auxiliaries: number;
+  readonly constructionDepth: number;
+}
+export const INCREMENTAL_SEARCH_LIMITS: IncrementalSearchLimits = Object.freeze({
+  work: 32768,
+  goals: 1024,
+  rows: 2048,
+  facts: 512,
+  applications: 2048,
+  depth: 10,
+  auxiliaries: 3,
+  constructionDepth: 3,
+});
+type Cursor = Generator<IncrementalGeometryEvent, void, string | null>;
+type FactKind = Claim['kind'];
+type Inverse = NonNullable<NonNullable<RuleSpec['theorem']>['inverse']>;
+type FactReader = {
+  readonly inverse?: Inverse;
+  readonly backward?: RuleSpec;
+  reads: Set<FactKind> | undefined;
+};
+interface Forward {
+  readonly rule: RuleSpec;
+  readonly reads: readonly FactKind[] | undefined;
+  readonly checked: Set<string>;
+  readonly failed: Map<string, number>;
+  readonly versions: Map<FactKind, number>;
+  work: number;
+  dispatches: number;
+  checks: number;
+  reuses: number;
+  active: boolean;
+  dirty: boolean;
+  cursor?: Iterator<RuleProposal>;
+  pending?: RuleProposal;
+}
+interface Goal {
+  readonly id: number;
+  readonly pattern: ClaimPattern;
+  readonly shape: string;
+  depth: number;
+  readonly facts: number[];
+  readonly consumers: Set<Row>;
+  readonly alternatives: Set<Row>;
+  readonly cursors: Cursor[];
+  readonly receipts: Map<string, string | null>;
+  readonly activated: Set<string>;
+  deltaQueued: boolean;
+  refreshAll: boolean;
+  opened: boolean;
+  cursor: number;
+  receipt: string | null;
+  pending?: ConstructionRequest;
+  chainAcquired: boolean;
+  readonly factReaders: Map<object, FactReader>;
+  readonly factVersions: Map<FactKind, number>;
+  readonly changedKinds: Set<FactKind>;
+  factQueued: boolean;
+  factCursor?: Cursor;
+  factPriority: boolean;
+}
+interface Row {
+  readonly id: number;
+  readonly obligation: BackwardObligation;
+  readonly targets: Set<Goal>;
+  readonly premises: Goal[];
+  readonly checked: Set<string>;
+  readonly failed: Map<string, number>;
+  iterator?: Generator<readonly number[]>;
+  dirty: boolean;
+}
+type Job =
+  | { readonly kind: 'goal'; readonly goal: Goal }
+  | { readonly kind: 'row'; readonly row: Row }
+  | { readonly kind: 'construct'; readonly goal: Goal }
+  | { readonly kind: 'forward'; readonly forward: Forward }
+  | { readonly kind: 'forward-demand' };
+export interface GrowingInferenceArena extends InferenceWorkspace {
+  extend(snapshot: ProofSnapshot): { readonly ok: boolean; readonly reason?: string };
+}
+export interface IncrementalSearchRequest {
+  readonly workspace: GrowingInferenceArena;
+  readonly roots: readonly ClaimPattern[];
+  readonly authority: SourceAuthority;
+  readonly registry: RuleRegistry;
+  readonly context: ProofContext;
+  readonly limits?: Partial<IncrementalSearchLimits>;
+  /** Engineering language comparison: definitions may be admitted before opening the identical obligations. */
+  readonly acquire?: false;
+  /** Discovery hooks propose bindings only and hold no mathematical or source authority. */
+  readonly discover?: (view: IncrementalGeometryView) => Cursor;
+  /** A closed engineering package can replace proposer discovery, never original checkers. */
+  readonly inheritedDiscovery?: false;
+}
+export interface IncrementalSearchDiagnostics {
+  readonly route: 'incremental-tabled-v1';
+  readonly state: 'running' | 'closed' | 'bounded';
+  readonly caps: readonly (keyof IncrementalSearchLimits)[];
+  readonly work: number;
+  readonly goals: number;
+  readonly rows: number;
+  readonly checkedTuples: number;
+  readonly checkedReuses: number;
+  readonly suspended: number;
+  readonly wakeups: number;
+  readonly deliveries: number;
+  readonly sourceIndexes: number;
+  readonly sourceWork: number;
+  readonly providerCaps: readonly string[];
+  readonly exhaustedConsumers: number;
+  readonly reopenedConsumers: number;
+  readonly deltaRows: number;
+  readonly factWakeups: number;
+  readonly factDispatches: number;
+  readonly forwardWakeups: number;
+  readonly forwardDispatches: number;
+  readonly forwardRules: readonly {
+    readonly rule: string;
+    readonly work: number;
+    readonly dispatches: number;
+    readonly checks: number;
+    readonly reuses: number;
+    readonly pending: boolean;
+    readonly active: boolean;
+    readonly dirty: boolean;
+    readonly enabled: boolean;
+  }[];
+  readonly deferredAcquisitions: number;
+  readonly acquisitions: readonly {
+    readonly consumer: number;
+    readonly request: ConstructionRequest;
+    readonly point: string | null;
+    readonly checkedBefore: number;
+    readonly checkedAfter: number;
+  }[];
+  readonly pending: readonly { readonly consumer: number; readonly goal: ClaimPattern; readonly request: ConstructionRequest }[];
+  readonly unresolved: readonly ClaimPattern[];
+}
+
+export function createIncrementalSearch(request: IncrementalSearchRequest) {
+  const workspace = request.workspace;
+  if (
+    !isOwnedInferenceWorkspace(workspace) ||
+    !workspace.matches(workspace.snapshot, request.context, request.registry, request.authority) ||
+    typeof workspace.extend !== 'function'
+  )
+    throw Error('Incremental search requires an owned matching source arena');
+  let limits = Object.freeze({ ...INCREMENTAL_SEARCH_LIMITS, ...request.limits });
+  for (const value of Object.values(limits)) if (!Number.isSafeInteger(value) || value < 0) throw Error('Invalid incremental search limit');
+  const registry = request.registry.filter((rule) => ruleAllowed(rule, request.context));
+  const allowed = new Set(registry.map((rule) => rule.id));
+  const goals = new Map<string, Goal>(),
+    rows = new Map<string, Row>();
+  const jobs = new Map<object, Job>();
+  const urgent = new Set<object>();
+  const acquisitionBacklog = new Map<Goal, Job>();
+  let independentAcquisitionIssued = false,
+    releaseIndependentAcquisition = false;
+  let urgentTurns = 0;
+  const factsByShape = new Map<string, number[]>();
+  const factsByKind = new Map<FactKind, number[]>();
+  const factSubscribers = new Map<FactKind, Set<Goal>>();
+  const unknownFactSubscribers = new Set<Goal>();
+  const pendingFactKinds = new Set<FactKind>();
+  const forwards: Forward[] = registry.flatMap((rule) => {
+    const trigger = rule.theorem?.forwardFacts;
+    return trigger
+      ? [
+          {
+            rule,
+            reads: trigger === true ? rule.theorem?.reads : trigger,
+            checked: new Set<string>(),
+            failed: new Map<string, number>(),
+            versions: new Map<FactKind, number>(),
+            work: 0,
+            dispatches: 0,
+            checks: 0,
+            reuses: 0,
+            active: false,
+            dirty: false,
+          },
+        ]
+      : [];
+  });
+  const forwardSubscribers = new Map<FactKind, Set<Forward>>();
+  const unknownForwardSubscribers = new Set<Forward>();
+  type ForwardDemand = FactKind | '*';
+  const forwardDemanded = new Set<ForwardDemand>();
+  const forwardDemands = new Map<ForwardDemand, number>();
+  const forwardDemandOwner = {};
+  let forwardSlice:
+    { readonly count: number; readonly facts: readonly FactEntry[]; readonly byKey: ReadonlyMap<string, FactEntry> } | undefined;
+  for (const item of forwards) {
+    if (!item.reads) unknownForwardSubscribers.add(item);
+    else
+      for (const kind of item.reads) {
+        const subscribers = forwardSubscribers.get(kind) ?? new Set<Forward>();
+        subscribers.add(item);
+        forwardSubscribers.set(kind, subscribers);
+      }
+  }
+  let factFlushDispatches = 0;
+  const sourceIndexes = new Map<ProofSnapshot, { indexed: ReturnType<typeof metricSourcePrerequisites>; charged: number }>();
+  const caps = new Set<keyof IncrementalSearchLimits>();
+  const providerCaps = new Set<string>();
+  const acquisitions: IncrementalSearchDiagnostics['acquisitions'][number][] = [];
+  let work = 0,
+    checkedTuples = 0,
+    checkedReuses = 0,
+    suspended = 0,
+    wakeups = 0,
+    deliveries = 0,
+    sourceIndexCount = 0,
+    sourceWork = 0,
+    reopenedConsumers = 0,
+    deltaRows = 0,
+    factWakeups = 0,
+    factDispatches = 0,
+    forwardWakeups = 0,
+    forwardDispatches = 0;
+  let state: IncrementalSearchDiagnostics['state'] = 'running';
+  let domainRevision = 0;
+  let domainIdentity = definitionDomainIdentity(workspace.snapshot);
+  const chargedInventories = new WeakSet<object>();
+  const cap = (key: keyof IncrementalSearchLimits) => {
+    caps.add(key);
+    state = 'bounded';
+    return false;
+  };
+  const spend = () => (work < limits.work ? (++work, true) : cap('work'));
+  const chargeInventory = () => {
+    const inventory = figureDefinitionArena(workspace.snapshot);
+    if (chargedInventories.has(inventory)) return state === 'running';
+    chargedInventories.add(inventory);
+    sourceWork += inventory.examined;
+    if (inventory.examined > limits.work - work) return cap('work');
+    work += inventory.examined;
+    if (!inventory.complete) {
+      providerCaps.add('eligible-definition-inventory');
+      state = 'bounded';
+      return false;
+    }
+    return true;
+  };
+  const enqueue = (key: object, job: Job) => {
+    if (!jobs.has(key)) jobs.set(key, job);
+  };
+  const enqueueGoal = (goal: Goal, priority = false) => {
+    enqueue(goal, { kind: 'goal', goal });
+    if (priority) urgent.add(goal);
+  };
+  const enqueueRow = (row: Row) => {
+    row.dirty = true;
+    enqueue(row, { kind: 'row', row });
+    if (row.premises.every((goal) => goal.facts.length)) urgent.add(row);
+  };
+  const scheduleForward = (item: Forward, kind?: FactKind) => {
+    if (!item.active) return;
+    if (kind && (item.versions.get(kind) ?? 0) >= (factsByKind.get(kind)?.length ?? 0)) return;
+    if (!item.dirty) forwardWakeups++;
+    item.dirty = true;
+    enqueue(item, { kind: 'forward', forward: item });
+    if (state === 'closed') state = 'running';
+  };
+  function demandForwardKind(kind: ForwardDemand) {
+    if (!forwards.length || forwardDemanded.has(kind)) return;
+    forwardDemanded.add(kind);
+    forwardDemands.set(kind, 0);
+    enqueue(forwardDemandOwner, { kind: 'forward-demand' });
+    urgent.add(forwardDemandOwner);
+    if (state === 'closed') state = 'running';
+  }
+  const forwardSpend = (item: Forward) => {
+    if (!spend()) return false;
+    item.work++;
+    return true;
+  };
+  const addGoal = (pattern: ClaimPattern, depth: number): Goal | undefined => {
+    const shape = factShape(pattern),
+      known = goals.get(shape);
+    if (known) {
+      if (depth < known.depth) {
+        const unopened = known.depth >= limits.depth;
+        known.depth = depth;
+        for (const alternative of known.alternatives) {
+          if (!spend()) break;
+          for (const premise of alternative.premises) {
+            if (!spend()) break;
+            addGoal(premise.pattern, depth + 1);
+          }
+        }
+        if (unopened) enqueueGoal(known, true);
+      }
+      return known;
+    }
+    if (goals.size >= limits.goals) {
+      cap('goals');
+      return;
+    }
+    const goal: Goal = {
+      id: goals.size,
+      pattern: immutable(pattern),
+      shape,
+      depth,
+      facts: [...(factsByShape.get(shape) ?? [])],
+      consumers: new Set(),
+      alternatives: new Set(),
+      cursors: [],
+      receipts: new Map(),
+      activated: new Set(),
+      deltaQueued: false,
+      refreshAll: false,
+      opened: false,
+      cursor: 0,
+      receipt: null,
+      chainAcquired: false,
+      factReaders: new Map(),
+      factVersions: new Map(),
+      changedKinds: new Set(),
+      factQueued: false,
+      factPriority: false,
+    };
+    goals.set(shape, goal);
+    demandForwardKind(pattern.kind);
+    if (depth < limits.depth) enqueueGoal(goal, true);
+    return goal;
+  };
+  const rootGoals = request.roots.map((root) => addGoal(root, 0));
+  let publishedFacts = 0;
+  const deliver = () => {
+    while (publishedFacts < workspace.facts.length) {
+      const fact = publishedFacts++,
+        shape = factShape(workspace.facts[fact]);
+      const kind = workspace.facts[fact].kind,
+        kindFacts = factsByKind.get(kind) ?? [];
+      kindFacts.push(fact);
+      factsByKind.set(kind, kindFacts);
+      pendingFactKinds.add(kind);
+      const matching = factsByShape.get(shape) ?? [];
+      matching.push(fact);
+      factsByShape.set(shape, matching);
+      const goal = goals.get(shape);
+      if (!goal) continue;
+      goal.facts.push(fact);
+      deliveries++;
+      for (const consumer of goal.consumers) enqueueRow(consumer);
+    }
+    // A finite pass can also acquire new premises over its existing objects.
+    // Keep resource stops distinct: their cumulative allowance remains spent.
+    if (state === 'closed' && (jobs.size || pendingFactKinds.size)) state = 'running';
+  };
+  const registerFactReader = (goal: Goal, key: object, reader: Omit<FactReader, 'reads'>, kinds: readonly FactKind[] | undefined) => {
+    let known = goal.factReaders.get(key);
+    if (!known) {
+      known = { ...reader, reads: kinds ? new Set(kinds) : undefined };
+      goal.factReaders.set(key, known);
+    } else if (!kinds) known.reads = undefined;
+    else if (known.reads) kinds.forEach((kind) => known!.reads!.add(kind));
+    if (!known.reads) {
+      demandForwardKind('*');
+      unknownFactSubscribers.add(goal);
+      for (const [kind, facts] of factsByKind) if (!goal.factVersions.has(kind)) goal.factVersions.set(kind, facts.length);
+    } else
+      for (const kind of known.reads) {
+        demandForwardKind(kind);
+        const subscribers = factSubscribers.get(kind) ?? new Set<Goal>();
+        subscribers.add(goal);
+        factSubscribers.set(kind, subscribers);
+        if (!goal.factVersions.has(kind)) goal.factVersions.set(kind, factsByKind.get(kind)?.length ?? 0);
+      }
+  };
+  const observeInverseFacts = (goal: Goal) => {
+    const discover = request.discover ?? incrementalGeometry;
+    if (discover !== ordinaryDiscovery) {
+      registerFactReader(goal, discover, { inverse: discover }, undefined);
+      return;
+    }
+    for (const rule of registry) {
+      const theorem = rule.theorem;
+      if (!theorem?.inverse || (theorem.outputKinds && !theorem.outputKinds.includes(goal.pattern.kind))) continue;
+      registerFactReader(goal, theorem.inverse, { inverse: theorem.inverse }, theorem.reads);
+    }
+  };
+  const inverseView = (goal: Goal, changed?: readonly Claim[]): IncrementalGeometryView => ({
+    context: request.context,
+    rules: registry,
+    snapshot: () => workspace.snapshot,
+    points: () => Object.keys(workspace.snapshot.points),
+    goal: goal.pattern,
+    spend,
+    get facts() {
+      observeInverseFacts(goal);
+      return () => workspace.facts;
+    },
+    get changedFacts() {
+      observeInverseFacts(goal);
+      return () => changed ?? workspace.facts;
+    },
+  });
+  const backwardView = (goal: Goal, rule: RuleSpec): BackwardView => ({
+    snapshot: workspace.snapshot,
+    geometricScreening: true,
+    goal: goal.pattern,
+    points: Object.keys(workspace.snapshot.points),
+    spend,
+    get facts() {
+      registerFactReader(goal, rule, { backward: rule }, backwardReads(rule));
+      return workspace.facts;
+    },
+  });
+  function backwardReads(rule: RuleSpec) {
+    const declaration = rule.theorem;
+    return declaration?.backwardFacts && declaration.backwardFacts !== true ? declaration.backwardFacts : declaration?.reads;
+  }
+  const row = (owner: Goal, obligation: BackwardObligation) => {
+    if (!allowed.has(obligation.binding.kind)) return;
+    // Exact screens prune impossible proposers, never create evidence or reject a replayed program.
+    if (obligation.premises.some((premise) => premise.kind === 'orthogonal-directions' && !holds(workspace.snapshot, premise))) return;
+    const key = stableKey(obligation);
+    const existing = rows.get(key);
+    if (existing) {
+      existing.targets.add(owner);
+      owner.alternatives.add(existing);
+      obligation.premises.forEach((pattern) => addGoal(pattern, owner.depth + 1));
+      return;
+    }
+    if (rows.size >= limits.rows) {
+      cap('rows');
+      return;
+    }
+    const premises = obligation.premises.map((pattern) => addGoal(pattern, owner.depth + 1));
+    if (premises.some((goal) => !goal)) return;
+    const item: Row = {
+      id: rows.size,
+      obligation: immutable(obligation),
+      targets: new Set([owner]),
+      premises: premises as Goal[],
+      checked: new Set(),
+      failed: new Map(),
+      dirty: true,
+    };
+    rows.set(key, item);
+    owner.alternatives.add(item);
+    for (const goal of item.premises) goal.consumers.add(item);
+    enqueueRow(item);
+  };
+  const chargeSource = () => {
+    for (const record of sourceIndexes.values()) {
+      const indexed = record.indexed;
+      const stages = [indexed.generation, indexed.program?.generation, indexed.program?.sourceGeneration].filter(
+        (stage) => stage !== undefined,
+      );
+      const total = stages.reduce((sum, stage) => sum + stage!.examined, 0);
+      const debit = total - record.charged;
+      record.charged = total;
+      sourceWork += debit;
+      // Provider preparation is one independently bounded atomic observation; its actual
+      // debit stays visible even when the remaining agenda allowance cannot reserve it.
+      if (debit > limits.work - work) cap('work');
+      else work += debit;
+      for (const stage of stages)
+        if (stage!.capHit) {
+          providerCaps.add(stage!.id);
+          state = 'bounded';
+        }
+    }
+  };
+  const source = () => {
+    let record = sourceIndexes.get(workspace.snapshot);
+    if (!record) {
+      record = { indexed: metricSourcePrerequisites(workspace.snapshot, request.context, registry), charged: 0 };
+      sourceIndexes.set(workspace.snapshot, record);
+      sourceIndexCount++;
+      chargeSource();
+    }
+    return record.indexed;
+  };
+  let sourceRows: Map<string, BackwardObligation[]> | undefined;
+  const sourceRowsFor = (shape: string) => {
+    if (!sourceRows) {
+      sourceRows = new Map();
+      for (const [id, record] of Object.entries(workspace.snapshot.sources)) {
+        if (!spend()) break;
+        const key = factShape(record.claim),
+          entries = sourceRows.get(key) ?? [];
+        entries.push({ binding: { kind: 'source.admit', source: id }, premises: [], conditions: [] });
+        sourceRows.set(key, entries);
+      }
+    }
+    return sourceRows.get(shape) ?? [];
+  };
+  function* open(goal: Goal): Cursor {
+    yield* requestedAuthored(goal);
+    // Admitted definitions have checked introductions even in a fixed-domain comparison.
+    for (const obligation of constructorPrerequisites({
+      snapshot: workspace.snapshot,
+      goal: goal.pattern,
+      points: Object.keys(workspace.snapshot.points),
+      spend,
+    }))
+      yield { kind: 'row', obligation };
+    if (request.inheritedDiscovery !== false) {
+      // Original source admissions are indexed by shape and still checked by the source rule.
+      for (const obligation of sourceRowsFor(goal.shape)) yield { kind: 'row', obligation };
+      // Explicit checked-fact joins subscribe before the broad source catalogue;
+      // ordinary geometric backward scans retain their existing ordering.
+      for (const rule of registry) {
+        if (!rule.theorem?.backwardFacts || !rule.backward || (rule.backwardKinds && !rule.backwardKinds.includes(goal.pattern.kind)))
+          continue;
+        const kinds = backwardReads(rule);
+        registerFactReader(goal, rule, { backward: rule }, kinds);
+        if (!kinds || kinds.some((kind) => factsByKind.get(kind)?.length))
+          for (const obligation of rule.backward(backwardView(goal, rule))) yield { kind: 'row', obligation };
+      }
+      const indexed = source();
+      if (state !== 'running') return;
+      if (indexed.program) {
+        const view = { snapshot: workspace.snapshot, goal: goal.pattern, points: Object.keys(workspace.snapshot.points), spend };
+        for (const obligation of indexed.program.expand(view)) yield { kind: 'row', obligation };
+      }
+      for (const rule of registry) {
+        if (rule.theorem?.backwardFacts) continue;
+        if (
+          goal.pattern.kind === 'length-sq' &&
+          indexed.program?.measuredLengths.some((segment) => factShape({ kind: 'length-sq', segment }) === goal.shape) &&
+          (rule.id === 'metric.pythagoras' || rule.id === 'metric.pythagoras-leg')
+        )
+          continue;
+        if (!rule.backward || (rule.backwardKinds && !rule.backwardKinds.includes(goal.pattern.kind))) continue;
+        for (const obligation of rule.backward(backwardView(goal, rule))) yield { kind: 'row', obligation };
+      }
+    }
+    // Acquisition-capable inverse roles follow constructor-free original source and theorem obligations.
+    yield* (request.discover ?? incrementalGeometry)(inverseView(goal));
+  }
+  function* requestedAuthored(goal: Goal): Cursor {
+    if (!chargeInventory()) return;
+    const inventory = figureDefinitionArena(workspace.snapshot);
+    for (const point of claimDependencies(workspace.snapshot, goal.pattern).points) {
+      if (!spend()) return;
+      if (!workspace.snapshot.points[point] && inventory.entries[point])
+        yield { kind: 'acquire', request: { kind: 'authored-point', point } };
+    }
+  }
+  function* delta(goal: Goal): Cursor {
+    const activated = [...goal.activated];
+    goal.activated.clear();
+    const refreshAll = goal.refreshAll;
+    goal.refreshAll = false;
+    const relevant = (row: BackwardObligation) => {
+      const dependencies = obligationDependencies(workspace.snapshot, row, registry);
+      return (
+        refreshAll ||
+        !dependencies.complete ||
+        activated.some((object) => dependencies.points.includes(object) || dependencies.planes.includes(object))
+      );
+    };
+    try {
+      yield* requestedAuthored(goal);
+      for (const obligation of constructorPrerequisites({
+        snapshot: workspace.snapshot,
+        goal: goal.pattern,
+        points: Object.keys(workspace.snapshot.points),
+        spend,
+      }))
+        if (relevant(obligation)) yield { kind: 'row', obligation };
+      for (const obligation of sourceRowsFor(goal.shape)) yield { kind: 'row', obligation };
+      // Exhausted package consumers are still subscribers. Reopen just the new-object
+      // join and retain only rows using that object; old rows/checked tuples are untouched.
+      const cursor = (request.discover ?? incrementalGeometry)(inverseView(goal));
+      let next = cursor.next(null);
+      while (!next.done) {
+        if (next.value.kind === 'acquire') next = cursor.next(yield next.value);
+        else {
+          if (relevant(next.value.obligation)) {
+            deltaRows++;
+            yield next.value;
+          }
+          next = cursor.next(null);
+        }
+      }
+      if (request.inheritedDiscovery === false) return;
+      const indexed = source();
+      if (state !== 'running') return;
+      if (indexed.program)
+        for (const obligation of indexed.program.expand({
+          snapshot: workspace.snapshot,
+          goal: goal.pattern,
+          points: Object.keys(workspace.snapshot.points),
+          spend,
+        }))
+          if (relevant(obligation)) {
+            deltaRows++;
+            yield { kind: 'row', obligation };
+          }
+      for (const rule of registry) {
+        if (!rule.backward || (rule.backwardKinds && !rule.backwardKinds.includes(goal.pattern.kind))) continue;
+        for (const obligation of rule.backward(backwardView(goal, rule)))
+          if (relevant(obligation)) {
+            deltaRows++;
+            yield { kind: 'row', obligation };
+          }
+      }
+    } finally {
+      goal.deltaQueued = false;
+      if (goal.activated.size || goal.refreshAll) scheduleDelta(goal);
+    }
+  }
+  function scheduleDelta(goal: Goal, fullRefresh = false) {
+    goal.refreshAll ||= fullRefresh;
+    if (goal.deltaQueued) return;
+    goal.deltaQueued = true;
+    goal.cursors.push(delta(goal));
+    reopenedConsumers++;
+    if (!goal.pending) enqueueGoal(goal);
+  }
+  function* factDelta(goal: Goal): Cursor {
+    const kinds = new Set(goal.changedKinds);
+    goal.changedKinds.clear();
+    const changed: Claim[] = [];
+    try {
+      for (const kind of kinds) {
+        const facts = factsByKind.get(kind) ?? [];
+        for (let at = goal.factVersions.get(kind) ?? 0; at < facts.length; at++) {
+          if (!spend()) return;
+          changed.push(workspace.facts[facts[at]]);
+        }
+        goal.factVersions.set(kind, facts.length);
+      }
+      if (!changed.length) return;
+      // Only callbacks which actually inspected checked conclusions subscribe. Source
+      // indexes and unrelated geometry consumers keep their existing cursors.
+      for (const reader of [...goal.factReaders.values()]) {
+        if (reader.reads && !changed.some((fact) => reader.reads!.has(fact.kind))) continue;
+        if (!spend()) return;
+        factDispatches++;
+        if (reader.backward)
+          for (const obligation of reader.backward.backward!(backwardView(goal, reader.backward))) yield { kind: 'row', obligation };
+        if (reader.inverse) yield* reader.inverse(inverseView(goal, changed));
+      }
+    } finally {
+      goal.factQueued = false;
+      if (goal.changedKinds.size) scheduleFactDelta(goal);
+    }
+  }
+  function scheduleFactDelta(goal: Goal) {
+    if (goal.factQueued || goal.depth >= limits.depth) return;
+    goal.factQueued = true;
+    goal.factCursor = factDelta(goal);
+    goal.factPriority = true;
+    goal.cursors.push(goal.factCursor);
+    factWakeups++;
+    if (!goal.pending) enqueueGoal(goal, true);
+  }
+  const flushFactNotifications = () => {
+    for (const kind of pendingFactKinds) {
+      if (!spend()) return;
+      for (const item of new Set([...(forwardSubscribers.get(kind) ?? []), ...unknownForwardSubscribers])) {
+        if (!item.active) continue;
+        if (!spend()) return;
+        scheduleForward(item, kind);
+      }
+      const subscribers = new Set([...(factSubscribers.get(kind) ?? []), ...unknownFactSubscribers]);
+      for (const goal of subscribers) {
+        if (!spend()) return;
+        if ((goal.factVersions.get(kind) ?? 0) >= (factsByKind.get(kind)?.length ?? 0)) continue;
+        goal.changedKinds.add(kind);
+        scheduleFactDelta(goal);
+      }
+      pendingFactKinds.delete(kind);
+    }
+    factFlushDispatches = 0;
+  };
+  const activate = (point: string) => {
+    domainRevision++;
+    for (const item of forwards) scheduleForward(item);
+    retryFailedRows();
+    sourceRows = undefined;
+    for (const goal of goals.values()) {
+      if (!goal.opened || goal.depth >= limits.depth) continue;
+      goal.activated.add(point);
+      scheduleDelta(goal);
+    }
+  };
+  function retryFailedRows() {
+    for (const row of rows.values())
+      if (row.failed.size) {
+        row.iterator = undefined;
+        enqueueRow(row);
+      }
+  }
+  function* tuples(premises: readonly Goal[], at = 0, selected: readonly number[] = []): Generator<readonly number[]> {
+    if (at === premises.length) {
+      yield selected;
+      return;
+    }
+    for (const fact of [...premises[at].facts]) yield* tuples(premises, at + 1, [...selected, fact]);
+  }
+  const introduce = (owner: Goal, point: string) => {
+    for (const declaration of definitionDeclarations(workspace.snapshot, point))
+      for (const goal of declaration.outputs)
+        for (const obligation of constructorPrerequisites({
+          snapshot: workspace.snapshot,
+          goal,
+          points: Object.keys(workspace.snapshot.points),
+          spend,
+        }))
+          row(owner, obligation);
+  };
+  const acquisitionReady = (construction: ConstructionRequest, owner: Goal) => {
+    if (construction.kind === 'plane') return true;
+    if (owner.chainAcquired) return true;
+    const definition =
+      construction.kind === 'definition'
+        ? construction.definition
+        : construction.kind === 'midpoint'
+          ? { kind: 'midpoint' as const, a: construction.a, b: construction.b }
+          : construction.kind === 'foot-line'
+            ? { kind: 'foot-line' as const, point: construction.point, line: canonicalLine(construction.line) }
+            : undefined;
+    if (definition) {
+      try {
+        if (workspace.snapshot.points[auxiliaryId(definition)]) return true;
+      } catch {
+        /* An unsupported definition remains a provider refusal. */
+      }
+      if (definitionParents(definition).some((point) => workspace.snapshot.points[point]?.origin === 'auxiliary')) return true;
+    }
+    return !independentAcquisitionIssued;
+  };
+  const advance = () => {
+    // Batch checked cooutputs and short stretches of agenda work into one typed
+    // notification. Quiescence always flushes, including an already exhausted root.
+    if (pendingFactKinds.size && (!jobs.size || ++factFlushDispatches >= 64)) flushFactNotifications();
+    if (state !== 'running') return;
+    if ((!jobs.size || releaseIndependentAcquisition) && acquisitionBacklog.size) {
+      releaseIndependentAcquisition = false;
+      // Each active finite theorem agenda gets its dependent objects before a new
+      // independent constructor branch opens. Quiescence or an explicit later research
+      // tranche rotates branches; a resource stop never calls them exhausted.
+      const [goal, job] = acquisitionBacklog.entries().next().value!;
+      acquisitionBacklog.delete(goal);
+      const pending = { goal };
+      enqueue(pending, job);
+      urgent.add(pending);
+    }
+    const priority = urgent.size && urgentTurns < 3;
+    const key = priority ? urgent.values().next().value : jobs.keys().next().value;
+    if (priority) urgentTurns++;
+    else urgentTurns = 0;
+    if (key) urgent.delete(key);
+    if (!key) {
+      state = 'closed';
+      return;
+    }
+    const job = jobs.get(key)!;
+    jobs.delete(key);
+    if (!spend()) return;
+    if (job.kind === 'forward') job.forward.work++;
+    if (job.kind === 'goal') {
+      const goal = job.goal;
+      if (!goal.opened) {
+        goal.opened = true;
+        goal.cursors.push(open(goal));
+      }
+      // A ready checked-fact join can interrupt an unfinished broad source cursor.
+      // First deliver any acquired object's receipt to the cursor which requested it.
+      if (goal.factPriority && goal.receipt === null && goal.factCursor) {
+        const at = goal.cursors.indexOf(goal.factCursor, goal.cursor);
+        if (at >= 0) {
+          goal.cursors.splice(at, 1);
+          goal.cursors.splice(goal.cursor, 0, goal.factCursor);
+        }
+        goal.factPriority = false;
+      }
+      const cursor = goal.cursors[goal.cursor];
+      if (!cursor) return;
+      const next = cursor.next(goal.receipt);
+      goal.receipt = null;
+      chargeSource();
+      if (state !== 'running') return;
+      if (next.done) {
+        goal.chainAcquired = false;
+        goal.cursor++;
+        if (goal.cursors[goal.cursor]) enqueueGoal(goal);
+      } else if (next.value.kind === 'row') {
+        goal.chainAcquired = false;
+        row(goal, next.value.obligation);
+        enqueueGoal(goal);
+      } else {
+        const requestKey = stableKey(next.value.request);
+        if (goal.receipts.has(requestKey)) {
+          goal.receipt = goal.receipts.get(requestKey)!;
+          if (goal.receipt && next.value.request.kind !== 'plane') goal.chainAcquired = true;
+          enqueueGoal(goal);
+          return;
+        }
+        goal.pending = immutable(next.value.request);
+        suspended++;
+        const job: Job = { kind: 'construct', goal };
+        if (!acquisitionReady(goal.pending, goal)) acquisitionBacklog.set(goal, job);
+        else {
+          if (goal.pending.kind !== 'plane') independentAcquisitionIssued = true;
+          const pending = { goal };
+          enqueue(pending, job);
+          urgent.add(pending);
+        }
+      }
+    } else if (job.kind === 'construct') {
+      const goal = job.goal,
+        construction = goal.pending!;
+      const before = checkedTuples;
+      let point: string | null = null;
+      chargeInventory();
+      const admitAuthored = (id: string) => {
+        if (!spend()) return false;
+        const admitted = activateFigureDefinition(workspace.snapshot, id);
+        if (!admitted) return false;
+        const previous = new Set(Object.keys(workspace.snapshot.points));
+        const extension = workspace.extend(admitted);
+        if (!extension.ok) throw Error(`Incremental arena rejected an authenticated authored definition: ${extension.reason}`);
+        point = id;
+        for (const point of Object.keys(admitted.points))
+          if (!previous.has(point)) {
+            activate(point);
+            introduce(goal, point);
+          }
+        return true;
+      };
+      if (state === 'running' && construction.kind === 'plane') {
+        if (spend()) {
+          const id = planeId(construction.triple);
+          if (workspace.snapshot.planes[id]) point = id;
+          else if (new Set(construction.triple).size === 3 && construction.triple.every((parent) => workspace.snapshot.points[parent])) {
+            const { id: _id, ...data } = workspace.snapshot;
+            const next = freezeSnapshot({ ...data, planes: { ...data.planes, [id]: { triple: construction.triple } } });
+            if (spend() && resolvePlane(next, id) && request.authority.validate(next)) {
+              const admitted = workspace.extend(next);
+              if (!admitted.ok) throw Error(`Incremental arena rejected an authenticated carrier: ${admitted.reason}`);
+              point = id;
+              activate(id);
+            }
+          }
+        }
+      } else if (state === 'running' && construction.kind === 'authored-point') admitAuthored(construction.point);
+      else if (state === 'running' && request.acquire !== false)
+        for (const candidate of constructionCandidates(workspace.snapshot, construction, { spend })) {
+          if (!spend()) break;
+          if (workspace.snapshot.points[candidate.point]) {
+            point = candidate.point;
+            introduce(goal, point);
+            break;
+          }
+          const authored = eligibleDefinition(workspace.snapshot, candidate.definition, spend);
+          if (authored && admitAuthored(authored)) break;
+          const newObject = !workspace.snapshot.points[candidate.point];
+          if (
+            newObject &&
+            Object.entries(workspace.snapshot.points).filter(
+              ([id, record]) => record.origin === 'auxiliary' && !request.authority.goalCorner?.(workspace.snapshot, id),
+            ).length >= limits.auxiliaries
+          ) {
+            cap('auxiliaries');
+            break;
+          }
+          const admitted = admitConstructionWorld(
+            workspace.snapshot,
+            { [candidate.point]: { origin: 'auxiliary', definition: candidate.definition, preferredName: candidate.preferredName } },
+            workspace.snapshot.constructors?.limits ?? {
+              auxiliaries: limits.auxiliaries,
+              depth: limits.constructionDepth,
+              enumeration: limits.work,
+            },
+          );
+          if (admitted.ok && admitted.depth > limits.constructionDepth) {
+            cap('constructionDepth');
+            break;
+          }
+          if (!admitted.ok) {
+            if (admitted.reason === 'auxiliaries') cap('auxiliaries');
+            if (admitted.reason === 'depth') cap('constructionDepth');
+            continue;
+          }
+          const extension = workspace.extend(admitted.snapshot);
+          if (!extension.ok) throw Error(`Incremental arena rejected a definition extension: ${extension.reason}`);
+          point = candidate.point;
+          if (newObject) activate(point);
+          introduce(goal, point);
+          break;
+        }
+      acquisitions.push(immutable({ consumer: goal.id, request: construction, point, checkedBefore: before, checkedAfter: checkedTuples }));
+      goal.receipts.set(stableKey(construction), point);
+      if (point && construction.kind !== 'plane') goal.chainAcquired = true;
+      goal.pending = undefined;
+      goal.receipt = point;
+      wakeups++;
+      enqueueGoal(goal, true);
+    } else if (job.kind === 'forward-demand') {
+      const [kind, at] = forwardDemands.entries().next().value!;
+      const item = forwards[at];
+      const outputs = item.rule.theorem?.outputKinds;
+      if (!item.active && (kind === '*' || !outputs || outputs.includes(kind))) {
+        item.active = true;
+        const reads = item.rule.theorem?.reads;
+        if (!reads) demandForwardKind('*');
+        else for (const dependency of reads) demandForwardKind(dependency);
+        if (!item.reads?.length || item.reads.some((read) => factsByKind.get(read)?.length)) scheduleForward(item);
+      }
+      if (at + 1 < forwards.length) forwardDemands.set(kind, at + 1);
+      else forwardDemands.delete(kind);
+      if (forwardDemands.size) {
+        enqueue(forwardDemandOwner, { kind: 'forward-demand' });
+        urgent.add(forwardDemandOwner);
+      }
+    } else if (job.kind === 'forward') {
+      const item = job.forward;
+      if (!item.cursor) {
+        if (!item.dirty) return;
+        if (forwardSlice?.count !== workspace.facts.length) {
+          const facts = [];
+          for (const claim of workspace.facts) {
+            if (!spend()) return;
+            facts.push(Object.freeze({ key: factKey(claim), claim }));
+          }
+          forwardSlice = { count: facts.length, facts: Object.freeze(facts), byKey: new Map(facts.map((entry) => [entry.key, entry])) };
+        }
+        item.dirty = false;
+        for (const [kind, facts] of factsByKind) item.versions.set(kind, facts.length);
+        item.cursor = item.rule
+          .propose({ snapshot: workspace.snapshot, facts: forwardSlice.facts, byKey: forwardSlice.byKey, spend: () => forwardSpend(item) })
+          [Symbol.iterator]();
+        forwardDispatches++;
+        item.dispatches++;
+      }
+      if (!item.pending) {
+        const next = item.cursor.next();
+        if (next.done) {
+          item.cursor = undefined;
+          if (state !== 'running') item.dirty = true;
+          if (item.dirty) enqueue(item, { kind: 'forward', forward: item });
+          return;
+        }
+        item.pending = next.value;
+        if (state !== 'running') {
+          item.dirty = true;
+          return;
+        }
+      }
+      const proposal = item.pending;
+      if (proposal.binding.kind !== item.rule.id) {
+        item.pending = undefined;
+        enqueue(item, { kind: 'forward', forward: item });
+        return;
+      }
+      const premises: number[] = [];
+      for (const key of proposal.premises) {
+        if (!forwardSpend(item)) return;
+        const fact = workspace.fact(key);
+        if (fact === undefined) {
+          item.pending = undefined;
+          enqueue(item, { kind: 'forward', forward: item });
+          return;
+        }
+        premises.push(fact);
+      }
+      const key = stableKey([proposal.binding, premises]);
+      if (item.checked.has(key) || item.failed.get(key) === domainRevision) {
+        checkedReuses++;
+        item.reuses++;
+      } else {
+        checkedTuples++;
+        item.checks++;
+        try {
+          const checked = workspace.intern(proposal.binding, premises, undefined, {
+            facts: limits.facts,
+            applications: limits.applications,
+          });
+          if (checked) {
+            item.checked.add(key);
+            item.failed.delete(key);
+          } else item.failed.set(key, domainRevision);
+        } catch (error) {
+          if (String(error).includes('facts capacity')) cap('facts');
+          else if (String(error).includes('applications capacity')) cap('applications');
+          else throw error;
+          // Keep the exact proposal and ordered tuple for explicit wider research.
+          return;
+        }
+        deliver();
+      }
+      item.pending = undefined;
+      enqueue(item, { kind: 'forward', forward: item });
+    } else {
+      const item = job.row;
+      if (!item.iterator) {
+        item.iterator = tuples(item.premises);
+        item.dirty = false;
+      }
+      const next = item.iterator.next();
+      if (next.done) {
+        item.iterator = undefined;
+        if (item.dirty) enqueueRow(item);
+        return;
+      }
+      const tuple = stableKey(next.value);
+      if (item.checked.has(tuple) || item.failed.get(tuple) === domainRevision) checkedReuses++;
+      else {
+        checkedTuples++;
+        try {
+          const checked = workspace.intern(item.obligation.binding, next.value, undefined, {
+            facts: limits.facts,
+            applications: limits.applications,
+          });
+          if (checked) {
+            item.checked.add(tuple);
+            item.failed.delete(tuple);
+          } else item.failed.set(tuple, domainRevision);
+        } catch (error) {
+          if (String(error).includes('facts capacity')) cap('facts');
+          else if (String(error).includes('applications capacity')) cap('applications');
+          else throw error;
+        }
+        deliver();
+      }
+      enqueue(item, { kind: 'row', row: item });
+    }
+  };
+  // A retained arena can already contain checked worksheet ports when its first
+  // consumer opens. Index them before source scans can spend this tranche.
+  deliver();
+  return Object.freeze({
+    workspace,
+    /** A checked specialized boundary can expose additional target roles without restarting its consumers. */
+    addRoot(pattern: ClaimPattern) {
+      if (!spend()) return false;
+      const goal = addGoal(pattern, 0);
+      if (!goal) return false;
+      if (!rootGoals.includes(goal)) rootGoals.push(goal);
+      if (state === 'closed' && jobs.size) state = 'running';
+      return true;
+    },
+    /** Source-owned certificate producers share the same cumulative automatic-work allowance. */
+    spendSourceWork() {
+      if (state === 'bounded' || !spend()) return false;
+      sourceWork++;
+      return true;
+    },
+    /** An explicit wider research request keeps cumulative work and all previously checked rows. */
+    widenLimits(wider: Partial<IncrementalSearchLimits>) {
+      const next = { ...limits };
+      let changed = false;
+      for (const [name, value] of Object.entries(wider)) {
+        if (!Object.hasOwn(limits, name) || !Number.isSafeInteger(value) || value! < 0) throw Error('Invalid incremental search limit');
+        const key = name as keyof IncrementalSearchLimits;
+        if (value! > next[key]) {
+          next[key] = value!;
+          changed = true;
+        }
+      }
+      if (!changed) return;
+      limits = Object.freeze(next);
+      const counts: Record<keyof IncrementalSearchLimits, number> = {
+        work,
+        goals: goals.size,
+        rows: rows.size,
+        facts: workspace.facts.length,
+        applications: workspace.edges.length,
+        depth: 0,
+        auxiliaries: Object.entries(workspace.snapshot.points).filter(
+          ([id, point]) => point.origin === 'auxiliary' && !request.authority.goalCorner?.(workspace.snapshot, id),
+        ).length,
+        constructionDepth: 0,
+      };
+      for (const key of caps) if (counts[key] < limits[key]) caps.delete(key);
+      if (!caps.size && !providerCaps.size) {
+        state = 'running';
+        for (const item of forwards) scheduleForward(item);
+        if (forwardDemands.size) enqueue(forwardDemandOwner, { kind: 'forward-demand' });
+        for (const goal of goals.values()) {
+          for (const [key, point] of goal.receipts) if (point === null) goal.receipts.delete(key);
+          if (goal.depth < limits.depth) {
+            if (goal.opened) scheduleDelta(goal, true);
+            else enqueueGoal(goal);
+          }
+          if (
+            goal.pending &&
+            !acquisitionBacklog.has(goal) &&
+            ![...jobs.values()].some((job) => job.kind === 'construct' && job.goal === goal)
+          )
+            enqueue({ goal }, { kind: 'construct', goal });
+        }
+        for (const row of rows.values()) {
+          row.iterator = undefined;
+          enqueueRow(row);
+        }
+      }
+    },
+    /** A later research tranche rotates to a pending independent constructor branch. */
+    releaseConstructionBranch() {
+      if (acquisitionBacklog.size) releaseIndependentAcquisition = true;
+    },
+    /** Freshly checked worksheet unions activate their new definitions in this retained agenda. */
+    admitSnapshot(snapshot: ProofSnapshot) {
+      const previous = new Set(Object.keys(workspace.snapshot.points));
+      const previousPlanes = new Set(Object.keys(workspace.snapshot.planes));
+      const previousIdentity = workspace.snapshot.id;
+      const admitted = workspace.extend(snapshot);
+      if (!admitted.ok) return admitted;
+      const additions = Object.keys(snapshot.points).filter((point) => !previous.has(point));
+      const addedPlanes = Object.keys(snapshot.planes).filter((plane) => !previousPlanes.has(plane));
+      const nextDomain = definitionDomainIdentity(snapshot),
+        changedInventory = nextDomain !== domainIdentity;
+      domainIdentity = nextDomain;
+      if (snapshot.id !== previousIdentity) {
+        domainRevision++;
+        for (const item of forwards) scheduleForward(item);
+        retryFailedRows();
+      }
+      sourceRows = undefined;
+      // Exhaustion closes the currently acquired domain, not all future checked
+      // evidence. A resource cap remains spent and blocks automatic discovery.
+      if ((additions.length || addedPlanes.length || changedInventory || jobs.size) && state === 'closed') state = 'running';
+      for (const point of additions) activate(point);
+      for (const plane of addedPlanes) activate(plane);
+      if (changedInventory)
+        for (const goal of goals.values()) {
+          for (const [key, point] of goal.receipts) if (point === null) goal.receipts.delete(key);
+          if (goal.opened && goal.depth < limits.depth) scheduleDelta(goal, true);
+        }
+      deliver();
+      return admitted;
+    },
+    /** Imported theorem records still enter through the original workspace checker. */
+    observeCheckedFacts() {
+      deliver();
+    },
+    resume(supply = 64) {
+      if (!Number.isSafeInteger(supply) || supply < 1) throw Error('Invalid incremental supply');
+      for (let i = 0; i < supply && state === 'running'; i++) advance();
+      return this.diagnostics();
+    },
+    /** Untrusted syntax for controlled same-language comparisons; carries no compiler/source authority. */
+    obligations: () =>
+      immutable([...rows.values()].map((row) => ({ targets: [...row.targets].map((goal) => goal.pattern), obligation: row.obligation }))),
+    roots: () => rootGoals.flatMap((goal) => goal?.facts ?? []),
+    diagnostics(): IncrementalSearchDiagnostics {
+      return immutable({
+        route: 'incremental-tabled-v1',
+        state,
+        caps: [...caps],
+        work,
+        goals: goals.size,
+        rows: rows.size,
+        checkedTuples,
+        checkedReuses,
+        suspended,
+        wakeups,
+        deliveries,
+        sourceIndexes: sourceIndexCount,
+        sourceWork,
+        providerCaps: [...providerCaps],
+        exhaustedConsumers: [...goals.values()].filter((goal) => goal.opened && !goal.pending && goal.cursor >= goal.cursors.length).length,
+        reopenedConsumers,
+        deltaRows,
+        factWakeups,
+        factDispatches,
+        forwardWakeups,
+        forwardDispatches,
+        forwardRules: forwards.map((item) => ({
+          rule: item.rule.id,
+          work: item.work,
+          dispatches: item.dispatches,
+          checks: item.checks,
+          reuses: item.reuses,
+          pending: !!item.pending,
+          active: !!item.cursor,
+          dirty: item.dirty,
+          enabled: item.active,
+        })),
+        deferredAcquisitions: acquisitionBacklog.size,
+        acquisitions,
+        pending: [...goals.values()].flatMap((goal) =>
+          goal.pending ? [{ consumer: goal.id, goal: goal.pattern, request: goal.pending }] : [],
+        ),
+        unresolved: [...goals.values()].filter((goal) => !goal.facts.length).map((goal) => goal.pattern),
+      });
+    },
+  });
+}

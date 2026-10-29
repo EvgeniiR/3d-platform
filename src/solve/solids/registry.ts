@@ -1,6 +1,6 @@
 /** Actual shared theorem objects; activation belongs to the future public seam. */
 import type { RuleRegistry } from '../claim/types';
-import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
+import { METRIC_RULES } from '../rules/metricRegistry';
 import { SECTION_SHAPE_RULES } from '../rules/sectionShapes';
 import { SECTION_AREA_RULES } from '../rules/sectionAreas';
 import { SECTION_INCIDENCE_RULES } from '../rules/sectionIncidence';
@@ -8,7 +8,6 @@ import { SOLID_RULES as SOLID_LEAVES } from '../rules/solids';
 import { SOLID_MEASURE_RULES } from '../rules/solidMeasures';
 import { perpendicularThree } from '../rules/angleProjection';
 import { NATIVE_SOLID_PROPERTY_RULES } from '../rules/nativeSolidProperties';
-import { pyramidApothemHeight } from '../rules/pyramidAltitude';
 import { MEASURE_RULES } from '../measures/registry';
 
 export function composeSolidRules(...families: readonly RuleRegistry[]): RuleRegistry {
@@ -21,15 +20,15 @@ export function composeSolidRules(...families: readonly RuleRegistry[]): RuleReg
   return Object.freeze([...unique.values()]);
 }
 export const SOLID_RULES = composeSolidRules(
-  POINT_PLANE_RULES,
+  METRIC_RULES,
   SECTION_INCIDENCE_RULES,
   SECTION_SHAPE_RULES,
+  SOLID_MEASURE_RULES,
   SECTION_AREA_RULES,
   SOLID_LEAVES,
   MEASURE_RULES,
-  SOLID_MEASURE_RULES,
   NATIVE_SOLID_PROPERTY_RULES,
-  [perpendicularThree, pyramidApothemHeight],
+  [perpendicularThree],
 );
 
 /** Public activation of the whole-solid families. */

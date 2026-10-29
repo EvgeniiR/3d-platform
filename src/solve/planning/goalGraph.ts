@@ -79,6 +79,47 @@ export interface CompiledGoalGraph {
   readonly snapshot: ProofSnapshot;
   readonly registry: RuleRegistry;
 }
+
+/** A scheduling hint only: checker-owned cooutputs can establish goals absent from declared target paths. */
+export function goalGraphInitialReadiness(graph: FiniteGoalGraph) {
+  let examined = 0,
+    capHit = false;
+  const spend = () => (examined < graph.limits.work ? (++examined, true) : ((capHit = true), false));
+  if (graph.seeds.length) return { deferred: false, examined, capHit };
+  const waiting = new Map<string, number>(),
+    subscribers = new Map<string, string[]>();
+  const targets = new Map<string, string>(),
+    ready = new Set<string>(),
+    queue: string[] = [];
+  const publish = (target: string) => {
+    if (!ready.has(target)) {
+      ready.add(target);
+      queue.push(target);
+    }
+  };
+  for (const alternative of graph.alternatives) {
+    if (!spend()) break;
+    targets.set(alternative.id, alternative.target);
+    const premises = [...new Set(alternative.premises)];
+    waiting.set(alternative.id, premises.length);
+    if (!premises.length) publish(alternative.target);
+    for (const premise of premises) {
+      if (!spend()) break;
+      const entries = subscribers.get(premise) ?? [];
+      entries.push(alternative.id);
+      subscribers.set(premise, entries);
+    }
+    if (capHit) break;
+  }
+  for (let at = 0; at < queue.length && !capHit; at++)
+    for (const alternative of subscribers.get(queue[at]) ?? []) {
+      if (!spend()) break;
+      const count = waiting.get(alternative)! - 1;
+      waiting.set(alternative, count);
+      if (!count) publish(targets.get(alternative)!);
+    }
+  return { deferred: !capHit && graph.roots.some((root) => !ready.has(root)), examined, capHit };
+}
 export interface GoalGraphRequest {
   readonly snapshot: ProofSnapshot;
   readonly context: ProofContext;
@@ -168,9 +209,63 @@ export function ownGoalGraphInput(request: Omit<GoalGraphRequest, 'roots' | 'see
   };
 }
 
+export interface GoalGraphJob {
+  /** Completed graphs only; a work slice never freezes a prefix. */
+  resume(work?: number): CompiledGoalGraph | undefined;
+  /** Graph capacity or a retained producer's acquisition/residency boundary. */
+  readonly resourcePause: readonly string[];
+  readonly examined: number;
+}
+/** The ordinary compiler and prolonged grounding share one source scan and obligation frontier. */
+export function createGoalGraphJob(request: GoalGraphRequest): GoalGraphJob {
+  const state = { examined: 0, resourcePause: [] as ('goals' | 'alternatives')[] };
+  const owned = ownGoalGraphInput(request);
+  const captured: GoalGraphRequest = {
+    ...request,
+    snapshot: owned.snapshot,
+    context: owned.context,
+    registry: owned.registry,
+    publisher: owned.publisher,
+    domain: owned.domain,
+    limits: owned.limits,
+    roots: immutable(request.roots),
+    ...(request.seeds ? { seeds: immutable(request.seeds) } : {}),
+  };
+  const iterator = runGoalGraph(captured, state, owned);
+  let result: CompiledGoalGraph | undefined;
+  return {
+    resume(work = 256) {
+      if (!Number.isSafeInteger(work) || work < 1) throw Error('Invalid goal graph work slice');
+      if (result || state.resourcePause.length) return result;
+      const start = state.examined;
+      do {
+        const next = iterator.next();
+        if (next.done) return (result = next.value);
+      } while (state.examined - start < work && !state.resourcePause.length);
+      return undefined;
+    },
+    get resourcePause() {
+      return state.resourcePause;
+    },
+    get examined() {
+      return state.examined;
+    },
+  };
+}
 export function compileGoalGraph(request: GoalGraphRequest): CompiledGoalGraph {
+  const iterator = runGoalGraph(request);
+  for (;;) {
+    const next = iterator.next();
+    if (next.done) return next.value;
+  }
+}
+function* runGoalGraph(
+  request: GoalGraphRequest,
+  execution?: { examined: number; resourcePause: ('goals' | 'alternatives')[] },
+  owned?: ReturnType<typeof ownGoalGraphInput>,
+): Generator<void, CompiledGoalGraph> {
   const { snapshot, context, limits, points, domain, publisher, registry, rules, namespace, validateGoal, validateBinding } =
-    ownGoalGraphInput(request);
+    owned ?? ownGoalGraphInput(request);
   type PendingNode = { id: string; goal: ClaimPattern; alternatives: string[]; depth: number };
   const nodes = new Map<string, PendingNode>();
   const alternatives = new Map<string, GoalGraphAlternative>();
@@ -178,7 +273,21 @@ export function compileGoalGraph(request: GoalGraphRequest): CompiledGoalGraph {
     caps = new Set<keyof GoalGraphLimits>();
   let examined = 0,
     expanded = 0;
-  const spend = () => (examined < limits.work ? (++examined, true) : (caps.add('work'), false));
+  const spend = () => {
+    if (!execution && examined >= limits.work) {
+      caps.add('work');
+      return false;
+    }
+    examined++;
+    if (execution) execution.examined = examined;
+    return true;
+  };
+  function* retainCapacity(): Generator<void> {
+    if (!execution) return;
+    execution.resourcePause = [...caps].filter((cap): cap is 'goals' | 'alternatives' => cap !== 'work');
+    while (execution.resourcePause.length) yield;
+  }
+
   const add = (goal: ClaimPattern, depth: number): string | undefined => {
     validateGoal(goal);
     const id = goalId(goal);
@@ -197,7 +306,11 @@ export function compileGoalGraph(request: GoalGraphRequest): CompiledGoalGraph {
   for (const goal of request.roots) {
     if (!spend()) break;
     const id = add(goal, 0);
-    if (!id) break;
+    if (!id) {
+      yield* retainCapacity();
+      break;
+    }
+    yield;
     if (!rootIds.has(id)) {
       rootIds.add(id);
       roots.push(id);
@@ -208,6 +321,7 @@ export function compileGoalGraph(request: GoalGraphRequest): CompiledGoalGraph {
     validateBinding(seed.binding);
     if (seed.facts.length > limits.goals) {
       caps.add('goals');
+      yield* retainCapacity();
       break;
     }
     seed.facts.forEach(validateGoal);
@@ -216,10 +330,12 @@ export function compileGoalGraph(request: GoalGraphRequest): CompiledGoalGraph {
       nodes.size + new Set(seed.facts.filter((g) => !nodes.has(goalId(g))).map(goalId)).size > limits.goals
     ) {
       caps.add('goals');
+      yield* retainCapacity();
       break;
     }
     seeds.push(immutable(seed));
     seed.facts.forEach((goal) => add(goal, 0));
+    yield;
   }
   const append = (node: PendingNode, obligation: BackwardObligation) => {
     validateBinding(obligation.binding);
@@ -256,6 +372,7 @@ export function compileGoalGraph(request: GoalGraphRequest): CompiledGoalGraph {
       const entries = sourcesByShape.get(shape);
       if (entries) entries.push(source);
       else sourcesByShape.set(shape, [source]);
+      yield;
     }
   for (let at = 0; at < pending.length && !caps.size; at++) {
     const node = nodes.get(pending[at])!;
@@ -263,7 +380,11 @@ export function compileGoalGraph(request: GoalGraphRequest): CompiledGoalGraph {
       if (!spend()) break;
       for (const source of sourcesByShape.get(factShape(node.goal)) ?? []) {
         if (!spend()) break;
-        if (!append(node, { binding: { kind: 'source.admit', source }, premises: [], conditions: [] })) break;
+        if (!append(node, { binding: { kind: 'source.admit', source }, premises: [], conditions: [] })) {
+          yield* retainCapacity();
+          break;
+        }
+        yield;
       }
     }
     if (caps.size || node.depth >= domain.expansionDepth) continue;
@@ -286,10 +407,16 @@ export function compileGoalGraph(request: GoalGraphRequest): CompiledGoalGraph {
     for (const produce of producers) {
       if (!spend()) break;
       for (const obligation of produce()) {
-        if (!spend() || !append(node, obligation)) break;
+        if (!spend() || !append(node, obligation)) {
+          yield* retainCapacity();
+          break;
+        }
+        yield;
       }
       if (caps.size) break;
+      yield;
     }
+    yield;
   }
   const ordered = [...nodes.values()].sort((a, b) => compare(a.id, b.id));
   const orderedAlternatives = [...alternatives.values()].sort((a, b) => compare(a.id, b.id));
@@ -309,7 +436,7 @@ export function compileGoalGraph(request: GoalGraphRequest): CompiledGoalGraph {
     seeds,
     enumeration: caps.size ? ('bounded' as const) : ('complete' as const),
     caps: [...caps].sort(compare),
-    limits,
+    limits: execution ? { ...limits, work: Math.max(limits.work, examined) } : limits,
     stats: { examined, expanded, premiseLinks: [...alternatives.values()].reduce((n, a) => n + a.premises.length, 0) },
     unresolved: ordered.filter((node) => !node.alternatives.length).map((node) => node.id),
     depthBoundary: ordered.filter((node) => node.depth >= domain.expansionDepth).map((node) => node.id),

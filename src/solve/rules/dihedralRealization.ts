@@ -40,6 +40,24 @@ function* realizations(view: RuleView, feet: readonly Foot[], relations: readonl
 
 export const angleDihedralRealization = makeRule({
   id: 'angle.dihedral-realization',
+  theorem: {
+    outputs: (binding) => {
+      return [{ kind: 'angle', target: { kind: 'dihedral', edge: binding.edge, first: binding.first, second: binding.second } }];
+    },
+    dependencies: (binding) => ({
+      points: [
+        ...binding.edge,
+        binding.first,
+        binding.second,
+        binding.firstFoot,
+        binding.secondFoot,
+        binding.at,
+        binding.firstRay,
+        binding.secondRay,
+      ],
+      planes: [],
+    }),
+  },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,

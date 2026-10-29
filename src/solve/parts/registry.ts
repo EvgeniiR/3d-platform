@@ -1,4 +1,4 @@
-/** Private finite family registry; public activation is separately owned. */
+/** Original selected-body and partition declarations supplement the common school theorem language. */
 import { sectionParallelDivisionTransfer } from '../rules/sectionRatios';
 import { SELECTED_BODY_RULES } from '../rules/selectedBodies';
 import { FACE_CENTRE_BODY_RULES } from '../rules/faceCentreBodies';

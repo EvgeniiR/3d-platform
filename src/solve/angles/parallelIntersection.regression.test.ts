@@ -20,6 +20,8 @@ import { renderAngleSolution } from './templates';
 import { checkedBoxNormalWitness } from './boxDihedralPresentation';
 import type { Scene } from '../../model/types';
 import type { Triple } from '../claim/types';
+import { createExtensibleInferenceWorkspace } from '../claim/inferenceWorkspace';
+import { ordinarySourceChecks } from '../claim/ordinaryFamily';
 
 /** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
 let localeTurn = 0;
@@ -261,11 +263,10 @@ describe('parallel intersection semantic orbit and exclusions', () => {
     const source = input(scene, ['A', 'B', 'C'], ['A1', 'C1', 'D']);
     const prepared = prepareAngle('angle-planes', source);
     if (prepared.status !== 'ready') throw Error(prepared.reason);
-    expect(prepared.plans.map((plan) => plan.recipe.id)).not.toContain('dihedral.native-box-parallel-intersection');
     const outcome = solvePreparedAngle(prepared, { rules: ANGLE_RULES });
     expect(outcome.status).toBe('proved');
     if (outcome.status !== 'proved') throw Error(outcome.status);
-    expect(outcome.planId).toBe('planes.triangle-area-projection');
+    expect(outcome.proof.applications.find((application) => application.id === outcome.proof.root.app)?.rule).toBe('angle.area-projection');
     const attempt = outcome.attempts.find((entry) => entry.id === outcome.planId);
     if (!attempt || attempt.found.status !== 'proved') throw Error('Missing searched candidate');
     expect(outcome.snapshot.figure).toMatchObject({ kind: 'box', mode: 'edges' });
@@ -277,11 +278,18 @@ describe('parallel intersection semantic orbit and exclusions', () => {
     expect(root.value.cosSign).toBe(1);
     const fresh = prepareAngle('angle-planes', input(structuredClone(scene), ['A', 'B', 'C'], ['A1', 'C1', 'D']));
     if (fresh.status !== 'ready') throw Error(fresh.reason);
-    const freshPlan = fresh.plans.find((plan) => plan.snapshot.id === outcome.snapshot.id);
-    if (!freshPlan) throw Error('Missing fresh source plan');
-    expect(freshPlan.snapshot).not.toBe(outcome.snapshot);
+    const workspace = createExtensibleInferenceWorkspace(
+      fresh.incremental!.source,
+      fresh.context,
+      ANGLE_RULES,
+      FIGURE_AUTHORITY,
+      undefined,
+      ordinarySourceChecks(ANGLE_RULES),
+    );
+    expect(workspace.extend(outcome.snapshot).ok).toBe(true);
+    expect(workspace.snapshot).not.toBe(outcome.snapshot);
     const checked = replay(
-      freshPlan.snapshot,
+      workspace.snapshot,
       attempt.found.candidate,
       attempt.found.store,
       ANGLE_RULES,
@@ -289,7 +297,7 @@ describe('parallel intersection semantic orbit and exclusions', () => {
       FIGURE_AUTHORITY,
       {
         context: outcome.proof.context,
-        goalPolicy: angleMethodPolicy(freshPlan.snapshot, fresh.question, 'geometry'),
+        goalPolicy: angleMethodPolicy(workspace.snapshot, fresh.question, 'geometry'),
       },
     );
     expect(checked.ok, checked.ok ? '' : checked.error).toBe(true);

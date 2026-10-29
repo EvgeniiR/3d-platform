@@ -387,7 +387,7 @@ settings — `count` (an integer from 2 to 40, never below the number of variant
 `drawing`, `nameLine` (absent means true), `repeat`, `print`, `basis`, variants and excluded numbers —
 with at most 40 rows and malformed legacy sets dropped with a warning. Version 26 adds bounded
 `solutionProgress`; version 27 protects its closed native exploration profile and action vocabulary
-from older readers, and version 29 the generic checked-school-proof profile. Version 28 protects ordinary selected-argument intent and preserved
+from older readers, version 29 the generic checked-school-proof profile, and version 31 semantic moves and local proof replacement. Version 28 protects ordinary selected-argument intent and preserved
 variant series: `classVariants.preservation` carries
 `{ profile: 'selected-argument-series-v1', original }`, and each preserved row requires its own
 `argument` selector. Selectors hold complete bounded semantic choices, never computed proofs;
@@ -399,8 +399,8 @@ is the exception: `POST /api/catalog` stores the parsed payload without `classVa
 `solutionProgress`, since private variant sets and solution preparation are not part of a task
 others open.
 
-`payload` is sent as an object. The server parses it with the same `parseDocument`
-(`src/app/persist.ts`) as the client.
+`payload` is sent as an object through the shared document wire encoder; `parseDocument`
+(`src/app/persist.ts`) normalizes it on both ends, and the server stores the validated canonical wire form.
 
 **`seq`** is the change counter of the user's library (`users.doc_seq`). Every write
 advances it in the same transaction and records the new value on the row. One number does

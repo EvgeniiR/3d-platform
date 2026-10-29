@@ -58,6 +58,8 @@ const rank = (a: Alternative, b: Alternative): number =>
 export interface SearchJob<Plan extends SchoolRenderPlan = RenderPlan> {
   /** Undefined is pending work, never an answer or a mathematical refusal. */
   resume(maxDispatches?: number): SearchResult<Plan> | undefined;
+  /** Latest independently checked partial extraction, without completing or restarting discovery. */
+  current?(): SearchResult<Plan> | undefined;
 }
 
 /** Bounded alternative-DAG search. A frontier eviction never rewrites archived provenance. */
@@ -75,6 +77,9 @@ export function search(request: SearchRequest<SchoolContinuationPolicy | undefin
 export function createSearchJob(request: SearchRequest): SearchJob;
 export function createSearchJob(request: SearchRequest<SchoolContinuationPolicy | undefined>): SearchJob<SchoolRenderPlan>;
 export function createSearchJob(request: SearchRequest<SchoolContinuationPolicy | undefined>): SearchJob<SchoolRenderPlan> {
+  if ((request.continuation?.length || request.preparedContinuation) && !request.workspace)
+    throw Error('Fragment continuation requires an inference workspace');
+  if (request.continuation?.length && request.preparedContinuation) throw Error('Ambiguous fragment continuation');
   const inferenceObservation = bindCheckedInferenceViewObservation(request.workspace !== undefined);
   // Capture owned data before the first slice, including when a caller resumes the job later.
   request = {
@@ -84,10 +89,21 @@ export function createSearchJob(request: SearchRequest<SchoolContinuationPolicy 
     context: proofContext(request.context),
     limits: searchLimits(request.limits),
     rules: Object.freeze(request.rules.map((rule) => Object.freeze({ ...rule }))),
+    ...(request.continuation ? { continuation: immutable(request.continuation) } : {}),
+  };
+  let current: SearchResult<SchoolRenderPlan> | undefined;
+  const callerCheckpoint = request.onCheckpoint;
+  request = {
+    ...request,
+    onCheckpoint: (value) => {
+      current = value;
+      callerCheckpoint?.(value);
+    },
   };
   const iterator = request.workspace ? runInferenceSearch(request, inferenceObservation) : runSearch(request);
   let result: SearchResult<SchoolRenderPlan> | undefined;
   return {
+    current: () => result ?? current,
     resume(maxDispatches = 64) {
       if (!Number.isSafeInteger(maxDispatches) || maxDispatches < 1 || maxDispatches > 1_000_000) throw Error('Invalid search slice');
       if (result) return result;
@@ -121,7 +137,16 @@ function* runSearch(request: SearchRequest<SchoolContinuationPolicy | undefined>
     throw new Error(request.snapshot.section ? 'Section proof requires a goal policy' : 'Volume proof requires a goal policy');
   const rules = [...request.rules].sort((a, b) => compare(a.id, b.id));
   if (new Set(rules.map((rule) => rule.id)).size !== rules.length) throw new Error('Duplicate rule registration');
-  const replayCandidate = createReplaySession(snapshot, rules, limits, request.authority, context, false);
+  const replayCandidate = createReplaySession(
+    snapshot,
+    rules,
+    limits,
+    request.authority,
+    context,
+    false,
+    true,
+    'full-cooutput-ancestor-v1',
+  );
   const store: Record<string, Application> = Object.create(null);
   const facts = new Map<string, Claim>(),
     frontier = new Map<string, Alternative[]>();
@@ -148,7 +173,7 @@ function* runSearch(request: SearchRequest<SchoolContinuationPolicy | undefined>
     proposalCeiling = limits.proposals;
   const reserve = new Set<string>();
   const charge = (key: 'proposals' | 'combinations' | 'expansions' | 'goals'): boolean => {
-    if (counters[key] >= (key === 'proposals' ? Math.min(limits.proposals, proposalCeiling) : limits[key])) {
+    if (!request.prolongedWork && counters[key] >= (key === 'proposals' ? Math.min(limits.proposals, proposalCeiling) : limits[key])) {
       caps.add(key);
       stopped = true;
       return false;
@@ -159,6 +184,7 @@ function* runSearch(request: SearchRequest<SchoolContinuationPolicy | undefined>
   const bounded = (key: keyof SearchLimits) => {
     caps.add(key);
     stopped = true;
+    if (request.prolongedWork) request.onResidentCapacity?.();
   };
   const capFromReplay = (error: string) => {
     if (error.includes('depth budget')) caps.add('depth');
@@ -218,6 +244,7 @@ function* runSearch(request: SearchRequest<SchoolContinuationPolicy | undefined>
   };
   const index = createFactIndex();
   const agenda = createProofAgenda<Alternative>({
+    ...(request.prolongedWork ? { proposalCapacity: { limit: limits.proposals, reached: () => bounded('proposals') } } : {}),
     rules: rules.filter((rule) => ruleAllowed(rule, context)),
     publish: (claims, spend) =>
       index.append(
@@ -254,18 +281,26 @@ function* runSearch(request: SearchRequest<SchoolContinuationPolicy | undefined>
     admit,
   });
   while (!observePhase('agenda-scheduling', () => agenda.run(1))) yield;
+  if (request.prolongedWork && stopped) {
+    request.onResidentCapacity?.();
+    for (;;) yield;
+  }
   // A producer-stage transition cannot spend a second dispatch inside the same slice slot.
   yield;
-  if (!stopped && reserve.size && (!best || request.producers === 'first-then-all')) {
+  if (!stopped && reserve.size && (!best || request.producers === 'first-then-all' || request.prolongedWork)) {
     // Stage B: re-admit the deferred producers of facts that had several, and combine only the new tuples.
     // A proof already found may use at most as much again to improve; without one, the whole budget remains.
-    if (best) proposalCeiling = Math.min(limits.proposals, counters.proposals * 2);
+    if (best && !request.prolongedWork) proposalCeiling = Math.min(limits.proposals, counters.proposals * 2);
     alternativeCap = limits.alternatives;
     const widened = [...reserve].sort(compare);
     for (const key of widened) frontierRevisions.set(key, (frontierRevisions.get(key) ?? 0) + 1);
     reserve.clear();
     agenda.notify([], widened);
     while (!observePhase('agenda-scheduling', () => agenda.run(1))) yield;
+    if (request.prolongedWork && stopped) {
+      request.onResidentCapacity?.();
+      for (;;) yield;
+    }
   }
   // Deferred producers that were never combined make the closure bounded, not exhausted.
   if (reserve.size) caps.add('alternatives');
@@ -344,6 +379,7 @@ function* runSearch(request: SearchRequest<SchoolContinuationPolicy | undefined>
       return;
     }
     attempted.add(stamp);
+    if (request.prolongedWork && attempted.size > Math.max(32, limits.applications)) attempted.delete(attempted.values().next().value!);
     const premiseClaims = premises.map((ref) => store[ref.app].outputs[ref.output]);
     const checked = observePhase('rule-check-cache', () => checkedBindings.check(snapshot, context, rule, proposal.binding, premiseClaims));
     if (!checked || !checked.outputs.length || checked.outputs.length > limits.facts) {
@@ -377,7 +413,7 @@ function* runSearch(request: SearchRequest<SchoolContinuationPolicy | undefined>
     // identities and frontier comparisons reuse its immutable serialization.
     const ids = immutable([...new Set([...selected.flatMap((entry) => entry.candidate.applications), app.id])].sort(compare));
     // Evidence refs keep their exact producers. Independent equal cooutputs may coexist;
-    // replay owns ancestor-repeat normalization, construction ownership and full DAG validation.
+    // the explicitly selected discovery language normalizes ancestor repeats while replay checks ownership and the full DAG.
     const root = { app: app.id, output: 0, fact: factKey(app.outputs[0]) };
     const candidate = immutable({ root, applications: ids });
     const candidateStore = observePhase('candidate-store', () => {
@@ -438,7 +474,7 @@ function* runSearch(request: SearchRequest<SchoolContinuationPolicy | undefined>
         proof = completeProofArithmetic(snapshot, proof);
         next = alternative(nextCandidate, proof);
         const accepted = !request.goalPolicy || request.goalPolicy.accept(snapshot, proof);
-        chargedGoals.push({ root: nextCandidate.root, accepted });
+        if (!request.prolongedWork || chargedGoals.length < 256) chargedGoals.push({ root: nextCandidate.root, accepted });
         if (accepted) observeProofEvent('first-checked-goal');
         if (accepted && !next.presentable) {
           // A root that cannot be printed never becomes the answer; it may still print inside a larger proof.
@@ -448,17 +484,39 @@ function* runSearch(request: SearchRequest<SchoolContinuationPolicy | undefined>
           if (request.retainGoals) {
             const semantic = next.signature;
             if (!completed.has(semantic)) {
-              if (completed.size < limits.goals) completed.set(semantic, next);
+              if (request.prolongedWork || completed.size < limits.goals) completed.set(semantic, next);
               else omittedGoals++;
+              if (request.prolongedWork && completed.size > limits.goals) bounded('goals');
             }
           }
           if (!best || rank(next, best) < 0) best = next;
+          if (request.prolongedWork)
+            request.onCheckpoint?.({
+              status: 'proved',
+              candidate: best!.candidate,
+              proof: best!.proof,
+              renderPlan: best!.renderPlan,
+              store: immutable(store),
+              search: 'bounded',
+              stats: immutable({ ...counters, caps: [...caps].sort(compare), pruned: [...pruned] }),
+              ...(request.retainGoals
+                ? {
+                    completedGoals: [...completed.values()].map((goal) => ({
+                      candidate: goal.candidate,
+                      proof: goal.proof,
+                      renderPlan: goal.renderPlan,
+                    })),
+                    goalCollection: { retained: completed.size, omitted: omittedGoals },
+                  }
+                : {}),
+            });
         } else counters.discarded++;
       }
       const options = frontier.get(key) ?? [];
       if (options.some((existing) => stableKey(existing.candidate.applications) === stableKey(ids))) continue;
       const ranked = [...options, next].sort(rank);
-      const retained = ranked.slice(0, limits.alternatives);
+      if (request.prolongedWork && ranked.length > limits.alternatives) bounded('alternatives');
+      const retained = request.prolongedWork ? ranked : ranked.slice(0, limits.alternatives);
       if (ranked.length > retained.length) {
         counters.discarded += ranked.length - retained.length;
         caps.add('alternatives');

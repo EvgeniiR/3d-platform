@@ -7,7 +7,7 @@
 import type { Application } from '../../../claim/types';
 import { NOTE_BUDGET } from '../../../types';
 import { definePresentation, type PresentationView } from '../presentationView';
-import { NOTE_LENGTH as SHARED_LENGTH, noteEstimate } from './stepFit';
+import { NOTE_LENGTH as SHARED_LENGTH, noteEstimate, splitIntroductions } from './stepFit';
 
 /** Applications that are never an event of their own: a given, a definition, an incidence, a construction fold into the step that uses them. */
 const FOLDS: ReadonlySet<string> = new Set([
@@ -26,6 +26,7 @@ const FOLDS: ReadonlySet<string> = new Set([
 /** Printed length of the sentences these theorems add to a note, beyond the table the angle steps share. */
 const NOTE_LENGTH: Readonly<Record<string, number>> = {
   'square.diagonals': 90,
+  'square.diagonal-directions': 120,
   'perpendicular.two-directions': 120,
   'metric.right-triangle-altitude': 130,
   'metric.foot-line-lengths': 140,
@@ -56,10 +57,12 @@ function baseHeight(view: PresentationView): string[][] | null {
   if (!events.length || events.at(-1) !== view.root) return null;
   // What makes the height perpendicular to the side comes first, then the lengths it leaves open, then the area.
   const ancestors = new Set<string>();
+  const ancestorOrder: Application[] = [];
   const visit = (app: Application) => {
     if (ancestors.has(app.id)) return;
     ancestors.add(app.id);
     view.parents(app).forEach(visit);
+    ancestorOrder.push(app);
   };
   view.parentsOf(view.root, 'orthogonal-directions').forEach(visit);
   const [perpendicular] = view.parentsOf(view.root, 'orthogonal-directions');
@@ -75,10 +78,10 @@ function baseHeight(view: PresentationView): string[][] | null {
   if (perpendicular?.binding.kind === 'perpendicular.three' && height) {
     // The slant of the theorem of three perpendiculars: the foot and the length of the perpendicular to the side first, then the
     // theorem and the slant it makes perpendicular.
-    const foot = events.filter((app) => app.rule === 'construction.foot-line' && ancestors.has(app.id));
+    const foot = ancestorOrder.filter((app) => app.rule === 'construction.foot-line');
     const offset = view.parents(height).filter((app) => !FOLDS.has(app.rule) && app.rule !== 'metric.pythagoras' && !ancestors.has(app.id));
-    ordered = [...foot, ...offset, ...events.filter((app) => ancestors.has(app.id) && !foot.includes(app)), height];
-  } else ordered = [...events.filter((app) => ancestors.has(app.id)), ...(height ? [height] : [])];
+    ordered = [...foot, ...offset, ...ancestorOrder.filter((app) => !FOLDS.has(app.rule) && !foot.includes(app)), height];
+  } else ordered = [...ancestorOrder.filter((app) => !FOLDS.has(app.rule)), ...(height ? [height] : [])];
   // A theorem follows the events it rests on, so that a step never swallows a long argument as its ancestry.
   const emitted: Application[] = [];
   const emit = (app: Application) => {
@@ -88,7 +91,7 @@ function baseHeight(view: PresentationView): string[][] | null {
   };
   [...ordered, ...events.filter((app) => app !== view.root), view.root].forEach(emit);
   ordered = emitted;
-  const fine = view.stages(...ordered.map((app) => [app]));
+  const fine = splitIntroductions(view, view.stages(...ordered.map((app) => [app])));
   const joined = view.join(fine, (together, last) => {
     const members = together.map((id) => view.archive.get(id)!);
     // A step introduces at most one point, and one side of the argument at a time: the area is a step of its own.

@@ -21,7 +21,7 @@ import { tr } from '../i18n/messages';
  * versions are kept. Silently picking one of two teachers' works is not allowed.
  */
 
-import type { DocumentEnvelope } from './document';
+import type { DocumentEnvelope, ReadDocumentEnvelope } from './document';
 import { copyDocument } from './document';
 import { jsonIdentity } from './jsonIdentity';
 import type { SceneRepository } from './repository';
@@ -138,12 +138,12 @@ export class CloudUnauthenticatedError extends Error {
 export interface CloudBackend {
   /** Whose account this is — so that data is not mixed up when the user changes. */
   readonly accountId: string;
-  putScene(envelope: DocumentEnvelope, precondition: CloudPrecondition): Promise<CloudWriteAck>;
+  putScene(envelope: ReadDocumentEnvelope, precondition: CloudPrecondition): Promise<CloudWriteAck>;
   /** Deletion is idempotent: repeating it on an already deleted row is a success, not a conflict. */
   deleteScene(documentId: string, seq: number): Promise<CloudWriteAck>;
   /** `since` — the last fully applied cursor; `0` requests the full list. */
   listScenes(since: number): Promise<CloudSceneList>;
-  putDraft(envelope: DocumentEnvelope, precondition: CloudPrecondition): Promise<CloudWriteAck>;
+  putDraft(envelope: ReadDocumentEnvelope, precondition: CloudPrecondition): Promise<CloudWriteAck>;
   getDraft(): Promise<CloudDraftSnapshot>;
   publishShare(record: ShareRecord): Promise<void>;
   fetchShare(shareId: string): Promise<ShareFetchOutcome>;
@@ -179,8 +179,9 @@ function message(error: unknown): string {
 }
 
 /** The same «this is the same fact» test by which the server tells a retry from a divergence. */
-function sameDocument(local: DocumentEnvelope, incoming: DocumentEnvelope): boolean {
+function sameDocument(local: ReadDocumentEnvelope, incoming: DocumentEnvelope): boolean {
   return (
+    !local.incompatible &&
     local.revision === incoming.revision &&
     local.updatedAt === incoming.updatedAt &&
     jsonIdentity(local.payload) === jsonIdentity(incoming.payload)
@@ -385,7 +386,7 @@ export class CloudSync {
    * Writing a named scene. The three outcomes of `409` from the contract matrix are resolved
    * here, and none of them leaves the work without an owner.
    */
-  private async pushScene(envelope: DocumentEnvelope): Promise<void> {
+  private async pushScene(envelope: ReadDocumentEnvelope): Promise<void> {
     const synced = await this.repository.syncedPoint(envelope.documentId);
     let precondition: CloudPrecondition = synced?.seq ?? null;
     for (let attempt = 0; ; attempt += 1) {
@@ -448,7 +449,7 @@ export class CloudSync {
    * The account draft. One retry per sync: someone else's branch goes to recovery, the local
    * draft and its queue stay in place, and the same 409 is not resolved again in this sync.
    */
-  private async pushDraft(envelope: DocumentEnvelope, retries: RetryBudget): Promise<void> {
+  private async pushDraft(envelope: ReadDocumentEnvelope, retries: RetryBudget): Promise<void> {
     const synced = await this.repository.draftSyncedPoint();
     let precondition: CloudPrecondition = synced?.seq ?? null;
     for (;;) {
@@ -533,7 +534,7 @@ export class CloudSync {
     if (remote.full) {
       let cursor: string | null = null;
       do {
-        const page: { items: DocumentEnvelope[]; cursor: string | null } = await this.repository.listScenes(cursor, 50);
+        const page: { items: ReadDocumentEnvelope[]; cursor: string | null } = await this.repository.listScenes(cursor, 50);
         for (const local of page.items) {
           if (remote.seenIds.has(local.documentId) || pending.has(local.documentId)) continue;
           if ((await this.repository.syncedPoint(local.documentId)) === null) continue;
@@ -623,6 +624,11 @@ export class CloudSync {
     if (!local) return;
     // The former row goes first — with it the title is freed, so the work usually keeps its
     // name instead of getting a suffix out of the blue.
+    if (local.incompatible) {
+      await this.repository.preserveSceneRecovery(local);
+      await this.repository.removeRemoteScene(documentId);
+      return;
+    }
     await this.repository.removeRemoteScene(documentId);
     const desired = cleanSceneTitle(local.payload.scene.title);
     const title = desired ? await this.repository.suggestUniqueSceneTitle(desired) : '';

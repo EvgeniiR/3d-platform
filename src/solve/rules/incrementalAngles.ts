@@ -1,0 +1,380 @@
+/** Open inverse angle roles; exact screens propose objects and original theorem checkers own every implication. */
+import { parseExact } from '../../math/parse';
+import { radIsZero, radSign } from '../../math/rad';
+import { vCross, vDot, vLenSq, vSub } from '../../math/vec3';
+import { canonicalLine, stableKey } from '../claim/identity';
+import { planeAnchors, planeTriple } from '../claim/planes';
+import { holds, resolvePlane } from '../claim/truth';
+import type { Claim, ClaimPattern, LineRef, PointDefinition, RuleBinding, Triple } from '../claim/types';
+import { structuralIndex } from '../planning/structure';
+import { acquireIndexedDefinition as acquireVirtual, acquireSemanticPlane } from './incrementalObjects';
+import type { IncrementalGeometryCursor, IncrementalGeometryEvent, IncrementalGeometryView } from './incrementalGeometry';
+
+const HALF = parseExact('1/2');
+const sameLine = (first: LineRef, second: LineRef) => stableKey(canonicalLine(first)) === stableKey(canonicalLine(second));
+const inside = (point: string, plane: string): ClaimPattern => ({ kind: 'in-plane', point, plane });
+const on = (point: string, line: LineRef): ClaimPattern => ({ kind: 'on-line', point, line: canonicalLine(line) });
+const length = (first: string, second: string): ClaimPattern => ({ kind: 'length-sq', segment: canonicalLine([first, second]) });
+const parallel = (first: LineRef, second: LineRef): ClaimPattern => ({ kind: 'parallel-directions', first, second });
+const perpendicular = (first: LineRef, second: LineRef): ClaimPattern => ({ kind: 'orthogonal-directions', first, second });
+const row = (binding: RuleBinding, premises: readonly ClaimPattern[]): IncrementalGeometryEvent => ({
+  kind: 'row',
+  obligation: { binding, premises, conditions: [] },
+});
+
+/** A coordinate match opens a relation obligation; it never aliases the carrier or proves the relation. */
+function realization(view: IncrementalGeometryView, carrier: LineRef, at: string, far: string): readonly ClaimPattern[] | null {
+  const actual: LineRef = [at, far];
+  if (sameLine(carrier, actual)) return [];
+  if ([at, far].every((point) => holds(view.snapshot(), on(point, carrier) as Extract<ClaimPattern, { kind: 'on-line' }>)))
+    return [on(at, carrier), on(far, carrier)];
+  return holds(view.snapshot(), parallel(carrier, actual) as Extract<ClaimPattern, { kind: 'parallel-directions' }>)
+    ? [parallel(carrier, actual)]
+    : null;
+}
+
+function* lineAngles(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const goal = view.goal;
+  if (goal.kind !== 'angle' || goal.target.kind !== 'lines') return;
+  const { first, second } = goal.target;
+  for (const relation of [
+    perpendicular(first, second),
+    parallel(first, second),
+    { kind: 'equal-directed-segments' as const, first, second },
+    { kind: 'equal-directed-segments' as const, first, second: [second[1], second[0]] as LineRef },
+  ]) {
+    if (!view.spend()) return;
+    if (holds(view.snapshot(), relation as Claim)) yield row({ kind: 'angle.lines-directions', first, second }, [relation]);
+  }
+  if (holds(view.snapshot(), parallel(first, second) as Extract<ClaimPattern, { kind: 'parallel-directions' }>)) return;
+  const points = view.points();
+  let realized = false;
+  for (const at of points) {
+    const left: { point: string; premises: readonly ClaimPattern[] }[] = [];
+    const right: { point: string; premises: readonly ClaimPattern[] }[] = [];
+    for (const far of points) {
+      if (!view.spend()) return;
+      if (at === far) continue;
+      const a = realization(view, first, at, far),
+        b = realization(view, second, at, far);
+      if (a) left.push({ point: far, premises: a });
+      if (b) right.push({ point: far, premises: b });
+    }
+    for (const a of left)
+      for (const b of right) {
+        if (!view.spend()) return;
+        if (a.point === b.point) continue;
+        realized = true;
+        yield row({ kind: 'angle.lines', first, second, at, a: a.point, b: b.point }, [
+          ...a.premises,
+          ...b.premises,
+          { kind: 'angle', target: { kind: 'rays', at, first: a.point, second: b.point } },
+        ]);
+      }
+  }
+  // A translation supplies a common origin when no admitted pair realizes both directions.
+  if (!realized)
+    for (const [at, a] of [first, [first[1], first[0]]] as const) {
+      if (!view.spend()) return;
+      const definition: PointDefinition = { kind: 'translation', origin: at, from: second[0], to: second[1] };
+      const b = yield { kind: 'acquire', request: { kind: 'definition', definition, preferredName: 'T' } };
+      if (!b || b === at || b === a) continue;
+      yield row({ kind: 'angle.lines', first, second, at, a, b }, [
+        { kind: 'equal-directed-segments', first: [at, b], second },
+        { kind: 'angle', target: { kind: 'rays', at, first: a, second: b } },
+      ]);
+    }
+}
+
+function* edgeDihedrals(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const goal = view.goal;
+  if (goal.kind !== 'angle' || goal.target.kind !== 'dihedral') return;
+  const { edge, first, second } = goal.target;
+  const feet: string[] = [];
+  for (const point of [first, second]) {
+    if (!view.spend()) return;
+    const proposed = structuralIndex(view.snapshot()).footOnLine(point, edge);
+    const foot = proposed
+      ? yield* acquireVirtual(view, proposed, 'H')
+      : yield { kind: 'acquire', request: { kind: 'foot-line', point, line: edge, preferredName: 'H' } };
+    if (!foot || foot === point) return;
+    feet.push(foot);
+  }
+  const [firstFoot, secondFoot] = feet;
+  const translated =
+    firstFoot === secondFoot
+      ? second
+      : yield {
+          kind: 'acquire',
+          request: {
+            kind: 'definition',
+            definition: { kind: 'translation', origin: firstFoot, from: secondFoot, to: second },
+            preferredName: 'T',
+          },
+        };
+  if (!translated) return;
+  yield row({ kind: 'angle.linear-dihedral', edge, first, second, firstFoot, secondFoot, translated }, [
+    on(firstFoot, edge),
+    perpendicular([firstFoot, first], edge),
+    on(secondFoot, edge),
+    perpendicular([secondFoot, second], edge),
+    ...(firstFoot === secondFoot
+      ? []
+      : [{ kind: 'equal-directed-segments' as const, first: [firstFoot, translated] as LineRef, second: [secondFoot, second] as LineRef }]),
+    { kind: 'angle', target: { kind: 'rays', at: firstFoot, first, second: translated } },
+  ]);
+}
+
+function* planeAngles(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const goal = view.goal;
+  if (goal.kind !== 'angle' || goal.target.kind !== 'planes') return;
+  const { first, second } = goal.target,
+    initial = view.snapshot(),
+    index = structuralIndex(initial);
+  const firstPoints = index.pointsIn(first),
+    secondPoints = new Set(index.pointsIn(second));
+  const common = firstPoints.filter((point) => secondPoints.has(point));
+  for (let i = 0; i < common.length; i++)
+    for (let j = i + 1; j < common.length; j++) {
+      if (!view.spend()) return;
+      const a = yield* acquireVirtual(view, common[i], 'O');
+      const b = yield* acquireVirtual(view, common[j], 'P');
+      if (!a || !b || a === b) continue;
+      const edge: LineRef = canonicalLine([a, b]);
+      for (const firstSide of planeAnchors(view.snapshot(), first))
+        for (const secondSide of planeAnchors(view.snapshot(), second)) {
+          if (!view.spend()) return;
+          if (holds(view.snapshot(), on(firstSide, edge) as Claim) || holds(view.snapshot(), on(secondSide, edge) as Claim)) continue;
+          yield row({ kind: 'angle.planes', first, second, edge, firstSide, secondSide }, [
+            ...edge.map((point) => inside(point, first)),
+            ...edge.map((point) => inside(point, second)),
+            inside(firstSide, first),
+            inside(secondSide, second),
+            { kind: 'angle', target: { kind: 'dihedral', edge, first: firstSide, second: secondSide } },
+          ]);
+        }
+    }
+  // The inverse area-projection theorem has independent area subgoals, not a precomputed metric tail.
+  for (const [source, target] of [
+    [first, second],
+    [second, first],
+  ] as const) {
+    const triangle = planeTriple(view.snapshot(), source);
+    if (!triangle) continue;
+    const projected: string[] = [];
+    const placements: ClaimPattern[] = [];
+    for (const point of triangle) {
+      if (!view.spend()) return;
+      if (holds(view.snapshot(), inside(point, target) as Claim)) {
+        projected.push(point);
+        placements.push(inside(point, source), inside(point, target));
+        continue;
+      }
+      const proposed = structuralIndex(view.snapshot()).foot(point, target);
+      let foot = proposed ? yield* acquireVirtual(view, proposed, 'H') : null;
+      if (!foot) foot = yield { kind: 'acquire', request: { kind: 'plane-projection', point, plane: target, preferredName: 'H' } };
+      if (!foot) {
+        const triple = planeTriple(view.snapshot(), target);
+        if (triple)
+          foot = yield {
+            kind: 'acquire',
+            request: {
+              kind: 'definition',
+              definition: { kind: 'foot-plane', point, plane: triple },
+              preferredName: 'H',
+            },
+          };
+      }
+      if (!foot) break;
+      projected.push(foot);
+      placements.push(inside(point, source), inside(foot, target), { kind: 'foot-plane', point, foot, plane: target });
+    }
+    if (projected.length !== 3 || new Set(projected).size !== 3) continue;
+    const feet = projected as unknown as Triple;
+    // The original theorem is symmetric in plane targets but keeps its vertex correspondence directed.
+    yield row({ kind: 'angle.area-projection', first: source, second: target, triangle, projected: feet }, [
+      { kind: 'triangle-area-sq', triangle },
+      { kind: 'triangle-area-sq', triangle: feet },
+      ...new Map(placements.map((claim) => [stableKey(claim), claim])).values(),
+    ]);
+  }
+}
+
+function* linePlaneAngles(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const goal = view.goal;
+  if (goal.kind !== 'angle' || goal.target.kind !== 'line-plane') return;
+  const { line, plane } = goal.target;
+  const initial = view.snapshot(),
+    index = structuralIndex(initial),
+    anchors = planeAnchors(initial, plane);
+  const carriers = new Map<string, LineRef>();
+  carriers.set(stableKey(canonicalLine(line)), line);
+  for (let i = 0; i < anchors.length; i++)
+    for (let j = i + 1; j < anchors.length; j++) {
+      if (!view.spend()) return;
+      const carrier = canonicalLine([anchors[i], anchors[j]]);
+      carriers.set(stableKey(carrier), carrier);
+    }
+  for (const carrier of carriers.values()) {
+    if (!view.spend()) return;
+    if (
+      !holds(initial, parallel(line, carrier) as Extract<ClaimPattern, { kind: 'parallel-directions' }>) ||
+      !carrier.every((point) => holds(initial, inside(point, plane) as Extract<ClaimPattern, { kind: 'in-plane' }>))
+    )
+      continue;
+    yield row({ kind: 'angle.line-plane-parallel', line, plane, parallel: carrier }, [
+      ...(sameLine(line, carrier) ? [] : [parallel(line, carrier)]),
+      { kind: 'line-in-plane', line: carrier, plane },
+    ]);
+  }
+  const available = [...new Set([...line, ...index.onLine(line), ...anchors, ...index.pointsIn(plane)])];
+  const seen = new Set<string>();
+  for (const atCandidate of available) {
+    if (!view.spend()) return;
+    if (!index.pointsIn(plane).includes(atCandidate)) continue;
+    const at = yield* acquireVirtual(view, atCandidate, 'O');
+    if (!at) continue;
+    for (const far of view.points()) {
+      if (!view.spend()) return;
+      if (far === at) continue;
+      const realized = realization(view, line, at, far);
+      if (!realized) continue;
+      // This wrapper depends on an independently justified distance, not on acquiring a drawing foot.
+      yield row({ kind: 'angle.line-plane-distance', line, plane, at, far }, [
+        inside(at, plane),
+        ...realized,
+        { kind: 'distance-sq', point: far, plane },
+        length(at, far),
+      ]);
+      const proposed = structuralIndex(view.snapshot()).foot(far, plane);
+      const currentIndex = structuralIndex(view.snapshot()),
+        target = resolvePlane(view.snapshot(), plane),
+        origin = currentIndex.position(at),
+        end = currentIndex.position(far);
+      if (!proposed && target && origin && end)
+        for (const candidate of currentIndex.pointsIn(plane)) {
+          if (!view.spend()) return;
+          const position = currentIndex.position(candidate);
+          if (!position || candidate === at || candidate === far) continue;
+          const first = vSub(end, origin),
+            second = vSub(position, origin),
+            normal = vCross(first, second);
+          if (radIsZero(vLenSq(normal)) || !radIsZero(vDot(normal, target.normal)) || radSign(vDot(first, second)) <= 0) continue;
+          const along = yield* acquireVirtual(view, candidate, 'O');
+          if (!along) continue;
+          const section = yield* acquireSemanticPlane(view, [at, far, along]);
+          if (!section || section === plane) continue;
+          yield row({ kind: 'angle.line-plane-section', line, plane, section, at, far, along }, [
+            { kind: 'planes-perpendicular', first: section, second: plane },
+            { kind: 'line-in-plane', line: [at, far], plane: section },
+            { kind: 'line-in-plane', line: [at, along], plane: section },
+            { kind: 'line-in-plane', line: [at, along], plane },
+            ...realized,
+            { kind: 'angle', target: { kind: 'rays', at, first: far, second: along } },
+          ]);
+        }
+      let foot = proposed ? yield* acquireVirtual(view, proposed, 'H') : null;
+      if (!foot && view.context?.method === 'volume') {
+        const triple = planeTriple(view.snapshot(), plane);
+        if (triple)
+          foot = yield {
+            kind: 'acquire',
+            request: { kind: 'definition', definition: { kind: 'foot-plane', point: far, plane: triple }, preferredName: 'H' },
+          };
+      }
+      // A foot on a declared plane carrier carries the stronger incidence needed by later metric subgoals.
+      if (!foot) foot = yield { kind: 'acquire', request: { kind: 'plane-projection', point: far, plane, preferredName: 'H' } };
+      if (!foot) {
+        const triple = planeTriple(view.snapshot(), plane);
+        if (triple)
+          foot = yield {
+            kind: 'acquire',
+            request: {
+              kind: 'definition',
+              definition: { kind: 'foot-plane', point: far, plane: triple },
+              preferredName: 'H',
+            },
+          };
+      }
+      if (!foot || foot === far) continue;
+      const targetPlane = planeTriple(view.snapshot(), plane);
+      if (
+        targetPlane &&
+        foot !== at &&
+        (view.context?.method === 'volume' || view.snapshot().points[foot]?.definition.kind === 'foot-plane')
+      ) {
+        const namedFoot: string | null =
+          view.snapshot().points[foot]?.definition.kind === 'foot-plane'
+            ? foot
+            : yield {
+                kind: 'acquire',
+                request: { kind: 'definition', definition: { kind: 'foot-plane', point: far, plane: targetPlane }, preferredName: 'H' },
+              };
+        if (namedFoot && namedFoot !== at && namedFoot !== far)
+          yield row({ kind: 'angle.line-plane-distance', line, plane, at, far, foot: namedFoot }, [
+            inside(at, plane),
+            ...realized,
+            { kind: 'distance-sq', point: far, plane },
+            length(at, far),
+          ]);
+      }
+      const key = stableKey([at, far, foot]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const premises: ClaimPattern[] = [inside(at, plane), ...realized, { kind: 'foot-plane', point: far, plane, foot }];
+      if (at !== foot) premises.push({ kind: 'angle', target: { kind: 'rays', at, first: far, second: foot } });
+      yield row({ kind: 'angle.line-plane-projection', line, plane, at, far, foot }, premises);
+    }
+  }
+  for (const normal of index.normals(plane)) {
+    if (!view.spend()) return;
+    const first = yield* acquireVirtual(view, normal.line[0], 'O');
+    const second = yield* acquireVirtual(view, normal.line[1], 'H');
+    if (!first || !second || first === second) continue;
+    const witness: LineRef = [first, second];
+    yield row({ kind: 'angle.line-plane-normal', line, plane, normal: witness }, [
+      { kind: 'line-perp-plane', line: witness, plane },
+      { kind: 'angle', target: { kind: 'lines', first: line, second: witness } },
+    ]);
+  }
+}
+
+/** A translation's reflected endpoint is measured by the existing median identity, with its midpoint still an open construction. */
+function* translatedLengths(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const goal = view.goal;
+  if (goal.kind !== 'length-sq') return;
+  for (const point of goal.segment) {
+    if (!view.spend()) return;
+    const definition = view.snapshot().points[point]?.definition;
+    if (definition?.kind !== 'translation') continue;
+    const vertex = goal.segment.find((id) => id !== point)!;
+    const midpoint = yield {
+      kind: 'acquire',
+      request: {
+        kind: 'midpoint',
+        a: definition.origin,
+        b: definition.to,
+        preferredName: 'M',
+      },
+    };
+    if (!midpoint) continue;
+    yield row(
+      { kind: 'metric.translation-length', point, origin: definition.origin, from: definition.from, to: definition.to, vertex, midpoint },
+      [
+        { kind: 'equal-directed-segments', first: [definition.origin, point], second: [definition.from, definition.to] },
+        { kind: 'division', point: midpoint, a: definition.origin, b: definition.to, t: HALF },
+        length(vertex, midpoint),
+        length(vertex, definition.from),
+        length(definition.from, midpoint),
+      ],
+    );
+  }
+}
+
+export function* incrementalAngleRoots(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  if (view.goal.kind === 'angle' && view.goal.target.kind === 'lines') yield* lineAngles(view);
+  else if (view.goal.kind === 'angle' && view.goal.target.kind === 'line-plane') yield* linePlaneAngles(view);
+  else if (view.goal.kind === 'angle' && view.goal.target.kind === 'dihedral') yield* edgeDihedrals(view);
+  else if (view.goal.kind === 'angle' && view.goal.target.kind === 'planes') yield* planeAngles(view);
+  else if (view.goal.kind === 'length-sq') yield* translatedLengths(view);
+}

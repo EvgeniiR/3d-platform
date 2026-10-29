@@ -1,7 +1,7 @@
 /** Optimistic area work orders bounded enumeration; only replayed proof quality selects a winner. */
 import { RAD_ONE, radDiv, radSign, radSub, type Rad } from '../../math/rad';
 import { vLenSq, vSub } from '../../math/vec3';
-import { resolvePoint } from '../claim/truth';
+import { definitionParents, resolvePoint } from '../claim/truth';
 import { compare, factKey, stableKey } from '../claim/identity';
 import type { Cycle, ProofSnapshot, RuleRegistry } from '../claim/types';
 import type { SectionPlanRecipe } from './types';
@@ -29,8 +29,16 @@ export function sectionSearchPriority(recipe: SectionPlanRecipe, registry: RuleR
       case 'section.area-trapezoid-strip':
       case 'section.area-parallelogram':
       case 'section.area-perpendicular-diagonals':
-      case 'section.area-projection':
         add(binding.cycle, binding.kind);
+        break;
+      case 'section.area-projection':
+        add(binding.cycle, binding.kind, [binding.projected]);
+        break;
+      case 'section.area-corner-cuts':
+        add(binding.outline, binding.kind, [
+          binding.rectangle,
+          ...binding.cuts.map(({ corner, incoming, outgoing }): Cycle => [binding.rectangle[corner], incoming, outgoing]),
+        ]);
         break;
       case 'area.regular-fan':
         add(binding.cycle, binding.kind, [[binding.centre, binding.cycle[0], binding.cycle[1]]]);
@@ -86,17 +94,24 @@ export function sectionSearchPriority(recipe: SectionPlanRecipe, registry: RuleR
   return (Number.isFinite(work) ? work : 1_000_000) + ordinary + [...dependencies.values()].reduce((sum, cost) => sum + cost, 0);
 }
 
-/** Geometry and construction provenance identify a dependency family independently of names or recipe enumeration. */
+/** Boundary-point construction ancestry groups metric/formula siblings independently of demand order. */
 export function sectionSearchApproach(recipe: SectionPlanRecipe, snapshot: ProofSnapshot): string {
   const sourceLengths = Object.values(snapshot.sources).flatMap(({ claim }) =>
     claim.kind === 'length-sq' && radSign(claim.value) > 0 ? [claim.value] : [],
   );
   const scale = sourceLengths.reduce((best, value) => (radSign(radSub(value, best)) < 0 ? value : best), sourceLengths[0] ?? RAD_ONE);
-  const capabilities = recipe.demands
-    .filter(({ binding }) =>
-      /^(metric\.|length\.|perpendicular\.|projection\.|section\.(area-|scale-length|congruent-cevians))/.test(binding.kind),
-    )
-    .map(({ binding }) => {
+  const ancestry = new Set<string>();
+  const include = (point: string): void => {
+    if (ancestry.has(point)) return;
+    ancestry.add(point);
+    const definition = snapshot.points[point]?.definition;
+    if (definition) definitionParents(definition).forEach(include);
+  };
+  recipe.goalCorners.forEach(({ point }) => include(point));
+  const capabilities = [...ancestry]
+    .filter((point) => snapshot.points[point] && snapshot.points[point].definition.kind !== 'fixed')
+    .map((point) => {
+      const binding = snapshot.points[point].definition;
       const points = new Set<string>();
       const visit = (value: unknown): void => {
         if (typeof value === 'string' && snapshot.points[value]) points.add(value);
@@ -115,11 +130,10 @@ export function sectionSearchApproach(recipe: SectionPlanRecipe, snapshot: Proof
       const roles = ids.map((id) => [snapshot.points[id].origin, snapshot.points[id].definition.kind]);
       return [
         binding.kind,
+        binding.kind === 'division' ? binding.t : null,
         roles.sort((a, b) => compare(stableKey(a), stableKey(b))),
         distances.sort((a, b) => compare(stableKey(a), stableKey(b))),
       ];
     });
-  return stableKey(
-    [...new Map(capabilities.map((value) => [stableKey(value), value])).values()].sort((a, b) => compare(stableKey(a), stableKey(b))),
-  );
+  return stableKey(capabilities.sort((a, b) => compare(stableKey(a), stableKey(b))));
 }

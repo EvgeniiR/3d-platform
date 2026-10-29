@@ -3,9 +3,6 @@ import type { GenerationStage } from './generationAccounting';
 /** Goal-directed school constructions; no task-book patterns or specialized recipe registry. */
 import { canonicalLine } from '../claim/identity';
 import { planeTriple } from '../claim/planes';
-import { radDiv } from '../../math/rad';
-import { vDot, vLenSq, vSub } from '../../math/vec3';
-import { resolvePoint, holds } from '../claim/truth';
 import type { AngleTarget, LineRef, ProofSnapshot, RuleRegistry } from '../claim/types';
 import { MetricSpine, lengthDemand as length, metricLine as line, orthogonalDemand as orthogonal } from './metricDemands';
 import type { DistanceRecipe } from './distanceTypes';
@@ -48,32 +45,6 @@ function result(plans: readonly (DistanceRecipe | null)[]): GoalConstructions {
       boundary: 'school-construction',
     },
   };
-}
-
-/** A triangle's measured sides determine its altitude, with the foot constructed as a foot. */
-export function constructPointLineGoals(base: ProofSnapshot, point: string, carrier: LineRef): GoalConstructions {
-  return observePhase('construction-generation', () => {
-    const s = new MetricSpine(base),
-      line = canonicalLine(carrier);
-    if (holds(base, { kind: 'on-line', point, line })) {
-      if (!s.membership(point, { kind: 'line', line })) return result([null]);
-      s.add({ kind: 'distance.to-line', point, line, foot: point }, [{ kind: 'on-line', point, line }]);
-      return result([s.finish('goal.point-line-incidence')]);
-    }
-    if (!s.noncollinear(point, ...line) || ![line, [point, line[0]], [point, line[1]]].every(([a, b]) => s.ensureLength(a, b)))
-      return result([null]);
-    const foot = s.addAux({ kind: 'foot-line', point, line });
-    if (!s.construct(foot)) return result([null]);
-    const footClaim = { kind: 'foot-line' as const, point, line, foot };
-    s.add({ kind: 'metric.foot-line-lengths', point, a: line[0], b: line[1], foot }, [
-      footClaim,
-      length(point, line[0]),
-      length(point, line[1]),
-      length(...line),
-    ]);
-    s.add({ kind: 'distance.to-line', point, line, foot }, [footClaim, length(point, foot)]);
-    return result([s.finish('goal.point-line-altitude')]);
-  });
 }
 
 /** A finite eight-role translation orbit realizes two directions as rays of one school triangle. */
@@ -149,7 +120,8 @@ export function constructLineAngleGoals(base: ProofSnapshot, target: Extract<Ang
 }
 
 /** Native normal projections are admitted through stated directions and their proved subcarriers. */
-export function constructPointPlaneGoals(base: ProofSnapshot, point: string, plane: string): GoalConstructions {
+/** Private support for the unmigrated line-plane angle construction language. */
+function constructAnglePointPlaneGoals(base: ProofSnapshot, point: string, plane: string): GoalConstructions {
   return observePhase('construction-generation', () => {
     const s = new MetricSpine(base),
       f = base.figure,
@@ -263,90 +235,6 @@ export function supportedGoalConstructions(
   };
 }
 
-/** Endpoints and midpoints supply a finite family of common-perpendicular witnesses. */
-export function constructSkewGoals(base: ProofSnapshot, first: LineRef, second: LineRef): GoalConstructions {
-  return observePhase('construction-generation', () => {
-    const plans: (DistanceRecipe | null)[] = [];
-    for (const [carrier, other] of [
-      [canonicalLine(first), canonicalLine(second)],
-      [canonicalLine(second), canonicalLine(first)],
-    ]) {
-      for (const role of [0, 1, 2]) {
-        const s = new MetricSpine(base);
-        const p = role < 2 ? carrier[role] : s.addAux({ kind: 'midpoint', a: carrier[0], b: carrier[1] }, 'M');
-        if (
-          !s.construct(p) ||
-          !s.membership(p, { kind: 'line', line: carrier }) ||
-          ![other, [p, other[0]], [p, other[1]]].every(([a, b]) => s.ensureLength(a, b))
-        ) {
-          plans.push(null);
-          continue;
-        }
-        const endpoint = other.find((foot) => holds(s.snapshot, { kind: 'foot-line', point: p, line: other, foot }));
-        const q = endpoint ?? s.addAux({ kind: 'foot-line', point: p, line: other }, 'H');
-        if (endpoint) {
-          if (!triangleFoot(s, p, other)) {
-            plans.push(null);
-            continue;
-          }
-        }
-        if (!s.construct(q) || !holds(s.snapshot, { kind: 'orthogonal-directions', first: [p, q], second: carrier })) {
-          plans.push(null);
-          continue;
-        }
-        const foot = { kind: 'foot-line' as const, point: p, line: other, foot: q };
-        if (!endpoint)
-          s.add({ kind: 'metric.foot-line-lengths', point: p, a: other[0], b: other[1], foot: q }, [
-            foot,
-            length(p, other[0]),
-            length(p, other[1]),
-            length(...other),
-          ]);
-        for (const end of [p, ...other]) if (end !== q) s.registerLength(q, end);
-        const [a, b, point] = [other[0], other[1], p].map((id) => resolvePoint(s.snapshot, id)!);
-        const along = vSub(b, a),
-          t = radDiv(vDot(vSub(point, a), along), vLenSq(along));
-        if (!t) {
-          plans.push(null);
-          continue;
-        }
-        // This ratio only requests the division emitted by the measured-foot theorem above.
-        // It is never admitted as a source or as an unproved coordinate placement.
-        if (!endpoint) s.registerDivision(q, other[0], other[1], t);
-        const r = carrier.find((id) => id !== p)!,
-          leg = line(p, r);
-        if (!s.ensureLength(p, r) || !s.ensureLength(q, r) || !s.parallelOnLine(leg, carrier)) {
-          plans.push(null);
-          continue;
-        }
-        s.add({ kind: 'metric.pythagoras-converse', at: p, a: line(q, r)[0], b: line(q, r)[1] }, [
-          length(p, q),
-          length(p, r),
-          length(q, r),
-        ]);
-        if (leg[0] !== carrier[0] || leg[1] !== carrier[1])
-          s.add({ kind: 'parallel.perpendicular-transfer', first: leg, second: carrier, normal: line(p, q) }, [
-            { kind: 'parallel-directions', first: leg, second: carrier },
-            orthogonal([p, q], leg),
-          ]);
-        if (!s.membership(q, { kind: 'line', line: other })) {
-          plans.push(null);
-          continue;
-        }
-        s.add({ kind: 'distance.lines-common-perpendicular', first: carrier, second: other, p, q }, [
-          { kind: 'on-line', point: p, line: carrier },
-          { kind: 'on-line', point: q, line: other },
-          length(p, q),
-          orthogonal([p, q], carrier),
-          orthogonal([p, q], other),
-        ]);
-        plans.push(s.finish('goal.skew-common-perpendicular'));
-      }
-    }
-    return result(plans);
-  });
-}
-
 function mergeConstruction(base: ProofSnapshot, recipe: DistanceRecipe): MetricSpine {
   const s = new MetricSpine(base);
   Object.assign(s.auxiliaries, recipe.auxiliaries);
@@ -354,14 +242,13 @@ function mergeConstruction(base: ProofSnapshot, recipe: DistanceRecipe): MetricS
   for (const demand of recipe.demands) s.add(demand.binding, demand.facts);
   return s;
 }
-/** Native perpendicular distances compose with the line's own measured length. */
 export function constructLinePlaneAngleGoals(base: ProofSnapshot, target: Extract<AngleTarget, { kind: 'line-plane' }>): GoalConstructions {
   return observePhase('construction-generation', () => {
     const plans: (DistanceRecipe | null)[] = [];
     for (const [at, far] of [target.line, [...target.line].reverse()]) {
       const seed = new MetricSpine(base);
       if (!seed.membership(at, { kind: 'plane', plane: target.plane })) continue;
-      for (const distance of constructPointPlaneGoals(base, far, target.plane).plans) {
+      for (const distance of constructAnglePointPlaneGoals(base, far, target.plane).plans) {
         const s = mergeConstruction(base, distance);
         if (
           !s.membership(at, { kind: 'plane', plane: target.plane }) ||

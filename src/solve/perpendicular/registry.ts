@@ -45,7 +45,7 @@ export const PERPENDICULAR_RULES: RuleRegistry = Object.freeze([
   parallelPerpendicularTransfer,
   perpendicularPlanes,
   metricIsoscelesAltitude,
-  // The structural techniques of the planner read these (a stated height, a regular side's altitude, parallel chords, a direction through a point).
+  // Source declarations and general direction criteria expose their own open theorem roles.
   pyramidStatedHeight,
   regularSideAltitude,
   regularParallelChords,

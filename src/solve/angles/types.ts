@@ -1,4 +1,4 @@
-/** Immutable preparation contracts shared by finite angle strategies and their adapter. */
+/** Source admission contracts and optional angle discovery proposals. */
 import type {
   AngleTarget,
   FigureSource,
@@ -32,6 +32,7 @@ export interface AnglePlanRecipe {
   readonly witnesses: readonly PointId[];
   readonly ruleIds: readonly RuleId[];
   readonly demands: readonly RuleDemand[];
+  readonly metricGoal?: import('../planning/metricFamilyGoals').MetricFamilyGoal;
   readonly route?: RouteCode;
   /** Set by a technique whose argument needs a fourth constructed point or a larger proposal share; the other plans keep the defaults. */
   readonly auxiliaryAllowance?: 4;
@@ -45,25 +46,19 @@ export interface AngleStrategyInput {
   readonly route?: RouteCode;
 }
 export type AnglePlanner = (input: AngleStrategyInput) => readonly AnglePlanRecipe[];
-export interface PreparedAnglePlan {
-  readonly recipe: AnglePlanRecipe;
-  readonly snapshot: ProofSnapshot;
-}
 export interface PreparedAngleTask {
   readonly status: 'ready';
   readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
   readonly question: AngleQuestion;
   readonly context: ProofContext;
+  /** An original source and value-free goal; constructions are acquired by suspended theorem obligations. */
+  readonly incremental?: { readonly source: ProofSnapshot };
   readonly capability: {
-    readonly generation?: import('../planning/goalConstructions').GoalConstructionDiagnostics;
     readonly partition: string;
     readonly sourceKind: FigureSource['kind'];
     readonly sourceMode: Extract<FigureSource, { readonly mode: string }>['mode'];
     readonly closureKinds: readonly PointDefinition['kind'][];
-    readonly recipeIds: readonly string[];
-    readonly route?: RouteCode;
   };
-  readonly plans: readonly PreparedAnglePlan[];
 }
 export type AnglePreparation =
   | PreparedAngleTask

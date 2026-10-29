@@ -5,6 +5,7 @@ import { footProjection } from './footProjection';
 import { lateralFaces } from './lateralFaces';
 import { oppositeFaces } from './oppositeFaces';
 import { parallelCarrier } from './parallelCarrier';
+import { parallelDistance } from './parallelDistance';
 import { perpendicularPlane } from './perpendicularPlane';
 import { pointLine } from './pointLine';
 import { pointPlane } from './pointPlane';
@@ -20,6 +21,7 @@ export const TECHNIQUES: readonly Technique[] = Object.freeze([
   lateralFaces,
   oppositeFaces,
   parallelCarrier,
+  parallelDistance,
   perpendicularPlane,
   pointLine,
   pointPlane,

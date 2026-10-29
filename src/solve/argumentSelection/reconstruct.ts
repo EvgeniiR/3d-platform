@@ -1,28 +1,40 @@
 /** Reconstruct choices through current theorem checks, independent replay and the common publishers. */
+import { traceMeasureRoute } from '../traceSchoolContinuation';
 import { radSign } from '../../math/rad';
-import { lengthAnswer, rootValue } from '../../math/format';
+import { lengthAnswer, rootValue, plainName } from '../../math/format';
 import { applicationId, factKey, immutable, stableKey } from '../claim/identity';
-import { replayAncestorProgram } from '../claim/replay';
-import { checkedProofQuality } from '../claim/proofQuality';
+import { replayAcyclicProgram, searchLimits } from '../claim/replay';
+import { checkedProofQuality, proofSemanticSignature } from '../claim/proofQuality';
 import { buildRenderPlan } from '../claim/render';
 import { auditPublishedSolution, retainedEvidence } from '../claim/presentationFinalize';
-import { FIGURE_AUTHORITY } from '../rules/figureSources';
+import { INCREMENTAL_ANGLE_PLAN } from '../angles/incrementalCapability';
+import { activeCompetitionScope, withCompetitionScope } from '../claim/competitionScope';
+import type { TransferredCandidate } from '../claim/competition';
 import { presentPublicSolution } from '../publicPresentation';
 import { publicSolidAnswer } from '../solids/publish';
 import type { Application, ApplicationStore, Candidate, ReplayedProof, RuleBinding } from '../claim/types';
 import type { SemanticProofDiagnostics, Solution, SolveInput, SolveOutcome } from '../types';
-import { argumentIntentIdentity, parseArgumentIntent, validStoredBinding } from './codec';
+import { argumentIntentIdentity, parseArgumentIntent, validStoredBindingV2 } from './codec';
+import { restoredChoice, storedChoice } from './choices';
 import { ArgumentInterruption, requireArgumentOperation, type ArgumentOperation, type ArgumentUsage } from './operation';
 import {
   ArgumentSourceFailure,
-  exactLiteral,
-  literalValue,
   mathematicalSourceFingerprint,
   outputRole,
   prepareArgumentOwners,
+  selectedArgumentOwner,
+  argumentFamily,
+  semanticArgumentOwner,
   type PreparedArgumentOwner,
 } from './source';
-import { ARGUMENT_PROFILE, type ArgumentKind, type ArgumentNode, type StoredArgumentIntent, type StoredBinding } from './types';
+import {
+  ARGUMENT_PROFILE,
+  LEGACY_ARGUMENT_PROFILE,
+  type ArgumentKind,
+  type ArgumentNode,
+  type StoredArgumentIntent,
+  type StoredBinding,
+} from './types';
 
 export type ArgumentFailure = {
   readonly status: 'stale' | 'unsupported' | 'invalid' | 'inconclusive' | 'capacity';
@@ -37,6 +49,8 @@ export interface ArgumentPublication {
   readonly argumentIdentity: string;
   readonly optimization: 'not-requested';
   readonly usage: ArgumentUsage;
+  /** Freshly reconstructed plain data; an adopter must still replay and publish it. */
+  readonly transfer: TransferredCandidate;
 }
 export type ArgumentResult = ArgumentPublication | ArgumentFailure;
 function failure(error: unknown, operation: ArgumentOperation): ArgumentFailure {
@@ -54,8 +68,17 @@ function decode(intent: unknown, operation: ArgumentOperation): StoredArgumentIn
 }
 function locate(kind: ArgumentKind, input: SolveInput, intent: StoredArgumentIntent, operation: ArgumentOperation): PreparedArgumentOwner {
   if (input.method !== intent.context.method) throw new ArgumentSourceFailure('stale', 'method');
+  if (stableKey(input.route ?? null) !== stableKey(intent.route)) throw new ArgumentSourceFailure('stale', 'route');
   if (kind !== intent.kind) throw new ArgumentSourceFailure('stale', 'task-kind');
-  const owners = prepareArgumentOwners(kind, input, operation).filter(
+  const owners = prepareArgumentOwners(
+    kind,
+    input,
+    operation,
+    intent.owner,
+    intent.goal,
+    intent.profile === LEGACY_ARGUMENT_PROFILE,
+    actualBinding(intent.nodes[intent.root.producer].binding),
+  ).filter(
     (p) =>
       stableKey(p.descriptor) === stableKey(intent.owner) &&
       stableKey(p.context) === stableKey(intent.context) &&
@@ -65,12 +88,12 @@ function locate(kind: ArgumentKind, input: SolveInput, intent: StoredArgumentInt
   return owners[0];
 }
 function actualBinding(binding: StoredBinding): RuleBinding {
-  return binding.kind === 'construction.division' ? { ...binding, t: literalValue(binding.t) } : binding;
+  return restoredChoice<RuleBinding>(binding);
 }
 function storedBinding(binding: RuleBinding): StoredBinding {
-  const result = binding.kind === 'construction.division' ? { ...binding, t: exactLiteral(binding.t) } : binding;
-  if (!validStoredBinding(result)) throw new ArgumentSourceFailure('unsupported', `binding-language:${binding.kind}`);
-  return result as StoredBinding;
+  const result = storedChoice(binding);
+  if (!validStoredBindingV2(result)) throw new ArgumentSourceFailure('unsupported', `binding-language:${binding.kind}`);
+  return result;
 }
 function checkedCandidate(
   owner: PreparedArgumentOwner,
@@ -80,7 +103,7 @@ function checkedCandidate(
   const { snapshot, rules, context, goalPolicy } = owner;
   if (context.curriculum && !owner.descriptor.requiredChapters.every((chapter) => context.curriculum!.chapters.includes(chapter)))
     throw new ArgumentSourceFailure('invalid', 'required-chapters');
-  if (!FIGURE_AUTHORITY.validate(snapshot)) throw new ArgumentSourceFailure('invalid', 'source-authority');
+  if (!owner.authority.validate(snapshot)) throw new ArgumentSourceFailure('invalid', 'source-authority');
   const registry = new Map(rules.map((r) => [r.id, r]));
   if (registry.size !== rules.length) throw new ArgumentSourceFailure('invalid', 'duplicate-rule');
   const applications: Application[] = [];
@@ -117,14 +140,18 @@ function checkedCandidate(
   const rootApp = applications[intent.root.producer],
     rootClaim = rootApp?.outputs[intent.root.output];
   if (!rootClaim || stableKey(outputRole(rootClaim)) !== stableKey(owner.goal)) throw new ArgumentSourceFailure('invalid', 'goal');
-  if (!('value' in rootClaim) || typeof rootClaim.value !== 'object' || !('terms' in rootClaim.value) || radSign(rootClaim.value) <= 0)
+  if (
+    intent.profile === LEGACY_ARGUMENT_PROFILE &&
+    intent.kind !== 'angle-planes' &&
+    (!('value' in rootClaim) || typeof rootClaim.value !== 'object' || !('terms' in rootClaim.value) || radSign(rootClaim.value) <= 0)
+  )
     throw new ArgumentSourceFailure('invalid', 'positive-quantity');
   const candidate = {
     root: { app: rootApp.id, output: intent.root.output, fact: factKey(rootClaim) },
     applications: applications.map((a) => a.id),
   };
   let last = 0;
-  const replayed = replayAncestorProgram(
+  const replayed = replayAcyclicProgram(
     snapshot,
     candidate,
     immutable(store),
@@ -134,9 +161,10 @@ function checkedCandidate(
       facts: 2048,
       depth: 32,
       auxiliaries: 4,
+      ...owner.replayLimits,
       replayOperations: Math.min(1_000_000, operation.remaining('replayOperations')),
     },
-    FIGURE_AUTHORITY,
+    owner.authority,
     { context, goalPolicy },
     (stats) => {
       operation.charge('replayOperations', stats.operations - last);
@@ -147,7 +175,10 @@ function checkedCandidate(
   if (!replayed.ok)
     throw new ArgumentSourceFailure(replayed.kind === 'inconclusive' ? 'inconclusive' : 'invalid', `replay:${replayed.error}`);
   if (replayed.proof.applications.length !== applications.length) throw new ArgumentSourceFailure('invalid', 'nonclosed-program');
-  const proof = immutable({ ...replayed.proof, quality: checkedProofQuality(snapshot, replayed.proof, rules) });
+  // Replay validates the complete program; retain its stored topological order for
+  // presentation, since snapshot-bound application hashes can reorder siblings.
+  const selected = { ...replayed.proof, applications };
+  const proof = immutable({ ...selected, quality: checkedProofQuality(snapshot, selected, rules) });
   return { proof, store: immutable(store), candidate };
 }
 function publish(
@@ -156,20 +187,60 @@ function publish(
   input: SolveInput,
   operation: ArgumentOperation,
 ): ArgumentPublication {
-  const { proof } = checkedCandidate(owner, intent, operation);
+  const { proof, store, candidate } = checkedCandidate(owner, intent, operation);
   operation.charge('publications');
-  const plan = buildRenderPlan(owner.snapshot, proof, owner.rules, { policy: owner.renderPolicy });
-  const printed = owner.publish(proof, plan);
-  const raw = intent.kind === 'solid-volume' ? publicSolidAnswer(intent.kind, printed.solution, proof) : printed.solution;
+  const current = activeCompetitionScope();
+  if (new Set((intent.owner.names ?? []).map(({ name }) => plainName(name))).size !== (intent.owner.names?.length ?? 0))
+    throw new ArgumentSourceFailure('invalid', 'conflicting-selected-aliases');
+  const reserved = new Set(
+    [
+      ...owner.snapshot.reservedNames,
+      ...Object.values(owner.snapshot.points)
+        .filter((point) => point.origin === 'given')
+        .flatMap((point) => (point.name ? [point.name] : [])),
+    ].map(plainName),
+  );
+  const displayPins =
+    intent.profile === ARGUMENT_PROFILE ? intent.owner.names?.filter(({ name }) => !reserved.has(plainName(name))) : intent.owner.names;
+  const printed = withCompetitionScope(
+    {
+      ...current,
+      id: current?.id ?? 'selected-argument-publication',
+      ...(intent.owner.names
+        ? { renderNames: { points: Object.fromEntries((displayPins ?? []).map(({ point, name }) => [point, name])) } }
+        : {}),
+    },
+    () => {
+      const plan = buildRenderPlan(owner.snapshot, proof, owner.rules, { policy: owner.renderPolicy });
+      return owner.publish(proof, plan);
+    },
+  );
+  const route = intent.selectedRoute ? traceMeasureRoute(owner.snapshot, proof, intent.selectedRoute) : undefined;
+  if (intent.selectedRoute && !route) throw new ArgumentSourceFailure('invalid', 'selected-trace-route');
+  const routed = route
+    ? {
+        ...printed.solution,
+        ...route,
+        ...(intent.route && stableKey(intent.route) !== stableKey(route.route) ? { routeFallback: true as const } : {}),
+      }
+    : printed.solution;
+  const raw =
+    (intent.kind === 'solid-volume' || intent.kind === 'solid-surface-area') && intent.owner.family === 'solid'
+      ? publicSolidAnswer(intent.kind, routed, proof)
+      : routed;
   const solution = presentPublicSolution(intent.kind, input, raw, true, true);
   const diagnostics = retainedEvidence(proof, printed.rendered, owner.snapshot, printed.derivation);
   const derivation = auditPublishedSolution(solution, diagnostics);
+  if (intent.profile === ARGUMENT_PROFILE && derivation.semantics.contract !== 'semantic-explanation-v1')
+    throw new ArgumentSourceFailure('unsupported', 'semantic-publication-unavailable');
   const root = proof.applications.find((a) => a.id === proof.root.app)!.outputs[proof.root.output];
   if (
-    !('value' in root) ||
-    typeof root.value !== 'object' ||
-    !('terms' in root.value) ||
-    raw.answerTex !== `${intent.kind === 'solid-volume' ? 'V' : 'd'} = ${lengthAnswer(rootValue(root.value))}`
+    intent.profile === LEGACY_ARGUMENT_PROFILE &&
+    intent.kind !== 'angle-planes' &&
+    (!('value' in root) ||
+      typeof root.value !== 'object' ||
+      !('terms' in root.value) ||
+      raw.answerTex !== `${intent.kind === 'solid-volume' ? 'V' : 'd'} = ${lengthAnswer(rootValue(root.value))}`)
   )
     throw new ArgumentSourceFailure('invalid', 'quantity-scale');
   return {
@@ -180,6 +251,16 @@ function publish(
     argumentIdentity: argumentIntentIdentity(intent),
     optimization: 'not-requested',
     usage: operation.usage(),
+    transfer: {
+      snapshot: owner.snapshot,
+      plan:
+        intent.kind === 'angle-planes' && intent.owner.plan === 'ordinary.angle.acyclic-v1'
+          ? INCREMENTAL_ANGLE_PLAN
+          : owner.descriptor.plan,
+      candidate,
+      store,
+      limits: searchLimits({ auxiliaries: 4, ...owner.replayLimits }),
+    },
   };
 }
 /** Same exact mathematical source only; current names and language are selected at publication. */
@@ -194,6 +275,10 @@ export function reconstructArgument(kind: ArgumentKind, input: SolveInput, value
   } catch (error) {
     return failure(error, operation);
   }
+}
+function selectedSolution(solution: Solution): Omit<Solution, 'routes'> {
+  const { routes: _availability, ...selected } = solution;
+  return selected;
 }
 export type CaptureArgumentResult =
   | {
@@ -216,24 +301,65 @@ export function captureArgument(
       throw new ArgumentSourceFailure('unsupported', 'published-typed-argument-required');
     const { proof, snapshot } = published.diagnostics;
     if (proof.snapshot !== snapshot.id) throw new ArgumentSourceFailure('invalid', 'proof-source');
-    let owners = prepareArgumentOwners(kind, input, operation).filter(
-      (p) => p.snapshot.id === snapshot.id && stableKey(p.context) === stableKey(proof.context),
+    const family = argumentFamily(kind, input);
+    const argument =
+      family === 'angle' ||
+      family === 'point-plane' ||
+      family === 'point-line' ||
+      family === 'skew' ||
+      family === 'position' ||
+      family === 'perpendicular'
+        ? input.method === 'volume'
+          ? 'volume'
+          : 'geometry'
+        : kind;
+    const requested = selectedArgumentOwner(
+      snapshot,
+      proof,
+      family,
+      semanticArgumentOwner(kind, input),
+      argument,
+      published.diagnostics.names,
     );
-    // The public solid adapter retains its actual plan id. This is only a locator among current owners.
-    const hint = published.search?.status === 'searched' && published.search.family === 'solid' ? published.search.winner : undefined;
-    if (hint !== undefined) owners = owners.filter((owner) => owner.descriptor.plan === hint);
+    const root = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
+    if (!root) throw new ArgumentSourceFailure('invalid', 'published-root');
+    const owners = prepareArgumentOwners(
+      kind,
+      input,
+      operation,
+      requested,
+      outputRole(root),
+      false,
+      proof.applications.find((app) => app.id === proof.root.app)!.binding,
+    ).filter((p) => stableKey(p.context) === stableKey(proof.context));
     if (owners.length !== 1) throw new ArgumentSourceFailure('unsupported', owners.length ? 'ambiguous-owner' : 'owner-unavailable');
-    const owner = owners[0],
-      indices = new Map(proof.applications.map((a, i) => [a.id, i]));
+    const owner = owners[0];
+    // Keep the checked producer order of the selected root closure: independent
+    // siblings can determine the displayed order of exact arithmetic operands.
+    const applications: Application[] = [];
+    {
+      const archive = new Map(proof.applications.map((app) => [app.id, app]));
+      const visited = new Set<string>();
+      const append = (id: string) => {
+        if (visited.has(id)) return;
+        const app = archive.get(id);
+        if (!app) throw new ArgumentSourceFailure('invalid', 'foreign-producer');
+        visited.add(id);
+        app.premises.forEach((premise) => append(premise.app));
+      };
+      append(proof.root.app);
+      applications.push(...proof.applications.filter((app) => visited.has(app.id)));
+    }
+    const indices = new Map(applications.map((a, i) => [a.id, i]));
     if (indices.size !== proof.applications.length) throw new ArgumentSourceFailure('invalid', 'duplicate-application');
     const port = (ref: ReplayedProof['root']) => {
       const producer = indices.get(ref.app);
       if (producer === undefined) throw new ArgumentSourceFailure('invalid', 'foreign-producer');
-      const claim = proof.applications[producer]?.outputs[ref.output];
+      const claim = applications[producer]?.outputs[ref.output];
       if (!claim || factKey(claim) !== ref.fact) throw new ArgumentSourceFailure('invalid', 'foreign-output');
       return { producer, output: ref.output };
     };
-    const nodes: ArgumentNode[] = proof.applications.map((a) => ({
+    const nodes: ArgumentNode[] = applications.map((a) => ({
       rule: a.rule as StoredBinding['kind'],
       revision: a.revision,
       binding: storedBinding(a.binding),
@@ -246,7 +372,10 @@ export function captureArgument(
         profile: ARGUMENT_PROFILE,
         kind,
         context: proof.context,
-        route: null,
+        route: input.route ?? null,
+        ...((kind === 'segment-plane-ratio' || kind === 'segment-plane-length') && published.solution.route
+          ? { selectedRoute: published.solution.route }
+          : {}),
         sourceFingerprint: mathematicalSourceFingerprint(owner.snapshot, owner.context, owner.goal),
         owner: owner.descriptor,
         nodes,
@@ -258,8 +387,8 @@ export function captureArgument(
     const publication = publish(owner, intent, input, operation);
     // Capture accepts the displayed argument, not just a same-shaped theorem graph supplied by a caller.
     if (
-      stableKey(publication.diagnostics.proof.applications) !== stableKey(proof.applications) ||
-      stableKey(publication.solution) !== stableKey(published.solution)
+      proofSemanticSignature(publication.diagnostics.proof) !== proofSemanticSignature(proof) ||
+      stableKey(selectedSolution(publication.solution)) !== stableKey(selectedSolution(published.solution))
     )
       throw new ArgumentSourceFailure('invalid', 'published-argument-mismatch');
     return { status: 'ready', intent, publication, usage: operation.usage() };

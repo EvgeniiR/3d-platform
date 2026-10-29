@@ -209,23 +209,24 @@ Prepare a solved lesson with a flat drawing in the Desktop profile.
    context. If the build intentionally has no cloud client, use the embedded or file route
    that the UI offers.
 3. From this point onward, use touch/coarse-pointer actions only. Confirm that the initial
-   board view is neutral: no authoring tool or data-capture mode is unexpectedly active and
-   no answer is exposed.
-4. Press “Solution walkthrough” in the problem column. The card must open beside the drawing
-   with the answer and the steps hidden, and the construction column must fold to its stub.
+   board view has no unexpected authoring tool or data-capture mode; saved disclosure appears
+   only after current-source and selected-proof validation (D-016, D-024).
+4. Open “Solution walkthrough” in the problem column if it has not restored. The card must sit
+   beside the drawing and the construction column must fold to its stub; a fresh solve or changed
+   method starts with the answer and steps hidden.
 5. Switch between the figure and the prepared flat drawing, use fit and the “View” list, and
    rotate or pan the drawing by touch.
 6. Reveal the answer step by step on the card, then fold the card: the canvas takes the whole
    width once, the step remote and the caption stand in its place, and the remaining camera and
    drawing controls stay reachable. Unfold it again at the same step.
-7. Draw an auxiliary segment during the walkthrough: the step and the hidden answer must stay,
+7. Draw an auxiliary segment during the walkthrough: the step and chosen answer disclosure must stay,
    and the card must say in words what was added. Return the drawing to the start of the
    walkthrough, undo that from the strip, and leave with the segment on the drawing: decide
    “Keep” or “Remove”.
 8. Open an object menu by long press, dismiss it safely, and verify that the same important
    action also has a visible non-context-menu route.
-9. Reload, reopen the lesson, and verify that lesson preparation survived but in-class reveal
-   progress and the offer to remove what was built did not.
+9. Reload, reopen the lesson, and verify that preparation and valid proof-bound saved disclosure
+   survive, while transient tools and the old offer to remove what was built do not.
 
 Core screenshots: the prepared desktop lesson at the share/export handoff; the board with the
 card at a revealed step; the collapsed walkthrough with its remote and caption; board state

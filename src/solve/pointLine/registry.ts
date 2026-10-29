@@ -1,6 +1,6 @@
 /** Standalone checked rule composition; production activation belongs to the outer dispatch. */
 import type { RuleRegistry } from '../claim/types';
-import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
+import { METRIC_RULES } from '../rules/metricRegistry';
 import { ELEMENTARY_METRIC_RULES } from '../rules/elementaryMetric';
 import { parallelOnLine } from '../rules/angleMetric';
 import { TRANSLATION_RULES } from '../rules/translation';
@@ -14,7 +14,7 @@ import { DIVISION_PAIR_RULES } from '../rules/divisionPair';
 export const POINT_LINE_ACTIVATION_ENABLED: boolean = true;
 
 const composed: RuleRegistry = [
-  ...POINT_PLANE_RULES,
+  ...METRIC_RULES,
   ...ELEMENTARY_METRIC_RULES,
   parallelOnLine,
   ...TRANSLATION_RULES,

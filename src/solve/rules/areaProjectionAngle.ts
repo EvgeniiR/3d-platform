@@ -1,3 +1,4 @@
+import { incrementalAngleRoots } from './incrementalAngles';
 /** The inverse triangle projection theorem consumes two independently established areas. */
 import { RAD_ONE, radDiv, radSign, radSub } from '../../math/rad';
 import { factKey } from '../claim/identity';
@@ -9,6 +10,13 @@ const sameTriangle = (first: Triple, second: Triple) => first.every((point) => s
 const valid = (triangle: Triple) => triangle.length === 3 && new Set(triangle).size === 3;
 export const angleAreaProjection = makeRule({
   id: 'angle.area-projection',
+  theorem: {
+    inverse: incrementalAngleRoots,
+    outputs: (binding) => {
+      return [{ kind: 'angle', target: { kind: 'planes', first: binding.first, second: binding.second } }];
+    },
+    dependencies: (binding) => ({ points: [...binding.triangle, ...binding.projected], planes: [binding.first, binding.second] }),
+  },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,

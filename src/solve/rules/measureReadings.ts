@@ -1,3 +1,4 @@
+import { incrementalMeasures } from './incrementalMeasures';
 /** Zero-cost readings retain their actual metric or directed-relation premises. */
 import { radDiv, radSign, radSquare } from '../../math/rad';
 import { stableKey } from '../claim/identity';
@@ -23,6 +24,13 @@ function* requestedPairs(view: RuleView) {
 
 export const measureRatioLengths = makeRule({
   id: 'measure.ratio-lengths',
+  theorem: {
+    inverse: incrementalMeasures,
+    outputKinds: ['length-ratio-sq'],
+    reads: ['length-sq'],
+    outputs: (binding) => [{ kind: 'length-ratio-sq', numerator: binding.numerator, denominator: binding.denominator }],
+    dependencies: (binding) => ({ points: [...binding.numerator, ...binding.denominator], planes: [] }),
+  },
   family: 'formula',
   chapter: 'foundations',
   cost: 0,
@@ -47,6 +55,13 @@ export const measureRatioLengths = makeRule({
 
 export const measureRatioScale = makeRule({
   id: 'measure.ratio-scale',
+  theorem: {
+    inverse: incrementalMeasures,
+    outputKinds: ['length-ratio-sq'],
+    reads: ['directed-scale', 'equal-directed-segments', 'division'],
+    outputs: (binding) => [{ kind: 'length-ratio-sq', numerator: binding.numerator, denominator: binding.denominator }],
+    dependencies: (binding) => ({ points: [...binding.numerator, ...binding.denominator], planes: [] }),
+  },
   family: 'formula',
   chapter: 'foundations',
   cost: 0,

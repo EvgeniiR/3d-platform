@@ -1,3 +1,4 @@
+import { measurePlanId } from './ruleDemands';
 import { writeFileSync } from 'node:fs';
 import { serialize } from 'node:v8';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -63,7 +64,10 @@ describe('native measure proof roots and shared presentation', () => {
     expect(outcome.solution.answerTex).toBe(task.expected);
     expect(outcome.proof.context).toEqual({ chapter: input.chapter, method: 'synthetic', allowBeyondSyllabus: false });
     expect(outcome.proofBlocks).toBeLessThanOrEqual(maxBlocks);
-    expect(outcome.attempts).toHaveLength(prepared.plans.length);
+    expect(outcome.attempts.length).toBeGreaterThan(0);
+    expect(new Set([...outcome.attempts.map((attempt) => attempt.id), ...(outcome.candidates?.unsearchedPlanIds ?? [])])).toEqual(
+      new Set(prepared.plans.map((plan) => measurePlanId(plan))),
+    );
     for (const attempt of outcome.attempts) expect(attempt.allocatedLimits.auxiliaries).toBe(3);
     const goalPolicy = measureGoalPolicy(outcome.snapshot, prepared.question);
     expect(

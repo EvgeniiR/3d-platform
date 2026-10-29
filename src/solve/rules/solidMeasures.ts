@@ -1,13 +1,18 @@
+import { holds } from '../claim/truth';
+import { centreId } from '../planning/structure/virtualPoints';
+import { openPolygonMetric } from './polygonMetricProposals';
+import { incrementalSolidGeometry } from './incrementalSolids';
 import { figureCapabilities, tetrahedronRegularityPremises } from './figureCapabilities';
 /** Native totals use explicit measured premises; source topology certifies partitions and congruence only. */
-import { radAdd, radDiv, radEq, radFromInt, radMul, radSign, radSqrt, radSquare } from '../../math/rad';
+import { RAD_ONE, radAdd, radDiv, radEq, radFromInt, radMul, radSign, radSqrt, radSquare } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { canonicalSurfaceTerms, compare, factKey } from '../claim/identity';
 import { figureFaces } from '../claim/sectionTruth';
-import type { Claim, Cycle, FigureSource, LineRef, RuleRegistry, Square, Triple } from '../claim/types';
+import type { Claim, Cycle, FigureSource, LineRef, RuleRegistry, Square, Triple, RuleBinding } from '../claim/types';
 import { validateFigureSource } from './figureSources';
 import { findClaim, line, makeRule, result, sameLine } from './pilotIncidence';
-import { prismLateralFace } from './selectedBodies';
+import { nativeOrbits, selectedBodyFaces, selectedBodyVertices } from './solidObligations';
+export { solidSurfaceObligations, nativeCongruentFaceObligations } from './solidObligations';
 
 const cycleKey = (cycle: Cycle) => factKey({ kind: 'convex-polygon', cycle });
 const sameCycle = (a: Cycle, b: Cycle) => cycleKey(a) === cycleKey(b);
@@ -21,8 +26,31 @@ const length = (facts: readonly Claim[], segment: LineRef) =>
   findClaim(facts, 'length-sq', (c) => sameLine(c.segment, segment) && radSign(c.value) > 0);
 const faceSet = (a: readonly Cycle[], b: readonly Cycle[]) => sameSet(a.map(cycleKey), b.map(cycleKey));
 
+function trianglePolygonHypotheses(
+  binding: Extract<RuleBinding, { kind: 'area.triangle-polygon' }>,
+  facts: readonly Claim[],
+): readonly Claim[] | null {
+  if (binding.cycle.length !== 3 || !validCycle(binding.cycle)) return null;
+  const measured = findClaim(facts, 'triangle-area-sq', (c) => sameSet(c.triangle, binding.cycle) && radSign(c.value) > 0);
+  return measured ? [measured] : null;
+}
 export const areaTrianglePolygon = makeRule({
   id: 'area.triangle-polygon',
+  backwardKinds: ['polygon-area-sq'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'polygon-area-sq' || goal.cycle.length !== 3 || !view.spend()) return;
+    const binding = { kind: 'area.triangle-polygon', cycle: goal.cycle as Triple } as const;
+    const premises = trianglePolygonHypotheses(binding, [{ kind: 'triangle-area-sq', triangle: binding.cycle, value: RAD_ONE }]);
+    if (premises) yield { binding, premises: premises.map(openPolygonMetric), conditions: [] };
+  },
+  theorem: {
+    inverse: incrementalSolidGeometry,
+    outputs: (binding) => {
+      return [{ kind: 'polygon-area-sq', cycle: binding.cycle }];
+    },
+    dependencies: (binding) => ({ points: [...binding.cycle], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 0,
@@ -32,18 +60,45 @@ export const areaTrianglePolygon = makeRule({
       if (claim.kind === 'triangle-area-sq') yield { kind: 'area.triangle-polygon', cycle: claim.triangle };
     }
   },
-  hypotheses(_snapshot, binding, facts) {
-    if (binding.cycle.length !== 3 || !validCycle(binding.cycle)) return null;
-    const measured = findClaim(facts, 'triangle-area-sq', (c) => sameSet(c.triangle, binding.cycle) && radSign(c.value) > 0);
-    return measured ? [measured] : null;
-  },
+  hypotheses: (_snapshot, binding, facts) => trianglePolygonHypotheses(binding, facts),
   conclude(_snapshot, binding, premises) {
     const measured = premises[0];
     return measured.kind === 'triangle-area-sq' ? result({ kind: 'polygon-area-sq', cycle: binding.cycle, value: measured.value }) : null;
   },
 });
+function regularFanHypotheses(
+  binding: Extract<RuleBinding, { kind: 'area.regular-fan' }>,
+  facts: readonly Claim[],
+): readonly Claim[] | null {
+  if (![3, 4, 6, 8, 12].includes(binding.cycle.length) || !validCycle(binding.cycle) || binding.cycle.includes(binding.centre)) return null;
+  const triangle: Triple = [binding.centre, binding.cycle[0], binding.cycle[1]];
+  const measured = findClaim(facts, 'triangle-area-sq', (c) => sameSet(c.triangle, triangle) && radSign(c.value) > 0);
+  return measured
+    ? [{ kind: 'regular-polygon', cycle: binding.cycle }, { kind: 'polygon-centre', point: binding.centre, cycle: binding.cycle }, measured]
+    : null;
+}
 export const areaRegularFan = makeRule({
   id: 'area.regular-fan',
+  backwardKinds: ['polygon-area-sq'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'polygon-area-sq' || !view.spend() || !holds(view.snapshot, { kind: 'regular-polygon', cycle: goal.cycle })) return;
+    const centre = centreId(goal.cycle);
+    if (!centre || (goal.cycle.length <= 4 && !view.snapshot.points[centre])) return;
+    const binding = { kind: 'area.regular-fan', cycle: goal.cycle, centre } as const;
+    // A numeric prototype selects the original hypothesis shape; its value is discarded, never admitted as evidence.
+    const premises = regularFanHypotheses(binding, [
+      { kind: 'triangle-area-sq', triangle: [centre, goal.cycle[0], goal.cycle[1]], value: RAD_ONE },
+    ]);
+    if (premises) yield { binding, premises: premises.map(openPolygonMetric), conditions: [] };
+  },
+  theorem: {
+    inverse: incrementalSolidGeometry,
+    outputs: (binding) => {
+      return [{ kind: 'polygon-area-sq', cycle: binding.cycle }];
+    },
+    dependencies: (binding) => ({ points: [...binding.cycle, binding.centre], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -59,19 +114,7 @@ export const areaRegularFan = makeRule({
         }
     }
   },
-  hypotheses(_snapshot, binding, facts) {
-    if (![3, 4, 6, 8, 12].includes(binding.cycle.length) || !validCycle(binding.cycle) || binding.cycle.includes(binding.centre))
-      return null;
-    const triangle: Triple = [binding.centre, binding.cycle[0], binding.cycle[1]];
-    const measured = findClaim(facts, 'triangle-area-sq', (c) => sameSet(c.triangle, triangle) && radSign(c.value) > 0);
-    return measured
-      ? [
-          { kind: 'regular-polygon', cycle: binding.cycle },
-          { kind: 'polygon-centre', point: binding.centre, cycle: binding.cycle },
-          measured,
-        ]
-      : null;
-  },
+  hypotheses: (_snapshot, binding, facts) => regularFanHypotheses(binding, facts),
   conclude(_snapshot, binding, premises) {
     const measured = premises[2];
     return measured.kind === 'triangle-area-sq'
@@ -81,6 +124,13 @@ export const areaRegularFan = makeRule({
 });
 export const solidTetrahedronVolume = makeRule({
   id: 'solid.tetrahedron-volume',
+  theorem: {
+    inverse: incrementalSolidGeometry,
+    outputs: (binding) => {
+      return [{ kind: 'solid-volume-sq', vertices: binding.vertices }];
+    },
+    dependencies: (binding) => ({ points: [...binding.vertices], planes: [] }),
+  },
   family: 'strategy',
   chapter: 'volumes',
   cost: 0,
@@ -120,6 +170,16 @@ function octaPartition(figure: FigureSource, equator: Square, poles: LineRef): b
 }
 export const solidOctahedronVolume = makeRule({
   id: 'solid.octahedron-volume',
+  theorem: {
+    inverse: incrementalSolidGeometry,
+    outputs: (binding) => {
+      return [{ kind: 'solid-volume-sq', vertices: binding.vertices }];
+    },
+    dependencies: (binding) => ({
+      points: [...binding.vertices, ...binding.equator, ...binding.poles, binding.centre],
+      planes: [binding.plane],
+    }),
+  },
   family: 'formula',
   chapter: 'volumes',
   cost: 3,
@@ -183,25 +243,6 @@ export const solidOctahedronVolume = makeRule({
   },
 });
 
-/** The orbit is topological and definitional, never selected by equal computed areas. */
-function nativeOrbits(figure: FigureSource): readonly (readonly Cycle[])[] {
-  const faces = figureFaces(figure);
-  switch (figure.kind) {
-    case 'six-edge-tetrahedron':
-    case 'general-prism':
-    case 'general-pyramid':
-      return [];
-    case 'box':
-      return [[faces[0], faces[1]], [faces[2], faces[4]], [faces[3], faces[5]], faces];
-    case 'regular-prism':
-      return [faces.slice(0, 2), faces.slice(2)];
-    case 'regular-pyramid':
-      return [faces.slice(1)];
-    case 'regular-tetrahedron':
-    case 'regular-octahedron':
-      return [faces];
-  }
-}
 function cubeMetrics(figure: Extract<FigureSource, { kind: 'box' }>, facts: readonly Claim[]) {
   const edges: LineRef[] = [
     [figure.bottom[0], figure.bottom[1]],
@@ -215,6 +256,13 @@ function cubeMetrics(figure: Extract<FigureSource, { kind: 'box' }>, facts: read
 }
 export const areaNativeCongruentFaces = makeRule({
   id: 'area.native-congruent-faces',
+  theorem: {
+    inverse: incrementalSolidGeometry,
+    outputs: (binding) => {
+      return binding.faces.map((cycle) => ({ kind: 'polygon-area-sq', cycle }));
+    },
+    dependencies: (binding) => ({ points: [...binding.representative, ...binding.faces.flat()], planes: [] }),
+  },
   family: 'stereometry',
   chapter: 'polyhedra',
   cost: 1,
@@ -276,17 +324,15 @@ export const areaNativeCongruentFaces = makeRule({
       : null;
   },
 });
-/** The faces of a certified selected body, each once: the prism's two bases and sides, the pyramid's base and triangles. */
-function selectedBodyFaces(body: Claim): readonly Cycle[] | null {
-  if (body.kind === 'prism-body') return [body.base, body.top, ...body.base.map((_, at) => prismLateralFace(body.base, body.top, at))];
-  if (body.kind === 'pyramid-body')
-    return [body.base, ...body.base.map((id, at): Cycle => [body.apex, id, body.base[(at + 1) % body.base.length]])];
-  return null;
-}
-const selectedBodyVertices = (body: Claim): readonly string[] =>
-  body.kind === 'prism-body' ? [...body.base, ...body.top] : body.kind === 'pyramid-body' ? [...body.base, body.apex] : [];
 export const solidSurfaceSum = makeRule({
   id: 'solid.surface-sum',
+  theorem: {
+    inverse: incrementalSolidGeometry,
+    outputs: (binding) => {
+      return [{ kind: 'solid-surface-area', vertices: binding.vertices }];
+    },
+    dependencies: (binding) => ({ points: [...binding.vertices, ...binding.faces.flat()], planes: [] }),
+  },
   family: 'formula',
   chapter: 'polyhedra',
   cost: 1,

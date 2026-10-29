@@ -1,3 +1,4 @@
+import { readablePayload } from '../test/documentPayload';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DOCUMENT_VERSION, publicationPayload } from './document';
@@ -103,8 +104,8 @@ describe('solution progress uses the ordinary durable payload', () => {
     const saved = document();
     await repository.saveDraft(saved);
     await repository.saveScene(saved, null);
-    expect((await repository.getDraft())?.payload.solutionProgress).toEqual(saved.solutionProgress);
-    expect((await repository.getScene(saved.documentId))?.payload.solutionProgress).toEqual(saved.solutionProgress);
+    expect(readablePayload(await repository.getDraft()).solutionProgress).toEqual(saved.solutionProgress);
+    expect(readablePayload(await repository.getScene(saved.documentId)).solutionProgress).toEqual(saved.solutionProgress);
     const archive = parseArchive({
       format: 'stereometry-archive',
       version: 1,
@@ -127,6 +128,6 @@ describe('solution progress uses the ordinary durable payload', () => {
     expect(cloudScenes(account)[0]?.payload.solutionProgress).toEqual(saved.solutionProgress);
     const otherDevice = new MemorySceneRepository().inScope('account:teacher');
     await new CloudSync(otherDevice, backend, () => {}).run();
-    expect((await otherDevice.getScene(saved.documentId))?.payload.solutionProgress).toEqual(saved.solutionProgress);
+    expect(readablePayload(await otherDevice.getScene(saved.documentId)).solutionProgress).toEqual(saved.solutionProgress);
   });
 });

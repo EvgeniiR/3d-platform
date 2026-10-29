@@ -570,7 +570,13 @@ const REPEATED_LINES_ALLOWED = 0;
 /** The rules read what they are meant to read: each wording is caught, and its corrected form is not. */
 describe('the patterns of the lint', () => {
   const rule = (id: string) => RULES.find((candidate) => candidate.id === id)!;
-  const hits = (id: string, text: string, field: Text['field'] = 'line', answering?: ReadonlySet<SolutionMethod>, step?: readonly string[]) => {
+  const hits = (
+    id: string,
+    text: string,
+    field: Text['field'] = 'line',
+    answering?: ReadonlySet<SolutionMethod>,
+    step?: readonly string[],
+  ) => {
     const r = rule(id);
     return r.pattern ? r.pattern.test(text) : r.check!({ tag: 'sample', field, text, answering, step });
   };

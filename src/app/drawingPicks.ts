@@ -25,7 +25,15 @@ type SceneLookups = Pick<
 /** The scene's pick handlers, spread into `ScenePanel`. */
 export type ScenePicks = Pick<
   ScenePanelProps,
-  'onPickPoint' | 'onPickSegment' | 'onPickPolyhedron' | 'onPickCircle' | 'onPickSection' | 'onPickFace' | 'onPickBody' | 'onPickNothing' | 'onContextObject'
+  | 'onPickPoint'
+  | 'onPickSegment'
+  | 'onPickPolyhedron'
+  | 'onPickCircle'
+  | 'onPickSection'
+  | 'onPickFace'
+  | 'onPickBody'
+  | 'onPickNothing'
+  | 'onContextObject'
 >;
 
 export function drawingPicks({

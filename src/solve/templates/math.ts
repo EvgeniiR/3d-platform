@@ -1,3 +1,4 @@
+import { createPyramidAltitudeTemplate } from './pyramidAltitude';
 import { needsLengthEvaluation } from '../claim/compoundWork';
 import { directedScaleValue } from '../rules/sectionRatios';
 import { tetrahedronEdges } from '../claim/sectionTruth';
@@ -55,7 +56,7 @@ export interface MathApplicationContext {
     readonly compactCalculations?: boolean;
     /** A preceding checked paragraph establishes this triangle's altitude and its foot on the base line. */
     readonly establishedAltitude?: boolean;
-    /** The same paragraph already prints the three checked equal side lengths. */
+    /** The same paragraph already prints the checked equal side lengths used by this theorem. */
     readonly establishedEqualSides?: boolean;
     /** Checked radii with the same value share the concluding length equality. */
     readonly equalRadiusSegments?: readonly LineRef[];
@@ -102,12 +103,14 @@ export function formulaProfile(app: Application, needed: ReadonlyMap<string, Rea
     case 'distance.perpendicular':
     case 'distance.from-foot':
     case 'distance.zero':
+    case 'incidence.normal-projection':
       return 1;
     case 'construction.foot-line':
+    case 'construction.foot-plane':
     case 'projection.foot-plane':
       return 2;
     case 'regular.side-altitude':
-      return 4;
+      return app.outputs.some((claim, index) => claim.kind === 'length-sq' && needed.get(app.id)?.has(index)) ? 4 : 1;
     case 'inverse.box-edge':
       return inverseBoxRows(app);
     case 'metric.pythagoras':
@@ -115,6 +118,8 @@ export function formulaProfile(app: Application, needed: ReadonlyMap<string, Rea
       return 3;
     case 'metric.right-triangle-altitude':
       return 4;
+    case 'pyramid.apothem-height':
+      return 9;
     case 'area.heron':
       return 7;
     case 'area.right-triangle':
@@ -251,6 +256,9 @@ function squareRadiusSubstitution(radius: string, sideSquared: Rad, value: strin
 export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof, options: MathTemplateOptions = {}) {
   const archive = new Map(proof.applications.map((app) => [app.id, app]));
   const consumed = consumedSlots(proof);
+  const pyramidAltitude = createPyramidAltitudeTemplate(snapshot, proof, {
+    premises: (app) => app.premises.map((ref) => archive.get(ref.app)!.outputs[ref.output]),
+  });
   const neededOutputs = (app: ReplayedProof['applications'][number]) => app.outputs.filter((_, index) => consumed.get(app.id)?.has(index));
   const lengths = proof.applications
     .flatMap((app) => app.outputs)
@@ -365,6 +373,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
       retain(app.binding.line);
       retain([app.binding.point, app.binding.foot]);
     }
+    if (app.binding.kind === 'construction.foot-plane') retain([app.binding.point, app.binding.foot]);
 
     return {
       segments: [...segments.values()],
@@ -377,6 +386,8 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
   ): MathFragment | null {
     if (app.snapshot !== snapshot.id || archive.get(app.id) !== app)
       throw new Error('Math fragment application is outside its checked proof');
+    if (app.binding.kind === 'pyramid.apothem-height')
+      return pyramidAltitude(app, { block, naming, title: initialTitle, onUse, presentation });
     const names = createMathNames(naming, onUse);
     const { plain, tex, line, plainLine, plane, plainPlane } = names;
     const distanceName = (id: PointId, carrier: string) => {
@@ -540,7 +551,9 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
           notes.push(tr('Прямая призма: боковые рёбра ⟂ основаниям; основания совмещаются переносом.'));
         break;
       case 'construction.division': {
-        title = tr('Точка {{0}} на прямой {{1}}', [plain(binding.point), plainLine(binding.a, binding.b)]);
+        const given = snapshot.points[binding.point]?.origin === 'given';
+        title =
+          given && initialTitle ? initialTitle : tr('Точка {{0}} на прямой {{1}}', [plain(binding.point), plainLine(binding.a, binding.b)]);
         const share = radAsRat(binding.t);
         if (share && share.n > 0n && share.n < share.d) {
           // A point inside the segment is written by the ratio of its two parts, as a class reads it: AO : OH = 2 : 1.
@@ -548,24 +561,28 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
           const ratio = `${share.n} : ${share.d - share.n}`;
           add(`${parts}=${ratio}`);
           notes.push(
-            tr('Построим {{0}} на отрезке {{1}} так, что {{2}} : {{3}} = {{4}}.', [
-              plain(binding.point),
-              plainLine(binding.a, binding.b),
-              plainLine(binding.a, binding.point),
-              plainLine(binding.point, binding.b),
-              ratio,
-            ]),
+            given
+              ? divisionGivenNote({ kind: 'division', point: binding.point, a: binding.a, b: binding.b, t: binding.t }, plain, plainLine)
+              : tr('Построим {{0}} на отрезке {{1}} так, что {{2}} : {{3}} = {{4}}.', [
+                  plain(binding.point),
+                  plainLine(binding.a, binding.b),
+                  plainLine(binding.a, binding.point),
+                  plainLine(binding.point, binding.b),
+                  ratio,
+                ]),
           );
           break;
         }
         add(`\\dfrac{\\overline{${line([binding.a, binding.point])}}}{\\overline{${line([binding.a, binding.b])}}}=${radToTex(binding.t)}`);
         notes.push(
-          tr('Построим {{0}} на направленной прямой {{1}} с долей {{2}} от {{3}}.', [
-            plain(binding.point),
-            plainLine(binding.a, binding.b),
-            radToPlain(binding.t),
-            plain(binding.a),
-          ]),
+          given
+            ? divisionGivenNote({ kind: 'division', point: binding.point, a: binding.a, b: binding.b, t: binding.t }, plain, plainLine)
+            : tr('Построим {{0}} на направленной прямой {{1}} с долей {{2}} от {{3}}.', [
+                plain(binding.point),
+                plainLine(binding.a, binding.b),
+                radToPlain(binding.t),
+                plain(binding.a),
+              ]),
         );
         break;
       }
@@ -593,6 +610,11 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         );
         break;
       case 'regular.radius': {
+        const triangleRadii =
+          binding.cycle.length === 3 &&
+          !!binding.sideMidpoint &&
+          neededOutputs(app).some((claim) => claim.kind === 'length-sq' && claim.segment.includes(binding.vertex)) &&
+          neededOutputs(app).some((claim) => claim.kind === 'length-sq' && claim.segment.includes(binding.sideMidpoint!));
         const side = premises.find((claim): claim is Extract<Claim, { kind: 'length-sq' }> => claim.kind === 'length-sq')!;
         const radius = line([binding.centre, binding.vertex]);
         const a = line(side.segment),
@@ -635,7 +657,13 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
             `${radius}^{2}=\\dfrac49\\cdot\\left(${a}^{2}-\\dfrac{${a}^{2}}4\\right)`,
             `${radius}^{2}=\\dfrac49\\cdot\\left(${value}-${quarter}\\right)=${radToTex(squared(binding.centre, binding.vertex))}`,
           );
-          notes.push(tr('Медиана равностороннего треугольника — высота; центр отсекает 2/3 медианы от вершины. Применяем Пифагора.'));
+          notes.push(
+            tr(
+              triangleRadii
+                ? 'Медиана равностороннего треугольника — высота; центр делит её 2:1 от вершины. Радиусы равны, поэтому медиана центрального треугольника к стороне — высота. Оба радиуса находим по Пифагору.'
+                : 'Медиана равностороннего треугольника — высота; центр отсекает 2/3 медианы от вершины. Применяем Пифагора.',
+            ),
+          );
         } else if (binding.cycle.length === 4) {
           add(
             `${radius}^{2}=\\dfrac{${a}^{2}}2`,
@@ -667,7 +695,8 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
             `${r}^{2}=${radToTex(squared(binding.centre, binding.vertex))}-${quarter}`,
             `${r}=${rootValue(squared(binding.centre, binding.sideMidpoint)).tex}`,
           );
-          notes.push(tr('Высота центрального равнобедренного треугольника делит сторону пополам; её длину находим по Пифагору.'));
+          if (!triangleRadii)
+            notes.push(tr('Высота центрального равнобедренного треугольника делит сторону пополам; её длину находим по Пифагору.'));
         }
         break;
       }
@@ -675,8 +704,21 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         const side = premises.find((claim): claim is Extract<Claim, { kind: 'length-sq' }> => claim.kind === 'length-sq')!;
         const altitude = line([binding.vertex, binding.foot]);
         const output = app.outputs.find((claim): claim is Extract<Claim, { kind: 'length-sq' }> => claim.kind === 'length-sq')!;
-        title ||= tr('Высота к стороне {{0}}', [binding.side.map(plain).join('')]);
+        const measuredAltitude = neededOutputs(app).some((claim) => claim.kind === 'length-sq');
+        title ||= measuredAltitude
+          ? tr('Высота к стороне {{0}}', [binding.side.map(plain).join('')])
+          : tr('Перпендикуляр к прямой {{0}}', [binding.side.map(plain).join('')]);
         add(`${altitude}\\perp ${line(binding.side)}`);
+        if (!measuredAltitude) {
+          notes.push(
+            binding.cycle.length === 4
+              ? tr('Соседние стороны квадрата перпендикулярны.')
+              : binding.cycle.length === 3
+                ? tr('Медиана равностороннего треугольника является высотой.')
+                : tr('Высоты равносторонних треугольников правильного шестиугольника задают указанный перпендикуляр.'),
+          );
+          break;
+        }
         const factor = radDiv(output.value, side.value)!;
         add(
           `${altitude}^{2}=${valueInContextTex(factor, 'factor')}\\cdot ${line(binding.side)}^{2}`,
@@ -700,6 +742,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         notes.push(tr('Высота правильной пирамиды проходит через центр основания.'));
         break;
       case 'parallel.midpoint-transfer':
+        title ||= `${tr('Параллельные прямые')}: ${plainLine(binding.h, binding.m)}, ${plainLine(binding.a, binding.p)}`;
         add(
           `${line([binding.a, binding.h])}\\parallel ${line([binding.p, binding.m])},\\quad ${line([binding.a, binding.h])}=${line([binding.p, binding.m])}`,
           `${line([binding.h, binding.m])}\\parallel ${line([binding.a, binding.p])},\\quad ${line([binding.h, binding.m])}=${line([binding.a, binding.p])}`,
@@ -806,12 +849,13 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         notes.push(tr('Используем равенство расстояний до одной и той же плоскости.'));
         break;
       }
+      case 'construction.foot-plane':
       case 'projection.foot-plane':
         add(`${tex(binding.foot)}\\in (${plane(binding.plane)})`, `${line([binding.point, binding.foot])}\\perp (${plane(binding.plane)})`);
         notes.push(
-          tr(
-            'Точка лежит в плоскости, а соединяющая её с исходной точкой прямая перпендикулярна плоскости. Значит, это основание перпендикуляра.',
-          ),
+          binding.kind === 'construction.foot-plane' && snapshot.points[binding.foot]?.origin === 'given'
+            ? `${tr('По условию')}: ${tr('точка {{0}} — основание перпендикуляра из точки {{1}} на плоскость {{2}}', [plain(binding.foot), plain(binding.point), plainPlane(binding.plane)])}.`
+            : tr('Конец перпендикуляра к плоскости, лежащий в ней, является ортогональной проекцией исходной точки.'),
         );
         break;
       case 'distance.from-foot': {
@@ -1049,8 +1093,19 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         break;
       case 'construction.midpoint':
         add(`${line([binding.a, binding.point])}=${line([binding.point, binding.b])}`);
-        title = tr('Середина отрезка {{0}}', [plainLine(binding.a, binding.b)]);
-        notes.push(tr('Обозначим {{0}} середину отрезка {{1}}.', [plain(binding.point), plainLine(binding.a, binding.b)]));
+        title =
+          snapshot.points[binding.point]?.origin === 'given' && initialTitle
+            ? initialTitle
+            : tr('Середина отрезка {{0}}', [plainLine(binding.a, binding.b)]);
+        notes.push(
+          snapshot.points[binding.point]?.origin === 'given'
+            ? divisionGivenNote(
+                { kind: 'division', point: binding.point, a: binding.a, b: binding.b, t: radDiv(RAD_ONE, radFromInt(2))! },
+                plain,
+                plainLine,
+              )
+            : tr('Обозначим {{0}} середину отрезка {{1}}.', [plain(binding.point), plainLine(binding.a, binding.b)]),
+        );
         break;
       case 'square.centre':
         notes.push(
@@ -1087,6 +1142,10 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         add(`${line([binding.apex, binding.centre])}=${rootValue(squared(binding.apex, binding.centre)).tex}`);
         notes.push(tr('Длина высоты задана.'));
         break;
+      case 'incidence.normal-projection':
+        add(`${tex(binding.foot)}\\in (${plane(binding.plane)})`);
+        notes.push(tr('Проекция точки плоскости на перпендикулярную ей прямую лежит в этой плоскости.'));
+        break;
       case 'incidence.definition':
       case 'incidence.affine':
       case 'incidence.line-in-plane':
@@ -1119,11 +1178,13 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         title = presentation.title?.() ?? tr('Перпендикуляр к прямой {{0}}', [binding.line.map(plain).join('')]);
         add(`${tex(binding.foot)}\\in ${line(binding.line)}`, `${line([binding.point, binding.foot])}\\perp ${line(binding.line)}`);
         notes.push(
-          tr('Опускаем перпендикуляр из {{0}} на прямую {{1}}; {{2}} — его основание.', [
-            plain(binding.point),
-            binding.line.map(plain).join(''),
-            plain(binding.foot),
-          ]),
+          snapshot.points[binding.foot]?.origin === 'given'
+            ? `${tr('По условию')}: ${tr('точка {{0}} — основание перпендикуляра из точки {{1}} на прямую {{2}}', [plain(binding.foot), plain(binding.point), binding.line.map(plain).join('')])}.`
+            : tr('Опускаем перпендикуляр из {{0}} на прямую {{1}}; {{2}} — его основание.', [
+                plain(binding.point),
+                binding.line.map(plain).join(''),
+                plain(binding.foot),
+              ]),
         );
         break;
       case 'metric.pythagoras-leg': {
@@ -1154,7 +1215,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         if (!needsLengthRoot()) add(letters, substituted);
         else if (presentation.compactCalculations) add(letters, `${substituted},\\quad ${root}`);
         else add(letters, substituted, root);
-        title ||= tr('Теорема Пифагора');
+        title ||= tr('Гипотенуза прямоугольного треугольника {{0}}', [[binding.a, binding.at, binding.b].map(plain).join('')]);
         if (!has('metric.right-triangle-altitude')) notes.push(tr('Треугольник прямоугольный; по теореме Пифагора.'));
         break;
       }

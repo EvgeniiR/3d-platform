@@ -277,7 +277,7 @@ function deriveAction(selection: NativeSectionRuleActionSelection, meter: Native
   );
   const original = readCurrent(program, meter.checkpoint);
   requireAction(
-    original.input.method === 'synthetic' && original.input.route === undefined && original.recipe.route === undefined,
+    original.input.method === 'synthetic' && original.input.route === undefined,
     'the conditional action language requires an unqualified synthetic section',
   );
   const publication = dataField(selection, 'publication', true) as NativeSectionPublication | ConstructedSectionPublication | undefined;

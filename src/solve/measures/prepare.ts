@@ -1,29 +1,35 @@
-import { constructionGenerationStages } from '../planning/goalConstructions';
-import { recipeAlternatives } from '../planning/recipeAlternatives';
-import { NO_TECHNIQUES, planTechniques } from '../planning/techniques/plan';
-import { MEASURE_RULES } from './registry';
-import { constructMeasureGoals } from './goalConstructions';
-import { budgetConstructionSources } from '../planning/goalConstructions';
-/** Original direct-source admission and native-role capability precede bounded measure search. */
+/** Source admission is independent of theorem discovery, technique proposals and selected proofs. */
 import { vCross, vDot, vEq, vIsZero, vSub } from '../../math/vec3';
 import { radIsZero } from '../../math/rad';
 import { immutable, planeId, stableKey } from '../claim/identity';
 import { proofContext } from '../claim/policy';
+import { figureVertices } from '../claim/sectionTruth';
 import { resolvePoint } from '../claim/truth';
-import type { LineRef, PlaneRecord, Tetra, Triple } from '../claim/types';
+import type { LineRef, PlaneRecord, ProofContext, ProofSnapshot, Tetra, Triple } from '../claim/types';
 import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
+import { inspectSelectedMetricDefinitionClosure } from '../planning/structure/metricGoalCapabilities';
+import { ordinaryConstructorFrame } from '../planning/ordinaryConstructorFrame';
+import { declareMetricSourcePlanes, metricSourceCapabilities } from '../planning/structure/metricSourceCapabilities';
 import type { SolveInput } from '../types';
-import { nativeMeasurePoints } from './recipes';
-import { admittedMeasurePoints } from './divisionRecipes';
-import { planMeasure } from './strategies';
 import type { MeasureKind, MeasurePreparation, MeasureQuestion } from './types';
 
-export function prepareMeasure(kind: MeasureKind, input: SolveInput): MeasurePreparation {
+export type MeasureSourcePreparation =
+  | Exclude<MeasurePreparation, { readonly status: 'ready' }>
+  | {
+      readonly status: 'ready';
+      readonly base: ProofSnapshot;
+      readonly context: ProofContext;
+      readonly question: MeasureQuestion;
+      readonly scene: NonNullable<SolveInput['scene']>;
+      readonly selected: readonly string[];
+      readonly native: readonly string[];
+    };
+export function prepareMeasureSource(kind: MeasureKind, input: SolveInput): MeasureSourcePreparation {
   if (input.method && input.method !== 'synthetic') return { status: 'outside-framework', reason: 'method' };
   if (input.route) return { status: 'outside-framework', reason: 'route' };
   const fields =
-      kind === 'segment-ratio' ? ['s1', 's2'] : [kind === 'segment-length' ? 'segment' : kind === 'triangle-area' ? 'tri' : 'tetra'],
-    arity = kind === 'segment-ratio' || kind === 'segment-length' ? 2 : kind === 'triangle-area' ? 3 : 4;
+    kind === 'segment-ratio' ? ['s1', 's2'] : [kind === 'segment-length' ? 'segment' : kind === 'triangle-area' ? 'tri' : 'tetra'];
+  const arity = kind === 'segment-ratio' || kind === 'segment-length' ? 2 : kind === 'triangle-area' ? 3 : 4;
   if (fields.some((field) => input.planes?.[field])) return { status: 'outside-framework', reason: 'plane-form' };
   if (Object.keys(input.unresolved ?? {}).length || fields.some((field) => input.slots[field]?.length !== arity))
     return { status: 'invalid-input', reason: 'fields' };
@@ -40,8 +46,8 @@ export function prepareMeasure(kind: MeasureKind, input: SolveInput): MeasurePre
   const scene = structuredClone(input.scene),
     source = checkedFigureSource(scene, {});
   if (!source) return { status: 'outside-framework', reason: 'source-mode' };
-  const native = nativeMeasurePoints(source),
-    selected = points.map((point) => point.id);
+  const selected = points.map((point) => point.id),
+    native = figureVertices(source);
   const question: MeasureQuestion =
     kind === 'segment-ratio'
       ? { kind, numerator: selected.slice(0, 2) as unknown as LineRef, denominator: selected.slice(2) as unknown as LineRef }
@@ -50,17 +56,19 @@ export function prepareMeasure(kind: MeasureKind, input: SolveInput): MeasurePre
         : kind === 'triangle-area'
           ? { kind, triangle: selected as unknown as Triple }
           : { kind, tetra: selected as unknown as Tetra };
-  const planes: Record<string, PlaneRecord> = {};
-  if (question.kind === 'triangle-area') planes[planeId(question.triangle)] = { triple: question.triangle };
-  const base = createFigureSnapshot(scene, selected, planes, {});
-  if (!base) {
+  const planes: Record<string, PlaneRecord> =
+    question.kind === 'triangle-area' ? { [planeId(question.triangle)]: { triple: question.triangle } } : {};
+  const admitted = createFigureSnapshot(scene, selected, planes, {}, 'definition-arena-v1');
+  if (!admitted) {
+    const stopped = inspectSelectedMetricDefinitionClosure(scene, selected);
+    if (stopped?.generation.capHit) return { status: 'outside-framework', reason: 'generation-budget', generation: [stopped.generation] };
     const closure = selectedDefinitionClosure(scene, selected);
     const intersections =
-      closure &&
-      scene.points.some((point) => closure.has(point.id) && (point.def.kind === 'cross-lines' || point.def.kind === 'cross-plane'));
+      closure && scene.points.some((point) => closure.has(point.id) && ['cross-lines', 'cross-plane'].includes(point.def.kind));
     return { status: 'outside-framework', reason: intersections ? 'intersection-source' : 'closure' };
   }
-  if (!admittedMeasurePoints(base, selected, true)) return { status: 'outside-framework', reason: 'closure' };
+  const base = ordinaryConstructorFrame(declareMetricSourcePlanes(admitted));
+  if (!base) return { status: 'invalid-input', reason: 'definitions' };
   if (
     points.some((point) => {
       const exact = resolvePoint(base, point.id);
@@ -68,77 +76,32 @@ export function prepareMeasure(kind: MeasureKind, input: SolveInput): MeasurePre
     })
   )
     return { status: 'invalid-input', reason: 'point-mismatch' };
+  const domain = metricSourceCapabilities(base);
+  if (!domain.capability)
+    return {
+      status: 'outside-framework',
+      reason: domain.generation.capHit ? 'generation-budget' : 'closure',
+      generation: [domain.generation],
+    };
   const context = proofContext({
     ...(input.curriculum ? { curriculum: input.curriculum } : {}),
     chapter: input.chapter ?? 'perpendicularity',
-    method: input.method ?? 'synthetic',
+    method: 'synthetic',
     allowBeyondSyllabus: false,
   });
-  const proposedRecipes = planMeasure(immutable({ question, base, context, route: input.route }));
-  const techniques =
-    input.route || (question.kind !== 'triangle-area' && question.kind !== 'tetrahedron-volume')
-      ? NO_TECHNIQUES
-      : planTechniques(
-          question.kind === 'triangle-area'
-            ? { kind: 'triangle-area', triangle: question.triangle }
-            : { kind: 'tetra-volume', tetra: question.tetra },
-          base,
-          context,
-          MEASURE_RULES,
-        );
-  const generated = constructMeasureGoals(base, question, proposedRecipes.length === 0);
-  const attempts = question.kind === 'tetrahedron-volume' ? question.tetra.length : 1;
-  const sourceBudget = budgetConstructionSources(
-    recipeAlternatives([
-      ...proposedRecipes,
-      ...techniques.plans.map((plan) => ({ ...plan, argument: 'technique' as const })),
-      ...generated,
-    ]),
-    {
-      attempted: attempts,
-      emitted: generated.length,
-      unsupported: attempts - generated.length,
-      unsearched: 0,
-      boundary: 'school-construction',
-    },
-    (recipe) => recipe.auxiliaryAllowance ?? 3,
-  );
-  const recipes = sourceBudget.plans;
-  if (!recipes.length)
-    return {
-      status: 'outside-framework',
-      reason: sourceBudget.diagnostics.unsearched ? 'generation-budget' : 'configuration',
-      generation: [...constructionGenerationStages(sourceBudget.diagnostics), ...techniques.stages],
-    };
-  if (new Set(recipes.map((recipe) => recipe.id)).size !== recipes.length) throw Error('Measure recipes need distinct IDs');
-  const plans = recipes.map((recipe) => {
-    for (const [id, record] of Object.entries(base.planes))
-      if (recipe.planes[id] && stableKey(recipe.planes[id]) !== stableKey(record)) throw Error('Measure recipe rewrites an existing plane');
-    const snapshot = createFigureSnapshot(
-      scene,
-      [...selected, ...recipe.witnesses],
-      { ...recipe.planes, ...base.planes },
-      recipe.auxiliaries,
-    );
-    if (!snapshot) throw Error('Measure recipe declarations do not preserve source admission');
-    return { recipe, snapshot };
-  });
+  return immutable({ status: 'ready', base, context, question, scene, selected, native });
+}
+
+/** Preparation describes the mathematical task; it neither enumerates worlds nor supplies proof chains. */
+export function prepareMeasure(kind: MeasureKind, input: SolveInput): MeasurePreparation {
+  const source = prepareMeasureSource(kind, input);
+  if (source.status !== 'ready') return source;
   return immutable({
     status: 'ready',
-    generation: [...constructionGenerationStages(sourceBudget.diagnostics), ...techniques.stages],
-    question,
-    context,
-    plans,
-    capability: {
-      generation: sourceBudget.diagnostics,
-      partition: stableKey([
-        kind,
-        source.kind,
-        'mode' in source ? source.mode : source.base.given.mode,
-        selected.map((id) => (native.includes(id) ? native.indexOf(id) : base.points[id].definition)),
-        recipes.map((recipe) => recipe.id),
-      ]),
-      recipeIds: recipes.map((recipe) => recipe.id),
-    },
+    source: source.base,
+    question: source.question,
+    context: source.context,
+    plans: [],
+    capability: { partition: stableKey([kind, source.base.figure, source.question]), recipeIds: [] },
   });
 }

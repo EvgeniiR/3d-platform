@@ -1,7 +1,8 @@
-/** Real dihedral proofs for the presentation tests: one plan of the angle family searched alone, so the proof is that plan's. */
+/** Real original-rule dihedral witnesses selected by mathematical roles for presentation tests. */
 import { templateScene } from '../../../../test/scenes';
 import { assembleSolveInput } from '../../../../tasks/taskSolveInput';
 import { ANGLE_RULES } from '../../../angles/registry';
+import { withCompetitionScope } from '../../../claim/competitionScope';
 import { prepareAngle } from '../../../angles/prepare';
 import { solvePreparedAngle } from '../../../angles/solve';
 import type { ReplayedProof } from '../../../claim/types';
@@ -22,9 +23,16 @@ function proofOf(
   };
   const task = prepareAngle(kind, input);
   if (task.status !== 'ready') throw new Error(`${shape} ${kind}: ${task.status}`);
-  const plan = task.plans.find((candidate) => candidate.recipe.id === recipe);
-  if (!plan) throw new Error(`No plan ${recipe} among ${task.plans.map((p) => p.recipe.id).join(', ')}`);
-  const outcome = solvePreparedAngle({ ...task, plans: [plan] }, { rules: ANGLE_RULES });
+  const outcome = withCompetitionScope(
+    {
+      id: `presentation-witness:${recipe}`,
+      accept: (_owner, _snapshot, proof) =>
+        proof.applications.some(({ rule }) => rule === 'perpendicular.three') &&
+        (recipe !== 'dihedral.native-pyramid-midline' ||
+          proof.applications.filter(({ rule }) => rule === 'construction.midpoint').length >= 2),
+    },
+    () => solvePreparedAngle(task, { rules: ANGLE_RULES }),
+  );
   if (outcome.status !== 'proved') throw new Error(`${recipe}: ${outcome.status}`);
   return outcome.proof;
 }

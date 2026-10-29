@@ -336,9 +336,9 @@ const NGON_SIZES: [string, string][] = DEEP
 const SWEEP: [string, Record<string, string>][] = [
   // The default tier takes the first and the last size of each list below; `DEEP=1` takes them all.
   ...endsUnlessDeep(['1', '3', '7/2', '√2']).map((a): [string, Record<string, string>] => ['cube', { a }]),
-  ...endsUnlessDeep(['1', '5'].flatMap((a) => ['2', '√3'].flatMap((b) => ['3', '1/2'].map((c): [string, string, string] => [a, b, c])))).map(
-    ([a, b, c]): [string, Record<string, string>] => ['box', { a, b, c }],
-  ),
+  ...endsUnlessDeep(
+    ['1', '5'].flatMap((a) => ['2', '√3'].flatMap((b) => ['3', '1/2'].map((c): [string, string, string] => [a, b, c]))),
+  ).map(([a, b, c]): [string, Record<string, string>] => ['box', { a, b, c }]),
   ...endsUnlessDeep(['1', '4', '√6']).map((a): [string, Record<string, string>] => ['tetrahedron', { a }]),
   // The default tier alternates the two sizes over the side counts, so each count and each size stays represented.
   ...SUPPORTED_NGONS.flatMap((n, at) =>

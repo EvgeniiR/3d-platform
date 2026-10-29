@@ -1,6 +1,6 @@
 /** Bounded competition between independently prepared immutable proof plans. */
 import { compare, stableKey } from './identity';
-import { candidateSchedule, sectionInitialSlots } from './competitionSchedule';
+import { candidateSchedule, sectionCandidateSchedule, sectionConstructionSlots } from './competitionSchedule';
 import { aggregate, compatibleRules, createCompetitionObjective, finalizeCompetition } from './competitionPolicy';
 import {
   collectFiniteCompetition,
@@ -15,7 +15,7 @@ import {
 } from './finiteCompetition';
 import {
   activeCompetitionScope,
-  competitionKey,
+  competitionIdentity,
   scopedCandidateBudget,
   scopedLimits,
   scopedPlan,
@@ -24,11 +24,13 @@ import {
 import { proofContext } from './policy';
 import { replay, searchLimits } from './replay';
 import { buildSchoolRenderPlan } from './render';
-import { createInferenceWorkspace, type InferenceWorkspace } from './inferenceWorkspace';
-import { search } from './search';
+import { createInferenceWorkspace, INFERENCE_MATERIALIZATION_LIMITS, type InferenceWorkspace } from './inferenceWorkspace';
+import { createSearchJob, search } from './search';
 import type { TeachingDomain } from './teachingEnrollment';
 import type { TeachingObjectiveSetup } from './teachingObjective';
 import type { TeachingWeights } from './teachingQuality';
+import type { CheckedFragmentData } from './checkedFragments';
+import { prepareCheckedContinuation, type PreparedCheckedContinuation } from './checkedFragmentWorkspace';
 import { createRuleCheckMemo } from './ruleCheckMemo';
 import type { SchoolContinuationPolicy, SchoolRenderPlan } from './schoolRenderPlanTypes';
 import type { GraphRenderPlan } from './renderGraphTypes';
@@ -59,6 +61,11 @@ const DEFAULT_CANDIDATE_BUDGET = 32;
 const DEFAULT_CANDIDATE_BATCH_SIZE = 3;
 
 export interface CandidateAccounting {
+  readonly continuationRefusals?: readonly { readonly plan: string; readonly kind: 'invalid' | 'inconclusive'; readonly reason: string }[];
+  readonly continuationPreparation?: {
+    readonly limits: { readonly operations: number; readonly bytes: number };
+    readonly used: { readonly operations: number; readonly bytes: number };
+  };
   readonly available: number;
   readonly attempted: number;
   /** Independent searches that returned a result, including bounded results. */
@@ -73,11 +80,23 @@ export interface CandidateAccounting {
     readonly manifest: 'construction-first-slices-v1';
     readonly activeWorkspaceLimit: 1;
     readonly finalReplayOperations: number;
+    readonly deferredInitialPlanIds?: readonly string[];
     readonly pendingFamilies: readonly { readonly snapshot: string; readonly reason: 'candidate-budget' | 'resource-budget' }[];
   };
 }
 
 export interface CompetitionPlan {
+  /** Ordinary incremental route only; finite ancestor manifests retain their original language. */
+  readonly proofLanguage?: 'acyclic-program-v1';
+  /** Scheduling only: undeclared checker cooutputs may still complete this world. */
+  readonly deferInitialSearch?: true;
+  /** An open alternative program uses existing compact inference and defers concrete producer extraction to complete goals. */
+  readonly language?: 'goal-graph';
+  /** Untrusted checked-fragment transfers, freshly verified and imported before continuation discovery. */
+  readonly continuation?: readonly CheckedFragmentData[];
+  readonly continuationRules?: SearchRequest['continuationRules'];
+  /** Rebuilds the owning family's goal and publication context after an authenticated construction union. */
+  readonly adoptSnapshot?: (snapshot: ProofSnapshot) => Pick<CompetitionPlan, 'goalPolicy' | 'renderPolicy'>;
   readonly planning?: SearchExecution['planning'];
   readonly id: string;
   /** Mandatory material for this argument family, independent of inferred topic. */
@@ -88,6 +107,8 @@ export interface CompetitionPlan {
   readonly searchPriority?: number;
   /** Canonical dependency family within a technique; variants share its initial opportunity. */
   readonly searchApproach?: string;
+  /** Proposal provenance reserves a declared section program's first slice before its generated continuations; never proof authority. */
+  readonly searchOrigin?: 'declared' | 'generated';
   readonly snapshot: ProofSnapshot;
   /** Each independently printable argument may own its grouping; ranking still uses mathematical work. */
   readonly renderPolicy?: RenderPolicy;
@@ -126,6 +147,8 @@ export interface ProofSelection {
     readonly measured: number;
     readonly unmeasured: number;
     readonly unknown: readonly string[];
+    readonly historicalUnmeasured?: boolean;
+    readonly historicalUnknown?: readonly string[];
   };
   readonly unknownRules: readonly string[];
   readonly retained: number;
@@ -151,7 +174,7 @@ export interface ProofSelection {
   readonly score: number;
   readonly winner: EvidenceRef;
 }
-/** Offline comparison only; a retained proof still needs full replay and its real final formatter. */
+/** Retained candidates for exploration and comparisons; adopting a transfer still needs fresh replay and its real formatter. */
 export interface CompetitionPool<Plan extends GraphRenderPlan<unknown> = SchoolRenderPlan> {
   readonly context: ProofContext;
   readonly registry: RuleRegistry;
@@ -163,14 +186,23 @@ export interface CompetitionPool<Plan extends GraphRenderPlan<unknown> = SchoolR
     readonly proof: ReplayedProof;
     readonly renderPlan: Plan;
     readonly limits: SearchLimits;
+    /** The actual final pool regime and unchanged complete-proof ordering, never a presentation estimate. */
+    readonly rank?: CompetitionWitnessRank;
     readonly finalize?: () => unknown;
   }[];
+}
+export interface CompetitionWitnessRank {
+  readonly objective: string;
+  readonly cost: number;
+  readonly signature: string;
 }
 /**
  * A complete candidate proof of one plan carried as plain data. It holds no authority: a competition that is asked to
  * publish it replays it freshly against its own source, rules and goal policy first.
  */
 export interface TransferredCandidate {
+  /** Untrusted effective construction context; the receiving family freshly validates and adopts its union. */
+  readonly snapshot?: ProofSnapshot;
   readonly plan: string;
   readonly candidate: Candidate;
   readonly store: ApplicationStore;
@@ -182,6 +214,8 @@ export interface CompetitionRequest<
   Presentation extends SchoolContinuationPolicy | undefined = undefined,
   Plan extends GraphRenderPlan<unknown> = SchoolRenderPlan,
 > {
+  /** Stable family/question namespace when the admitted plan inventory grows; never proof authority. */
+  readonly identity?: string;
   /** Engineering comparison only. Absent preserves each domain's existing engine and archive policy. */
   readonly engine?: CompetitionEngine;
   /** Opt-in exhaustive admission over a frozen declared plan/graph language; ordinary dispatch is unchanged. */
@@ -337,12 +371,14 @@ function runCompetition<Value>(
   finite?: FiniteCompetitionState,
 ): CompetitionResult<Value, SchoolRenderPlan> {
   const { authority, registry, renderPolicy } = request;
-  const scoped = activeCompetitionScope() ? competitionKey(request.plans) : '';
-  const available = request.plans
+  const scoped = activeCompetitionScope() ? competitionIdentity(request) : '';
+  let available = request.plans
     .filter((plan) => !scoped || scopedPlanAllowed(plan, scoped))
     .map((plan) => (scoped ? scopedPlan(plan, scoped) : plan))
     .sort((a, b) => compare(a.id, b.id));
-  const candidateBudget = scopedCandidateBudget(request.candidateBudget ?? DEFAULT_CANDIDATE_BUDGET);
+  const candidateBudget = activeCompetitionScope()?.session
+    ? available.length
+    : scopedCandidateBudget(request.candidateBudget ?? DEFAULT_CANDIDATE_BUDGET);
   const batchSize = request.candidateBatchSize ?? DEFAULT_CANDIDATE_BATCH_SIZE;
   const invalidPlans = (): CompetitionResult<Value, SchoolRenderPlan> => ({
     status: 'invalid-input',
@@ -364,7 +400,9 @@ function runCompetition<Value>(
         !plan.id.trim() ||
         (plan.searchClass !== undefined && !plan.searchClass.trim()) ||
         (plan.searchApproach !== undefined && !plan.searchApproach.trim()) ||
+        (plan.searchOrigin !== undefined && plan.searchOrigin !== 'declared' && plan.searchOrigin !== 'generated') ||
         (plan.searchPriority !== undefined && !Number.isFinite(plan.searchPriority)) ||
+        (plan.deferInitialSearch !== undefined && plan.deferInitialSearch !== true) ||
         (plan.auxiliaryAllowance !== undefined && plan.auxiliaryAllowance !== 4),
     ) ||
     available.some((plan) => plan.snapshot.section && plan.auxiliaryAllowance !== undefined) ||
@@ -386,7 +424,7 @@ function runCompetition<Value>(
   } catch {
     return invalidPlans();
   }
-  const eligible = available.filter(
+  let eligible = available.filter(
     (plan) => !context.curriculum || (plan.requiredChapters ?? []).every((chapter) => context.curriculum!.chapters.includes(chapter)),
   );
   const curriculumExcludedPlanIds = available.filter((plan) => !eligible.includes(plan)).map((plan) => plan.id);
@@ -408,36 +446,164 @@ function runCompetition<Value>(
   }
   // A scope that publishes a transferred candidate searches no competition: the one it names replays that candidate.
   const scope = activeCompetitionScope();
-  const injection = !finite && scoped && scope?.inject ? (scope.inject(scoped) ?? null) : undefined;
-  if (injection === null || (injection && !eligible.some((plan) => plan.id === injection.plan))) return invalidPlans();
+  let injection: TransferredCandidate | null | undefined = !finite && scoped && scope?.inject ? (scope.inject(scoped) ?? null) : undefined;
+  scope?.declaredPlans?.(
+    scoped,
+    eligible.map((plan) => plan.id),
+  );
+  const injectedPlan = injection?.plan;
+  if (injection === null || (injection && !eligible.some((plan) => plan.id === injectedPlan))) return invalidPlans();
+  const continuations = new Map<string, PreparedCheckedContinuation>();
+  const continuationExecution = new Map<string, NonNullable<SearchExecution['continuation']>>();
+  const continuationRefusals: { plan: string; kind: 'invalid' | 'inconclusive'; reason: string }[] = [];
+  let preparationOperations = limits.replayOperations,
+    preparationBytes = INFERENCE_MATERIALIZATION_LIMITS.encodedBytes;
+  const preparedBySnapshot = new WeakMap<
+    ProofSnapshot,
+    WeakMap<readonly CheckedFragmentData[], Extract<ReturnType<typeof prepareCheckedContinuation>, { ok: true }>>
+  >();
+  const constructionScheduling =
+    !finite &&
+    request.engine === undefined &&
+    request.candidateBatchSize === undefined &&
+    (request.teaching?.domain === 'section' || request.teaching?.domain === 'section-kind') &&
+    eligible.every((plan) => !!plan.snapshot.section);
+  const deferInitial = !finite && !constructionScheduling && request.engine === undefined && request.candidateBatchSize === undefined;
+  const schedule = (entries: readonly CompetitionPlan[]) => {
+    if (activeCompetitionScope()?.guidance === false) return [...entries].sort((a, b) => compare(a.id, b.id));
+    const ordered = constructionScheduling ? sectionCandidateSchedule(entries) : candidateSchedule(entries);
+    return deferInitial
+      ? [...ordered.filter((plan) => !plan.deferInitialSearch), ...ordered.filter((plan) => plan.deferInitialSearch)]
+      : ordered;
+  };
+  // Authenticate only the same finite set of plans the competition can search; an invalid rival does not abort its peers.
+  const toPrepare = injection ? eligible.filter((plan) => plan.id === injectedPlan) : schedule(eligible).slice(0, candidateBudget);
+  const replacements = new Map<string, CompetitionPlan>();
+  for (const plan of toPrepare) {
+    const transferred: readonly CheckedFragmentData[] | undefined =
+      injection?.snapshot && injection.snapshot.id !== plan.snapshot.id
+        ? [{ snapshot: injection.snapshot, context, outputs: [injection.candidate.root], applications: Object.values(injection.store) }]
+        : undefined;
+    const continuation: readonly CheckedFragmentData[] | undefined = transferred ?? plan.continuation;
+    if (!continuation?.length) continue;
+    if (!injection && (finite || request.engine === 'compact')) {
+      const reason = 'Checked fragment discovery requires the ordinary inference continuation path';
+      continuationRefusals.push({ plan: plan.id, kind: 'invalid', reason });
+      finite?.stops.add(reason);
+      continue;
+    }
+    let cached = preparedBySnapshot.get(plan.snapshot);
+    let checked: Extract<ReturnType<typeof prepareCheckedContinuation>, { ok: true }> | undefined = cached?.get(continuation);
+    const reused = Boolean(checked);
+    if (!checked) {
+      // One shared preparation wallet includes rejected work; it is not a fresh replay allowance per rival.
+      let bytes: number;
+      try {
+        bytes = 2 * stableKey(continuation).length;
+      } catch {
+        continuationRefusals.push({ plan: plan.id, kind: 'invalid', reason: 'Invalid fragment preparation data' });
+        continue;
+      }
+      if (preparationOperations <= 0 || bytes > preparationBytes) {
+        if (bytes > preparationBytes) preparationBytes = 0;
+        continuationRefusals.push({ plan: plan.id, kind: 'inconclusive', reason: 'Shared fragment preparation budget' });
+        continue;
+      }
+      preparationBytes -= bytes;
+      const preparationLimits = { ...limits, replayOperations: preparationOperations };
+      if (plan.auxiliaryAllowance === 4 && request.limits?.auxiliaries === undefined) preparationLimits.auxiliaries = 4;
+      const prepared = prepareCheckedContinuation(
+        { snapshot: plan.snapshot, context, rules: registry, authority, limits: preparationLimits },
+        continuation,
+      );
+      preparationOperations = Math.max(0, preparationOperations - prepared.stats.operations);
+      if (!prepared.ok) {
+        continuationRefusals.push({ plan: plan.id, kind: prepared.kind, reason: prepared.error });
+        continue;
+      }
+      const retainedBytes = 2 * stableKey(prepared.data).length;
+      const additional = Math.max(0, retainedBytes - bytes);
+      if (additional > preparationBytes) {
+        preparationBytes = 0;
+        continuationRefusals.push({ plan: plan.id, kind: 'inconclusive', reason: 'Shared fragment preparation byte budget' });
+        continue;
+      }
+      preparationBytes -= additional;
+      checked = prepared;
+      if (!cached) preparedBySnapshot.set(plan.snapshot, (cached = new WeakMap()));
+      cached.set(continuation, checked);
+    }
+    try {
+      const union = checked.snapshot.id !== plan.snapshot.id;
+      if (union && !plan.adoptSnapshot) throw Error('Fragment construction union requires family enrollment');
+      const adopted = union
+        ? plan.adoptSnapshot!(checked.snapshot)
+        : { goalPolicy: request.plans.find((original) => original.id === plan.id)!.goalPolicy };
+      const rules = plan.continuationRules?.(checked.snapshot, checked.demands) ?? plan.rules;
+      const effective = { ...plan, ...adopted, snapshot: checked.snapshot, rules };
+      replacements.set(plan.id, scoped ? scopedPlan(effective, scoped, checked.rebindings) : effective);
+      continuations.set(plan.id, checked.continuation);
+      continuationExecution.set(plan.id, {
+        manifest: 'checked-fragment-continuation-v1',
+        outputs: checked.data.outputs.length,
+        preparation: reused ? { operations: 0, applications: 0, orderedRoles: 0, fullOutputs: 0 } : checked.stats,
+      });
+      if (transferred && injection) {
+        injection = {
+          ...injection,
+          snapshot: checked.snapshot,
+          candidate: { root: checked.data.outputs[0], applications: checked.data.applications.map((app) => app.id) },
+          store: Object.fromEntries(checked.data.applications.map((app) => [app.id, app])),
+        };
+      }
+    } catch (error) {
+      continuationRefusals.push({
+        plan: plan.id,
+        kind: 'invalid',
+        reason: error instanceof Error ? error.message : 'Invalid continuation context',
+      });
+    }
+  }
+  const refused = new Set(continuationRefusals.map((item) => item.plan));
+  available = available.filter((plan) => !refused.has(plan.id)).map((plan) => replacements.get(plan.id) ?? plan);
+  eligible = eligible.filter((plan) => !refused.has(plan.id)).map((plan) => replacements.get(plan.id) ?? plan);
   const declaredObjective = createCompetitionObjective(request, available, context);
   if (finite)
     resolveFiniteObjective(finite, request as CompetitionRequest<unknown, SchoolContinuationPolicy | undefined>, declaredObjective);
   const completeObjective = finite ? memoizeFiniteObjective(declaredObjective) : declaredObjective;
-  const scheduled = candidateSchedule(eligible);
-  const plans = injection ? eligible.filter((plan) => plan.id === injection.plan) : scheduled.slice(0, candidateBudget);
+  const scheduled = schedule(eligible);
+  // A refused lane must not promote an unprepared continuation from beyond the original bounded schedule.
+  const plans = toPrepare.filter((plan) => !refused.has(plan.id)).map((plan) => replacements.get(plan.id) ?? plan);
   const attempts: CompetitionAttempt<SchoolRenderPlan>[] = [];
+  const completedSessionPlans = new Set<string>();
   const remaining = { ...limits };
   const ruleCheckMemo = createRuleCheckMemo(registry, context);
   let retainedWorkspace: InferenceWorkspace | undefined;
-  const classes = new Set(plans.map((plan) => plan.searchClass ?? 'unclassified')).size;
-  // The schedule samples distinct approaches first. Reserve work by technique, rather
-  // than dividing it by every approach signature: otherwise a broad inventory can
-  // starve every closure. Later batches recycle unused work within the same envelope.
-  // Size the initial section allocation from up to two available plans per active technique, inside the same wallet.
-  // Only admitted plans within the caller's candidate budget contribute; canonical order and explicit batches stay authoritative.
-  const initialSlots =
-    request.engine === undefined &&
-    request.candidateBatchSize === undefined &&
-    (request.teaching?.domain === 'section' || request.teaching?.domain === 'section-kind') &&
-    plans.every((plan) => !!plan.snapshot.section)
-      ? sectionInitialSlots(plans)
-      : classes;
-  const firstRound = Math.min(plans.length, Math.max(batchSize, initialSlots));
+  const initiallySupported = deferInitial ? plans.filter((plan) => !plan.deferInitialSearch) : plans;
+  const initialPlans = initiallySupported.length ? initiallySupported : plans;
+  const classes = new Set(initialPlans.map((plan) => plan.searchClass ?? 'unclassified')).size;
+  // Boundary construction families share the initial tranche; terminal techniques rotate inside each family.
+  // This spends the same wallet and retains the existing technique breadth ceiling. Explicit experiments keep their batches.
+  const initialSlots = constructionScheduling ? sectionConstructionSlots(plans) : classes;
+  // Open programs spend the initial wallet on distinct mathematical techniques. A formula
+  // sibling must not reduce each technique's first allowance merely to fill a legacy batch;
+  // a pair of rival construction worlds still receives its initial opportunity.
+  const openPrograms = !finite && request.candidateBatchSize === undefined && initialPlans.every((plan) => plan.language === 'goal-graph');
+  const firstRound = Math.min(initialPlans.length, openPrograms ? Math.max(2, initialSlots) : Math.max(batchSize, initialSlots));
   if (injection) {
     const plan = plans[0];
+    if (!plan) return invalidPlans();
     try {
-      const allocatedLimits = Object.freeze(searchLimits(injection.limits, plan.snapshot));
+      const transferredLimits = searchLimits(injection.limits, plan.snapshot);
+      const allocatedLimits = Object.freeze({
+        ...transferredLimits,
+        auxiliaries: Math.min(
+          transferredLimits.auxiliaries,
+          plan.auxiliaryAllowance === 4 && request.limits?.auxiliaries === undefined ? 4 : limits.auxiliaries,
+        ),
+        goalCorners: Math.min(transferredLimits.goalCorners, limits.goalCorners),
+        depth: Math.min(transferredLimits.depth, limits.depth),
+      });
       const checked = replay(plan.snapshot, injection.candidate, injection.store, registry, allocatedLimits, authority, {
         context,
         goalPolicy: plan.goalPolicy,
@@ -451,7 +617,7 @@ function runCompetition<Value>(
         allocatedLimits,
         found: {
           status: 'proved',
-          renderPlan: buildSchoolRenderPlan(plan.snapshot, checked.proof, plan.rules, {
+          renderPlan: buildSchoolRenderPlan(plan.snapshot, checked.proof, registry, {
             policy: plan.renderPolicy ?? renderPolicy,
             schoolPresentation: request.schoolPresentation,
           }),
@@ -461,7 +627,11 @@ function runCompetition<Value>(
           stats: { proposals: 0, combinations: 0, expansions: 0, goals: 0, applications: 0, facts: 0, discarded: 0, caps: [], pruned: [] },
           search: 'bounded',
         },
-        execution: Object.freeze({ ruleIds: Object.freeze(plan.rules.map((rule) => rule.id)), producers: plan.producers ?? 'all' }),
+        execution: Object.freeze({
+          ruleIds: Object.freeze(plan.rules.map((rule) => rule.id)),
+          producers: plan.producers ?? 'all',
+          ...(continuationExecution.has(plan.id) ? { continuation: continuationExecution.get(plan.id) } : {}),
+        }),
       });
     } catch {
       return { status: 'invalid-input', reason: 'replay', attempts: [], stats: aggregate([]) };
@@ -478,7 +648,7 @@ function runCompetition<Value>(
     );
   } else
     for (let start = 0; start < plans.length;) {
-      if (attempts.length && ADDITIVE_LIMITS.some((key) => remaining[key] <= 0)) break;
+      if (!activeCompetitionScope()?.session && attempts.length && ADDITIVE_LIMITS.some((key) => remaining[key] <= 0)) break;
       const end = Math.min(start + batchSize, start < firstRound ? firstRound : plans.length);
       const batch = plans.slice(start, end),
         pool = { ...remaining };
@@ -488,7 +658,11 @@ function runCompetition<Value>(
         if (plan.snapshot.section) allocatedLimits.goalCorners = Math.min(limits.goalCorners, plan.snapshot.section.goalCorners.length);
         if (plan.auxiliaryAllowance === 4 && request.limits?.auxiliaries === undefined) allocatedLimits.auxiliaries = 4;
         for (const key of ADDITIVE_LIMITS)
-          allocatedLimits[key] = Math.min(MAX_PROPOSAL_ALLOWANCE, Math.floor(pool[key] / divisor) + (index < pool[key] % divisor ? 1 : 0));
+          if (!activeCompetitionScope()?.session)
+            allocatedLimits[key] = Math.min(
+              MAX_PROPOSAL_ALLOWANCE,
+              Math.floor(pool[key] / divisor) + (index < pool[key] % divisor ? 1 : 0),
+            );
         if (plan.proposalAllowance !== undefined && request.limits?.proposals === undefined) {
           // Legacy recipe-sized default allowances remain explicit per-plan budget extensions;
           // an explicitly requested proposal quota never grows.
@@ -499,37 +673,108 @@ function runCompetition<Value>(
         Object.freeze(allocatedLimits);
         // Default section searches retain their existing archive policy. Explicit engine comparisons
         // start each inference plan from its original source, without donating another plan's archive.
-        const defaultInference = request.engine === undefined && !!plan.snapshot.section;
-        if (!defaultInference || !retainedWorkspace?.matches(plan.snapshot, context, registry, authority)) retainedWorkspace = undefined;
-        const workspace = defaultInference
-          ? (retainedWorkspace ?? createInferenceWorkspace(plan.snapshot, context, registry, authority))
-          : request.engine === 'inference'
-            ? createInferenceWorkspace(plan.snapshot, context, registry, authority)
-            : undefined;
-        const found = search({
-          workspace,
-          ...(request.engine === undefined
-            ? {
-                retainWorkspace: (finished: InferenceWorkspace) => {
-                  retainedWorkspace = finished;
+        const reuseInference = request.engine === undefined && !!plan.snapshot.section;
+        const defaultInference = request.engine === undefined && (reuseInference || plan.language === 'goal-graph');
+        if (continuations.has(plan.id) || !reuseInference || !retainedWorkspace?.matches(plan.snapshot, context, registry, authority))
+          retainedWorkspace = undefined;
+        const makeWorkspace = () =>
+          defaultInference
+            ? (retainedWorkspace ?? createInferenceWorkspace(plan.snapshot, context, registry, authority))
+            : request.engine === 'inference' || continuations.has(plan.id)
+              ? createInferenceWorkspace(plan.snapshot, context, registry, authority)
+              : undefined;
+        const workspace = activeCompetitionScope()?.session ? undefined : makeWorkspace();
+        let found: SearchResult<SchoolRenderPlan>;
+        try {
+          const searchRequest = {
+            ...(activeCompetitionScope()?.session
+              ? { prolongedWork: true as const, onResidentCapacity: () => activeCompetitionScope()?.session?.pauseForCapacity() }
+              : {}),
+            workspace,
+            ...(continuations.has(plan.id) ? { preparedContinuation: continuations.get(plan.id) } : {}),
+            ...(reuseInference
+              ? {
+                  retainWorkspace: (finished: InferenceWorkspace) => {
+                    retainedWorkspace = finished;
+                  },
+                }
+              : {}),
+            snapshot: plan.snapshot,
+            rules: plan.rules,
+            ruleCheckMemo,
+            goal: plan.goal,
+            completeObjective,
+            planId: plan.id,
+            goalPolicy: plan.goalPolicy,
+            authority,
+            context,
+            ...(request.finalize ? { retainGoals: true } : {}),
+            renderPolicy: plan.renderPolicy ?? renderPolicy,
+            schoolPresentation: request.schoolPresentation,
+            limits: allocatedLimits,
+            producers: plan.producers,
+          };
+          const session = activeCompetitionScope()?.session;
+          if (session) {
+            const key = stableKey([
+              competitionIdentity(request),
+              request.context,
+              plan.id,
+              plan.snapshot,
+              allocatedLimits,
+              plan.goalPolicy.id,
+              plan.renderPolicy?.id,
+              plan.rules.map((rule) => [
+                rule.id,
+                rule.revision,
+                rule.discovery?.kind === 'finite-demands' ? rule.discovery.demands : undefined,
+              ]),
+            ]);
+            const resumed = session.advance(key, function* () {
+              const job = createSearchJob({
+                ...searchRequest,
+                workspace: makeWorkspace(),
+                publicationClass: (goal) => {
+                  try {
+                    const printed = request.finalize?.(plan, goal.proof, goal.renderPlan);
+                    return (request.gaps?.(printed)?.length ?? 0) ? 'incomplete' : 'complete';
+                  } catch {
+                    return 'rejected';
+                  }
                 },
+              });
+              for (;;) {
+                const final = job.resume(1);
+                if (final) return final;
+                yield job.current?.();
               }
-            : {}),
-          snapshot: plan.snapshot,
-          rules: plan.rules,
-          ruleCheckMemo,
-          goal: plan.goal,
-          completeObjective,
-          planId: plan.id,
-          goalPolicy: plan.goalPolicy,
-          authority,
-          context,
-          ...(request.finalize ? { retainGoals: true } : {}),
-          renderPolicy: plan.renderPolicy ?? renderPolicy,
-          schoolPresentation: request.schoolPresentation,
-          limits: allocatedLimits,
-          producers: plan.producers,
-        });
+            });
+            if (session.isComplete(key)) completedSessionPlans.add(plan.id);
+            if (!resumed) continue;
+            found = resumed;
+          } else found = search(searchRequest);
+        } catch (error) {
+          if (!continuations.has(plan.id) || !(error instanceof Error) || !error.message.startsWith('Invalid fragment continuation:'))
+            throw error;
+          const bounded = /capacity|budget/.test(error.message);
+          continuationRefusals.push({ plan: plan.id, kind: bounded ? 'inconclusive' : 'invalid', reason: error.message });
+          found = {
+            status: 'not-found',
+            reason: bounded ? 'budget' : 'pruned',
+            store: {},
+            stats: {
+              proposals: 0,
+              combinations: 0,
+              expansions: 0,
+              goals: 0,
+              applications: 0,
+              facts: 0,
+              discarded: 0,
+              caps: [],
+              pruned: bounded ? [] : ['incompatible-producers'],
+            },
+          };
+        }
         attempts.push({
           id: plan.id,
           searchClass: plan.searchClass,
@@ -541,6 +786,7 @@ function runCompetition<Value>(
             ruleIds: Object.freeze(plan.rules.map((rule) => rule.id)),
             producers: plan.producers ?? 'all',
             ...(plan.planning ? { planning: plan.planning } : {}),
+            ...(continuationExecution.has(plan.id) ? { continuation: continuationExecution.get(plan.id) } : {}),
           }),
         });
         for (const key of ADDITIVE_LIMITS) remaining[key] = Math.max(0, remaining[key] - found.stats[key]);
@@ -548,14 +794,29 @@ function runCompetition<Value>(
       start = end;
     }
   const candidates: CandidateAccounting = Object.freeze({
+    ...(continuationRefusals.length ? { continuationRefusals: Object.freeze(continuationRefusals) } : {}),
+    ...(continuations.size || continuationRefusals.length
+      ? {
+          continuationPreparation: {
+            limits: { operations: limits.replayOperations, bytes: INFERENCE_MATERIALIZATION_LIMITS.encodedBytes },
+            used: {
+              operations: limits.replayOperations - preparationOperations,
+              bytes: INFERENCE_MATERIALIZATION_LIMITS.encodedBytes - preparationBytes,
+            },
+          },
+        }
+      : {}),
     scheduling: {
+      ...(deferInitial && eligible.some((plan) => plan.deferInitialSearch)
+        ? { deferredInitialPlanIds: eligible.filter((plan) => plan.deferInitialSearch).map((plan) => plan.id) }
+        : {}),
       manifest: 'construction-first-slices-v1' as const,
       activeWorkspaceLimit: 1 as const,
       finalReplayOperations: limits.replayOperations,
       pendingFamilies: [
         ...new Map(
           scheduled
-            .slice(attempts.length)
+            .filter((plan) => !attempts.some((attempt) => attempt.id === plan.id))
             .filter(
               (plan) =>
                 plan.snapshot.section &&
@@ -574,11 +835,35 @@ function runCompetition<Value>(
     available: eligible.length,
     ...(curriculumExcludedPlanIds.length ? { curriculumExcludedPlanIds } : {}),
     attempted: attempts.length,
-    completed: attempts.length,
+    completed: activeCompetitionScope()?.session ? completedSessionPlans.size : attempts.length,
     budget: candidateBudget,
     batchSize,
     capHit: attempts.length < eligible.length,
-    unsearchedPlanIds: Object.freeze(scheduled.slice(attempts.length).map((plan) => plan.id)),
+    unsearchedPlanIds: Object.freeze(
+      scheduled.filter((plan) => !attempts.some((attempt) => attempt.id === plan.id)).map((plan) => plan.id),
+    ),
   });
-  return finalizeCompetition(request, { plans, context, attempts, candidates, completeObjective, finite, observer: harnessObserver });
+  const history = attempts.flatMap((attempt) => (attempt.found.objectiveObservation ? [attempt.found.objectiveObservation] : []));
+  const historicalUnmeasured = history.some((entry) => entry.unmeasured);
+  const historicalUnknown = [...new Set(history.flatMap((entry) => entry.unknown))].sort(compare);
+  const finalObjective =
+    completeObjective && historicalUnmeasured
+      ? {
+          ...completeObjective,
+          measurement: () => ({
+            ...(completeObjective.measurement?.() ?? { rated: 0, measured: 0, unmeasured: 0, rejected: 0, unknown: [] }),
+            historicalUnmeasured,
+            historicalUnknown,
+          }),
+        }
+      : completeObjective;
+  return finalizeCompetition(request, {
+    plans,
+    context,
+    attempts,
+    candidates,
+    completeObjective: finalObjective,
+    finite,
+    observer: harnessObserver,
+  });
 }

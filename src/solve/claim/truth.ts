@@ -1,6 +1,7 @@
 import { squarePolarFrame, squareBipyramidFaces, squareBipyramidEdges, supportingSquareFans } from '../../geometry/squareBipyramid';
 import { certifiesPolygonPartition } from './polygonPartitions';
-import { definitionRefs } from '../../model/definitions';
+import { definitionParents } from '../definitions/declarations';
+export { definitionParents } from '../definitions/declarations';
 import { readPlaneRef, resolvePlaneDef } from '../../model/planeRef';
 import { planeDependencies, planeReference, validPlaneRecord } from './planes';
 import { convexHullFaces } from '../../geometry/hull';
@@ -12,31 +13,6 @@ import { vAdd, vCentroid, vCross, vDot, vEq, vIsZero, vLenSq, vMid, vParallel, v
 import type { Claim, ClaimPattern, PointDefinition, ProofSnapshot } from './types';
 import { canonicalSurfaceTerms, factKey, stableKey } from './identity';
 
-export function definitionParents(definition: PointDefinition): readonly string[] {
-  switch (definition.kind) {
-    case 'authored-intersection':
-      return definitionRefs(definition.definition);
-    case 'parallel-plane-intersection':
-      return [definition.through, ...definition.direction, ...definition.plane];
-    case 'face-center':
-      return definition.refs;
-    case 'line-intersection':
-      return [...definition.first, ...definition.second];
-    case 'parallel-intersection':
-      return [definition.through, ...definition.direction, ...definition.carrier];
-    case 'translation':
-      return [definition.origin, definition.from, definition.to];
-    case 'fixed':
-      return [];
-    case 'midpoint':
-    case 'division':
-      return [definition.a, definition.b];
-    case 'foot-line':
-      return [definition.point, ...definition.line];
-    case 'foot-plane':
-      return [definition.point, ...definition.plane];
-  }
-}
 /** Exact realization of the two authored meanings, without regularity or metric premises. */
 export function faceCentrePosition(
   definition: Extract<PointDefinition, { kind: 'face-center' }>['definition'],

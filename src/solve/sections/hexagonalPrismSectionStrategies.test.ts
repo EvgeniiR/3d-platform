@@ -17,6 +17,7 @@ import { createSectionRenderPolicy } from './renderPolicy';
 import { prepareSection } from './prepare';
 import { SECTION_AREA_PLANNERS, SECTION_KIND_PLANNERS, SECTION_RULES } from './registry';
 import { solvePreparedSection } from './solve';
+import { hexagonalPrismContourTeachingModel } from './hexagonalPrismTeaching';
 import { sectionTeachingModel } from './teachingModel';
 
 afterEach(() => setAppLocale('ru'));
@@ -97,6 +98,26 @@ describe('opposite-edge section of a regular hexagonal prism', () => {
       { context: prepared.context, goalPolicy: sectionGoalPolicy(snapshot, prepared.context) },
     );
     if (!replayed.ok) throw Error(replayed.error);
+    const prefix = hexagonalPrismContourTeachingModel(snapshot, replayed.proof);
+    expect(prefix?.stages).toHaveLength(2);
+    const owned = prefix!.stages.flatMap((stage) => stage.applications);
+    expect(new Set(owned).size).toBe(owned.length);
+    const reversed = hexagonalPrismContourTeachingModel(snapshot, {
+      ...replayed.proof,
+      applications: [...replayed.proof.applications].reverse(),
+    });
+    expect(reversed?.stages.map((stage) => new Set(stage.applications))).toEqual(
+      prefix!.stages.map((stage) => new Set(stage.applications)),
+    );
+    const boundary = replayed.proof.applications.find((app) => app.rule === 'section.boundary')!;
+    const ancestors = new Set<string>();
+    const collect = (app: Application) => {
+      if (ancestors.has(app.id)) return;
+      ancestors.add(app.id);
+      app.premises.forEach((ref) => collect(apps.get(ref.app)!));
+    };
+    collect(boundary);
+    expect(new Set(owned)).toEqual(ancestors);
     // Independent baseline: the projected base is a regular hexagon; its height share
     // gives S² = 9a²(3a²+h²)/4, without section coordinates or solver output.
     const a2 = radSquare(parseExact(a)),
@@ -107,6 +128,7 @@ describe('opposite-edge section of a regular hexagonal prism', () => {
       setAppLocale(locale);
       const printed = renderSectionSolution(snapshot, replayed.proof, SECTION_RULES, recipe, createSectionRenderPolicy([snapshot]));
       expect(printed.solution.steps.length).toBeGreaterThan(0);
+      expect(Object.values(printed.rendered.diagnostics).flat()).toHaveLength(replayed.proof.applications.length);
       const definitions = printed.solution.steps.flatMap((step) => step.definedPoints ?? (step.defines ? [step.defines] : []));
       expect(new Set(definitions).size).toBe(definitions.length);
       for (const step of printed.solution.steps) {
@@ -126,13 +148,33 @@ describe('opposite-edge section of a regular hexagonal prism', () => {
     expect(outcome.proof.quality!.cost).toBeLessThanOrEqual(replayed.proof.quality!.cost);
     expect(
       outcome.proof.applications.some((app) =>
-        ['section.area-fan', 'section.area-projection', 'section.area-trapezoid-strip'].includes(app.rule),
+        ['section.area-fan', 'section.area-projection', 'section.area-trapezoid-strip', 'section.area-partition'].includes(app.rule),
       ),
     ).toBe(true);
     const model = sectionTeachingModel(outcome.snapshot, outcome.proof);
     if (model) expect(model.stages.length).toBeLessThanOrEqual(10);
     expect(new Set(Object.values(outcome.rendered.diagnostics).flat())).toEqual(new Set(outcome.proof.applications.map((app) => app.id)));
     expect(outcome.solution.steps.length).toBeLessThanOrEqual(10);
+    const selected = prepared.plans.find((plan) => plan.recipe.id === outcome.planId)!;
+    for (const locale of ['ru', 'en'] as const) {
+      setAppLocale(locale);
+      const displayed = renderSectionSolution(
+        outcome.snapshot,
+        outcome.proof,
+        SECTION_RULES,
+        selected.recipe,
+        createSectionRenderPolicy([outcome.snapshot]),
+      );
+      expect(displayed.solution.steps.length).toBeLessThanOrEqual(10);
+      expect(displayed.gaps).toEqual([]);
+      expect(Object.values(displayed.rendered.diagnostics).flat()).toHaveLength(outcome.proof.applications.length);
+      for (const step of displayed.solution.steps) {
+        expect(step.lines.reduce((sum, line) => sum + line.split('\\\\').length, 0)).toBeLessThanOrEqual(9);
+        expect(step.note!.length).toBeLessThanOrEqual(340);
+        step.lines.forEach((line) => expect(() => renderToString(line, { throwOnError: true })).not.toThrow());
+        if (locale === 'en') expect(step.title + step.note).not.toMatch(/[А-Яа-яЁё]/);
+      }
+    }
     expect(outcome.squaredArea.terms.length).toBeGreaterThan(0);
     expect(radEq(outcome.squaredArea, expected)).toBe(true);
   });

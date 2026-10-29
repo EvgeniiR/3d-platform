@@ -15,7 +15,7 @@ import type { SupportedExplorationLanguage } from './explorationProtocol';
 import { progressTask } from './solutionProgress.testSupport';
 import { nativeIntent, nativeMatchingView, nativeProgress, nativeProgressState } from './solutionProgress.native.testSupport';
 import type { SchoolProofExplorationView } from './explorationProtocol';
-import { areaGoal } from './explorationSchoolProof.testSupport';
+import { areaGoal, handle, schoolIntent, schoolView } from './explorationSchoolProof.testSupport';
 import {
   captureSolutionSource,
   captureWalkthroughProgress,
@@ -105,7 +105,7 @@ function Harness() {
     onRecheckArgument: recheckArgument,
     ordinaryError,
     onRetryOrdinary: retryOrdinary,
-    exploration,
+    exploration: { ...exploration },
     explorationOpen: opened,
     selected,
     onSelected: (next) => {
@@ -270,6 +270,50 @@ it('adopts a freshly selected native argument only after the independent active 
   expect(state.solutionProgress?.exploration).toEqual(active);
   expect(state.solutionProgress?.walkthrough?.selection).toEqual({ kind: 'exploration', exploration: chosen });
   expect(vi.mocked(useSolutionExploration).mock.calls.every(([request]) => request === null)).toBe(true);
+});
+
+it.each(['identical', 'different'] as const)('uses one fresh school recovery for %s selected and active histories', async (mode) => {
+  const chosen = schoolIntent();
+  delete chosen.activeGoal;
+  const active = mode === 'identical' ? structuredClone(chosen) : schoolIntent(1);
+  const original = schoolView({ status: mode === 'identical' ? 'complete' : 'ready', choices: [] });
+  const view = {
+    ...original,
+    activeGoal: active.activeGoal ? original.activeGoal : undefined,
+    history: active.history.map((event, index) => ({ ...event, state: handle('state', `restored-${index}`) })),
+  } as SchoolProofExplorationView;
+  const disclosure = { ...state, solved: true, revealed: 1, hideAnswer: true, activeStepId: 'first', walkthrough: 'card' as const };
+  state.solutionProgress = {
+    ...state.solutionProgress!,
+    exploration: active,
+    surface: 'walkthrough',
+    walkthrough: captureWalkthroughProgress(disclosure, proof(), { kind: 'exploration', exploration: chosen }),
+  };
+  const saved = structuredClone(state.solutionProgress);
+  Object.assign(exploration, { key: 'current', status: 'supported', restoring: true, view });
+  published = proof();
+  await render();
+  expect(controller.restoring).toBe(true);
+  expect(selected).toBeNull();
+  expect(state.solved).toBe(false);
+  Object.assign(exploration, { restoring: false });
+  await render();
+  expect(controller.restoring).toBe(true); // An active prefix alone cannot authorize the selected lesson.
+  expect(selected).toBeNull();
+  const receipt = { binding: view.binding, state: handle('state', 'independent-selected'), solution: proof(), evidence: {}, automatic: [] };
+  Object.assign(exploration, { restoredSelection: receipt, key: 'earlier-source' });
+  await render();
+  expect(controller.restoring).toBe(true);
+  expect(selected).toBeNull();
+  Object.assign(exploration, { key: 'current' });
+  await render();
+  expect(controller.restoring).toBe(false);
+  expect(selected?.solution).toBe(receipt.solution);
+  expect(selected?.intent).toEqual(chosen);
+  expect(state).toMatchObject({ solved: true, revealed: 1, hideAnswer: true });
+  expect(state.solutionProgress?.exploration).toEqual(saved.exploration);
+  expect(exploration.view).toBe(view);
+  expect(vi.mocked(useSolutionExploration)).not.toHaveBeenCalled();
 });
 
 it('keeps an ordinary proof and native prefix pending through a proof failure, then restores both after fresh checks', async () => {

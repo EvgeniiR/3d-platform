@@ -270,10 +270,11 @@ function createIndex(base: ProofSnapshot): StructuralIndex {
 }
 
 function buildState(base: ProofSnapshot, structure: ReturnType<typeof figureStructure>, resolve: (id: PointId) => V3 | null): State {
-  const given = Object.entries(base.points)
-    .filter(([, record]) => record.origin === 'given')
-    .map(([id]) => id)
-    .sort(compare);
+  // Every admitted world has its own domain. Owned auxiliaries are real points
+  // here; virtual proposals alone may alias an existing position.
+  const admitted = Object.keys(base.points).sort(
+    (a, b) => Number(base.points[a].origin === 'auxiliary') - Number(base.points[b].origin === 'auxiliary') || compare(a, b),
+  );
   const ids: PointId[] = [],
     pos: V3[] = [],
     slot = new Map<PointId, number>(),
@@ -286,7 +287,7 @@ function buildState(base: ProofSnapshot, structure: ReturnType<typeof figureStru
     pos.push(at);
     byPosition.set(stableKey(at), id);
   };
-  for (const id of given) {
+  for (const id of admitted) {
     const at = resolve(id);
     if (at) add(id, at);
   }

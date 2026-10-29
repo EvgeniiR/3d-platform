@@ -8,7 +8,7 @@ import type { SlotValue, SolutionMethod, TaskKind } from '../solve/types';
 import type { StoredSolutionProgress } from './solutionProgressTypes';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 30 as const;
+export const DOCUMENT_VERSION = 34 as const;
 
 /**
  * What the central column shows. How many panels is a separate question, `withFigure`.
@@ -250,7 +250,7 @@ export type SceneSyncState =
   | 'failed';
 
 /** One and the same envelope for IndexedDB, a file and the cloud. */
-export interface DocumentEnvelope {
+export interface DocumentEnvelope<Payload = DocumentState> {
   envelope: 'stereometry-envelope';
   version: 1;
   documentId: string;
@@ -260,7 +260,7 @@ export interface DocumentEnvelope {
   source: DocumentSource;
   /** Authored title; an empty value is displayed through `documentDisplayTitle`. */
   title: string;
-  payload: DocumentState;
+  payload: Payload;
   /**
    * The content is written in a format this version cannot open. Set on read and not stored:
    * such a record cannot be opened, but it must not be lost either — it stays visible and
@@ -270,6 +270,9 @@ export interface DocumentEnvelope {
   /** The synchronisation state; set by the local layer on read. */
   sync?: SceneSyncState;
 }
+
+/** Raw unreadable records remain exportable, while valid reads expose normalized documents. */
+export type ReadDocumentEnvelope = DocumentEnvelope | (DocumentEnvelope<unknown> & { incompatible: true });
 
 export function createDocumentId(): string {
   try {

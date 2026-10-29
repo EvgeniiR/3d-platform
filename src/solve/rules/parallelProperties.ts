@@ -1,3 +1,4 @@
+import { incrementalPositions } from './positionInverse';
 /** Direction evidence remains a consumed theorem hypothesis, including signed scale relations. */
 import { radIsZero } from '../../math/rad';
 import { canonicalLine, compare, factKey, stableKey } from '../claim/identity';
@@ -20,6 +21,7 @@ export function parallelEvidence(facts: readonly Claim[], first: LineRef, second
 
 export const regularParallelChords = makeRule({
   id: 'regular.parallel-chords',
+  theorem: { inverse: incrementalPositions },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -53,6 +55,15 @@ export const regularParallelChords = makeRule({
 
 export const parallelTransitive = makeRule({
   id: 'parallel.transitive',
+  theorem: {
+    inverse: incrementalPositions,
+    outputKinds: ['parallel-directions'],
+    reads: ['parallel-directions', 'directed-scale', 'equal-directed-segments'],
+    outputs: (binding) => {
+      return [{ kind: 'parallel-directions', first: binding.first, second: binding.second }];
+    },
+    dependencies: (binding) => ({ points: [...binding.first, ...binding.via, ...binding.second], planes: [] }),
+  },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 1,

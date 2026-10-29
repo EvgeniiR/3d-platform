@@ -4,7 +4,7 @@ import { trRich } from './trRich';
 
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button, Segmented } from './atoms';
-import type { DocumentEnvelope } from '../app/document';
+import type { ReadDocumentEnvelope as DocumentEnvelope } from '../app/document';
 import type { SceneOverwriteToken } from '../app/repository';
 import { chooseShareKind, defaultShareKind, type ShareKind } from '../app/share';
 import type { IncomingShareState } from '../app/share';

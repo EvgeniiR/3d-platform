@@ -108,6 +108,17 @@ function compactable(app: Application, consumed: ReadonlyMap<string, ReadonlySet
   return app.rule === 'metric.pythagoras' || app.rule === 'square.midpoint-radius';
 }
 
+/** A right inscribed angle and its immediate Pythagorean calculation share a planar paragraph. */
+export function compactInscribedPythagoras(app: Application, applications: readonly Application[]): boolean {
+  return (
+    app.binding.kind === 'metric.pythagoras' &&
+    app.premises.some((ref) => {
+      const producer = applications.find((member) => member.id === ref.app);
+      return producer?.binding.kind === 'regular.inscribed-right-angle' && producer.outputs[ref.output].kind === 'orthogonal-directions';
+    })
+  );
+}
+
 /** The most rows a step may print. */
 const STEP_ROWS = 9;
 

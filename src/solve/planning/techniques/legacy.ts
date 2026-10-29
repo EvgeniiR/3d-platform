@@ -7,7 +7,7 @@ export type PlanTier = 'primary' | 'fallback';
 
 /** `goal.*` plans are the general fallbacks; recipes and `technique.*` plans are primary. The suffix of an alternative is ignored. */
 export function planTier(id: string): PlanTier {
-  return id.startsWith('goal.') ? 'fallback' : 'primary';
+  return id.startsWith('goal.') || id.startsWith('technique.goal.') ? 'fallback' : 'primary';
 }
 
 let disabled: ReadonlySet<string> | undefined;

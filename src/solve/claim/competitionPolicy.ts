@@ -1,10 +1,10 @@
 /** Shared objective enrollment, global value agreement, ranking and publication for every collector. */
 import { observePhase, observeProofEvent } from '../observation';
-import { activeCompetitionScope, competitionKey } from './competitionScope';
-import { compare, stableKey } from './identity';
+import { activeCompetitionScope, competitionIdentity } from './competitionScope';
+import { compare, immutable, stableKey } from './identity';
 import { finiteInterruption, finiteReplayInterruption } from './finiteCompetition';
 import { compareProofRank, objectiveRejection } from './ranking';
-import { replay } from './replay';
+import { replay, replayOrdinaryAcyclicProgram } from './replay';
 import { enrolledObjective } from './teachingEnrollment';
 import { proofSemanticSignature } from './proofQuality';
 import type {
@@ -198,7 +198,7 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
     return {
       status: 'not-found',
       reason:
-        candidates.capHit || stats.caps.length || finite?.stops.size
+        candidates.capHit || stats.caps.length || finite?.stops.size || attempts.some(({ execution }) => execution?.planning?.capHit)
           ? 'budget'
           : rejected.length
             ? 'presentation'
@@ -220,7 +220,10 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
   const agreedValue = values[0];
   if (agreedValue === null || values.some((value) => value === null || !equalValues(value, agreedValue)))
     return { status: 'invalid-input', reason: 'inconsistent-plans', attempts: observedAttempts(), stats, candidates };
-  const poolOf = (attempts: readonly ProvedAttempt<Plan>[]): CompetitionPool<Plan> =>
+  const poolOf = (
+    attempts: readonly ProvedAttempt<Plan>[],
+    rankOf?: (attempt: ProvedAttempt<Plan>) => NonNullable<CompetitionPool<Plan>['candidates'][number]['rank']>,
+  ): CompetitionPool<Plan> =>
     Object.freeze({
       context,
       registry,
@@ -235,6 +238,7 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
             proof: attempt.found.proof,
             renderPlan: attempt.found.renderPlan,
             limits: attempt.allocatedLimits,
+            ...(rankOf ? { rank: Object.freeze(rankOf(attempt)) } : {}),
             ...(request.finalize ? { finalize: () => request.finalize!(plan, attempt.found.proof, attempt.found.renderPlan) } : {}),
           });
         }),
@@ -292,7 +296,9 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
     const rank = completeRanks.get(attempt);
     return rank && 'cost' in rank && rank.measured === false;
   }).length;
-  const controlFallback = objective?.incomplete === 'control-pool' && (unpricedRetained > 0 || (ledger?.unmeasured ?? 0) > 0);
+  const controlFallback =
+    objective?.incomplete === 'control-pool' &&
+    (unpricedRetained > 0 || (ledger?.unmeasured ?? 0) > 0 || ledger?.historicalUnmeasured === true);
   const signatureOf = (attempt: ProvedAttempt<Plan>) => {
     const rank = completeRanks.get(attempt);
     return (!controlFallback && rank && 'signature' in rank ? rank.signature : undefined) ?? semantic(attempt);
@@ -324,7 +330,15 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
   );
   // The active scope sees the eligible candidates in final rank order, before any of them is finalized.
   const scope = activeCompetitionScope();
-  if (scope?.collect) scope.collect(poolOf(proved) as unknown as CompetitionPool, competitionKey(request.plans));
+  if (scope?.collect)
+    scope.collect(
+      poolOf(proved, (attempt) => ({
+        objective: !controlFallback && objective ? objective.id : 'base',
+        cost: score(attempt),
+        signature: signatureOf(attempt),
+      })) as unknown as CompetitionPool,
+      competitionIdentity(request),
+    );
   let finalizationAttempts = 0;
   const incomplete: { plan: string; gaps: readonly string[] }[] = [];
   let publishedGaps: { plan: string; gaps: readonly string[] } | undefined;
@@ -405,10 +419,18 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
   if (finalCheck) finite!.assertUnchanged();
   const checked = finalCheck
     ? finalCheck({ plan, found, limits: allocatedLimits, context })
-    : replay(plan.snapshot, found.candidate, found.store, registry, allocatedLimits, authority, {
-        context,
-        goalPolicy: finalGoalPolicy,
-      });
+    : (plan.proofLanguage === 'acyclic-program-v1' && !finite ? replayOrdinaryAcyclicProgram : replay)(
+        plan.snapshot,
+        found.candidate,
+        found.store,
+        registry,
+        allocatedLimits,
+        authority,
+        {
+          context,
+          goalPolicy: finalGoalPolicy,
+        },
+      );
   if (!checked.ok) {
     if (finite && finiteReplayInterruption(checked.error)) finite.stops.add(`final replay: ${checked.error}`);
     return { status: 'invalid-input', reason: 'replay', attempts: observedAttempts(), stats, candidates };
@@ -424,6 +446,28 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
     found.renderPlan.cost !== checked.proof.cost
   )
     return { status: 'invalid-input', reason: 'replay', attempts: observedAttempts(), stats, candidates };
+  let certificateProof = checked.proof;
+  if (plan.proofLanguage === 'acyclic-program-v1' && !finite) {
+    // Presentation already consumed this complete topological program. Align its
+    // retained certificate using freshly replayed records, never caller outputs.
+    const current = new Map(checked.proof.applications.map((application) => [application.id, application]));
+    const preceding = new Set<string>();
+    const ordered = found.proof.applications.map((application) => {
+      const original = current.get(application.id);
+      if (
+        !original ||
+        stableKey(original) !== stableKey(application) ||
+        preceding.has(original.id) ||
+        original.premises.some((port) => !preceding.has(port.app))
+      )
+        return undefined;
+      preceding.add(original.id);
+      return original;
+    });
+    if (ordered.length !== current.size || ordered.some((application) => !application))
+      return { status: 'invalid-input', reason: 'replay', attempts: observedAttempts(), stats, candidates };
+    certificateProof = immutable({ ...checked.proof, applications: ordered as typeof checked.proof.applications });
+  }
   if (request.finalize) observeProofEvent('final-selected-proof');
   return {
     status: 'proved',
@@ -449,6 +493,9 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
                     measured: ledger?.measured ?? proved.length - unpricedRetained,
                     unmeasured: ledger?.unmeasured ?? unpricedRetained,
                     unknown: ledger?.unknown ?? [],
+                    ...(ledger?.historicalUnmeasured
+                      ? { historicalUnmeasured: true, historicalUnknown: ledger.historicalUnknown ?? [] }
+                      : {}),
                   },
                 }
               : {}),
@@ -486,12 +533,15 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
     snapshot: plan.snapshot,
     candidate: found.candidate,
     store: found.store,
-    proof: checked.proof,
+    proof: certificateProof,
     renderPlan: found.renderPlan,
     value,
     attempts: observedAttempts(),
     stats,
     candidates,
-    search: candidates.capHit || stats.caps.length || stats.pruned.length ? 'bounded' : 'exhausted',
+    search:
+      candidates.capHit || stats.caps.length || stats.pruned.length || attempts.some(({ execution }) => execution?.planning?.capHit)
+        ? 'bounded'
+        : 'exhausted',
   };
 }

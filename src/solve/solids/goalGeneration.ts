@@ -8,10 +8,10 @@ import type { Cycle, RuleBinding, Square, Triple } from '../claim/types';
 import type { ClaimDemand } from '../planning/demandTypes';
 import { MetricSpine, lengthDemand as length, metricLine as line } from '../planning/metricDemands';
 import { appendGeneralGivens, appendGeneralHeight } from '../planning/generalMetric';
-import { definitionBox, definitionPrism } from '../rules/definitionBoxPrism';
+import { sourceDeclarationPlanes, definitionBox, definitionPrism } from '../rules/definitionBoxPrism';
 import { definitionNativeRectangle } from '../rules/nativeSolidProperties';
 import { definitionRegularBase } from '../rules/definitionRegular';
-import { appendRegularArea } from './nativeAreas';
+import { appendRegularArea, appendPyramidHeight } from './nativeAreas';
 import type { SolidRecipe, SolidStrategyInput } from './types';
 
 const polygon = (cycle: Cycle): ClaimDemand => ({ kind: 'polygon-area-sq', cycle });
@@ -43,7 +43,12 @@ function appendGoalFaceArea(s: MetricSpine, cycle: Cycle): boolean {
       return true;
     }
   }
-  const binding = { kind: 'definition.regular-base' as const, source: 'figure' as const, cycle };
+  const binding = {
+    kind: 'definition.regular-base' as const,
+    source: 'figure' as const,
+    cycle,
+    planes: sourceDeclarationPlanes(s.snapshot),
+  };
   if (definitionRegularBase.check(s.snapshot, binding, [])) {
     s.add(binding);
     return appendRegularArea(s, cycle);
@@ -79,12 +84,12 @@ function heightCandidates(s: MetricSpine, cycle: Cycle): readonly { apex: string
     const apex = f.kind === 'regular-pyramid' ? f.apex : f.vertices.find((p) => !cycle.includes(p))!,
       foot = s.centre(cycle);
     s.add({ kind: 'pyramid.height-direction', apex, centre: foot, base: plane }, [{ kind: 'polygon-centre', point: foot, cycle }]);
-    if (f.kind === 'regular-pyramid' && !s.pyramidHeight(foot)) return [];
+    if (f.kind === 'regular-pyramid' && !appendPyramidHeight(s, foot)) return [];
     if (!s.ensureLength(apex, foot)) return [];
     return [{ apex, foot, plane }];
   }
   for (const rule of [definitionBox, definitionPrism]) {
-    const binding = { kind: rule.id, source: 'figure' } as RuleBinding,
+    const binding = { kind: rule.id, source: 'figure', planes: sourceDeclarationPlanes(s.snapshot) } as RuleBinding,
       checked = rule.check(s.snapshot, binding, []);
     if (!checked) continue;
     s.add(binding);
@@ -114,7 +119,11 @@ export function generateSolidGoals(input: SolidStrategyInput, limits = { candida
       candidates.push(r ? { ...r, argument: 'native-face-sum' } : null);
     } else candidates.push(null);
   } else {
-    const declared = definitionOctahedron.check(base, { kind: 'definition.octahedron', source: 'figure' }, []);
+    const declared = definitionOctahedron.check(
+      base,
+      { kind: 'definition.octahedron', source: 'figure', planes: sourceDeclarationPlanes(base) },
+      [],
+    );
     for (const shape of declared?.outputs ?? []) {
       if (shape.kind !== 'square') continue;
       const equator = shape.cycle,

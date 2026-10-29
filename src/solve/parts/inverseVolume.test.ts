@@ -11,7 +11,7 @@ import { PARTS_ACTIVATION_ENABLED, partsOutcome } from '../partsPublic';
 import { pyramidPartVertices } from '../rules/pyramidParts';
 import { inverseVolumeFixture } from '../solids/inverseVolume.testSupport';
 import { partSourceAuthority } from './authority';
-import { preparePartVolume } from './prepare';
+import { preparePartSource } from './prepare';
 import { PART_RULES } from './registry';
 import { partGoalPolicy, solvePartVolume } from './solve';
 import type { PartSolveInput } from './types';
@@ -60,7 +60,7 @@ describe('selected square-pyramid volumes from the original apothem', () => {
       const f = fixture(a, h, t, reverse, renamed);
       for (const role of roles) {
         const input = f.input(role),
-          prepared = preparePartVolume('solid-volume', input),
+          prepared = preparePartSource('solid-volume', input),
           outcome = solvePartVolume('solid-volume', input),
           publicResult = partsOutcome('solid-volume', input);
         expect(outcome.status, `${a}/${h}/${t}/${role}: ${'error' in outcome ? outcome.error : ''}`).toBe('proved');
@@ -139,13 +139,13 @@ describe('selected square-pyramid volumes from the original apothem', () => {
       const refs = f.scene.points.map((point) => point.id),
         scene = withPolyhedron(f.scene, refs);
       expect(
-        preparePartVolume('solid-volume', { scene, slots: {}, method: 'synthetic', targetSlots: { body: polyhedronId(refs) } }).status,
+        preparePartSource('solid-volume', { scene, slots: {}, method: 'synthetic', targetSlots: { body: polyhedronId(refs) } }).status,
       ).toBe('outside-framework');
     }
     for (const t of ['0', '1', '-1/3', '4/3', '1/3']) {
       const f = fixture();
       f.scene.points.find((point) => point.id === 'F')!.def = { kind: 'on-line', a: 'S', b: 'B', t };
-      expect(preparePartVolume('solid-volume', f.input('small')).status).not.toBe('ready');
+      expect(preparePartSource('solid-volume', f.input('small')).status).not.toBe('ready');
     }
   });
 });

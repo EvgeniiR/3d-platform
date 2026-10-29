@@ -1,7 +1,7 @@
 import { finalizePresentation } from './claim/presentationFinalize';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SYMBOL_SCALE } from '../math/dimension';
-import { referencePartInput, fixedPartProof } from './parts/testSupport';
+import { referencePartInput, ordinaryPartProof } from './parts/testSupport';
 import { createPartRenderPolicy } from './parts/renderPolicy';
 import { renderPartSolution } from './parts/templates';
 import { PART_RULES } from './parts/registry';
@@ -47,13 +47,13 @@ function input(kind: PublicPartKind): SolveInput {
   return { ...assembleSolveInput({ scene: source.scene!, taskKind: kind, slots }), method: 'synthetic' };
 }
 const certificates = new Map<string, Extract<family.PartOutcome, { status: 'proved' }>>();
-/** Short explicit certificates test the public seam; no private matrix or common search runs. */
+/** Actual ordinary certificates test the public seam with fresh original checks. */
 function certificate(kind: PublicPartKind, source = input(kind)): Extract<family.PartOutcome, { status: 'proved' }> {
   const key = JSON.stringify([kind, source.targetSlots]);
   const cached = certificates.get(key);
   if (cached) return cached;
   const privateKind = kind === 'volume-ratio' ? 'solid-volume-ratio' : kind;
-  const fixed = fixedPartProof(source, privateKind);
+  const fixed = ordinaryPartProof(source, privateKind);
   const rendered = finalizePresentation(
     renderPartSolution(fixed.snapshot, fixed.proof, PART_RULES, fixed.task.question, createPartRenderPolicy([fixed.snapshot])),
     fixed.proof,
@@ -70,7 +70,7 @@ function certificate(kind: PublicPartKind, source = input(kind)): Extract<family
     rendered: rendered.rendered,
     derivation: rendered.derivation,
     renderPlan: rendered.plan,
-    planId: fixed.recipe.id,
+    planId: 'ordinary.selected-body.acyclic-v1',
     value,
     attempts: [],
     stats,
@@ -83,8 +83,8 @@ function certificate(kind: PublicPartKind, source = input(kind)): Extract<family
 }
 function spies() {
   return {
-    prepare: vi.spyOn(preparation, 'preparePartVolume'),
-    family: vi.spyOn(family, 'solvePreparedPartVolume'),
+    prepare: vi.spyOn(preparation, 'preparePartSource'),
+    family: vi.spyOn(family, 'solvePreparedPartSource'),
     coordinate: vi.spyOn(coordinate, 'solveCoordinate'),
   };
 }
@@ -130,7 +130,11 @@ describe('public parts dispatch', () => {
     const whole = solve('solid-volume', { ...source, targetSlots: { body: 'figure' }, targets: { 'solid-volume': 'figure' } });
     // The selected-part family neither prepares nor searches a whole-figure volume, and the geometric path never asks the coordinate solver.
     expect(callsForMethod(s.coordinate, 'synthetic')).toHaveLength(0);
-    expect(whole.ok).toBe(false);
+    expect(whole.ok).toBe(true);
+    if (!whole.ok || whole.diagnostics?.kind !== 'semantic-proof') throw Error('The whole figure needs its own checked volume');
+    const proof = whole.diagnostics.proof;
+    const root = proof.applications.find((app) => app.id === proof.root.app)!;
+    expect(root.outputs[proof.root.output].kind).toBe('solid-volume-sq');
     expect(solve('solid-volume', { ...source, method: 'coordinate' })).toEqual({
       ok: false,
       error: 'Coordinate volume fixture',
@@ -210,6 +214,7 @@ describe('public parts dispatch', () => {
       const source = input(kind),
         result = solve(kind, { ...source, scale: SYMBOL_SCALE });
       if (!result.ok) throw Error(result.error);
+      if (result.diagnostics?.kind !== 'semantic-proof') throw Error('The selected part needs checked semantic evidence');
       expect(result.diagnostics?.proof).toBe(checked.proof);
       expect(result.diagnostics?.blocks).toBe(checked.rendered.diagnostics);
       expect(result.solution.method).toBe('synthetic');

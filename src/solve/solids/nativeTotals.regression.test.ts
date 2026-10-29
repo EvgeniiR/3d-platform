@@ -10,12 +10,12 @@ import { templateScene } from '../../test/scenes';
 import { findLibraryTask } from '../../tasks/library';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
-import * as competition from '../claim/competition';
+import type * as competition from '../claim/competition';
 import { applicationShape, compare, factKey, stableKey } from '../claim/identity';
 import { buildRenderPlan } from '../claim/render';
 import { regularRadiusIntroductionGroup } from '../claim/regularIntroductionGroup';
 import { replay, searchLimits } from '../claim/replay';
-import type { Candidate } from '../claim/types';
+import type { Candidate, ApplicationStore } from '../claim/types';
 import { solidEstablishedOctahedronHeights, solidMeasuresProfile } from '../templates/solidMeasures';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { prepareSolid } from './prepare';
@@ -52,12 +52,18 @@ const cases: readonly { id: string; kind: SolidKind; expected?: string; family?:
   { id: 'tetra-surface', kind: 'solid-surface-area', family: 'tetrahedron', expected: '4*sqrt(3)' },
 ];
 function goals(task: PreparedSolidTask, outcome: competition.CompetitionResult<SolidValue>) {
-  return outcome.attempts.flatMap((attempt) =>
-    Object.values(attempt.found.store).flatMap((app) =>
+  return outcome.attempts.flatMap((attempt) => {
+    if (attempt.found.status === 'proved' && attempt.found.completedGoals?.length)
+      return attempt.found.completedGoals.map((completed) => ({
+        planId: attempt.id,
+        candidate: completed.candidate,
+        store: completed.store ?? attempt.found.store,
+      }));
+    const store: ApplicationStore = attempt.found.store;
+    return Object.values(store).flatMap((app) =>
       app.outputs.flatMap((claim, output) => {
         if (!solidGoal(task.question)(claim)) return [];
-        const reached = new Set<string>(),
-          store = attempt.found.store;
+        const reached = new Set<string>();
         const visit = (id: string) => {
           if (reached.has(id)) return;
           reached.add(id);
@@ -65,10 +71,10 @@ function goals(task: PreparedSolidTask, outcome: competition.CompetitionResult<S
         };
         visit(app.id);
         const candidate: Candidate = { root: { app: app.id, output, fact: factKey(claim) }, applications: [...reached].sort() };
-        return [{ planId: attempt.id, candidate }];
+        return [{ planId: attempt.id, candidate, store }];
       }),
-    ),
-  );
+    );
+  });
 }
 interface Cache {
   task: PreparedSolidTask;
@@ -86,9 +92,6 @@ describe('native total measure proof partitions', () => {
       if (path) {
         if (!existsSync(path)) throw Error(`Required immutable cache missing: ${path}`);
         cache = deserialize(readFileSync(path)) as Cache;
-        vi.spyOn(competition, 'compete').mockImplementation(() => {
-          throw Error('Cache verification must not search');
-        });
       } else {
         const input = family
           ? assembleSolveInput({
@@ -100,20 +103,10 @@ describe('native total measure proof partitions', () => {
         const task = prepareSolid(kind, { ...input, method: 'synthetic' });
         expect(task.status).toBe('ready');
         if (task.status !== 'ready') throw Error(task.reason);
-        const original = competition.compete;
-        // Capture the actual competition archive before the adapter renders anything.
-        vi.spyOn(competition, 'compete').mockImplementation((request) => {
-          const outcome = original(request);
-          cache = {
-            task,
-            outcome: outcome as competition.CompetitionResult<SolidValue>,
-            goals: goals(task, outcome as competition.CompetitionResult<SolidValue>),
-          };
-          if (capture) writeFileSync(capture, serialize(cache));
-          return outcome;
-        });
-        solvePreparedSolid(task);
-        vi.restoreAllMocks();
+        const outcome = solvePreparedSolid(task);
+        if (!('attempts' in outcome) || outcome.status === 'render-error') throw Error(outcome.status);
+        cache = { task, outcome, goals: goals(task, outcome) };
+        if (capture) writeFileSync(capture, serialize(cache));
       }
       const unchanged = serialize(cache!);
       const { task, outcome, goals: savedGoals } = cache!;
@@ -145,11 +138,8 @@ describe('native total measure proof partitions', () => {
         for (const quota of ['facts', 'applications'] as const)
           expect(attempt.found.stats[quota]).toBeLessThanOrEqual(attempt.allocatedLimits[quota]);
       expect(savedGoals.length).toBeGreaterThan(0);
-      // In each attempt the application that reaches the goal limit is archived before its search stops.
-      expect(savedGoals.length).toBeGreaterThanOrEqual(outcome.stats.goals);
-      expect(savedGoals.length).toBeLessThanOrEqual(
-        outcome.stats.goals + outcome.attempts.filter((attempt) => attempt.found.stats.caps.includes('goals')).length,
-      );
+      // Attempt statistics include explored supports; completedGoals retains the nondominated checked witnesses.
+      expect(savedGoals.length).toBeLessThanOrEqual(outcome.stats.goals);
       expect(outcome.search).toBe(
         outcome.stats.caps.length || outcome.stats.pruned.length || outcome.candidates?.capHit ? 'bounded' : 'exhausted',
       );
@@ -165,21 +155,8 @@ describe('native total measure proof partitions', () => {
           ),
         ).toBe(true);
       }
-      const policy = createSolidRenderPolicy(task.plans.map((p) => p.snapshot));
-      // search archives in insertion order before charging the goal counter. These leaves
-      // have one matching output per app, so only the exact charged prefix entered ranking.
-      // Public SearchResult returns the winner, not this reconstructed candidate set.
-      const charged = new Set(
-        outcome.attempts.flatMap((attempt) => {
-          const matching = Object.values(attempt.found.store).filter((app) => {
-            const outputs = app.outputs.filter(solidGoal(task.question));
-            expect(outputs.length).toBeLessThanOrEqual(1);
-            return outputs.length === 1;
-          });
-          expect(matching.length).toBeGreaterThanOrEqual(attempt.found.stats.goals);
-          return matching.slice(0, attempt.found.stats.goals).map((app) => stableKey([attempt.id, app.id]));
-        }),
-      );
+      const policy = createSolidRenderPolicy([outcome.snapshot]);
+      const charged = new Set(savedGoals.map(({ planId, candidate }) => stableKey([planId, candidate.root.app])));
       let maxRows = 0,
         maxNote = 0,
         independentMetricReasons = 0;
@@ -188,9 +165,8 @@ describe('native total measure proof partitions', () => {
       const replayed =
         savedGoals.length > 24 ? savedGoals.concat(savedGoals.filter((goal) => stableKey(goal.candidate) === winner)) : savedGoals;
       const ranked = [...new Set(replayed)]
-        .map(({ planId, candidate }) => {
-          const snapshot = task.plans.find((p) => p.recipe.id === planId)!.snapshot,
-            store = outcome.attempts.find((a) => a.id === planId)!.found.store,
+        .map(({ planId, candidate, store }) => {
+          const snapshot = outcome.snapshot,
             checked = replay(snapshot, candidate, store, SOLID_RULES, undefined, FIGURE_AUTHORITY, {
               context: task.context,
               goalPolicy: solidGoalPolicy(snapshot, task.question),
@@ -244,9 +220,9 @@ describe('native total measure proof partitions', () => {
             );
             for (const [at, step] of rendered.solution.steps.entries()) {
               const rows = step.lines.reduce((count, line) => count + 1 + (line.match(/\\\\/g)?.length ?? 0), 0),
-                profile = solidBlockProfile(plan.blocks[at].applications, snapshot, checked.proof);
+                profile = solidBlockProfile(rendered.plan.blocks[at].applications, snapshot, checked.proof);
               if (triangularPyramidGroups(snapshot, checked.proof))
-                for (const app of plan.blocks[at].applications)
+                for (const app of rendered.plan.blocks[at].applications)
                   if (app.binding.kind === 'metric.pythagoras' && triangularPyramidProfile(app, snapshot, checked.proof) === null) {
                     expect(step.note).toContain(tr('Треугольник прямоугольный; по теореме Пифагора.'));
                     independentMetricReasons++;
@@ -257,7 +233,7 @@ describe('native total measure proof partitions', () => {
               expect(rows).toBeLessThanOrEqual(Math.min(9, profile.rows));
               expect(
                 (step.note ?? '').length,
-                JSON.stringify({ locale, rules: plan.blocks[at].applications.map((app) => app.rule), note: step.note }),
+                JSON.stringify({ locale, rules: rendered.plan.blocks[at].applications.map((app) => app.rule), note: step.note }),
               ).toBeLessThanOrEqual(Math.min(340, profile.notes));
               expect(step.cues.length).toBeGreaterThan(0);
               if (locale === 'en') expect(step.note).not.toMatch(/[\u0400-\u04ff]/);

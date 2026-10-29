@@ -8,7 +8,7 @@ import { findLibraryTask, loadLibraryTask, type LibraryTask } from '../../tasks/
 import { taskSolveInput } from '../../tasks/taskSolveInput';
 import { replay } from '../claim/replay';
 import { partSourceAuthority } from '../parts/authority';
-import { preparePartVolume } from '../parts/prepare';
+import { preparePartSource } from '../parts/prepare';
 import { PART_RULES } from '../parts/registry';
 import { partGoalPolicy } from '../parts/solve';
 import { solve } from '../solvers';
@@ -76,18 +76,19 @@ function accept(reference: AcceptedReference, source: LibraryTask, inBook: boole
       expect(claims.some((claim) => claim.kind === 'bipyramid-partition')).toBe(true);
       expect(claims.filter((claim) => claim.kind === 'line-perp-plane').length).toBeGreaterThanOrEqual(2);
       expect(proof.applications.some((app) => app.rule === 'definition.octahedron' || app.rule.startsWith('classification.'))).toBe(false);
-      const fresh = preparePartVolume('solid-volume', input);
+      const fresh = preparePartSource('solid-volume', input);
       if (fresh.status !== 'ready') throw Error('Fresh selected-body source admission required');
-      const plan = fresh.plans.find((plan) => plan.snapshot.id === proof.snapshot);
-      if (!plan) throw Error('Missing source snapshot of the selected proof');
+      const snapshot = result.diagnostics.snapshot;
+      if (!snapshot || !partSourceAuthority(fresh.question).validate(snapshot))
+        throw Error('The retained selected proof needs its authenticated definition extension');
       const checked = replay(
-        plan.snapshot,
+        snapshot,
         { root: proof.root, applications: proof.applications.map((app) => app.id) },
         Object.fromEntries(proof.applications.map((app) => [app.id, app])),
         PART_RULES,
         undefined,
         partSourceAuthority(fresh.question),
-        { context: proof.context, goalPolicy: partGoalPolicy(plan.snapshot, fresh.question) },
+        { context: proof.context, goalPolicy: partGoalPolicy(snapshot, fresh.question) },
       );
       expect(checked.ok, checked.ok ? '' : checked.error).toBe(true);
       for (const step of result.solution.steps) {

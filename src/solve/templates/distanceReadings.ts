@@ -68,7 +68,7 @@ export const createDistanceReadingsTemplate: AngleTemplateFactory = (snapshot, p
       title ||= tr('Основание перпендикуляра на прямой {{0}}', [plainLine(a, b)]);
       lines.push(`${tex(binding.foot)}\\in ${carrier}`, `${line([binding.point, binding.foot])}\\perp ${carrier}`);
       notes.push(
-        tr('{{0}} лежит на прямой {{1}}, а {{2}} перпендикулярен ей. Поэтому {{0}} — основание перпендикуляра из {{3}}.', [
+        tr('{{0}} ∈ ({{1}}) и {{2}} ⟂ ({{1}}); {{0}} — основание перпендикуляра из {{3}}.', [
           plain(binding.foot),
           plainLine(a, b),
           plainLine(binding.point, binding.foot),

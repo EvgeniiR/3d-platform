@@ -10,6 +10,9 @@ import { figureFaces } from '../claim/sectionTruth';
 import type { Cycle, LineRef, Placement, PlaneRecord, ProofSnapshot, SourceAuthority, Triple } from '../claim/types';
 import { traceSectionCapability, type TraceSectionCapability } from './sectionTraceSources';
 import { FIGURE_AUTHORITY, selectedDefinitionClosure } from './figureSources';
+import { authoredRelativeDefinition, definitionWitnesses } from '../definitions/declarations';
+import { compatibleSourceExtension } from '../claim/sourceLifecycle';
+import { SECTION_CONSTRUCTOR_LIMITS } from '../claim/constructorCatalogue';
 
 export { authoredPlaneRecord as sectionPlaneRecord } from '../claim/planes';
 import { authoredPlaneRecord as sectionPlaneRecord } from '../claim/planes';
@@ -182,8 +185,9 @@ function nativeCapability(snapshot: ProofSnapshot, anchors: Triple): SectionCapa
 /** Read only an original authored division, normalized from a toward b. */
 function authoredShare(snapshot: ProofSnapshot, point: string, a: string, b: string): Rad | null {
   const record = snapshot.points[point];
-  if (record?.origin !== 'given' || record.definition.kind !== 'division') return null;
-  const d = record.definition;
+  if (record?.origin !== 'given') return null;
+  const d = definitionWitnesses(point, record.definition).find((claim) => claim.kind === 'division');
+  if (!d || d.kind !== 'division') return null;
   const t = d.a === a && d.b === b ? d.t : d.a === b && d.b === a ? radSub(RAD_ONE, d.t) : null;
   return t && radSign(t) > 0 && radSign(radSub(RAD_ONE, t)) > 0 ? t : null;
 }
@@ -220,7 +224,7 @@ function midpointCapability(snapshot: ProofSnapshot, anchors: Triple): MidpointS
               goalCorners: 3,
             });
         }
-  } else if (snapshot.section?.kind === 'section' && figure.kind === 'regular-tetrahedron') {
+  } else if (figure.kind === 'regular-tetrahedron') {
     for (const A of figure.vertices)
       for (const B of figure.vertices.filter((p) => p !== A))
         for (const C of figure.vertices.filter((p) => p !== A && p !== B)) {
@@ -541,9 +545,9 @@ export function sectionStrategyCapability(snapshot: ProofSnapshot): SectionCapab
     );
   const d = record.definition;
   if (figure.kind === 'box' && d.form === 'parallel-plane' && figure.edges.every((e) => radEq(e, figure.edges[0]))) {
-    const division = snapshot.points[d.point];
-    if (division?.origin !== 'given' || division.definition.kind !== 'division') return null;
-    const k = division.definition;
+    const record = snapshot.points[d.point];
+    const k = record?.origin === 'given' && definitionWitnesses(d.point, record.definition).find((claim) => claim.kind === 'division');
+    if (!k || k.kind !== 'division') return null;
     if (radSign(k.t) <= 0 || radSign(radSub(RAD_ONE, k.t)) <= 0) return null;
     const faces = figureFaces(figure);
     const neighbors = (point: string) =>
@@ -568,8 +572,9 @@ export function sectionStrategyCapability(snapshot: ProofSnapshot): SectionCapab
         const [A, B, C, D] = [0, 1, 2, 3].map((i) => figure.base[(start + step * i + 4) % 4]);
         const M = d.points.find((p) => p !== C),
           record = M ? snapshot.points[M] : undefined;
-        if (!M || !d.points.includes(C) || record?.origin !== 'given' || record.definition.kind !== 'division') continue;
-        const m = record.definition;
+        if (!M || !d.points.includes(C) || record?.origin !== 'given') continue;
+        const m = definitionWitnesses(M, record.definition).find((claim) => claim.kind === 'division');
+        if (!m || m.kind !== 'division') continue;
         if (sameLine([m.a, m.b], [figure.apex, B]) && radEq(m.t, radDiv(RAD_ONE, radFromInt(2))!) && sameLine(d.line, [B, D]))
           return immutable({
             family: 'pyramid-midpoint-diagonal',
@@ -617,7 +622,7 @@ function check(snapshot: ProofSnapshot): boolean {
   if (!plane || semanticPlaneId(plane) !== request.plane || semanticPlaneId(snapshot.planes[request.plane]) !== request.plane) return false;
   const dependencies = planeDependencies(snapshot, request.plane);
   if (
-    !sameSet([...new Set(original.selected)], [...new Set(original.question.plane.refs)]) ||
+    !sameSet([...new Set(original.initialSelected ?? original.selected)], [...new Set(original.question.plane.refs)]) ||
     !sameSet(dependencies, original.question.plane.refs)
   )
     return false;
@@ -626,14 +631,19 @@ function check(snapshot: ProofSnapshot): boolean {
   const native = new Set(figureFaces(snapshot.figure!).flat());
   for (const point of closure) {
     const authored = original.scene.points.find((entry) => entry.id === point);
-    if (!native.has(point) && (!authored || !['midpoint', 'on-line', 'ratio'].includes(authored.def.kind))) return false;
+    if (!native.has(point) && (!authored || !authoredRelativeDefinition(authored.def))) return false;
   }
   const inventory = sectionBoundaryInventory(snapshot);
-  if (!inventory || request.goalCorners.length > inventory.goalCorners) return false;
+  if (
+    !inventory ||
+    request.goalCorners.length > SECTION_CONSTRUCTOR_LIMITS.enumeration ||
+    new Set(request.goalCorners.map((role) => role.point)).size !== request.goalCorners.length
+  )
+    return false;
   for (const placement of request.goalCorners) {
-    const slot = inventory.slots.find((entry) => entry.edge && !entry.given.length && sameLine(entry.edge, placement.edge));
+    const slot = inventory.slots.find((entry) => entry.edge && sameLine(entry.edge, placement.edge));
     const point = resolvePoint(snapshot, placement.point);
-    if (!slot || !point || !vEq(point, slot.position)) return false;
+    if (!slot || snapshot.points[placement.point]?.origin !== 'auxiliary' || !point || !vEq(point, slot.position)) return false;
   }
   // Resource limits are checked against the actual proof introductions during replay.
   // A valid construction definition does not lose source authority because another
@@ -641,8 +651,26 @@ function check(snapshot: ProofSnapshot): boolean {
   return true;
 }
 
+/** A shared active arena may retain several exact definitions for one boundary slot; a proof selects its own contour. */
+export function compatibleSectionSourceExtension(previous: ProofSnapshot, next: ProofSnapshot): boolean {
+  if (
+    !validate(previous) ||
+    !validate(next) ||
+    previous.section?.kind !== next.section?.kind ||
+    previous.section?.plane !== next.section?.plane
+  )
+    return false;
+  // Authored spelling order is presentation; both original admissions already resolve the same exact question plane.
+  const mathematicalPrevious = { ...previous, admission: { ...previous.admission!, question: next.admission!.question } };
+  if (!compatibleSourceExtension(mathematicalPrevious, next)) return false;
+  return previous.section!.goalCorners.every((role) =>
+    next.section!.goalCorners.some((candidate) => stableKey(candidate) === stableKey(role)),
+  );
+}
+
 export const SECTION_AUTHORITY: SourceAuthority = Object.freeze({
   validate,
+  compatibleExtension: compatibleSectionSourceExtension,
   goalCorner(snapshot: ProofSnapshot, point: string) {
     return validate(snapshot) ? declaredRoles.goalCorner!(snapshot, point) : null;
   },

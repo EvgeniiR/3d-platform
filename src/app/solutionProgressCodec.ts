@@ -1,4 +1,5 @@
 /** Bounded document decoding. Imported choice descriptions grant no mathematical authority. */
+import { encodeSolutionProgress } from './solutionProgressWire';
 import { parseArgumentIntent } from '../solve/argumentSelection/codec';
 import { tr } from '../i18n/messages';
 import { isRecord, Issues } from './persistValidation';
@@ -30,7 +31,8 @@ interface IntentFailure {
   reason?: 'invalid' | 'capacity' | 'unsupported';
 }
 function exploration(value: unknown, points: ReadonlySet<string>, failure: IntentFailure): StoredAnyExplorationProgress | undefined {
-  if (!isRecord(value) || !ownKeys(value, ['version', 'profile', 'actions', 'method', 'history', 'activeGoal'])) return undefined;
+  if (!isRecord(value) || !ownKeys(value, ['version', 'profile', 'actions', 'method', 'history', 'activeGoal', 'argument']))
+    return undefined;
   if (value.version !== 'guided-solution-exploration-v1' || value.method !== 'synthetic') {
     failure.reason = 'unsupported';
     return undefined;
@@ -41,7 +43,10 @@ function exploration(value: unknown, points: ReadonlySet<string>, failure: Inten
     failure.reason = decoded.reason;
     return undefined;
   }
-  if (value.profile === 'checked-school-proof-v1' && value.actions === 'school-proof-steps-v1') {
+  if (
+    value.profile === 'checked-school-proof-v1' &&
+    (value.actions === 'school-proof-steps-v1' || value.actions === 'school-proof-moves-v2')
+  ) {
     const decoded = decodeSchoolProofExplorationProgress(value);
     if (decoded.status === 'ready') return decoded.progress;
     failure.reason = decoded.reason;
@@ -51,7 +56,12 @@ function exploration(value: unknown, points: ReadonlySet<string>, failure: Inten
   return undefined;
 }
 
-function walkthrough(value: unknown, points: ReadonlySet<string>, failure: IntentFailure): StoredWalkthroughProgress | undefined {
+function walkthrough(
+  value: unknown,
+  points: ReadonlySet<string>,
+  failure: IntentFailure,
+  live?: StoredAnyExplorationProgress,
+): StoredWalkthroughProgress | undefined {
   if (
     !isRecord(value) ||
     !ownKeys(value, ['selection', 'proof', 'stepIds', 'revealed', 'stage', 'activeStepId', 'stepPlaneId', 'hideAnswer', 'view'])
@@ -61,7 +71,49 @@ function walkthrough(value: unknown, points: ReadonlySet<string>, failure: Inten
   let selection: StoredSolutionSelection;
   if (value.selection.kind === 'ordinary' && ownKeys(value.selection, ['kind'])) selection = { kind: 'ordinary' };
   else if (value.selection.kind === 'exploration' && ownKeys(value.selection, ['kind', 'exploration'])) {
-    const selected = exploration(value.selection.exploration, points, failure);
+    let raw = value.selection.exploration;
+    if (isRecord(raw) && 'argumentFromActive' in raw) {
+      const { argumentFromActive, ...intent } = raw;
+      if (
+        argumentFromActive !== true ||
+        'argument' in intent ||
+        !live ||
+        live.profile !== 'checked-school-proof-v1' ||
+        live.actions !== 'school-proof-moves-v2' ||
+        !live.argument ||
+        raw.version !== live.version ||
+        raw.profile !== live.profile ||
+        raw.actions !== live.actions ||
+        raw.method !== live.method
+      )
+        return undefined;
+      raw = { ...intent, argument: structuredClone(live.argument) };
+    }
+    let selected: StoredAnyExplorationProgress | undefined;
+    if (isRecord(raw) && 'historyPrefix' in raw) {
+      const { historyPrefix, ...suffix } = raw;
+      if (
+        !live ||
+        live.profile !== 'checked-school-proof-v1' ||
+        live.actions !== 'school-proof-moves-v2' ||
+        raw.version !== live.version ||
+        raw.profile !== live.profile ||
+        raw.actions !== live.actions ||
+        raw.method !== live.method ||
+        typeof historyPrefix !== 'number' ||
+        !Number.isSafeInteger(historyPrefix) ||
+        historyPrefix <= 0 ||
+        historyPrefix > live.history.length
+      )
+        return undefined;
+      const decoded = exploration(suffix, points, failure);
+      if (!decoded || decoded.profile !== 'checked-school-proof-v1') return undefined;
+      if (historyPrefix + decoded.history.length > LIMITS.history) {
+        failure.reason = 'capacity';
+        return undefined;
+      }
+      selected = { ...decoded, history: [...structuredClone(live.history.slice(0, historyPrefix)), ...decoded.history] };
+    } else selected = exploration(raw, points, failure);
     if (!selected) return undefined;
     selection = { kind: 'exploration', exploration: selected };
   } else if (value.selection.kind === 'argument' && ownKeys(value.selection, ['kind', 'argument'])) {
@@ -137,7 +189,7 @@ function withinByteBudget(progress: StoredSolutionProgress): boolean {
     const entries = Object.entries(value).filter(([, item]) => item !== undefined);
     return entries.every(([key, item], index) => (index === 0 || spend(',')) && visit(key) && spend(':') && visit(item)) && spend('}');
   };
-  return visit(progress);
+  return visit(encodeSolutionProgress(progress));
 }
 
 /** The same closed decoder serves imports and own capture; a decoded record is still only intent. */
@@ -169,7 +221,7 @@ export function decodeSolutionProgress(value: unknown, points: ReadonlySet<strin
   const selected = isRecord(value.walkthrough) ? value.walkthrough.selection : undefined;
   const intentPoints = isRecord(selected) && selected.kind === 'argument' ? new Set([...points, ...source.points]) : points;
   const explored = value.exploration === undefined ? undefined : exploration(value.exploration, intentPoints, failure);
-  const walked = value.walkthrough === undefined ? undefined : walkthrough(value.walkthrough, intentPoints, failure);
+  const walked = value.walkthrough === undefined ? undefined : walkthrough(value.walkthrough, intentPoints, failure, explored);
   if (
     (value.exploration !== undefined && !explored) ||
     (value.walkthrough !== undefined && !walked) ||
@@ -190,14 +242,24 @@ export function decodeSolutionProgress(value: unknown, points: ReadonlySet<strin
   return { status: 'ready', progress };
 }
 
-/** New selected arguments cannot be repaired away and autosaved over a promised choice. */
+/** Selected arguments and semantic replacement intent cannot be repaired away and autosaved over a promised choice. */
 function requiresSelectionRecovery(value: unknown): boolean {
-  if (!isRecord(value) || !isRecord(value.walkthrough)) return false;
-  const selected = value.walkthrough.selection;
-  return isRecord(selected) && selected.kind !== 'ordinary' && selected.kind !== 'exploration';
+  if (!isRecord(value)) return false;
+  const semanticMoves = (intent: unknown) =>
+    isRecord(intent) &&
+    intent.profile === 'checked-school-proof-v1' &&
+    (intent.actions !== 'school-proof-steps-v1' ||
+      (Array.isArray(intent.history) && intent.history.some((event) => isRecord(event) && event.kind === 'replace')));
+  if (semanticMoves(value.exploration)) return true;
+  const selected = isRecord(value.walkthrough) ? value.walkthrough.selection : undefined;
+  return (
+    isRecord(selected) &&
+    ((selected.kind !== 'ordinary' && selected.kind !== 'exploration') ||
+      (selected.kind === 'exploration' && semanticMoves(selected.exploration)))
+  );
 }
 
-/** Legacy optional progress remains repairable; argument-bearing corruption uses document recovery. */
+/** Legacy optional progress remains repairable; selected or semantic-move corruption uses document recovery. */
 export function parseSolutionProgress(
   value: unknown,
   path: string,

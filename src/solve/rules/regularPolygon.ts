@@ -1,3 +1,4 @@
+import { theoremLength } from './theoremDeclaration';
 import { RAD_ONE, RAD_ZERO, radFromRat, radFromInt, radMul, radSqrt, radSub, radNeg, radSign, radSqrtRat, type Rad } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { compare, factKey } from '../claim/identity';
@@ -79,6 +80,12 @@ export const regularCentralAngle = makeRule({
 /** Cosine rule in a central isosceles triangle, using an already measured radius. */
 export const regularChord = makeRule({
   id: 'regular.chord',
+  theorem: {
+    outputs: (binding) => {
+      return [theoremLength(binding.first, binding.second)];
+    },
+    dependencies: (binding) => ({ points: [...binding.cycle, binding.centre, binding.first, binding.second], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,

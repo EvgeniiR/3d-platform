@@ -7,7 +7,11 @@ import type { StoredExplorationProgress, StoredNativeExplorationProgress } from 
 export function captureExplorationProgress<L extends ExplorationLanguage = ExplorationLanguage>(
   view: ExplorationView<L>,
 ): StoredExplorationProgress<L> {
-  const activeGoal = view.openGoals.find((goal) => goal.ref === view.activeGoal)?.quantity;
+  if (view.history.some((event) => event.kind === 'replace') && view.capabilities.actions !== 'school-proof-moves-v2')
+    throw Error('Replacement intent requires the semantic move language');
+  const activeGoal =
+    view.openGoals.find((goal) => goal.ref.id === view.activeGoal?.id)?.quantity ??
+    view.outline?.nodes.find((goal) => goal.goal.id === view.activeGoal?.id)?.quantity;
   return structuredClone({
     version: view.binding.version,
     profile: view.binding.profile,
@@ -15,10 +19,16 @@ export function captureExplorationProgress<L extends ExplorationLanguage = Explo
     method: view.binding.method,
     history: view.history.map(({ kind, target, action, automatic }) => ({ kind, target, action, automatic })),
     ...(activeGoal ? { activeGoal } : {}),
+    ...(view.argument ? { argument: view.argument } : {}),
   });
 }
 
 /** The native entry fixes the language so its stored payload is typed. */
 export function captureNativeExplorationProgress(view: ExplorationView<NativeSectionExplorationLanguage>): StoredNativeExplorationProgress {
-  return captureExplorationProgress<NativeSectionExplorationLanguage>(view);
+  const captured = captureExplorationProgress<NativeSectionExplorationLanguage>(view);
+  const history = captured.history.map(({ kind, ...intent }) => {
+    if (kind === 'replace') throw Error('Native exploration does not support replacement intent');
+    return { kind, ...intent };
+  });
+  return { ...captured, history };
 }

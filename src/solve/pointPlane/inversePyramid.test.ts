@@ -1,3 +1,4 @@
+import { planeId } from '../claim/identity';
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderToString } from 'katex';
 import { setAppLocale } from '../../i18n/locale';
@@ -36,10 +37,10 @@ describe('inverse pyramid dimensions compose with point-to-plane proofs', () => 
           expect(result.solution.steps.length).toBeLessThanOrEqual(9);
           const prep = preparePointPlane(input);
           if (prep.status !== 'ready') throw Error(prep.status);
-          const selected = prep.plans.find((p) => p.snapshot.id === result.snapshot.id)!;
+
           const fresh = replay(result.snapshot, result.proof, result.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
             context: result.checkedProof.context,
-            goalPolicy: pointPlaneMethodPolicy(result.snapshot, { point: target, plane: selected.roles.targetPlane }, result.argumentPlan),
+            goalPolicy: pointPlaneMethodPolicy(result.snapshot, { point: target, plane: prep.question.plane }, result.argumentPlan),
           });
           expect(fresh.ok, fresh.ok ? '' : fresh.error).toBe(true);
           expect(result.checkedProof.applications.some((a) => a.rule === 'pyramid.stated-height')).toBe(mode === 'height');
@@ -101,6 +102,34 @@ describe('inverse pyramid dimensions compose with point-to-plane proofs', () => 
         }
       }
   });
+  it.each(['ru', 'en'] as const)(
+    'keeps the combined triangular radius and axial criterion complete within the note budget in %s',
+    (locale) => {
+      setAppLocale(locale);
+      const scene = templateScene('pyramid', { n: '3', a: '6', heightMode: 'lateral-edge', lateralEdge: 'sqrt(34)' });
+      const input = {
+        ...assembleSolveInput({ scene, taskKind: 'distance-point-plane', slots: { point: ['C'], plane: ['S', 'A', 'B'] } }),
+        method: 'volume' as const,
+      };
+      const result = solvePointPlane(input, { rules: POINT_PLANE_RULES });
+      expect(result.status).toBe('proved');
+      if (result.status !== 'proved') throw Error(result.status);
+      expect(result.squared).toEqual(parseExact('594/25'));
+      expect(result.solution.steps.length).toBeLessThanOrEqual(9);
+      for (const step of result.solution.steps) {
+        expect(step.note!.length).toBeLessThanOrEqual(NOTE_BUDGET);
+        for (const line of step.lines) expect(() => renderToString(line, { throwOnError: true })).not.toThrow();
+        if (locale === 'en') expect(step.note).not.toMatch(/[А-Яа-яЁё]/);
+      }
+      expect(
+        replay(result.snapshot, result.proof, result.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
+          context: result.checkedProof.context,
+          goalPolicy: pointPlaneMethodPolicy(result.snapshot, { point: 'C', plane: planeId(['S', 'A', 'B']) }, 'volume'),
+        }).ok,
+      ).toBe(true);
+    },
+  );
+
   it('uses existing apothem altitudes instead of Heron for centre volumes over native edges, scales and names', () => {
     for (const n of [4, 6] as const)
       for (const [a, h, renamed] of [
@@ -136,11 +165,11 @@ describe('inverse pyramid dimensions compose with point-to-plane proofs', () => 
           // Only the stated apothem's one midpoint is constructed; the source already owns O.
           expect(proof.applications.flatMap((app) => app.introduces)).toHaveLength(1);
           expect(out.solution.steps.length).toBeLessThanOrEqual(8);
-          const selected = prepared.plans.find((plan) => plan.snapshot.id === out.snapshot.id)!;
+
           expect(
             replay(out.snapshot, out.proof, out.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
               context: proof.context,
-              goalPolicy: pointPlaneMethodPolicy(out.snapshot, { point: 'O', plane: selected.roles.targetPlane }, out.argumentPlan),
+              goalPolicy: pointPlaneMethodPolicy(out.snapshot, { point: 'O', plane: prepared.question.plane }, out.argumentPlan),
             }).ok,
           ).toBe(true);
           for (const area of areas) {
@@ -149,7 +178,7 @@ describe('inverse pyramid dimensions compose with point-to-plane proofs', () => 
             expect(
               replay(out.snapshot, out.proof, without, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
                 context: proof.context,
-                goalPolicy: pointPlaneMethodPolicy(out.snapshot, { point: 'O', plane: selected.roles.targetPlane }, out.argumentPlan),
+                goalPolicy: pointPlaneMethodPolicy(out.snapshot, { point: 'O', plane: prepared.question.plane }, out.argumentPlan),
               }).ok,
             ).toBe(false);
           }
@@ -203,33 +232,57 @@ describe('inverse pyramid dimensions compose with point-to-plane proofs', () => 
         expect(proof.cost).toBeLessThanOrEqual(n === 4 ? (mode === 'height' ? 24 : 22) : mode === 'height' ? 19 : 17);
         expect(out.solution.steps.length).toBeLessThanOrEqual(n === 4 && mode === 'height' ? 7 : 8);
         const root = proof.applications.find((app) => app.id === proof.root.app)!;
-        expect(root.binding).toMatchObject({ kind: 'distance.from-volume', point: 'O', base: ['S', 'A', 'B'] });
-        const baseArea = proof.applications.find((app) => app.rule === (n === 4 ? 'area.right-triangle' : 'area.equilateral'))!;
-        expect(baseArea.binding).toMatchObject({ triangle: ['O', 'A', 'B'], ...(n === 4 ? { rightVertex: 'O' } : {}) });
-        const lateralAreas = proof.applications.filter((app) => app.rule === 'area.heron');
-        expect(lateralAreas).toHaveLength(1);
-        expect(lateralAreas[0].binding).toMatchObject({ triangle: ['S', 'A', 'B'] });
-        expect(proof.applications.find((app) => app.rule === 'volume.base-height')?.binding).toMatchObject({
-          tetra: ['S', 'O', 'A', 'B'],
-          apex: 'S',
-          base: ['O', 'A', 'B'],
-          foot: 'O',
-        });
+        expect(root.binding).toMatchObject({ kind: 'distance.from-volume', point: 'O' });
+        if (root.binding.kind !== 'distance.from-volume') throw Error('Missing volume distance root');
+        expect([...root.binding.base].sort()).toEqual(['A', 'B', 'S']);
+        const archive = new Map(proof.applications.map((app) => [app.id, app])),
+          volume = archive.get(root.premises[0].app)!,
+          lateralArea = archive.get(root.premises[1].app)!;
+        expect(lateralArea.binding.kind).toBe('area.heron');
+        if (lateralArea.binding.kind !== 'area.heron') throw Error('Missing lateral area');
+        expect([...lateralArea.binding.triangle].sort()).toEqual(['A', 'B', 'S']);
+        // Common rules may use the same three perpendicular edges directly instead
+        // of first multiplying their right-triangle base area by the height.
+        const independent = [volume, lateralArea];
+        if (volume.binding.kind === 'volume.base-height') {
+          expect(volume.binding).toMatchObject({ apex: 'S', foot: 'O' });
+          expect([...volume.binding.tetra].sort()).toEqual(['A', 'B', 'O', 'S']);
+          expect([...volume.binding.base].sort()).toEqual(['A', 'B', 'O']);
+          const baseArea = archive.get(volume.premises[0].app)!;
+          expect(baseArea.binding.kind).toBe(n === 4 ? 'area.right-triangle' : 'area.equilateral');
+          if (baseArea.binding.kind !== 'area.right-triangle' && baseArea.binding.kind !== 'area.equilateral')
+            throw Error('Missing independent base area');
+          expect([...baseArea.binding.triangle].sort()).toEqual(['A', 'B', 'O']);
+          if (baseArea.binding.kind === 'area.right-triangle') expect(baseArea.binding.rightVertex).toBe('O');
+          independent.push(baseArea);
+        } else {
+          expect(volume.binding).toMatchObject({ kind: 'volume.trirectangular', vertex: 'O' });
+          if (volume.binding.kind !== 'volume.trirectangular') throw Error('Missing independent source volume');
+          expect([...volume.binding.ends].sort()).toEqual(['A', 'B', 'S']);
+          expect(volume.premises.map((ref) => archive.get(ref.app)!.outputs[ref.output].kind)).toEqual([
+            'length-sq',
+            'length-sq',
+            'length-sq',
+            'orthogonal-directions',
+            'orthogonal-directions',
+            'orthogonal-directions',
+          ]);
+        }
         expect(proof.applications.some((app) => app.rule === 'pyramid.stated-height')).toBe(mode === 'height');
         if (mode === 'lateral-edge') expect(proof.applications.some((app) => app.rule === 'metric.pythagoras-leg')).toBe(true);
         expect(proof.applications.flatMap((app) => app.introduces)).toHaveLength(0);
-        const selected = prepared.plans.find((plan) => plan.snapshot.id === out.snapshot.id)!;
-        expect(Object.values(selected.snapshot.points).some((point) => point.origin === 'auxiliary')).toBe(false);
+
+        expect(Object.values(out.snapshot.points).some((point) => point.origin === 'auxiliary')).toBe(false);
         const check = (applications: typeof out.applications) =>
           replay(out.snapshot, out.proof, applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
             context: proof.context,
-            goalPolicy: pointPlaneMethodPolicy(out.snapshot, { point: 'O', plane: selected.roles.targetPlane }, out.argumentPlan),
+            goalPolicy: pointPlaneMethodPolicy(out.snapshot, { point: 'O', plane: prepared.question.plane }, out.argumentPlan),
           });
         const independentlyChecked = check(out.applications);
         expect(independentlyChecked.ok).toBe(true);
         if (independentlyChecked.ok) expect(independentlyChecked.proof.quality).toEqual(proof.quality);
-        // Both independently established areas are necessary, including the simpler base formula.
-        for (const area of [baseArea, ...lateralAreas]) {
+        // The independently established volume and areas remain necessary root evidence.
+        for (const area of independent) {
           const without = { ...out.applications };
           delete without[area.id];
           expect(check(without).ok).toBe(false);

@@ -1,17 +1,17 @@
 /** Native square-pyramid volume and common-homothety partition theorems. */
 import { RAD_ONE, radDiv, radEq, radMul, radSign, radSquare, radSub } from '../../math/rad';
 import { factKey, stableKey } from '../claim/identity';
-import type { Claim, PartRole, ProofSnapshot, RuleBinding, RuleId, RuleView, Square } from '../claim/types';
+import type { Claim, ProofSnapshot, RuleBinding, RuleId, RuleView, Square } from '../claim/types';
 import { FIGURE_AUTHORITY } from './figureSources';
 import { findClaim, makeRule, result, sameLine } from './pilotIncidence';
+import { pyramidPartVertices } from './partVertices';
+export { pyramidPartVertices } from './partVertices';
+export { pyramidPartOutputs, pyramidPartObligations } from './partSchemas';
+import { pyramidPartOutputs, partBindingDependencies } from './partSchemas';
+import { incrementalParts } from './incrementalParts';
 
 const sameSet = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && new Set(a).size === a.length && a.every((id) => b.includes(id));
-export const pyramidPartVertices = (apex: string, base: Square, cut: Square): Readonly<Record<PartRole, readonly string[]>> => ({
-  whole: [apex, ...base],
-  small: [apex, ...cut],
-  remainder: [...base, ...cut],
-});
 function nativeSquarePyramid(snapshot: ProofSnapshot, apex: string, base: Square) {
   const figure = snapshot.figure;
   return FIGURE_AUTHORITY.validate(snapshot) &&
@@ -47,6 +47,13 @@ export function pyramidCutDivisions(apex: string, base: Square, cut: Square, fac
 }
 export const pyramidWholeVolume = makeRule({
   id: 'volume.pyramid-whole',
+  theorem: {
+    inverse: incrementalParts,
+    dependencies: partBindingDependencies,
+    outputs: pyramidPartOutputs,
+    outputKinds: ['polyhedron-volume-sq'],
+    reads: ['solid-volume-sq'],
+  },
   family: 'stereometry',
   chapter: 'volumes',
   cost: 0,
@@ -67,6 +74,13 @@ export const pyramidWholeVolume = makeRule({
 });
 export const pyramidCut = makeRule({
   id: 'volume.pyramid-cut',
+  theorem: {
+    inverse: incrementalParts,
+    dependencies: partBindingDependencies,
+    outputs: pyramidPartOutputs,
+    outputKinds: ['pyramid-partition', 'volume-ratio'],
+    reads: ['division'],
+  },
   family: 'stereometry',
   chapter: 'volumes',
   cost: 3,
@@ -90,6 +104,13 @@ export const pyramidCut = makeRule({
 });
 export const pyramidPartitionRatio = makeRule({
   id: 'volume.pyramid-partition-ratio',
+  theorem: {
+    inverse: incrementalParts,
+    dependencies: partBindingDependencies,
+    outputs: pyramidPartOutputs,
+    outputKinds: ['volume-ratio'],
+    reads: ['pyramid-partition', 'volume-ratio'],
+  },
   family: 'formula',
   chapter: 'volumes',
   cost: 1,

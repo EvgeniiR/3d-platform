@@ -106,7 +106,19 @@ export function ObjectInspector(
         scene.points.find((point) => selection.kind === 'point' && point.id === selection.id)?.role,
         selection,
       ),
-    [scene, props.resolved, props.circles, props.polyhedra, props.sections, props.bodies, props.faces, props.edges, props.state.taskKind, props.state.slots, selection],
+    [
+      scene,
+      props.resolved,
+      props.circles,
+      props.polyhedra,
+      props.sections,
+      props.bodies,
+      props.faces,
+      props.edges,
+      props.state.taskKind,
+      props.state.slots,
+      selection,
+    ],
   );
   // What is true of the object itself and says nothing about a refusal or a value: it has
   // no place of its own on the panel, so it opens with the "?".

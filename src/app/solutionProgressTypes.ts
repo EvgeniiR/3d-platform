@@ -30,7 +30,7 @@ export interface StoredSolutionSource {
 
 /** A request to repeat a current published mathematical choice, never an executable handle. */
 export interface StoredExplorationChoice<L extends ExplorationLanguage = ExplorationLanguage> {
-  kind: 'choose-method' | 'perform';
+  kind: 'choose-method' | 'perform' | 'replace';
   target: L['goal'];
   action: L['action'];
   automatic: boolean;
@@ -43,10 +43,16 @@ export interface StoredExplorationProgress<L extends ExplorationLanguage = Explo
   method: ExplorationBinding<L>['method'];
   history: StoredExplorationChoice<L>[];
   activeGoal?: L['goal'];
+  /** A bounded concrete choice for freshly reconstructing a migrated school witness. */
+  argument?: StoredArgumentIntent;
 }
 
-export type StoredNativeExplorationChoice = StoredExplorationChoice<NativeSectionExplorationLanguage>;
-export type StoredNativeExplorationProgress = StoredExplorationProgress<NativeSectionExplorationLanguage>;
+export type StoredNativeExplorationChoice = Omit<StoredExplorationChoice<NativeSectionExplorationLanguage>, 'kind'> & {
+  kind: 'choose-method' | 'perform';
+};
+export type StoredNativeExplorationProgress = Omit<StoredExplorationProgress<NativeSectionExplorationLanguage>, 'history'> & {
+  history: StoredNativeExplorationChoice[];
+};
 export type StoredSchoolProofExplorationChoice = StoredExplorationChoice<SchoolProofExplorationLanguage>;
 export type StoredSchoolProofExplorationProgress = StoredExplorationProgress<SchoolProofExplorationLanguage>;
 /** Each supported language retains its own exact profile, action vocabulary and geometric grammar. */
@@ -110,6 +116,6 @@ export function isStoredSchoolProofExplorationProgress(
     intent.version === 'guided-solution-exploration-v1' &&
     intent.method === 'synthetic' &&
     intent.profile === 'checked-school-proof-v1' &&
-    intent.actions === 'school-proof-steps-v1'
+    (intent.actions === 'school-proof-steps-v1' || intent.actions === 'school-proof-moves-v2')
   );
 }

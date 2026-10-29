@@ -6,6 +6,7 @@ import type { MethodSolveOutcome, SolveInput, TaskKind } from '../types';
 import { preparePosition } from './prepare';
 import { POSITION_ADAPTER_RULES } from './registry';
 import { solvePreparedPosition } from './solve';
+import { retainedEvidence } from '../claim/presentationFinalize';
 import type { PositionKind } from './types';
 
 const KINDS: readonly TaskKind[] = [
@@ -30,7 +31,7 @@ export function positionOutcome(kind: TaskKind, input: SolveInput): MethodSolveO
       finish: 'semantic-proof',
       solution: outcome.solution,
       search: execution,
-      diagnostics: { kind: 'semantic-proof', proof: outcome.proof, blocks: outcome.rendered.diagnostics },
+      diagnostics: retainedEvidence(outcome.proof, outcome.rendered, outcome.snapshot, outcome.derivation),
     };
   return {
     ok: false,

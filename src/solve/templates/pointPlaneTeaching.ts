@@ -387,3 +387,131 @@ export function mergeCubeEdges(groups: AppId[][], proof: ReplayedProof): AppId[]
   for (const block of edgeBlocks.slice(1)) groups.splice(groups.indexOf(block), 1);
   return groups;
 }
+
+/** A checked base-height volume and its directed share are one independent volume calculation. */
+export function scaledHeightVolumeStages(proof: ReplayedProof): readonly (readonly AppId[])[] | null {
+  const archive = new Map(proof.applications.map((app) => [app.id, app]));
+  const root = archive.get(proof.root.app);
+  if (root?.binding.kind !== 'distance.from-volume') return null;
+  const parents = root.premises.map((ref) => archive.get(ref.app)!);
+  const scale = parents.find((app) => app.binding.kind === 'volume.affine-scale');
+  const area = parents.find((app) => app.binding.kind === 'area.heron');
+  if (!scale || !area) return null;
+  const volume = scale.premises.map((ref) => archive.get(ref.app)!).find((app) => app.binding.kind === 'volume.base-height');
+  if (!volume) return null;
+  const volumeParents = volume.premises.map((ref) => archive.get(ref.app)!);
+  const support = volumeParents.find((app) => app.binding.kind.startsWith('area.'));
+  if (!support) return null;
+  const assigned = new Set<AppId>();
+  const stage = (ids: readonly AppId[]) => {
+    const selected = new Set<AppId>();
+    const visit = (id: AppId) => {
+      if (selected.has(id) || assigned.has(id)) return;
+      for (const ref of archive.get(id)!.premises) visit(ref.app);
+      selected.add(id);
+    };
+    ids.forEach(visit);
+    for (const id of selected) assigned.add(id);
+    return [...selected];
+  };
+  const stages = [
+    stage([support.id]),
+    ...(volumeParents.some((app) => app.binding.kind === 'metric.pythagoras-leg')
+      ? [stage(volumeParents.filter((app) => app.outputs.some((output) => output.kind === 'line-perp-plane')).map((app) => app.id))]
+      : []),
+    stage(volumeParents.filter((app) => app !== support).map((app) => app.id)),
+    stage([scale.id]),
+    stage(proof.applications.filter((app) => app.binding.kind === 'regular.radius').map((app) => app.id)),
+    stage(
+      proof.applications
+        .filter((app) => app.binding.kind === 'metric.pythagoras' || app.binding.kind === 'metric.pythagoras-leg')
+        .map((app) => app.id),
+    ),
+    stage([area.id]),
+    stage([root.id]),
+  ].filter((ids) => ids.length);
+  if (assigned.size !== proof.applications.length) return null;
+  return stages;
+}
+
+/** Prepare the measured target face before the independent volume, reusing shared source lengths once. */
+export function independentFaceVolumeStages(proof: ReplayedProof): readonly (readonly AppId[])[] | null {
+  const archive = new Map(proof.applications.map((app) => [app.id, app]));
+  const root = archive.get(proof.root.app);
+  if (root?.binding.kind !== 'distance.from-volume') return null;
+  const parents = root.premises.map((ref) => archive.get(ref.app)!);
+  const volume = parents.find((app) => app.binding.kind === 'volume.base-height');
+  const area = parents.find((app) => app.binding.kind === 'area.equilateral');
+  if (!volume || !area) return null;
+  const assigned = new Set<AppId>();
+  const stage = (ids: readonly AppId[]) => {
+    const selected = new Set<AppId>();
+    const visit = (id: AppId) => {
+      if (selected.has(id) || assigned.has(id)) return;
+      for (const ref of archive.get(id)!.premises) visit(ref.app);
+      selected.add(id);
+    };
+    ids.forEach(visit);
+    for (const id of selected) assigned.add(id);
+    return [...selected];
+  };
+  const stages = [stage(area.premises.map((ref) => ref.app)), stage([area.id]), stage([volume.id]), stage([root.id])].filter(
+    (ids) => ids.length,
+  );
+  if (assigned.size !== proof.applications.length) return null;
+  const needed = consumedSlots(proof);
+  if (
+    stages.some((ids) => {
+      const members = ids.map((id) => archive.get(id)!);
+      return (
+        members.flatMap((app) => app.introduces).length > 1 ||
+        fittedRows(members, members.reduce((n, app) => n + formulaProfile(app, needed), 0) + givenLengthRows(members, needed), needed) > 9
+      );
+    })
+  )
+    return null;
+  return stages;
+}
+
+/** A centre-based supporting triangle and its height measure the target tetrahedron directly. */
+export function directCentreVolumeStages(proof: ReplayedProof): readonly (readonly AppId[])[] | null {
+  const archive = new Map(proof.applications.map((app) => [app.id, app]));
+  const root = archive.get(proof.root.app);
+  if (root?.binding.kind !== 'distance.from-volume') return null;
+  const parents = root.premises.map((ref) => archive.get(ref.app)!);
+  const volume = parents.find((app) => app.binding.kind === 'volume.base-height');
+  const area = parents.find((app) => app.binding.kind === 'area.heron');
+  if (volume?.binding.kind !== 'volume.base-height' || !area || !volume.binding.base.includes(volume.binding.foot)) return null;
+  const foot = volume.binding.foot;
+  if (proof.applications.some((app) => app.introduces.includes(foot))) return null;
+  const radii = proof.applications.filter((app) => app.binding.kind === 'regular.radius' && app.binding.centre === foot);
+  if (!radii.length) return null;
+  const volumeParents = volume.premises.map((ref) => archive.get(ref.app)!);
+  const normal = volumeParents.filter((app) => app.outputs.some((output) => output.kind === 'line-perp-plane'));
+  const assigned = new Set<AppId>();
+  const stage = (ids: readonly AppId[]) => {
+    const selected = new Set<AppId>();
+    const visit = (id: AppId) => {
+      if (assigned.has(id) || selected.has(id)) return;
+      for (const ref of archive.get(id)!.premises) visit(ref.app);
+      selected.add(id);
+    };
+    ids.forEach(visit);
+    for (const id of selected) assigned.add(id);
+    return [...selected];
+  };
+  const stages = [
+    stage([...radii.flatMap((app) => app.premises.map((ref) => ref.app)), ...normal.map((app) => app.id)]),
+    stage(radii.map((app) => app.id)),
+    stage(volumeParents.filter((app) => !app.binding.kind.startsWith('area.')).map((app) => app.id)),
+    stage(
+      proof.applications
+        .filter((app) => app.binding.kind === 'metric.pythagoras' || app.binding.kind === 'metric.pythagoras-leg')
+        .map((app) => app.id),
+    ),
+    stage([volume.id]),
+    stage([area.id]),
+    stage([root.id]),
+  ].filter((ids) => ids.length);
+  return assigned.size === proof.applications.length ? stages : null;
+}

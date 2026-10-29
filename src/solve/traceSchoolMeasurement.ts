@@ -7,12 +7,12 @@ import { routeKey, routeLabels, type RouteCode } from './routes';
 import { sectionNativeFaces } from './rules/sectionIncidence';
 import { prepareSectionShared } from './sections/sharedPreparation';
 import { solvePreparedSection } from './sections/solve';
-import { sectionTraceCertificate } from './sections/traceCertificate';
+import { sectionTraceProofCertificate } from './sections/traceCertificate';
 import type { SectionTraceEvent } from './sections/types';
 import type { ProofSnapshot } from './claim/types';
+import { retainedEvidence } from './claim/presentationFinalize';
 import { solveSegmentPlaneByTraces, solveTraces } from './traces';
 import { measureTraceSection, proveTraceVertices } from './traceMeasurement';
-import { withCertifiedTraceWalk } from './traceCertifiedWalk';
 import type { MethodSolveOutcome, Solution, SolveInput, TaskKind } from './types';
 
 /** A proposal identifies which saved construction it can answer; replay still certifies it. */
@@ -54,24 +54,8 @@ export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): Metho
       },
     };
   }
-  const proposedRoutes = prepared.plans.map((plan) => proposedTraceRoute(plan.snapshot, plan.recipe.traceEvents));
-  // An explicitly saved construction can predate typed admission. Resolve it once through
-  // its own engine before school search; a coordinate continuation keeps its own evidence.
-  if (input.route && !proposedRoutes.some((route) => route && routeKey(route.code) === routeKey(input.route!))) {
-    const legacy = solveTraces(kind, input, measureTraceSection, proveTraceVertices);
-    if (legacy.ok && legacy.solution.route && routeKey(legacy.solution.route) === routeKey(input.route))
-      return {
-        ...legacy,
-        search: {
-          ...(legacy.search ?? noSearchDiagnostics('traces', 'coordinate-continuation')),
-          schoolAttempts: [noSearchDiagnostics('trace-section', 'outside-framework', 'route')],
-        },
-      };
-  }
   // The trace method publishes only a proof that carries a trace certificate: the competition picks among those.
-  const outcome = solvePreparedSection(prepared, {
-    admits: (snapshot, recipe, proof) => sectionTraceCertificate(snapshot, recipe, proof) !== null,
-  });
+  const outcome = solvePreparedSection(prepared);
   const execution = searchDiagnostics('trace-section', outcome, prepared.context, prepared.capability.family);
   const refuse = (): MethodSolveOutcome => ({
     ok: false,
@@ -95,8 +79,7 @@ export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): Metho
       : refuse();
   };
   if (outcome.status !== 'proved') return continuation();
-  const selected = prepared.plans.find((plan) => plan.recipe.id === outcome.planId)!;
-  const certificate = sectionTraceCertificate(outcome.snapshot, selected.recipe, outcome.proof);
+  const certificate = sectionTraceProofCertificate(outcome.snapshot, outcome.proof);
   if (!certificate) return continuation('trace-certificate');
   const described = proposedTraceRoute(
     outcome.snapshot,
@@ -104,6 +87,7 @@ export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): Metho
   );
   if (!described) return continuation('trace-route');
   const { code, label } = described;
+  if (input.route && routeKey(input.route) !== routeKey(code)) return continuation('trace-route');
   // The single candidate finalization already decided the task-order names; the trace method only
   // accepts a proof whose corners carry them and never renders or names it a second time.
   if (outcome.presentation !== 'task-order') return continuation('presentation');
@@ -112,23 +96,15 @@ export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): Metho
     outcome.kind === 'section'
       ? { ...outcome.solution, answerTex: `S = ${lengthAnswer(rootValue(outcome.squaredArea))}` }
       : outcome.solution;
-  // The construction is shown as the trace walk of the certified section, each trace with its reason.
-  const walked = withCertifiedTraceWalk(published, {
-    input,
-    snapshot: outcome.snapshot,
-    proof: outcome.proof,
-    cycle: certificate.cycle,
-    route: code,
-    names: outcome.rendered.names,
-    blocks: outcome.rendered.diagnostics,
-  });
-  const schoolSolution = walked.solution;
+  // The checked semantic stages retain the boundary and construction theorem evidence.
+  // A route identifies that construction without substituting independently formatted mathematics.
+  const schoolSolution = published;
   const semantic: MethodSolveOutcome = {
     ok: true,
     search: execution,
     finish: 'semantic-proof',
     solution: schoolSolution,
-    diagnostics: { kind: 'semantic-proof', proof: outcome.proof, blocks: walked.blocks },
+    diagnostics: retainedEvidence(outcome.proof, outcome.rendered, outcome.snapshot, outcome.derivation),
   };
   // The replayed boundary is already checked against the exact cut by task-order
   // presentation. Re-running the legacy walk here adds no proof and can replace the
@@ -140,7 +116,6 @@ export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): Metho
       ...schoolSolution,
       route: code,
       routeLabel: label,
-      ...(input.route && routeKey(input.route) !== routeKey(code) ? { routeFallback: true as const } : {}),
     },
   };
 }

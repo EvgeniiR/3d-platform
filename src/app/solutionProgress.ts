@@ -1,3 +1,4 @@
+import { encodeSolutionProgress } from './solutionProgressWire';
 /** Compatibility checks for durable intent; only the current solver/provider establishes facts. */
 import type { Scene } from '../model/types';
 import type { Cue, Solution, SolveProofDiagnostics } from '../solve/types';
@@ -267,10 +268,18 @@ export function resolveExplorationChoice(
 ):
   | { status: 'ready'; choice: ExplorationNextChoice }
   | { status: 'missing-goal' | 'ambiguous-goal' | 'missing-choice' | 'ambiguous-choice' } {
-  const goals = view.openGoals.filter((goal) => stableKey(goal.quantity) === stableKey(intent.target));
+  const goals =
+    intent.kind === 'replace'
+      ? (view.outline?.nodes ?? [])
+          .filter((goal) => goal.status === 'proved' && stableKey(goal.quantity) === stableKey(intent.target))
+          .map((goal) => ({ ...goal, ref: goal.goal }))
+      : view.openGoals.filter((goal) => stableKey(goal.quantity) === stableKey(intent.target));
   if (goals.length !== 1) return { status: goals.length === 0 ? 'missing-goal' : 'ambiguous-goal' };
   const choices = view.choices.filter(
-    (choice) => choice.targetGoal === goals[0].ref && choice.kind === intent.kind && stableKey(choice.action) === stableKey(intent.action),
+    (choice) =>
+      stableKey(choice.targetGoal) === stableKey(goals[0].ref) &&
+      choice.kind === (intent.kind === 'replace' ? 'replace-method' : intent.kind) &&
+      stableKey(choice.action) === stableKey(intent.action),
   );
   if (choices.length !== 1) return { status: choices.length === 0 ? 'missing-choice' : 'ambiguous-choice' };
   return { status: 'ready', choice: choices[0] };
@@ -281,7 +290,7 @@ export function validateSolutionProgressCapture(
   progress: StoredSolutionProgress,
   state: SolutionProgressSource,
 ): SolutionProgressCaptureResult {
-  const decoded = decodeSolutionProgress(progress, new Set(state.scene.points.map(({ id }) => id)));
+  const decoded = decodeSolutionProgress(encodeSolutionProgress(progress), new Set(state.scene.points.map(({ id }) => id)));
   if (decoded.status !== 'ready')
     return { status: 'refused', reason: decoded.status === 'refused' && decoded.reason === 'capacity' ? 'capacity' : 'invalid' };
   if (solutionProgressCompatibility(decoded.progress, state) !== 'ready') return { status: 'refused', reason: 'stale' };

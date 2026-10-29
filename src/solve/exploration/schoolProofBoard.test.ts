@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setAppLocale } from '../../i18n/locale';
 import {
   expectOk,
   libraryRequest,
@@ -73,7 +74,26 @@ function leaksIn(provider: NonNullable<ReturnType<typeof schoolProofProviderOf>>
   return leaks;
 }
 
+afterEach(() => setAppLocale('ru'));
+
 describe('the board of an exploration path', () => {
+  it('names a final point-line reading by its consumed geometric argument and preserves its construction', () => {
+    for (const locale of ['ru', 'en'] as const) {
+      setAppLocale(locale);
+      const { view } = openSession(libraryRequest('cube-distance-point-line'));
+      expect(view.choices[0].presentation?.title).toBe(
+        locale === 'ru' ? 'по свойству высоты равнобедренного треугольника' : 'by the property of the altitude of an isosceles triangle',
+      );
+      expect(view.choices[0].requiresPresentation).toEqual([
+        expect.objectContaining({
+          title: locale === 'ru' ? 'Построить точку H — середину отрезка BD' : 'Construct the point H, the midpoint of the segment BD',
+          operation: 'construct',
+          titleForm: 'action',
+        }),
+      ]);
+    }
+  });
+
   for (const taskId of SAMPLE) {
     it(`${taskId} names only points the path has built, in every goal, choice, requirement and consequence`, () => {
       const { session, view } = openSession(libraryRequest(taskId));
@@ -91,18 +111,18 @@ describe('the board of an exploration path', () => {
       ...current.choices.map((c) => c.presentation?.title),
     ];
     expect(titles(view).join('|')).not.toMatch(/C₁O|CC₁O/);
-    expect(view.choices[0].requiresPresentation?.map((item) => item.title)).toContain('Построить точку O на отрезке AC');
+    expect(view.choices[0].requiresPresentation?.map((item) => item.title)).toContain('Построить точку O — середину отрезка AC');
     let current = expectOk(session.choose(view.state, view.choices[0].ref));
-    const build = current.openGoals.find((goal) => goal.presentation?.title === 'Построить точку O на отрезке AC');
+    const build = current.openGoals.find((goal) => goal.presentation?.title === 'Построить точку O — середину отрезка AC');
     expect(build).toBeDefined();
     expect(current.openGoals.map((goal) => goal.presentation?.title).join('|')).not.toMatch(/C₁O|CC₁O/);
     current = expectOk(session.view(current.state, build!.ref));
-    expect(current.choices[0].presentation).toMatchObject({ title: 'Построить точку O на отрезке AC', operation: 'construct' });
+    expect(current.choices[0].presentation).toMatchObject({ title: 'Построить точку O — середину отрезка AC', operation: 'construct' });
     current = expectOk(session.choose(current.state, current.choices[0].ref));
     current = expectOk(session.choose(current.state, current.choices[0].ref));
     expect(current.proven.length).toBeGreaterThan(0);
     expect(current.openGoals.map((goal) => goal.presentation?.title)).toEqual(
-      expect.arrayContaining(['прямая C₁O лежит в плоскости (BDC₁)', 'угол CC₁O']),
+      expect.arrayContaining(['положение точки O на отрезке BD', 'угол CC₁O']),
     );
   });
 
@@ -119,7 +139,7 @@ describe('the board of an exploration path', () => {
     expect(shown.length).toBeGreaterThan(1);
     for (const title of shown) expect(title, title).not.toMatch(/правильный|центр|KNMP/);
     for (const title of shown.filter((entry) => !entry.startsWith('Построить'))) expect(title, title).not.toMatch(/P[₁₂₃]/);
-    expect(shown).toContain('Построить точку P₁ на отрезке AA₁');
+    expect(shown).toContain('Построить точку P — середину отрезка AA₁');
   });
 
   it('names the choice that computes the area of a regular section by the theorem under the definition', () => {

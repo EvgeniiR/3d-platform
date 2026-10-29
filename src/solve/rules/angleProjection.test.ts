@@ -1,3 +1,4 @@
+import { focusRules } from '../planning/focus';
 import { describe, expect, it } from 'vitest';
 import { auxiliaryId, factKey, freezeSnapshot } from '../claim/identity';
 import { holds } from '../claim/truth';
@@ -63,6 +64,33 @@ function checked(rule: RuleSpec, snapshot: ProofSnapshot, binding: RuleBinding, 
 }
 
 describe('elementary line-plane angle and projection rules', () => {
+  it('discovers a bound perpendicular section from exactly its checked seven premise ports', () => {
+    const snapshot = fixture();
+    const binding: RuleBinding = {
+      kind: 'perpendicular.plane-section',
+      first: 'section',
+      second: 'base',
+      edge: ['A', 'B'],
+      line: ['B', 'P'],
+      at: 'B',
+    };
+    const premises: Claim[] = [
+      { kind: 'planes-perpendicular', first: 'section', second: 'base' },
+      { kind: 'line-in-plane', line: ['A', 'B'], plane: 'section' },
+      { kind: 'line-in-plane', line: ['A', 'B'], plane: 'base' },
+      { kind: 'line-in-plane', line: ['B', 'P'], plane: 'section' },
+      right,
+      on('B', ['A', 'B']),
+      on('B', ['B', 'P']),
+    ];
+    const focused = focusRules(snapshot, [{ binding, facts: premises }], [perpendicularPlaneSection], undefined, { finiteOnly: true });
+    const proposals = [
+      ...focused[0].propose({ snapshot, facts: premises.map((claim) => ({ key: factKey(claim), claim })), spend: () => true }),
+    ];
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0].premises).toEqual(premises.map(factKey));
+    checked(perpendicularPlaneSection, snapshot, binding, premises);
+  });
   it('proves perpendicular planes from a contained normal and their section property', () => {
     const snapshot = fixture();
     const [planes] = checked(
@@ -244,6 +272,19 @@ describe('elementary line-plane angle and projection rules', () => {
       { kind: 'equal-directed-segments', first: ['A', 'N'], second: ['B', 'P'] },
       ...metric.slice(1),
     ]);
+    const relations: Claim[] = [
+      { kind: 'parallel-directions', first: ['A', 'N'], second: ['B', 'P'] },
+      { kind: 'equal-directed-segments', first: ['A', 'N'], second: ['B', 'P'] },
+    ];
+    const claims = [metric[0], ...relations, ...metric.slice(1)];
+    const [focused] = focusRules(snapshot, [{ binding: carried, facts: claims }], [angleLinePlaneDistance], [angleLinePlaneDistance.id], {
+      finiteOnly: true,
+    });
+    const proposals = [...focused.propose({ snapshot, facts: claims.map((claim) => ({ key: factKey(claim), claim })), spend: () => true })];
+    expect(proposals).toHaveLength(2);
+    expect(proposals.map((proposal) => proposal.premises)).toEqual(
+      expect.arrayContaining(relations.map((relation) => [metric[0], relation, ...metric.slice(1)].map(factKey))),
+    );
     expect(
       angleLinePlaneNormal.check(snapshot, { kind: 'angle.line-plane-normal', line: ['A', 'P'], plane: 'base', normal: ['B', 'P'] }, [
         { kind: 'angle', target: { kind: 'lines', first: ['A', 'P'], second: ['B', 'P'] }, value: { cosSquared: n('16/25'), cosSign: 1 } },

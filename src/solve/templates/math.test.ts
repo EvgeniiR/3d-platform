@@ -19,6 +19,7 @@ import { incidenceAffine, incidenceDefinition } from '../rules/pilotIncidence';
 import { sourceAdmit } from '../rules/pilotSources';
 import { areaBaseAltitude, areaRightTriangle } from '../rules/triangleArea';
 import { consumedSlots, createMathTemplate, formulaProfile, type MathApplicationContext, type MathFragment } from './math';
+import { createMeasureTemplate } from '../measures/fragments';
 
 /** Assemble a small real checked DAG directly; presentation tests never run proof search. */
 function fixture(quantity: 'length' | 'area' | 'altitude-area' | 'distance' | 'direction-transfer') {
@@ -166,6 +167,23 @@ function fixture(quantity: 'length' | 'area' | 'altitude-area' | 'distance' | 'd
 afterEach(() => setAppLocale('ru'));
 
 describe('goal-independent checked mathematical fragments', () => {
+  it('names the mathematical triangle when a Pythagorean calculation has no enclosing title', () => {
+    const f = fixture('length');
+    for (const locale of ['ru', 'en'] as const) {
+      setAppLocale(locale);
+      const fragment = createMathTemplate(f.snapshot, f.proof).renderApplication(f.app, { block: f.block, naming: f.naming })!;
+      expect(fragment.title).toBe(locale === 'ru' ? 'Гипотенуза прямоугольного треугольника BAD' : 'Hypotenuse of right triangle BAD');
+    }
+  });
+  it('titles a measure calculation by its consumed length independently of the theorem title', () => {
+    const f = fixture('length');
+    for (const locale of ['ru', 'en'] as const) {
+      setAppLocale(locale);
+      const fragment = createMeasureTemplate(f.snapshot, f.proof)(f.block, f.naming);
+      expect(fragment.title).toBe(locale === 'ru' ? 'Длина отрезка BD' : 'Length of segment BD');
+      expect(fragment.lines).toEqual(['AB=3', 'AD=4', 'BD^{2}=AB^{2}+AD^{2}', 'BD^{2}=9+16=25', 'BD=5']);
+    }
+  });
   it('states the checked parallel direction relation without claiming distinct supporting lines', () => {
     const f = fixture('direction-transfer');
     for (const locale of ['ru', 'en'] as const) {

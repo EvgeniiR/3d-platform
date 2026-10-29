@@ -70,7 +70,7 @@ function sitePages(): Plugin {
 
 /** The solver modules outside `solve/sections/` that the section engine imports (and that import nothing above it). */
 const SECTION_SUPPORT =
-  /\/src\/solve\/(?:measures\/recipes|restatedLines|routes|planeNames|solveInputFaces|planeNameOrder|sectionKind|publicPresentation|dimensions|solutionLabels|cueLabels|question|solveMemo|methodSupport|searchDiagnostics)\.ts$/;
+  /\/src\/solve\/(?:measures\/recipes|restatedLines|routes|solveInputFaces|sectionKind|publicPresentation|dimensions|solutionLabels|cueLabels|question|solveMemo|methodSupport|searchDiagnostics)\.ts$/;
 
 /** Main-thread and worker assets obey the same per-file hosting limit. */
 function runtimeChunk(id: string): string | undefined {
@@ -87,13 +87,15 @@ function runtimeChunk(id: string): string | undefined {
   // profile renders through the shared templates, so it sits with them and nothing below imports it.
   if (
     /\/src\/solve\/templates\//.test(id) ||
-    /\/src\/solve\/(?:helpers|polygonStructure|stepViews|boxWording)\.ts$/.test(id) ||
-    /\/src\/solve\/claim\/explanationProfile(?:Audit|Render)?\.ts$/.test(id)
+    /\/src\/solve\/(?:helpers|polygonStructure|stepViews|boxWording|planeNames|planeNameOrder)\.ts$/.test(id) ||
+    /\/src\/solve\/claim\/(?:explanationProfile(?:Audit|Render)?|semanticPublication|semanticExplanationRender|presentationFinalize)\.ts$/.test(
+      id,
+    )
   )
     return 'solve-presentation';
   // These proof primitives depend only on the exact model and translations, never on
   // the feature adapters. Keep the dependency direction exact <- solve-proof <- solve-presentation <- solve.
-  if (/\/src\/solve\/(?:claim|rules|planning)\//.test(id) || /\/src\/solve\/observation\.ts$/.test(id)) return 'solve-proof';
+  if (/\/src\/solve\/(?:claim|rules|planning|definitions)\//.test(id) || /\/src\/solve\/observation\.ts$/.test(id)) return 'solve-proof';
   // The section engine and the few shared modules it needs (its import closure inside solve/) sit below the rest of the solver: the
   // public adapters import the engine and the engine never imports them back. Keep the direction
   // exact <- solve-proof <- solve-presentation <- solve-sections <- solve.

@@ -201,7 +201,8 @@ function pointDefinitionText(state: StatementSource, point: ScenePoint, validFac
     scene.segments.filter((segment) => segment.kind === 'edge').map((segment) => canonicalEdgeKey(segment.a, segment.b)),
   );
   // A given length is stated in the answer's magnitude, like a coordinate (`docs/architecture/model.md`, Dimensions).
-  const lengthText = def.kind === 'normal-offset' && def.length.kind === 'expr' ? dimensionalPlain(def.length.value, 1, state.scale) : undefined;
+  const lengthText =
+    def.kind === 'normal-offset' && def.length.kind === 'expr' ? dimensionalPlain(def.length.value, 1, state.scale) : undefined;
   const description = describeDefinition(scene, edges, def, point.id, lengthText);
   const name = (id: string): string => displayName(scene.points.find((candidate) => candidate.id === id)!.name);
   if (

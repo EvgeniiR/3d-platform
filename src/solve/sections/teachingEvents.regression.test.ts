@@ -104,7 +104,9 @@ describe('complete teaching events over retained school proofs', () => {
     expect(result.solution.steps.length).toBeLessThanOrEqual(cell.ceiling);
   });
   // The default tier takes the scales 4 and sqrt(2); `DEEP=1` takes all four.
-  const scaleCases = sweepSize(['4', 'sqrt(2)'], ['1/3', '4', 'sqrt(2)', '7']).flatMap((scale) => [false, true].map((renamed) => ({ scale, renamed })));
+  const scaleCases = sweepSize(['4', 'sqrt(2)'], ['1/3', '4', 'sqrt(2)', '7']).flatMap((scale) =>
+    [false, true].map((renamed) => ({ scale, renamed })),
+  );
   it.each(scaleCases)('restores the equilateral face-diagonal triangle at scale $scale, renamed=$renamed', ({ scale, renamed }) => {
     const f = input('triangle-area-section', scale, renamed),
       result = solve(f.task.kind, { ...f.input, method: 'synthetic' });

@@ -85,11 +85,7 @@ for (const frame of FRAMES)
           }
     });
 
-it('never proves the distance to a plane whose points do not divide the rays of one vertex at one share', () => {
-  const homothetic = (input: Parameters<typeof preparePointPlane>[0]) => {
-    const prepared = preparePointPlane(input);
-    return prepared.status === 'ready' && prepared.plans.some((plan) => plan.recipe?.id.startsWith('point-plane.homothetic-volume'));
-  };
+it('does not confuse independent directed shares with a homothetic-plane assumption', () => {
   for (const frame of FRAMES) {
     const [x, y, z] = rays(frame);
     const mutations: [string, LibraryTask['extras']][] = [
@@ -125,7 +121,8 @@ it('never proves the distance to a plane whose points do not divide the rays of 
       for (const target of ['A', z]) {
         const { input, expected } = build(frame, extras, target, 'synthetic');
         const label = `${frame.id} ${name} ${target}`;
-        expect(homothetic(input), label).toBe(false);
+        const admitted = preparePointPlane(input);
+        expect(admitted.status, label).toBe('ready');
         // Another route may still prove the task; whatever is proved must be the true distance.
         const result = solve('distance-point-plane', input);
         if (result.ok && result.diagnostics?.kind === 'semantic-proof') {
@@ -147,9 +144,7 @@ it('does not take a plane that contains the vertex for a homothetic image', () =
   for (const target of ['A1', 'C1']) {
     const { input, expected } = build(frame, extras, target, 'synthetic');
     const prepared = preparePointPlane(input);
-    expect(prepared.status === 'ready' && prepared.plans.some((plan) => plan.recipe?.id.startsWith('point-plane.homothetic-volume'))).toBe(
-      false,
-    );
+    expect(prepared.status).toBe('ready');
     const result = solve('distance-point-plane', input);
     if (result.ok && result.diagnostics?.kind === 'semantic-proof') {
       const { claim } = rootClaim(result);

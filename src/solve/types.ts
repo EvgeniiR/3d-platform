@@ -246,6 +246,9 @@ export interface SemanticProofDiagnostics {
   readonly snapshot?: import('./claim/types').ProofSnapshot;
   /** What the displayed-derivation contract examined and found in the published argument (`claim/presentationFinalize.ts`). */
   readonly derivation?: import('./claim/presentationFinalize').PresentationRecord;
+  /** Retained proposed display semantics are rechecked, never treated as a saved certificate. */
+  readonly semanticExplanation?: import('./claim/semanticExplanationTypes').SemanticExplanation;
+  readonly semanticLocale?: import('../i18n/locale').AppLocale;
 }
 
 /** Coordinate evidence has its own proof language and cost manifest. Never a school certificate. */

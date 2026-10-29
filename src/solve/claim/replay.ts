@@ -465,7 +465,7 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
     case 'definition.octahedron': {
       const figure = snapshot.figure;
       if (figure?.kind !== 'regular-octahedron') throw new Error('Missing octahedron source');
-      return [...figure.equator, ...figure.poles];
+      return [...figure.equator, ...figure.poles, ...(binding.planes ?? []).flatMap(plane)];
     }
     case 'volume.box-corners': {
       const figure = snapshot.figure;
@@ -502,6 +502,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [binding.point, ...(binding.carrier.kind === 'line' ? binding.carrier.line : plane(binding.carrier.plane))];
     case 'incidence.line-in-plane':
       return [...binding.line, ...plane(binding.plane)];
+    case 'incidence.normal-projection':
+      return [binding.point, binding.foot, ...binding.line, ...plane(binding.plane)];
     case 'incidence.point-on-contained-line':
       return [binding.point, ...binding.line, ...plane(binding.plane)];
     case 'perpendicular.plane-direction':
@@ -510,6 +512,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [...binding.line, ...binding.first, ...binding.second, binding.intersection, ...plane(binding.plane)];
     case 'construction.foot-line':
       return [binding.point, ...binding.line, binding.foot];
+    case 'construction.foot-plane':
+      return [binding.point, binding.foot, ...plane(binding.plane)];
     case 'metric.pythagoras-leg':
     case 'metric.pythagoras':
       return [binding.at, binding.a, binding.b];
@@ -528,10 +532,10 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       if (!figure || (binding.kind === 'definition.box' ? figure.kind !== 'box' : figure.kind !== 'regular-prism'))
         throw new Error('Missing figure source');
       if (figure.kind !== 'box' && figure.kind !== 'regular-prism') throw new Error('Mismatched figure source');
-      return [...figure.bottom, ...figure.top];
+      return [...figure.bottom, ...figure.top, ...(binding.planes ?? []).flatMap(plane)];
     }
     case 'definition.regular-base':
-      return binding.cycle;
+      return [...binding.cycle, ...(binding.planes ?? []).flatMap(plane)];
     case 'regular.centre':
       return [...binding.cycle, binding.centre, ...(binding.medianMidpoint ? [binding.medianMidpoint] : [])];
     case 'regular.radius':
@@ -585,7 +589,7 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
     case 'volume.trirectangular':
       return [binding.vertex, ...binding.ends];
     case 'volume.affine-scale':
-      return [...binding.fixed, binding.a, binding.b, binding.point];
+      return [...binding.fixed, binding.a, binding.b, binding.point, ...(binding.plane ? plane(binding.plane) : [])];
     case 'distance.from-volume':
       return [binding.point, ...binding.base, ...plane(binding.plane)];
   }
@@ -628,6 +632,8 @@ export function createReplaySession(
   auditArithmetic = true,
   // Availability witnesses need the same provenance checks without a partial-proof preference.
   evaluateQuality = true,
+  // A discovery owner may explicitly retain the narrower normalized search language.
+  language: ReplayLanguage = 'acyclic-program-v1',
 ) {
   const ownedSnapshot = immutable(snapshot);
   const options = { context: proofContext(context) };
@@ -635,11 +641,23 @@ export function createReplaySession(
   const cache: ReplayCache = { authorized: false, checked: new WeakMap() };
   return (candidate: Candidate, store: ApplicationStore): ReplayResult =>
     legacyResult(
-      replayInternal(ownedSnapshot, candidate, store, registry, limits, authority, cache, options, auditArithmetic, evaluateQuality),
+      replayInternal(
+        ownedSnapshot,
+        candidate,
+        store,
+        registry,
+        limits,
+        authority,
+        cache,
+        options,
+        auditArithmetic,
+        evaluateQuality,
+        language,
+      ),
     );
 }
 
-/** Replay fixed application provenance, never the search frontier's current best facts. */
+/** Validate a concrete acyclic mathematical proof, independently of its discovery language. */
 export function replay(
   snapshot: ProofSnapshot,
   candidate: Candidate,
@@ -652,6 +670,21 @@ export function replay(
   return observePhase('independent-replay', () => {
     return legacyResult(replayInternal(snapshot, candidate, store, rules, overrides, authority, undefined, options));
   });
+}
+
+/** Ordinary publication of a concrete acyclic program, including the ordinary quality audit.
+ * This deliberately does not issue membership in the finite ancestor extraction language.
+ */
+export function replayOrdinaryAcyclicProgram(
+  snapshot: ProofSnapshot,
+  candidate: Candidate,
+  store: ApplicationStore,
+  rules: RuleRegistry,
+  overrides: Partial<SearchLimits> | undefined,
+  authority: SourceAuthority | undefined,
+  options: ReplayOptions,
+): ReplayResult {
+  return replay(snapshot, candidate, store, rules, overrides, authority, options);
 }
 
 /**
@@ -672,7 +705,7 @@ export function replayAcyclicProgram(
   return replayObservedProgram(snapshot, candidate, store, rules, overrides, authority, options, 'acyclic-program-v1', checkpoint);
 }
 
-/** Original ancestor/cooutput mathematics with observable budgets; preference and current C are not evaluated. */
+/** Explicit membership in the finite ancestor/cooutput language; preference and current C are not evaluated. */
 export function replayAncestorProgram(
   snapshot: ProofSnapshot,
   candidate: Candidate,
@@ -684,6 +717,57 @@ export function replayAncestorProgram(
   checkpoint?: (stats: AcyclicProgramReplayStats) => void,
 ): AncestorProgramReplayResult {
   return replayObservedProgram(snapshot, candidate, store, rules, overrides, authority, options, 'full-cooutput-ancestor-v1', checkpoint);
+}
+
+export type FragmentProgramReplayResult = (
+  | {
+      readonly ok: true;
+      readonly program: Pick<ReplayedProof, 'snapshot' | 'context' | 'applications' | 'points'> & {
+        readonly outputs: readonly EvidenceRef[];
+      };
+    }
+  | { readonly ok: false; readonly error: string; readonly kind: 'invalid' | 'inconclusive' }
+) & { readonly stats: AcyclicProgramReplayStats };
+
+/**
+ * A forest of concrete acyclic programs, checked together for construction ownership and full cooutputs.
+ * This checks theorem fragments, not a completed task: no family goal or publication authority is issued.
+ */
+export function replayFragmentProgram(
+  snapshot: ProofSnapshot,
+  outputs: readonly EvidenceRef[],
+  applications: readonly string[],
+  store: ApplicationStore,
+  rules: RuleRegistry,
+  overrides: Partial<SearchLimits> | undefined,
+  authority: SourceAuthority,
+  context: ProofContext,
+  language: ReplayLanguage = 'acyclic-program-v1',
+): FragmentProgramReplayResult {
+  const stats: MutableReplayStats = { operations: 0, applications: 0, orderedRoles: 0, fullOutputs: 0 };
+  const result = replayInternal(
+    snapshot,
+    { root: outputs[0], applications },
+    store,
+    rules,
+    overrides,
+    authority,
+    undefined,
+    { context },
+    false,
+    false,
+    language,
+    undefined,
+    stats,
+    outputs,
+  );
+  if (!result.ok) return { ...result, stats: Object.freeze(stats) };
+  const { snapshot: id, context: checkedContext, applications: checked, points } = result.proof;
+  return {
+    ok: true,
+    program: immutable({ snapshot: id, context: checkedContext, applications: checked, points, outputs }),
+    stats: Object.freeze(stats),
+  };
 }
 
 function replayObservedProgram<L extends ReplayLanguage>(
@@ -732,15 +816,16 @@ function replayInternal(
   options?: ReplayOptions,
   auditArithmetic = true,
   evaluateQuality = true,
-  language: ReplayLanguage = 'full-cooutput-ancestor-v1',
+  language: ReplayLanguage = 'acyclic-program-v1',
   checkpoint?: () => void,
   accounting?: MutableReplayStats,
+  fragmentRoots?: readonly EvidenceRef[],
 ): CoreReplayResult {
   try {
     const limits = searchLimits(overrides, snapshot);
     if (!options?.context) throw new Error('Missing proof context');
     const context = proofContext(options.context);
-    if (!cache && (context.method === 'volume' || snapshot.section) && !options?.goalPolicy)
+    if (!fragmentRoots && !cache && (context.method === 'volume' || snapshot.section) && !options?.goalPolicy)
       throw new Error(snapshot.section ? 'Section proof requires a goal policy' : 'Volume proof requires a goal policy');
     let operations = 0;
     const tick = () => {
@@ -803,8 +888,12 @@ function replayInternal(
       done.add(appId);
       ordered.push(app);
     };
-    evidence(candidate.root);
-    visit(candidate.root.app, 1);
+    const roots = fragmentRoots ?? [candidate.root];
+    if (!roots.length || roots.length > limits.facts) throw new ReplayLimit('Fragment output budget');
+    for (const root of roots) {
+      evidence(root);
+      visit(root.app, 1);
+    }
     if (done.size !== supplied.size) throw new Error('Unreachable candidate applications');
     const given = new Set<string>();
     const givenActive = new Set<string>();
@@ -925,7 +1014,7 @@ function replayInternal(
       ? checkedProofQuality(snapshot, { context, root: candidate.root, applications: ordered }, rules, auditArithmetic)
       : undefined;
     const proof = immutable({ context, snapshot: snapshot.id, root: candidate.root, applications: ordered, points, quality, cost });
-    if (!cache && options?.goalPolicy && !options.goalPolicy.accept(snapshot, proof))
+    if (!fragmentRoots && !cache && options?.goalPolicy && !options.goalPolicy.accept(snapshot, proof))
       throw new Error('Goal proof policy rejected candidate');
     return { ok: true, proof };
   } catch (error) {

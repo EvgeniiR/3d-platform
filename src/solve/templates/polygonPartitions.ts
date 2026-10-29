@@ -11,7 +11,7 @@ import { createMathNames } from './math';
 export const polygonPartitionProfile: AngleFragmentProfile = (app) => {
   switch (app.binding.kind) {
     case 'section.polygon-partition':
-      return 0;
+      return Math.ceil(app.binding.parts.length / 2);
     case 'section.area-partition':
       return 2 * Math.ceil(app.binding.parts.length / 2) + 1;
     default:
@@ -37,7 +37,7 @@ export function createPolygonPartitionTemplate(snapshot: ProofSnapshot, proof: R
         segments.push([cycle[i], cycle[(i + 1) % cycle.length]]);
         plain(cycle[i]);
       }
-    const lines: string[] = [];
+    const lines: string[] = sumLines(area(binding.cycle), binding.parts.map(area), null);
     const inputs = math.premises(app);
     if (binding.kind === 'section.area-partition') {
       const output = app.outputs.find((c): c is Extract<Claim, { kind: 'polygon-area-sq' }> => c.kind === 'polygon-area-sq');
@@ -55,12 +55,11 @@ export function createPolygonPartitionTemplate(snapshot: ProofSnapshot, proof: R
         if (!root) throw new Error('Polygon partition sum needs supported exact area roots');
         return exactValue(root);
       });
-      lines.push(...sumLines(area(binding.cycle), binding.parts.map(area), null));
       lines.push(...sumOfPieces(area(binding.cycle), values, rootValue(output.value).tex));
     }
     return {
       title:
-        context.title ??
+        context.title ||
         (binding.kind === 'section.polygon-partition'
           ? tr('Разбиение многоугольника {{0}}', [label])
           : tr('Площадь многоугольника {{0}}', [label])),

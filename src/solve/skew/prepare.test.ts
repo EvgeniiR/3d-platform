@@ -3,10 +3,14 @@ import { templateScene } from '../../test/scenes';
 import { addPoint } from '../../model/sceneObjects';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
-import { stableKey } from '../claim/identity';
+import { replay } from '../claim/replay';
+import { parseExact } from '../../math/parse';
+import { application, ref } from '../claim/core.testSupport';
 import type { SolveInput } from '../types';
 import { prepareSkew } from './prepare';
-import * as strategies from './strategies';
+import * as proposals from '../planning/techniques/proposals';
+import { solvePreparedSkew } from './solve';
+import { SKEW_RULES } from './registry';
 
 const cube = () => assembleSolveInput({ scene: templateScene('cube', { a: '4' }), slots: { l1: ['A', 'B1'], l2: ['B', 'C1'] } });
 function ready(input: SolveInput) {
@@ -41,24 +45,19 @@ describe('skew source preparation without search', () => {
               expect(task.question).toBe(task.originalSkewQuestion);
               expect(task.context).toMatchObject({ method, chapter: 'volumes', allowBeyondSyllabus: false });
               expect(task.capability).toEqual(initial.capability);
-              expect(stableKey(task.plans)).toBe(stableKey(initial.plans));
-              expect(task.plans.length).toBeGreaterThan(0);
-              expect(new Set(task.plans.map((plan) => plan.recipe.id)).size).toBe(task.plans.length);
-              for (const { recipe, snapshot } of task.plans) {
-                expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
-                expect(Object.isFrozen(snapshot)).toBe(true);
-                expect(Object.isFrozen(recipe)).toBe(true);
-                expect(recipe.auxiliaryAllowance).toBeUndefined();
-                expect(Object.keys(recipe.auxiliaries).length).toBeLessThanOrEqual(3);
-                if (method === 'volume') expect(recipe.argument).toBe('volume');
-              }
+              expect(FIGURE_AUTHORITY.validate(task.source)).toBe(true);
+              expect(Object.isFrozen(task.source)).toBe(true);
+              expect(task.ordinary.source).toBe(task.source);
+              expect(task.ordinary.context).toBe(task.context);
+              expect(task.ordinary.owner).toBe('ordinary.skew.v1');
+              expect(Object.values(task.source.points).filter((point) => point.origin === 'auxiliary')).toHaveLength(0);
             }
       }
   });
 
   it('separates invalid fields and source mismatch from unsupported configurations before planning', () => {
     const input = cube(),
-      planner = vi.spyOn(strategies, 'planSkew');
+      planner = vi.spyOn(proposals, 'proposeTechniques');
     for (const value of [
       { ...input, slots: { ...input.slots, l1: [] } },
       { ...input, unresolved: { l1: 'missing' } },
@@ -91,37 +90,45 @@ describe('skew source preparation without search', () => {
     const input = cube();
     const scene = addPoint(input.scene!, { name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } }).scene;
     const task = ready({ ...input, scene });
-    expect(task.plans.every((p) => !p.snapshot.points.M && p.snapshot.reservedNames.includes('M'))).toBe(true);
+    expect(task.source.points.M).toBeUndefined();
+    expect(task.source.reservedNames).toContain('M');
     const selected = assembleSolveInput({ scene, slots: { l1: ['M', 'B1'], l2: ['B', 'C1'] } });
-    expect(prepareSkew(selected)).toMatchObject({
-      status: 'outside-framework',
-      reason: 'configuration',
-      generation: [
-        { id: 'goal-constructions', examined: 6, generated: 0, capHit: false },
-        { id: 'construction-sources', capHit: false },
-        { id: 'techniques', examined: 1, generated: 0, capHit: false, reasons: { 'not-derivable': 1 } },
-      ],
+    const admitted = ready(selected);
+    expect(admitted.capability.closureKinds).toContain('division');
+    expect(FIGURE_AUTHORITY.validate(admitted.source)).toBe(true);
+    expect(admitted.source.points.M).toMatchObject({
+      origin: 'given',
+      definition: { kind: 'division', a: 'A', b: 'B', t: parseExact('1/2') },
     });
+    const sourceRule = SKEW_RULES.find((rule) => rule.id === 'source.admit')!;
+    const snapshot = admitted.source;
+    const source = Object.entries(snapshot.sources).find(([, entry]) => entry.claim.kind === 'division' && entry.claim.point === 'M')!;
+    expect(source).toBeDefined();
+    expect(source[1]).toMatchObject({ origin: { kind: 'point-definition', point: 'M' } });
+    const binding = { kind: 'source.admit' as const, source: source[0] };
+    const checked = sourceRule.check(snapshot, binding, []);
+    expect(checked).not.toBeNull();
+    if (!checked) throw Error('Missing authored definition declaration');
+    const declaration = application(snapshot, binding, [], checked.outputs, checked.introduces);
+    const replayed = replay(
+      snapshot,
+      { root: ref(declaration), applications: [declaration.id] },
+      { [declaration.id]: declaration },
+      SKEW_RULES,
+      undefined,
+      FIGURE_AUTHORITY,
+      { context: admitted.context },
+    );
+    expect(replayed.ok).toBe(true);
+    if (!replayed.ok) throw Error(replayed.error);
+    expect(replayed.proof.applications[0].outputs[0]).toEqual(source[1].claim);
     scene.points.find((p) => p.id === 'M')!.def = { kind: 'midpoint', a: 'M', b: 'B' };
     expect(prepareSkew({ ...selected, scene })).toEqual({ status: 'invalid-input', reason: 'definitions' });
   });
 
-  it('refuses unauthorized recipe widening and a geometry recipe relabelled as public volume', () => {
-    const input = cube(),
-      recipe = ready(input).plans.find((p) => p.recipe.argument === 'geometry')!.recipe;
-    const planner = vi.spyOn(strategies, 'planSkew');
-    planner.mockReturnValue([recipe, recipe, recipe]);
-    expect(() => prepareSkew(input)).toThrow('uniquely named recipes');
-    for (const invalid of [
-      { ...recipe, argument: 'volume' as const },
-      { ...recipe, auxiliaryAllowance: 4 as const },
-    ]) {
-      planner.mockReturnValue([invalid]);
-      expect(() => prepareSkew(input)).toThrow('Invalid bounded skew recipe');
-    }
-    planner.mockReturnValue([{ ...recipe, id: 'another-valid-school-construction' }]);
-    expect(prepareSkew(input).status).toBe('ready');
-    planner.mockReturnValue([recipe]);
-    expect(() => prepareSkew({ ...input, method: 'volume' })).toThrow('Invalid bounded skew recipe');
+  it('refuses a source-only task relabelled as another public method', () => {
+    const task = ready(cube());
+    const relabelled = { ...task, context: { ...task.context, method: 'volume' as const } };
+    expect(solvePreparedSkew(relabelled, { rules: SKEW_RULES })).toMatchObject({ status: 'invalid-input', reason: 'definitions' });
   });
 });

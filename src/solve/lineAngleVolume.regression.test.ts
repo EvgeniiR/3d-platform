@@ -75,42 +75,46 @@ const LINES = sweepSize(3, 14);
 const PLANES = sweepSize(3, 10);
 
 describe('the angle of a line with a plane by volumes', () => {
-  it('answers like the coordinate method wherever it answers, and refuses with a reason elsewhere', () => {
-    let answered = 0,
-      refused = 0;
-    for (const item of FIGURES()) {
-      const named = item.points.filter((point) => /^[A-Z]/.test(point.name));
-      const lines = sample(
-        named.flatMap((first, index) => named.slice(index + 1).map((second): Pt[] => [first, second])),
-        LINES,
-      );
-      const planes = sample(
-        named.flatMap((a, i) => named.slice(i + 1).flatMap((b, j) => named.slice(i + j + 2).map((c): Pt[] => [a, b, c]))),
-        PLANES,
-      );
-      for (const line of lines)
-        for (const plane of planes) {
-          const reference = run(item, line, plane, 'coordinate');
-          if (!reference.ok) continue;
-          const label = `${item.label}: ${line.map((p) => p.name).join('')} / ${plane.map((p) => p.name).join('')}`;
-          const result = run(item, line, plane, 'volume');
-          if (result.ok) {
-            answered += 1;
-            expect(result.solution.answerTex, label).toBe(reference.solution.answerTex);
-            expect(text(result.solution), label).not.toMatch(/undefined|NaN/);
-          } else {
-            refused += 1;
-            expect(
-              REFUSALS.some((start) => result.error.startsWith(start)),
-              `${label}: ${result.error}`,
-            ).toBe(true);
-            expect(result.error, label).toMatch(/Выберите (геометрический|координатно)/);
+  it(
+    'answers like the coordinate method wherever it answers, and refuses with a reason elsewhere',
+    () => {
+      let answered = 0,
+        refused = 0;
+      for (const item of FIGURES()) {
+        const named = item.points.filter((point) => /^[A-Z]/.test(point.name));
+        const lines = sample(
+          named.flatMap((first, index) => named.slice(index + 1).map((second): Pt[] => [first, second])),
+          LINES,
+        );
+        const planes = sample(
+          named.flatMap((a, i) => named.slice(i + 1).flatMap((b, j) => named.slice(i + j + 2).map((c): Pt[] => [a, b, c]))),
+          PLANES,
+        );
+        for (const line of lines)
+          for (const plane of planes) {
+            const reference = run(item, line, plane, 'coordinate');
+            if (!reference.ok) continue;
+            const label = `${item.label}: ${line.map((p) => p.name).join('')} / ${plane.map((p) => p.name).join('')}`;
+            const result = run(item, line, plane, 'volume');
+            if (result.ok) {
+              answered += 1;
+              expect(result.solution.answerTex, label).toBe(reference.solution.answerTex);
+              expect(text(result.solution), label).not.toMatch(/undefined|NaN/);
+            } else {
+              refused += 1;
+              expect(
+                REFUSALS.some((start) => result.error.startsWith(start)),
+                `${label}: ${result.error}`,
+              ).toBe(true);
+              expect(result.error, label).toMatch(/Выберите (геометрический|координатно)/);
+            }
           }
-        }
-    }
-    expect(answered).toBeGreaterThan(sweepSize(5, 40));
-    expect(refused).toBeGreaterThan(0);
-  }, sweepSize(120_000, 900_000));
+      }
+      expect(answered).toBeGreaterThan(sweepSize(5, 40));
+      expect(refused).toBeGreaterThan(0);
+    },
+    sweepSize(120_000, 900_000),
+  );
 
   it('offers the volume method in the list for a task it answers and words the refusal for one it does not', () => {
     const cube = figure('cube', 'cube', { definition: 'edge', a: '4' }, []);

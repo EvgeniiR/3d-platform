@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { v3int, vAdd, vScale } from '../../math/vec3';
 import { Plan } from '../planning/demands';
+import { generatedDefinitionEligible } from '../definitions/declarations';
 import { application, candidate, fixed, graphRule, q, ref } from './core.testSupport';
 import { auxiliaryId, factKey, freezeSnapshot } from './identity';
 import { PILOT_PROOF_CONTEXT } from './policy';
@@ -186,7 +187,8 @@ describe('authored face-centre core semantics', () => {
       ['G', triangleDefinition],
       ['O', quadDefinition],
     ] as const) {
-      expect(() => auxiliaryId(definition)).toThrow('given-only');
+      expect(generatedDefinitionEligible(definition)).toBe(false);
+      expect(() => auxiliaryId(definition)).toThrow('eligible semantic construction');
       const snapshot = fixture({ [point]: { origin: 'auxiliary', definition } });
       expect(resolvePoint(snapshot, point)).toBeNull();
       // Reject even an unused illegal auxiliary supplied to an unrelated proof.

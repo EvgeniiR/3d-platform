@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { tr } from '../../i18n/messages';
 import type { ExplorationGoal, ExplorationLanguage, ExplorationOutlineNode, ExplorationView } from '../../solve/exploration/types';
 import { Button } from '../atoms';
-import { outlineNode, outlineProgress, stepNumber } from './outline';
-import { explorationTitle } from './presentation';
+import { outlineNode, outlineProgress } from './outline';
+import { explorationStepNumber, explorationTitle } from './presentation';
 
 type Node<L extends ExplorationLanguage> = ExplorationOutlineNode<L>;
 
@@ -22,7 +22,7 @@ function statusChip<L extends ExplorationLanguage>(view: ExplorationView<L>, nod
     case 'ready':
       return { symbol: '●', text: tr('можно вывести') };
     case 'proved': {
-      const number = node.step === undefined ? undefined : stepNumber(view, node.step);
+      const number = node.step === undefined ? undefined : explorationStepNumber(view, node.step);
       return { symbol: '✓', text: number === undefined ? tr('доказано') : tr('шаг {{0}}', [number]) };
     }
     case 'given':
@@ -83,7 +83,7 @@ export function ExplorationOutline<L extends ExplorationLanguage = ExplorationLa
     const givens = children.filter((child) => child.status === 'given' && !shown.has(child.goal.id));
     const committed = node.status !== 'choose-method' && node.status !== 'given';
     const open = expanded === node.goal.id;
-    const step = node.step === undefined ? undefined : stepNumber(view, node.step);
+    const step = node.step === undefined ? undefined : explorationStepNumber(view, node.step);
     const alternatives = node.offered !== undefined && node.offered >= 2 ? node.offered - 1 : 0;
     const press = (): void => {
       if (node.status === 'given') return;
@@ -113,11 +113,20 @@ export function ExplorationOutline<L extends ExplorationLanguage = ExplorationLa
           ) : null}
           {alternatives ? <span className="exploration__chip">{tr('другой способ ({{0}})', [alternatives])}</span> : null}
         </button>
+        {node.status === 'proved' && node.replaceable ? (
+          <div className="exploration__node-actions">
+            <Button disabled={!actionable} onClick={() => onFocus(node.goal)}>
+              {tr('Заменить доказательство')}
+            </Button>
+          </div>
+        ) : null}
         {open ? (
           <div className="exploration__node-actions">
             {isOpen(node) ? <Button onClick={() => onFocus(node.goal)}>{tr('К этой цели')}</Button> : null}
             {step !== undefined ? <Button onClick={() => onShowStep(step)}>{tr('К записи')}</Button> : null}
-            {node.chosenFrom ? <Button onClick={() => onBacktrack(node.chosenFrom!.id)}>{tr('Другой способ здесь')}</Button> : null}
+            {node.chosenFrom && !(node.status === 'proved' && node.replaceable) ? (
+              <Button onClick={() => onBacktrack(node.chosenFrom!.id)}>{tr('Другой способ здесь')}</Button>
+            ) : null}
           </div>
         ) : null}
         {children.length ? (

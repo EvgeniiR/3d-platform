@@ -1,6 +1,8 @@
 /** Ordinary rhombus diagonals and the cosine-area formula from proved side lengths. */
 import { radAdd, radDiv, radFromInt, radMul, radSign, radSquare, radSub } from '../../math/rad';
-import type { Claim, Square } from '../claim/types';
+import type { Claim, Square, RuleBinding } from '../claim/types';
+import { holds } from '../claim/truth';
+import { polygonMetricProposals, openPolygonMetric } from './polygonMetricProposals';
 import { boundPremises, findClaim, makeRule, result, sameLine } from './pilotIncidence';
 const shape = (cycle: Square, property: 'parallelogram' | 'rhombus'): Claim => ({ kind: 'shape', cycle, property });
 const convex = (cycle: Square): Claim => ({ kind: 'convex-polygon', cycle });
@@ -26,8 +28,36 @@ export const sectionRhombusDiagonals = makeRule({
   hypotheses: (_s, b) => (new Set(b.cycle).size === 4 ? [convex(b.cycle), shape(b.cycle, 'rhombus')] : null),
   conclude: (_s, b) => result({ kind: 'orthogonal-directions', first: [b.cycle[0], b.cycle[2]], second: [b.cycle[1], b.cycle[3]] }),
 });
+function parallelogramHypotheses(
+  b: Extract<RuleBinding, { kind: 'section.area-parallelogram' }>,
+  f: readonly Claim[],
+): readonly Claim[] | null {
+  if (new Set(b.cycle).size !== 4) return null;
+  const [a, c, d] = b.cycle;
+  const side = (x: string, y: string) => findClaim(f, 'length-sq', (c) => sameLine(c.segment, [x, y]) && radSign(c.value) > 0);
+  const u = side(a, c),
+    v = side(c, d),
+    w = side(a, d);
+  return u && v && w ? [convex(b.cycle), shape(b.cycle, 'parallelogram'), u, v, w] : null;
+}
 export const sectionAreaParallelogram = makeRule({
   id: 'section.area-parallelogram',
+  backwardKinds: ['polygon-area-sq'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'polygon-area-sq' || goal.cycle.length !== 4 || new Set(goal.cycle).size !== 4) return;
+    const cycle = goal.cycle as Square;
+    if (!view.spend() || !holds(view.snapshot, shape(cycle, 'parallelogram'))) return;
+    const binding = { kind: 'section.area-parallelogram', cycle } as const;
+    const premises = parallelogramHypotheses(binding, polygonMetricProposals(view.snapshot, cycle, [], view.spend));
+    if (premises) yield { binding, premises: premises.map(openPolygonMetric), conditions: [] };
+  },
+  theorem: {
+    outputs: (binding) => {
+      return [{ kind: 'polygon-area-sq', cycle: binding.cycle }];
+    },
+    dependencies: (binding) => ({ points: [...binding.cycle], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 2,
@@ -53,15 +83,7 @@ export const sectionAreaParallelogram = makeRule({
           }
     },
   },
-  hypotheses(_s, b, f) {
-    if (new Set(b.cycle).size !== 4) return null;
-    const [a, c, d] = b.cycle;
-    const side = (x: string, y: string) => findClaim(f, 'length-sq', (c) => sameLine(c.segment, [x, y]) && radSign(c.value) > 0);
-    const u = side(a, c),
-      v = side(c, d),
-      w = side(a, d);
-    return u && v && w ? [convex(b.cycle), shape(b.cycle, 'parallelogram'), u, v, w] : null;
-  },
+  hypotheses: (_s, b, f) => parallelogramHypotheses(b, f),
   conclude(_s, b, p) {
     const [u, v, w] = p.slice(2);
     if (u.kind !== 'length-sq' || v.kind !== 'length-sq' || w.kind !== 'length-sq') return null;

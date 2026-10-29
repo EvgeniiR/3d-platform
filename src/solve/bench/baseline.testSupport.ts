@@ -4,7 +4,8 @@
  * step counts and costs are not pinned: they move with every valid change of the presentation and of the search, and the answers
  * are held to independent truth by the reference validation and by `printedAnswers.*.regression.test.ts`.
  */
-const MOVES_WITH_IMPROVEMENT = /: (answer changed|steps worsened|pedagogical cost worsened|mathematical quality worsened|coordinate cost worsened|coordinate proof blocks worsened|one-dimension steps worsened)/;
+const MOVES_WITH_IMPROVEMENT =
+  /: (answer changed|steps worsened|pedagogical cost worsened|mathematical quality worsened|coordinate cost worsened|coordinate proof blocks worsened|one-dimension steps worsened)/;
 
 /**
  * The committed wave-0 benchmark in shares: each share collects the printed records of every third book task and ratchets

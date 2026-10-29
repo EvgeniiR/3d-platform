@@ -5,11 +5,11 @@ import { freezeConstructorCatalogue } from '../planning/constructorCatalogue';
 import type { Solution, SolveInput } from '../types';
 import { compileSectionAreaGoalGraph } from './areaGoalGraph';
 import { sectionGoalPolicy } from './goalPolicy';
-import { prepareSectionSource, type PreparedSectionTask, type SectionPreparation } from './prepare';
+import type { PreparedSectionTask, SectionPreparation } from './prepare';
 import { SECTION_RULES } from './registry';
 import { createSectionRenderPolicy } from './renderPolicy';
 import { solvePreparedSection, type SectionAreaOutcome, type SectionSolveOptions } from './solve';
-import { sourceTraceSectionBoundaries } from './sourceTraceSectionStrategies';
+import { sectionPreparationRequest } from './preparationRequest';
 import { DEFAULT_SECTION_AUXILIARIES, type SectionPlanRecipe } from './types';
 import {
   bindOwnedSectionAreaTask,
@@ -61,13 +61,11 @@ export interface SectionAreaGoalGraphResult {
 
 export function prepareSectionAreaGoalGraph(input: SolveInput, options: AreaOptions): SectionAreaGoalGraphPreparation {
   const owned = ownedOptions(options);
-  const source = prepareSectionSource(input, 'section');
+  const request = sectionPreparationRequest(input, 'section');
+  const source = request.source;
   if (source.status !== 'ready') return source;
   if (input.route) return { status: 'outside-framework', reason: 'route' };
-  const boundaries = sourceTraceSectionBoundaries(
-    { base: source.base, context: source.context, question: source.question },
-    { maxPlans: 1 },
-  );
+  const boundaries = request.boundaries({ maxPlans: 1 });
   const construction = boundaries.plans[0];
   if (!construction) return { status: 'outside-framework', reason: boundaries.stats.capHit ? 'generation-budget' : 'configuration' };
   const catalogue = freezeConstructorCatalogue(source.base, construction.auxiliaries, construction.goalCorners);

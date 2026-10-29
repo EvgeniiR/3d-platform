@@ -1,3 +1,4 @@
+import { measureAuxiliaries, measurePlanId, measureRuleIds } from './ruleDemands';
 import { writeFileSync } from 'node:fs';
 import { serialize } from 'node:v8';
 import { describe, expect, it, vi } from 'vitest';
@@ -36,8 +37,9 @@ function book(id: string) {
 
 /** Executes only the declared bindings to test the original proposers. This is not a solver search or a cost-ranking gate. */
 function declaredProof(task: PreparedMeasureTask, plan: PreparedMeasurePlan) {
-  const { snapshot, recipe } = plan,
-    rules = focusRules(snapshot, recipe.demands, MEASURE_RULES, recipe.ruleIds),
+  const { snapshot, recipe } = plan;
+  if (!recipe) throw Error('Expected a retained declarative recipe');
+  const rules = focusRules(snapshot, recipe.demands, MEASURE_RULES, recipe.ruleIds),
     facts = new Map<string, FactEntry>(),
     evidence = new Map<string, EvidenceRef>(),
     store: Record<string, ApplicationStore[string]> = {};
@@ -180,11 +182,13 @@ describe('bounded native residual declarations', () => {
         { task } = data;
       if (task.status !== 'ready') throw Error(task.reason);
       // The measured-sides goal construction is one more independent alternative beside the bounded native recipes.
-      const generated = task.plans.filter((plan) => plan.recipe.id.startsWith('goal.'));
-      expect(generated.map((plan) => plan.recipe.id)).toEqual(id === 'supplement1-tetrahedron-centroids' ? [] : ['goal.measured-triangle']);
+      const generated = task.plans.filter((plan) => measurePlanId(plan).startsWith('goal.'));
+      expect(generated.map((plan) => measurePlanId(plan))).toEqual(
+        id === 'supplement1-tetrahedron-centroids' ? [] : ['goal.measured-triangle'],
+      );
       expect(task.plans.length - generated.length).toBeLessThanOrEqual(2);
       const certificates = task.plans.map((plan) => {
-        expect(Object.keys(plan.recipe.auxiliaries).length).toBeLessThanOrEqual(3);
+        expect(Object.keys(measureAuxiliaries(plan)).length).toBeLessThanOrEqual(3);
         expect(FIGURE_AUTHORITY.validate(plan.snapshot)).toBe(true);
         const result = declaredProof(task, plan);
         expect('value' in result.goal && result.goal.value).toEqual(parseExact(squared));
@@ -206,7 +210,7 @@ describe('bounded native residual declarations', () => {
             ).toBe(false);
           }
         }
-        return { planId: plan.recipe.id, ...result };
+        return { planId: measurePlanId(plan), ...result };
       });
       if (process.env.MEASURE_RESIDUAL_CACHE)
         writeFileSync(
@@ -240,7 +244,7 @@ describe('bounded native residual declarations', () => {
       expect(task.context.chapter).toBe('volumes');
       for (const point of ['K', 'L'])
         expect(task.plans[0].snapshot.points[point]).toMatchObject({ origin: 'given', definition: { kind: 'face-center' } });
-      expect(task.plans[0].recipe.ruleIds).not.toContain('section.scale-length');
+      expect(measureRuleIds(task.plans[0])).not.toContain('section.scale-length');
     }
   });
   it('selects the native area roles under a rotated cycle and reversed triangle order', () => {
@@ -254,16 +258,18 @@ describe('bounded native residual declarations', () => {
       [tetra, ['B', 'M', 'D']],
     ] as const) {
       for (const tri of [[...triangle], [...triangle].reverse()]) {
-        const task = withTechniques([], () => prepareMeasure('triangle-area', assembleSolveInput({ scene, taskKind: 'triangle-area', slots: { tri } })));
+        const task = withTechniques([], () =>
+          prepareMeasure('triangle-area', assembleSolveInput({ scene, taskKind: 'triangle-area', slots: { tri } })),
+        );
         if (task.status !== 'ready') throw Error(task.reason);
-        expect(task.plans.filter((plan) => !plan.recipe.id.startsWith('goal.'))).toHaveLength(2);
-        expect(task.plans.filter((plan) => plan.recipe.id.startsWith('goal.')).map((plan) => plan.recipe.id)).toEqual([
+        expect(task.plans.filter((plan) => !measurePlanId(plan).startsWith('goal.'))).toHaveLength(2);
+        expect(task.plans.filter((plan) => measurePlanId(plan).startsWith('goal.')).map((plan) => measurePlanId(plan))).toEqual([
           'goal.measured-triangle',
         ]);
         expect(task.context.chapter).toBe('perpendicularity');
-        for (const { snapshot, recipe } of task.plans) {
-          expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
-          expect(Object.keys(recipe.auxiliaries).length).toBeLessThanOrEqual(3);
+        for (const plan of task.plans) {
+          expect(FIGURE_AUTHORITY.validate(plan.snapshot)).toBe(true);
+          expect(Object.keys(measureAuxiliaries(plan)).length).toBeLessThanOrEqual(3);
         }
       }
     }

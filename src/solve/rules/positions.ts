@@ -1,3 +1,4 @@
+import { incrementalPositions } from './positionInverse';
 /** Strict positions require typed exclusion evidence; exact realizations only reject errors. */
 import { RAD_ONE, radIsZero, radSub } from '../../math/rad';
 import { compare, factKey, stableKey } from '../claim/identity';
@@ -35,6 +36,7 @@ const orientations = (first: LineRef, second: LineRef): readonly (readonly [Line
 // Fallback: source admission contains variable snapshot scans without a paid shared accessor.
 export const positionNativeOutside = makeRule({
   id: 'position.native-outside',
+  theorem: { inverse: incrementalPositions },
   family: 'definition',
   chapter: 'polyhedra',
   cost: 0,
@@ -68,6 +70,7 @@ export const positionNativeOutside = makeRule({
 
 export const positionDivisionOutside = makeRule({
   id: 'position.division-outside',
+  theorem: { inverse: incrementalPositions },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 1,
@@ -127,6 +130,7 @@ export const positionDivisionOutside = makeRule({
  */
 export const positionOutsideSpanned = makeRule({
   id: 'position.outside-spanned',
+  theorem: { inverse: incrementalPositions },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 1,
@@ -158,6 +162,7 @@ export const positionOutsideSpanned = makeRule({
 
 export const positionParallelLines = makeRule({
   id: 'position.parallel-lines',
+  theorem: { inverse: incrementalPositions },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 1,
@@ -212,6 +217,7 @@ export const positionParallelLinePlane = makeRule({
     },
   },
   id: 'position.parallel-line-plane',
+  theorem: { inverse: incrementalPositions },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 1,
@@ -234,6 +240,7 @@ export const positionParallelLinePlane = makeRule({
 /** A strictly parallel carrier is disjoint from the plane at every point, including exterior shares. */
 export const positionParallelCarrierOutside = makeRule({
   id: 'position.parallel-carrier-outside',
+  theorem: { inverse: incrementalPositions },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 1,
@@ -281,6 +288,7 @@ export const positionPlaneDirections = makeRule({
     },
   },
   id: 'position.plane-directions',
+  theorem: { inverse: incrementalPositions },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 1,
@@ -321,6 +329,7 @@ export const positionPlaneDirections = makeRule({
 
 export const positionParallelPlanes = makeRule({
   id: 'position.parallel-planes',
+  theorem: { inverse: incrementalPositions },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 1,
@@ -350,6 +359,7 @@ export const positionParallelPlanes = makeRule({
  */
 export const positionParallelApart = makeRule({
   id: 'position.parallel-apart',
+  theorem: { inverse: incrementalPositions },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 1,
@@ -386,6 +396,7 @@ export const positionParallelApart = makeRule({
 
 export const positionIntersection = makeRule({
   id: 'position.intersection',
+  theorem: { inverse: incrementalPositions },
   family: 'definition',
   chapter: 'foundations',
   cost: 0,
@@ -408,6 +419,7 @@ export const positionIntersection = makeRule({
 
 export const positionCoincident = makeRule({
   id: 'position.coincident',
+  theorem: { inverse: incrementalPositions },
   family: 'definition',
   chapter: 'foundations',
   cost: 0,
@@ -438,6 +450,7 @@ export const positionCoincident = makeRule({
 
 export const positionSkew = makeRule({
   id: 'position.skew',
+  theorem: { inverse: incrementalPositions },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 1,

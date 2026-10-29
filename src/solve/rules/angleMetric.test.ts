@@ -187,6 +187,26 @@ describe('elementary angle rules', () => {
     ]);
     checked(angleLines, snapshot, { ...binding, first: ['A', 'O'], second: ['B', 'O'] }, [angle]);
     const carried: Claim = { kind: 'parallel-directions', first: ['P', 'Q'], second: ['C', 'D'] };
+    const equality: Claim = { kind: 'equal-directed-segments', first: ['P', 'Q'], second: ['O', 'A'] };
+    const alternatives = [equality, carried, ...memberships, parallel, angle];
+    const boundBinding: RuleBinding = { ...binding, first: ['P', 'Q'] };
+    const bound = [
+      ...angleLines.boundDiscovery!.propose(
+        { snapshot, facts: alternatives.map((claim) => ({ claim, key: factKey(claim) })), spend: () => true },
+        boundBinding,
+      ),
+    ];
+    expect(bound).toHaveLength(2);
+    expect(bound.map((proposal) => proposal.premises.length).sort()).toEqual([3, 5]);
+    for (const proposal of bound)
+      expect(
+        angleLines.check(
+          snapshot,
+          proposal.binding,
+          proposal.premises.map((key) => alternatives.find((claim) => factKey(claim) === key)!),
+        ),
+      ).not.toBeNull();
+
     checked(angleLines, snapshot, { ...binding, first: ['P', 'Q'] }, [carried, ...memberships, parallel, angle]);
     expect(
       proposals(angleLines, snapshot, [carried, ...memberships, parallel, angle]).some(

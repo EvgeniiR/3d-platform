@@ -109,7 +109,12 @@ function nativeTetrahedron() {
     fact: manifest.rootFact,
     objective: () => {
       factories++;
-      return teachingObjective({ context: workspace.context, registry: workspace.registry, plans: [plan], weights: SECTION_TEACHING_WEIGHTS });
+      return teachingObjective({
+        context: workspace.context,
+        registry: workspace.registry,
+        plans: [plan],
+        weights: SECTION_TEACHING_WEIGHTS,
+      });
     },
     finalize(actual: Pick<CompetitionPlan, 'snapshot'>, proof: ReplayedProof) {
       // Every final artifact comes from this callback's actual certificate, never the fixture's saved request.

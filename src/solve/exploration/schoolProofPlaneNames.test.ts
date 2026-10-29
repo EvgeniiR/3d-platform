@@ -27,7 +27,7 @@ describe('planes given by parallelism in generic titles', () => {
     const planeless: string[] = [];
     // The first and the last choice of every view reach different goals of the proof.
     for (const pick of [() => 0, (seen: SchoolView) => seen.choices.length - 1]) {
-      const { session, view } = openSearchedSession(libraryRequest(id));
+      const { session, view } = openSearchedSession(libraryRequest(id), 16);
       walkToCompletion(session, view, pick, (seen) => {
         for (const title of titlesOf(seen)) {
           if (PLANELESS.test(title)) planeless.push(title);

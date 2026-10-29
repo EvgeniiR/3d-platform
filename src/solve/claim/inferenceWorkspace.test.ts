@@ -240,10 +240,16 @@ it('finds compatible construction ownership through an alternative equal fact an
       return null;
     },
   };
-  for (const recover of [false, true]) {
+  for (const [recover, prolongedWork] of [
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ] as const) {
     const rules = [construction, graphRule(root, [X, Y], [GOAL]), ...(recover ? [graphRule(viaX, [Y], [X])] : [])];
     const result = search({
       snapshot,
+      ...(prolongedWork ? { prolongedWork: true as const } : {}),
       authority,
       context,
       rules,
@@ -252,6 +258,12 @@ it('finds compatible construction ownership through an alternative equal fact an
     });
     expect(result.status).toBe(recover ? 'proved' : 'not-found');
     expect(result.stats.pruned).toContain('incompatible-producers');
+    if (prolongedWork) {
+      const memory = result.agenda!.inference!;
+      expect(memory.recoveryCapturePeak).toBeGreaterThan(0);
+      expect(memory.recoveryCapturePeak).toBeLessThanOrEqual(memory.recoveryCaptureLimit!);
+      expect(memory.recoveryCaptureCells).toBe(0);
+    }
     if (result.status !== 'proved') continue;
     expect(result.proof.applications.filter((app) => app.introduces.includes('M'))).toHaveLength(1);
     expect(replay(snapshot, result.candidate, result.store, rules, {}, authority, { context }).ok).toBe(true);
@@ -273,6 +285,75 @@ it('finds compatible construction ownership through an alternative equal fact an
       );
     expect(accepted(all(workspace, fact).proofs)).toEqual(accepted(exhaustiveInference(workspace, fact)));
   }
+});
+
+it('defers incompatible recovery requests beyond four live cursors and drains every request under one shared queue envelope', () => {
+  const snapshot = freezeSnapshot({
+    ...world(),
+    points: { ...world().points, M: { origin: 'auxiliary', definition: { kind: 'midpoint', a: 'A', b: 'B' } } },
+  });
+  const first: RuleBinding = { kind: 'construction.midpoint', point: 'M', a: 'A', b: 'B' };
+  const second: RuleBinding = { ...first, a: 'B', b: 'A' };
+  const midpoint: Claim = { kind: 'division', point: 'M', a: 'A', b: 'B', t: q('1/2') };
+  const construction: RuleSpec = {
+    ...graphRule(first, [], [midpoint, X]),
+    *propose(view) {
+      for (const binding of [first, second]) {
+        if (!view.spend()) return;
+        yield { binding, premises: [] };
+      }
+    },
+    check(_snapshot, binding, premises) {
+      if (premises.length) return null;
+      if (stableKey(binding) === stableKey(first)) return { outputs: [midpoint, X], introduces: ['M'] };
+      if (stableKey(binding) === stableKey(second)) return { outputs: [midpoint, Y], introduces: ['M'] };
+      return null;
+    },
+  };
+  const bindings: RuleBinding[] = ['A', 'B', 'C', 'D', 'M'].map((foot) => ({
+    kind: 'distance.perpendicular',
+    point: 'D',
+    foot,
+    plane: 'base',
+  }));
+  const premises = [factKey(X), factKey(Y)];
+  const conclusion: RuleSpec = {
+    ...graphRule(root, [X, Y], [GOAL]),
+    *propose(view) {
+      if (!premises.every((key) => view.facts.some((fact) => fact.key === key))) return;
+      for (const binding of bindings) {
+        if (!view.spend()) return;
+        yield { binding, premises };
+      }
+    },
+    check(_snapshot, binding, inputs) {
+      return bindings.some((candidate) => stableKey(candidate) === stableKey(binding)) &&
+        stableKey(inputs.map(factKey)) === stableKey(premises)
+        ? { outputs: [GOAL], introduces: [] }
+        : null;
+    },
+  };
+  const rules = [construction, conclusion];
+  const result = search({
+    snapshot,
+    authority,
+    context,
+    rules,
+    goal,
+    prolongedWork: true,
+    workspace: createInferenceWorkspace(snapshot, context, rules, authority),
+  });
+  expect(result.status).toBe('not-found');
+  const memory = result.agenda!.inference!;
+  expect(memory.recoveryActivePeak).toBe(4);
+  expect(memory.recoveryDeferredPeak).toBeGreaterThan(0);
+  expect(memory.recoveryActive).toBe(0);
+  expect(memory.recoveryDeferred).toBe(0);
+  expect(memory.recoveryQueuePeak).toBeGreaterThan(0);
+  expect(memory.recoveryQueuePeak).toBeLessThanOrEqual(memory.recoveryQueueLimit!);
+  expect(memory.recoveryQueueCells).toBe(0);
+  expect(memory.pendingTemplateCount).toBe(bindings.length);
+  expect(result.stats.caps).not.toContain('alternatives');
 });
 
 it('scores the same finite complete candidate pool with root-dependent quality and continues after presentation rejection', () => {

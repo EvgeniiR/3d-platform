@@ -4,7 +4,7 @@ import type { SchoolProofExplorationLanguage } from '../solve/exploration/school
 import type { SearchEnd } from '../solve/exploration/schoolProofSearchControl';
 import type { SchoolProofRetention, SchoolProofSearchJob, SchoolProofTransfer } from '../solve/exploration/schoolProofSearchTypes';
 import type { NativeSectionExplorationLanguage } from '../solve/sections/nativeSectionExplorationVocabulary';
-import type { StoredNativeExplorationProgress } from './solutionProgressTypes';
+import type { StoredNativeExplorationProgress, StoredSchoolProofExplorationProgress } from './solutionProgressTypes';
 import type {
   ExplorationAdmission,
   ExplorationCompletion,
@@ -69,6 +69,9 @@ export type ExplorationSessionCommand = CommandBinding &
         readonly type: 'create';
         readonly request: ExplorationClientRequest;
         readonly resume?: readonly ExplorationReplayAction[];
+        readonly argument?: import('../solve/argumentSelection/types').StoredArgumentIntent;
+        /** Replayed and published before the independent active prefix, in the same source-owned session. */
+        readonly selected?: StoredSchoolProofExplorationProgress;
         readonly focus?: SchoolProofExplorationLanguage['goal'];
       }
     | ({
@@ -124,6 +127,7 @@ export type ExplorationResponse = CommandBinding &
         /** The session's root state: a partly restored path is already below it. */
         readonly root?: string;
         readonly restoring: boolean;
+        readonly restoredSelection?: SchoolProofExplorationCompletion;
         /** What a search needs for the active state; null or absent when no search is relevant (complete, pending). */
         readonly search?: SchoolProofSearchJob | null;
       }
@@ -142,6 +146,7 @@ export type ExplorationResponse = CommandBinding &
         /** The session's own accounting reached a ceiling: no further proof can join. */
         readonly saturated: boolean;
         readonly restoring: boolean;
+        readonly restoredSelection?: SchoolProofExplorationCompletion;
         readonly view?: SchoolProofExplorationView;
         readonly search?: SchoolProofSearchJob | null;
       }
@@ -181,6 +186,10 @@ export type ExplorationSearchCommand = {
   readonly wave: number;
   readonly quiet: number;
 };
+export type ExplorationSearchControlCommand = Pick<ExplorationSearchCommand, 'key' | 'epoch' | 'job'> & {
+  readonly type: 'pause' | 'resume';
+};
+
 export type ExplorationSearchResponse = {
   readonly key: string;
   readonly epoch: number;

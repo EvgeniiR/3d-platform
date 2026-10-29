@@ -6,14 +6,14 @@ import type { Rad } from '../../math/rad';
 import { withCompetitionScope } from '../claim/competitionScope';
 import type { Claim } from '../claim/types';
 import { solve } from '../solvers';
+import { schoolProofProviderOf } from './schoolProofProvider';
 import { answerKey } from '../types';
 import { adoptSchoolProofs, createSolutionExploration, probeSchoolProofExploration, schoolProofSearchJob } from './index';
-import { searchStateOf, searchWave } from './schoolProofSearch';
 import {
   expectOk,
   libraryRequest,
-  openSearchedSession,
   openSession,
+  searchUntil,
   walkToCompletion,
   type SchoolView,
 } from './schoolProofExploration.testSupport';
@@ -109,8 +109,25 @@ describe('generic school-proof exploration', () => {
     });
   }
 
-  it('lets a choice be taken back and another one be followed', () => {
-    const { session, view } = openSearchedSession(libraryRequest('cube-line-plane'));
+  it('lets a choice be taken back and another one be followed', async () => {
+    const request = libraryRequest('cube-line-plane');
+    const { session, view: root } = openSession(request);
+    const job = expectOk(schoolProofSearchJob(session, root.state));
+    let adopted = 0;
+    await searchUntil(request, job, (batch) => {
+      if (!batch.length) return false;
+      adopted += expectOk(adoptSchoolProofs(session, root.state, structuredClone([...batch]))).adoption.adopted;
+      const provider = schoolProofProviderOf(session)!;
+      const ways = new Map<string, Set<string>>();
+      for (const macro of provider.witnesses.flatMap((witness) => witness.projection.macros))
+        ways.set(macro.target, (ways.get(macro.target) ?? new Set()).add(provider.choiceKey(macro)));
+      return adopted > 0 && [...ways.values()].some((keys) => keys.size > 1);
+    });
+    expect(adopted).toBeGreaterThan(0);
+    let view = expectOk(session.view(root.state));
+    // Shared final definitions are performed once; the fork belongs to the first differing prerequisite.
+    for (let move = 0; view.choices.length === 1 && view.status !== 'complete' && move < 120; move++)
+      view = expectOk(session.choose(view.state, view.choices[0].ref));
     expect(view.choices.length).toBeGreaterThanOrEqual(2);
     const first = expectOk(session.choose(view.state, view.choices[0].ref));
     expect(first.state).not.toBe(view.state);
@@ -121,14 +138,19 @@ describe('generic school-proof exploration', () => {
     expect(answerKey(expectOk(session.complete(done.state)).solution)).toBe(answerKey(ordinary('cube-line-plane').solution));
   });
 
-  it('continues a partly performed path with a searched, re-checked witness or none', () => {
+  it('continues a partly performed path with a searched, re-checked witness or none', async () => {
+    let discoveries = 0,
+      adoptedProofs = 0;
     for (const taskId of ['cube-line-plane', 'cube-distance-point-plane']) {
-      const { session, view } = openSession(libraryRequest(taskId));
+      const request = libraryRequest(taskId);
+      const { session, view } = openSession(request);
       const chosen = expectOk(session.choose(view.state, view.choices[0].ref));
       const before = chosen.continuation.witnesses;
       const job = expectOk(schoolProofSearchJob(session, chosen.state));
-      const wave = searchWave(libraryRequest(taskId), job, searchStateOf(job), 1);
-      const adopted = expectOk(adoptSchoolProofs(session, chosen.state, structuredClone([...wave.found])));
+      const found = await searchUntil(request, job, (batch) => batch.length > 0);
+      discoveries += found.length;
+      const adopted = expectOk(adoptSchoolProofs(session, chosen.state, structuredClone([...found])));
+      adoptedProofs += adopted.adoption.adopted;
       expect(adopted.view.continuation.witnesses).toBe(before + adopted.adoption.adopted);
       const now = expectOk(session.view(chosen.state));
       const done = walkToCompletion(session, now);
@@ -137,6 +159,8 @@ describe('generic school-proof exploration', () => {
       expect(answerKey(completion.solution)).toBe(answerKey(ordinary(taskId).solution));
       expect(completion.evidence.kind).toBe('semantic-proof');
     }
+    expect(discoveries).toBeGreaterThan(0);
+    expect(adoptedProofs).toBeGreaterThan(0);
   }, 120_000);
 
   it('never searches for or adopts into a session this provider did not create', () => {

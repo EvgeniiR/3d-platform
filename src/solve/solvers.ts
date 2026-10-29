@@ -1,6 +1,7 @@
 import { presentPublicSolution } from './publicPresentation';
 import { retainedEvidence } from './claim/presentationFinalize';
 import { stableKey } from './claim/identity';
+import { activeCompetitionScope, scopedPreparation } from './claim/competitionScope';
 import { proofContext } from './claim/policy';
 import { observePhase, observePrimarySolve } from './observation';
 import { positionOutcome } from './positions/publicAdapter';
@@ -291,7 +292,7 @@ function semanticPointPlane(kind: TaskKind, input: SolveInput): MethodSolveOutco
     'point-plane',
     outcome,
     prepared.status === 'ready' ? prepared.context : undefined,
-    prepared.status === 'ready' ? prepared.strategy.id : undefined,
+    prepared.status === 'ready' ? prepared.ordinary.owner : undefined,
   );
   if (outcome.status === 'proved')
     return semanticProof(
@@ -322,11 +323,23 @@ function semanticAngle(kind: TaskKind, input: SolveInput): MethodSolveOutcome | 
     (input.method !== 'synthetic' && !(kind === 'angle-line-plane' && input.method === 'volume'))
   )
     return null;
-  const prepared = prepareAngle(kind, input);
+  // Preparation authenticates the source; the retained owner independently refreshes its live definition domain.
+  const scope = activeCompetitionScope();
+  const prepared =
+    scope?.session
+      ? scopedPreparation('ordinary-angle-source', { kind, input, proofLanguage: scope.proofLanguage }, () =>
+          prepareAngle(kind, input),
+        )
+      : prepareAngle(kind, input);
   if (prepared.status === 'outside-framework')
     return frameworkRefusal(kind, input, noSearchDiagnostics('angle', prepared.status, prepared.reason, prepared.generation));
   const outcome = prepared.status === 'ready' ? solvePreparedAngle(prepared, { rules: ANGLE_RULES }) : prepared;
-  const execution = searchDiagnostics('angle', outcome, prepared.status === 'ready' ? prepared.context : undefined, undefined);
+  const execution = searchDiagnostics(
+    'angle',
+    outcome,
+    prepared.status === 'ready' ? prepared.context : undefined,
+    'incremental' in outcome && outcome.incremental ? outcome.incremental.route : scope?.proofLanguage,
+  );
   if (outcome.status === 'proved')
     return semanticProof(
       outcome.solution,

@@ -1,22 +1,17 @@
-/**
- * `angle.planes.foot-perpendicular`: the angle between two planes read at the foot of a known perpendicular. A point P of one
- * plane has a foot F on the other; FH is dropped to the common line from F where FH ⟂ line is a planar fact; PH ⟂ line by the
- * theorem of three perpendiculars, and the angle PHF of the right triangle PFH is the linear angle. Roles come from the
- * structural index (points of a plane with a foot in the other, the foot of F on the line); the prover justifies each one.
- */
-import { radDiv, radFromRat } from '../../../math/rad';
+/** A checked three-perpendiculars scheme with open incidence, normal and metric prerequisites. */
+import { radFromRat } from '../../../math/rad';
 import { rat } from '../../../math/rational';
-import { vDivide, vDot, vEq, vMid, vSub } from '../../../math/vec3';
-import { compare } from '../../claim/identity';
-import { resolvePoint } from '../../claim/truth';
-import type { LineRef, PlaneId, PointId, Triple } from '../../claim/types';
-import { readsByTangent } from '../../rules/angleMetric';
-import type { ClaimDemand } from '../demandTypes';
-import { lengthDemand, metricLine, orthogonalDemand, type MetricSpine } from '../metricDemands';
-import { containedIn, ensureMember } from '../schoolConstructions';
+import { vDivide, vEq, vMid } from '../../../math/vec3';
+import { compare, canonicalLine } from '../../claim/identity';
+import type { ClaimPattern, LineRef, PlaneId, PointId, Square, Triple } from '../../claim/types';
 import type { PlaneInput, StructuralIndex } from '../structure/types';
-import { defineTechnique, techniqueRoleKey, type TechniqueRole } from './types';
-
+import { defineGoalTechnique, techniqueRoleKey, type TechniqueRole, type TechniqueProposal } from './types';
+import { techniqueMetricFrame, techniqueObjects } from './objects';
+import { normalWitnesses } from './normalWitnesses';
+import { dihedralConclusionRows, inPlane, length, orthogonal } from './dihedralScheme';
+export { on, inPlane } from './dihedralScheme';
+const metricLine = (...points: [string, string]) => canonicalLine(points);
+const HALF = radFromRat(rat(1n, 2n));
 /** The two planes of a question and the line they share, as the index sees them. */
 export interface Dihedral {
   readonly planes: readonly [PlaneInput, PlaneInput];
@@ -32,9 +27,6 @@ interface FootRole extends TechniqueRole {
   /** The foot of F on the edge when it is a point of the index; null: a foot-line point is constructed. */
   readonly at: PointId | null;
 }
-
-export const on = (point: string, line: LineRef): ClaimDemand => ({ kind: 'on-line', point, line });
-export const inPlane = (point: string, plane: string): ClaimDemand => ({ kind: 'in-plane', point, plane });
 
 /** The planes and edge named by an angle question, as plane inputs the index understands. */
 export function dihedral(goalTarget: { readonly kind: string }, index: StructuralIndex): Dihedral | null {
@@ -91,58 +83,8 @@ function* footRoles(index: StructuralIndex, line: Dihedral, target: { readonly k
   yield* found;
 }
 
-/** A foot-line point is a division of the edge once the lengths of the right triangle PAB give its share. */
-export function footLineLengths(s: MetricSpine, side: string, edge: LineRef, foot: string): boolean {
-  if (!s.ensureLength(...edge) || !edge.every((end) => s.ensureLength(side, end))) return false;
-  s.add({ kind: 'metric.foot-line-lengths', point: side, a: edge[0], b: edge[1], foot }, [
-    { kind: 'foot-line', point: side, line: edge, foot },
-    lengthDemand(...edge),
-    ...edge.map((end) => lengthDemand(side, end)),
-  ]);
-  // The right angle at F makes H the foot of the altitude of a right triangle, which the board writes shorter.
-  if (s.orthogonal(metricLine(side, edge[0]), metricLine(side, edge[1])))
-    s.add({ kind: 'metric.right-triangle-altitude', at: side, a: edge[0], b: edge[1], foot }, [
-      orthogonalDemand([side, edge[0]], [side, edge[1]]),
-      lengthDemand(...edge),
-      ...edge.map((end) => lengthDemand(side, end)),
-      { kind: 'foot-line', point: side, line: edge, foot },
-    ]);
-  const p = resolvePoint(s.snapshot, foot),
-    a = resolvePoint(s.snapshot, edge[0]),
-    b = resolvePoint(s.snapshot, edge[1]);
-  if (!p || !a || !b) return false;
-  const direction = vSub(b, a),
-    t = radDiv(vDot(vSub(p, a), direction), vDot(direction, direction));
-  if (!t) return false;
-  s.registerDivision(foot, edge[0], edge[1], t);
-  return true;
-}
-
-/** The index point on the edge, named by the edge when it is the midpoint of its ends (the centre of a square is the midpoint of either diagonal). */
-function pointOnEdge(s: MetricSpine, id: PointId, edge: LineRef): string | null {
-  const position = s.index.position(id),
-    [a, b] = edge.map((end) => s.index.position(end));
-  if (position && a && b && vEq(position, vMid(a, b))) {
-    const midpoint = s.addAux({ kind: 'midpoint', a: edge[0], b: edge[1] }, 'H');
-    return s.construct(midpoint) ? midpoint : null;
-  }
-  return s.indexPoint(id);
-}
-
-/** The centroid F of a triangle, named from the midpoint H of one side: F lies two thirds along the median from the opposite vertex. */
-function centroidThrough(s: MetricSpine, foot: PointId, at: string): string | null {
-  const [f, h] = [s.index.position(foot), s.index.position(at)];
-  if (!f || !h || s.division(at)?.t === undefined) return null;
-  for (const vertex of s.index.domain) {
-    const position = s.index.position(vertex);
-    if (!position || !vEq(vDivide(position, h, rat(2n, 1n), rat(1n, 1n)), f)) continue;
-    const centre = s.addAux({ kind: 'division', a: vertex, b: at, t: radFromRat(rat(2n, 3n)) }, 'O');
-    return s.construct(centre) ? centre : null;
-  }
-  return null;
-}
-
-export const footPerpendicular = defineTechnique<FootRole>({
+export const footPerpendicular = defineGoalTechnique<FootRole>({
+  language: 'goal-graph',
   id: 'angle.planes.foot-perpendicular',
   goals: ['angle'],
   argument: 'geometry',
@@ -151,97 +93,152 @@ export const footPerpendicular = defineTechnique<FootRole>({
     const line = dihedral(goal.target, index);
     if (line) yield* footRoles(index, line, goal.target);
   },
-  build(goal, role, s) {
-    if (goal.kind !== 'angle') return false;
-    const target = goal.target;
-    if (target.kind !== 'planes' && target.kind !== 'dihedral') return false;
-    const edgePoints = role.edge.map((id) => s.indexPoint(id));
-    if (edgePoints.some((id) => !id)) return false;
-    const edge = metricLine(edgePoints[0]!, edgePoints[1]!);
-    const planeOf = (input: PlaneInput) =>
-      typeof input === 'string' ? input : s.carrier(input.map((id) => s.indexPoint(id)!) as unknown as Triple);
-    const slanted = planeOf(role.slanted),
-      ground = planeOf(role.ground);
-    const point = s.indexPoint(role.point);
-    if (!point) return false;
-    // The foot H of F on the edge comes first when the index names it, so that a triangle's centre can be built from it.
-    let at: string | null = role.at ? pointOnEdge(s, role.at, edge) : null;
-    if (role.at && !at) return false;
-    // The perpendicular PF to the ground plane.
-    const foot = s.foot(point, ground, at ? (centroidThrough(s, role.foot, at) ?? undefined) : undefined);
-    if (!foot || foot === point) return false;
-    if (!at) {
-      at = s.addAux({ kind: 'foot-line', point: foot, line: edge }, 'H');
-      if (!s.construct(at) || !footLineLengths(s, foot, edge, at)) return false;
+  propose(goal, role, index, work) {
+    if (goal.kind !== 'angle' || (goal.target.kind !== 'planes' && goal.target.kind !== 'dihedral')) return null;
+    const target = goal.target,
+      objects = techniqueObjects(index);
+    const edge = metricLine(objects.point(role.edge[0]), objects.point(role.edge[1]));
+    const point = objects.point(role.point),
+      ground = objects.plane(role.ground),
+      slanted = objects.plane(role.slanted);
+    let at: string | null = null;
+    if (role.at) {
+      const h = index.position(role.at),
+        a = index.position(edge[0]),
+        b = index.position(edge[1]);
+      at =
+        h && a && b && vEq(h, vMid(a, b))
+          ? objects.construct({ kind: 'midpoint', a: edge[0], b: edge[1] }, 'H')
+          : objects.point(role.at, 'H');
     }
-    if (!at || at === foot) return false;
-    if (!s.membership(at, { kind: 'line', line: edge }) || !containedIn(s, edge, ground) || !containedIn(s, metricLine(at, foot), ground))
-      return false;
-    if (role.at && !s.orthogonal([foot, at], edge)) return false;
-    s.add({ kind: 'projection.foot-line', point: foot, foot: at, line: edge }, [on(at, edge), orthogonalDemand([at, foot], edge)]);
-    // PH ⟂ edge by the theorem of three perpendiculars.
-    s.add({ kind: 'perpendicular.three', point, projection: foot, foot: at, plane: ground, line: edge }, [
-      { kind: 'foot-plane', point, plane: ground, foot },
-      inPlane(foot, ground),
-      { kind: 'line-in-plane', line: edge, plane: ground },
-      { kind: 'foot-line', point: foot, line: edge, foot: at },
-    ]);
-    s.add({ kind: 'perpendicular.plane-direction', normal: metricLine(point, foot), line: metricLine(at, foot), plane: ground }, [
-      { kind: 'line-perp-plane', line: metricLine(point, foot), plane: ground },
-      { kind: 'line-in-plane', line: metricLine(at, foot), plane: ground },
-    ]);
-    // The right triangle PFH gives the angle PHF.
-    if (!s.ensureLength(foot, at) || !s.ensureLength(foot, point)) return false;
-    for (const [a, b] of [
-      [foot, point],
-      [point, foot],
-    ])
-      s.add({ kind: readsByTangent(s.snapshot, at, a, b, foot) ? 'angle.right-tangent' : 'angle.right-ratio', at, a, b, right: foot }, [
-        orthogonalDemand([foot, at], [foot, point]),
-        lengthDemand(foot, at),
-        lengthDemand(foot, point),
-      ]);
-    if (target.kind === 'planes') {
-      const [firstPlane, secondPlane] = [target.first, target.second];
-      const slantedFirst = slanted === firstPlane;
-      const firstSide = slantedFirst ? point : foot,
-        secondSide = slantedFirst ? foot : point;
-      for (const plane of [firstPlane, secondPlane]) for (const end of edge) if (!ensureMember(s, end, plane)) return false;
-      if (!ensureMember(s, point, slanted) || !ensureMember(s, foot, ground)) return false;
-      s.add(
-        {
-          kind: 'angle.linear-dihedral',
-          edge,
-          first: firstSide,
-          second: secondSide,
-          firstFoot: at,
-          secondFoot: at,
-          translated: secondSide,
+    let foot: string | null = null;
+    // A virtual centroid may use the same admitted side midpoint as the linear angle.
+    // This chooses a definition, never equates two points by their coordinate realization.
+    if (at && !index.base.points[role.foot] && target.kind === 'planes') {
+      const f = index.position(role.foot),
+        h = role.at && index.position(role.at);
+      for (const ring of index.structure.rings) {
+        if (!work.spend()) return null;
+        if (!ring.regular || ring.cycle.length !== 3 || !edge.every((p) => ring.cycle.includes(p))) continue;
+        const vertex = ring.cycle.find((p) => !edge.includes(p))!,
+          v = index.position(vertex);
+        if (f && h && v && vEq(vDivide(v, h, rat(2n, 1n), rat(1n, 1n)), f))
+          foot = objects.construct({ kind: 'division', a: vertex, b: at, t: radFromRat(rat(2n, 3n)) }, 'O');
+      }
+    }
+    foot ??= objects.point(role.foot, 'O');
+    at ??= objects.construct({ kind: 'foot-line', point: foot, line: edge }, 'H');
+    if (foot === point || at === foot) return null;
+    const normal = { kind: 'line-perp-plane' as const, line: metricLine(point, foot), plane: ground };
+    const rows: TechniqueProposal['rows'][number][] = [
+      ...normalWitnesses(index, objects, normal.line, ground, work),
+      {
+        target: orthogonal([point, at], edge),
+        obligation: {
+          binding: { kind: 'perpendicular.three', point, projection: foot, foot: at, plane: ground, line: edge },
+          premises: [
+            { kind: 'foot-plane', point, plane: ground, foot },
+            inPlane(foot, ground),
+            { kind: 'line-in-plane', line: edge, plane: ground },
+            { kind: 'foot-line', point: foot, line: edge, foot: at },
+          ],
+          conditions: [],
         },
-        [
-          on(at, edge),
-          orthogonalDemand([at, firstSide], edge),
-          orthogonalDemand([at, secondSide], edge),
-          { kind: 'angle', target: { kind: 'rays', at, first: firstSide, second: secondSide } },
-        ],
-      );
-      s.add({ kind: 'angle.planes', first: firstPlane, second: secondPlane, edge, firstSide, secondSide }, [
-        ...edge.map((end) => inPlane(end, firstPlane)),
-        ...edge.map((end) => inPlane(end, secondPlane)),
-        inPlane(firstSide, firstPlane),
-        inPlane(secondSide, secondPlane),
-        { kind: 'angle', target: { kind: 'dihedral', edge, first: firstSide, second: secondSide } },
-      ]);
-      return true;
+      },
+      {
+        target: orthogonal([point, foot], [at, foot]),
+        obligation: {
+          binding: { kind: 'perpendicular.plane-direction', normal: normal.line, line: metricLine(at, foot), plane: ground },
+          premises: [normal, { kind: 'line-in-plane', line: metricLine(at, foot), plane: ground }],
+          conditions: [],
+        },
+      },
+    ];
+    for (const ring of index.structure.rings) {
+      if (!work.spend()) return null;
+      if (!edge.every((p) => ring.cycle.includes(p))) continue;
+      if (ring.square) {
+        for (let start = 0; start < 4; start++)
+          for (const direction of [1, -1]) {
+            if (!work.spend()) return null;
+            const square = [0, 1, 2, 3].map((i) => ring.cycle[(start + direction * i + 4) % 4]) as unknown as Square;
+            if (square[0] !== edge[0] || square[1] !== edge[1]) continue;
+            const centre: ClaimPattern = { kind: 'centre', point: foot, square };
+            for (const [a, b] of [
+              [square[0], square[2]],
+              [square[1], square[3]],
+            ])
+              rows.push({
+                target: centre,
+                obligation: {
+                  binding: { kind: 'square.centre', square, centre: foot },
+                  premises: [
+                    { kind: 'square', cycle: square },
+                    { kind: 'division', point: foot, a, b, t: HALF },
+                  ],
+                  conditions: [],
+                },
+              });
+            const obligation = {
+              binding: { kind: 'square.midpoint-radius' as const, square, centre: foot, midpoint: at },
+              premises: [
+                { kind: 'square' as const, cycle: square },
+                centre,
+                { kind: 'division' as const, point: at, a: edge[0], b: edge[1], t: HALF },
+                length(...edge),
+              ],
+              conditions: [],
+            };
+            rows.push(...[orthogonal([foot, at], edge), length(foot, at)].map((target) => ({ target, obligation })));
+          }
+      }
+      if (ring.regular && ring.cycle.length === 3) {
+        const vertex = ring.cycle.find((p) => !edge.includes(p))!;
+        const obligation = {
+          binding: { kind: 'metric.isosceles-altitude' as const, vertex, a: edge[0], b: edge[1], midpoint: at },
+          premises: [
+            { kind: 'division' as const, point: at, a: edge[0], b: edge[1], t: HALF },
+            length(vertex, edge[0]),
+            length(vertex, edge[1]),
+            length(...edge),
+          ],
+          conditions: [],
+        };
+        rows.push(...[orthogonal([vertex, at], edge), length(vertex, at)].map((target) => ({ target, obligation })));
+      }
     }
-    const { first, second } = target;
-    if (first !== point && second !== point) return false;
-    s.add({ kind: 'angle.linear-dihedral', edge, first, second, firstFoot: at, secondFoot: at, translated: second }, [
-      on(at, edge),
-      orthogonalDemand([at, first], edge),
-      orthogonalDemand([at, second], edge),
-      { kind: 'angle', target: { kind: 'rays', at, first, second } },
-    ]);
-    return true;
+    const first = target.kind === 'dihedral' ? target.first : slanted === target.first ? point : foot;
+    const second = target.kind === 'dihedral' ? target.second : slanted === target.first ? foot : point;
+    const ray: ClaimPattern = { kind: 'angle', target: { kind: 'rays', at, first, second } };
+    const [u, v] = [at, point].sort(compare);
+    for (const kind of ['angle.right-ratio', 'angle.right-tangent'] as const)
+      rows.push({
+        target: ray,
+        obligation: {
+          binding: { kind, at, a: first, b: second, right: foot },
+          premises: [orthogonal([foot, u], [foot, v]), length(foot, u), length(foot, v)],
+          conditions: [],
+        },
+      });
+    rows.push(...dihedralConclusionRows(target, edge, first, second, at));
+    return {
+      root: { kind: 'angle', target },
+      auxiliaries: objects.auxiliaries,
+      planes: objects.planes,
+      metricFrame: techniqueMetricFrame(
+        index,
+        objects,
+        [
+          [foot, at],
+          [foot, point],
+          [point, at],
+        ],
+        [foot, at],
+        work,
+      ),
+      normalGoals: [normal],
+      formulaTargets: [ray],
+      rows,
+    };
   },
 });

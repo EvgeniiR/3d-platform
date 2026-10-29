@@ -11,10 +11,10 @@ import { PART_RULES } from './registry';
 import { createPartRenderPolicy, partBlockProfile } from './renderPolicy';
 import { partGoalPolicy, requestedPartValue } from './solve';
 import { renderPartSolution } from './templates';
-import { fixedPartProof, referencePartInput } from './testSupport';
+import { ordinaryPartProof, referencePartInput } from './testSupport';
 
 afterEach(() => setAppLocale('ru'));
-describe('fixed requested volume-part declarations', () => {
+describe('ordinary requested volume-part certificates', () => {
   it.each(
     PART_REFERENCES.flatMap((reference) =>
       reference.cost.contexts.map((manifest) => ({ reference, manifest, name: `${reference.task}/${manifest.context.chapter}` })),
@@ -26,7 +26,7 @@ describe('fixed requested volume-part declarations', () => {
       mkdirSync(cache, { recursive: true });
     }
     const input = referencePartInput(reference.fixture, reference.question),
-      f = fixedPartProof(input, reference.question.kind, manifest.context);
+      f = ordinaryPartProof(input, reference.question.kind, manifest.context);
     const save = (extra: object = {}) => {
       if (cache)
         writeFileSync(
@@ -72,7 +72,7 @@ describe('fixed requested volume-part declarations', () => {
     save({ plan, emitted });
   });
   it('rejects each missing producer, the swapped requested ratio, removed selections and a forged complement root', () => {
-    const f = fixedPartProof(referencePartInput('parts-box', { kind: 'solid-volume', body: 'H' }), 'solid-volume');
+    const f = ordinaryPartProof(referencePartInput('parts-box', { kind: 'solid-volume', body: 'H' }), 'solid-volume');
     const options = { context: f.task.context, goalPolicy: partGoalPolicy(f.snapshot, f.task.question) },
       authority = partSourceAuthority(f.task.question);
     for (const app of f.proof.applications) {
@@ -85,7 +85,7 @@ describe('fixed requested volume-part declarations', () => {
     const stale = structuredClone(f.snapshot);
     stale.admission!.scene.polyhedra = [];
     expect(authority.validate(stale)).toBe(false);
-    const ratio = fixedPartProof(
+    const ratio = ordinaryPartProof(
       referencePartInput('parts-box', { kind: 'solid-volume-ratio', numerator: 'S', denominator: 'H' }),
       'solid-volume-ratio',
     );
@@ -98,7 +98,7 @@ describe('fixed requested volume-part declarations', () => {
     input.scene!.points.forEach((point) => {
       point.name = `${point.name}LongAuthoredLabel`;
     });
-    const f = fixedPartProof(input, 'solid-volume'),
+    const f = ordinaryPartProof(input, 'solid-volume'),
       policy = createPartRenderPolicy([f.snapshot]);
     const plan = buildRenderPlan(f.snapshot, f.proof, PART_RULES, { policy });
     for (const locale of ['ru', 'en'] as const) {

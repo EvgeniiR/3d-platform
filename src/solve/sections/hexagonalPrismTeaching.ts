@@ -1,6 +1,7 @@
 /** At most ten classroom stages cover every replayed construction and metric application. */
 import { RAD_ONE, radEq, radFromInt, radMul } from '../../math/rad';
 import type { Application, ProofSnapshot, ReplayedProof, RuleBinding } from '../claim/types';
+import { factKey } from '../claim/identity';
 import { sectionCapability } from '../rules/sectionSources';
 import { checkedTraceTeaching, sameLine, type AppOf } from './retainedTraceTeachingCore';
 import type { SectionTeachingModel } from './teachingModel';
@@ -231,7 +232,27 @@ export function hexagonalPrismContour(snapshot: ProofSnapshot, proof: ReplayedPr
   const cap = sectionCapability(snapshot);
   if (cap?.family !== 'midpoint-section' || cap.orbit !== 'prism6-opposite-edge-hexagon' || !snapshot.section)
     throw Error('Unsupported prism contour');
+  // The native definition may retain opposite-edge parallelism through the
+  // general regular-polygon theorem. It supplies exactly the same contour fact.
+  for (const app of proof.applications) {
+    if (app.binding.kind !== 'regular.parallel-chords') continue;
+    const { cycle, first, second } = app.binding;
+    const native =
+      snapshot.figure?.kind === 'regular-prism' &&
+      [snapshot.figure.bottom, snapshot.figure.top].some(
+        (face) => factKey({ kind: 'convex-polygon', cycle: face }) === factKey({ kind: 'convex-polygon', cycle }),
+      );
+    if (
+      !native ||
+      cycle.length !== 6 ||
+      !cycle.some(
+        (point, at) => sameLine(first, [point, cycle[(at + 1) % 6]]) && sameLine(second, [cycle[(at + 3) % 6], cycle[(at + 4) % 6]]),
+      )
+    )
+      throw Error('The compact prism contour requires native opposite-edge parallelism');
+  }
   const b = checkedTraceTeaching(snapshot, proof, [
+    'regular.parallel-chords',
     'regular.hexagon-directions',
     'regular.hexagon-centre-directions',
     'regular.centre',
@@ -324,4 +345,30 @@ export function hexagonalPrismContour(snapshot: ProofSnapshot, proof: ReplayedPr
       ],
     );
   return { b, cap, A, B, C, D, E, F, A1, B1, C1, F1, O, T, P, Q };
+}
+
+/** The checked contour keeps the same explanation when a different area continuation consumes it. */
+export function hexagonalPrismContourTeachingModel(snapshot: ProofSnapshot, proof: ReplayedProof): SectionTeachingModel | null {
+  try {
+    const boundary = proof.applications.find((app) => app.binding.kind === 'section.boundary');
+    if (!boundary) return null;
+    const archive = new Map(proof.applications.map((app) => [app.id, app]));
+    const used = new Set<string>();
+    const visit = (app: Application) => {
+      if (used.has(app.id)) return;
+      used.add(app.id);
+      app.premises.forEach((ref) => visit(archive.get(ref.app)!));
+    };
+    visit(boundary);
+    const output = boundary.outputs.findIndex((claim) => claim.kind === 'section-boundary');
+    if (output < 0) return null;
+    const prefix = {
+      ...proof,
+      root: { app: boundary.id, output, fact: factKey(boundary.outputs[output]) },
+      applications: proof.applications.filter((app) => used.has(app.id)),
+    };
+    return hexagonalPrismContour(snapshot, prefix).b.finish(2);
+  } catch {
+    return null;
+  }
 }

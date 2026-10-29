@@ -20,49 +20,55 @@ import { fragmentFixture } from './dihedralRealization.testSupport';
 
 afterEach(() => setAppLocale('ru'));
 describe('consumed converse intercept fragments', () => {
-  it.each(['1/2', '-1/2'])('renders the exact directed share %s without an absolute value', (share) => {
-    const t = n(share);
-    const base = freezeSnapshot({
-      points: Object.fromEntries(
-        Object.entries({
-          E: v3(n('0'), n('0'), n('0')),
-          F: v3(n('1'), n('0'), n('0')),
-          P: v3(n('0'), n('1'), n('0')),
-          H: v3(t, n('0'), n('0')),
-          O: v3(n('0'), t, n('0')),
-        }).map(([id, position]) => [id, { origin: 'given' as const, definition: { kind: 'fixed' as const, position } }]),
-      ),
-      planes: {},
-      sources: {},
-      reservedNames: [],
-    });
-    const inputs: Claim[] = [
-      { kind: 'noncollinear', triangle: ['E', 'F', 'P'] },
-      { kind: 'division', point: 'H', a: 'E', b: 'F', t },
-      { kind: 'division', point: 'O', a: 'E', b: 'P', t },
-    ];
-    const f = fragmentFixture(
-      base,
-      inputs,
-      { kind: 'section.thales-converse', apex: 'E', first: ['F', 'P'], second: ['H', 'O'] },
-      sectionThalesConverse,
-    );
-    const render = createSectionRatiosTemplate(f.snapshot, f.proof, f.math);
-    for (const locale of ['ru', 'en'] as const) {
-      setAppLocale(locale);
-      const fragment = render(f.root, f.context)!;
-      expect(fragment.lines.length).toBeLessThanOrEqual(sectionRatiosProfile(f.root, new Map())!);
-      expect(fragment.lines.at(-1)).toBe(
-        `HO${share.startsWith('-') ? '\\uparrow\\downarrow' : '\\parallel'} FP,\\quad HO=\\dfrac{1}{2}\\,FP`,
+  it.each(['1/2', '-1/2', 'sqrt(2)+sqrt(3)', '12345678901234567890123456789012345678901234567890/7'])(
+    'renders the exact directed share %s without an absolute value',
+    (share) => {
+      const t = n(share);
+      const base = freezeSnapshot({
+        points: Object.fromEntries(
+          Object.entries({
+            E: v3(n('0'), n('0'), n('0')),
+            F: v3(n('1'), n('0'), n('0')),
+            P: v3(n('0'), n('1'), n('0')),
+            H: v3(t, n('0'), n('0')),
+            O: v3(n('0'), t, n('0')),
+          }).map(([id, position]) => [id, { origin: 'given' as const, definition: { kind: 'fixed' as const, position } }]),
+        ),
+        planes: {},
+        sources: {},
+        reservedNames: [],
+      });
+      const inputs: Claim[] = [
+        { kind: 'noncollinear', triangle: ['E', 'F', 'P'] },
+        { kind: 'division', point: 'H', a: 'E', b: 'F', t },
+        { kind: 'division', point: 'O', a: 'E', b: 'P', t },
+      ];
+      const f = fragmentFixture(
+        base,
+        inputs,
+        { kind: 'section.thales-converse', apex: 'E', first: ['F', 'P'], second: ['H', 'O'] },
+        sectionThalesConverse,
       );
-      expect(new Set(fragment.uses)).toEqual(new Set(['E', 'H', 'F', 'O', 'P']));
-      if (locale === 'en') expect(fragment.notes.join(' ')).not.toMatch(/[А-Яа-я]/);
-    }
-    expect(() => render({ ...f.root }, f.context)).toThrow('outside their checked proof');
-    const source = f.proof.applications.find((a) => a.rule === 'source.admit')!;
-    expect(render(source, f.context)).toBeNull();
-    expect(sectionRatiosProfile(source, new Map())).toBeNull();
-  });
+      const render = createSectionRatiosTemplate(f.snapshot, f.proof, f.math);
+      for (const locale of ['ru', 'en'] as const) {
+        setAppLocale(locale);
+        const fragment = render(f.root, f.context)!;
+        expect(fragment.lines.length).toBeLessThanOrEqual(sectionRatiosProfile(f.root, new Map())!);
+        const short = ['1/2', '-1/2'].includes(share);
+        expect(sectionRatiosProfile(f.root, new Map())).toBe(short ? 4 : 9);
+        if (short)
+          expect(fragment.lines.at(-1)).toBe(
+            `HO${share.startsWith('-') ? '\\uparrow\\downarrow' : '\\parallel'} FP,\\quad HO=\\dfrac{1}{2}\\,FP`,
+          );
+        expect(new Set(fragment.uses)).toEqual(new Set(['E', 'H', 'F', 'O', 'P']));
+        if (locale === 'en') expect(fragment.notes.join(' ')).not.toMatch(/[А-Яа-я]/);
+      }
+      expect(() => render({ ...f.root }, f.context)).toThrow('outside their checked proof');
+      const source = f.proof.applications.find((a) => a.rule === 'source.admit')!;
+      expect(render(source, f.context)).toBeNull();
+      expect(sectionRatiosProfile(source, new Map())).toBeNull();
+    },
+  );
 });
 
 import { renderToString } from 'katex';

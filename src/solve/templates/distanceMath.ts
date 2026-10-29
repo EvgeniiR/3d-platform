@@ -1,5 +1,10 @@
+import { renderSemanticProof } from '../claim/semanticPublication';
+import { groupPointPlaneBlocks, pointPlaneParagraph, independentFaceVolumeStages } from './pointPlaneTeaching';
+import { generalDefinitionsProfile, renderGeneralDefinitions } from './generalDefinitions';
+import { cosineLengthProfile, renderCosineLength } from './cosineLength';
 import { createSectionIncidenceTemplate, sectionIncidenceProfile } from './sectionIncidence';
 import { techniquePartition } from '../planning/techniques/presentation';
+import { noteEstimate } from '../planning/techniques/presentations/stepFit';
 import { createSectionShapesTemplate, sectionShapesProfile } from './sectionShapes';
 import { createSectionRatiosTemplate, sectionRatiosProfile } from './sectionRatios';
 import { createSimilarityDivisionTemplate } from './similarityDivision';
@@ -14,7 +19,7 @@ import { planeFromPoints } from '../../geometry/section';
 import { displayName, lengthAnswer, rootValue } from '../../math/format';
 import { vEq } from '../../math/vec3';
 import { canonicalLine, stableKey } from '../claim/identity';
-import { buildRenderPlan, renderProof } from '../claim/render';
+import { buildRenderPlan } from '../claim/render';
 import type {
   Application,
   BlockTemplate,
@@ -26,13 +31,14 @@ import type {
   RuleRegistry,
 } from '../claim/types';
 import type { DistanceQuestion } from '../planning/distanceTypes';
-import { withVolumeIdea } from './volumeIntro';
 import { NOTE_BUDGET, type Cue, type Solution } from '../types';
 import { createMathNames, createMathTemplate, consumedSlots, formulaProfile } from './math';
 import { compactCalculations, fittedRows, givenLengthLines, givenLengthRows, givenLengths, unstatedLengths } from './givenLengths';
 import { mergeCubeEdges } from './pointPlaneTeaching';
+import { medianPlaneDistance, medianPlaneDistanceSavings } from '../planning/techniques/medianPlaneDistance';
+import { medianPlaneDistanceLines, medianPlaneDistanceText } from './medianPlaneDistance';
 import { cubeEdgesTitle } from './inverseDimensions';
-import { createElementaryMetricTemplate, elementaryMetricFormulaProfile } from './elementaryMetric';
+import { createElementaryMetricTemplate, elementaryMetricFormulaProfile, rightTriangleFootReduction } from './elementaryMetric';
 import { createRegularExtensionTemplate, regularExtensionProfile } from './regularExtension';
 import { createAngleMetricTemplate, angleMetricProfile } from './angleMetric';
 import { createAngleProjectionTemplate, angleProjectionProfile } from './angleProjection';
@@ -67,8 +73,15 @@ const EXPLANATORY_RULES = new Set([
   'perpendicular.plane-direction',
 ]);
 
+/** Face incidence and its noncollinearity conclusion form one qualitative argument. */
+const QUALITATIVE_INCIDENCE = new Set(['section.native-face', 'section.noncollinear', 'section.noncollinear-area']);
+
 /** Independent spatial criteria and regular-polygon measurements carry their own explanations. */
 const SEMANTIC_CRITERIA = new Set([
+  ...QUALITATIVE_INCIDENCE,
+  'incidence.normal-projection',
+  'section.thales-converse',
+  'distance.share-scale',
   'square.diagonals',
   'metric.congruent-right-triangles',
   'parallel.perpendicular-transfer',
@@ -89,6 +102,8 @@ const standaloneBoxGivens = (applications: readonly Application[]) =>
 /** Shared row envelopes; the given lengths a block states are counted by the block (`givenLengthRows`). */
 export function distanceFormulaProfile(app: Application, consumed: ReadonlyMap<string, ReadonlySet<number>>): number {
   const extension =
+    generalDefinitionsProfile(app, consumed) ??
+    cosineLengthProfile(app, consumed) ??
     sectionIncidenceProfile(app, consumed) ??
     sectionShapesProfile(app, consumed) ??
     sectionRatiosProfile(app, consumed) ??
@@ -104,7 +119,7 @@ export function distanceFormulaProfile(app: Application, consumed: ReadonlyMap<s
     angleMetricProfile(app, consumed);
   if (extension !== null) return extension;
   // These shared construction fragments precede the original point-plane row-profile table.
-  if (app.binding.kind === 'regular.centre') return 1;
+  if (app.binding.kind === 'regular.centre' || app.binding.kind === 'perpendicular.plane-direction') return 1;
   if (app.binding.kind === 'square.midpoint-radius') return 3;
   const rows = formulaProfile(app, consumed);
   if (!rows && !EXPLANATORY_RULES.has(app.rule)) throw new Error(`Distance presentation has no formula profile for ${app.rule}`);
@@ -182,12 +197,86 @@ function pointLinePresentation(proof: ReplayedProof) {
   return { kind: 'three-perpendiculars' as const, altitude, baseFoot, planeFoot, three };
 }
 
+/** A measured median in one of two checked perpendicular planes supplies the final normal. */
+function medianPerpendicularPlanes(proof: ReplayedProof) {
+  const archive = new Map(proof.applications.map((app) => [app.id, app]));
+  const reading = archive.get(proof.root.app);
+  if (reading?.binding.kind !== 'distance.from-foot') return null;
+  const b = reading.binding;
+  const foot = reading.premises.map((ref) => archive.get(ref.app)!).find((app) => app.binding.kind === 'projection.foot-plane');
+  if (foot?.binding.kind !== 'projection.foot-plane') return null;
+  const criterion = foot.premises.map((ref) => archive.get(ref.app)!).find((app) => app.binding.kind === 'perpendicular.plane-section');
+  if (criterion?.binding.kind !== 'perpendicular.plane-section') return null;
+  const planes = criterion.premises.map((ref) => archive.get(ref.app)!).find((app) => app.binding.kind === 'perpendicular.planes');
+  const altitude = proof.applications.find(
+    (app) => app.binding.kind === 'metric.isosceles-altitude' && app.binding.vertex === b.point && app.binding.midpoint === b.foot,
+  );
+  if (planes?.binding.kind !== 'perpendicular.planes' || altitude?.binding.kind !== 'metric.isosceles-altitude') return null;
+  if (planes.binding.first !== criterion.binding.second || planes.binding.second !== criterion.binding.first) return null;
+  const midpoint = proof.applications.find((app) => app.binding.kind === 'construction.midpoint' && app.binding.point === b.foot);
+  if (!midpoint) return null;
+  const allowed = new Set([
+    'source.admit',
+    'definition.prism',
+    'construction.midpoint',
+    'metric.isosceles-altitude',
+    'perpendicular.planes',
+    'perpendicular.plane-section',
+    'projection.foot-plane',
+    'distance.from-foot',
+  ]);
+  if (!proof.applications.every((app) => allowed.has(app.rule) || app.rule.startsWith('incidence.'))) return null;
+  return { reading, foot, criterion, planes, altitude, midpoint };
+}
+
+/** The checked foot membership and its distance reading share one row; the criterion already prints the same normal. */
+function regularAltitudePlaneDistance(proof: ReplayedProof) {
+  const archive = new Map(proof.applications.map((app) => [app.id, app]));
+  const reading = archive.get(proof.root.app);
+  if (reading?.binding.kind !== 'distance.from-foot') return null;
+  const b = reading.binding;
+  const foot = reading.premises.map((ref) => archive.get(ref.app)!).find((app) => app.binding.kind === 'projection.foot-plane');
+  if (
+    foot?.binding.kind !== 'projection.foot-plane' ||
+    foot.binding.point !== b.point ||
+    foot.binding.foot !== b.foot ||
+    foot.binding.plane !== b.plane
+  )
+    return null;
+  const criterion = foot.premises.map((ref) => archive.get(ref.app)!).find((app) => app.binding.kind === 'perpendicular.two-directions');
+  if (
+    !criterion ||
+    !proof.applications.some(
+      (app) =>
+        (app.binding.kind === 'regular.side-altitude' && app.binding.vertex === b.point && app.binding.foot === b.foot) ||
+        (app.binding.kind === 'metric.isosceles-altitude' && app.binding.vertex === b.point && app.binding.midpoint === b.foot),
+    )
+  )
+    return null;
+  const allowed = new Set([
+    'source.admit',
+    'definition.prism',
+    'definition.regular-base',
+    'construction.midpoint',
+    'construction.division',
+    'regular.side-altitude',
+    'metric.isosceles-altitude',
+    'perpendicular.plane-direction',
+    'perpendicular.two-directions',
+    'projection.foot-plane',
+    'distance.from-foot',
+  ]);
+  if (!proof.applications.every((app) => allowed.has(app.rule) || app.rule.startsWith('incidence.'))) return null;
+  return { reading, foot, criterion };
+}
+
 /** A step's rows with every calculation in its full form: the profile of its applications and the given lengths it states. */
 function blockRows(applications: readonly Application[], proof: ReplayedProof): number {
   const presentation = pointLinePresentation(proof);
   const consumed = consumedSlots(proof);
   const rows =
     applications.reduce((total, app) => total + distanceFormulaProfile(app, consumed), 0) + givenLengthRows(applications, consumed);
+  const reducedFeet = applications.filter((app) => rightTriangleFootReduction(app, proof, consumed)).length * 5;
   const sharesMedian =
     presentation?.kind === 'median-distance' &&
     [presentation.midpoint, presentation.altitude, presentation.foot, presentation.reading].every((app) => applications.includes(app));
@@ -197,7 +286,20 @@ function blockRows(applications: readonly Application[], proof: ReplayedProof): 
     .flatMap((fold) => [fold.similarity, fold.division, fold.foot])
     .filter((app) => applications.includes(app))
     .reduce((total, app) => total + TEXTBOOK_UNPRINTED[app.rule as keyof typeof TEXTBOOK_UNPRINTED], 0);
-  return rows - (sharesMedian ? 2 : 0) - folded - sharedRowSavings(applications);
+  const planeAltitude = regularAltitudePlaneDistance(proof);
+  const planeSavings =
+    planeAltitude && [planeAltitude.reading, planeAltitude.foot, planeAltitude.criterion].every((app) => applications.includes(app))
+      ? 2
+      : 0;
+  return (
+    rows -
+    reducedFeet -
+    (sharesMedian ? 2 : 0) -
+    planeSavings -
+    folded -
+    sharedRowSavings(applications) -
+    medianPlaneDistanceSavings(proof, applications)
+  );
 }
 
 /** Final physical envelopes include only the two identical claims shared by the median reading. */
@@ -207,17 +309,39 @@ export function distanceBlockProfile(applications: readonly Application[], proof
 
 export const DISTANCE_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>({
   id: 'distance-school-fragments-v2',
-  partition: (proof) => techniquePartition(proof, { rows: (apps) => distanceBlockProfile(apps, proof) }),
+  partition: (proof) =>
+    medianPerpendicularPlanes(proof)
+      ? [proof.applications.map((app) => app.id)]
+      : regularAltitudePlaneDistance(proof) && distanceBlockProfile(proof.applications, proof) <= 9
+        ? [proof.applications.map((app) => app.id)]
+        : (independentFaceVolumeStages(proof) ?? techniquePartition(proof, { rows: (apps) => distanceBlockProfile(apps, proof) })),
   group(blocks, proof) {
     if (pointLinePresentation(proof)?.kind === 'median-distance')
       return [blocks.flatMap((block) => block.applications.map((app) => app.id))];
-    const folded = foldPremiseGroups(groupTextbookBlocks(blocks, proof), proof);
+    const pointPlaneVolume =
+      proof.applications.find((app) => app.id === proof.root.app)?.binding.kind === 'distance.from-volume' &&
+      !proof.applications.some((app) => app.binding.kind === 'volume.affine-scale');
+    const folded = foldPremiseGroups(pointPlaneVolume ? groupPointPlaneBlocks(blocks, proof) : groupTextbookBlocks(blocks, proof), proof);
     return mergeCubeEdges(
       foldCongruenceGroups(folded, proof, (apps) => fittedRows(apps, blockRows(apps, proof), consumedSlots(proof)) <= 9),
       proof,
     );
   },
   split(block, proof) {
+    if (
+      regularAltitudePlaneDistance(proof) &&
+      proof.applications.every((app) => block.applications.includes(app)) &&
+      distanceBlockProfile(block.applications, proof) <= 9
+    )
+      return [block.applications.map((app) => app.id)];
+    if (
+      medianPlaneDistance(proof) &&
+      proof.applications.every((app) => block.applications.includes(app)) &&
+      distanceBlockProfile(block.applications, proof) <= 9
+    )
+      return [block.applications.map((app) => app.id)];
+    if (block.grouped && pointPlaneParagraph(block.applications) && distanceBlockProfile(block.applications, proof) <= 9)
+      return [block.applications.map((app) => app.id)];
     const presentation = pointLinePresentation(proof);
     if (presentation?.kind === 'median-distance' && block.grouped) {
       const measurements = block.applications.filter((app) => ['source.admit', 'definition.box', 'metric.pythagoras'].includes(app.rule));
@@ -239,10 +363,16 @@ export const DISTANCE_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>(
     for (const app of block.applications) {
       // The congruences and equal-segment transfers of one step share their rows (`sharedRowSavings`).
       const shared = sharedRowSavings([...members, app]) - sharedRowSavings(members);
-      const count = distanceFormulaProfile(app, consumed) - shared + given([...members, app]) - given(members);
+      const count =
+        distanceFormulaProfile(app, consumed) -
+        (rightTriangleFootReduction(app, proof, consumed) ? 5 : 0) -
+        shared +
+        given([...members, app]) -
+        given(members);
       if (count > 9) throw new Error('A distance mathematical fragment exceeds its physical row budget');
       // Equal right triangles of one step are told by the first of them.
       const sharesCongruence = (next: Application) => isCongruence(next) && members.some(isCongruence);
+      const sharedQualitative = QUALITATIVE_INCIDENCE.has(app.rule) && members.some((prior) => QUALITATIVE_INCIDENCE.has(prior.rule));
       const sharedCriterion =
         presentation?.kind === 'three-perpendiculars' &&
         ((app === presentation.baseFoot && current.includes(presentation.altitude.id)) ||
@@ -261,7 +391,13 @@ export const DISTANCE_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>(
         (projectionMeasurement ||
           measuredAfterCriterion ||
           fittedRows([...members, app], rows + count, consumed) > 9 ||
-          (worked > 0 && SEMANTIC_CRITERIA.has(app.rule) && !sharedCriterion && !sharesCongruence(app) && !members.every(restates)) ||
+          (rightTriangleFootReduction(app, proof, consumed) && noteEstimate([...members, app]) > NOTE_BUDGET) ||
+          (worked > 0 &&
+            SEMANTIC_CRITERIA.has(app.rule) &&
+            !sharedQualitative &&
+            !sharedCriterion &&
+            !sharesCongruence(app) &&
+            !members.every(restates)) ||
           app.rule === 'volume.box-corners')
       ) {
         groups.push(current);
@@ -273,8 +409,9 @@ export const DISTANCE_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>(
       current.push(app.id);
       members.push(app);
       const saved = sharedRowSavings(members) - sharedRowSavings(members.slice(0, -1));
-      rows += distanceFormulaProfile(app, consumed) - saved + given(members) - given(members.slice(0, -1));
-      worked += distanceFormulaProfile(app, consumed) - saved;
+      const profile = distanceFormulaProfile(app, consumed) - (rightTriangleFootReduction(app, proof, consumed) ? 5 : 0);
+      rows += profile - saved + given(members) - given(members.slice(0, -1));
+      worked += profile - saved;
     }
     if (current.length) groups.push(current);
     return groups;
@@ -290,6 +427,8 @@ function createDistanceMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProo
         : `d(${names.tex(point)},(${names.plane(plane)}))`,
   });
   const extensions: readonly AngleFragmentRenderer[] = [
+    renderGeneralDefinitions(snapshot, proof, math),
+    renderCosineLength(snapshot, proof, math),
     createSectionIncidenceTemplate(snapshot, proof, math),
     createSectionShapesTemplate(snapshot, proof, math),
     createSectionRatiosTemplate(snapshot, proof, math),
@@ -306,8 +445,19 @@ function createDistanceMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProo
     createAngleMetricTemplate(snapshot, proof, math),
   ];
   const presentation = pointLinePresentation(proof);
+  const planeMedian = medianPlaneDistance(proof);
   const consumed = consumedSlots(proof);
   return (block, naming) => {
+    const planeAltitude = regularAltitudePlaneDistance(proof);
+    const foldedPlaneFoot =
+      planeAltitude && [planeAltitude.reading, planeAltitude.foot, planeAltitude.criterion].every((app) => block.applications.includes(app))
+        ? planeAltitude
+        : null;
+    const wholeMedianSection = medianPerpendicularPlanes(proof);
+    const medianSection =
+      wholeMedianSection && proof.applications.every((app) => block.applications.includes(app)) ? wholeMedianSection : null;
+    const fragments = new Map<string, readonly string[]>();
+    const wholePlaneMedian = planeMedian && proof.applications.every((app) => block.applications.includes(app)) ? planeMedian : null;
     const median =
       presentation?.kind === 'median-distance' &&
       block.applications.includes(presentation.reading) &&
@@ -359,22 +509,50 @@ function createDistanceMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProo
     let title = '';
     for (const app of block.applications) {
       const applicationNaming = block.grouped ? naming.forApplication(app.id) : naming;
-      const context = { block, naming: applicationNaming, title, onUse: (point: string) => used.add(point) };
+      const context = {
+        block,
+        naming: applicationNaming,
+        title,
+        onUse: (point: string) => used.add(point),
+        presentation: {
+          compactCalculations: compact || !!medianSection,
+          establishedEqualSides: Boolean(wholePlaneMedian || medianSection),
+        },
+      };
       let fragment = null;
       for (const render of extensions) {
         fragment = render(app, context);
         if (fragment) break;
       }
-      fragment ??= math.renderApplication(app, { ...context, presentation: { compactCalculations: compact } });
+      fragment ??= math.renderApplication(app, context);
       if (!fragment) throw new Error(`Distance presentation has no mathematical fragment for ${app.rule}`);
+      fragments.set(app.id, fragment.lines);
       title = fragment.title || title;
-      if (median && app === median.midpoint) {
+      if (foldedPlaneFoot && app === foldedPlaneFoot.foot) {
+        // Its normal is already printed by the consumed criterion; membership accompanies the reading below.
+      } else if (foldedPlaneFoot && app === foldedPlaneFoot.reading && foldedPlaneFoot.foot.binding.kind === 'projection.foot-plane') {
+        const names = createMathNames(applicationNaming, (point) => used.add(point));
+        lines.push(
+          `${names.tex(foldedPlaneFoot.foot.binding.foot)}\\in (${names.plainPlane(foldedPlaneFoot.foot.binding.plane)}),\\quad ${fragment.lines[0]}`,
+          ...fragment.lines.slice(1),
+        );
+      } else if (median && app === median.midpoint) {
         // The altitude fragment states the same midpoint equality with its half-base value.
       } else if (median && app === median.foot) {
         // The altitude fragment already states this exact consumed perpendicular claim.
         const names = createMathNames(applicationNaming, (point) => used.add(point));
         lines.push(`${names.tex(median.footBinding.foot)}\\in ${names.line(median.footBinding.line)}`);
-      } else lines.push(...fragment.lines);
+      } else
+        lines.push(
+          ...(wholePlaneMedian
+            ? medianPlaneDistanceLines(
+                wholePlaneMedian,
+                app,
+                fragment.lines,
+                createMathNames(applicationNaming, (point) => used.add(point)),
+              )
+            : fragment.lines),
+        );
       if (!median) {
         if (app === centreMidpoint && app.binding.kind === 'construction.midpoint') {
           const names = createMathNames(applicationNaming, (point) => used.add(point));
@@ -419,6 +597,11 @@ function createDistanceMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProo
         ),
       );
     }
+    if (wholePlaneMedian) {
+      const text = medianPlaneDistanceText(wholePlaneMedian, names);
+      title = text.title;
+      notes.splice(0, notes.length, text.note);
+    }
     const given = unstatedLengths(givenLengths(block.applications, consumed), lines, names.line);
     if (given.length) {
       lines.unshift(...givenLengthLines(given, names.line));
@@ -432,6 +615,48 @@ function createDistanceMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProo
       if (block.applications.some((app) => app.binding.kind === 'distance.from-foot')) title = tr('Расстояние до плоскости');
       else if (criterion?.binding.kind === 'perpendicular.two-directions')
         title = tr('{{0}} ⊥ плоскости {{1}}', [names.plainLine(...criterion.binding.line), names.plainPlane(criterion.binding.plane)]);
+    }
+    if (
+      medianSection &&
+      medianSection.altitude.binding.kind === 'metric.isosceles-altitude' &&
+      medianSection.criterion.binding.kind === 'perpendicular.plane-section' &&
+      medianSection.planes.binding.kind === 'perpendicular.planes'
+    ) {
+      const names = createMathNames(naming, (point) => used.add(point));
+      const b = medianSection.altitude.binding,
+        section = medianSection.criterion.binding,
+        normal = medianSection.planes.binding;
+      const measured = fragments.get(medianSection.altitude.id)!;
+      const source = givenLengthLines(givenLengths(block.applications, consumed), names.line);
+      const spatial = fragments.get(medianSection.planes.id)!;
+      const criterion = fragments.get(medianSection.criterion.id)!;
+      const reading = fragments.get(medianSection.reading.id)!;
+      lines.splice(
+        0,
+        lines.length,
+        ...source,
+        ...measured,
+        `${spatial[0]},\\quad ${spatial[1]}`,
+        criterion[1],
+        `${criterion.at(-1)},\\quad ${names.tex(b.midpoint)}\\in (${names.plainPlane(section.second)}),\\quad ${reading[0]}`,
+      );
+      title = tr('Расстояние до плоскости');
+      notes.splice(
+        0,
+        notes.length,
+        tr(
+          '{{0}} — середина {{1}}. В равнобедренном {{2}} медиана {{3}} — высота; длину даёт Пифагор. Прямая {{4}} лежит в ({{5}}) и перпендикулярна ({{6}}), значит, плоскости перпендикулярны. В ({{6}}) прямая {{3}} через {{0}} перпендикулярна общей прямой {{1}}, поэтому {{3}} ⟂ ({{5}}). Основание лежит в плоскости; d = {{3}}.',
+          [
+            names.plain(b.midpoint),
+            names.plainLine(b.a, b.b),
+            [b.vertex, b.a, b.b].map(names.plain).join(''),
+            names.plainLine(b.vertex, b.midpoint),
+            names.plainLine(...normal.line),
+            names.plainPlane(normal.first),
+            names.plainPlane(normal.second),
+          ],
+        ),
+      );
     }
     const cues: Cue[] = [];
     const altitude = rightTriangleAltitudeWitnesses(block.applications);
@@ -490,8 +715,8 @@ export function renderDistanceSolution(
       : root?.kind === 'distance-sq' && root.point === question.point && root.plane === question.plane;
   if (!matching || (root?.kind !== 'distance-sq' && root?.kind !== 'distance-to-line-sq'))
     throw new Error('Distance template root does not match its semantic question');
-  const plan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy: DISTANCE_RENDER_POLICY });
-  const rendered = renderProof(snapshot, proof, plan, createDistanceMathTemplate(snapshot, proof, question));
+  const originalPlan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy: DISTANCE_RENDER_POLICY });
+  const { plan, rendered } = renderSemanticProof(snapshot, proof, originalPlan, createDistanceMathTemplate(snapshot, proof, question));
   const point = displayName(rendered.names[question.point]);
   const carrier = question.kind === 'distance-point-line' ? question.line : planeReference(snapshot.planes[question.plane]).refs;
   const label = carrier.map((id) => displayName(rendered.names[id])).join('');
@@ -501,7 +726,7 @@ export function renderDistanceSolution(
       question.kind === 'distance-point-line'
         ? tr('Расстояние от точки {{0}} до прямой {{1}}', [point, label])
         : tr('Расстояние от {{0}} до плоскости ({{1}})', [point, label]),
-    steps: withVolumeIdea(snapshot, proof, rendered),
+    steps: [...rendered.steps],
     answerTex: `d = ${lengthAnswer(rootValue(root.value))}`,
     cues: [...rendered.steps.at(-1)!.cues],
     warnings: [],

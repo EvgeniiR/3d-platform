@@ -10,6 +10,12 @@ import { radEq, radMul, radSign } from '../../math/rad';
 import { factKey, stableKey } from '../claim/identity';
 import type { Claim, RuleBinding, RuleId, RuleRegistry, RuleView } from '../claim/types';
 import { findClaim, line, makeRule, result, sameLine } from './pilotIncidence';
+import { prismPremises, pyramidPremises } from './partSchemas';
+export { selectedBodyObligations, selectedBodyOutputs } from './partSchemas';
+import { selectedBodyOutputs, partBindingDependencies } from './partSchemas';
+import { incrementalParts } from './incrementalParts';
+import { prismLateralFace } from './bodyShapeFrames';
+export { prismLateralFace } from './bodyShapeFrames';
 
 const cycleKey = (cycle: readonly string[]) => factKey({ kind: 'convex-polygon', cycle });
 const present = (expected: readonly Claim[], facts: readonly Claim[]) =>
@@ -29,11 +35,15 @@ function baseNondegenerate(base: readonly string[], facts: readonly Claim[]): Cl
     findClaim(facts, 'polygon-area-sq', (claim) => cycleKey(claim.cycle) === cycleKey(base) && radSign(claim.value) > 0)
   );
 }
-const inPlane = (points: readonly string[], plane: string): Claim[] =>
-  [...new Set(points)].map((point) => ({ kind: 'in-plane' as const, point, plane }));
-
 const bodyPrism = makeRule({
   id: 'body.prism',
+  theorem: {
+    inverse: incrementalParts,
+    dependencies: partBindingDependencies,
+    outputs: selectedBodyOutputs,
+    outputKinds: ['prism-body'],
+    reads: ['noncollinear', 'polygon-area-sq', 'convex-polygon', 'equal-directed-segments', 'in-plane', 'line-perp-plane'],
+  },
   family: 'stereometry',
   chapter: 'volumes',
   cost: 3,
@@ -46,19 +56,7 @@ const bodyPrism = makeRule({
     if (n < 3 || n > 20 || b.top.length !== n || new Set([...b.base, ...b.top]).size !== 2 * n) return null;
     const nondegenerate = baseNondegenerate(b.base, facts);
     if (!nondegenerate) return null;
-    return present(
-      [
-        nondegenerate,
-        ...b.base.slice(0, -1).map((point, at): Claim => ({
-          kind: 'equal-directed-segments',
-          first: [point, b.base[at + 1]],
-          second: [b.top[at], b.top[at + 1]],
-        })),
-        ...inPlane(b.base, b.basePlane),
-        { kind: 'line-perp-plane', line: line(b.top[0], b.base[0]), plane: b.basePlane },
-      ],
-      facts,
-    );
+    return present(prismPremises(b, nondegenerate) as readonly Claim[], facts);
   },
   // Equal directed sides move every base vertex by the common vector [Q0, T0]; it is perpendicular to the
   // plane and nonzero because its endpoints are distinct, so the top is the translate along a normal.
@@ -67,6 +65,13 @@ const bodyPrism = makeRule({
 
 const bodyPyramid = makeRule({
   id: 'body.pyramid',
+  theorem: {
+    inverse: incrementalParts,
+    dependencies: partBindingDependencies,
+    outputs: selectedBodyOutputs,
+    outputKinds: ['pyramid-body'],
+    reads: ['noncollinear', 'polygon-area-sq', 'convex-polygon', 'in-plane', 'line-perp-plane'],
+  },
   family: 'stereometry',
   chapter: 'volumes',
   cost: 3,
@@ -79,14 +84,7 @@ const bodyPyramid = makeRule({
     if (n < 3 || n > 39 || b.apex === b.foot || new Set([...b.base, b.apex]).size !== n + 1) return null;
     const nondegenerate = baseNondegenerate(b.base, facts);
     if (!nondegenerate) return null;
-    return present(
-      [
-        nondegenerate,
-        ...inPlane([...b.base, b.foot], b.basePlane),
-        { kind: 'line-perp-plane', line: line(b.apex, b.foot), plane: b.basePlane },
-      ],
-      facts,
-    );
+    return present(pyramidPremises(b, nondegenerate) as readonly Claim[], facts);
   },
   // The perpendicular meets the plane at its foot, and the apex differs from that foot, so it is off the plane.
   conclude: (_snapshot, b) => result({ kind: 'pyramid-body', base: b.base, apex: b.apex }),
@@ -95,6 +93,13 @@ const bodyPyramid = makeRule({
 /** Four points with all six distances equal and positive: the faces are equilateral triangles of one side. */
 const bodyRegularTetrahedron = makeRule({
   id: 'body.regular-tetrahedron',
+  theorem: {
+    inverse: incrementalParts,
+    dependencies: partBindingDependencies,
+    outputs: selectedBodyOutputs,
+    outputKinds: ['polyhedron-kind'],
+    reads: ['length-sq'],
+  },
   family: 'definition',
   chapter: 'polyhedra',
   cost: 2,
@@ -117,13 +122,15 @@ const bodyRegularTetrahedron = makeRule({
   conclude: (_snapshot, b) => result({ kind: 'polyhedron-kind', vertices: [...b.vertices], value: 'regular-tetrahedron' }),
 });
 
-/** The faces of a prism in the order its surface rule lists them: top, then each lateral face; the base is separate. */
-export const prismLateralFace = (base: readonly string[], top: readonly string[], at: number): string[] => {
-  const next = (at + 1) % base.length;
-  return [base[at], base[next], top[next], top[at]];
-};
 const areaPrismFaces = makeRule({
   id: 'area.prism-faces',
+  theorem: {
+    inverse: incrementalParts,
+    dependencies: partBindingDependencies,
+    outputs: selectedBodyOutputs,
+    outputKinds: ['polygon-area-sq'],
+    reads: ['prism-body', 'polygon-area-sq', 'length-sq'],
+  },
   family: 'stereometry',
   chapter: 'polyhedra',
   cost: 2,

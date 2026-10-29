@@ -49,8 +49,8 @@ A new task kind needs a spec in `types.ts`, a row in the coordinate table (an ex
   turn. `stepViews.regression.test.ts` checks every step of every library task against an oracle.
 - A point the solution builds is announced where it is defined (`SolutionStep.defines`), and a point is
   defined before the class first reads its name even though premises enter lazily (the finished list is
-  ordered, not patched per construction). Auxiliary points are numbered by the ones the class sees (gaps are
-  closed on the finished steps; indices the scene uses are skipped). A point the statement gives is not
+  ordered, not patched per construction). Auxiliary points are numbered by the ones the class sees (indices
+  used in the scene or checked worksheet remain reserved); performed aliases remain stable when a proof changes. A point the statement gives is not
   "built"; steps that rely on it say so. A section's corners are lettered by one rule for all methods
   (one rule in `helpers.ts`: the teacher's names first, then `P₁…` along the polygon), because switching method must
   not rename a corner.
@@ -87,8 +87,7 @@ A new task kind needs a spec in `types.ts`, a row in the coordinate table (an ex
   position are checked against the coordinate result before they are shown. Typed claims carry admitted
   premises and theorem applications through independent replay and checked presentation; the shared section
   source inventory owns admissible edge slots; bounded source-face closure derives incidences, directions
-  and directed shares (a given plane direction crosses a parallelogram face by the intercept theorem and, through a reached edge point, a triangular face by Thales), while reusable reflection, perpendicular-section and independent base-height compositions join goal-driven metric, partition and projection proposals (`planning/planeProjection.ts` projects a vertex onto a vertical section or a lateral face; a line parallel to a line of the plane reads zero; a skew distance reduces to the distance from a point of one line to the plane of the other line and a parallel, searched only where the native orbits prove nothing) that compete independently
-  of accelerator recipes under the shared proof-quality objective, and unsupported requests are refused. In regular or six-edge tetrahedra, unique authored line–line and unshifted line–plane intersections retain their definitions and admit only incidence and parallelism; the bounded median-ratio proof counts its four parallel-projection and intersection auxiliaries explicitly.
+  and directed shares (a given plane direction crosses a parallelogram face by the intercept theorem and, through a reached edge point, a triangular face by Thales), while reusable reflection, perpendicular-section and independent base-height compositions join goal-driven metric, partition and projection proposals (`planning/planeProjection.ts` projects a vertex onto a vertical section or a lateral face; a line parallel to a line of the plane reads zero; a skew distance reduces to the distance from a point of one line to the plane of the other line and a parallel, searched only where the native orbits prove nothing) that compete as open goal programs under the shared proof-quality objective, and unsupported requests are refused. In regular or six-edge tetrahedra, unique authored line–line and unshifted line–plane intersections retain their definitions and admit only incidence and parallelism; the bounded median-ratio proof counts its four parallel-projection and intersection auxiliaries explicitly.
 - **The volume method must derive the volume independently of the distance it then computes**: when the
   supporting height equals the answer it refuses by name (symmetric figures) and points to the geometric
   argument; a vertical the figure states is a given, not a re-derivation.
@@ -102,11 +101,13 @@ A new task kind needs a spec in `types.ts`, a row in the coordinate table (an ex
   computed twice and the closed polygon is compared with the exact section; a disagreement is a refusal,
   never a step (D-069). A refusal names the missing justified construction or an incomplete carrier search
   when its recorded allocation stops enumeration. `traces*.test.ts` sweep grids of figures and point triples, plane forms and
-  routes. The trace method's replayed school proof opens with this walk (`traceCertifiedWalk.ts`), face by face with each trace's reason, when it reaches exactly the certified section (same route, corners and letters); the steps that only restate its incidences give way to it (its closing step prints their applications), and the metric part follows. Construction provenance supplies exact corner ratios through planar similarity
+  routes. The trace measurement certificate lowers the retained walk through original theorem checks
+  and fresh acyclic replay; checked semantic paragraphs retain the selected route's exact corners,
+  carriers and reasons before its metric continuation. Construction provenance supplies exact corner ratios through planar similarity
   (`sectionVertexRatios.ts`, `traceSimilarity.ts`, `planarRatio.ts`); every claimed vertex incidence
   requires a displayed derivation, and unsupported claims refuse the route. Certified section and
   segment–plane measurements replay the retained construction definitions, incidences and directed shares
-  from original source authority with the same point names, and segment–plane certificates also serve the geometric method, including native prism transversals cut by equal-share planes (`traceSchoolMeasurement.ts`,
+  from original source authority with the same point names, and segment–plane certificates also serve the geometric method, including native prism transversals cut by equal-share planes and bounded auxiliary-plane intercepts for spatial transversals (`traceSchoolMeasurement.ts`,
   `traceSchoolContinuation.ts`); failed school attempts remain separate from a selected coordinate
   continuation, and explicitly saved legacy routes and other retained boundaries continue
   with coordinate derivations identified separately from the stable trace-method name by the selected solution’s continuation (`traceMeasurement.ts`, `sectionCoordinates.ts`).
@@ -192,7 +193,7 @@ switching the length unit preserves reveal progress while the answer is recomput
 undo that touched none of them does not either.
 `src/app/solverService.ts` owns a cancellable Web Worker: selected results precede method availability,
 request generations reject stale replies, the first selected explanation stays fixed until recomputation while availability only refines refusal advice, and pending computation hides previous answers and cues while
-retaining progress for reconciliation; a bounded worker-local inventory reuses exact inputs across cloned requests, and worker faults offer retry rather than synchronous fallback.
+retaining progress for reconciliation; a bounded worker-local inventory reuses exact inputs across cloned requests, and worker faults offer retry rather than synchronous fallback. Migrated synthetic plane-angle solving, exploration and research share a locale-bound worker with isolated command ports and a retained mathematical owner, while pause and lease release stop scheduled research and suppress stale replies.
 
 - **"Update answer as you edit"** (D-024) moves the boundary for one deliberate exploration: transient
   `AppState.exploring`, set under a shown answer. An edit, a drag end or an undo/redo whose question keeps its

@@ -1,3 +1,6 @@
+import { centreId } from '../planning/structure/virtualPoints';
+import { acquireIndexedDefinition } from './incrementalObjects';
+import type { IncrementalGeometryCursor, IncrementalGeometryView } from './incrementalGeometry';
 import { tetrahedronEdges } from '../claim/sectionTruth';
 import { radEq, radSign } from '../../math/rad';
 import { figureCapabilities, tetrahedronRegularityPremises } from './figureCapabilities';
@@ -6,7 +9,7 @@ import { compare, factKey } from '../claim/identity';
 import type { Claim, Cycle, FigureSource, ProofSnapshot, Square } from '../claim/types';
 import { makeRule, line, result, findClaim, orthogonal } from './pilotIncidence';
 import { validateFigureSource } from './figureSources';
-import { nativeFaceIncidence } from './definitionBoxPrism';
+import { declarationPlaneEntries, nativeFaceIncidence, sourceDeclarationPlanes } from './definitionBoxPrism';
 export { pyramidStatedHeight } from './pilotSquarePyramid';
 
 function cycles(figure: FigureSource | null): readonly Cycle[] {
@@ -19,8 +22,36 @@ function cycles(figure: FigureSource | null): readonly Cycle[] {
 }
 const sameCycle = (a: Cycle, b: Cycle): boolean =>
   factKey({ kind: 'regular-polygon', cycle: a }) === factKey({ kind: 'regular-polygon', cycle: b });
+/** Source-native centre roles acquire a definition only; regularity, incidence and every metric stay open. */
+function* regularCentreAcquisition(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const figure = figureCapabilities(view.snapshot().figure),
+    goal = view.goal;
+  if (!figure) return;
+  for (const cycle of cycles(figure)) {
+    if (!view.spend()) return;
+    const id = centreId(cycle);
+    if (!id) continue;
+    const needsCentre = goal.kind === 'polygon-centre' && goal.point === id && sameCycle(goal.cycle, cycle);
+    const needsLateralMetric =
+      figure.kind === 'regular-pyramid' &&
+      goal.kind === 'length-sq' &&
+      goal.segment.includes(figure.apex) &&
+      goal.segment.some((point) => cycle.includes(point));
+    if (needsCentre || needsLateralMetric) yield* acquireIndexedDefinition(view, id, 'O');
+  }
+}
+
 export const definitionRegularBase = makeRule({
   id: 'definition.regular-base',
+  theorem: {
+    inverse: regularCentreAcquisition,
+    outputKinds: ['regular-polygon', 'square', 'orthogonal-directions', 'in-plane'],
+    reads: ['regular-tetrahedron'],
+    outputs: (_binding) => {
+      return undefined;
+    },
+    dependencies: (binding) => (binding.planes === undefined ? undefined : { points: [...binding.cycle], planes: binding.planes }),
+  },
   family: 'definition',
   chapter: 'foundations',
   cost: 0,
@@ -29,7 +60,7 @@ export const definitionRegularBase = makeRule({
     for (const cycle of [...cycles(figureCapabilities(view.snapshot.figure)!)].sort((a, b) =>
       compare(factKey({ kind: 'regular-polygon', cycle: a }), factKey({ kind: 'regular-polygon', cycle: b })),
     ))
-      yield { kind: 'definition.regular-base', source: 'figure', cycle };
+      yield { kind: 'definition.regular-base', source: 'figure', cycle, planes: sourceDeclarationPlanes(view.snapshot) };
   },
   bound: {
     domain(view, binding) {
@@ -51,7 +82,11 @@ export const definitionRegularBase = makeRule({
   conclude(snapshot, binding) {
     const figure = figureCapabilities(validateFigureSource(snapshot));
     if (!figure || binding.source !== 'figure' || !cycles(figure).some((cycle) => sameCycle(cycle, binding.cycle))) return null;
-    const claims: Claim[] = [{ kind: 'regular-polygon', cycle: binding.cycle }, ...nativeFaceIncidence(snapshot, binding.cycle)];
+    if (!declarationPlaneEntries(snapshot, binding.planes)) return null;
+    const claims: Claim[] = [
+      { kind: 'regular-polygon', cycle: binding.cycle },
+      ...nativeFaceIncidence(snapshot, binding.cycle, binding.planes),
+    ];
     if (binding.cycle.length === 4) {
       claims.push({ kind: 'square', cycle: binding.cycle as Square });
       for (let at = 0; at < 4; at++)
@@ -123,6 +158,11 @@ export const pyramidHeightDirection = makeRule({
 /** The six authored metric premises establish regularity; coordinates can only reject. */
 export const recognizeRegularTetrahedron = makeRule({
   id: 'recognition.regular-tetrahedron',
+  theorem: {
+    outputKinds: ['regular-tetrahedron'],
+    reads: ['length-sq'],
+    dependencies: (binding) => ({ points: [...binding.vertices], planes: [] }),
+  },
   family: 'definition',
   chapter: 'foundations',
   cost: 1,

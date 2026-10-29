@@ -1,5 +1,5 @@
 import { ratioAnswerTex } from './helpers';
-/** Complete dependency partitions for two successive retained planar trace intersections. */
+/** Complete dependency partitions for a bounded chain of retained planar trace intersections. */
 import { tr } from '../i18n/messages';
 import { lengthAnswer, radToTex, rootValue, valueInContextTex } from '../math/format';
 import { RAD_ONE, radAbs, radAsRat, radDiv, radEq, radMul, radNeg, radSign, radSub } from '../math/rad';
@@ -9,7 +9,7 @@ import type { MathApplicationContext } from './templates/math';
 import { createSectionGeometry } from './templates/sectionIncidence';
 const division = (apps: readonly Application[], point: string) =>
   apps.flatMap((a) => a.outputs).find((c): c is Extract<Claim, { kind: 'division' }> => c.kind === 'division' && c.point === point);
-/** One or two retained trace intersections: the stages keep the role of the full two-meeting reading (0 first meeting … 4 answer). */
+/** Up to three retained intersections; an earlier similarity pair precedes the two-meeting reading when required. */
 function traceMeasureAssembly(proof: ReplayedProof) {
   const apps = proof.applications,
     root = apps.find((a) => a.id === proof.root.app);
@@ -19,16 +19,32 @@ function traceMeasureAssembly(proof: ReplayedProof) {
   if (meetK?.binding.kind !== 'construction.line-intersection' && meetK?.binding.kind !== 'construction.parallel-intersection') return null;
   const before = meetK.binding.kind === 'construction.line-intersection' ? meetK.binding.first : [meetK.binding.through];
   const introduced = apps.flatMap((a) => a.introduces).length;
-  const X = before.find((p) => p !== K && apps.some((a) => a.introduces.includes(p)));
-  if ((introduced !== 2 || !X) && (introduced !== 1 || X)) return null;
+  const X = [...before].reverse().find((p) => p !== K && apps.some((a) => a.introduces.includes(p)));
+  const prefix = introduced === 3 ? apps.flatMap((a) => a.introduces).find((p) => p !== K && p !== X) : undefined;
+  if ((introduced !== 2 || !X) && (introduced !== 1 || X) && (introduced !== 3 || !X || !prefix)) return null;
   const meetX = X ? apps.find((a) => a.introduces.includes(X)) : undefined;
   const shareX = X ? apps.find((a) => a.outputs.some((c) => c.kind === 'division' && c.point === X)) : undefined;
   const shareK = apps.find((a) => a.outputs.some((c) => c.kind === 'division' && c.point === K));
   const dx = division(shareX ? [shareX] : [], X ?? ''),
     dk = division(shareK ? [shareK] : [], K);
-  const similar = X
-    ? apps.find((a) => a.outputs.some((c) => c.kind === 'parallel-triangles' && [...c.first, ...c.second].includes(X)))
-    : undefined;
+  const archive = new Map(apps.map((app) => [app.id, app]));
+  const similarityForShare = (point: string | undefined, share: Application | undefined) => {
+    if (!point || !share) return undefined;
+    const ancestors = new Set<string>();
+    const visit = (app: Application) => {
+      if (ancestors.has(app.id)) return;
+      ancestors.add(app.id);
+      app.premises.forEach((ref) => visit(archive.get(ref.app)!));
+    };
+    visit(share);
+    return [...apps]
+      .reverse()
+      .find(
+        (app) =>
+          ancestors.has(app.id) && app.outputs.some((c) => c.kind === 'parallel-triangles' && [...c.first, ...c.second].includes(point)),
+      );
+  };
+  const similar = similarityForShare(X, shareX);
   if (
     (X && (!meetX || !shareX || !dx || !similar)) ||
     !shareK ||
@@ -38,13 +54,21 @@ function traceMeasureAssembly(proof: ReplayedProof) {
     return null;
   if (meetX && meetX.binding.kind !== 'construction.line-intersection' && meetX.binding.kind !== 'construction.parallel-intersection')
     return null;
-  const archive = new Map(apps.map((a) => [a.id, a])),
-    owners = new Map<string, number>();
+  const prefixMeet = prefix ? apps.find((a) => a.introduces.includes(prefix)) : undefined,
+    prefixShare = prefix ? apps.find((a) => a.outputs.some((c) => c.kind === 'division' && c.point === prefix)) : undefined,
+    prefixDivision = division(prefixShare ? [prefixShare] : [], prefix ?? ''),
+    prefixSimilar = similarityForShare(prefix, prefixShare);
+  if (prefix && (!prefixMeet || !prefixShare || !prefixDivision || !prefixSimilar)) return null;
+  const owners = new Map<string, number>();
   const visit = (a: Application, stage: number) => {
     if (owners.has(a.id)) return;
     owners.set(a.id, stage);
     a.premises.forEach((r) => visit(archive.get(r.app)!, stage));
   };
+  if (prefixMeet && prefixShare) {
+    visit(prefixMeet, 5);
+    visit(prefixShare, 6);
+  }
   if (meetX && shareX) {
     visit(meetX, 0);
     visit(shareX, 1);
@@ -62,11 +86,29 @@ function traceMeasureAssembly(proof: ReplayedProof) {
   visit(shareK, 3);
   visit(root, 4);
   if (owners.size !== apps.length) return null;
-  const roles = X ? [0, 1, 2, 3, 4] : [2, 3, 4];
+  const roles = prefix ? [5, 6, 0, 1, 2, 3, 4] : X ? [0, 1, 2, 3, 4] : [2, 3, 4];
   const stages = roles.map((role) => ({ role, apps: apps.filter((a) => owners.get(a.id) === role) }));
   if (stages.some((s) => !s.apps.length)) return null;
   const at = (role: number) => stages.find((s) => s.role === role)!.apps;
-  return { root, meetX, shareX, meetK, shareK, dx, dk, similar, X, K, stages, at };
+  return {
+    root,
+    meetX,
+    shareX,
+    meetK,
+    shareK,
+    dx,
+    dk,
+    similar,
+    X,
+    K,
+    stages,
+    at,
+    prefix,
+    prefixMeet,
+    prefixShare,
+    prefixDivision,
+    prefixSimilar,
+  };
 }
 export const TRACE_MEASURE_RENDER_POLICY: RenderPolicy = {
   id: 'retained-trace-measure-v1',
@@ -74,13 +116,25 @@ export const TRACE_MEASURE_RENDER_POLICY: RenderPolicy = {
   split: (block) => [block.applications.map((a) => a.id)],
 };
 export function renderTraceMeasureStage(snapshot: ProofSnapshot, proof: ReplayedProof, context: MathApplicationContext) {
-  const a = traceMeasureAssembly(proof);
-  if (!a) return null;
-  const found = a.stages.find(
+  const assembly = traceMeasureAssembly(proof);
+  if (!assembly) return null;
+  const found = assembly.stages.find(
     (s) => s.apps.length === context.block.applications.length && s.apps.every((app) => context.block.applications.includes(app)),
   );
   if (!found) return null;
-  const stage = found.role;
+  const prefixStage = found.role === 5 || found.role === 6;
+  const a = prefixStage
+    ? {
+        ...assembly,
+        X: assembly.prefix,
+        meetX: assembly.prefixMeet,
+        shareX: assembly.prefixShare,
+        dx: assembly.prefixDivision,
+        similar: assembly.prefixSimilar,
+        at: (role: number) => assembly.at(role === 0 ? 5 : role === 1 ? 6 : role),
+      }
+    : assembly;
+  const stage = prefixStage ? found.role - 5 : found.role;
   if (context.block.grouped)
     for (const app of context.block.applications) {
       const naming = context.naming.forApplication(app.id);
@@ -94,6 +148,10 @@ export function renderTraceMeasureStage(snapshot: ProofSnapshot, proof: Replayed
   const define = (app: Application) => {
     const b = app.binding;
     if (b.kind === 'construction.line-intersection') {
+      if (assembly.prefix) {
+        g.claim({ kind: 'line-in-plane', line: b.first, plane: b.plane });
+        g.claim({ kind: 'line-in-plane', line: b.second, plane: b.plane });
+      }
       g.add(`${p(b.point)}=${seg(b.first)}\\cap ${seg(b.second)}`);
       g.contour([...b.first, b.point]);
       g.contour([...b.second, b.point]);
@@ -130,11 +188,7 @@ export function renderTraceMeasureStage(snapshot: ProofSnapshot, proof: Replayed
         .filter((c) => c.kind === 'directed-scale');
       if (scale.length) g.claim(scale.at(-1)!);
       define(a.meetX);
-      g.notes.push(
-        tr(
-          'Исходные деления и параллельность определяют след. Пересечение строим на прямой ребра; положение на продолжении учитываем направленными долями.',
-        ),
-      );
+      g.notes.push(tr('Построим {{0}} — точку пересечения указанных непараллельных прямых.', [g.names.plain(a.X)]));
       break;
     }
     case 1: {
@@ -173,7 +227,7 @@ export function renderTraceMeasureStage(snapshot: ProofSnapshot, proof: Replayed
       define(a.meetK);
       g.add(`${p(a.K)}\\in\\alpha`);
       g.notes.push(
-        tr('Продолжаем тот же след через уже построенную точку. Его пересечение с прямой искомого ребра принадлежит секущей плоскости.'),
+        tr('Продолжаем тот же след через уже построенную точку. Его пересечение с прямой заданного отрезка принадлежит секущей плоскости.'),
       );
       break;
     case 3: {

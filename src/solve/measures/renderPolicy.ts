@@ -1,3 +1,4 @@
+import { sectionMetricDirectionProfile } from '../templates/sectionMetricDirections';
 import { congruentTriangleStages } from './congruentTriangleTeaching';
 import { techniquePartition } from '../planning/techniques/presentation';
 import { affineVolumeStages, affineVolumeComparisonStage } from './affineVolumeTeaching';
@@ -9,9 +10,11 @@ import { generalDefinitionsProfile } from '../templates/generalDefinitions';
 /** Physical row envelopes and actual argument stages drive both ranking and rendering. */
 import { factKey, stableKey } from '../claim/identity';
 import { RAD_ONE, radSub } from '../../math/rad';
-import type { Application, RenderPolicy, ReplayedProof } from '../claim/types';
+import type { Application, ProofSnapshot, RenderPolicy, ReplayedProof, RuleRegistry } from '../claim/types';
+import { composedMeasurePolicy } from './stageComposition';
 import { equalPythagoreanCalculations } from '../angles/renderPolicy';
 import { consumedSlots } from '../templates/math';
+import { compactInscribedPythagoras } from '../templates/givenLengths';
 import { sectionRatiosProfile } from '../templates/sectionRatios';
 import { nativeSolidPropertiesProfile } from '../templates/nativeSolidProperties';
 import { sectionIncidenceProfile } from '../templates/sectionIncidence';
@@ -70,6 +73,7 @@ export function measureBlockRows(applications: readonly Application[], proof: Re
     const equal = isosceles.find((group) => group.includes(app));
     if (equal) return rows + (equal[0] === app ? equalIsoscelesProfile(equal, proof)! : 0);
     if (app.binding.kind === 'construction.midpoint' && app.outputs.some((claim) => midpointFacts.has(factKey(claim)))) return rows;
+    if (compactInscribedPythagoras(app, applications)) return rows + 2;
     const residual = residualMeasureRows(app, proof);
     if (residual !== null) return rows + residual;
     const centroid = centroidRows(app, proof);
@@ -92,7 +96,8 @@ export function measureBlockRows(applications: readonly Application[], proof: Re
     }
     return (
       rows +
-      (parallelProjectionProfile(app) ??
+      ((app.binding.kind === 'perpendicular.parallel-normal' ? sectionMetricDirectionProfile(app) : null) ??
+        parallelProjectionProfile(app) ??
         generalDefinitionsProfile(app, consumed) ??
         (app.binding.kind === 'length.cosine' ? 6 : null) ??
         measureReadingProfile(app, consumed) ??
@@ -103,8 +108,7 @@ export function measureBlockRows(applications: readonly Application[], proof: Re
         sectionIncidenceProfile(app, consumed) ??
         nativeSolidPropertiesProfile(app, consumed) ??
         regularDiameterProfile(app) ??
-        distanceFormulaProfile(app, consumed)) +
-      (app.rule === 'perpendicular.plane-direction' ? 1 : 0)
+        distanceFormulaProfile(app, consumed))
     );
   }, 0);
 }
@@ -218,6 +222,15 @@ export const MEASURE_RENDER_POLICY: RenderPolicy = Object.freeze<RenderPolicy>({
     return groups;
   },
 });
+
+/** Source-aware admission retains ordinary paragraphs whenever a connected consumer stage does not fit. */
+export function createMeasureRenderPolicy(
+  snapshot: ProofSnapshot,
+  rules: RuleRegistry,
+  fixedNames: Readonly<Record<string, string>> = {},
+): RenderPolicy {
+  return composedMeasurePolicy(snapshot, rules, MEASURE_RENDER_POLICY, fixedNames);
+}
 
 /** Face metrics precede the body diagonal and the dimensionless reading; no mathematical fragment is discarded. */
 function ratioLengthStages(applications: readonly Application[], proof: ReplayedProof): readonly (readonly string[])[] | null {

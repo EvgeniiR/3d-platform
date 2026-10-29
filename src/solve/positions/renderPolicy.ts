@@ -1,4 +1,5 @@
 import { generalDefinitionsProfile, generalDefinitionsNoteProfile } from '../templates/generalDefinitions';
+import { foldGuardGroups } from '../templates/premiseFolds';
 import { techniquePartition } from '../planning/techniques/presentation';
 /** Group checked direction evidence separately from the strict exclusion criterion. */
 import { concurrencyPresentation } from './concurrencyPresentation';
@@ -185,7 +186,7 @@ export function positionRenderPolicy(snapshot?: ProofSnapshot): RenderPolicy {
           phases[i] = [];
         }
       }
-      return phases.flatMap((phase) => {
+      const partition = phases.flatMap((phase) => {
         const groups: string[][] = [];
         let current: Application[] = [];
         for (const app of phase) {
@@ -200,6 +201,10 @@ export function positionRenderPolicy(snapshot?: ProofSnapshot): RenderPolicy {
         }
         if (current.length) groups.push(current.map((app) => app.id));
         return groups;
+      });
+      return foldGuardGroups(partition, proof, (apps) => {
+        const size = bounds(apps, proof, snapshot);
+        return size.rows <= 9 && size.notes <= 340;
       });
     },
   });

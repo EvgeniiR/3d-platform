@@ -1,6 +1,7 @@
+import { definitionOutputs, definitionPrerequisites } from '../definitions/declarations';
 import { figureFaces } from '../claim/sectionTruth';
 /** Bounded section incidence theorems. Realizations reject errors; they never supply premises. */
-import { auxiliaryId, compare, factKey, stableKey } from '../claim/identity';
+import { auxiliaryDefinitionMatches, compare, factKey, stableKey } from '../claim/identity';
 import { planeAnchors, planeDependencies, planeTriple } from '../claim/planes';
 import type { Claim, Cycle, FigureSource, LineRef, Placement, ProofSnapshot, RuleBinding, RuleView, Triple } from '../claim/types';
 import { RAD_ONE, radCmp, radIsZero, radSign } from '../../math/rad';
@@ -430,10 +431,10 @@ export const constructionLineIntersection = makeRule({
   hypotheses(s, b) {
     const d = { kind: 'line-intersection', first: b.first, second: b.second } as const;
     return s.points[b.point]?.origin === 'auxiliary' &&
-      auxiliaryId(d) === b.point &&
-      stableKey(s.points[b.point].definition) === stableKey(d) &&
+      s.points[b.point].definition.kind === 'line-intersection' &&
+      auxiliaryDefinitionMatches(b.point, s.points[b.point].definition, d) &&
       position(s, b.point)
-      ? [contained(b.first, b.plane), contained(b.second, b.plane), nonparallel(b.first, b.second)]
+      ? definitionPrerequisites(d, b.plane)
       : null;
   },
   bound: {
@@ -442,24 +443,20 @@ export const constructionLineIntersection = makeRule({
         d = { kind: 'line-intersection', first: b.first, second: b.second } as const;
       return Boolean(
         r?.origin === 'auxiliary' &&
-        auxiliaryId(d) === b.point &&
-        stableKey(r.definition) === stableKey(d) &&
+        r.definition.kind === 'line-intersection' &&
+        auxiliaryDefinitionMatches(b.point, r.definition, d) &&
         position(v.snapshot, b.point) &&
         planeNormal(v.snapshot, b.plane),
       );
     },
     select: function* (v, b) {
-      const p = boundPremises(v, [contained(b.first, b.plane), contained(b.second, b.plane), nonparallel(b.first, b.second)]);
+      const p = boundPremises(v, definitionPrerequisites({ kind: 'line-intersection', first: b.first, second: b.second }, b.plane));
       if (p) yield p;
     },
   },
   conclude: (_s, b) => ({
     introduces: [b.point],
-    outputs: [
-      { kind: 'on-line', point: b.point, line: b.first },
-      { kind: 'on-line', point: b.point, line: b.second },
-      member(b.point, b.plane),
-    ],
+    outputs: definitionOutputs(b.point, { kind: 'line-intersection', first: b.first, second: b.second }, b.plane),
   }),
 });
 export const constructionParallelIntersection = makeRule({
@@ -482,10 +479,10 @@ export const constructionParallelIntersection = makeRule({
   hypotheses(s, b) {
     const d = { kind: 'parallel-intersection', through: b.through, direction: b.direction, carrier: b.carrier } as const;
     return s.points[b.point]?.origin === 'auxiliary' &&
-      auxiliaryId(d) === b.point &&
-      stableKey(s.points[b.point].definition) === stableKey(d) &&
+      s.points[b.point].definition.kind === 'parallel-intersection' &&
+      auxiliaryDefinitionMatches(b.point, s.points[b.point].definition, d) &&
       direction(s, [b.through, b.point])
-      ? [member(b.through, b.plane), inDirection(b.direction, b.plane), contained(b.carrier, b.plane), nonparallel(b.carrier, b.direction)]
+      ? definitionPrerequisites(d, b.plane)
       : null;
   },
   bound: {
@@ -494,25 +491,27 @@ export const constructionParallelIntersection = makeRule({
         d = { kind: 'parallel-intersection', through: b.through, direction: b.direction, carrier: b.carrier } as const;
       return Boolean(
         r?.origin === 'auxiliary' &&
-        auxiliaryId(d) === b.point &&
-        stableKey(r.definition) === stableKey(d) &&
+        r.definition.kind === 'parallel-intersection' &&
+        auxiliaryDefinitionMatches(b.point, r.definition, d) &&
         direction(v.snapshot, [b.through, b.point]) &&
         planeNormal(v.snapshot, b.plane),
       );
     },
     select: function* (v, b) {
-      const p = boundPremises(v, [
-        member(b.through, b.plane),
-        inDirection(b.direction, b.plane),
-        contained(b.carrier, b.plane),
-        nonparallel(b.carrier, b.direction),
-      ]);
+      const p = boundPremises(
+        v,
+        definitionPrerequisites({ kind: 'parallel-intersection', through: b.through, direction: b.direction, carrier: b.carrier }, b.plane),
+      );
       if (p) yield p;
     },
   },
   conclude: (_s, b) => ({
     introduces: [b.point],
-    outputs: [{ kind: 'on-line', point: b.point, line: b.carrier }, parallel([b.through, b.point], b.direction), member(b.point, b.plane)],
+    outputs: definitionOutputs(
+      b.point,
+      { kind: 'parallel-intersection', through: b.through, direction: b.direction, carrier: b.carrier },
+      b.plane,
+    ),
   }),
 });
 export const sectionParallelMembership = makeRule({

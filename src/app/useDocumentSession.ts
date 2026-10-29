@@ -39,7 +39,12 @@ import { isPublicationId, type CatalogBackend, type CatalogDetail } from './cata
 import { recordAcceptedPublication } from './catalogViews';
 import { workKey, type LocalStage } from './saveState';
 import { documentDisplayTitle } from './displayTitle';
-import { copyDocument, type DocumentEnvelope, type DocumentState } from './document';
+import {
+  copyDocument,
+  type ReadDocumentEnvelope as DocumentEnvelope,
+  type DocumentEnvelope as NormalizedDocumentEnvelope,
+  type DocumentState,
+} from './document';
 import {
   copyEnvelopeToAccount,
   RevisionConflictError,
@@ -325,7 +330,7 @@ export function useDocumentSession({
    * pressed «Открыть другую версию»: the notice goes away only when that copy really replaces
    * the board, not when the replace confirmation is cancelled.
    */
-  const [cloudDraftOffer, setCloudDraftOffer] = useState<DocumentEnvelope | null>(null);
+  const [cloudDraftOffer, setCloudDraftOffer] = useState<NormalizedDocumentEnvelope | null>(null);
   const offerCopyId = useRef<string | null>(null);
   const cloud = useCloud(
     repository,

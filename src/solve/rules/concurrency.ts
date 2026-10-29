@@ -1,3 +1,4 @@
+import { incrementalPositions } from './positionInverse';
 /** Concurrency reads retained strict divisions; realization supplies rejection checks only. */
 import { RAD_ONE, radSign, radSub } from '../../math/rad';
 import { factKey } from '../claim/identity';
@@ -32,6 +33,7 @@ function premises(snapshot: ProofSnapshot, binding: ConcurrentBinding, facts: re
 
 export const positionConcurrent = makeRule({
   id: 'position.concurrent',
+  theorem: { inverse: incrementalPositions },
   family: 'definition',
   chapter: 'parallelism',
   cost: 0,

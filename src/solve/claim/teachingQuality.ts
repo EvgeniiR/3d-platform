@@ -128,6 +128,7 @@ const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
       'polygon.projection-convex',
       'perpendicular.plane-direction',
       'perpendicular.two-directions',
+      'incidence.normal-projection',
       'perpendicular.parallel-normal',
       'parallel.perpendicular-transfer',
       'perpendicular.three',

@@ -1,8 +1,10 @@
+import { incrementalPerpendicular } from './perpendicularInverse';
 import { drainInspectionCursor, INSPECTED, inspectionCursor, type InspectionSequence } from '../claim/inspectionCursor';
 import { registerBackwardGoalCursor } from '../planning/goalGraphCursor';
 import type { BackwardObligation, BackwardView } from '../claim/types';
 import { planeAnchors, planeDependencies } from '../claim/planes';
 import { compare, factKey, stableKey } from '../claim/identity';
+import { definitionWitnessMatches, definitionWitnesses } from '../definitions/declarations';
 import { factShape } from '../claim/factShape';
 import { holds, resolvePoint, resolvePlane } from '../claim/truth';
 import type {
@@ -21,6 +23,8 @@ import type {
   RuleFamily,
   Chapter,
   ProposalWorkPhase,
+  TheoremDeclaration,
+  ObjectDependencies,
 } from '../claim/types';
 import { vCross, vEq, vIsZero, vSub, type V3 } from '../../math/vec3';
 import { RAD_ONE, radEq, radIsZero } from '../../math/rad';
@@ -78,6 +82,7 @@ const AUDITED_RULE_IDS: ReadonlySet<RuleId> = new Set([
   'construction.parallel-intersection',
   'construction.foot-line',
   'incidence.line-in-plane',
+  'incidence.normal-projection',
   'section.thales',
   'section.thales-converse',
   'section.thales-nonparallel',
@@ -94,6 +99,10 @@ export function makeRule<K extends RuleId>(definition: {
   print?: 'inline' | 'step';
   backward?: RuleSpec['backward'];
   backwardKinds?: RuleSpec['backwardKinds'];
+  theorem?: Omit<TheoremDeclaration, 'outputs' | 'dependencies'> & {
+    outputs?(binding: Binding<K>): readonly ClaimPattern[] | undefined;
+    dependencies?(binding: Binding<K>): ObjectDependencies | undefined;
+  };
   bindings(view: RuleView): Iterable<Binding<K>>;
   /** Opt-in requires complete domain guards and preservation of every old valid declared list. */
   bound?: {
@@ -107,6 +116,15 @@ export function makeRule<K extends RuleId>(definition: {
 }): RuleSpec {
   return {
     id: definition.id,
+    theorem: definition.theorem && {
+      ...definition.theorem,
+      outputs:
+        definition.theorem.outputs &&
+        ((binding) => (binding.kind === definition.id ? definition.theorem!.outputs!(binding as Binding<K>) : undefined)),
+      dependencies:
+        definition.theorem.dependencies &&
+        ((binding) => (binding.kind === definition.id ? definition.theorem!.dependencies!(binding as Binding<K>) : undefined)),
+    },
     backward: definition.backward,
     backwardKinds: definition.backwardKinds,
     boundDiscovery: definition.bound && {
@@ -277,45 +295,14 @@ export function makeRule<K extends RuleId>(definition: {
 }
 export const result = (...outputs: Claim[]): RuleResult => ({ outputs, introduces: [] });
 
-/** Auxiliary existence must be reachable through typed construction evidence. */
+/** Auxiliary existence uses the common declared witness alternatives, independently checked by their producers. */
 export function existence(snapshot: ProofSnapshot, points: readonly string[], facts: readonly Claim[]): Claim[] | null {
   const evidence: Claim[] = [];
-  for (const point of [...new Set(points)]) {
+  for (const point of new Set(points)) {
     const record = snapshot.points[point];
     if (!record) return null;
     if (record.origin === 'given') continue;
-    const definition = record.definition;
-    if (definition.kind === 'parallel-plane-intersection') {
-      const placed = findClaim(facts, 'in-plane', (c) => c.point === point);
-      if (!placed) return null;
-      evidence.push(placed);
-      continue;
-    }
-    if (definition.kind === 'line-intersection' || definition.kind === 'parallel-intersection') {
-      const carrier = definition.kind === 'line-intersection' ? definition.first : definition.carrier;
-      const placed = findClaim(facts, 'on-line', (claim) => factKey(claim) === factKey({ kind: 'on-line', point, line: carrier }));
-      if (!placed) return null;
-      evidence.push(placed);
-      continue;
-    }
-    const claim =
-      definition.kind === 'midpoint' || definition.kind === 'division'
-        ? findClaim(facts, 'division', (claim) => claim.point === point)
-        : definition.kind === 'foot-line'
-          ? findClaim(facts, 'foot-line', (claim) => claim.foot === point)
-          : definition.kind === 'translation'
-            ? findClaim(
-                facts,
-                'equal-directed-segments',
-                (claim) =>
-                  factKey(claim) ===
-                  factKey({
-                    kind: 'equal-directed-segments',
-                    first: [definition.origin, point],
-                    second: [definition.from, definition.to],
-                  }),
-              )
-            : undefined;
+    const claim = facts.find((claim) => definitionWitnessMatches(snapshot, point, claim));
     if (!claim) return null;
     evidence.push(claim);
   }
@@ -344,21 +331,10 @@ export function* boundExistence(view: BoundRuleView, points: readonly string[]):
     const record = view.snapshot.points[point];
     if (!record) return;
     if (record.origin === 'given') continue;
-    const d = record.definition;
-    let found: Claim[];
-    if (d.kind === 'parallel-plane-intersection') {
-      found = [...view.matching('in-plane', (c) => c.point === point)];
-    } else if (d.kind === 'line-intersection' || d.kind === 'parallel-intersection') {
-      const actual = view.lookup({ kind: 'on-line', point, line: d.kind === 'line-intersection' ? d.first : d.carrier });
-      found = actual ? [actual] : [];
-    } else if (d.kind === 'midpoint' || d.kind === 'division') {
-      found = [...view.matching('division', (claim) => claim.point === point)];
-    } else if (d.kind === 'foot-line') {
-      found = [...view.matching('foot-line', (claim) => claim.foot === point)];
-    } else if (d.kind === 'translation') {
-      const actual = view.lookup({ kind: 'equal-directed-segments', first: [d.origin, point], second: [d.from, d.to] });
-      found = actual ? [actual] : [];
-    } else return;
+    const kinds = new Set(definitionWitnesses(point, record.definition).map((claim) => claim.kind));
+    const found: Claim[] = [];
+    for (const kind of kinds)
+      for (const claim of view.matching(kind, (claim) => definitionWitnessMatches(view.snapshot, point, claim))) found.push(claim);
     if (!found.length) return;
     choices.push(found);
   }
@@ -401,6 +377,21 @@ function requestedLines(view: RuleView): readonly LineRef[] {
 
 export const incidenceDefinition = makeRule({
   id: 'incidence.definition',
+  theorem: {
+    outputKinds: ['in-plane', 'on-line'],
+    reads: [],
+    outputs: (binding) => {
+      return [
+        binding.carrier.kind === 'line'
+          ? { kind: 'on-line', point: binding.point, line: binding.carrier.line }
+          : { kind: 'in-plane', point: binding.point, plane: binding.carrier.plane },
+      ];
+    },
+    dependencies: (binding) => ({
+      points: [binding.point, ...(binding.carrier.kind === 'line' ? binding.carrier.line : [])],
+      planes: [...(binding.carrier.kind === 'plane' ? [binding.carrier.plane] : [])],
+    }),
+  },
   family: 'definition',
   chapter: 'foundations',
   cost: 0,
@@ -448,6 +439,22 @@ export const incidenceDefinition = makeRule({
 });
 export const incidenceAffine = makeRule({
   id: 'incidence.affine',
+  theorem: {
+    forwardFacts: true,
+    outputKinds: ['in-plane', 'on-line'],
+    reads: ['division', 'in-plane', 'on-line'],
+    outputs: (binding) => {
+      return [
+        binding.carrier.kind === 'line'
+          ? { kind: 'on-line', point: binding.point, line: binding.carrier.line }
+          : { kind: 'in-plane', point: binding.point, plane: binding.carrier.plane },
+      ];
+    },
+    dependencies: (binding) => ({
+      points: [binding.point, ...(binding.carrier.kind === 'line' ? binding.carrier.line : [])],
+      planes: [...(binding.carrier.kind === 'plane' ? [binding.carrier.plane] : [])],
+    }),
+  },
   family: 'definition',
   chapter: 'foundations',
   cost: 0,
@@ -512,6 +519,10 @@ export const incidenceAffine = makeRule({
       if (radIsZero(division.t)) return [division, first];
       if (radEq(division.t, RAD_ONE)) return [division, second];
     }
+    // Both endpoint memberships have the same carrier role. Keep a retained proof's concrete order
+    // when its division producer now spells the same directed share from the opposite endpoint.
+    if (facts.length === 3 && sameClaim(facts[0], division) && sameClaim(facts[1], second) && sameClaim(facts[2], first))
+      return [division, second, first];
     return [division, first, second];
   },
   conclude: (_snapshot, binding) => result(membership(binding.point, binding.carrier)),
@@ -539,6 +550,14 @@ const lineInPlaneBackward = registerBackwardGoalCursor(
 );
 export const incidenceLineInPlane = makeRule({
   id: 'incidence.line-in-plane',
+  theorem: {
+    outputKinds: ['line-in-plane'],
+    reads: ['in-plane'],
+    outputs: (binding) => {
+      return [{ kind: 'line-in-plane', line: binding.line, plane: binding.plane }];
+    },
+    dependencies: (binding) => ({ points: [...binding.line], planes: [binding.plane] }),
+  },
   backwardKinds: ['line-in-plane'],
   backward: lineInPlaneBackward,
   family: 'definition',
@@ -575,6 +594,14 @@ export const incidenceLineInPlane = makeRule({
 });
 export const incidencePointOnContainedLine = makeRule({
   id: 'incidence.point-on-contained-line',
+  theorem: {
+    outputKinds: ['in-plane'],
+    reads: ['on-line', 'line-in-plane'],
+    outputs: (binding) => {
+      return [{ kind: 'in-plane', point: binding.point, plane: binding.plane }];
+    },
+    dependencies: (binding) => ({ points: [binding.point, ...binding.line], planes: [binding.plane] }),
+  },
   family: 'definition',
   chapter: 'foundations',
   cost: 0,
@@ -616,6 +643,15 @@ export const incidencePointOnContainedLine = makeRule({
 });
 export const perpendicularPlaneDirection = makeRule({
   id: 'perpendicular.plane-direction',
+  theorem: {
+    inverse: incrementalPerpendicular,
+    outputKinds: ['orthogonal-directions'],
+    reads: ['line-perp-plane', 'line-in-plane'],
+    outputs: (binding) => {
+      return [{ kind: 'orthogonal-directions', first: binding.normal, second: binding.line }];
+    },
+    dependencies: (binding) => ({ points: [...binding.normal, ...binding.line], planes: [binding.plane] }),
+  },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,
@@ -653,6 +689,18 @@ export const perpendicularPlaneDirection = makeRule({
 });
 export const perpendicularTwoDirections = makeRule({
   id: 'perpendicular.two-directions',
+  theorem: {
+    inverse: incrementalPerpendicular,
+    outputKinds: ['line-perp-plane'],
+    reads: ['orthogonal-directions', 'line-in-plane', 'on-line'],
+    outputs: (binding) => {
+      return [{ kind: 'line-perp-plane', line: binding.line, plane: binding.plane }];
+    },
+    dependencies: (binding) => ({
+      points: [...binding.line, ...binding.first, ...binding.second, binding.intersection],
+      planes: [binding.plane],
+    }),
+  },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,
