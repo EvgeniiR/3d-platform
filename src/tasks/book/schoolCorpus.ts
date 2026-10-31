@@ -187,7 +187,7 @@ const ENTRIES: BookEntry[] = [
     value: '12/√17',
     focus: tr('Выбор удобного основания одной пирамиды.', [], 'ru'),
     topic: 'volumes',
-    methods: ['volume', 'synthetic', 'coordinate'],
+    methods: ['volume', 'coordinate'],
   }),
   exercise(box, {
     id: 'school-box-distance-intercepts',
@@ -198,7 +198,7 @@ const ENTRIES: BookEntry[] = [
     focus: tr('Метод объёмов и формула Герона.', [], 'ru'),
     topic: 'volumes',
     level: 'exam',
-    methods: ['volume', 'synthetic', 'coordinate'],
+    methods: ['volume', 'coordinate'],
   }),
   exercise(box, {
     id: 'school-box-oblique-triangle-area',
@@ -256,7 +256,7 @@ const ENTRIES: BookEntry[] = [
     id: 'school-prism3-skew-diagonals-angle',
     title: tr('диагонали соседних боковых граней', [], 'ru'),
     kind: 'angle-lines',
-    methods: ['synthetic', 'coordinate'],
+    methods: ['coordinate'],
     slots: { l1: ['A', 'B1'], l2: ['B', 'C1'] },
     value: '23/50',
     focus: tr('Параллельный перенос прямой и теорема косинусов.', [], 'ru'),
@@ -309,7 +309,7 @@ const ENTRIES: BookEntry[] = [
     focus: tr('Одна пирамида с двумя основаниями.', [], 'ru'),
     topic: 'volumes',
     level: 'exam',
-    methods: ['volume', 'synthetic', 'coordinate'],
+    methods: ['synthetic', 'coordinate'],
   }),
   exercise(triPrism, {
     id: 'school-prism3-distance-side-face',
@@ -469,7 +469,7 @@ const ENTRIES: BookEntry[] = [
     focus: tr('Метод объёмов без построения основания перпендикуляра.', [], 'ru'),
     topic: 'volumes',
     level: 'exam',
-    methods: ['volume', 'synthetic', 'coordinate'],
+    methods: ['volume', 'coordinate'],
   }),
   exercise(squarePyramid, {
     id: 'school-pyramid4-apothem-distance',
@@ -513,6 +513,7 @@ const ENTRIES: BookEntry[] = [
   }),
   exercise(squarePyramid, {
     id: 'school-pyramid4-trapezoid-section',
+    methods: ['coordinate'],
     title: tr('сечение через ребро и середину бокового ребра', [], 'ru'),
     kind: 'section',
     extras: [midpoint('M', 'S', 'C')],
@@ -563,7 +564,7 @@ const ENTRIES: BookEntry[] = [
     focus: tr('Смена основания треугольной пирамиды.', [], 'ru'),
     topic: 'volumes',
     level: 'exam',
-    methods: ['volume', 'synthetic', 'coordinate'],
+    methods: ['synthetic', 'coordinate'],
   }),
   exercise(triPyramid, {
     id: 'school-pyramid3-skew-opposite-edges',
@@ -574,7 +575,7 @@ const ENTRIES: BookEntry[] = [
     focus: tr('Общий перпендикуляр в плоскости симметрии.', [], 'ru'),
     topic: 'projections',
     level: 'exam',
-    methods: ['synthetic', 'volume', 'coordinate'],
+    methods: ['coordinate'],
   }),
   exercise(hexPyramid, {
     id: 'school-pyramid6-axial-triangle',
@@ -599,6 +600,7 @@ const ENTRIES: BookEntry[] = [
   }),
   exercise(hexPyramid, {
     id: 'school-pyramid6-parallel-section',
+    methods: ['coordinate'],
     title: tr('шестиугольник через середины боковых рёбер', [], 'ru'),
     kind: 'section',
     extras: [midpoint('M', 'S', 'A'), midpoint('N', 'S', 'B'), midpoint('K', 'S', 'C')],

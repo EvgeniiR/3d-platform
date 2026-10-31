@@ -152,6 +152,23 @@ export function nativeOrbits(figure: FigureSource): readonly (readonly Cycle[])[
       return [faces];
   }
 }
+/** Whether `cycle` is a face of the body itself, not a section of it. */
+export function isBodyFace(snapshot: ProofSnapshot, cycle: Cycle): boolean {
+  const figure = figureCapabilities(snapshot.figure);
+  return !!figure && figureFaces(figure).some((face) => sameCycle(face, cycle));
+}
+/**
+ * The first face of the smallest native orbit containing `cycle`, when `cycle` is another face of it: the area of `cycle` is
+ * that face's area by congruence, so its own derivation would only repeat the first one's.
+ */
+export function congruentRepresentative(snapshot: ProofSnapshot, cycle: Cycle): Cycle | null {
+  const figure = figureCapabilities(snapshot.figure);
+  if (!figure) return null;
+  const orbit = nativeOrbits(figure)
+    .filter((faces) => faces.some((face) => sameCycle(face, cycle)))
+    .sort((a, b) => a.length - b.length)[0];
+  return orbit && orbit.length > 1 && !sameCycle(orbit[0], cycle) ? orbit[0] : null;
+}
 /** Existing native face orbits expose area transfers without a preassembled surface proof. */
 export function* nativeCongruentFaceObligations(
   snapshot: ProofSnapshot,

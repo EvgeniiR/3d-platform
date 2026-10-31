@@ -3,6 +3,7 @@ import { parseExact } from '../../math/parse';
 import { canonicalLine, factKey, planeId } from '../claim/identity';
 import { figureFaces, figureVertices } from '../claim/sectionTruth';
 import { holds } from '../claim/truth';
+import { sameLine } from './pilotIncidence';
 import type { Claim, ClaimPattern, Cycle, LineRef, RuleBinding, Square, Triple } from '../claim/types';
 import { figureStructure } from '../planning/structure/figureStructure';
 import { centreId } from '../planning/structure/virtualPoints';
@@ -78,9 +79,15 @@ function* solidMeasures(view: IncrementalGeometryView): IncrementalGeometryCurso
     ]);
     return;
   }
-  const structure = figureStructure(figure);
+  const structure = figureStructure(figure),
+    proposed = new Set<string>();
   for (const normal of structure.normals) {
     if (!view.spend()) return;
+    // Edges of one class of equal parallel edges stand on a ring alike, so the first of them carries the height for all.
+    const equalClass = structure.equalClasses.findIndex((edges) => edges.some((edge) => sameLine(edge, normal.line))),
+      key = `${factKey({ kind: 'convex-polygon', cycle: normal.ring })}|${equalClass >= 0 ? equalClass : normal.line.join()}`;
+    if (proposed.has(key)) continue;
+    proposed.add(key);
     const plane = yield* carrier(view, normal.ring);
     if (!plane) continue;
     const foot = normal.foot === 'centre' ? yield* centre(view, normal.ring) : normal.foot;

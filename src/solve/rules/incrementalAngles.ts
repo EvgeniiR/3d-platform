@@ -1,12 +1,13 @@
 /** Open inverse angle roles; exact screens propose objects and original theorem checkers own every implication. */
 import { parseExact } from '../../math/parse';
 import { radIsZero, radSign } from '../../math/rad';
-import { vCross, vDot, vLenSq, vSub } from '../../math/vec3';
+import { vAdd, vCross, vDot, vLenSq, vSub } from '../../math/vec3';
 import { canonicalLine, stableKey } from '../claim/identity';
 import { planeAnchors, planeTriple } from '../claim/planes';
-import { holds, resolvePlane } from '../claim/truth';
+import { holds, resolvePlane, resolvePoint } from '../claim/truth';
 import type { Claim, ClaimPattern, LineRef, PointDefinition, RuleBinding, Triple } from '../claim/types';
 import { structuralIndex } from '../planning/structure';
+import { sameHalfPlane } from './pilotIncidence';
 import { acquireIndexedDefinition as acquireVirtual, acquireSemanticPlane } from './incrementalObjects';
 import type { IncrementalGeometryCursor, IncrementalGeometryEvent, IncrementalGeometryView } from './incrementalGeometry';
 
@@ -22,10 +23,20 @@ const row = (binding: RuleBinding, premises: readonly ClaimPattern[]): Increment
   obligation: { binding, premises, conditions: [] },
 });
 
-/** A coordinate match opens a relation obligation; it never aliases the carrier or proves the relation. */
-function realization(view: IncrementalGeometryView, carrier: LineRef, at: string, far: string): readonly ClaimPattern[] | null {
+/**
+ * A coordinate match opens a relation obligation; it never aliases the carrier or proves the relation. A carrier that
+ * is the segment itself needs no premise for the angle of two lines, while the line-plane theorems state both
+ * memberships of such a line (`statesOwnCarrier`).
+ */
+function realization(
+  view: IncrementalGeometryView,
+  carrier: LineRef,
+  at: string,
+  far: string,
+  statesOwnCarrier = true,
+): readonly ClaimPattern[] | null {
   const actual: LineRef = [at, far];
-  if (sameLine(carrier, actual)) return [];
+  if (!statesOwnCarrier && sameLine(carrier, actual)) return [];
   if ([at, far].every((point) => holds(view.snapshot(), on(point, carrier) as Extract<ClaimPattern, { kind: 'on-line' }>)))
     return [on(at, carrier), on(far, carrier)];
   return holds(view.snapshot(), parallel(carrier, actual) as Extract<ClaimPattern, { kind: 'parallel-directions' }>)
@@ -55,8 +66,8 @@ function* lineAngles(view: IncrementalGeometryView): IncrementalGeometryCursor {
     for (const far of points) {
       if (!view.spend()) return;
       if (at === far) continue;
-      const a = realization(view, first, at, far),
-        b = realization(view, second, at, far);
+      const a = realization(view, first, at, far, false),
+        b = realization(view, second, at, far, false);
       if (a) left.push({ point: far, premises: a });
       if (b) right.push({ point: far, premises: b });
     }
@@ -100,20 +111,45 @@ function* edgeDihedrals(view: IncrementalGeometryView): IncrementalGeometryCurso
     if (!foot || foot === point) return;
     feet.push(foot);
   }
-  const [firstFoot, secondFoot] = feet;
-  const translated =
-    firstFoot === secondFoot
-      ? second
-      : yield {
-          kind: 'acquire',
-          request: {
-            kind: 'definition',
-            definition: { kind: 'translation', origin: firstFoot, from: secondFoot, to: second },
-            preferredName: 'T',
-          },
-        };
-  if (!translated) return;
-  yield row({ kind: 'angle.linear-dihedral', edge, first, second, firstFoot, secondFoot, translated }, [
+  // The measure of a dihedral angle does not depend on which side is named first, so either side may be the one that is
+  // translated. The translated end is often a point of the figure (a vertex or a midpoint) for one orientation and not
+  // for the other; its position only proposes the role, and the directed equality with the other side stays an open
+  // premise of the linear-angle theorem. The constructed translation of the named order follows these roles.
+  const orientations = [
+    { first, second, firstFoot: feet[0], secondFoot: feet[1] },
+    ...(feet[0] === feet[1] ? [] : [{ first: second, second: first, firstFoot: feet[1], secondFoot: feet[0] }]),
+  ];
+  const position = (point: string) => resolvePoint(view.snapshot(), point);
+  for (const side of orientations) {
+    const [atFirst, atSecond, atSide] = [side.firstFoot, side.secondFoot, side.second].map(position);
+    if (side.firstFoot === side.secondFoot) {
+      yield linearDihedral(edge, side, side.second);
+      return;
+    }
+    if (!atFirst || !atSecond || !atSide) continue;
+    const located = structuralIndex(view.snapshot()).locate(vAdd(atFirst, vSub(atSide, atSecond)));
+    if (!located || located === side.second || located === side.firstFoot || !view.spend()) continue;
+    const figurePoint = yield* acquireVirtual(view, located, 'T');
+    if (figurePoint) yield linearDihedral(edge, side, figurePoint);
+  }
+  const { firstFoot, secondFoot } = orientations[0];
+  const translated: string | null = yield {
+    kind: 'acquire',
+    request: {
+      kind: 'definition',
+      definition: { kind: 'translation', origin: firstFoot, from: secondFoot, to: second },
+      preferredName: 'T',
+    },
+  };
+  if (translated) yield linearDihedral(edge, orientations[0], translated);
+}
+
+function linearDihedral(
+  edge: LineRef,
+  { first, second, firstFoot, secondFoot }: { first: string; second: string; firstFoot: string; secondFoot: string },
+  translated: string,
+): IncrementalGeometryEvent {
+  return row({ kind: 'angle.linear-dihedral', edge, first, second, firstFoot, secondFoot, translated }, [
     on(firstFoot, edge),
     perpendicular([firstFoot, first], edge),
     on(secondFoot, edge),
@@ -371,10 +407,42 @@ function* translatedLengths(view: IncrementalGeometryView): IncrementalGeometryC
   }
 }
 
+/**
+ * A point of a half-plane stands for it. The projection of the other side's point onto the plane of this one, when the
+ * figure has it, is such a point and often lies on the common perpendicular of the edge that the linear angle needs.
+ */
+function* halfPlaneReplacements(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const goal = view.goal;
+  if (goal.kind !== 'angle' || goal.target.kind !== 'dihedral') return;
+  const { edge, first, second } = goal.target;
+  const snapshot = view.snapshot(),
+    index = structuralIndex(snapshot),
+    onEdge = new Set(index.onLine(edge));
+  for (const [moved, fixed] of [
+    [first, second],
+    [second, first],
+  ] as const)
+    for (const plane of Object.keys(snapshot.planes)) {
+      if (!view.spend()) return;
+      if (!edge.every((point) => holds(snapshot, inside(point, plane) as Claim)) || !holds(snapshot, inside(moved, plane) as Claim)) continue;
+      const proposed = index.foot(fixed, plane);
+      if (!proposed || proposed === moved || proposed === fixed || onEdge.has(proposed)) continue;
+      const replacement = yield* acquireVirtual(view, proposed, 'O');
+      if (!replacement || !sameHalfPlane(snapshot, edge, moved, replacement)) continue;
+      const [firstSame, secondSame] = moved === first ? [replacement, second] : [first, replacement];
+      yield row({ kind: 'angle.dihedral-half-plane', edge, first, second, firstSame, secondSame }, [
+        { kind: 'angle', target: { kind: 'dihedral', edge, first: firstSame, second: secondSame } },
+      ]);
+    }
+}
+
 export function* incrementalAngleRoots(view: IncrementalGeometryView): IncrementalGeometryCursor {
   if (view.goal.kind === 'angle' && view.goal.target.kind === 'lines') yield* lineAngles(view);
   else if (view.goal.kind === 'angle' && view.goal.target.kind === 'line-plane') yield* linePlaneAngles(view);
-  else if (view.goal.kind === 'angle' && view.goal.target.kind === 'dihedral') yield* edgeDihedrals(view);
+  else if (view.goal.kind === 'angle' && view.goal.target.kind === 'dihedral') {
+    yield* halfPlaneReplacements(view);
+    yield* edgeDihedrals(view);
+  }
   else if (view.goal.kind === 'angle' && view.goal.target.kind === 'planes') yield* planeAngles(view);
   else if (view.goal.kind === 'length-sq') yield* translatedLengths(view);
 }

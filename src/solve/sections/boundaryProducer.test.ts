@@ -53,4 +53,43 @@ describe('source-owned exact boundary certificates', () => {
     },
     120000,
   );
+
+  it.each(['cube-section-hexagon', 'supplement1-cube-klm', 'supplement1-hexprism-a1b1d'])(
+    'offers every %s boundary as a fragment that lists each application once and replays',
+    (id) => {
+      const loaded = loadLibraryTask(LIBRARY.find((task) => task.id === id)!);
+      if (!loaded.ok) throw Error(loaded.error);
+      const input = {
+        ...assembleSolveInput({ scene: loaded.loaded.scene, taskKind: 'section', slots: loaded.loaded.slots }),
+        method: 'synthetic' as const,
+      };
+      const source = prepareSectionSource(input, 'section');
+      if (source.status !== 'ready') throw Error(source.status);
+      const scope = createCheckedFragmentScope({
+        snapshot: source.base,
+        context: source.context,
+        rules: SECTION_RULES,
+        authority: SECTION_AUTHORITY,
+        proofLanguage: 'acyclic-program-v1',
+        limits: { auxiliaries: 512, goalCorners: 40 },
+      });
+      let work = 0,
+        offered = 0;
+      const cursor = sectionBoundaryProducer(source, SECTION_RULES).acquire({
+        source: source.base,
+        snapshot: () => source.base,
+        spend: () => ++work <= 12288,
+      });
+      for (let next = cursor.next(); !next.done; next = cursor.next()) {
+        if (!next.value) continue;
+        offered++;
+        const ids = next.value.applications.map((app) => app.id);
+        expect(new Set(ids).size, 'each application is listed once').toBe(ids.length);
+        const replayed = scope.check(next.value);
+        expect(replayed.ok, replayed.ok ? '' : replayed.error).toBe(true);
+      }
+      expect(offered).toBeGreaterThan(0);
+    },
+    120000,
+  );
 });

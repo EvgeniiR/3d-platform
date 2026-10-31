@@ -7,13 +7,11 @@ import type { PreparedAngleTask } from '../../angles/types';
 import type { SolveInput } from '../../types';
 import { world } from '../../worlds.testSupport';
 import { recipeAlternatives } from '../recipeAlternatives';
-import { disabledRecipe, planTier, withDisabledRecipes } from './legacy';
+import { disabledRecipe, withDisabledRecipes } from './legacy';
 import { TECHNIQUES, registeredTechniques, withTechniques } from './registry';
-import { tieringEnabled, TIERING, withTiering } from './tiers';
 import { defineGoalTechnique, techniqueRoleKey, TECHNIQUE_LIMITS, type TechniqueRole } from './types';
 import { proposeTechniques, techniqueProposalWorlds } from './proposals';
 import { withMetricFamilyLegacy } from '../metricFamilyGoals';
-const techniquePlanId = (id: string, key: string) => `technique.${id}#${key}`;
 interface VertexRole extends TechniqueRole {
   readonly shared: string;
   readonly a: string;
@@ -189,39 +187,14 @@ describe('disabled recipes', () => {
   });
 });
 
-describe('tiers', () => {
-  it('classifies the general fallbacks and nothing else', () => {
-    expect(planTier('goal.skew-common-perpendicular')).toBe('fallback');
-    expect(planTier('goal.position.concurrency.1:alternative:2')).toBe('fallback');
-    expect(planTier('lines.reuse')).toBe('primary');
-    expect(planTier(techniquePlanId('a.b', 'x'))).toBe('primary');
-  });
-  it('is off in every family and scoped by withTiering', () => {
-    expect(Object.values(TIERING).every((on) => !on)).toBe(true);
-    expect(tieringEnabled('angles')).toBe(false);
-    expect(
-      withTiering(
-        (family) => family === 'angles',
-        () => [tieringEnabled('angles'), tieringEnabled('skew')],
-      ),
-    ).toEqual([true, false]);
-    expect(tieringEnabled('angles')).toBe(false);
-  });
-  it('keeps original checked mathematical availability independent of technique tiering', () => {
+describe('availability', () => {
+  it('keeps original checked mathematical availability independent of the technique registry', () => {
     const task = ready(tetrahedronAngle(['A', 'B'], ['A', 'C']));
     const flat = solvePreparedAngle(task, { rules: ANGLE_RULES });
-    const tiered = withTiering(
-      () => true,
-      () => solvePreparedAngle(task, { rules: ANGLE_RULES }),
-    );
     const withoutTechniques = withTechniques([], () => withDisabledRecipes(['*'], () => solvePreparedAngle(task, { rules: ANGLE_RULES })));
     expect(flat.status).toBe('proved');
-    expect(tiered.status).toBe('proved');
     expect(withoutTechniques.status).toBe('proved');
-    if (flat.status !== 'proved' || tiered.status !== 'proved' || withoutTechniques.status !== 'proved')
-      throw Error('Missing ordinary proof');
-    expect(tiered.solution.answerTex).toBe(flat.solution.answerTex);
+    if (flat.status !== 'proved' || withoutTechniques.status !== 'proved') throw Error('Missing ordinary proof');
     expect(withoutTechniques.solution.answerTex).toBe(flat.solution.answerTex);
-    expect(tiered.proof.context).toEqual(task.context);
   });
 });

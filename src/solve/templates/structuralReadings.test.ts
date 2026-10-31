@@ -66,7 +66,7 @@ it('retains the reversed ray and reads the supplement of its proved reference an
   const f = fragment({ kind: 'angle.scaled-rays', at: 'A', a: 'P', b: 'C', reference: ['A', 'B', 'C'] }, [
     { kind: 'angle', target: { kind: 'rays', at: 'A', first: 'B', second: 'C' }, value: { cosSquared: q('1/4'), cosSign: 1 } },
     { kind: 'directed-scale', first: ['A', 'P'], second: ['A', 'B'], scale: q('-1') },
-    { kind: 'equal-directed-segments', first: ['A', 'C'], second: ['A', 'C'] },
+    // The ray AC is its own reference: it takes no scale claim.
   ]);
   expect(f.emit().lines).toContain('\\angle PAC=120^\\circ');
   expect(f.emit().angles).toEqual(

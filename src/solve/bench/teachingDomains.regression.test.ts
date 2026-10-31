@@ -111,20 +111,28 @@ describe('teaching enrollment is gated by complete measurement of the declared c
     for (const domain of TEACHING_DOMAINS) {
       if (TEACHING_ENROLLMENT[domain].activation !== 'teaching') continue;
       expect(MEASUREMENT_GAPS[domain], `${domain} is enrolled with a measurement gap`).toBeUndefined();
-      const task = LIBRARY.find(
+      // The first task of the domain that the geometric method solves: a refused entry has no selection to read.
+      const tasks = LIBRARY.filter(
         (entry) =>
           DOMAIN_KINDS[domain].includes(entry.kind) &&
           !/cylinder|cone|sphere/.test(entry.id) &&
           (entry.methods ?? []).includes('synthetic'),
       );
-      if (!task) continue;
+      if (!tasks.length) continue;
       setAppLocale('en');
-      const base = libraryInput(task).input;
-      const outcome = solve(task.kind, { ...base, slots: { ...base.slots }, method: 'synthetic' });
-      expect(outcome.ok, `${domain}/${task.id}`).toBe(true);
-      const selection = outcome.search?.status === 'searched' ? outcome.search.selection : undefined;
-      expect(selection?.mode, `${domain}/${task.id}`).toBe('teaching');
-      expect(selection?.measurement?.ranking).toBe('objective');
+      let selection: NonNullable<ReturnType<typeof solve>['search']> | undefined;
+      for (const task of tasks) {
+        const base = libraryInput(task).input;
+        const outcome = solve(task.kind, { ...base, slots: { ...base.slots }, method: 'synthetic' });
+        if (outcome.ok) {
+          selection = outcome.search;
+          break;
+        }
+      }
+      expect(selection, `${domain} has a solved library task`).toBeDefined();
+      const chosen = selection?.status === 'searched' ? selection.selection : undefined;
+      expect(chosen?.mode, domain).toBe('teaching');
+      expect(chosen?.measurement?.ranking).toBe('objective');
     }
   }, 300_000);
   it('has no rule that a library competition uses and the ledger classifies as unmapped', () => {

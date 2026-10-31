@@ -20,9 +20,9 @@ function explain(state: AppState): Solution {
   return outcome.solution;
 }
 
-/** “Cube: dihedral angle at edge AB”, every step open, the linear angle's plane on the drawing. */
+/** “Cube: angle between two planes” (two steps stand on a plane), every step open, the linear angle's plane on the drawing. */
 function onStepPlane(): { state: AppState; stepId: string } {
-  const task = LIBRARY.find((candidate) => candidate.id === 'cube-dihedral-abc1')!;
+  const task = LIBRARY.find((candidate) => candidate.id === 'cube-planes-angle')!;
   const solved = run(createInitialState(), { type: 'load-library-task', task }, { type: 'solve' });
   const steps = explain(solved).steps;
   const opened = run(solved, { type: 'reveal-all', stepIds: steps.map((step) => step.id) });

@@ -162,6 +162,25 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
             orthogonal(normal, first),
           ]);
         }
+    // A part of a segment between its end and its midpoint has the segment's direction: the perpendicular to the
+    // whole segment, which a theorem about the divided triangle states, is the perpendicular to the part.
+    for (const [normal, second] of [
+      [goal.first, goal.second],
+      [goal.second, goal.first],
+    ] as const)
+      for (const point of second) {
+        if (!view.spend()) return;
+        const definition = view.snapshot().points[point]?.definition;
+        if (definition?.kind !== 'midpoint' && !(definition?.kind === 'division' && radEq(definition.t, HALF))) continue;
+        const other = second.find((end) => end !== point)!;
+        if (other !== definition.a && other !== definition.b) continue;
+        const first = canonicalLine([definition.a, definition.b]);
+        if (sameLine(first, second) || !holds(view.snapshot(), orthogonal(normal, first) as import('../claim/types').Claim)) continue;
+        yield row({ kind: 'parallel.perpendicular-transfer', first, second, normal }, [
+          { kind: 'parallel-directions', first, second },
+          orthogonal(normal, first),
+        ]);
+      }
     let operandCarrier = false;
     // Definition operands expose a normal section without assigning the constructed endpoint a new identity.
     for (const [normal, line] of [

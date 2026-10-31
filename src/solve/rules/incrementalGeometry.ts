@@ -5,15 +5,29 @@
  * neither an exact coordinate screen nor an acquisition receipt proves a claim.
  */
 import { parseExact } from '../../math/parse';
+import { RAD_ONE, radDiv, radEq, radFromInt, radIsZero, radSub } from '../../math/rad';
 import { vCross, vIsZero } from '../../math/vec3';
 import { canonicalLine, stableKey } from '../claim/identity';
 import { factShape } from '../claim/factShape';
 import { planeAnchors } from '../claim/planes';
 import { definitionOutputs } from '../definitions/declarations';
 import { holds } from '../claim/truth';
-import type { BackwardObligation, Claim, ClaimPattern, LineRef, ProofContext, ProofSnapshot, RuleBinding, RuleRegistry, Square } from '../claim/types';
+import type {
+  BackwardObligation,
+  Claim,
+  ClaimPattern,
+  LineRef,
+  PointDefinition,
+  ProofContext,
+  ProofSnapshot,
+  RuleBinding,
+  RuleRegistry,
+  Square,
+} from '../claim/types';
 import type { ConstructionRequest } from '../planning/constructionRequests';
 import { structuralIndex } from '../planning/structure';
+import { isoscelesApex, ratioRelations } from './incrementalMeasures';
+import { equilateralTriangle } from '../planning/structure/shapes';
 import { squareDiagonals } from './pilotSquarePyramid';
 import { direction } from './pilotIncidence';
 
@@ -26,6 +40,8 @@ export interface IncrementalGeometryView {
   readonly points: () => readonly string[];
   /** Actual checked conclusions in this retained source arena, including late numeric cooutputs. */
   readonly facts?: () => readonly Claim[];
+  /** The checked conclusions of the given kinds through the engine's index, subscribing like `facts`. */
+  readonly factsOfKinds?: (...kinds: readonly Claim['kind'][]) => readonly Claim[];
   /** Coalesced newly checked conclusions for a package's incremental join, not new source premises. */
   readonly changedFacts?: () => readonly Claim[];
   spend(): boolean;
@@ -154,6 +170,25 @@ function* rayAngles(view: IncrementalGeometryView): IncrementalGeometryCursor {
         if (kind === 'angle.right-tangent' && (right === at || first !== 0 || second !== 1)) continue;
         yield row({ kind, at, a, b, right }, [perpendicular, sides[first], sides[second]]);
       }
+  }
+  // Three sides that the figure shows equal are an equilateral triangle: the angle is sixty degrees, whatever the lengths are.
+  if (view.spend() && equilateralTriangle(structuralIndex(view.snapshot()), [at, a, b]))
+    yield row({ kind: 'angle.equilateral', at, a, b }, [length(at, a), length(at, b), length(a, b)]);
+  // A base angle of an isosceles triangle is the angle of its leg with the half of the base: the median to the base is its altitude.
+  for (const [apex, base] of [
+    [a, b],
+    [b, a],
+  ] as const) {
+    if (!view.spend()) return;
+    if (!isoscelesApex(structuralIndex(view.snapshot()), apex, [at, base])) continue;
+    const middle = yield { kind: 'acquire', request: { kind: 'midpoint', a: at, b: base, preferredName: 'M', structural: true } };
+    if (!middle || middle === apex) continue;
+    const [first, second] = apex === a ? [a, middle] : [middle, b];
+    for (const { claim } of ratioRelations(view, [at, base], [at, middle]))
+      yield row({ kind: 'angle.scaled-rays', at, a, b, reference: [at, first, second] }, [
+        { kind: 'angle', target: { kind: 'rays', at, first, second } },
+        claim,
+      ]);
   }
   if (view.spend()) yield row({ kind: 'angle.cosine', at, a, b }, [length(at, a), length(at, b), length(a, b)]);
 }
@@ -297,6 +332,49 @@ function* incidence(view: IncrementalGeometryView): IncrementalGeometryCursor {
   }
 }
 
+type Cut = Extract<PointDefinition, { kind: 'midpoint' | 'division' }>;
+const cutShare = (cut: Cut, vertex: string) => {
+  const t = cut.kind === 'midpoint' ? HALF : cut.t;
+  return cut.a === vertex ? t : radSub(RAD_ONE, t);
+};
+/**
+ * The row of `similarity.parallel-division` for two points that cut two sides from a vertex in one share: the segment between
+ * them is parallel to the third side and that share of it. `third` limits it to a given side.
+ */
+function midlineRow(snapshot: ProofSnapshot, point: string, other: string, third?: LineRef): IncrementalGeometryEvent | null {
+  const definition = snapshot.points[point]?.definition,
+    image = snapshot.points[other]?.definition;
+  if ((definition?.kind !== 'midpoint' && definition?.kind !== 'division') || (image?.kind !== 'midpoint' && image?.kind !== 'division'))
+    return null;
+  const vertex = [definition.a, definition.b].find((end) => end === image.a || end === image.b);
+  if (!vertex) return null;
+  const first = vertex === definition.a ? definition.b : definition.a,
+    second = vertex === image.a ? image.b : image.a;
+  if (first === second || radIsZero(cutShare(definition, vertex)) || !radEq(cutShare(definition, vertex), cutShare(image, vertex)))
+    return null;
+  if (third && stableKey(canonicalLine(third)) !== stableKey(canonicalLine([first, second]))) return null;
+  return row({ kind: 'similarity.parallel-division', vertex, first, second, point, image: other }, [
+    { kind: 'division', point, a: definition.a, b: definition.b, t: definition.kind === 'midpoint' ? HALF : definition.t },
+    { kind: 'division', point: other, a: image.a, b: image.b, t: image.kind === 'midpoint' ? HALF : image.t },
+    length(first, second),
+  ]);
+}
+
+/** A line through two points that cut two sides of a triangle from a vertex in one share is parallel to the third side. */
+function* midlineParallels(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const goal = view.goal;
+  if (goal.kind !== 'parallel-directions') return;
+  const snapshot = view.snapshot();
+  for (const [cut, third] of [
+    [goal.first, goal.second],
+    [goal.second, goal.first],
+  ] as const) {
+    if (!view.spend()) return;
+    const found = midlineRow(snapshot, cut[0], cut[1], third) ?? midlineRow(snapshot, cut[1], cut[0], third);
+    if (found) yield found;
+  }
+}
+
 function* definitionLengths(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const goal = view.goal;
   if (goal.kind !== 'length-sq') return;
@@ -309,13 +387,43 @@ function* definitionLengths(view: IncrementalGeometryView): IncrementalGeometryC
       const { a, b } = definition;
       const division: ClaimPattern = { kind: 'division', point, a, b, t: definition.kind === 'midpoint' ? HALF : definition.t };
       if (other === a || other === b) yield row({ kind: 'metric.division-length', point, a, b }, [division, length(a, b)]);
-      else
+      else {
+        // Two points that cut two sides from one vertex in the same share bound a segment parallel to the third side, and it is that
+        // share of it: the midline of a triangle when the share is a half.
+        const midline = midlineRow(snapshot, point, other);
+        if (midline) yield midline;
         yield row({ kind: 'metric.affine-length', point, a, b, vertex: other }, [
           division,
           length(other, a),
           length(other, b),
           length(a, b),
         ]);
+      }
+    }
+    // The centres of two triangles with a common side lie on the medians to its midpoint, a third of the way from it: the segment
+    // between them is parallel to the segment of the two opposite vertices and a third of it.
+    const centres = snapshot.points[other]?.definition;
+    if (
+      definition?.kind === 'face-center' &&
+      definition.definition === 'triangle-medians' &&
+      centres?.kind === 'face-center' &&
+      centres.definition === 'triangle-medians'
+    ) {
+      const shared = definition.refs.filter((vertex) => centres.refs.includes(vertex)),
+        first = definition.refs.find((vertex) => !shared.includes(vertex)),
+        second = centres.refs.find((vertex) => !shared.includes(vertex));
+      const vertex =
+        shared.length === 2 && first && second && view.spend()
+          ? yield { kind: 'acquire', request: { kind: 'midpoint', a: shared[0], b: shared[1], preferredName: 'N', structural: true } }
+          : null;
+      if (vertex && first && second) {
+        const third = radDiv(RAD_ONE, radFromInt(3))!;
+        yield row({ kind: 'similarity.parallel-division', vertex, first, second, point, image: other }, [
+          { kind: 'division', point, a: vertex, b: first, t: third },
+          { kind: 'division', point: other, a: vertex, b: second, t: third },
+          length(first, second),
+        ]);
+      }
     }
     if (definition?.kind === 'foot-line' && [definition.point, ...definition.line].includes(other)) {
       const [a, b] = definition.line;
@@ -334,6 +442,13 @@ function* definitionLengths(view: IncrementalGeometryView): IncrementalGeometryC
           length(a, b),
           foot,
         ]);
+      // The altitude of any triangle of known area: twice the area over the side it falls on.
+      if (other === definition.point)
+        yield row({ kind: 'metric.altitude-area', at: other, a, b, foot: point }, [
+          foot,
+          length(a, b),
+          { kind: 'triangle-area-sq', triangle: [other, a, b] },
+        ]);
     }
   }
 }
@@ -343,6 +458,17 @@ function* normalDirections(view: IncrementalGeometryView): IncrementalGeometryCu
   if (goal.kind !== 'line-perp-plane' || !holds(view.snapshot(), goal)) return;
   const snapshot = view.snapshot(),
     points = view.points();
+  // The midline of a triangle is parallel to its third side, so it is perpendicular to the plane that side is perpendicular to.
+  const midline = midlineRow(snapshot, goal.line[0], goal.line[1]) ?? midlineRow(snapshot, goal.line[1], goal.line[0]);
+  if (midline?.kind === 'row' && midline.obligation.binding.kind === 'similarity.parallel-division') {
+    const { first, second } = midline.obligation.binding,
+      normal = canonicalLine([first, second]);
+    if (view.spend() && holds(snapshot, { kind: 'line-perp-plane', line: normal, plane: goal.plane }))
+      yield row({ kind: 'perpendicular.parallel-normal', line: goal.line, normal, plane: goal.plane }, [
+        { kind: 'parallel-directions', first: goal.line, second: normal },
+        { kind: 'line-perp-plane', line: normal, plane: goal.plane },
+      ]);
+  }
   // Definition operands propose a direct carrier of the criterion; its original checker still supplies the evidence.
   const declaredEndpoints: string[] = [];
   const sameLine = (first: LineRef, second: LineRef) => stableKey(canonicalLine(first)) === stableKey(canonicalLine(second));
@@ -355,8 +481,13 @@ function* normalDirections(view: IncrementalGeometryView): IncrementalGeometryCu
       if (witness && witness.every((endpoint) => holds(snapshot, inside(endpoint, goal.plane)))) declaredEndpoints.push(...witness);
     }
   }
-  declaredEndpoints.sort((first, second) => Number(snapshot.points[first]?.definition.kind === 'fixed') - Number(snapshot.points[second]?.definition.kind === 'fixed'));
-  const intersections = [...new Set([...declaredEndpoints, ...goal.line, ...points])].filter((point) => holds(snapshot, inside(point, goal.plane)));
+  declaredEndpoints.sort(
+    (first, second) =>
+      Number(snapshot.points[first]?.definition.kind === 'fixed') - Number(snapshot.points[second]?.definition.kind === 'fixed'),
+  );
+  const intersections = [...new Set([...declaredEndpoints, ...goal.line, ...points])].filter((point) =>
+    holds(snapshot, inside(point, goal.plane)),
+  );
   for (const intersection of intersections) {
     const lines: LineRef[] = [];
     for (const end of points) {
@@ -399,5 +530,8 @@ export function* incrementalGeometry(view: IncrementalGeometryView): Incremental
   } else if (view.goal.kind === 'orthogonal-directions') yield* perpendiculars(view);
   else if (view.goal.kind === 'line-perp-plane') yield* normalDirections(view);
   else if (view.goal.kind === 'length-sq') yield* definitionLengths(view);
-  else yield* incidence(view);
+  else {
+    if (view.goal.kind === 'parallel-directions') yield* midlineParallels(view);
+    yield* incidence(view);
+  }
 }

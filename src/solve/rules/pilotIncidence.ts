@@ -26,8 +26,8 @@ import type {
   TheoremDeclaration,
   ObjectDependencies,
 } from '../claim/types';
-import { vCross, vEq, vIsZero, vSub, type V3 } from '../../math/vec3';
-import { RAD_ONE, radEq, radIsZero } from '../../math/rad';
+import { vCross, vDot, vEq, vIsZero, vSub, type V3 } from '../../math/vec3';
+import { RAD_ONE, radEq, radIsZero, radSign } from '../../math/rad';
 
 type Binding<K extends RuleId> = Extract<RuleBinding, { kind: K }>;
 export const line = (a: string, b: string): LineRef => (a < b ? [a, b] : [b, a]);
@@ -64,6 +64,17 @@ export function direction(snapshot: ProofSnapshot, carrier: LineRef): V3 | null 
     b = position(snapshot, carrier[1]);
   return a && b && !vEq(a, b) ? vSub(b, a) : null;
 }
+/** Whether two points off the edge lie in one half-plane of it: in one plane through the edge, on the same side of its line. */
+export function sameHalfPlane(snapshot: ProofSnapshot, edge: LineRef, first: string, second: string): boolean {
+  const axis = direction(snapshot, edge),
+    origin = position(snapshot, edge[0]),
+    p = position(snapshot, first),
+    q = position(snapshot, second);
+  if (!axis || !origin || !p || !q) return false;
+  const [a, b] = [vCross(axis, vSub(p, origin)), vCross(axis, vSub(q, origin))];
+  return !vIsZero(a) && !vIsZero(b) && vIsZero(vCross(a, b)) && radSign(vDot(a, b)) > 0;
+}
+
 export const planeNormal = (snapshot: ProofSnapshot, plane: string): V3 | null => resolvePlane(snapshot, plane)?.normal ?? null;
 function carrierValid(snapshot: ProofSnapshot, carrier: Carrier): boolean {
   return carrier.kind === 'line' ? direction(snapshot, carrier.line) !== null : planeNormal(snapshot, carrier.plane) !== null;

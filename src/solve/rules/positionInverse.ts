@@ -1,7 +1,7 @@
 /** Untrusted inverse roles for qualitative school theorems; every hypothesis stays open. */
 import { parseExact } from '../../math/parse';
 import { RAD_ONE, radDiv, radEq, radIsZero, radSub } from '../../math/rad';
-import { vDot, vIsZero, vLenSq, vSub } from '../../math/vec3';
+import { vDot, vIsZero, vLenSq, vParallel, vSub, type V3 } from '../../math/vec3';
 import { auxiliaryId, canonicalLine, compare, stableKey } from '../claim/identity';
 import { planeAnchors } from '../claim/planes';
 import { holds, resolvePoint } from '../claim/truth';
@@ -63,6 +63,40 @@ function* pairs(view: IncrementalGeometryView, points: readonly string[]): Gener
       const line: LineRef = [ids[first], ids[second]];
       if (direction(snapshot, line)) yield line;
     }
+}
+/** The lines through two snapshot points grouped by direction; built once per snapshot and paid by its first reader. */
+const directionClasses = new WeakMap<
+  ProofSnapshot,
+  { readonly points: string; readonly classes: readonly { d: V3; lines: LineRef[] }[] }
+>();
+/**
+ * The lines through two points of the snapshot that are parallel to `line` (including it), in pair order. A goal asks for the
+ * lines of one direction, so it pays for those and not for every pair of points.
+ */
+function* parallelLines(view: IncrementalGeometryView, line: LineRef): Generator<LineRef> {
+  const snapshot = view.snapshot(),
+    points = [...new Set(view.points())].sort(compare);
+  let known = directionClasses.get(snapshot);
+  if (known?.points !== points.join(',')) {
+    const classes: { d: V3; lines: LineRef[] }[] = [];
+    for (let first = 0; first < points.length; first++)
+      for (let second = first + 1; second < points.length; second++) {
+        if (!view.spend()) return;
+        const pair: LineRef = [points[first], points[second]],
+          d = direction(snapshot, pair);
+        if (!d) continue;
+        const group = classes.find((item) => vParallel(item.d, d));
+        if (group) group.lines.push(pair);
+        else classes.push({ d, lines: [pair] });
+      }
+    directionClasses.set(snapshot, (known = { points: points.join(','), classes }));
+  }
+  const d = direction(snapshot, line),
+    group = d && known.classes.find((item) => vParallel(item.d, d));
+  for (const via of group?.lines ?? []) {
+    if (!view.spend()) return;
+    yield via;
+  }
 }
 function selectPoints(view: IncrementalGeometryView, predicate: (point: string) => boolean): readonly string[] {
   const selected: string[] = [];
@@ -345,11 +379,12 @@ function* parallelDirections(view: IncrementalGeometryView): IncrementalGeometry
     if (new Set(cycle).size !== 4 || !trueAt(snapshot, { kind: 'shape', cycle, property: 'parallelogram' })) continue;
     const equal: ClaimPattern = { kind: 'equal-directed-segments', first: [a, d], second: [b, c] };
     if (trueAt(snapshot, equal)) yield row({ kind: 'section.parallelogram', cycle }, [equal]);
+    // Two edges that the figure declares equal and parallel need no second statement of it as a scale of one.
+    if (declaredEqualEdges(snapshot, [a, d], [b, c])) continue;
     const unit: ClaimPattern = { kind: 'directed-scale', first: [a, d], second: [b, c], scale: RAD_ONE };
     if (trueAt(snapshot, unit)) yield row({ kind: 'section.parallelogram', cycle }, [unit]);
   }
-  for (const via of pairs(view, view.points())) {
-    if (!view.spend()) return;
+  for (const via of parallelLines(view, goal.first)) {
     if (
       sameLine(via, goal.first) ||
       sameLine(via, goal.second) ||
@@ -395,6 +430,13 @@ function* equalShareTransfer(view: IncrementalGeometryView, first: LineRef, seco
     }
 }
 
+function declaredEqualEdges(snapshot: ProofSnapshot, first: LineRef, second: LineRef): boolean {
+  if (!snapshot.figure) return false;
+  return figureStructure(snapshot.figure).parallelClasses.some(
+    (edges) => edges.some((edge) => sameLine(edge, first)) && edges.some((edge) => sameLine(edge, second)),
+  );
+}
+
 function* directedEquality(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const goal = view.goal;
   if (goal.kind !== 'equal-directed-segments') return;
@@ -430,8 +472,7 @@ function* scalarDirections(view: IncrementalGeometryView): IncrementalGeometryCu
         { kind: 'division', point, a: endpoints[0], b: endpoints[1], t },
       ]);
   }
-  for (const via of pairs(view, view.points())) {
-    if (!view.spend()) return;
+  for (const via of parallelLines(view, goal.first)) {
     if (sameLine(via, goal.first) || sameLine(via, goal.second)) continue;
     const left = directedScale(snapshot, goal.first, via),
       right = directedScale(snapshot, via, goal.second);

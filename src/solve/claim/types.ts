@@ -592,6 +592,7 @@ interface BindingFields {
   };
   'section.rhombus-diagonals': { readonly cycle: Square };
   'section.area-parallelogram': { readonly cycle: Square };
+  'section.area-trapezoid': { readonly cycle: Square; readonly bases: readonly [LineRef, LineRef] };
   'section.pyramid-lateral-congruence': { readonly cycle: Cycle; readonly apex: PointId; readonly centre: PointId };
   'section.congruent-cevians': {
     readonly firstTriangle: Triple;
@@ -726,6 +727,13 @@ interface BindingFields {
     readonly firstFoot: PointId;
     readonly secondFoot: PointId;
     readonly translated: PointId;
+  };
+  'angle.dihedral-half-plane': {
+    readonly edge: LineRef;
+    readonly first: PointId;
+    readonly second: PointId;
+    readonly firstSame: PointId;
+    readonly secondSame: PointId;
   };
   'angle.dihedral-realization': {
     readonly edge: LineRef;
@@ -886,6 +894,7 @@ interface BindingFields {
   'metric.pythagoras-leg': { readonly at: PointId; readonly a: PointId; readonly b: PointId };
   'metric.pythagoras': { readonly at: PointId; readonly a: PointId; readonly b: PointId };
   'metric.right-triangle-altitude': { readonly at: PointId; readonly a: PointId; readonly b: PointId; readonly foot: PointId };
+  'metric.altitude-area': { readonly at: PointId; readonly a: PointId; readonly b: PointId; readonly foot: PointId };
   'distance.perpendicular': { readonly point: PointId; readonly foot: PointId; readonly plane: PlaneId };
   'distance.zero': { readonly point: PointId; readonly plane: PlaneId };
   'distance.affine-scale': {
@@ -1115,11 +1124,15 @@ export interface BackwardView {
   readonly geometricScreening?: true;
   /** Actual checked conclusions; original hypotheses still retain their ordered producer ports. */
   readonly facts?: readonly Claim[];
+  /** Checked conclusions of one kind through the engine's index, with the same subscription as `facts`. */
+  readonly factsOfKind?: (kind: Claim['kind']) => readonly Claim[];
   readonly snapshot: ProofSnapshot;
   readonly goal: ClaimPattern;
   /** Frozen finite object domain; metadata cannot invent a point or a numeric parameter. */
   readonly points: readonly PointId[];
   readonly spend: () => boolean;
+  /** Set while a rule that declares `backwardEarly` proposes in the first scan of a goal; it proposes the rest in the ordinary scan. */
+  readonly early?: boolean;
 }
 export interface RuleSpec {
   /** Reusable value-free declaration; original check remains the only theorem authority. */
@@ -1132,6 +1145,11 @@ export interface RuleSpec {
   readonly discovery?: DiscoveryDependencies | FiniteDiscovery;
   /** Independent fact-driven discovery, deferred behind descriptor jobs and resumed fairly per proposal. */
   deferredDiscovery?(view: RuleView): Iterable<RuleProposal>;
+  /**
+   * The complete read set of `deferredDiscovery`: it sees only facts of these kinds that `accepts`, so a new fact outside
+   * the set cannot change its proposals and never wakes it. An empty set is snapshot-only (it runs once); absent reads all.
+   */
+  readonly deferredReads?: { readonly kinds: readonly Claim['kind'][]; accepts?(claim: Claim): boolean };
   /** Curriculum metadata is required for every registered rule. */
   readonly family: RuleFamily;
   readonly chapter: Chapter;
@@ -1159,6 +1177,8 @@ export interface TheoremDeclaration {
   readonly reads?: readonly Claim['kind'][];
   /** Checked-fact role discovery subscribes before broad source scans; true uses reads, a subset excludes already tabled operands. */
   readonly backwardFacts?: true | readonly Claim['kind'][];
+  /** The rule proposes part of its backward roles before the broad source scans, and the remainder in the ordinary scan. */
+  readonly backwardEarly?: true;
   /** One retained original proposer joins checked facts for this rule, independently of the number of consumers. */
   readonly forwardFacts?: true | readonly Claim['kind'][];
   /** Value-free target roles; the original checker recomputes the full bundle, including numeric cooutputs. */

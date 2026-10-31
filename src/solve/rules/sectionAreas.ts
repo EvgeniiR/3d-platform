@@ -16,7 +16,7 @@ import {
   radSub,
   type Rad,
 } from '../../math/rad';
-import { polygonMetricProposals, openPolygonMetric } from './polygonMetricProposals';
+import { polygonMetricProposals, openPolygonMetric, regularFanCovers } from './polygonMetricProposals';
 import { holds } from '../claim/truth';
 import { boundPremises, findClaim, makeRule, orthogonal, result, sameLine } from './pilotIncidence';
 
@@ -189,7 +189,7 @@ export const sectionAreaFan = makeRule({
   backwardKinds: ['polygon-area-sq'],
   *backward(view) {
     const goal = view.goal;
-    if (goal.kind !== 'polygon-area-sq' || !validCycle(goal.cycle)) return;
+    if (goal.kind !== 'polygon-area-sq' || !validCycle(goal.cycle) || regularFanCovers(view.snapshot, goal.cycle)) return;
     for (const triangles of polygonFans(goal.cycle, view.spend)) {
       const binding = { kind: 'section.area-fan', cycle: goal.cycle, triangles } as const;
       const premises = fanHypotheses(binding, polygonMetricProposals(view.snapshot, [], triangles, view.spend));

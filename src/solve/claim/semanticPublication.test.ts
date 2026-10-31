@@ -71,8 +71,9 @@ describe('ordinary semantic publication and retained independent rechecking', ()
     Object.assign(scalar.claim, { segment: ['A', 'D'] });
     expect(() => auditPublishedSolution(published.solution, changed)).toThrow(/altered assertion/);
     const steps = published.solution.steps.map((step) => ({ ...step, lines: [...step.lines] }));
-    const measured = steps.find((step) => step.lines.some((line) => line.includes('=6')))!;
-    measured.lines[measured.lines.findIndex((line) => line.includes('=6'))] = 'AD=6';
+    // A given value is not a printed row, so the foreign row replaces a derived equality.
+    const measured = steps.find((step) => step.lines.some((line) => line.includes('=')))!;
+    measured.lines[measured.lines.findIndex((line) => line.includes('='))] = 'AD=6';
     expect(() => auditPublishedSolution({ steps }, published.diagnostics)).toThrow(/unexpected mathematical assertion/);
     const falseNote = published.solution.steps.map((step, index) => (index === 0 ? { ...step, note: 'AB ⟂ AC.' } : step));
     expect(() => auditPublishedSolution({ steps: falseNote }, published.diagnostics)).toThrow(

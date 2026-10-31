@@ -12,6 +12,7 @@ export function* acquireIndexedDefinition(
   id: string,
   preferredName = 'M',
   active = new Set<string>(),
+  structural = false,
 ): Generator<IncrementalGeometryEvent, string | null, string | null> {
   if (view.snapshot().points[id]) return id;
   if (!view.spend() || active.has(id)) return null;
@@ -38,7 +39,7 @@ export function* acquireIndexedDefinition(
   active.add(id);
   const parents: string[] = [];
   for (const parent of definitionParents(definition)) {
-    const admitted = yield* acquireIndexedDefinition(view, parent, preferredName, active);
+    const admitted = yield* acquireIndexedDefinition(view, parent, preferredName, active, structural);
     if (!admitted) {
       active.delete(id);
       return null;
@@ -48,7 +49,7 @@ export function* acquireIndexedDefinition(
   active.delete(id);
   return yield {
     kind: 'acquire',
-    request: { kind: 'definition', definition: { ...definition, a: parents[0], b: parents[1] }, preferredName },
+    request: { kind: 'definition', definition: { ...definition, a: parents[0], b: parents[1] }, preferredName, ...(structural ? { structural: true as const } : {}) },
   };
 }
 

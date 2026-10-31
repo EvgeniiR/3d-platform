@@ -6,7 +6,7 @@ import { figureVertices } from '../claim/sectionTruth';
 /** Original-source admission and structural capability selection precede bounded angle search. */
 import { planeFromPoints } from '../../geometry/section';
 import { vEq } from '../../math/vec3';
-import { compare, immutable, planeId, stableKey } from '../claim/identity';
+import { canonicalPlaneRecord, compare, immutable, planeId, stableKey } from '../claim/identity';
 import { proofContext } from '../claim/policy';
 import { resolvePoint } from '../claim/truth';
 import type { FigureSource, PlaneRecord, ProofContext, ProofSnapshot, Triple } from '../claim/types';
@@ -58,7 +58,7 @@ function readQuestion(kind: AngleKind, input: SolveInput): ParseResult {
       (named) =>
         named.length === 3 && new Set(named.map((point) => point.id)).size === 3 && named.every((point) => triple.includes(point.id)),
     );
-    planes[id] ??= { triple, displayOrder: (written ?? points).map((point) => point.id) as unknown as Triple };
+    planes[id] ??= canonicalPlaneRecord({ triple, displayOrder: (written ?? points).map((point) => point.id) as unknown as Triple });
     return id;
   }
   let question: AngleQuestion;

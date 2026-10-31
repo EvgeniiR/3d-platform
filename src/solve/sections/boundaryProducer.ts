@@ -1,11 +1,8 @@
 /** Exact face-walk algorithms issue boundary certificates; they never choose an area theorem or authorize a source. */
-import { applicationId, factKey, immutable, planeId, stableKey } from '../claim/identity';
-import { factShape } from '../claim/factShape';
+import { canonicalLine, planeId, stableKey } from '../claim/identity';
 import { definitionParents } from '../claim/truth';
-import type { Application, Claim, EvidenceRef, RuleBinding, RuleRegistry, RuleSpec, RuleView, Triple } from '../claim/types';
+import type { ProofSnapshot, RuleRegistry, Triple } from '../claim/types';
 import { sectionNativeFaces } from '../rules/sectionIncidence';
-import { bindSourceDeclarationPlanes } from '../rules/definitionBoxPrism';
-import type { CheckedFragmentData } from '../claim/checkedFragments';
 import type { OrdinaryCertificateProducer } from '../claim/ordinaryFamilyTypes';
 import type { PreparedSectionSource } from './prepare';
 import type { SectionPlanRecipe, SectionPlanner } from './types';
@@ -19,6 +16,8 @@ import { parallelFaceSectionCorners } from './parallelFaceSectionStrategies';
 import { cubeParallelReferenceCorners, pyramidMidpointDiagonalCorners } from './cornerStrategies';
 import { tetrahedronMidpointSectionCorners } from './tetrahedronMidpointSectionStrategies';
 import { hexagonalPrismSectionCorners } from './hexagonalPrismSectionStrategies';
+import { sectionMeasureFragments } from './measureProducer';
+import { Derivation } from './derivation';
 
 /** These are finite construction algorithms only; metric continuations and the old area/kind planners are absent. */
 const boundaryAlgorithms: readonly SectionPlanner[] = [
@@ -33,13 +32,13 @@ const boundaryAlgorithms: readonly SectionPlanner[] = [
   pyramidMidpointDiagonalCorners,
 ];
 
-function boundaryFragment(
+export function deriveRecipe(
   source: PreparedSectionSource,
   proposed: SectionPlanRecipe,
-  current: Parameters<typeof authenticateSectionArgumentSnapshot>[0]['base'],
+  current: ProofSnapshot,
   registry: RuleRegistry,
   spend: () => boolean,
-): CheckedFragmentData | null {
+): Derivation | null {
   const auxiliaries = {
     ...proposed.auxiliaries,
     ...Object.fromEntries(Object.entries(current.points).filter(([, point]) => point.origin === 'auxiliary')),
@@ -50,6 +49,10 @@ function boundaryFragment(
     if (retained && stableKey(retained) !== stableKey(role)) return null;
     roles.set(role.point, role);
   }
+  // The session's snapshot carries one corner per edge: a proposal that puts another point on an edge the session has already
+  // given a corner to is an alternative to the construction the session adopted, not an extension of it.
+  const edgeKey = (edge: readonly [string, string]) => stableKey(canonicalLine(edge));
+  if (new Set([...roles.values()].map((role) => edgeKey(role.edge))).size !== roles.size) return null;
   const freshSource = current.admission
     ? { ...source, base: current, scene: current.admission.scene, selected: [...current.admission.selected] }
     : source;
@@ -68,83 +71,11 @@ function boundaryFragment(
     sourcePoints: current.admission?.selected,
   });
   if (!snapshot) return null;
-  const facts = new Map<string, { readonly claim: Claim; readonly ref: EvidenceRef }>(),
-    applications: Application[] = [];
+  const derivation = new Derivation(snapshot, registry, spend);
   for (const demand of proposed.demands) {
-    if (!spend()) return null;
-    const binding: RuleBinding = bindSourceDeclarationPlanes(snapshot, demand.binding);
-    const rule: RuleSpec | undefined = registry.find((candidate) => candidate.id === binding.kind);
-    let premises = demand.facts.map((pattern) => facts.get(factShape(pattern)));
-    if (!rule || premises.some((premise) => !premise)) return null;
-    let checked = rule.check(
-      snapshot,
-      binding,
-      premises.map((premise) => premise!.claim),
-    );
-    if (!checked) {
-      // The algorithm proposes roles, not an ordered hypothesis schema. The original theorem package selects that order.
-      const available = new Map([...facts.values()].map((fact) => [fact.ref.fact, fact]));
-      const entries = [...available.values()].map(({ claim, ref }) => ({ claim, key: ref.fact }));
-      const view: RuleView = {
-        snapshot,
-        facts: entries,
-        byKey: new Map(entries.map((entry) => [entry.key, entry])),
-        requestedBindings: [binding],
-        spend,
-      };
-      const proposals = rule.boundDiscovery?.propose(view, binding) ?? rule.propose(view);
-      for (const candidate of proposals) {
-        if (!spend()) return null;
-        if (stableKey(candidate.binding) !== stableKey(binding)) continue;
-        const selected = candidate.premises.map((key) => available.get(key));
-        if (selected.some((premise) => !premise)) continue;
-        const result = rule.check(
-          snapshot,
-          binding,
-          selected.map((premise) => premise!.claim),
-        );
-        if (result) {
-          premises = selected;
-          checked = result;
-          break;
-        }
-      }
-    }
-    if (!checked) return null;
-    const data = immutable({
-      snapshot: snapshot.id,
-      rule: rule.id,
-      revision: rule.revision,
-      binding,
-      premises: premises.map((premise) => premise!.ref),
-      ...checked,
-    });
-    const application = immutable({ ...data, id: applicationId(data) });
-    applications.push(application);
-    for (const [output, claim] of application.outputs.entries()) {
-      if (!spend()) return null;
-      const shape = factShape(claim);
-      if (!facts.has(shape)) facts.set(shape, { claim, ref: { app: application.id, output, fact: factKey(claim) } });
-    }
+    if (!spend() || !derivation.demand(demand)) return null;
   }
-  const boundary = facts.get(factShape({ kind: 'section-boundary', plane: source.question.plane, cycle: proposed.cycle }));
-  if (!boundary || boundary.claim.kind !== 'section-boundary') return null;
-  const byId = new Map(applications.map((app) => [app.id, app])),
-    ancestry = new Set<string>();
-  const visit = (ref: EvidenceRef) => {
-    if (ancestry.has(ref.app)) return;
-    const app = byId.get(ref.app);
-    if (!app) throw Error('Boundary certificate has an unknown producer');
-    ancestry.add(ref.app);
-    app.premises.forEach(visit);
-  };
-  visit(boundary.ref);
-  return immutable({
-    snapshot,
-    context: source.context,
-    outputs: [boundary.ref],
-    applications: applications.filter((app) => ancestry.has(app.id)),
-  });
+  return derivation;
 }
 
 export function sectionBoundaryProducer(
@@ -175,9 +106,15 @@ export function sectionBoundaryProducer(
           });
           if (seen.has(key)) continue;
           seen.add(key);
-          const checked = boundaryFragment(source, proposed, view.snapshot(), registry, view.spend);
-          if (checked) yield checked;
-          else yield undefined;
+          const derived = deriveRecipe(source, proposed, view.snapshot(), registry, view.spend);
+          const boundary = derived?.fact({ kind: 'section-boundary', plane: source.question.plane, cycle: proposed.cycle });
+          if (!derived || !boundary || boundary.claim.kind !== 'section-boundary') {
+            yield undefined;
+            continue;
+          }
+          yield derived.fragment(source.context, boundary.ref);
+          // The session resumes this producer only after it has admitted the boundary, so the measure certificates rest on a held boundary.
+          yield* sectionMeasureFragments(source, proposed, derived);
         }
       };
       const general = sourceTraceSectionBoundaries(request, { spend: view.spend });

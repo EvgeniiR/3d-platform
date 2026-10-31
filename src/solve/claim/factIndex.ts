@@ -65,6 +65,8 @@ export function createFactIndex() {
   const shapedSlices = new WeakMap<readonly FactEntry[], ReadonlyMap<string, readonly FactEntry[]>>();
   const buckets = new Map<string, readonly FactEntry[]>();
   const versions = new Map<string, number>();
+  /** Appends per claim kind: a kind slice is current while none of its kinds has changed. */
+  const kindVersions = new Map<string, number>();
   const captures = new Map<string, { readonly versions: string; readonly facts: readonly FactEntry[] }>();
   let epoch = 0;
   let revision: FactRevision = immutable({ added: [] });
@@ -98,6 +100,7 @@ export function createFactIndex() {
         versions.set(shape, (versions.get(shape) ?? 0) + 1);
       }
       for (const entry of fresh) {
+        kindVersions.set(entry.claim.kind, (kindVersions.get(entry.claim.kind) ?? 0) + 1);
         entries.set(entry.key, entry);
         ordered.splice(insertionPoint(ordered, entry.key), 0, entry);
       }
@@ -106,6 +109,24 @@ export function createFactIndex() {
         revision = immutable({ previous: revision, added: fresh });
       }
       return true;
+    },
+    /**
+     * The facts of the given claim kinds in key order. A reader that scans the slice pays for the scan itself, so the
+     * capture is charged only for entries that joined the slice since its previous capture (as the all-facts capture is).
+     */
+    captureKinds(kinds: readonly string[], spend: Spend): readonly FactEntry[] | null {
+      if (!spend('selection')) return null;
+      const sorted = [...new Set(kinds)].sort(compare),
+        key = `kinds:${stableKey(sorted)}`,
+        stamp = sorted.map((kind) => kindVersions.get(kind) ?? 0).join(','),
+        cached = captures.get(key);
+      if (cached?.versions === stamp) return cached.facts;
+      const wanted = new Set(sorted),
+        facts = Object.freeze(ordered.filter((entry) => wanted.has(entry.claim.kind)));
+      for (let i = cached?.facts.length ?? 0; i < facts.length; i++) if (!spend('selection')) return null;
+      keyedSlices.set(facts, new Map(facts.map((entry) => [entry.key, entry])));
+      captures.set(key, { versions: stamp, facts });
+      return facts;
     },
     /** Undefined selects all facts for a conservative raw proposer; [] selects the empty slice. */
     capture(shapes: readonly string[] | undefined, spend: Spend): readonly FactEntry[] | null {

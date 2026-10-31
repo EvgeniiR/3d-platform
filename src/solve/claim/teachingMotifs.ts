@@ -127,6 +127,7 @@ export function relatedTeachingGroups(proof: ReplayedProof, first: readonly Appl
         'section.area-parallel-bases',
         'section.area-perpendicular-diagonals',
         'section.area-parallelogram',
+        'section.area-trapezoid',
         'section.shape',
         'section.rhombus-diagonals',
         'metric.pythagoras',

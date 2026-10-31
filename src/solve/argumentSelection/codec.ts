@@ -32,6 +32,7 @@ const bindings: Readonly<Record<string, Readonly<Record<string, Schema>>>> = {
   'metric.equal-segment': { first: line, second: line },
   'metric.foot-line-lengths': { point: id, a: id, b: id, foot: id },
   'metric.right-triangle-altitude': { at: id, a: id, b: id, foot: id },
+  'metric.altitude-area': { at: id, a: id, b: id, foot: id },
   'metric.isosceles-altitude': { vertex: id, a: id, b: id, midpoint: id },
   'square.centre': { square: [id, 4, 4], centre: id },
   'square.diagonals': { square: [id, 4, 4], centre: id },
@@ -56,6 +57,7 @@ const bindings: Readonly<Record<string, Readonly<Record<string, Schema>>>> = {
   'angle.equilateral': { at: id, a: id, b: id },
   'angle.right-ratio': { at: id, a: id, b: id, right: id },
   'angle.right-tangent': { at: id, a: id, b: id, right: id },
+  'angle.dihedral-half-plane': { edge: line, first: id, second: id, firstSame: id, secondSame: id },
   'angle.linear-dihedral': { edge: line, first: id, second: id, firstFoot: id, secondFoot: id, translated: id },
   'angle.planes': { first: id, second: id, edge: line, firstSide: id, secondSide: id },
 

@@ -3,14 +3,14 @@ import { improvesWitnessRank, searchStateOf } from './schoolProofSearch';
 import type { SchoolProofSearchJob, SchoolProofWitnessRank } from './schoolProofSearchTypes';
 import { selectImprovedWitness } from './schoolProofWitnessSelection';
 
-const rank = (cost: number, signature = 'same-mathematics', objective = 'teaching-work-v5'): SchoolProofWitnessRank => ({
+const rank = (cost: number, signature = 'same-mathematics', objective = 'teaching-work-v6'): SchoolProofWitnessRank => ({
   objective,
   cost,
   signature,
 });
 
 it('counts only strict mathematical-work improvement within one objective regime', () => {
-  const incumbents = new Map([['teaching-work-v5', rank(120)]]);
+  const incumbents = new Map([['teaching-work-v6', rank(120)]]);
   expect(improvesWitnessRank(rank(119), incumbents)).toBe(true);
   expect(improvesWitnessRank(rank(120), incumbents)).toBe(false);
   expect(improvesWitnessRank(rank(121), incumbents)).toBe(false);
@@ -35,7 +35,7 @@ it('starts from the best compatible retained witness separately for each objecti
   const first = searchStateOf(job),
     reversed = searchStateOf({ ...job, incumbents: [...job.incumbents!].reverse() });
   expect([...first.incumbents]).toEqual(expect.arrayContaining([...reversed.incumbents]));
-  expect(first.incumbents.get('teaching-work-v5')?.cost).toBe(120);
+  expect(first.incumbents.get('teaching-work-v6')?.cost).toBe(120);
   expect(improvesWitnessRank(rank(125), first.incumbents)).toBe(false);
   expect(improvesWitnessRank(rank(119), first.incumbents)).toBe(true);
 });

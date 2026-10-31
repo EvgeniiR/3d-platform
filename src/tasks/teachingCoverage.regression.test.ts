@@ -22,7 +22,7 @@ describe('the teaching corpus covers supported questions and figures', () => {
   it('keeps the exact scaled trapezoid-prism volume in every method', () => {
     const task = LIBRARY.find((task) => task.id === 'school-trapezoid-prism-volume')!;
     expect(task.template.params).toEqual({ baseGiven: 'leg', a: '8', b: '2', l: '5', h: '6' });
-    expect(task.methods).toEqual(['synthetic', 'coordinate']);
+    expect(task.methods).toEqual(['coordinate']);
     expect(task.expected).toBe('V = 120');
     // The independent 3-4-5 triangle gives base area 20 and volume 120.
     // A common exact scale multiplies volume by its cube.

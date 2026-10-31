@@ -121,6 +121,10 @@ export function schoolInference(
     const checked = rule.check(snapshot, binding, []);
     if (checked && !checked.introduces.length) checked.outputs.forEach((claim) => zero.add(factShape(claim)));
   }
+  const kinds = new Map<RuleId, readonly Kind[]>(
+    [...selected].map(([rule, entry]) => [rule, entry.reads.length ? [...new Set([...entry.reads, ...EXISTENCE])] : []]),
+  );
+  const readKinds = (rule: RuleId): readonly Kind[] => kinds.get(rule) ?? [];
   const pendingKinds = new Set([...targets].filter(([key]) => !zero.has(key)).map(([, target]) => target.kind));
   return {
     rules: new Map(
@@ -131,9 +135,10 @@ export function schoolInference(
       return outputs === undefined || outputs.some((claim) => targets.has(factShape(claim)) && !zero.has(factShape(claim)));
     },
     inScope,
+    /** Fact kinds a rule's proposer reads; a rule that declares none reads no fact (existence evidence is a premise only of rules with premises). */
+    readKinds,
     reads(rule: RuleId, claim: Claim) {
-      const entry = selected.get(rule);
-      return !!entry && (entry.reads.includes(claim.kind) || EXISTENCE.includes(claim.kind)) && inScope(claim);
+      return readKinds(rule).includes(claim.kind) && inScope(claim);
     },
     sources: Object.entries(snapshot.sources)
       .filter(([, source]) => needed.has(source.claim.kind) && inScope(source.claim))

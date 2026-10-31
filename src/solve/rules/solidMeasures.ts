@@ -82,7 +82,14 @@ export const areaRegularFan = makeRule({
   backwardKinds: ['polygon-area-sq'],
   *backward(view) {
     const goal = view.goal;
-    if (goal.kind !== 'polygon-area-sq' || !view.spend() || !holds(view.snapshot, { kind: 'regular-polygon', cycle: goal.cycle })) return;
+    // The fan of a polygon with six or more sides is its first measure; a triangle or square has shorter ones, kept for later.
+    if (
+      goal.kind !== 'polygon-area-sq' ||
+      goal.cycle.length >= 6 !== (view.early === true) ||
+      !view.spend() ||
+      !holds(view.snapshot, { kind: 'regular-polygon', cycle: goal.cycle })
+    )
+      return;
     const centre = centreId(goal.cycle);
     if (!centre || (goal.cycle.length <= 4 && !view.snapshot.points[centre])) return;
     const binding = { kind: 'area.regular-fan', cycle: goal.cycle, centre } as const;
@@ -94,6 +101,8 @@ export const areaRegularFan = makeRule({
   },
   theorem: {
     inverse: incrementalSolidGeometry,
+    backwardFacts: ['regular-polygon', 'polygon-centre'],
+    backwardEarly: true,
     outputs: (binding) => {
       return [{ kind: 'polygon-area-sq', cycle: binding.cycle }];
     },

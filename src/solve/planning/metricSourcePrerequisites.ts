@@ -191,7 +191,25 @@ export function metricSourcePrerequisites(
     : [];
   const regular = (cycle: Cycle): ClaimPattern => ({ kind: 'regular-polygon', cycle });
   const centre = (point: string, cycle: Cycle): ClaimPattern => ({ kind: 'polygon-centre', point, cycle });
-  const isCentre = (point: string, cycle: Cycle) => holds(snapshot, centre(point, cycle) as Claim);
+  // Per-source lookups: a goal asks for the entries about its own point or segment, never scans the whole source.
+  const centreMemo = new Map<string, boolean>();
+  const isCentre = (point: string, cycle: Cycle) => {
+    const key = `${point}\0${cycle.join('\0')}`;
+    let known = centreMemo.get(key);
+    if (known === undefined) centreMemo.set(key, (known = holds(snapshot, centre(point, cycle) as Claim)));
+    return known;
+  };
+  const anglesByLength = new Map<string, Extract<Claim, { kind: 'angle' }>[]>();
+  for (const angle of sourceAngles) {
+    if (angle.target.kind !== 'rays') continue;
+    const key = factShape(length(angle.target.first, angle.target.second));
+    anglesByLength.set(key, [...(anglesByLength.get(key) ?? []), angle]);
+  }
+  const observedDivisions = new Map<string, Extract<Claim, { kind: 'division' }>[]>();
+  for (const claim of observations)
+    if (claim.kind === 'division') observedDivisions.set(claim.point, [...(observedDivisions.get(claim.point) ?? []), claim]);
+  const divisionsAt = new Map<string, NonNullable<typeof domain.capability>['divisions'][number][]>();
+  for (const division of domain.capability!.divisions) divisionsAt.set(division.point, [...(divisionsAt.get(division.point) ?? []), division]);
   const sourceGeneration = {
     id: 'metric-source-catalogue',
     get examined() {
@@ -254,10 +272,10 @@ export function metricSourcePrerequisites(
             const obligation = equalSegmentObligation(reference, goal.segment, relation);
             if (obligation) yield* emit(obligation.binding, obligation.premises);
           }
-          for (const angle of sourceAngles) {
+          for (const angle of anglesByLength.get(factShape(goal)) ?? []) {
             if (!view.spend()) return;
             const target = angle.target;
-            if (target.kind === 'rays' && factShape(length(target.first, target.second)) === factShape(goal))
+            if (target.kind === 'rays')
               yield* emit({ kind: 'length.cosine', at: target.at, first: target.first, second: target.second }, [
                 length(target.at, target.first),
                 length(target.at, target.second),
@@ -273,9 +291,8 @@ export function metricSourcePrerequisites(
           }
         };
         if (goal.kind === 'on-line' || goal.kind === 'in-plane') {
-          for (const division of observations) {
+          for (const division of observedDivisions.get(goal.point) ?? []) {
             if (!view.spend()) return;
-            if (division.kind !== 'division' || division.point !== goal.point) continue;
             const carrier =
               goal.kind === 'on-line' ? { kind: 'line' as const, line: goal.line } : { kind: 'plane' as const, plane: goal.plane };
             const member = (point: string): ClaimPattern =>
@@ -283,7 +300,8 @@ export function metricSourcePrerequisites(
             if (holds(snapshot, member(division.a) as Claim) && holds(snapshot, member(division.b) as Claim))
               yield* emit({ kind: 'incidence.affine', point: goal.point, carrier }, [division, member(division.a), member(division.b)]);
           }
-          for (const division of divisions((division) => division.point === goal.point)) {
+          for (const division of divisionsAt.get(goal.point) ?? []) {
+            if (!view.spend()) return;
             const parent = radIsZero(division.t) ? division.a : radEq(division.t, RAD_ONE) ? division.b : null;
             if (!parent) continue;
             const carrier =

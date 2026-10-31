@@ -114,6 +114,7 @@ export type {
   ClassVariantSource,
   ClassVariantsPrint,
   StoredClassVariant,
+  PinnedClassVariant,
   ClassVariantsSet,
   ClassVariantsPreservation,
 } from './classVariantsTypes';

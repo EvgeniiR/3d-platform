@@ -19,7 +19,7 @@ import {
   type ClassVariantsTask,
   type ClassVariantsResult,
 } from './classVariants';
-import { newSet, DEFAULT_CLASS_VARIANTS_SETTINGS, storedVariantKey, createVariantCache, storedSetStatus } from './classVariantsSet';
+import { newSet, DEFAULT_CLASS_VARIANTS_SETTINGS, pinnedRow, storedVariantKey, createVariantCache, storedSetStatus } from './classVariantsSet';
 
 type Ready = Extract<ClassVariantsResult, { ok: true }>;
 const fixtures: { task: ClassVariantsTask; generated: Ready }[] = [];
@@ -73,9 +73,11 @@ describe('preserved argument class-series generation', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error(result.code);
     expect(result.tried).toBe(28);
-    expect(result.variants.map((variant) => variant.params.a)).toEqual(['5', '7', '2', '8', '10', '3', '6', '9', '12']);
-    expect(result.variants.map((variant) => variant.balance)).toEqual([...Array(5).fill('strict'), ...Array(4).fill('loose')]);
-    expect(result.stats.argument?.failures).toEqual({ 'harder-arithmetic': 19 });
+    expect(result.variants.map((variant) => variant.params.a)).toEqual(
+      ['5', '7', '2', '8', '10', '11', '13', '14', '16', '17', '3', '6', '9', '12', '15', '18'],
+    );
+    expect(result.variants.map((variant) => variant.balance)).toEqual([...Array(10).fill('strict'), ...Array(6).fill('loose')]);
+    expect(result.stats.argument?.failures).toEqual({ 'harder-arithmetic': 12 });
     expect(progress.every((count, index) => index === 0 || count >= progress[index - 1])).toBe(true);
     const operation = createArgumentOperation();
     const original = reconstructArgument(
@@ -209,7 +211,7 @@ describe('preserved argument class-series generation', () => {
     cache.checked.set(storedVariantKey(variant), variant);
     expect(storedSetStatus(set, set.basis, cache).kind).toBe('ready');
     const changed = { ...variant.argument!, sourceFingerprint: 'different-source' };
-    const altered = { ...set, variants: [{ ...set.variants[0], argument: changed }] };
+    const altered = { ...set, variants: [{ ...set.variants[0], sourceFingerprint: changed.sourceFingerprint }] };
     expect(storedSetStatus(altered, set.basis, cache).kind).toBe('checking');
     const checked = classVariantFromParams({ ...task, preservation: set.preservation }, variant.params, { argument: changed });
     expect(checked.ok).toBe(false);
@@ -228,7 +230,7 @@ describe('preserved argument class-series generation', () => {
       scene: { ...task.scene, points: task.scene.points.map((point) => (point.id === 'A' ? { ...point, name: 'X' } : point)) },
     };
     expect(classVariantsBasis(renamed)).toBe(set.basis);
-    const checked = classVariantFromParams(renamed, set.variants[0].params, { argument: set.variants[0].argument });
+    const checked = classVariantFromParams(renamed, set.variants[0].params, { argument: pinnedRow(set, set.variants[0]).argument });
     expect(checked.ok).toBe(true);
   });
 });

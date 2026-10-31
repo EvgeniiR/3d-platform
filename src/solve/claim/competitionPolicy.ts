@@ -1,6 +1,6 @@
 /** Shared objective enrollment, global value agreement, ranking and publication for every collector. */
 import { observePhase, observeProofEvent } from '../observation';
-import { activeCompetitionScope, competitionIdentity } from './competitionScope';
+import { activeCompetitionScope, activePoolObserver, competitionIdentity } from './competitionScope';
 import { compare, immutable, stableKey } from './identity';
 import { finiteInterruption, finiteReplayInterruption } from './finiteCompetition';
 import { compareProofRank, objectiveRejection } from './ranking';
@@ -330,15 +330,16 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
   );
   // The active scope sees the eligible candidates in final rank order, before any of them is finalized.
   const scope = activeCompetitionScope();
-  if (scope?.collect)
-    scope.collect(
-      poolOf(proved, (attempt) => ({
-        objective: !controlFallback && objective ? objective.id : 'base',
-        cost: score(attempt),
-        signature: signatureOf(attempt),
-      })) as unknown as CompetitionPool,
-      competitionIdentity(request),
-    );
+  const poolWatcher = activePoolObserver();
+  if (scope?.collect || poolWatcher) {
+    const pool = poolOf(proved, (attempt) => ({
+      objective: !controlFallback && objective ? objective.id : 'base',
+      cost: score(attempt),
+      signature: signatureOf(attempt),
+    })) as unknown as CompetitionPool;
+    scope?.collect?.(pool, competitionIdentity(request));
+    poolWatcher?.(pool, competitionIdentity(request));
+  }
   let finalizationAttempts = 0;
   const incomplete: { plan: string; gaps: readonly string[] }[] = [];
   let publishedGaps: { plan: string; gaps: readonly string[] } | undefined;

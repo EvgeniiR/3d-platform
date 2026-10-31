@@ -1,9 +1,10 @@
 /** Mathematical rows are a projection of checked semantic assertions and exact expression operands. */
 import { displayName, escapeName, plainName, radToTex, rootSumValue, rootValue } from '../../math/format';
-import { RAD_ONE, radNeg, radSqrt, radSub } from '../../math/rad';
+import { RAD_ONE, radEq, radFromRat, radIsZero, radNeg, radSign, radSqrt, radSub } from '../../math/rad';
+import { rat } from '../../math/rational';
 import { formatPlane, readPlaneRef } from '../../model/planeRef';
 import { tr } from '../../i18n/messages';
-import { schoolGoalTitle, schoolTheoremLabel } from './schoolProofNames';
+import { regularPolygonLabel, schoolGoalTitle, schoolIntroduction, schoolRuleWeight, schoolTheoremLabel } from './schoolProofNames';
 import { angleFromValue } from '../helpers';
 import { sectionKindLabel } from '../templates/sectionShapes';
 import { polyhedronKindLabel } from '../../geometry/polyhedronKind';
@@ -11,8 +12,15 @@ import { schoolArithmeticQuantityKey, scalarValue } from './arithmeticWork';
 import { stableKey } from './identity';
 import { requireCheckedSemanticExplanation } from './semanticExplanation';
 import type { GraphNamingContext } from './renderGraphTypes';
-import type { CheckedSemanticExplanation, SemanticAssertion, SemanticExplanationGap, SemanticReading } from './semanticExplanationTypes';
-import type { AngleTarget, Claim, EvidenceRef, LineRef } from './types';
+import type {
+  CheckedSemanticExplanation,
+  SemanticAssertion,
+  SemanticExplanationGap,
+  SemanticExplanationNode,
+  SemanticInference,
+  SemanticReading,
+} from './semanticExplanationTypes';
+import type { AngleTarget, Claim, EvidenceRef, LineRef, RuleId } from './types';
 
 export interface SemanticExplanationFragment {
   readonly lines: readonly string[];
@@ -28,7 +36,16 @@ export interface SemanticExplanationFragment {
     readonly basis: string;
     readonly foundational?: true;
     readonly goals: readonly string[];
+    /** The goals that are statements of a relation, and those that name a quantity; the note words them differently. */
+    readonly facts: readonly string[];
+    readonly quantities: readonly string[];
+    /** Every conclusion is bookkeeping the board does not print as a row, so the note does not narrate it either. */
+    readonly bookkeeping: boolean;
   }[];
+  /** Sentences that announce each auxiliary point the paragraph introduces. */
+  readonly introductions: readonly string[];
+  /** The construction claims behind `introductions`, for a title when the step proves nothing else. */
+  readonly introducedClaims: readonly Claim[];
   /** An unsupported display never obtains completeness from its inference owner. */
   readonly obligations: readonly SemanticExplanationGap[];
 }
@@ -61,6 +78,53 @@ const foundational = new Set([
   'construction.parallel-line-intersection',
 ]);
 
+/** The point a construction claim puts on the board, for the kinds a construction title can announce. */
+function introducedPoint(claim: Claim): string | undefined {
+  switch (claim.kind) {
+    case 'foot-line':
+    case 'foot-plane':
+      return claim.foot;
+    case 'line-position':
+      return claim.value === 'intersecting' ? claim.point : undefined;
+    case 'division':
+    case 'on-line':
+    case 'in-plane':
+    case 'polygon-centre':
+    case 'parallelogram-centre':
+    case 'triangle-centroid':
+      return claim.point;
+    default:
+      return undefined;
+  }
+}
+
+/** Rules whose conclusions are the statement itself or a definition: a given, a construction, a body's definition. */
+const statedRule = (rule: string) =>
+  rule === 'source.admit' || rule === 'inverse.volume-source' || rule.startsWith('definition.') || rule.startsWith('construction.');
+
+/**
+ * Whether the board leaves this conclusion out of the rows of its paragraph. A given, a definition and a construction
+ * state their scalar values in the problem or the construction; incidence, definition and construction facts are not
+ * lines a teacher writes (a side fact is a phrase of the step that uses it). A derived scalar and the root are always
+ * printed. The assertion stays in the checked paragraph: only its row is omitted.
+ */
+export function isBookkeepingAssertion(
+  assertion: SemanticAssertion,
+  inference: Pick<SemanticInference, 'rule'> | undefined,
+  root?: EvidenceRef,
+): boolean {
+  if (!inference) return false;
+  if (root && stableKey([assertion.evidence.app, assertion.evidence.output]) === stableKey([root.app, root.output])) return false;
+  if (statedRule(inference.rule)) return true;
+  return assertion.reading === 'predicate' && (foundational.has(inference.rule) || schoolRuleWeight(inference.rule as RuleId) === 0);
+}
+
+/** The assertions of a paragraph a reader sees as rows, before the fallback for a paragraph made only of bookkeeping. */
+export function mainAssertions(node: SemanticExplanationNode, root?: EvidenceRef): readonly SemanticAssertion[] {
+  const rules = new Map(node.inferences.map((inference) => [inference.owner, inference]));
+  return node.assertions.filter((assertion) => !isBookkeepingAssertion(assertion, rules.get(assertion.evidence.app), root));
+}
+
 /** Render one checked mathematical paragraph; locale and allocated names do not alter its semantics. */
 export function renderSemanticExplanationNode(
   checked: CheckedSemanticExplanation,
@@ -71,16 +135,71 @@ export function renderSemanticExplanationNode(
   reservedSymbols: readonly string[] = [],
 ): SemanticExplanationFragment {
   requireCheckedSemanticExplanation(checked);
+  return budgetSemanticNode(checked, nodeId, naming, grouped, rootEvidence, reservedSymbols);
+}
+
+/**
+ * The same rows for a paragraph of a proposal that has not been checked yet. Packing asks only how much a candidate
+ * paragraph writes; nothing it returns is published, and the packed partition is then checked and rendered by
+ * `renderSemanticExplanationNode`.
+ */
+export function budgetSemanticNode(
+  checked: Pick<CheckedSemanticExplanation, 'nodes' | 'expressions'>,
+  nodeId: string,
+  naming: GraphNamingContext,
+  grouped = false,
+  rootEvidence?: EvidenceRef,
+  reservedSymbols: readonly string[] = [],
+): SemanticExplanationFragment {
+  const node = checked.nodes.find((entry) => entry.id === nodeId);
+  // A paragraph made only of bookkeeping prints it: a step is never an empty board.
+  const showBookkeeping = !!node && mainAssertions(node, rootEvidence).length === 0;
+  return renderNodeRows(checked, nodeId, naming, grouped, rootEvidence, reservedSymbols, showBookkeeping).fragment;
+}
+
+function renderNodeRows(
+  checked: Pick<CheckedSemanticExplanation, 'nodes' | 'expressions'>,
+  nodeId: string,
+  naming: GraphNamingContext,
+  grouped: boolean,
+  rootEvidence: EvidenceRef | undefined,
+  reservedSymbols: readonly string[],
+  showBookkeeping: boolean,
+): { readonly fragment: SemanticExplanationFragment; readonly lines: readonly string[]; readonly omitted: boolean } {
   const node = checked.nodes.find((entry) => entry.id === nodeId);
   if (!node) throw Error('Semantic explanation renderer: unknown checked paragraph');
   const evidenceKey = (evidence: EvidenceRef) => stableKey([evidence.app, evidence.output]);
+  /** The angles the paragraphs speak of: the root one is φ, any other is named by its own points (cos ∠AMC), never by a letter. */
   const angles = new Map<string, string>();
-  for (const assertion of checked.nodes.flatMap((entry) => entry.assertions))
-    if (assertion.claim.kind === 'angle')
-      angles.set(
-        evidenceKey(assertion.evidence),
-        rootEvidence && evidenceKey(assertion.evidence) === evidenceKey(rootEvidence) ? '\\varphi' : `\\theta_{${angles.size + 1}}`,
-      );
+  const angleTargets = new Map<string, AngleTarget>();
+  // A dihedral angle read off its linear angle, or off another point of its half-plane, is that angle: it has no symbol or rows
+  // of its own, and the angle it equals stands for it.
+  const sameAngle = new Map<string, string>();
+  for (const inference of checked.nodes.flatMap((entry) => entry.inferences)) {
+    const kind = inference.binding.kind;
+    if (kind !== 'angle.linear-dihedral' && kind !== 'angle.dihedral-half-plane' && kind !== 'angle.planes') continue;
+    const premise = inference.premises.find((entry) => entry.claim.kind === 'angle');
+    // The angle between planes is the acute one: it is the dihedral angle only where that is not obtuse.
+    if (kind === 'angle.planes' && !(premise?.claim.kind === 'angle' && premise.claim.value.cosSign >= 0)) continue;
+    if (premise && inference.conclusions.length === 1) sameAngle.set(evidenceKey(inference.conclusions[0]), evidenceKey(premise.evidence));
+  }
+  const baseAngle = (key: string): string => (sameAngle.has(key) ? baseAngle(sameAngle.get(key)!) : key);
+  const isRootAngle = (evidence: EvidenceRef) => !!rootEvidence && evidenceKey(evidence) === evidenceKey(rootEvidence);
+  const angleAssertions = checked.nodes.flatMap((entry) => entry.assertions).filter((assertion) => assertion.claim.kind === 'angle');
+  for (const assertion of angleAssertions)
+    if (!sameAngle.has(evidenceKey(assertion.evidence)) || isRootAngle(assertion.evidence)) {
+      angles.set(evidenceKey(assertion.evidence), isRootAngle(assertion.evidence) ? '\\varphi' : '');
+      if (assertion.claim.kind === 'angle' && !isRootAngle(assertion.evidence))
+        angleTargets.set(evidenceKey(assertion.evidence), assertion.claim.target);
+    }
+  for (const assertion of angleAssertions) {
+    const key = evidenceKey(assertion.evidence);
+    if (!angles.has(key) && angles.has(baseAngle(key))) {
+      angles.set(key, angles.get(baseAngle(key))!);
+      const target = angleTargets.get(baseAngle(key));
+      if (target) angleTargets.set(key, target);
+    }
+  }
   const expressions = new Map(checked.expressions.map((expression) => [expression.id, expression]));
   const claims = checked.nodes.flatMap((entry) => [...entry.assertions, ...entry.inferences.flatMap((inference) => inference.premises)]);
   const byEvidence = new Map(claims.map((assertion) => [evidenceKey(assertion.evidence), assertion]));
@@ -106,6 +225,7 @@ export function renderSemanticExplanationNode(
     obligations: SemanticExplanationGap[] = [],
     justifications: SemanticExplanationFragment['justifications'][number][] = [],
     aliases: SemanticExplanationFragment['aliases'][number][] = [];
+  let omitted = false;
   const add = (row: string) => {
     if (!lines.includes(row)) lines.push(row);
   };
@@ -113,7 +233,10 @@ export function renderSemanticExplanationNode(
     string,
     { readonly index: number; readonly members: string[]; readonly carrier: string; readonly relation: string }
   >();
-  const commonComputations = new Map<string, { readonly index: number; readonly symbols: string[]; readonly tail: string }>();
+  const commonComputations = new Map<
+    string,
+    { readonly index: number; readonly symbols: string[]; readonly tail: string; readonly roots: string[]; readonly rootValue?: string }
+  >();
   const incidence = (key: string, member: string, relation: string, carrier: string) => {
     let row = incidenceRows.get(key);
     if (!row) {
@@ -165,6 +288,15 @@ export function renderSemanticExplanationNode(
     };
     return { tex, plain, line, plane, plainPlane, polygon, vector, angle };
   };
+  /** The theorem's name; the length of a median is its own formula, not the general cevian one. */
+  const theoremBasis = (inference: SemanticInference): string | undefined => {
+    if (
+      inference.binding.kind === 'metric.affine-length' &&
+      inference.premises.some((premise) => premise.claim.kind === 'division' && radEq(premise.claim.t, radFromRat(rat(1, 2))))
+    )
+      return tr('по формуле длины медианы');
+    return schoolTheoremLabel(inference.binding.kind);
+  };
   const conciseGoal = (claim: Claim, names: ReturnType<typeof pointNames>): string | undefined => {
     const line = (value: LineRef) => names.plain(value),
       plane = (id: string) => `(${names.plainPlane(id)})`;
@@ -194,9 +326,12 @@ export function renderSemanticExplanationNode(
     }
   };
   let activeNaming = naming;
+  const angleSymbol = (key: string): string | undefined => {
+    const target = angleTargets.get(key);
+    return target ? pointNames(activeNaming).angle(target) : angles.get(key);
+  };
   const reserved = new Set(reservedSymbols.flatMap((name) => [plainName(name), displayName(name), escapeName(name)]));
   const inferences = new Map(checked.nodes.flatMap((entry) => entry.inferences).map((inference) => [inference.owner, inference]));
-  const inradii = new Map<string, string>();
   let radiusSerial = 0;
   const allocateRadius = () => {
     let symbol: string;
@@ -208,19 +343,6 @@ export function renderSemanticExplanationNode(
     );
     return symbol;
   };
-  for (const inference of inferences.values()) {
-    const binding = inference.binding;
-    const radius =
-      binding.kind === 'regular.radius' && binding.sideMidpoint
-        ? [binding.centre, binding.sideMidpoint]
-        : binding.kind === 'square.midpoint-radius'
-          ? [binding.centre, binding.midpoint]
-          : undefined;
-    if (!radius) continue;
-    const key = stableKey(radius.sort());
-    if (inradii.has(key)) continue;
-    inradii.set(key, allocateRadius());
-  }
   const quantity = (assertion: SemanticAssertion, reading = assertion.reading): DisplayQuantity => {
     const c = assertion.claim,
       names = pointNames(activeNaming),
@@ -229,16 +351,10 @@ export function renderSemanticExplanationNode(
       return { symbol: `S_{${polygon(c.vertices)}}`, value: rootSumValue(c.terms).tex };
     const raw = scalarValue(c);
     if (!raw) throw new UnsupportedDisplay('The assertion has no supported scalar quantity');
-    let symbol: string, radiusSymbol: string | undefined;
+    let symbol: string;
     switch (c.kind) {
       case 'length-sq':
         symbol = line(c.segment);
-        radiusSymbol = inradii.get(stableKey([...c.segment].sort()));
-        if (radiusSymbol) {
-          if (node.assertions.some((entry) => evidenceKey(entry.evidence) === evidenceKey(assertion.evidence)))
-            add(`${radiusSymbol}^{2}=\\left(${symbol}\\right)^2`);
-          symbol = radiusSymbol;
-        }
         break;
       case 'triangle-area-sq':
         symbol = `S_{${polygon(c.triangle)}}`;
@@ -279,7 +395,7 @@ export function renderSemanticExplanationNode(
         symbol = `k_{${polygon(c.first)},${polygon(c.second)}}`;
         break;
       case 'angle': {
-        const theta = angles.get(evidenceKey(assertion.evidence));
+        const theta = angleSymbol(evidenceKey(assertion.evidence));
         if (!theta) throw new UnsupportedDisplay('The angle has no checked display identity');
         if (reading === 'cos-squared' || reading === 'angle') return { symbol: `\\cos^2${theta}`, value: radToTex(c.value.cosSquared) };
         if (reading === 'cosine') {
@@ -311,7 +427,7 @@ export function renderSemanticExplanationNode(
         throw new UnsupportedDisplay('The scalar quantity has no supported mathematical notation');
     }
     if (reading === 'positive-root') return { symbol, value: rootValue(raw).tex };
-    if (reading === 'squared') return { symbol: radiusSymbol ? `${radiusSymbol}^{2}` : `\\left(${symbol}\\right)^2`, value: radToTex(raw) };
+    if (reading === 'squared') return { symbol: `\\left(${symbol}\\right)^2`, value: radToTex(raw) };
     if (reading === 'scalar') return { symbol, value: radToTex(raw) };
     throw new UnsupportedDisplay('The quantity reading is not supported');
   };
@@ -406,11 +522,11 @@ export function renderSemanticExplanationNode(
         add(`${tex(c.triangle[2])}\\notin ${line([c.triangle[0], c.triangle[1]])}`);
         return;
       case 'foot-line':
-        add(`${tex(c.foot)}\\in ${line(c.line)}`);
+        tex(c.foot);
         add(`${line([c.point, c.foot])}\\perp ${line(c.line)}`);
         return;
       case 'foot-plane':
-        add(`${tex(c.foot)}\\in ${plane(c.plane)}`);
+        tex(c.foot);
         add(`${line([c.point, c.foot])}\\perp ${plane(c.plane)}`);
         return;
       case 'equal-plane-distances':
@@ -426,7 +542,7 @@ export function renderSemanticExplanationNode(
         add(`${c.segments.map(line).join('\\cap ')}=${tex(c.point)}`);
         return;
       case 'regular-polygon':
-        add(`${polygon(c.cycle)}\\text{ — ${sectionKindLabel('regular-polygon')}}`);
+        add(`${polygon(c.cycle)}\\text{ — ${regularPolygonLabel(c.cycle.length)}}`);
         return;
       case 'polygon-centre':
       case 'parallelogram-centre':
@@ -463,16 +579,79 @@ export function renderSemanticExplanationNode(
     readonly tex: string;
     readonly precedence: number;
     readonly summands: number;
+    /** The signed terms of a sum or difference, so that a long one wraps between its terms instead of being abbreviated. */
+    readonly terms?: readonly { readonly tex: string; readonly summands: number }[];
+    /** The constant 0 or 1 that the expression is made of: it writes nothing in a product, a quotient or a sum. */
+    readonly neutral?: '0' | '1';
+    /** A number with a coefficient such as 2\sqrt{3}: a product, so a power of it needs brackets. */
+    readonly coefficient?: true;
   }
+  const termsOf = (view: ExpressionView) => view.terms ?? [{ tex: view.tex, summands: view.summands }];
   const atom = (tex: string): ExpressionView => ({ tex, precedence: 4, summands: 1 });
+  /** A printed value substituted for a quantity keeps the shape it was written in: 12+8\sqrt{2} is a sum, whatever it is the value of. */
+  const valueView = (tex: string): ExpressionView => {
+    let depth = 0,
+      signs = 0,
+      coefficient = false;
+    for (const [at, char] of [...tex].entries()) {
+      if ('{('.includes(char)) depth++;
+      else if ('})'.includes(char)) depth--;
+      else if (depth === 0 && at > 0 && '+-'.includes(char)) signs++;
+      else if (depth === 0 && at > 0 && char === '\\' && /[0-9}]/.test(tex[at - 1]) && !tex.startsWith('\\left', at)) coefficient = true;
+    }
+    if (signs > 0) return { tex, precedence: 1, summands: signs + 1 };
+    return coefficient ? { ...atom(tex), coefficient: true } : atom(tex);
+  };
+  /** The value as an operand of an operation of this precedence: bracketed when it binds more loosely. */
+  const group = (value: ExpressionView, precedence: number, equal = false) =>
+    value.precedence < precedence ||
+    (equal && value.precedence === precedence) ||
+    value.tex.startsWith('-') ||
+    (precedence === 3 && (value.coefficient || value.tex.includes('^') || value.tex.startsWith('\\dfrac')))
+      ? `\\left(${value.tex}\\right)`
+      : value.tex;
   const aliasNames = new Map<number, string>();
+  // An abbreviation is a letter of the lesson, not a serial number: t, u, v, w, then t₁, u₁, …
+  const ALIAS_LETTERS = ['t', 'u', 'v', 'w'];
   let aliasSerial = 0;
-  for (const entry of checked.expressions) {
+  // The position of a foot on its line is abbreviated by the ratio it is: the division of the line at the foot, not a letter.
+  const footRatioName = (id: number): string | undefined => {
+    const entry = expressions.get(id);
+    if (entry?.kind !== 'operation' || entry.operation !== 'divide') return undefined;
+    for (const inference of node.inferences) {
+      const binding = inference.binding;
+      if (binding.kind !== 'metric.foot-line-lengths') continue;
+      const reachable = new Set<number>();
+      const visit = (at: number) => {
+        const next = expressions.get(at);
+        if (!next || reachable.has(at)) return;
+        reachable.add(at);
+        if (next.kind === 'operation') next.operands.forEach(visit);
+      };
+      inference.arithmetic.results.forEach((result) => visit(result.expression));
+      if (!reachable.has(id)) continue;
+      const { line } = pointNames(activeNaming);
+      return `\\dfrac{\\overline{${line([binding.a, binding.foot])}}}{\\overline{${line([binding.a, binding.b])}}}`;
+    }
+    return undefined;
+  };
+  const aliasName = (id: number): string => {
+    const known = aliasNames.get(id);
+    if (known) return known;
+    const stated = footRatioName(id);
+    if (stated) {
+      aliasNames.set(id, stated);
+      return stated;
+    }
     let name: string;
-    do name = `q${++aliasSerial}`;
-    while (reserved.has(name) || reserved.has(displayName(name)) || reserved.has(escapeName(name)));
-    aliasNames.set(entry.id, escapeName(name));
-  }
+    do {
+      const letter = ALIAS_LETTERS[aliasSerial % ALIAS_LETTERS.length],
+        round = Math.floor(aliasSerial++ / ALIAS_LETTERS.length);
+      name = round === 0 ? letter : `${letter}${round}`;
+    } while (reserved.has(name) || reserved.has(displayName(name)) || reserved.has(escapeName(name)));
+    aliasNames.set(id, escapeName(name));
+    return aliasNames.get(id)!;
+  };
   const namedAliases = new Set<number>();
   for (const inference of inferences.values())
     for (const intermediate of inference.arithmetic.namedIntermediates ?? []) {
@@ -496,9 +675,9 @@ export function renderSemanticExplanationNode(
     const node = expressions.get(id);
     if (!node || active.has(id)) throw new UnsupportedDisplay('The scalar expression is unavailable or cyclic');
     if (retainedAliases.has(id) && expanding !== id) {
-      if (mode === 'symbol') return atom(aliasNames.get(id)!);
+      if (mode === 'symbol') return atom(aliasName(id));
       if (!node.value) throw new UnsupportedDisplay('The scalar abbreviation has no supported exact value');
-      return atom(radToTex(node.value));
+      return valueView(radToTex(node.value));
     }
     if (node.kind === 'quantity') {
       if (node.source) {
@@ -508,7 +687,7 @@ export function renderSemanticExplanationNode(
         notes.push(tr('{{0}} — апофема исходной пирамиды.', [symbol.plain]));
         if (!node.value) throw new UnsupportedDisplay('The original apothem has no exact squared value');
         add(`${symbol.tex}^{2}=${radToTex(node.value)}`);
-        return atom(mode === 'symbol' ? `${symbol.tex}^{2}` : radToTex(node.value));
+        return mode === 'symbol' ? atom(`${symbol.tex}^{2}`) : valueView(radToTex(node.value));
       }
       if (node.evidence) {
         const assertion = byEvidence.get(evidenceKey(node.evidence));
@@ -523,38 +702,88 @@ export function renderSemanticExplanationNode(
                 ? 'squared'
                 : 'scalar';
         const formatted = quantity(assertion, reading);
-        return atom(mode === 'symbol' ? formatted.symbol : formatted.value);
+        return mode === 'symbol' ? atom(formatted.symbol) : valueView(formatted.value);
       }
       const candidates = quantities.get(node.quantity);
       if (candidates?.size === 1) {
         const claim = candidates.values().next().value!;
         const formatted = quantity(claim.assertion, claim.reading);
-        return atom(mode === 'symbol' ? formatted.symbol : formatted.value);
+        return mode === 'symbol' ? atom(formatted.symbol) : valueView(formatted.value);
       }
       if (candidates && candidates.size > 1) throw new UnsupportedDisplay('The scalar operand requires its concrete producer');
-      if (node.quantity.startsWith('constant:') && node.value) return atom(radToTex(node.value));
+      if (node.quantity.startsWith('constant:') && node.value) {
+        const tex = radToTex(node.value);
+        return tex === '0' || tex === '1' ? { ...atom(tex), neutral: tex } : valueView(tex);
+      }
       throw new UnsupportedDisplay('The scalar operand has no displayed semantic quantity');
+    }
+    // The positive root of a measured square is that measure itself, written as AB or S, not as the root of its square.
+    if (node.operation === 'root' && !retainedAliases.has(node.operands[0])) {
+      const operand = expressions.get(node.operands[0]);
+      const assertion =
+        operand?.kind === 'quantity' && operand.evidence && !operand.source ? byEvidence.get(evidenceKey(operand.evidence)) : undefined;
+      if (
+        assertion &&
+        stableKey(assertion.evidence) === stableKey(operand!.kind === 'quantity' ? operand!.evidence : null) &&
+        assertion.claim.kind.endsWith('-sq')
+      ) {
+        const formatted = quantity(assertion, 'positive-root');
+        if (mode === 'symbol') return atom(formatted.symbol);
+        return valueView(formatted.value);
+      }
+    }
+    // The positive root of the squared cosine of an acute angle is its cosine, written cos θ.
+    if (node.operation === 'root' && !retainedAliases.has(node.operands[0])) {
+      const operand = expressions.get(node.operands[0]);
+      const stated =
+        operand?.kind === 'quantity' && operand.evidence && !operand.source ? byEvidence.get(evidenceKey(operand.evidence)) : undefined;
+      if (stated?.claim.kind === 'angle' && stated.claim.value.cosSign > 0 && angles.has(evidenceKey(stated.evidence))) {
+        const cosine = quantity(stated, 'cosine');
+        return mode === 'symbol' ? atom(cosine.symbol) : valueView(cosine.value);
+      }
     }
     active.add(id);
     const operands = node.operands.map((operand) => expressionView(operand, mode, expanding, active));
     active.delete(id);
     const [a, b] = operands;
-    const group = (value: ExpressionView, precedence: number, equal = false) =>
-      value.precedence < precedence ||
-      (equal && value.precedence === precedence) ||
-      value.tex.startsWith('-') ||
-      (precedence === 3 && value.tex.includes('^'))
-        ? `\\left(${value.tex}\\right)`
-        : value.tex;
+    // A neutral constant writes nothing: 1·x, x:1, x + 0 and x − 0 are x, and 0 − x is −x.
+    const neutral = (operation: string): ExpressionView | undefined => {
+      if (operation === 'multiply') return a.neutral === '1' ? b : b.neutral === '1' ? a : undefined;
+      if (operation === 'divide') return b.neutral === '1' ? a : undefined;
+      if (operation === 'add') return a.neutral === '0' ? b : b.neutral === '0' ? a : undefined;
+      if (operation === 'subtract') return b.neutral === '0' ? a : undefined;
+      return undefined;
+    };
+    const unchanged = neutral(node.operation);
+    if (unchanged) return unchanged;
+    if (node.operation === 'subtract' && a.neutral === '0') {
+      if (b.summands === 1 && b.tex.startsWith('-')) return { ...atom(b.tex.slice(1)), precedence: b.precedence };
+      return { tex: `-${b.precedence < 2 ? `\\left(${b.tex}\\right)` : b.tex}`, precedence: 1, summands: b.summands };
+    }
     const binary = (tex: string, precedence: number): ExpressionView => ({ tex, precedence, summands: a.summands + b.summands - 1 });
     switch (node.operation) {
       case 'add':
-        return { tex: `${a.tex}+${b.tex}`, precedence: 1, summands: a.summands + b.summands };
-      case 'subtract':
-        return { tex: `${a.tex}-${group(b, 1, true)}`, precedence: 1, summands: a.summands + b.summands };
+        return {
+          tex: `${a.tex}+${b.tex}`,
+          precedence: 1,
+          summands: a.summands + b.summands,
+          terms: [...termsOf(a), ...termsOf(b).map((term, at) => (at === 0 ? { ...term, tex: `+${term.tex}` } : term))],
+        };
+      case 'subtract': {
+        const subtrahend = group(b, 1, true);
+        return {
+          tex: `${a.tex}-${subtrahend}`,
+          precedence: 1,
+          summands: a.summands + b.summands,
+          terms: [...termsOf(a), { tex: `-${subtrahend}`, summands: b.summands }],
+        };
+      }
       case 'multiply':
         return binary(`${group(a, 2)}\\cdot ${group(b, 2)}`, 2);
       case 'divide':
+        // A sum over a product is a stacked fraction: it reads as one term, not as the sum it contains.
+        if (a.summands >= 2 && a.summands <= 4 && b.summands <= 2 && (a.precedence === 1 || a.precedence === 3))
+          return { tex: `\\dfrac{${a.tex}}{${b.tex}}`, precedence: 2, summands: 2 };
         return binary(`${group(a, 2, true)}:${group(b, 2, true)}`, 2);
       case 'square':
         return { tex: `${group(a, 3, true)}^2`, precedence: 3, summands: a.summands };
@@ -581,10 +810,49 @@ export function renderSemanticExplanationNode(
     visit(root);
     return [...found];
   };
+  /** The terms of a long sum laid out in rows of at most two summands, or undefined when a term alone is too long. */
+  const wrapRows = (view: ExpressionView): string[] | undefined => {
+    const terms = view.terms;
+    if (!terms || terms.length < 2) return undefined;
+    const rows: { text: string; summands: number }[] = [];
+    for (const term of terms) {
+      if (term.summands > 2 || visibleLength(term.tex) > 72) return undefined;
+      const row = rows.at(-1);
+      if (row && row.summands + term.summands <= 2 && visibleLength(row.text + term.tex) <= 48) {
+        row.text += term.tex;
+        row.summands += term.summands;
+      } else rows.push({ text: term.tex, summands: term.summands });
+    }
+    return rows.map((row) => row.text);
+  };
+  const wide = (view: ExpressionView) => view.summands > 2 || visibleLength(view.tex) > 65;
+  const wrappable = (root: number): boolean => {
+    for (const mode of ['symbol', 'substitution'] as const) if (!wrapRows(expressionView(root, mode, root))) return false;
+    return true;
+  };
+  /** A long sum divided by a whole number is written as the equality of the multiplied side (Heron: 16·S² = …). */
+  const lifted = (root: number): { readonly numerator: number; readonly divisor: string; readonly total: string } | undefined => {
+    const entry = expressions.get(root);
+    if (!entry || entry.kind !== 'operation' || entry.operation !== 'divide' || retainedAliases.has(root)) return undefined;
+    const numerator = expressions.get(entry.operands[0]),
+      divisor = expressions.get(entry.operands[1]);
+    if (!numerator?.value || numerator.kind !== 'operation' || retainedAliases.has(numerator.id)) return undefined;
+    if (divisor?.kind !== 'quantity' || !divisor.quantity.startsWith('constant:') || !divisor.value) return undefined;
+    const factor = radToTex(divisor.value);
+    return /^\d+$/.test(factor) ? { numerator: numerator.id, divisor: factor, total: radToTex(numerator.value) } : undefined;
+  };
+  const liftable = (root: number): boolean => {
+    const lift = lifted(root);
+    return !!lift && wrappable(lift.numerator);
+  };
+  const aligned = (lhs: string, rows: readonly string[], tail = '') =>
+    `\\begin{aligned}${lhs}&=${rows.join('\\\\&\\quad')}${tail}\\end{aligned}`;
   const lowerExpression = (root: number): void => {
     for (;;) {
       const view = expressionView(root, 'symbol', root);
       if (view.summands <= 2 && visibleLength(view.tex) <= 65) return;
+      // A sum of products reads as one formula wrapped between its terms; an abbreviation is the last resort.
+      if (liftable(root) || wrappable(root)) return;
       const candidates = descendants(root)
         .flatMap((id) => {
           const entry = expressions.get(id)!;
@@ -603,15 +871,88 @@ export function renderSemanticExplanationNode(
       const entry = expressions.get(selected.id)!;
       if (!entry.value) throw new UnsupportedDisplay('The scalar abbreviation has no supported exact value');
       lowerExpression(selected.id);
-      const symbol = aliasNames.get(selected.id)!;
-      add(`${symbol}=${expressionView(selected.id, 'symbol', selected.id).tex}`);
-      const substitution = expressionView(selected.id, 'substitution', selected.id).tex;
-      add(`${symbol}=${substitution}=${radToTex(entry.value)}`);
+      const symbol = aliasName(selected.id);
+      const body = expressionView(selected.id, 'symbol', selected.id),
+        substitution = expressionView(selected.id, 'substitution', selected.id),
+        rows = wide(body) || wide(substitution) ? [wrapRows(body), wrapRows(substitution)] : [];
+      if (rows[0] && rows[1]) {
+        add(aligned(symbol, rows[0]));
+        add(aligned(symbol, rows[1], `=${radToTex(entry.value)}`));
+      } else {
+        add(`${symbol}=${body.tex}`);
+        add(`${symbol}=${substitution.tex}=${radToTex(entry.value)}`);
+      }
       retainedAliases.add(selected.id);
       aliases.push({ symbol, expression: selected.id });
     }
   };
   const expression = (id: number, mode: 'symbol' | 'substitution'): string => expressionView(id, mode).tex;
+  /**
+   * The expression of a measured square read as the measure itself, where it only multiplies and divides: the square of an
+   * area that is a product of squares is the product of the measures, S = S₁ · AO : AE, not S² = S₁² · (AO : AE)².
+   * A sum or a difference stays squared (Pythagoras), so it has no such reading.
+   */
+  const measureView = (id: number, mode: 'symbol' | 'substitution'): ExpressionView | undefined => {
+    const entry = expressions.get(id);
+    if (!entry || retainedAliases.has(id)) return undefined;
+    if (entry.kind === 'quantity') {
+      if (entry.source || !entry.value) return undefined;
+      if (entry.evidence) {
+        const stated = byEvidence.get(evidenceKey(entry.evidence));
+        if (!stated || stableKey(stated.evidence) !== stableKey(entry.evidence) || !stated.claim.kind.endsWith('-sq')) return undefined;
+        const measure = quantity(stated, 'positive-root');
+        return mode === 'symbol' ? atom(measure.symbol) : valueView(measure.value);
+      }
+      const candidates = quantities.get(entry.quantity);
+      if (candidates?.size === 1) {
+        const claim = candidates.values().next().value!;
+        if (!claim.assertion.claim.kind.endsWith('-sq')) return undefined;
+        const measure = quantity(claim.assertion, 'positive-root');
+        return mode === 'symbol' ? atom(measure.symbol) : valueView(measure.value);
+      }
+      if (!entry.quantity.startsWith('constant:')) return undefined;
+      const root = radSqrt(entry.value);
+      return root ? valueView(radToTex(root)) : undefined;
+    }
+    if (entry.operation === 'square') {
+      const base = expressions.get(entry.operands[0]);
+      return base?.value && radSign(base.value) >= 0 ? expressionView(entry.operands[0], mode) : undefined;
+    }
+    if (entry.operation !== 'multiply' && entry.operation !== 'divide') return undefined;
+    const [a, b] = entry.operands.map((operand) => measureView(operand, mode));
+    if (!a || !b) return undefined;
+    return entry.operation === 'multiply'
+      ? { tex: `${group(a, 2)}\\cdot ${group(b, 2)}`, precedence: 2, summands: a.summands + b.summands - 1 }
+      : { tex: `${group(a, 2, true)}:${group(b, 2, true)}`, precedence: 2, summands: a.summands + b.summands - 1 };
+  };
+  // The answer rows of a measured square: the quantity is stated once, as a teacher writes it, not as a square and its root.
+  const isRootSquare = (assertion: SemanticAssertion) =>
+    !!rootEvidence &&
+    evidenceKey(assertion.evidence) === evidenceKey(rootEvidence) &&
+    assertion.reading === 'squared' &&
+    assertion.claim.kind.endsWith('-sq');
+  const rootDisplay = (assertion: SemanticAssertion): DisplayQuantity | undefined => {
+    try {
+      return quantity(assertion, 'positive-root');
+    } catch (error) {
+      if (error instanceof UnsupportedDisplay) return undefined;
+      throw error;
+    }
+  };
+  /** A ratio of lengths is the quotient of the two printed lengths: KL/AB = 2/6 = 1/3. */
+  const lengthRatioRow = (assertion: SemanticAssertion): string | undefined => {
+    const entry = assertion.expression === undefined ? undefined : expressions.get(assertion.expression);
+    if (assertion.claim.kind !== 'length-ratio-sq' || entry?.kind !== 'operation' || entry.operation !== 'divide') return undefined;
+    const lengths = entry.operands.map((id) => {
+      const operand = expressions.get(id);
+      const stated =
+        operand?.kind === 'quantity' && operand.evidence && !operand.source ? byEvidence.get(evidenceKey(operand.evidence)) : undefined;
+      return stated?.claim.kind === 'length-sq' ? rootDisplay(stated) : undefined;
+    });
+    const root = rootDisplay(assertion);
+    if (!root || lengths.length !== 2 || !lengths[0] || !lengths[1]) return undefined;
+    return [...new Set([root.symbol, `\\dfrac{${lengths[0].value}}{${lengths[1].value}}`, root.value])].join('=');
+  };
   for (const owner of node.owners) {
     activeNaming = grouped ? naming.forApplication(owner) : naming;
     // Visiting the introduction is required even when a compressed conclusion does not name it again.
@@ -640,8 +981,17 @@ export function renderSemanticExplanationNode(
         .map((ref) => byEvidence.get(evidenceKey(ref)))
         .filter((assertion): assertion is SemanticAssertion => !!assertion);
       const goals = conclusions.map((assertion) => conciseGoal(assertion.claim, names));
-      const basis = schoolTheoremLabel(inference.binding.kind) ?? (inference.source ? tr('По условию') : undefined);
-      if (basis && goals.length && goals.every((goal): goal is string => !!goal))
+      const basis = theoremBasis(inference) ?? (inference.source ? tr('По условию') : undefined);
+      if (basis && goals.length && goals.every((goal): goal is string => !!goal)) {
+        const ofKind = (quantity: boolean) => [
+          ...new Set(
+            goals.filter(
+              (_, at) =>
+                (!!scalarValue(conclusions[at].claim) && !(conclusions[at].claim.kind === 'division' && goals[at]?.includes('—'))) ===
+                quantity,
+            ) as string[],
+          ),
+        ];
         justifications.push({
           owner,
           premises: inference.premises.map((premise) => premise.evidence),
@@ -649,9 +999,12 @@ export function renderSemanticExplanationNode(
           basis,
           ...(foundational.has(inference.binding.kind) ? { foundational: true as const } : {}),
           goals: [...new Set(goals)],
+          facts: ofKind(false),
+          quantities: ofKind(true),
+          bookkeeping: conclusions.every((assertion) => isBookkeepingAssertion(assertion, inference, rootEvidence)),
           text: `${basis}: ${[...new Set(goals)].join('; ')}.`,
         });
-      else if (inference.conclusions.length)
+      } else if (inference.conclusions.length)
         obligations.push({
           kind: 'unsupported',
           node: nodeId,
@@ -659,13 +1012,43 @@ export function renderSemanticExplanationNode(
           detail: 'The theorem justification has no supported mathematical wording',
         });
     }
+    const ruleOf = new Map(node.inferences.map((inference) => [inference.owner, inference]));
     for (const assertion of node.assertions.filter((entry) => entry.evidence.app === owner)) {
+      if (!showBookkeeping && isBookkeepingAssertion(assertion, ruleOf.get(owner), rootEvidence)) {
+        omitted = true;
+        continue;
+      }
+      if (assertion.claim.kind === 'angle' && sameAngle.has(evidenceKey(assertion.evidence)) && !isRootAngle(assertion.evidence)) continue;
+      if (isRootSquare(assertion)) {
+        const root = rootDisplay(assertion);
+        const stated = root && lines.some((row) => row.startsWith(`${root.symbol}=`) && row.endsWith(`=${root.value}`));
+        const ratio = stated ? undefined : lengthRatioRow(assertion);
+        if (stated || ratio) {
+          if (ratio) add(ratio);
+          continue;
+        }
+      }
       try {
         if (assertion.reading === 'predicate') predicate(assertion);
         else {
           if (assertion.claim.kind === 'angle') {
-            const target = pointNames(activeNaming).angle(assertion.claim.target);
-            add(`${angles.get(evidenceKey(assertion.evidence))}=${target}`);
+            const names = pointNames(activeNaming);
+            const base = baseAngle(evidenceKey(assertion.evidence)),
+              linear = base === evidenceKey(assertion.evidence) ? undefined : byEvidence.get(base);
+            // The dihedral angle is its linear angle: φ = ∠(CAB, ABS) = ∠OHS.
+            const equal = linear?.claim.kind === 'angle' ? `=${names.angle(linear.claim.target)}` : '';
+            // Only the angle of the question is given a letter; any other is written by its points where it is used.
+            if (isRootAngle(assertion.evidence)) add(`\\varphi=${names.angle(assertion.claim.target)}${equal}`);
+          }
+          // Perpendicular lines are stated as a right angle, not as cos²φ = 0.
+          if (
+            assertion.claim.kind === 'angle' &&
+            radIsZero(assertion.claim.value.cosSquared) &&
+            (assertion.expression === undefined || expressions.get(assertion.expression)?.kind === 'quantity')
+          ) {
+            const right = quantity(assertion, 'degrees');
+            add(`${right.symbol}=${right.value}`);
+            continue;
           }
           const formatted = quantity(assertion);
           if (assertion.reading === 'surface-sum') {
@@ -687,7 +1070,7 @@ export function renderSemanticExplanationNode(
             let serial = 0;
             let terms = [...groups.values()].map((term) => ({
               symbol: term.count === 1 ? term.symbol : `${term.count}\\cdot ${term.symbol}`,
-              value: term.count === 1 ? term.value : `${term.count}\\cdot ${term.value}`,
+              value: term.count === 1 ? term.value : `${term.count}\\cdot ${group(valueView(term.value), 2)}`,
             }));
             while (terms.length > 2) {
               const [first, second, ...rest] = terms;
@@ -700,33 +1083,107 @@ export function renderSemanticExplanationNode(
             add(`${formatted.symbol}=${terms.map((term) => term.symbol).join('+')}`);
             add(`${formatted.symbol}=${terms.map((term) => term.value).join('+')}`);
           }
-          const equality = [formatted.symbol];
+          // An area or a volume found from other measures is written as the measure: S = S₁ · AO : AE, not S² = S₁² · (AO : AE)².
+          if (
+            assertion.expression !== undefined &&
+            /^(triangle-area|polygon-area|section-area|tetra-volume|solid-volume|polyhedron-volume)-sq$/.test(assertion.claim.kind)
+          ) {
+            const measure = rootDisplay(assertion),
+              symbolic = measureView(assertion.expression, 'symbol'),
+              substituted = measureView(assertion.expression, 'substitution');
+            if (measure && symbolic && substituted && !wide(symbolic) && !wide(substituted)) {
+              const row = [...new Set([measure.symbol, symbolic.tex, substituted.tex, measure.value])].join('=');
+              if (visibleLength(row) <= 100) {
+                add(row);
+                continue;
+              }
+            }
+          }
+          // A long sum is wrapped between its terms and a long sum over a whole number is multiplied out; neither is abbreviated.
+          let written = false,
+            rootStated = false;
           if (assertion.expression !== undefined) {
             lowerExpression(assertion.expression);
-            const symbolic = expression(assertion.expression, 'symbol');
-            if (symbolic !== formatted.symbol) equality.push(symbolic);
-            const substituted = expression(assertion.expression, 'substitution');
-            if (substituted !== formatted.value && substituted !== symbolic) equality.push(substituted);
+            const symbolic = expressionView(assertion.expression, 'symbol'),
+              substituted = expressionView(assertion.expression, 'substitution');
+            const lift = lifted(assertion.expression);
+            if (wide(symbolic) || wide(substituted)) {
+              if (lift && wrappable(lift.numerator)) {
+                const lhs = `${lift.divisor}\\cdot ${formatted.symbol}`;
+                add(aligned(lhs, wrapRows(expressionView(lift.numerator, 'symbol'))!));
+                add(aligned(lhs, wrapRows(expressionView(lift.numerator, 'substitution'))!, `=${lift.total}`));
+                add(`${formatted.symbol}=${lift.total}:${lift.divisor}=${formatted.value}`);
+                written = true;
+              } else if (wrapRows(symbolic) && wrapRows(substituted)) {
+                add(aligned(formatted.symbol, wrapRows(symbolic)!));
+                add(aligned(formatted.symbol, wrapRows(substituted)!, `=${formatted.value}`));
+                written = true;
+              }
+            }
           }
-          equality.push(formatted.value);
-          const commonKey =
-            assertion.expression !== undefined && assertion.claim.kind === 'length-sq'
-              ? stableKey([assertion.expression, assertion.reading, assertion.claim.kind])
-              : undefined;
-          const common = commonKey && commonComputations.get(commonKey);
-          if (common && common.symbols.length < 3) {
-            if (!common.symbols.includes(formatted.symbol)) common.symbols.push(formatted.symbol);
-            lines[common.index] = `${common.symbols.join('=')}=${common.tail}`;
-          } else {
-            const vectorEquality =
-              assertion.claim.kind === 'directed-scale'
-                ? `${pointNames(activeNaming).vector(assertion.claim.first)}=${formatted.value}\\cdot ${pointNames(activeNaming).vector(assertion.claim.second)},\\quad `
-                : '';
-            const row = vectorEquality + equality.join('='),
-              existing = lines.indexOf(row),
-              index = existing < 0 ? lines.length : existing;
-            add(row);
-            if (commonKey) commonComputations.set(commonKey, { index, symbols: [formatted.symbol], tail: equality.slice(1).join('=') });
+          if (!written) {
+            const equality = [formatted.symbol];
+            if (assertion.expression !== undefined) {
+              const symbolic = expression(assertion.expression, 'symbol');
+              if (symbolic !== formatted.symbol) equality.push(symbolic);
+              const substituted = expression(assertion.expression, 'substitution');
+              if (substituted !== formatted.value && substituted !== symbolic) equality.push(substituted);
+            }
+            equality.push(formatted.value);
+            for (let at = equality.length - 1; at > 0; at--) if (equality[at] === equality[at - 1]) equality.splice(at, 1);
+            // A chain of squares that ends in a rational square is the chain of the measures: d = OH = 12/5, not d² = OH² = 144/25.
+            const root = isRootSquare(assertion) ? rootDisplay(assertion) : undefined;
+            const measures = equality.slice(1, -1).map((term) => /^\\left\((.*)\\right\)\^2$/.exec(term)?.[1]);
+            if (root && !root.value.includes('\\sqrt') && equality.length > 2 && measures.every(Boolean)) {
+              equality.splice(0, equality.length, root.symbol, ...(measures as string[]), root.value);
+              for (let at = equality.length - 1; at > 0; at--) if (equality[at] === equality[at - 1]) equality.splice(at, 1);
+              rootStated = true;
+            }
+            const commonKey =
+              assertion.expression !== undefined && assertion.claim.kind === 'length-sq'
+                ? stableKey([assertion.expression, assertion.reading, assertion.claim.kind])
+                : undefined;
+            const common = commonKey && commonComputations.get(commonKey);
+            // A length found as a square is stated as a length in the same row: AC² = 16 + 16 = 32, AC = 4√2.
+            const lengthRoot =
+              !rootStated && assertion.claim.kind === 'length-sq' && assertion.reading === 'squared' && !isRootSquare(assertion)
+                ? rootDisplay(assertion)
+                : undefined;
+            const commonRow = (symbols: readonly string[], tail: string, roots: readonly string[], rootValue?: string) =>
+              `${symbols.join('=')}=${tail}${rootValue ? `,\\quad ${roots.join('=')}=${rootValue}` : ''}`;
+            if (common && common.symbols.length < 3) {
+              if (!common.symbols.includes(formatted.symbol)) common.symbols.push(formatted.symbol);
+              if (lengthRoot && !common.roots.includes(lengthRoot.symbol)) common.roots.push(lengthRoot.symbol);
+              lines[common.index] = commonRow(common.symbols, common.tail, common.roots, common.rootValue);
+            } else {
+              const vectorEquality =
+                assertion.claim.kind === 'directed-scale'
+                  ? `${pointNames(activeNaming).vector(assertion.claim.first)}=${formatted.value}\\cdot ${pointNames(activeNaming).vector(assertion.claim.second)},\\quad `
+                  : '';
+              const row = vectorEquality + equality.join('=') + (lengthRoot ? `,\\quad ${lengthRoot.symbol}=${lengthRoot.value}` : ''),
+                existing = lines.indexOf(row),
+                index = existing < 0 ? lines.length : existing;
+              add(row);
+              if (commonKey)
+                commonComputations.set(commonKey, {
+                  index,
+                  symbols: [formatted.symbol],
+                  tail: equality.slice(1).join('='),
+                  roots: lengthRoot ? [lengthRoot.symbol] : [],
+                  ...(lengthRoot ? { rootValue: lengthRoot.value } : {}),
+                });
+            }
+          }
+          if (isRootSquare(assertion) && !rootStated) {
+            // The answer is the quantity, not its square.
+            // A root that is a whole or fractional number is stated as that number; a radical keeps its square-root step.
+            const root = rootDisplay(assertion);
+            if (root)
+              add(
+                root.value.includes('\\sqrt')
+                  ? [...new Set([root.symbol, `\\sqrt{${formatted.value}}`, root.value])].join('=')
+                  : `${root.symbol}=${root.value}`,
+              );
           }
           if (assertion.reading === 'angle' && assertion.claim.kind === 'angle') {
             const magnitude = rootValue(assertion.claim.value.cosSquared);
@@ -734,8 +1191,9 @@ export function renderSemanticExplanationNode(
               assertion.claim.value.cosSign < 0
                 ? { exact: magnitude.exact && radNeg(magnitude.exact), tex: `-${magnitude.tex}`, approx: -magnitude.approx }
                 : magnitude;
-            const symbol = angles.get(evidenceKey(assertion.evidence))!;
-            add(`\\cos${symbol}=${cosine.tex}`);
+            const symbol = angleSymbol(evidenceKey(assertion.evidence))!;
+            // The sign is written only where it decides the angle (an obtuse one); an acute angle follows from cos² directly.
+            if (assertion.claim.value.cosSign < 0) add(`\\cos${symbol}=${cosine.tex}`);
             add(`${symbol}=${angleFromValue('arccos', cosine).tex}`);
           }
         }
@@ -759,5 +1217,41 @@ export function renderSemanticExplanationNode(
   }
   for (let index = lines.length - 1; index >= 0; index--) if (!lines[index]) lines.splice(index, 1);
   if (!lines.length && notes.length && uses.size) add(`\\{${[...uses].map((id) => escapeName(naming.point(id).name)).join(',')}\\}`);
-  return { lines, notes: [...new Set(notes)], uses: [...uses], obligations, justifications, aliases };
+  // Each auxiliary point is announced in words where the paragraph defines it.
+  const announcements: string[] = [],
+    introducedClaims: Claim[] = [];
+  const goalNames = {
+    points: (ids: readonly string[]) => pointNames(naming).plain(ids),
+    plane: (id: string) => {
+      try {
+        return `(${pointNames(naming).plainPlane(id)})`;
+      } catch (error) {
+        if (error instanceof UnsupportedDisplay) return undefined;
+        throw error;
+      }
+    },
+  };
+  for (const introduction of node.introductions) {
+    const claim = (inferences.get(introduction.owner)?.conclusions ?? [])
+      .map((ref) => byEvidence.get(evidenceKey(ref))?.claim)
+      .find((candidate) => !!candidate && introducedPoint(candidate) === introduction.point);
+    if (claim) {
+      announcements.push(schoolIntroduction(claim, introduction.point, goalNames));
+      introducedClaims.push(claim);
+    }
+  }
+  return {
+    fragment: {
+      lines,
+      notes: [...new Set(notes)],
+      uses: [...uses],
+      obligations,
+      justifications,
+      aliases,
+      introductions: announcements,
+      introducedClaims,
+    },
+    lines,
+    omitted,
+  };
 }

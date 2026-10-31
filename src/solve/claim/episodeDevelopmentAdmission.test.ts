@@ -26,15 +26,6 @@ const rows = [
     extras: [],
   },
   {
-    task: 'cube-section-hexagon',
-    method: 'synthetic',
-    input: '4b6b9b8913b2a9d5',
-    kind: 'section',
-    template: 'cube',
-    slots: { plane: ['M', 'N', 'K'] },
-    extras: ['M', 'N', 'K'],
-  },
-  {
     task: 'cube-midpoint-angle',
     method: 'synthetic',
     input: 'f575d9921f6a9fe6',
@@ -95,11 +86,9 @@ describe('original development inputs for the finite episode admission census', 
     expect(stableKey(task)).toBe(authored);
   });
 
-  it('keeps the six selected methods distinct from library defaults and profile calibrations', () => {
-    expect(rows).toHaveLength(6);
-    expect(new Set(rows.map(({ task, method }) => `${task}/${method}`)).size).toBe(6);
-    expect(findLibraryTask('cube-section-hexagon')?.method).toBe('traces');
-    expect(rows.find(({ task }) => task === 'cube-section-hexagon')?.method).toBe('synthetic');
+  it('keeps the five selected methods distinct from library defaults and profile calibrations', () => {
+    expect(rows).toHaveLength(5);
+    expect(new Set(rows.map(({ task, method }) => `${task}/${method}`)).size).toBe(5);
     expect(findLibraryTask('cube-distance-point-plane')?.method).toBe('synthetic');
     expect(rows.find(({ task }) => task === 'cube-distance-point-plane')?.method).toBe('volume');
     expect(EXPLANATION_PROFILE_SPEC.compositions).toEqual(['box-pythagoras', 'six-edge-tetrahedron-perpendicular-distance']);

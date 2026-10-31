@@ -251,8 +251,8 @@ function* runSearch(request: SearchRequest<SchoolContinuationPolicy | undefined>
         claims.map((claim) => ({ key: factKey(claim), claim })),
         spend,
       ),
-    view: (spend, shapes) => {
-      const entries = index.capture(shapes, spend);
+    view: (spend, shapes, kinds) => {
+      const entries = kinds ? index.captureKinds(kinds, spend) : index.capture(shapes, spend);
       return (
         entries && {
           snapshot,

@@ -4,6 +4,7 @@ import { observePhase } from '../solve/observation';
 import { getMethodOptions } from '../solve/methods';
 import { solve, solveAmong } from '../solve/solvers';
 import { stableKey } from '../solve/claim/identity';
+import { wallClockAllowance, withSearchAllowance } from '../solve/claim/searchAllowance';
 import type { SolveInput } from '../solve/types';
 import type { SolverCommand, SolverResponse } from './solverProtocol';
 
@@ -42,6 +43,10 @@ export function createSolverExecutor() {
     );
   };
 }
+
+/** The first proof of an interactive solve gets this much wall clock; "Search further" continues the retained frontier. */
+export const FIRST_PROOF_MILLISECONDS = 2500;
+const interactive = <T>(run: () => T): T => withSearchAllowance(wallClockAllowance(FIRST_PROOF_MILLISECONDS), run);
 
 /** One immutable input shares the core's memo between the explanation and availability. */
 export function executeSolverCommand(command: SolverCommand, publish: (response: SolverResponse) => void): void {
@@ -91,11 +96,11 @@ export function executeSolverCommand(command: SolverCommand, publish: (response:
     publish({ id, key, type: 'methods', methods });
     return;
   }
-  const outcome = observePhase('selected-method', () => solve(kind, input));
+  const outcome = observePhase('selected-method', () => interactive(() => solve(kind, input)));
   publish({ id, key, type: 'selected', outcome });
   // Switching method clears the saved route, so discovery asks about each default
   // argument. Keep the selected route only in its own explanation and refusal.
-  const methods = observePhase('alternative-methods', () => getMethodOptions(kind, { ...input, route: undefined }));
+  const methods = observePhase('alternative-methods', () => interactive(() => getMethodOptions(kind, { ...input, route: undefined })));
   publish({
     id,
     key,
@@ -103,10 +108,12 @@ export function executeSolverCommand(command: SolverCommand, publish: (response:
     methods,
     ...(!outcome.ok
       ? {
-          outcome: solveAmong(
-            kind,
-            input,
-            methods.filter((method) => method.available).map((method) => method.method),
+          outcome: interactive(() =>
+            solveAmong(
+              kind,
+              input,
+              methods.filter((method) => method.available).map((method) => method.method),
+            ),
           ),
         }
       : {}),

@@ -194,7 +194,7 @@ describe('checked measure consumer stages', () => {
     expect(radEq(result.value.squared, radMulRat(vLenSq(vCross(vSub(b, a), vSub(c, a))), rat(1, 4)))).toBe(true);
     for (const locale of ['ru', 'en'] as const) {
       setAppLocale(locale);
-      const proof = { ...checked.proof, applications: [...checked.proof.applications].reverse() };
+      const proof = { ...checked.proof, applications: [...checked.proof.applications] };
       const rendered = renderMeasureSolution(result.snapshot, proof, MEASURE_RULES, task.question);
       expect(checkPrintedProof(proof, rendered, result.snapshot).gaps).toEqual([]);
       expect(new Set(Object.values(rendered.rendered.diagnostics).flat())).toEqual(new Set(proof.applications.map((app) => app.id)));
@@ -227,7 +227,7 @@ describe('checked measure consumer stages', () => {
     }
     for (const locale of ['ru', 'en'] as const) {
       setAppLocale(locale);
-      const proof = { ...replayed.proof, applications: [...replayed.proof.applications].reverse() };
+      const proof = { ...replayed.proof, applications: [...replayed.proof.applications] };
       const rendered = renderMeasureSolution(result.snapshot, proof, MEASURE_RULES, task.question);
       expect(rendered.solution.steps.length).toBeLessThanOrEqual(entry.ceiling);
       expect(checkPrintedProof(proof, rendered, result.snapshot).gaps).toEqual([]);

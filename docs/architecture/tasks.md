@@ -175,8 +175,9 @@ retaining current names and excluding unrelated lesson additions.
   Sets prefer the original answer form and fill remaining places with other eligible forms; fewer
   accepted candidates are reported explicitly, with a minimum of two.
 - **The stored set** (`classVariantsSet.ts`, `app/classVariantsTypes.ts`) holds numeric givens,
-  print settings and, for preserved series, the original selector plus a freshly source-bound selector
-  per row, never answers, generated words or proofs.
+  print settings and, for preserved series, the original selector once plus the source binding of each
+  row's selector (a row repeating the whole selector would multiply a proof by the number of rows),
+  never answers, generated words or proofs.
   Writing it on print or edit is an ordinary document edit, carried by local/cloud/file/share saving
   and omitted from catalogue publication.
   Its basis and every row are freshly validated before printing; the original selector also governs

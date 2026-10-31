@@ -408,7 +408,7 @@ export function gridPolicy(
   figures: readonly string[] | null,
   kinds: readonly string[] | null,
   stride = 1,
-  switches: { readonly disabledRecipes: readonly string[]; readonly noTier: boolean } = { disabledRecipes: [], noTier: false },
+  switches: { readonly disabledRecipes: readonly string[] } = { disabledRecipes: [] },
 ): ComparisonExport['policy'] {
   return {
     name: `grid-${tier}`,
@@ -420,7 +420,6 @@ export function gridPolicy(
       stride,
       methods: [...METHODS],
       ...(switches.disabledRecipes.length ? { disabledRecipes: [...switches.disabledRecipes] } : {}),
-      ...(switches.noTier ? { noTier: true } : {}),
     },
   };
 }

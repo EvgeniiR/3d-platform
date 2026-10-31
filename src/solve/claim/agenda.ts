@@ -18,7 +18,7 @@ interface AgendaOptions<T> {
   /** Resident proposal records, independent of cumulative scheduling work. */
   readonly proposalCapacity?: { readonly limit: number; readonly reached: () => void };
   readonly rules: readonly RuleSpec[];
-  readonly view: (spend: (phase?: ProposalWorkPhase) => boolean, shapes?: readonly string[]) => RuleView | null;
+  readonly view: (spend: (phase?: ProposalWorkPhase) => boolean, shapes?: readonly string[], kinds?: readonly string[]) => RuleView | null;
   readonly publish?: (claims: readonly Claim[], spend: (phase?: ProposalWorkPhase) => boolean) => boolean;
   readonly frontier: (key: string) => { readonly revision: number; readonly alternatives: readonly T[] };
   readonly identity: (alternative: T) => string;
@@ -37,6 +37,8 @@ interface Discovery<T> {
   readonly binding?: RuleBinding;
   readonly goalDepth?: number;
   readonly localShapes?: readonly string[];
+  /** A deferred lane that declares its reads is woken only by a new accepted fact of one of these kinds. */
+  readonly reads?: NonNullable<RuleSpec['deferredReads']>;
   readonly propose: (view: RuleView) => Iterable<RuleProposal>;
   readonly counters: RuleCounters;
   /** No fact-shape or demand metadata: the proposer reads every fact. */
@@ -95,6 +97,8 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
   const shapeSubscribers = new Map<string, Set<Discovery<T>>>();
   const frontierSubscribers = new Map<string, Set<Combination<T>>>();
   const wildcard: Discovery<T>[] = [];
+  /** Deferred jobs with a declared read set, by the claim kind that wakes them. */
+  const kindSubscribers = new Map<string, Discovery<T>[]>();
   /** Dirty wildcard jobs waiting for the queue to drain; they run one at a time in rule order. */
   const lane = new Set<Discovery<T>>();
   let laneCursor = '';
@@ -202,7 +206,8 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
             : descriptor?.kind === 'fact-shapes' && descriptor.propose
               ? descriptor.propose
               : (view) => rule.propose(view)),
-        wildcard: !shapes,
+        ...(deferred && rule.deferredReads ? { reads: rule.deferredReads } : {}),
+        wildcard: !shapes && !(deferred && rule.deferredReads),
         deferred: !!deferred,
         dirty: true,
         generation: 0,
@@ -218,7 +223,9 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
           subscribers.add(job);
           shapeSubscribers.set(shape, subscribers);
         }
-      else wildcard.push(job);
+      else if (job.reads) {
+        for (const kind of new Set(job.reads.kinds)) kindSubscribers.set(kind, [...(kindSubscribers.get(kind) ?? []), job]);
+      } else wildcard.push(job);
       if (!job.gate) {
         if (deferred) lane.add(job);
         else enqueue(job);
@@ -348,7 +355,7 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
       job.counters.discoveryStarts++;
       job.dirty = false;
       job.generation++;
-      const view = options.view((phase) => spend(job, phase), job.localShapes);
+      const view = options.view((phase) => spend(job, phase), job.localShapes, job.reads?.kinds);
       if (!view) return;
       job.session = { iterator: job.propose(view)[Symbol.iterator](), seen: new Set() };
     }
@@ -378,7 +385,7 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
       }
       job.session = undefined;
       if (job.dirty) {
-        if (job.wildcard) lane.add(job);
+        if (job.wildcard || job.deferred) lane.add(job);
         else enqueue(job);
       }
       return;
@@ -447,6 +454,18 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
           enqueue(proposal);
         }
       }
+      // A deferred lane with a declared read set wakes on a new accepted fact of those kinds only.
+      if (kindSubscribers.size) {
+        const woken = new Set<Discovery<T>>();
+        for (const claim of claims)
+          for (const job of kindSubscribers.get(claim.kind) ?? [])
+            if (!woken.has(job) && (!job.reads!.accepts || job.reads!.accepts(claim))) woken.add(job);
+        for (const rule of [...woken].sort((a, b) => compare(a.id, b.id))) {
+          rule.counters.factWakeups++;
+          rule.dirty = true;
+          if (!rule.session && !pending.has(rule)) lane.add(rule);
+        }
+      }
       // A proposer reads only its view, so a frontier change alone never restarts discovery.
       if (claims.length && wildcard.length) {
         if (!notification()) return;
@@ -490,7 +509,11 @@ export function createProofAgenda<T>(options: AgendaOptions<T>) {
         if (options.stopped()) return true;
         if (lane.size) {
           // The replaced sweep's order: cyclic by rule id, so a rule sees what earlier rules admitted.
-          const order = [...lane].sort((a, b) => compare(a.id, b.id));
+          // A proposer that ran to completion and found nothing waits behind the others: the facts they derive
+          // are what it can still use, so the many rules that never apply do not rescan each intermediate state.
+          const idle = (job: Discovery<T>) => !!job.reads && !job.session && job.counters.discoveryStarts > 0 && job.proposals.size === 0;
+          const active = [...lane].filter((job) => !idle(job));
+          const order = (active.length ? active : [...lane]).sort((a, b) => compare(a.id, b.id));
           const next = order.find((job) => compare(job.id, laneCursor) > 0) ?? order[0];
           if (!notification('queue')) return true;
           lane.delete(next);

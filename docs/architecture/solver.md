@@ -150,9 +150,12 @@ These are enforced piecemeal by corpus tests, not by one rule, so they are recor
   same step, never a step of its own (the walkthrough counter is the class's only navigation). A substitution
   carries the name it is the value of. Shared generators in `helpers.ts` write the lines so the coordinate and
   school arguments write one sum one way.
-- Generated formulas are bounded by construction, not trimmed afterwards: at most two summands per line and
-  the result on its own line, equal summands collected, a polygon of more than six vertices named with an
-  ellipsis, a chain of one relation shortened, factors joined by an explicit `·`. The gate is
+- Generated formulas are bounded by construction, not trimmed afterwards: at most two summands per row (a longer
+  sum wraps between its terms, and a long sum over a whole number is written as the multiplied side, so Heron reads
+  `16·S² = …`, a sum over a product is a stacked fraction, and the position of a foot on its line is written as the ratio
+  `C₁H/C₁M`; an abbreviation letter is the last resort and is never a serial symbol), equal summands collected, a
+  polygon of more than six vertices named with an ellipsis, a chain of one relation shortened, factors joined by an
+  explicit `·`. The gate is
   `e2e/walkthrough-formula-width.spec.ts`, a property test over every line of every library task by every
   method.
 - A positive number is not written starting with a minus. A quotient is not stacked
@@ -160,9 +163,11 @@ These are enforced piecemeal by corpus tests, not by one rule, so they are recor
   is substituted where it stands. Heron's factors are multiplied out in pairs.
 - A triangle is not a sum of triangles; a sentence never names steps that do not exist; a step whose whole
   content is a construction draws that construction; a premise states the one reason that applies to it.
-- A side fact (a given length, an incidence, a construction) is stated in the step that first uses it, never as a step
-  or a line of its own before it; a technique presentation names the theorem each step is about and its unclaimed
-  ancestors fold in.
+- A side fact (a given length, an incidence, a definition, a construction) is stated in the step that first uses it,
+  never as a step or a line of its own before it: the semantic renderer prints no row for it (`isBookkeepingAssertion`),
+  names an auxiliary point in a sentence of the note, and a step is one idea, titled by its last result that is more than
+  an incidence. A note attaches each reason to its fact (one sentence per theorem) instead of listing theorem names; an
+  answer is the quantity, not its square.
 - A TeX command needs a double backslash in a TypeScript string; `printedProof.regression.test.ts` finds bare command
   words (`dfrac`) over the corpus.
 

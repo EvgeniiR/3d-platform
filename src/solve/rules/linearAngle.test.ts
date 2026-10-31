@@ -5,7 +5,9 @@ import type { Claim, LineRef, ProofSnapshot, RuleBinding, RuleSpec } from '../cl
 import { parseExact as n } from '../../math/parse';
 import { radAdd, radDiv, radSign, radSquare } from '../../math/rad';
 import { v3 } from '../../math/vec3';
-import { angleLinearDihedral, anglePlanes } from './linearAngle';
+import { templateScene } from '../../test/scenes';
+import { createFigureSnapshot } from './figureSources';
+import { angleDihedralHalfPlane, angleLinearDihedral, anglePlanes } from './linearAngle';
 
 function fixture(x = '-1', y = '2', z = '3') {
   const snapshot = freezeSnapshot({
@@ -177,5 +179,30 @@ describe('signed linear dihedral rules', () => {
       ]);
       expect(anglePlanes.check(snapshot, { ...binding, firstSide: 'X' }, facts)).toBeNull();
     }
+  });
+});
+
+describe('a dihedral angle through another point of its half-plane', () => {
+  const snapshot = createFigureSnapshot(templateScene('cube', { a: '3' }), [], {}, {})!;
+  // The base ABCD and the plane ABC₁D₁ meet along AB at 45 degrees.
+  const value = { cosSquared: n('1/2'), cosSign: 1 as const };
+  const measured = (first: string, second: string): Claim => ({
+    kind: 'angle',
+    target: { kind: 'dihedral', edge: ['A', 'B'], first, second },
+    value,
+  });
+  const binding = { kind: 'angle.dihedral-half-plane' as const, edge: ['A', 'B'] as LineRef, first: 'C', second: 'C1', firstSame: 'D', secondSame: 'C1' };
+  it('transfers the value between points of one half-plane of the edge', () => {
+    const found = angleDihedralHalfPlane.check(snapshot, binding, [measured('D', 'C1')]);
+    expect(found?.outputs).toEqual([measured('C', 'C1')]);
+    const second = angleDihedralHalfPlane.check(snapshot, { ...binding, first: 'D', second: 'D1', firstSame: 'D', secondSame: 'C1' }, [measured('D', 'C1')]);
+    expect(second?.outputs).toEqual([measured('D', 'D1')]);
+  });
+  it('needs the measured angle of the replacing points and a replacement in the same half-plane', () => {
+    expect(angleDihedralHalfPlane.check(snapshot, binding, [])).toBeNull();
+    expect(angleDihedralHalfPlane.check(snapshot, binding, [measured('C', 'D1')])).toBeNull();
+    // C₁ is not in the half-plane of C, and a point of the edge is in none.
+    expect(angleDihedralHalfPlane.check(snapshot, { ...binding, firstSame: 'C1' }, [measured('C1', 'C1')])).toBeNull();
+    expect(angleDihedralHalfPlane.check(snapshot, { ...binding, firstSame: 'A' }, [measured('A', 'C1')])).toBeNull();
   });
 });

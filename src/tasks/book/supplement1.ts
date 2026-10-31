@@ -25,7 +25,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'section',
     slots: { plane: ['A', 'B', 'K'] },
     method: 'traces',
-    methods: ['synthetic', 'traces', 'coordinate'],
+    methods: ['traces', 'coordinate'],
     topic: 'sections',
     focus: tr(
       'Если секущая плоскость проходит через прямую, параллельную ребру грани, то эту грань она пересекает по прямой, параллельной этому ребру.',
@@ -87,7 +87,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'section',
     slots: { plane: ['K', 'L', 'M'] },
     method: 'traces',
-    methods: ['synthetic', 'traces', 'coordinate'],
+    methods: ['traces', 'coordinate'],
     topic: 'sections',
     focus: tr('Продолжив сторону сечения до пересечения с прямой ребра, получаем точку секущей плоскости в соседней грани.', [], 'ru'),
     expected: 'S = \\dfrac{7\\sqrt{181}}{4} \\approx 23,5438',
@@ -191,7 +191,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'section',
     slots: { plane: ['A1', 'B1', 'D'] },
     method: 'traces',
-    methods: ['synthetic', 'traces', 'coordinate'],
+    methods: ['traces', 'coordinate'],
     level: 'exam',
     topic: 'sections',
     focus: tr(
@@ -241,7 +241,7 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'tetrahedron-volume',
     slots: { tetra: ['K', 'L', 'M', 'N'] },
-    methods: ['synthetic', 'coordinate'],
+    methods: ['coordinate'],
     level: 'exam',
     topic: 'volumes',
     focus: tr(
@@ -702,7 +702,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'segment-plane-ratio',
     slots: { plane: { refs: ['L', 'A', 'C', 'B', 'K'], form: 'parallel-lines' }, from: ['B'], to: ['C'] },
     method: 'traces',
-    methods: ['synthetic', 'traces', 'coordinate'],
+    methods: ['traces', 'coordinate'],
     topic: 'similarity',
     focus: tr(
       'Плоскость, параллельная двум прямым, пересекает плоскость каждой грани, где лежит одна из них, по прямой, ей параллельной; так строится след через точку L.',
@@ -773,7 +773,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'segment-plane-ratio',
     slots: { plane: ['A', 'B1', 'C'], from: ['B'], to: ['M'] },
     method: 'coordinate',
-    methods: ['synthetic', 'coordinate'],
+    methods: ['coordinate'],
     topic: 'similarity',
     focus: tr(
       'Отрезок BM лежит в диагональном сечении BDD₁B₁: след плоскости в нём идёт через B₁ и центр основания, а отношение даёт подобие треугольников.',
@@ -799,7 +799,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'segment-plane-ratio',
     slots: { plane: { refs: ['D1', 'C', 'E', 'K'], form: 'parallel-plane' }, from: ['D'], to: ['B1'] },
     method: 'coordinate',
-    methods: ['synthetic', 'coordinate'],
+    methods: ['coordinate'],
     level: 'exam',
     topic: 'similarity',
     focus: tr(
@@ -849,7 +849,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'segment-plane-ratio',
     slots: { plane: { refs: ['A1', 'B', 'C', 'M'], form: 'parallel-plane' }, from: ['A'], to: ['C1'] },
     method: 'coordinate',
-    methods: ['synthetic', 'coordinate'],
+    methods: ['coordinate'],
     topic: 'similarity',
     focus: tr(
       'Плоскость параллельна BCM, поэтому грань AA₁C₁C пересекает по прямой через A₁, параллельной CM; отношение на диагонали AC₁ даёт подобие треугольников.',
@@ -965,7 +965,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'segment-plane-ratio',
     slots: { plane: { refs: ['N', 'K', 'B', 'M'], form: 'parallel-line' }, from: ['A'], to: ['C'] },
     method: 'traces',
-    methods: ['synthetic', 'traces', 'coordinate'],
+    methods: ['traces', 'coordinate'],
     topic: 'similarity',
     focus: tr(
       'Прямая BM лежит в плоскости грани ABB₁A₁, а точка K — на её ребре BB₁: след плоскости в этой грани проходит через K параллельно BM; дальше идут по граням.',
@@ -998,8 +998,8 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'segment-ratio',
     slots: { s1: ['P', 'Q'], s2: ['C', 'M'] },
-    method: 'synthetic',
-    methods: ['synthetic', 'coordinate'],
+    method: 'coordinate',
+    methods: ['coordinate'],
     level: 'exam',
     topic: 'similarity',
     focus: tr(
@@ -1034,7 +1034,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'segment-ratio',
     slots: { s1: ['P', 'Q'], s2: ['C', 'K'] },
     method: 'coordinate',
-    methods: ['synthetic', 'coordinate'],
+    methods: ['coordinate'],
     level: 'exam',
     topic: 'similarity',
     focus: tr(
@@ -1065,7 +1065,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'segment-ratio',
     slots: { s1: ['A', 'G'], s2: ['G', 'E'] },
     method: 'coordinate',
-    methods: ['synthetic', 'coordinate'],
+    methods: ['coordinate'],
     topic: 'similarity',
     focus: tr(
       'Обе высоты лежат в общей плоскости, проходящей через ребро CD; сравните части высоты AE по параметру точки пересечения.',
@@ -1136,7 +1136,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'section',
     slots: { plane: { refs: ['M', 'N', 'S', 'A'], form: 'parallel-line' } },
     method: 'traces',
-    methods: ['synthetic', 'traces', 'coordinate'],
+    methods: ['traces', 'coordinate'],
     topic: 'sections',
     focus: tr('Плоскость, параллельная ребру, пересекает содержащие это ребро грани по прямым, параллельным ему.', [], 'ru'),
     expected: 'S = \\dfrac{3\\sqrt{39}}{4} \\approx 4,6837',
@@ -1154,7 +1154,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'section',
     slots: { plane: { refs: ['A1', 'M', 'B', 'C1'], form: 'parallel-line' } },
     method: 'traces',
-    methods: ['synthetic', 'traces', 'coordinate'],
+    methods: ['traces', 'coordinate'],
     topic: 'sections',
     focus: tr('Прямая, параллельная данной, проведённая в плоскости грани, параллельной этой прямой, остаётся в этой грани.', [], 'ru'),
     expected: 'S = 8\\sqrt{6} \\approx 19,5959',
@@ -1175,7 +1175,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'section',
     slots: { plane: { refs: ['N', 'M', 'A', 'B1'], form: 'parallel-line' } },
     method: 'traces',
-    methods: ['synthetic', 'traces', 'coordinate'],
+    methods: ['traces', 'coordinate'],
     topic: 'sections',
     focus: tr(
       'Найдите грани, в которых есть отрезок, параллельный заданной прямой, и проведите след секущей плоскости в каждой из них.',
@@ -1270,7 +1270,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'section',
     slots: { plane: { refs: ['C1', 'M', 'B', 'D1'], form: 'parallel-line' } },
     method: 'traces',
-    methods: ['synthetic', 'traces', 'coordinate'],
+    methods: ['traces', 'coordinate'],
     level: 'exam',
     topic: 'sections',
     focus: tr(
@@ -1293,7 +1293,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'section',
     slots: { plane: { refs: ['K', 'S', 'A', 'B'], form: 'parallel-plane' } },
     method: 'traces',
-    methods: ['synthetic', 'traces', 'coordinate'],
+    methods: ['traces', 'coordinate'],
     topic: 'sections',
     focus: tr(
       'Плоскость, параллельная данной, пересекает любую третью плоскость по прямой, параллельной следу данной плоскости на ней.',
@@ -1409,7 +1409,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'section',
     slots: { plane: { refs: ['L', 'A', 'C', 'B', 'K'], form: 'parallel-lines' } },
     method: 'traces',
-    methods: ['synthetic', 'traces', 'coordinate'],
+    methods: ['traces', 'coordinate'],
     level: 'exam',
     topic: 'sections',
     focus: tr(
@@ -1467,7 +1467,7 @@ const ENTRIES: BookEntry[] = [
     ],
     kind: 'section-kind',
     slots: { plane: ['K', 'L', 'M'] },
-    methods: ['traces', 'synthetic', 'coordinate'],
+    methods: ['traces', 'coordinate'],
     topic: 'sections',
     focus: tr(
       'Продлите следы секущей плоскости до прямых, содержащих рёбра, чтобы найти все её точки на рёбрах, и только потом называйте фигуру.',
@@ -1904,7 +1904,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'prove-segments-concurrent',
     slots: { s1: ['A', 'M1'], s2: ['K', 'L'], s3: ['M', 'N'] },
     method: 'coordinate',
-    methods: ['synthetic', 'coordinate'],
+    methods: ['coordinate'],
     level: 'exam',
     topic: 'similarity',
     focus: tr(
@@ -1936,7 +1936,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'prove-planes-parallel',
     slots: { plane1: ['O1', 'O2', 'O3'], plane2: ['A', 'B', 'C'] },
     method: 'coordinate',
-    methods: ['synthetic', 'coordinate'],
+    methods: ['coordinate'],
     topic: 'parallelism',
     focus: tr(
       'Соедините центры граней: каждый отрезок между ними — средняя линия прямоугольника грани и параллелен стороне основания.',
@@ -2309,7 +2309,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'polyhedron-kind',
     slots: { body: ['polyhedron-1'] },
     method: 'coordinate',
-    methods: ['synthetic', 'coordinate'],
+    methods: ['coordinate'],
     topic: 'volumes',
     focus: tr(
       'Сравните рёбра многогранника: у параллелепипеда с разными рёбрами они уже не все равны, а грани остаются треугольниками.',
@@ -2370,7 +2370,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'polyhedron-kind',
     slots: { body: ['polyhedron-1'] },
     method: 'coordinate',
-    methods: ['synthetic', 'coordinate'],
+    methods: ['coordinate'],
     topic: 'volumes',
     focus: tr('Каждое ребро многогранника — средняя линия грани тетраэдра: выразите его длину через ребро тетраэдра.', [], 'ru'),
     expected: 'PM=MK=\\ldots=NL',
@@ -2530,7 +2530,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'solid-volume',
     slots: { body: ['polyhedron-1'] },
     method: 'coordinate',
-    methods: ['synthetic', 'coordinate'],
+    methods: ['coordinate'],
     topic: 'volumes',
     focus: tr(
       'Объём призмы — произведение площади основания на высоту; основание — правильный треугольник со стороной, равной средней линии.',

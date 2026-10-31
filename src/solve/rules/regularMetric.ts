@@ -177,12 +177,15 @@ export const regularRadius = makeRule({
         .rings.filter((ring) => ring.stated)
         .map((ring) => [factKey(regular(ring.cycle)), ring.cycle]),
     );
-    if (!rings.size)
+    // The early scan reads only the figure's stated rings: it neither subscribes to facts nor spends on them.
+    if (!rings.size && !view.early)
       for (const claim of view.facts ?? []) {
         if (!view.spend()) return;
         if (claim.kind === 'regular-polygon') rings.set(factKey(claim), claim.cycle);
       }
     for (const cycle of rings.values()) {
+      // The radius of a square, hexagon, octagon or dodecagon is measured before the broad scans, that of a triangle in the ordinary scan.
+      if (cycle.length >= 4 !== (view.early === true)) continue;
       if (!view.spend()) return;
       for (const [point, endpoint] of [goal.segment, [goal.segment[1], goal.segment[0]]] as const) {
         if (!view.spend() || cycle.includes(point)) continue;
@@ -203,11 +206,9 @@ export const regularRadius = makeRule({
         } as const;
         const facts: Claim[] = [];
         if (midpoint) facts.push(midpoint);
-        for (let at = 0; at < cycle.length; at++) {
-          if (!view.spend()) return;
-          // Prototypes select numeric ports from the very same hypothesis schema; values are discarded.
+        // Prototypes select numeric ports from the very same hypothesis schema; values are discarded.
+        for (let at = 0; at < cycle.length; at++)
           facts.push({ kind: 'length-sq', segment: [cycle[at], cycle[(at + 1) % cycle.length]], value: RAD_ONE });
-        }
         const premises = radiusHypotheses(binding, facts);
         if (premises)
           yield {
@@ -222,6 +223,7 @@ export const regularRadius = makeRule({
   },
   theorem: {
     reads: ['regular-polygon', 'polygon-centre', 'division', 'angle', 'length-sq'],
+    backwardEarly: true,
     outputKinds: ['length-sq', 'orthogonal-directions'],
     outputs: (binding) => {
       // The side-midpoint cooutputs depend on its exact definition; keep that footprint conservative.
@@ -300,6 +302,11 @@ function altitude(cycle: Cycle, vertex: string, side: LineRef) {
     t: radFromRat(rat(BigInt(shares[offset]), 2n)),
     factor: offset === 3 || offset === 4 ? rat(3n) : rat(3n, 4n),
   };
+}
+/** Where the perpendicular from a vertex of a regular triangle, square or hexagon meets the line of a side: a share of that side. */
+export function regularAltitudeFoot(cycle: Cycle, vertex: string, side: LineRef): { a: string; b: string; t: Rad } | null {
+  const specification = validCycle(cycle) ? altitude(cycle, vertex, side) : null;
+  return specification ? { a: specification.a, b: specification.b, t: specification.t } : null;
 }
 export const regularSideAltitude = makeRule({
   id: 'regular.side-altitude',

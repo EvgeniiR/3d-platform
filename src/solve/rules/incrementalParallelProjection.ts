@@ -2,7 +2,7 @@
 import { canonicalLine, factKey, stableKey } from '../claim/identity';
 import { holds } from '../claim/truth';
 import { definitionParents } from '../definitions/declarations';
-import type { Claim, LineRef, ProofSnapshot, Triple } from '../claim/types';
+import type { Claim, LineRef, PointDefinition, ProofSnapshot, Triple } from '../claim/types';
 import { parallelProjectionHypotheses, type ParallelProjectionBinding } from './parallelProjectionSchemas';
 import type { IncrementalGeometryCursor, IncrementalGeometryEvent, IncrementalGeometryView } from './incrementalGeometry';
 
@@ -31,9 +31,11 @@ function ancestry(snapshot: ProofSnapshot, roots: readonly string[], spend: () =
 
 function proposals(view: IncrementalGeometryView): readonly Claim[] {
   const facts = new Map<string, Claim>();
-  for (const fact of [...Object.values(view.snapshot().sources).map((record) => record.claim), ...(view.facts?.() ?? [])]) {
+  const kinds = ['division', 'on-line', 'parallel-directions'] as const;
+  const checked = view.factsOfKinds ? view.factsOfKinds(...kinds) : (view.facts?.() ?? []);
+  for (const fact of [...Object.values(view.snapshot().sources).map((record) => record.claim), ...checked]) {
     if (!view.spend()) break;
-    if (['division', 'on-line', 'parallel-directions'].includes(fact.kind)) facts.set(factKey(fact), fact);
+    if ((kinds as readonly string[]).includes(fact.kind)) facts.set(factKey(fact), fact);
   }
   return [...facts.values()];
 }
@@ -147,19 +149,32 @@ function obligation(
   return premises ? { kind: 'row', obligation: { binding, premises, conditions: [] } } : null;
 }
 
+type ParallelPlaneIntersection = Extract<PointDefinition, { kind: 'parallel-plane-intersection' }>;
+const throughIndex = new WeakMap<ProofSnapshot, Map<string, [string, ParallelPlaneIntersection][]>>();
+/** The parallel-plane projections of a snapshot by the point they pass through, indexed once per snapshot. */
+function projectionsThrough(snapshot: ProofSnapshot) {
+  let index = throughIndex.get(snapshot);
+  if (!index) {
+    index = new Map();
+    for (const [point, record] of Object.entries(snapshot.points)) {
+      const definition = record.definition;
+      if (definition.kind === 'parallel-plane-intersection')
+        index.set(definition.through, [...(index.get(definition.through) ?? []), [point, definition]]);
+    }
+    throughIndex.set(snapshot, index);
+  }
+  return index;
+}
 /** Only a checked nonparallel carrier containing a consumed projected endpoint opens this intersection need. */
 function* projectionIntersections(view: IncrementalGeometryView, references: readonly LineRef[], frame: Frame): IncrementalGeometryCursor {
   const snapshot = view.snapshot(),
-    facts = view.facts?.() ?? [],
+    facts = view.factsOfKinds ? view.factsOfKinds('not-parallel-directions', 'on-line') : (view.facts?.() ?? []),
     images = new Set<string>();
   for (const endpoint of references.flat()) {
     if (!view.spend()) return;
-    for (const [point, record] of Object.entries(snapshot.points)) {
+    for (const [point, definition] of projectionsThrough(snapshot).get(endpoint) ?? []) {
       if (!view.spend()) return;
-      const definition = record.definition;
       if (
-        definition.kind === 'parallel-plane-intersection' &&
-        definition.through === endpoint &&
         stableKey(canonicalLine(definition.direction)) === stableKey(canonicalLine(frame.axis)) &&
         stableKey([...definition.plane].sort()) === stableKey([...frame.triple].sort())
       )

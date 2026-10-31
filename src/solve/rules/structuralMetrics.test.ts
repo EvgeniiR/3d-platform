@@ -147,4 +147,29 @@ describe('structural metric and angle consequences', () => {
         ).toBeNull();
       }
   });
+
+  it('takes a ray that is its own reference as scaled by one, and still needs the scale of the other ray', () => {
+    const snapshot = freezeSnapshot({
+      points: Object.fromEntries(
+        Object.entries({ O: ['0', '0'], U: ['4', '0'], V: ['2', '2'], W: ['4', '4'] }).map(([id, [x, y]]) => [
+          id,
+          { origin: 'given' as const, definition: { kind: 'fixed' as const, position: { x: n(x), y: n(y), z: n('0') } } },
+        ]),
+      ) as Record<string, PointRecord>,
+      planes: {},
+      sources: {},
+      reservedNames: [],
+    });
+    const angle: Claim = {
+      kind: 'angle',
+      target: { kind: 'rays', at: 'O', first: 'U', second: 'V' },
+      value: { cosSquared: n('1/2'), cosSign: 1 },
+    };
+    const scale: Claim = { kind: 'directed-scale', first: ['O', 'W'], second: ['O', 'V'], scale: n('2') };
+    const binding = { kind: 'angle.scaled-rays' as const, at: 'O', a: 'U', b: 'W', reference: ['O', 'U', 'V'] as const };
+    const output = angleScaledRays.check(snapshot, binding, [angle, scale])?.outputs[0];
+    expect(output?.kind === 'angle' && radEq(output.value.cosSquared, n('1/2')) && output.value.cosSign === 1).toBe(true);
+    expect(angleScaledRays.check(snapshot, binding, [angle])).toBeNull();
+    expect(angleScaledRays.check(snapshot, binding, [scale])).toBeNull();
+  });
 });

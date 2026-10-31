@@ -308,11 +308,8 @@ export function focusRules(
     }
     if (!semantic?.rules.has(rule.id)) return focused;
     function* independent(view: RuleView): Iterable<RuleProposal> {
-      const facts: FactEntry[] = [];
-      for (const fact of view.facts) {
-        if (!view.spend('selection')) return;
-        if (semantic!.reads(rule.id, fact.claim)) facts.push(fact);
-      }
+      // The agenda captured exactly the declared read kinds, paying for new entries; scope is a pure filter of that slice.
+      const facts = view.facts.filter((fact) => semantic!.reads(rule.id, fact.claim));
       const actual = {
         ...view,
         facts,
@@ -323,12 +320,15 @@ export function focusRules(
         requestedBindings: undefined,
         requestedTriangles: inferenceTriangles.length ? inferenceTriangles : undefined,
       };
+      // The proposer paid for each enumerated binding; the agenda pays again for each one it receives.
       for (const proposal of rule.propose(actual)) {
-        if (!view.spend('registration')) return;
         if (semantic!.inScope(proposal.binding) && semantic!.accepts(proposal.binding)) yield proposal;
       }
     }
-    return withIndependent(focused, independent);
+    return withIndependent(focused, independent, {
+      kinds: semantic!.readKinds(rule.id),
+      accepts: (claim) => semantic!.inScope(claim),
+    });
   });
   continuationProfiles.set(focusedRules, (recipient, known) =>
     focusRules(recipient, requested, registry, ruleIds, { ...options, known: [...(options.known ?? []), ...known] }),
@@ -336,10 +336,15 @@ export function focusRules(
   return focusedRules;
 }
 
-function withIndependent(focused: RuleSpec, independent: (view: RuleView) => Iterable<RuleProposal>): RuleSpec {
+function withIndependent(
+  focused: RuleSpec,
+  independent: (view: RuleView) => Iterable<RuleProposal>,
+  reads?: RuleSpec['deferredReads'],
+): RuleSpec {
   return {
     ...focused,
     deferredDiscovery: independent,
+    ...(reads ? { deferredReads: reads } : {}),
     *propose(view: RuleView) {
       const seen = new Set<string>();
       let exhausted = false;

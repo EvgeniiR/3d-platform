@@ -1,14 +1,7 @@
 /**
- * Plans that exist before the technique registry: their tier, and the engineering seam that removes named recipes.
+ * Plans that exist before the technique registry: the engineering seam that removes named recipes.
  * A leaf module (no solver imports) so the plan deduplication can use it.
  */
-
-export type PlanTier = 'primary' | 'fallback';
-
-/** `goal.*` plans are the general fallbacks; recipes and `technique.*` plans are primary. The suffix of an alternative is ignored. */
-export function planTier(id: string): PlanTier {
-  return id.startsWith('goal.') || id.startsWith('technique.goal.') ? 'fallback' : 'primary';
-}
 
 let disabled: ReadonlySet<string> | undefined;
 

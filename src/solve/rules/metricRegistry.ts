@@ -39,6 +39,7 @@ import {
   distanceShareScale,
 } from './pilotMetric';
 import { REGULAR_METRIC_RULES } from './regularMetric';
+import { metricAltitudeArea } from './altitudeArea';
 import { TRIANGLE_AREA_RULES } from './triangleArea';
 import {
   parallelMidpointTransfer,
@@ -114,6 +115,7 @@ const common: RuleRegistry = [
   metricPythagoras,
   metricPythagorasLeg,
   metricRightTriangleAltitude,
+  metricAltitudeArea,
   distancePerpendicular,
   distanceZero,
   distanceAffineScale,

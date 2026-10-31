@@ -4,7 +4,7 @@ import { appLocale } from '../../i18n/locale';
 import { classVariantsService } from '../../app/classVariantsService';
 import type { DocumentState } from '../../app/document';
 import { classVariantCheckText, classVariantsRefusalText } from '../../tasks/classVariants';
-import { storedVariant, storedVariantKey, type SetEntry } from '../../tasks/classVariantsSet';
+import { pinnedVariant, storedVariantKey, type SetEntry } from '../../tasks/classVariantsSet';
 import type { DialogCore } from './dialogCore';
 
 export function useClassVariantOpen(core: DialogCore, entries: SetEntry[] | null, onOpenDocument?: (document: DocumentState) => void) {
@@ -49,7 +49,7 @@ export function useClassVariantOpen(core: DialogCore, entries: SetEntry[] | null
       appLocale() === locale &&
       Boolean(rows.current?.[index] && storedVariantKey(rows.current[index].variant) === key);
     void classVariantsService
-      .open(source, storedVariant(entry.variant, entry.source), abort.signal)
+      .open(source, pinnedVariant(entry.variant, entry.source), abort.signal)
       .then((result) => {
         if (!current()) return;
         setOpening(false);

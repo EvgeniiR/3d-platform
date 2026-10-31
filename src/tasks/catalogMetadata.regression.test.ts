@@ -112,14 +112,15 @@ describe('school catalogue filters', () => {
     expect(Object.keys(ORACLE_REASONS).sort()).toEqual([...authored].sort());
   });
   it('advertises the admitted methods of the general-body similarity tasks', () => {
-    for (const id of ['supplement1-prism-face-centres-triangle', 'supplement1-parallelepiped-tetrahedron-volume']) {
+    for (const id of [
+      'supplement1-prism-face-centres-triangle',
+      'supplement1-parallelepiped-tetrahedron-volume',
+      'supplement1-tetrahedron-face-centres-volume',
+    ]) {
       const task = LIBRARY.find((entry) => entry.id === id);
       expect(task?.methods, id).toEqual(['coordinate']);
       expect(task?.method, id).toBe('coordinate');
     }
-    const tetrahedron = LIBRARY.find((entry) => entry.id === 'supplement1-tetrahedron-face-centres-volume');
-    expect(tetrahedron?.methods).toEqual(['synthetic', 'coordinate']);
-    expect(tetrahedron?.method).toBe('synthetic');
   });
   it('includes genuinely different constructions instead of scale-only duplicates', () => {
     const authored = LIBRARY.filter((task) => task.sourceFamily === 'platform-school');

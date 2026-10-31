@@ -25,6 +25,7 @@ import { solvePointPlane, solvePreparedPointPlane } from './solve';
 import * as templates from './templates';
 import * as distanceTemplates from '../templates/distanceMath';
 import { localesFor } from '../../test/deep.testSupport';
+import { ORDINARY_WORK } from '../claim/ordinaryFamily';
 
 /** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
 let localeTurn = 0;
@@ -133,7 +134,8 @@ function verifyCertificate(input: SolveInput, result: ReturnType<typeof solvePoi
     }).ok,
   ).toBe(true);
   const eligible = result.planDiagnostics.filter((plan) => plan.outcome === 'proved');
-  const limits = searchLimits();
+  // The ordinary session allocates its own allowance, larger than the default search limits.
+  const limits = { ...searchLimits(), proposals: ORDINARY_WORK };
   const additive = new Set(['proposals', 'combinations', 'expansions', 'goals']);
   for (const key of ['facts', 'applications', 'proposals', 'combinations', 'expansions', 'goals'] as const) {
     expect(result.stats[key]).toBe(result.planDiagnostics.reduce((sum, plan) => sum + plan.stats[key], 0));

@@ -61,7 +61,7 @@ const EXERCISES: BookEntry[] = [
     kind: 'solid-volume',
     slots: {},
     method: 'coordinate',
-    methods: ['synthetic', 'coordinate'],
+    methods: ['coordinate'],
     expected: expected('V', '120'),
     topic: 'volumes',
   },

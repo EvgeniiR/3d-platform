@@ -128,18 +128,6 @@
       "reason": "The checked section proof does not admit this source configuration; the legacy school engine is retired."
     },
     {
-      "task": "supplement1-prism-kind-parallel-bcc1",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked section-kind proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-tetrahedron-proof-mn-acd",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked prove-line-plane-parallel proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
       "task": "supplement1-tetrahedron-proof-face-centre-cevians",
       "method": "synthetic",
       "tag": "engine-retired",

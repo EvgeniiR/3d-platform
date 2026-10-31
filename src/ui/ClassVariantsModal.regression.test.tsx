@@ -52,7 +52,7 @@ vi.mock('../app/classVariantsService', async () => {
       },
       validate: async (
         task: import('../tasks/classVariants').ClassVariantsTask,
-        variants: import('../app/document').StoredClassVariant[],
+        variants: import('../app/document').PinnedClassVariant[],
         options: { signal?: AbortSignal; onChecked: (index: number, checked: ReturnType<typeof engine.classVariantFromParams>) => void },
       ) => {
         for (const [index, value] of variants.entries()) {

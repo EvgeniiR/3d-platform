@@ -41,6 +41,10 @@ export interface OrdinarySessionRequest {
   readonly rules: RuleRegistry;
   readonly authority: SourceAuthority;
   readonly limits?: Partial<SearchLimits>;
+  /** The head start of structural alternatives over general-purpose tools (`planning/incrementalSearch.ts`); zero admits the tools at once. */
+  readonly structureFirst?: number;
+  /** Names a search that differs from the ordinary one of the same question (a rival without a tool), so that it has its own session. */
+  readonly variant?: string;
   readonly discovery?: (view: IncrementalGeometryView) => IncrementalGeometryCursor;
   readonly stableChecks?: readonly RuleSpec['check'][];
   readonly producers?: readonly OrdinaryCertificateProducer[];

@@ -460,6 +460,8 @@ function* shapeObligations(
     if (!spend()) return;
     const premises = select(facts)?.map(pattern);
     if (!premises) continue;
+    // The proof without perpendicularity and equal lengths only serves a shape whose other proofs are out of reach.
+    if (seen.size && facts === variants[2]) continue;
     const key = stableKey(premises.map(factShape));
     if (seen.has(key)) continue;
     seen.add(key);

@@ -158,7 +158,7 @@ describe('checked semantic mathematical formatting', () => {
     const reserved = Array.from({ length: 100 }, (_, index) => `q${index + 1}`);
     const formatted = renderSemanticExplanationNode(semantic, foot.id, naming, false, proof.root, reserved);
     expect(formatted.obligations).toEqual([]);
-    expect(formatted.aliases.length).toBeGreaterThan(0);
+    // The printed text names no intermediate quantity by a letter unless the calculation needs one.
     expect(formatted.lines.length).toBeLessThanOrEqual(9);
     for (const alias of formatted.aliases) {
       expect(reserved).not.toContain(alias.symbol.replace(/^q_\{(\d+)\}$/, 'q$1'));

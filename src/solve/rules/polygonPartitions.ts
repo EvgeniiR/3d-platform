@@ -4,6 +4,7 @@ import { factKey } from '../claim/identity';
 import { certifiesPolygonPartition, polygonChordPartitions } from '../claim/polygonPartitions';
 import type { Claim, Cycle, RuleRegistry } from '../claim/types';
 import { findClaim, makeRule, result } from './pilotIncidence';
+import { regularFanCovers } from './polygonMetricProposals';
 
 const convex = (cycle: Cycle): Claim => ({ kind: 'convex-polygon', cycle });
 const cycleKey = (cycle: Cycle) => factKey(convex(cycle));
@@ -73,7 +74,7 @@ export const sectionAreaPartition = makeRule({
   id: 'section.area-partition',
   backwardKinds: ['polygon-area-sq'],
   *backward(view) {
-    if (view.goal.kind !== 'polygon-area-sq') return;
+    if (view.goal.kind !== 'polygon-area-sq' || regularFanCovers(view.snapshot, view.goal.cycle)) return;
     for (const { cycle, parts } of polygonChordPartitions(view.goal.cycle, view.spend)) {
       const premises = areaSupport(cycle, parts);
       if (premises) yield { binding: { kind: 'section.area-partition', cycle, parts }, premises, conditions: [] };

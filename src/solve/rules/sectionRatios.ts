@@ -511,19 +511,36 @@ export const sectionScaleCompose = makeRule({
   chapter: 'planimetry',
   cost: 1,
   *bindings(view) {
-    for (const c of scales(view))
+    // Index the oriented pairs by their first line: a composition needs only the pairs that share the middle line, and a pair of
+    // lines that one fact already relates gains nothing from a second route.
+    const lineKey = (ends: LineRef) => [...ends].sort().join('\0');
+    const byMiddle = new Map<string, LineRef[][]>(),
+      related = new Set<string>();
+    const all: Scale[] = [];
+    for (const c of scales(view)) {
+      all.push(c);
+      related.add(`${lineKey(c.first)}|${lineKey(c.second)}`);
+      related.add(`${lineKey(c.second)}|${lineKey(c.first)}`);
+    }
+    for (const c of all)
+      for (const [first, second] of [
+        [c.first, c.second],
+        [c.second, c.first],
+      ] as const) {
+        const group = byMiddle.get(lineKey(first)) ?? [];
+        group.push([first, second]);
+        byMiddle.set(lineKey(first), group);
+      }
+    for (const c of all)
       for (const [first, via] of [
         [c.first, c.second],
         [c.second, c.first],
       ] as const)
-        for (const d of scales(view))
-          for (const [middle, second] of [
-            [d.first, d.second],
-            [d.second, d.first],
-          ] as const) {
-            if (!view.spend()) return;
-            if (sameLine(via, middle) && !sameLine(first, second)) yield { kind: 'section.scale-compose', first, via, second };
-          }
+        for (const [, second] of byMiddle.get(lineKey(via)) ?? []) {
+          if (sameLine(first, second) || related.has(`${lineKey(first)}|${lineKey(second)}`)) continue;
+          if (!view.spend()) return;
+          yield { kind: 'section.scale-compose', first, via, second };
+        }
   },
   bound: {
     domain: (_view, b) => !sameLine(b.first, b.second),
@@ -708,26 +725,36 @@ export const sectionParallelDivisionTransfer = makeRule({
   chapter: 'parallelism',
   cost: 1,
   *bindings(view) {
-    for (const c of sectionFacts(view, 'equal-directed-segments'))
+    // One pass over the facts; divisions are then looked up by their carrier line.
+    const equalities: Extract<Claim, { kind: 'equal-directed-segments' }>[] = [];
+    const divisionsOnLine = new Map<string, Division[]>();
+    for (const { claim } of view.facts) {
+      if (!view.spend()) return;
+      if (claim.kind === 'equal-directed-segments') equalities.push(claim);
+      if (claim.kind === 'division' && claim.a !== claim.b) {
+        const key = [claim.a, claim.b].sort().join('\0');
+        divisionsOnLine.set(key, [...(divisionsOnLine.get(key) ?? []), claim]);
+      }
+    }
+    const onLine = (line: LineRef) => (line[0] === line[1] ? undefined : divisionsOnLine.get([...line].sort().join('\0'))) ?? [];
+    for (const c of equalities)
       for (const [first, second] of [
         [c.first, c.second],
         [c.second, c.first],
       ] as const)
-        for (const h of sectionFacts(view, 'division')) {
+        for (const h of onLine(first)) {
           if (!view.spend()) return;
-          if (!sameLine([h.a, h.b], first)) continue;
-          for (const m of sectionFacts(view, 'division')) {
+          for (const m of onLine(second)) {
             if (!view.spend()) return;
-            if (sameLine([m.a, m.b], second))
-              yield {
-                kind: 'section.parallel-division-transfer',
-                a: first[0],
-                b: first[1],
-                p: second[0],
-                q: second[1],
-                h: h.point,
-                m: m.point,
-              };
+            yield {
+              kind: 'section.parallel-division-transfer',
+              a: first[0],
+              b: first[1],
+              p: second[0],
+              q: second[1],
+              h: h.point,
+              m: m.point,
+            };
           }
         }
   },

@@ -94,6 +94,7 @@ describe('original inverse pyramid dimensions compose across theorem families', 
             proof.applications.some(
               (a) =>
                 a.rule === 'pyramid.stated-apothem' ||
+                a.rule === 'pyramid.apothem-height' ||
                 (a.rule === 'source.admit' && a.outputs.some((c) => c.kind === 'length-sq' && c.segment.includes('S'))),
             ),
           ).toBe(true);

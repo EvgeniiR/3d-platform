@@ -27,7 +27,7 @@ import type {
   RuleRegistry,
 } from './types';
 
-export const TEACHING_OBJECTIVE_VERSION = 'teaching-work-v5';
+export const TEACHING_OBJECTIVE_VERSION = 'teaching-work-v6';
 
 /** The part of a competing plan that owns a candidate's goal and presentation obligations. */
 export interface TeachingObjectivePlan {

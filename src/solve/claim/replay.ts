@@ -183,6 +183,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [binding.centre, ...binding.cycle, ...binding.diagonal];
     case 'section.area-parallel-bases':
       return [...binding.cycle, ...binding.bases.flat(), binding.vertex, binding.foot];
+    case 'section.area-trapezoid':
+      return [...binding.cycle, ...binding.bases.flat()];
     case 'section.area-trapezoid-strip':
       return [...binding.cycle, ...binding.parts.flat(), ...binding.bases.flat(), ...binding.transversal];
     case 'position.concurrent':
@@ -423,6 +425,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [binding.point, binding.projection, binding.foot, ...plane(binding.plane), ...binding.line];
     case 'angle.linear-dihedral':
       return [...binding.edge, binding.first, binding.second, binding.firstFoot, binding.secondFoot, binding.translated];
+    case 'angle.dihedral-half-plane':
+      return [...binding.edge, binding.first, binding.second, binding.firstSame, binding.secondSame];
     case 'angle.dihedral-realization':
       return [
         ...binding.edge,
@@ -518,6 +522,7 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
     case 'metric.pythagoras':
       return [binding.at, binding.a, binding.b];
     case 'metric.right-triangle-altitude':
+    case 'metric.altitude-area':
       return [binding.at, binding.a, binding.b, binding.foot];
     case 'distance.perpendicular':
       return [binding.point, binding.foot, ...plane(binding.plane)];

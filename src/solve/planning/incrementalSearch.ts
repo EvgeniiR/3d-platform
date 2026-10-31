@@ -16,7 +16,7 @@ import type {
   SourceAuthority,
 } from '../claim/types';
 import { ruleAllowed } from '../claim/policy';
-import { definitionParents, holds, resolvePlane } from '../claim/truth';
+import { definitionParents, resolvePlane } from '../claim/truth';
 import { constructionCandidates, admitConstructionWorld, type ConstructionRequest } from './constructionRequests';
 import { constructorPrerequisites } from './constructorPrerequisites';
 import { metricSourcePrerequisites } from './metricSourcePrerequisites';
@@ -31,6 +31,10 @@ import {
 } from '../rules/figureDefinitionArena';
 import { definitionDeclarations } from '../definitions/declarations';
 import { ordinaryDiscovery } from './ordinaryDiscovery';
+import { congruentRepresentative, nativeCongruentFaceObligations } from '../rules/solidObligations';
+import { modelScreen } from './modelScreen';
+import { activeSearchAllowance } from '../claim/searchAllowance';
+import { DEFERRED_TOOL_RULES } from '../claim/toolClasses';
 
 export interface IncrementalSearchLimits {
   readonly work: number;
@@ -52,6 +56,27 @@ export const INCREMENTAL_SEARCH_LIMITS: IncrementalSearchLimits = Object.freeze(
   auxiliaries: 3,
   constructionDepth: 3,
 });
+/**
+ * Structure first: a goal considers the obligations of a general-purpose tool (`claim/toolClasses.ts`) only after this much
+ * work has passed since it first met one, or when nothing else is left to do. The work is the structural alternatives' head
+ * start, in the units of `spend`.
+ */
+export const STRUCTURE_FIRST_WORK = 2048;
+/**
+ * Goals that state a relation between objects and carry no number: once one holds a checked fact, its other derivations are
+ * not opened. A second proof of an incidence, direction or perpendicularity would only open more such goals around the
+ * figure's parallel edges, and a derivation that is cheaper to teach shares the facts the goals already hold.
+ */
+const RELATION_GOALS: ReadonlySet<ClaimPattern['kind']> = new Set([
+  'on-line',
+  'in-plane',
+  'line-in-plane',
+  'parallel-directions',
+  'orthogonal-directions',
+  'line-perp-plane',
+  'equal-directed-segments',
+  'foot-line',
+]);
 type Cursor = Generator<IncrementalGeometryEvent, void, string | null>;
 type FactKind = Claim['kind'];
 type Inverse = NonNullable<NonNullable<RuleSpec['theorem']>['inverse']>;
@@ -74,6 +99,8 @@ interface Forward {
   dirty: boolean;
   cursor?: Iterator<RuleProposal>;
   pending?: RuleProposal;
+  /** The facts of its declared read kinds, rebuilt only when one of those kinds has grown. */
+  slice?: { readonly stamp: number; readonly facts: readonly FactEntry[]; readonly byKey: ReadonlyMap<string, FactEntry> };
 }
 interface Goal {
   readonly id: number;
@@ -99,6 +126,13 @@ interface Goal {
   factQueued: boolean;
   factCursor?: Cursor;
   factPriority: boolean;
+  /** General-purpose tool obligations are admitted: the goal's structural head start is over, or it serves a tool's premise. */
+  general: boolean;
+  /** Tool obligations held back, by key, and the work at which the first was held. */
+  held?: Map<string, BackwardObligation>;
+  heldAt: number;
+  /** Structural alternatives the goal has produced: a goal with none has nothing to wait for. */
+  structural: number;
 }
 interface Row {
   readonly id: number;
@@ -128,6 +162,10 @@ export interface IncrementalSearchRequest {
   readonly limits?: Partial<IncrementalSearchLimits>;
   /** Engineering language comparison: definitions may be admitted before opening the identical obligations. */
   readonly acquire?: false;
+  /** The head start of structural alternatives over general-purpose tools; zero admits the tools at once. */
+  readonly structureFirst?: number;
+  /** A search without general-purpose tools lets a point the figure's structure proposes wait for no other independent branch. */
+  readonly structuralBranches?: true;
   /** Discovery hooks propose bindings only and hold no mathematical or source authority. */
   readonly discover?: (view: IncrementalGeometryView) => Cursor;
   /** A closed engineering package can replace proposer discovery, never original checkers. */
@@ -147,6 +185,10 @@ export interface IncrementalSearchDiagnostics {
   readonly deliveries: number;
   readonly sourceIndexes: number;
   readonly sourceWork: number;
+  /** Rows dropped for a premise, and goals never opened, because the exact model refutes them. */
+  readonly prunedRows: number;
+  readonly prunedGoals: number;
+  readonly prunedConstructions: number;
   readonly providerCaps: readonly string[];
   readonly exhaustedConsumers: number;
   readonly reopenedConsumers: number;
@@ -167,6 +209,8 @@ export interface IncrementalSearchDiagnostics {
     readonly enabled: boolean;
   }[];
   readonly deferredAcquisitions: number;
+  /** General-purpose tool obligations held back for structure, and how the holds ended. */
+  readonly toolHolds: { readonly held: number; readonly stalled: number; readonly drained: number };
   readonly acquisitions: readonly {
     readonly consumer: number;
     readonly request: ConstructionRequest;
@@ -195,6 +239,9 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
   const jobs = new Map<object, Job>();
   const urgent = new Set<object>();
   const acquisitionBacklog = new Map<Goal, Job>();
+  const structureFirst = request.structureFirst ?? STRUCTURE_FIRST_WORK;
+  const heldGoals = new Set<Goal>();
+  const toolHolds = { held: 0, stalled: 0, drained: 0 };
   let independentAcquisitionIssued = false,
     releaseIndependentAcquisition = false;
   let urgentTurns = 0;
@@ -229,6 +276,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
   const forwardDemanded = new Set<ForwardDemand>();
   const forwardDemands = new Map<ForwardDemand, number>();
   const forwardDemandOwner = {};
+  const forwardEntries: FactEntry[] = [];
   let forwardSlice:
     { readonly count: number; readonly facts: readonly FactEntry[]; readonly byKey: ReadonlyMap<string, FactEntry> } | undefined;
   for (const item of forwards) {
@@ -253,6 +301,9 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     deliveries = 0,
     sourceIndexCount = 0,
     sourceWork = 0,
+    prunedRows = 0,
+    prunedGoals = 0,
+    prunedConstructions = 0,
     reopenedConsumers = 0,
     deltaRows = 0,
     factWakeups = 0,
@@ -268,7 +319,27 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     state = 'bounded';
     return false;
   };
-  const spend = () => (work < limits.work ? (++work, true) : cap('work'));
+  // The clock of an interactive command is read every CLOCK_PERIOD units. Running out lowers the work ceiling to the
+  // work already done, so a later wider request (Search further) continues from the same frontier.
+  const CLOCK_PERIOD = 256;
+  const spend = () => {
+    if (work >= limits.work) return cap('work');
+    // A resident agenda outlives the command that created it, so the allowance is read from the running command.
+    if (work % CLOCK_PERIOD === 0 && activeSearchAllowance()?.exhausted()) {
+      limits = Object.freeze({ ...limits, work });
+      return cap('work');
+    }
+    return (++work, true);
+  };
+  // A fact the figure or the statement gives is the cheapest way to hold it: no other derivation of the goal is worth opening.
+  const given = (goal: Goal) =>
+    goal.facts.some((fact) =>
+      workspace
+        .producers(fact)
+        .some(({ inference }) => workspace.edges[inference].rule === 'source.admit' && !workspace.edges[inference].premises.length),
+    );
+  // The snapshot models the admitted givens, so a relation false in it is unprovable; see modelScreen.ts.
+  const refuted = (pattern: ClaimPattern) => modelScreen(workspace.snapshot, spend).refutes(pattern);
   const chargeInventory = () => {
     const inventory = figureDefinitionArena(workspace.snapshot);
     if (chargedInventories.has(inventory)) return state === 'running';
@@ -316,9 +387,13 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     item.work++;
     return true;
   };
-  const addGoal = (pattern: ClaimPattern, depth: number): Goal | undefined => {
+  const addGoal = (pattern: ClaimPattern, depth: number, general = false): Goal | undefined => {
     const shape = factShape(pattern),
       known = goals.get(shape);
+    if (!known && refuted(pattern)) {
+      prunedGoals++;
+      return;
+    }
     if (known) {
       if (depth < known.depth) {
         const unopened = known.depth >= limits.depth;
@@ -360,6 +435,9 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       changedKinds: new Set(),
       factQueued: false,
       factPriority: false,
+      general: general || structureFirst === 0,
+      heldAt: 0,
+      structural: 0,
     };
     goals.set(shape, goal);
     demandForwardKind(pattern.kind);
@@ -433,12 +511,17 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       observeInverseFacts(goal);
       return () => workspace.facts;
     },
+    get factsOfKinds() {
+      observeInverseFacts(goal);
+      return (...kinds: readonly FactKind[]) => kinds.flatMap((kind) => (factsByKind.get(kind) ?? []).map((fact) => workspace.facts[fact]));
+    },
     get changedFacts() {
       observeInverseFacts(goal);
       return () => changed ?? workspace.facts;
     },
   });
-  const backwardView = (goal: Goal, rule: RuleSpec): BackwardView => ({
+  const backwardView = (goal: Goal, rule: RuleSpec, early?: true): BackwardView => ({
+    early,
     snapshot: workspace.snapshot,
     geometricScreening: true,
     goal: goal.pattern,
@@ -448,6 +531,10 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       registerFactReader(goal, rule, { backward: rule }, backwardReads(rule));
       return workspace.facts;
     },
+    factsOfKind(kind) {
+      registerFactReader(goal, rule, { backward: rule }, backwardReads(rule));
+      return (factsByKind.get(kind) ?? []).map((fact) => workspace.facts[fact]);
+    },
   });
   function backwardReads(rule: RuleSpec) {
     const declaration = rule.theorem;
@@ -455,11 +542,30 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
   }
   const row = (owner: Goal, obligation: BackwardObligation) => {
     if (!allowed.has(obligation.binding.kind)) return;
+    const tool = DEFERRED_TOOL_RULES.has(obligation.binding.kind);
+    if (tool && !owner.general) {
+      // The goal tries its structural alternatives first; the tool waits for a stall (`release`).
+      const key = stableKey(obligation);
+      if (!owner.held) {
+        owner.held = new Map();
+        owner.heldAt = work;
+        heldGoals.add(owner);
+      }
+      if (!owner.held.has(key)) {
+        owner.held.set(key, obligation);
+        toolHolds.held++;
+      }
+      return;
+    }
     // Exact screens prune impossible proposers, never create evidence or reject a replayed program.
-    if (obligation.premises.some((premise) => premise.kind === 'orthogonal-directions' && !holds(workspace.snapshot, premise))) return;
+    if (obligation.premises.some(refuted)) {
+      prunedRows++;
+      return;
+    }
     const key = stableKey(obligation);
     const existing = rows.get(key);
     if (existing) {
+      if (!tool) owner.structural++;
       existing.targets.add(owner);
       owner.alternatives.add(existing);
       obligation.premises.forEach((pattern) => addGoal(pattern, owner.depth + 1));
@@ -469,7 +575,14 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       cap('rows');
       return;
     }
-    const premises = obligation.premises.map((pattern) => addGoal(pattern, owner.depth + 1));
+    // The premises of a tool's step belong to the tool's argument and take its other steps without waiting.
+    if (!tool) owner.structural++;
+    obligation.binding.kind +
+      ' <- ' +
+      owner.pattern.kind +
+      ' ' +
+      JSON.stringify(owner.pattern, (_k, v) => (typeof v === 'bigint' ? String(v) : v)).slice(0, 70);
+    const premises = obligation.premises.map((pattern) => addGoal(pattern, owner.depth + 1, tool));
     if (premises.some((goal) => !goal)) return;
     const item: Row = {
       id: rows.size,
@@ -484,6 +597,14 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     owner.alternatives.add(item);
     for (const goal of item.premises) goal.consumers.add(item);
     enqueueRow(item);
+  };
+  const release = (goal: Goal, how: 'stalled' | 'drained') => {
+    heldGoals.delete(goal);
+    goal.general = true;
+    const held = goal.held;
+    goal.held = undefined;
+    toolHolds[how]++;
+    if (held) for (const obligation of held.values()) row(goal, obligation);
   };
   const chargeSource = () => {
     for (const record of sourceIndexes.values()) {
@@ -532,6 +653,15 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
   };
   function* open(goal: Goal): Cursor {
     yield* requestedAuthored(goal);
+    // The area of a face congruent to an earlier face of its orbit comes from that face; a derived root opens like any goal.
+    const first =
+      goal.depth > 0 && goal.pattern.kind === 'polygon-area-sq' ? congruentRepresentative(workspace.snapshot, goal.pattern.cycle) : null;
+    if (first && goal.pattern.kind === 'polygon-area-sq') {
+      for (const obligation of nativeCongruentFaceObligations(workspace.snapshot, goal.pattern.cycle, spend))
+        if (obligation.binding.kind === 'area.native-congruent-faces' && obligation.binding.representative.join() === first.join())
+          yield { kind: 'row', obligation };
+      return;
+    }
     // Admitted definitions have checked introductions even in a fixed-domain comparison.
     for (const obligation of constructorPrerequisites({
       snapshot: workspace.snapshot,
@@ -552,6 +682,12 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         registerFactReader(goal, rule, { backward: rule }, kinds);
         if (!kinds || kinds.some((kind) => factsByKind.get(kind)?.length))
           for (const obligation of rule.backward(backwardView(goal, rule))) yield { kind: 'row', obligation };
+      }
+      // Rules that propose their structural roles first do so before the broad scans (see `backwardEarly`).
+      for (const rule of registry) {
+        if (!rule.theorem?.backwardEarly || !rule.backward || (rule.backwardKinds && !rule.backwardKinds.includes(goal.pattern.kind)))
+          continue;
+        for (const obligation of rule.backward(backwardView(goal, rule, true))) yield { kind: 'row', obligation };
       }
       const indexed = source();
       if (state !== 'running') return;
@@ -750,6 +886,8 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
   };
   const acquisitionReady = (construction: ConstructionRequest, owner: Goal) => {
     if (construction.kind === 'plane') return true;
+    if (request.structuralBranches && (construction.kind === 'midpoint' || construction.kind === 'definition') && construction.structural)
+      return true;
     if (owner.chainAcquired) return true;
     const definition =
       construction.kind === 'definition'
@@ -774,6 +912,10 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     // notification. Quiescence always flushes, including an already exhausted root.
     if (pendingFactKinds.size && (!jobs.size || ++factFlushDispatches >= 64)) flushFactNotifications();
     if (state !== 'running') return;
+    // Only one independent branch is in flight at a time, so that dependent objects follow their parents. The next one opens
+    // when the queue drains or a research tranche asks for it; a branch is never released on a work timer, because opening
+    // one re-expands every goal and a blind candidate released early can exhaust the fact capacity of a search that was
+    // about to close.
     if ((!jobs.size || releaseIndependentAcquisition) && acquisitionBacklog.size) {
       releaseIndependentAcquisition = false;
       // Each active finite theorem agenda gets its dependent objects before a new
@@ -784,6 +926,12 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       const pending = { goal };
       enqueue(pending, job);
       urgent.add(pending);
+    }
+    // Nothing structural is left: the tools of the oldest holds run. A hold that outlives its head start runs beside the rest.
+    while (heldGoals.size && !jobs.size) release(heldGoals.values().next().value!, 'drained');
+    if (heldGoals.size) {
+      const oldest = heldGoals.values().next().value!;
+      if (work - oldest.heldAt >= structureFirst) release(oldest, 'stalled');
     }
     const priority = urgent.size && urgentTurns < 3;
     const key = priority ? urgent.values().next().value : jobs.keys().next().value;
@@ -800,6 +948,8 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     if (job.kind === 'forward') job.forward.work++;
     if (job.kind === 'goal') {
       const goal = job.goal;
+      // A relation that is already established needs no other derivation, and the alternatives of its goal would only open more goals.
+      if (goal.opened && goal.facts.length && (RELATION_GOALS.has(goal.pattern.kind) || given(goal))) return;
       if (!goal.opened) {
         goal.opened = true;
         goal.cursors.push(open(goal));
@@ -821,6 +971,8 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       chargeSource();
       if (state !== 'running') return;
       if (next.done) {
+        // The goal's first scan found no structural alternative: its tools have nothing to wait for.
+        if (goal.cursor === 0 && goal.held && !goal.structural) release(goal, 'drained');
         goal.chainAcquired = false;
         goal.cursor++;
         if (goal.cursors[goal.cursor]) enqueueGoal(goal);
@@ -841,7 +993,9 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         const job: Job = { kind: 'construct', goal };
         if (!acquisitionReady(goal.pending, goal)) acquisitionBacklog.set(goal, job);
         else {
-          if (goal.pending.kind !== 'plane') independentAcquisitionIssued = true;
+          if (goal.pending.kind !== 'plane') {
+            independentAcquisitionIssued = true;
+          }
           const pending = { goal };
           enqueue(pending, job);
           urgent.add(pending);
@@ -885,7 +1039,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         }
       } else if (state === 'running' && construction.kind === 'authored-point') admitAuthored(construction.point);
       else if (state === 'running' && request.acquire !== false)
-        for (const candidate of constructionCandidates(workspace.snapshot, construction, { spend })) {
+        for (const candidate of constructionCandidates(workspace.snapshot, construction, { spend, pruned: () => prunedConstructions++ })) {
           if (!spend()) break;
           if (workspace.snapshot.points[candidate.point]) {
             point = candidate.point;
@@ -957,18 +1111,36 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       const item = job.forward;
       if (!item.cursor) {
         if (!item.dirty) return;
-        if (forwardSlice?.count !== workspace.facts.length) {
-          const facts = [];
-          for (const claim of workspace.facts) {
-            if (!spend()) return;
-            facts.push(Object.freeze({ key: factKey(claim), claim }));
+        // Each fact is paid for once when its entry is built. A rule that declares its reads sees only those kinds.
+        while (forwardEntries.length < workspace.facts.length) {
+          if (!spend()) return;
+          const claim = workspace.facts[forwardEntries.length];
+          forwardEntries.push(Object.freeze({ key: factKey(claim), claim }));
+        }
+        let view: { readonly facts: readonly FactEntry[]; readonly byKey: ReadonlyMap<string, FactEntry> };
+        if (item.reads) {
+          const stamp = item.reads.reduce((total, kind) => total + (factsByKind.get(kind)?.length ?? 0), 0);
+          if (item.slice?.stamp !== stamp) {
+            const facts = Object.freeze(
+              item.reads
+                .flatMap((kind) => factsByKind.get(kind) ?? [])
+                .sort((a, b) => a - b)
+                .map((fact) => forwardEntries[fact]),
+            );
+            item.slice = { stamp, facts, byKey: new Map(facts.map((entry) => [entry.key, entry])) };
           }
-          forwardSlice = { count: facts.length, facts: Object.freeze(facts), byKey: new Map(facts.map((entry) => [entry.key, entry])) };
+          view = item.slice;
+        } else {
+          if (forwardSlice?.count !== forwardEntries.length) {
+            const facts = Object.freeze(forwardEntries.slice());
+            forwardSlice = { count: facts.length, facts, byKey: new Map(facts.map((entry) => [entry.key, entry])) };
+          }
+          view = forwardSlice;
         }
         item.dirty = false;
         for (const [kind, facts] of factsByKind) item.versions.set(kind, facts.length);
         item.cursor = item.rule
-          .propose({ snapshot: workspace.snapshot, facts: forwardSlice.facts, byKey: forwardSlice.byKey, spend: () => forwardSpend(item) })
+          .propose({ snapshot: workspace.snapshot, facts: view.facts, byKey: view.byKey, spend: () => forwardSpend(item) })
           [Symbol.iterator]();
         forwardDispatches++;
         item.dispatches++;
@@ -1183,6 +1355,8 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     /** Untrusted syntax for controlled same-language comparisons; carries no compiler/source authority. */
     obligations: () =>
       immutable([...rows.values()].map((row) => ({ targets: [...row.targets].map((goal) => goal.pattern), obligation: row.obligation }))),
+    /** Cheap lifecycle read for per-turn scheduling; `diagnostics` copies every goal and acquisition. */
+    state: (): IncrementalSearchDiagnostics['state'] => state,
     roots: () => rootGoals.flatMap((goal) => goal?.facts ?? []),
     diagnostics(): IncrementalSearchDiagnostics {
       return immutable({
@@ -1199,6 +1373,9 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         deliveries,
         sourceIndexes: sourceIndexCount,
         sourceWork,
+        prunedRows,
+        prunedGoals,
+        prunedConstructions,
         providerCaps: [...providerCaps],
         exhaustedConsumers: [...goals.values()].filter((goal) => goal.opened && !goal.pending && goal.cursor >= goal.cursors.length).length,
         reopenedConsumers,
@@ -1219,6 +1396,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
           enabled: item.active,
         })),
         deferredAcquisitions: acquisitionBacklog.size,
+        toolHolds: { ...toolHolds },
         acquisitions,
         pending: [...goals.values()].flatMap((goal) =>
           goal.pending ? [{ consumer: goal.id, goal: goal.pattern, request: goal.pending }] : [],

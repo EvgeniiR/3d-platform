@@ -1,7 +1,7 @@
 /** One source-bound tabled agenda and extraction cursor outlive quick publication and research slices. */
 import { factKey, stableKey, immutable } from './identity';
 import { createExtensibleInferenceWorkspace } from './inferenceWorkspace';
-import { createLiveInferenceExtraction } from './liveInferenceExtraction';
+import { createLiveInferenceExtraction, LIVE_EXTRACTION_LIMITS } from './liveInferenceExtraction';
 import type { InferenceSupportRef } from './inferenceExtraction';
 import { createCheckedFragmentScope, type CheckedFragmentData } from './checkedFragments';
 import { searchLimits } from './replay';
@@ -14,6 +14,7 @@ import type { OrdinaryCertificateProducer, OrdinarySessionRequest } from './ordi
 import { factShape } from './factShape';
 import { ordinarySourceChecks } from '../rules/ordinarySourceChecks';
 import { ordinaryDiscovery } from '../planning/ordinaryDiscovery';
+import { ALLOWANCE_WORK_CEILING, activeSearchAllowance } from './searchAllowance';
 
 let nextSession = 0;
 export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
@@ -32,6 +33,8 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
     workspace,
     roots: task.goals ?? (task.goal ? [task.goal] : []),
     discover: options.discovery ?? ordinaryDiscovery,
+    ...(options.structureFirst === undefined ? {} : { structureFirst: options.structureFirst }),
+    ...(options.variant === 'structural' ? { structuralBranches: true as const } : {}),
     registry: options.rules,
     context: task.context,
     authority: options.authority,
@@ -41,7 +44,8 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
       depth: limits.depth,
       facts: limits.facts,
       applications: limits.applications,
-      work: limits.proposals,
+      // An interactive command is bounded by its clock (see searchAllowance.ts); the reported limits stay unchanged.
+      work: activeSearchAllowance() ? Math.max(limits.proposals, ALLOWANCE_WORK_CEILING) : limits.proposals,
     },
   });
   const acceptedRoots = new Set<number>();
@@ -55,7 +59,16 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
       }
     return [...acceptedRoots];
   };
-  const extraction = createLiveInferenceExtraction(workspace, roots, { depth: limits.depth, limits: { work: limits.expansions } });
+  const certified = new Set<number>();
+  const extraction = createLiveInferenceExtraction(workspace, roots, {
+    depth: limits.depth,
+    certified,
+    // The retained-memory guard grows with a widened extraction allowance, so that a larger work limit is not cut by the byte cap first.
+    limits: {
+      work: limits.expansions,
+      bytes: LIVE_EXTRACTION_LIMITS.bytes * Math.min(8, Math.max(1, Math.ceil(limits.expansions / 4096))),
+    },
+  });
   const id = `ordinary-source-session:${++nextSession}`;
   const producers = (options.producers ?? []).map((producer) => ({
     producer,
@@ -119,9 +132,9 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
       supports: supports.length,
       rootInspections: inspectedRoots,
       state:
-        agenda.diagnostics().state === 'bounded'
+        agenda.state() === 'bounded'
           ? ('bounded' as const)
-          : agenda.diagnostics().state === 'running' || producers.some((item) => !item.done && !item.error)
+          : agenda.state() === 'running' || producers.some((item) => !item.done && !item.error)
             ? ('running' as const)
             : producers.some((item) => item.error || item.producer.progress?.().state === 'resource')
               ? ('bounded' as const)
@@ -177,8 +190,11 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
     if (!admitted.ok) return { ok: false as const, kind: 'invalid' as const, error: admitted.reason ?? 'Incompatible definition union' };
     for (const application of view.applications) {
       const premises = application.premises.map((port) => workspace.fact(port.fact));
-      if (premises.some((fact) => fact === undefined) || !workspace.intern(application.binding, premises as number[], undefined, limits))
-        return { ok: false as const, kind: 'invalid' as const, error: 'Unregistered continuation inference' };
+      const interned = premises.some((fact) => fact === undefined)
+        ? null
+        : workspace.intern(application.binding, premises as number[], undefined, limits);
+      if (!interned) return { ok: false as const, kind: 'invalid' as const, error: 'Unregistered continuation inference' };
+      certified.add(interned.edge.id);
     }
     agenda.observeCheckedFacts();
     updateRoots();
@@ -211,7 +227,7 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
       if (!refreshed) return false;
       const result = agenda.admitSnapshot(refreshed);
       if (result.ok) source = incoming;
-      if (result.ok && extractionClosed && agenda.diagnostics().state === 'running') {
+      if (result.ok && extractionClosed && agenda.state() === 'running') {
         extraction.reopen();
         extractionClosed = false;
       }
@@ -225,12 +241,17 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
       limits = Object.freeze(retained);
       retentionReached = supports.length >= limits.goals;
       extraction.widenWork(limits.expansions);
-      agenda.widenLimits({ work: limits.proposals, depth: limits.depth, facts: limits.facts, applications: limits.applications });
+      agenda.widenLimits({
+        work: activeSearchAllowance() ? Math.max(limits.proposals, ALLOWANCE_WORK_CEILING) : limits.proposals,
+        depth: limits.depth,
+        facts: limits.facts,
+        applications: limits.applications,
+      });
       if (limits.depth > previousDepth) {
         extraction.widenDepth(limits.depth);
         if (extractionClosed) extraction.reopen();
         extractionClosed = false;
-      } else if (extractionClosed && agenda.diagnostics().state === 'running') {
+      } else if (extractionClosed && agenda.state() === 'running') {
         extraction.reopen();
         extractionClosed = false;
       }
@@ -246,7 +267,7 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
       if (continueDiscovery && supports.length) agenda.releaseConstructionBranch();
       for (let at = 0; at < supply; at++) {
         const previous = workspace.edges.length;
-        const grounding = agenda.diagnostics();
+        const grounding = { state: agenda.state() };
         phase = !phase;
         const finishingFirst = !supports.length && roots().length > 0;
         const pendingProducer = producers.some((item) => !item.done && !item.error);
@@ -299,7 +320,7 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
           revision++;
         }
         turns++;
-        const current = agenda.diagnostics();
+        const current = { state: agenda.state() };
         const producersActive = producers.some((item) => !item.done && !item.error) && current.state !== 'bounded';
         if (current.state !== 'running' && !producersActive && !extractionClosed) {
           extractionClosed = true;
@@ -343,6 +364,8 @@ export function ordinaryFamilySession(options: OrdinarySessionRequest): Ordinary
     task.goals,
     task.question,
     task.context,
+    options.structureFirst ?? null,
+    options.variant ?? null,
   ]);
   const known = sessions.get(key);
   if (

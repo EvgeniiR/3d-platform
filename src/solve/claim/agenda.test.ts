@@ -18,10 +18,15 @@ function fixture(rules: readonly RuleSpec[], cap = 8192, hook?: (selected: reado
   let stopped = false;
   const agenda = createProofAgenda<string>({
     rules,
-    view: (spend, shapes) => ({
+    view: (spend, shapes, kinds) => ({
       snapshot: world(),
       facts: immutable(
-        [...facts].filter(([, claim]) => shapes === undefined || shapes.includes(factShape(claim))).map(([key, claim]) => ({ key, claim })),
+        [...facts]
+          .filter(
+            ([, claim]) =>
+              (shapes === undefined || shapes.includes(factShape(claim))) && (kinds === undefined || kinds.includes(claim.kind)),
+          )
+          .map(([key, claim]) => ({ key, claim })),
       ),
       spend,
     }),
@@ -760,4 +765,77 @@ it('preserves all producer identities and replacement tuples across independent 
     expect(f.tuples().filter((tuple) => tuple === `replacement-${revision}`)).toHaveLength(2);
   expect(f.tuples()).toHaveLength(12);
   expectLedgers(f);
+});
+
+describe('independent lanes that declare their reads', () => {
+  const perpendicular: Claim = { kind: 'orthogonal-directions', first: ['A', 'B'], second: ['A', 'C'] };
+  const lane = (reads: RuleSpec['deferredReads'], seen: string[][]): RuleSpec => ({
+    ...graphRule(binding, [], [Y]),
+    discovery: { kind: 'finite-demands', demands: [], *propose() {} },
+    deferredReads: reads,
+    *deferredDiscovery(view) {
+      if (!view.spend()) return;
+      seen.push(view.facts.map((entry) => entry.claim.kind));
+      yield { binding, premises: [] };
+    },
+  });
+  const starts = (f: ReturnType<typeof fixture>) => f.agenda.diagnostics().rules[0].discoveryStarts;
+
+  it('restarts only for a new fact of a declared kind, handing the lane just those kinds', () => {
+    const seen: string[][] = [];
+    const f = fixture([lane({ kinds: ['orthogonal-directions'] }, seen)]);
+    f.agenda.run();
+    expect(starts(f)).toBe(1);
+    f.set(R, ['r']);
+    f.agenda.run();
+    expect(starts(f)).toBe(1);
+    f.set(perpendicular, ['p']);
+    f.agenda.run();
+    expect(starts(f)).toBe(2);
+    expect(seen).toEqual([[], ['orthogonal-directions']]);
+    f.set(X, ['x']);
+    f.agenda.run();
+    expect(starts(f)).toBe(2);
+    expectLedgers(f);
+  });
+
+  it('runs a snapshot-only lane once and ignores a fact its acceptance test refuses', () => {
+    const none = fixture([lane({ kinds: [] }, [])]);
+    none.agenda.run();
+    none.set(R, ['r']);
+    none.set(perpendicular, ['p']);
+    none.agenda.run();
+    expect(starts(none)).toBe(1);
+    const refusing = fixture([
+      lane({ kinds: ['length-sq'], accepts: (claim) => claim.kind === 'length-sq' && claim.segment[1] === 'C' }, []),
+    ]);
+    refusing.agenda.run();
+    refusing.set(R, ['r']);
+    refusing.agenda.run();
+    expect(starts(refusing)).toBe(1);
+    refusing.set(X, ['x']);
+    refusing.agenda.run();
+    expect(starts(refusing)).toBe(2);
+  });
+
+  it('serves a lane that found nothing after the lanes that yield, once both are woken again', () => {
+    const order: string[] = [];
+    const named = (id: RuleSpec['id'], yields: boolean): RuleSpec => ({
+      ...graphRule(binding, [], [Y]),
+      id,
+      discovery: { kind: 'finite-demands', demands: [], *propose() {} },
+      deferredReads: { kinds: ['length-sq'] },
+      *deferredDiscovery(view) {
+        if (!view.spend()) return;
+        order.push(id);
+        if (yields) yield { binding: { ...binding, at: id }, premises: [] };
+      },
+    });
+    const f = fixture([named('angle.cosine', false), named('metric.pythagoras', true)]);
+    f.agenda.run();
+    order.length = 0;
+    f.set(R, ['r']);
+    f.agenda.run();
+    expect(order).toEqual(['metric.pythagoras', 'angle.cosine']);
+  });
 });

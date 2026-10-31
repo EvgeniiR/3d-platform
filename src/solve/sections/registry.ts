@@ -27,6 +27,7 @@ import { regularDiameterIncidence } from '../rules/regularDiameter';
 import { SECTION_INCIDENCE_RULES } from '../rules/sectionIncidence';
 import { sectionParallelIntercept } from '../rules/sectionParallelIntercept';
 import { SECTION_PARALLELOGRAM_AREA_RULES } from '../rules/sectionParallelogramArea';
+import { sectionAreaTrapezoid } from '../rules/sectionTrapezoidArea';
 import { PARALLEL_PROPERTY_RULES } from '../rules/parallelProperties';
 import { parallelogramSupplement } from '../rules/parallelogramSupplement';
 import { GENERAL_DEFINITION_RULES } from '../rules/generalDefinitions';
@@ -111,6 +112,7 @@ export const SECTION_RULES = composeSectionRules(
   [areaTriangleHomothety, sectionAreaInteriorFan],
   [rightTriangleOffsetAltitude, perpendicularOffsetLength],
   SECTION_PARALLELOGRAM_AREA_RULES,
+  [sectionAreaTrapezoid],
   [parallelogramSupplement],
   GENERAL_DEFINITION_RULES,
   COSINE_LENGTH_RULES,

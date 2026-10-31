@@ -1,7 +1,7 @@
 import { parallelogramTraceCarriers } from '../rules/sectionParallelogramTrace';
 import { exactCubeRoot } from '../../math/cubeRoot';
 /** Audited school arithmetic expressions, separate from renderer packaging and machine work. */
-import { radAbs, radAdd, radSub, radMul, radDiv, radSquare, radSqrt, radFromInt, type Rad } from '../../math/rad';
+import { radAbs, radAdd, radSub, radMul, radDiv, radSign, radSquare, radSqrt, radFromInt, type Rad } from '../../math/rad';
 import { canonicalLine, compare, factKey, stableKey } from './identity';
 import { compoundWork, isScalarReading, needsLengthEvaluation } from './compoundWork';
 import { directedScaleValue } from '../rules/sectionRatios';
@@ -126,7 +126,26 @@ interface ExpressionCapture {
   readonly applications: SchoolArithmeticExplanation['applications'][number][];
 }
 /** This compiler exposes the ledger's original operations; it invents no new theorem formulas. */
+const explanations = new WeakMap<readonly Application[], WeakMap<ProofSnapshot, Map<string, SchoolArithmeticExplanation>>>();
+/** The reconstruction depends only on the checked proof, so every paragraph partition of it shares one. */
 export function schoolArithmeticExplanation(
+  snapshot: ProofSnapshot,
+  applications: readonly Application[],
+  root: EvidenceRef,
+): SchoolArithmeticExplanation {
+  const bySnapshot = explanations.get(applications) ?? new WeakMap<ProofSnapshot, Map<string, SchoolArithmeticExplanation>>();
+  explanations.set(applications, bySnapshot);
+  const byRoot = bySnapshot.get(snapshot) ?? new Map<string, SchoolArithmeticExplanation>();
+  bySnapshot.set(snapshot, byRoot);
+  const key = stableKey(root);
+  const known = byRoot.get(key);
+  if (known) return known;
+  const computed = reconstructSchoolArithmetic(snapshot, applications, root);
+  byRoot.set(key, computed);
+  return computed;
+}
+
+function reconstructSchoolArithmetic(
   snapshot: ProofSnapshot,
   applications: readonly Application[],
   root: EvidenceRef,
@@ -386,8 +405,14 @@ function auditArithmetic(
               ((claim.a === a && claim.b === z) || (claim.a === z && claim.b === a)),
           ) ?? premises.find((claim) => claim.kind === 'division' && claim.point === point);
         if (!division || division.kind !== 'division') throw Error('Missing checked share');
-        return division.a === a ? read(division) : operation('subtract', constant(1), read(division));
+        if (division.a === a) return read(division);
+        const reversed = operation('subtract', constant(1), read(division));
+        complements.set(reversed.key, read(division));
+        return reversed;
       };
+      // The complement of a share that is itself a complement is the share it complements: 1 − (1 − x) = x.
+      const complements = new Map<number, Expression>();
+      const complement = (value: Expression): Expression => complements.get(value.key) ?? operation('subtract', constant(1), value);
       const directedShare = (first: LineRef, second: LineRef): Expression => {
         const claim = premises.find(
           (c) => (c.kind === 'directed-scale' || c.kind === 'equal-directed-segments') && directedScaleValue(c, first, second),
@@ -432,7 +457,7 @@ function auditArithmetic(
             const t = share(b.division.point, b.division.a, b.division.b);
             for (const output of outputs) {
               if (output.kind !== 'directed-scale') throw Error('Missing original directed scale output');
-              const value = output.first[0] === b.division.a ? t : operation('subtract', constant(1), t);
+              const value = output.first[0] === b.division.a ? t : complement(t);
               if (stableKey(value.value) !== stableKey(output.scale)) throw Error('Division scale mismatch');
               known.set(scalarKey(output), value);
             }
@@ -574,7 +599,7 @@ function auditArithmetic(
                 unknown.add(app.rule);
                 continue;
               }
-              const factor = output.triangle.includes(b.a) ? t : operation('subtract', constant(1), t);
+              const factor = output.triangle.includes(b.a) ? t : complement(t);
               const value = operation('multiply', operation('square', factor), base);
               if (!value.value || stableKey(value.value) !== stableKey(output.value)) unknown.add(app.rule);
               else known.set(scalarKey(output), value);
@@ -584,6 +609,7 @@ function auditArithmetic(
           case 'section.area-rectangle':
           case 'section.area-perpendicular-diagonals':
           case 'section.area-parallel-bases':
+          case 'section.area-trapezoid':
           case 'section.area-fan':
           case 'section.area-interior-fan':
           case 'section.area-partition':
@@ -616,7 +642,21 @@ function auditArithmetic(
                 ),
                 constant(2),
               );
-            else if (b.kind === 'area.regular-fan')
+            else if (b.kind === 'section.area-trapezoid') {
+              // The leg c and the other leg d cut off a triangle with the side x = a - b; its height over x is the trapezoid's height.
+              const at = b.cycle.findIndex(
+                (point, i) => stableKey(canonicalLine([point, b.cycle[(i + 1) % 4]])) === stableKey(canonicalLine(b.bases[0])),
+              );
+              const edge = (i: number) => ordinaryLength(b.cycle[i % 4], b.cycle[(i + 1) % 4]);
+              const [x, c, d] = [operation('subtract', edge(at), edge(at + 2)), edge(at + 1), edge(at + 3)];
+              const offset = operation(
+                'divide',
+                operation('subtract', operation('add', operation('square', x), operation('square', c)), operation('square', d)),
+                operation('multiply', constant(2), x),
+              );
+              const height = operation('root', operation('subtract', operation('square', c), operation('square', offset)));
+              raw = operation('divide', operation('multiply', operation('add', edge(at), edge(at + 2)), height), constant(2));
+            } else if (b.kind === 'area.regular-fan')
               raw = operation('multiply', ordinaryByKind('triangle-area-sq'), constant(b.cycle.length));
             else if (b.kind === 'section.area-projection') {
               const angle = premises.find((claim) => claim.kind === 'angle');
@@ -688,11 +728,7 @@ function auditArithmetic(
                       : operation('add', a!, operation('multiply', operation('subtract', z!, a!), t));
                 } else if (!a) {
                   id = equation.a;
-                  value = operation(
-                    'divide',
-                    operation('subtract', p, operation('multiply', t, z!)),
-                    operation('subtract', constant(1), t),
-                  );
+                  value = operation('divide', operation('subtract', p, operation('multiply', t, z!)), complement(t));
                 } else {
                   id = equation.b;
                   value = operation('add', a, operation('divide', operation('subtract', p, a), t));
@@ -736,7 +772,7 @@ function auditArithmetic(
             }
             const m = share(b.first, b.triangle[0], b.triangle[1]),
               n = share(b.second, b.triangle[1], b.triangle[2]);
-            const remainder = operation('multiply', operation('subtract', constant(1), m), operation('subtract', constant(1), n));
+            const remainder = operation('multiply', complement(m), complement(n));
             result = operation('divide', remainder, operation('subtract', remainder, operation('multiply', m, n)));
             break;
           }
@@ -780,10 +816,7 @@ function auditArithmetic(
                     ? operation('subtract', first, operation('multiply', operation('square', t), base))
                     : operation(
                         'multiply',
-                        operation(
-                          'square',
-                          output.kind === 'length-sq' && output.segment.includes(b.a) ? t : operation('subtract', constant(1), t),
-                        ),
+                        operation('square', output.kind === 'length-sq' && output.segment.includes(b.a) ? t : complement(t)),
                         base,
                       );
               if (!value.value || stableKey(value.value) !== stableKey(scalarValue(output))) unknown.add(app.rule);
@@ -825,10 +858,16 @@ function auditArithmetic(
                 unknown.add(app.rule);
                 continue;
               }
-              const value =
-                b.sideMidpoint && output.segment.includes(b.sideMidpoint)
-                  ? operation('subtract', radius, operation('divide', side, constant(4)))
-                  : radius;
+              // The apothem of a triangle, a square and a hexagon is written directly: s²/12, s²/4 and 3s²/4, not R² − s²/4.
+              const apothem =
+                b.cycle.length === 3
+                  ? operation('divide', side, constant(12))
+                  : b.cycle.length === 4
+                    ? operation('divide', side, constant(4))
+                    : b.cycle.length === 6
+                      ? operation('divide', operation('multiply', constant(3), side), constant(4))
+                      : operation('subtract', radius, operation('divide', side, constant(4)));
+              const value = b.sideMidpoint && output.segment.includes(b.sideMidpoint) ? apothem : radius;
               known.set(scalarKey(output), value);
               ordinaryValue(output);
             }
@@ -944,7 +983,7 @@ function auditArithmetic(
                 unknown.add(app.rule);
                 continue;
               }
-              const factor = output.segment.includes(b.a) ? t : operation('subtract', constant(1), t);
+              const factor = output.segment.includes(b.a) ? t : complement(t);
               const raw = operation('multiply', operation('absolute', factor), base);
               if (raw.value && stableKey(radSquare(raw.value)) === stableKey(output.value)) ordinary.set(scalarKey(output), raw);
               else unknown.add(app.rule);
@@ -953,7 +992,7 @@ function auditArithmetic(
           }
           case 'metric.affine-length': {
             const t = share(b.point, b.a, b.b),
-              other = operation('subtract', constant(1), t);
+              other = complement(t);
             // The checked median special case uses its own school formula, not a generic expansion.
             if (t.value && stableKey(t.value) === stableKey(radDiv(radFromInt(1), radFromInt(2))!))
               result = operation(
@@ -1029,9 +1068,13 @@ function auditArithmetic(
             result = share(b.h, b.a, b.p);
             break;
           case 'regular.central-angle':
-            // A central angle of a regular polygon is a tabulated constant of the polygon, not a measurement.
+            // A central angle of a regular polygon is a tabulated constant of the polygon, not a measurement; the angle at the
+            // centre over two sides is another constant of the same polygon, so the value is part of the constant's identity.
             for (const output of outputs)
-              known.set(scalarKey(output), leaf(`constant:regular-central-angle:${b.cycle.length}`, scalarValue(output)!));
+              known.set(
+                scalarKey(output),
+                leaf(`constant:regular-central-angle:${b.cycle.length}:${stableKey(scalarValue(output)!)}`, scalarValue(output)!),
+              );
             continue;
           case 'regular.chord': {
             // Cosine rule in the central isosceles triangle: chord² = 2R²(1 − cos θ).
@@ -1099,6 +1142,18 @@ function auditArithmetic(
           case 'metric.right-triangle-altitude':
             result = operation('divide', operation('multiply', length(b.at, b.a), length(b.at, b.b)), length(b.a, b.b));
             break;
+          case 'metric.altitude-area': {
+            // h = 2S / a, written with the area and the base themselves.
+            const raw = operation(
+              'divide',
+              operation('multiply', constant(2), ordinaryByKind('triangle-area-sq')),
+              ordinaryLength(b.a, b.b),
+            );
+            if (outputs.length !== 1 || !raw.value || stableKey(radSquare(raw.value)) !== stableKey(scalarValue(outputs[0])))
+              unknown.add(app.rule);
+            else ordinary.set(scalarKey(outputs[0]), raw);
+            continue;
+          }
           case 'area.heron': {
             const [a, c, d] = b.triangle,
               x = length(a, c),
@@ -1266,10 +1321,19 @@ function auditArithmetic(
               ),
             );
             break;
-          case 'similarity.parallel-division':
-            // The segment cut by a parallel is the square of the share times the base.
-            result = operation('multiply', operation('square', share(b.point, b.vertex, b.first)), length(b.first, b.second));
-            break;
+          case 'similarity.parallel-division': {
+            // The segment cut by a parallel is the share of the base: KN = (AK : AD) · CD.
+            const raw = operation('multiply', share(b.point, b.vertex, b.first), ordinaryLength(b.first, b.second));
+            if (
+              outputs.length !== 1 ||
+              !raw.value ||
+              radSign(raw.value) <= 0 ||
+              stableKey(radSquare(raw.value)) !== stableKey(scalarValue(outputs[0]))
+            )
+              unknown.add(app.rule);
+            else ordinary.set(scalarKey(outputs[0]), raw);
+            continue;
+          }
           case 'measure.ratio-lengths':
             result = operation('divide', length(...b.numerator), length(...b.denominator));
             break;
@@ -1280,7 +1344,7 @@ function auditArithmetic(
             const t = share(b.point, b.a, b.b);
             result =
               b.measure === 'ratio'
-                ? operation('square', operation('divide', t, operation('subtract', constant(1), t)))
+                ? operation('square', operation('divide', t, complement(t)))
                 : operation('multiply', operation('square', t), length(b.a, b.b));
             break;
           }

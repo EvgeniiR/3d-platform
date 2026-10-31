@@ -156,14 +156,19 @@ export const metricEqualSegment = makeRule({
   backwardKinds: ['length-sq'],
   *backward(view) {
     if (view.goal.kind !== 'length-sq') return;
-    for (const relation of view.facts ?? []) {
-      if (!view.spend()) return;
+    const relations = view.factsOfKind
+      ? [...view.factsOfKind('equal-directed-segments'), ...view.factsOfKind('equal-length')]
+      : (view.facts ?? []);
+    if (!view.spend()) return;
+    // Scanning the relations for the goal's segment is cheap; only an equality that concerns the goal is a proposal that costs.
+    for (const relation of relations) {
       if (relation.kind !== 'equal-directed-segments' && relation.kind !== 'equal-length') continue;
       for (const [first, second] of [
         [relation.first, relation.second],
         [relation.second, relation.first],
       ] as const)
         if (sameLine(second, view.goal.segment) && !sameLine(first, second)) {
+          if (!view.spend()) return;
           const obligation = equalSegmentObligation(first, second, relation);
           if (obligation) yield obligation;
         }

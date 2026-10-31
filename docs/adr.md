@@ -651,7 +651,7 @@ Enrolled domains rank complete rivals by a teaching objective instead: the numbe
 teaching ideas (repeated instances of one technique join only along a real dependency or comparison),
 the transitions between ideas, the operand arithmetic of the school-operation ledger, the
 construction burden, and the presence of a general-purpose tool (law of cosines, Heron, the converse of Pythagoras
-for perpendicularity, translation length) or of an auxiliary point outside the solid, under integer weights fitted to
+for perpendicularity, translation length, Stewart-type lengths, distance scaling) or of an auxiliary point outside the solid, under integer weights fitted to
 reviewed preferences between rivals. The tool and exterior prices make such a route win only where no structural
 argument completes; a lone detour still wins, and the section domains keep a profile without these two prices. One shared
 factory builds the objective for every family adapter; a rating is cached by plan, goal obligations,
@@ -665,7 +665,7 @@ competition never mixes the two: when some eligible candidate has work the ledge
 ranks the whole pool by the base objective, while the grandfathered section domains rank unpriced rivals after
 every priced one; the policy and the counts are visible in the selection diagnostics. The preferences are
 attributable agent assessments, not teacher approval; the cost is a larger extraction before ranking,
-bounded by the unchanged goal budget.
+bounded by the unchanged goal budget. A first proof that applies such a tool meets a rival search that forbids every tool class; the rival replaces it only when the objective rates the rival strictly cheaper, so an equal-price swap of one tool for another never happens.
 
 Every typed family finalizes its winner through one independent displayed-derivation contract that reads the
 checked proof against the final printed stages, never an emitter's own account. A structural violation
@@ -674,18 +674,25 @@ complete rival, and when none exists the best-ranked formatted argument is publi
 in the selection diagnostics. The accepted cost is that an incomplete explanation of a proved answer can
 reach the teacher instead of a refusal.
 
-## D-101. A school plan is a technique over structural facts
+## D-101. Roles come from structural producers inside one shared session
 
-A geometric-method plan producer finds its roles — which point has a known foot on which plane, which line is
-perpendicular to which plane, which lines are parallel or equal — in a structural index of the source snapshot, and
-never reads the figure kind, a base size, a source mode or a vertex index. Figure knowledge enters once, through one
-provider per figure kind, and every role is justified by demanded theorems that replay checks; coordinates only
-propose (D-091). The rejected alternative was a recipe per figure and question: each neighbour of a task-book problem
-needed another recipe, a relabelled question was solved differently, and the same argument printed differently on
-another figure. Remaining recipes are retired only when a technique reproduces their outputs without a longer text, a
-new detour or a refusal. The accepted cost is a bounded role search (a few roles and plans per technique, three
-constructions unless a technique declares more for its own plans), so an argument outside the technique catalogue
-still falls to a recipe, a general fallback or a refusal.
+A geometric-method producer finds the roles of a school argument (which point is the foot of an altitude, which triangle is
+equilateral or isosceles, which line is perpendicular to which plane, which lines are parallel or equal) in the structural
+index of the source snapshot: exact positions of a bounded set of given and canonical points. It proposes them as objects and
+open obligations inside the one shared search session, ordinary theorem rules check every role, and independent replay checks
+the proof again; coordinates only propose (D-091). A producer never reads the figure kind, a base size, a source mode or a
+vertex index. Figure knowledge enters once, through the provider of the index, so a relabelled or neighbouring question
+is solved by the same argument.
+
+This replaces the earlier decision that a plan producer (a recipe per figure and question, later a technique per role scheme)
+finds the roles and that the plans of a family compete. Recipes and plan pools find no roles any more. The rejected alternatives are
+a recipe per figure and question (each neighbour of a task-book problem needed another recipe, a relabelled question was solved
+differently, and the same argument printed differently on another figure) and technique-first search with the open search as a
+fallback (two engines; the technique catalogue won 10 of 163 proofs, the recipes 144). The accepted cost is that a producer
+proposes only what the index shows: an argument whose roles the index cannot name (a foot that is no index point, a
+construction outside the constructor catalogue) still falls to a general-purpose tool or to a refusal, and a proposal that
+fails its check costs search work. Structure is searched before general-purpose tools within a bounded head start, and a proof
+that used a tool meets one bounded rival search without any tool, so the result is not exhaustive.
 
 The rejected alternatives are a shared mutable proof with partial rollback and treating more compact
 formula packaging as a simpler argument. A rival's leftover points or established lengths can enter a

@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { createFigureSnapshot } from '../rules/figureSources';
 import { constructionFootLine } from '../rules/pilotMetric';
@@ -146,4 +146,15 @@ it('refuses invalid dependencies and source changes and reports independent cons
   let spent = 0;
   expect([...constructionCandidates(base, { kind: 'midpoint', a: 'A', b: 'C' }, { spend: () => (++spent, false) })]).toEqual([]);
   expect(spent).toBe(1);
+});
+
+it('does not propose a construction that is degenerate in the exact model', () => {
+  const base = source();
+  const pruned = vi.fn();
+  // The foot of a point onto a line through it is the point itself; a definition on an undefined point does not resolve.
+  expect([...constructionCandidates(base, { kind: 'foot-line', point: 'A', line: ['A', 'B'] }, { spend: () => true, pruned })]).toEqual([]);
+  expect([...constructionCandidates(base, { kind: 'foot-line', point: 'Z', line: ['A', 'B'] }, { spend: () => true, pruned })]).toEqual([]);
+  expect(pruned).toHaveBeenCalledTimes(2);
+  expect([...constructionCandidates(base, { kind: 'foot-line', point: 'C', line: ['A', 'B'] }, { spend: () => true, pruned })]).toHaveLength(1);
+  expect(pruned).toHaveBeenCalledTimes(2);
 });

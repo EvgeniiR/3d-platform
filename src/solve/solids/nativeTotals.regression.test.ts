@@ -1,3 +1,4 @@
+import { ORDINARY_WORK } from '../claim/ordinaryFamily';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { deserialize, serialize } from 'node:v8';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -133,7 +134,7 @@ describe('native total measure proof partitions', () => {
         ).toBe(false);
       expect(outcome.attempts.every((attempt) => attempt.allocatedLimits.auxiliaries === 3)).toBe(true);
       for (const quota of ['proposals', 'combinations', 'expansions', 'goals'] as const)
-        expect(outcome.stats[quota]).toBeLessThanOrEqual(searchLimits()[quota]);
+        expect(outcome.stats[quota]).toBeLessThanOrEqual(quota === 'proposals' ? ORDINARY_WORK : searchLimits()[quota]);
       for (const attempt of outcome.attempts)
         for (const quota of ['facts', 'applications'] as const)
           expect(attempt.found.stats[quota]).toBeLessThanOrEqual(attempt.allocatedLimits[quota]);

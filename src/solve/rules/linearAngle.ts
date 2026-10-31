@@ -3,7 +3,7 @@ import { compare, factKey } from '../claim/identity';
 import type { AngleTarget, Claim, LineRef, RuleView } from '../claim/types';
 import { RAD_ZERO } from '../../math/rad';
 import { vCross, vIsZero } from '../../math/vec3';
-import { boundPremises, direction, findClaim, makeRule, orthogonal, result, sameLine } from './pilotIncidence';
+import { boundPremises, direction, findClaim, makeRule, orthogonal, result, sameHalfPlane, sameLine } from './pilotIncidence';
 
 const targetKey = (target: AngleTarget) => factKey({ kind: 'angle', target, value: { cosSquared: RAD_ZERO, cosSign: 0 } });
 const angle = (facts: readonly Claim[], target: AngleTarget) =>
@@ -244,4 +244,48 @@ export const anglePlanes = makeRule({
   },
 });
 
-export const LINEAR_ANGLE_RULES = [angleLinearDihedral, anglePlanes] as const;
+/** A dihedral angle depends on its half-planes, not on the points chosen in them: a point of the same half-plane stands for it. */
+export const angleDihedralHalfPlane = makeRule({
+  id: 'angle.dihedral-half-plane',
+  family: 'stereometry',
+  chapter: 'perpendicularity',
+  cost: 1,
+  print: 'step',
+  *bindings(view) {
+    for (const b of view.requestedBindings ?? []) {
+      if (!view.spend()) return;
+      if (b.kind === 'angle.dihedral-half-plane') yield b;
+    }
+  },
+  bound: {
+    domain: ({ snapshot }, { edge, first, second, firstSame, secondSame }) =>
+      !!direction(snapshot, edge) &&
+      (first === firstSame || sameHalfPlane(snapshot, edge, first, firstSame)) &&
+      (second === secondSame || sameHalfPlane(snapshot, edge, second, secondSame)),
+    *select(view, { edge, firstSame, secondSame }) {
+      const target: AngleTarget = { kind: 'dihedral', edge, first: firstSame, second: secondSame };
+      for (const measured of view.matching('angle', (claim) => targetKey(claim.target) === targetKey(target))) {
+        if (!view.spend()) return;
+        yield [measured];
+      }
+    },
+  },
+  hypotheses(snapshot, { edge, first, second, firstSame, secondSame }, facts) {
+    if (
+      !direction(snapshot, edge) ||
+      (first !== firstSame && !sameHalfPlane(snapshot, edge, first, firstSame)) ||
+      (second !== secondSame && !sameHalfPlane(snapshot, edge, second, secondSame))
+    )
+      return null;
+    const measured = angle(facts, { kind: 'dihedral', edge, first: firstSame, second: secondSame });
+    return measured ? [measured] : null;
+  },
+  conclude(_snapshot, { edge, first, second }, premises) {
+    const measured = premises[0];
+    return measured.kind === 'angle'
+      ? result({ kind: 'angle', target: { kind: 'dihedral', edge, first, second }, value: measured.value })
+      : null;
+  },
+});
+
+export const LINEAR_ANGLE_RULES = [angleLinearDihedral, angleDihedralHalfPlane, anglePlanes] as const;

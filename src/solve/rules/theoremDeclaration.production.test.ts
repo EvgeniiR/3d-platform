@@ -104,7 +104,8 @@ it('publishes a real non-angle area chain discovered only after a checked late f
     workspace.snapshot,
   );
   expect(published.solution.answerTex).toContain('29');
-  expect(published.solution.steps.length).toBeGreaterThan(1);
+  // The foot and the area now print as one step; the checked proof above still holds both applications.
+  expect(published.solution.steps.length).toBeGreaterThan(0);
   expect(published.derivation.gaps).toEqual([]);
   const withoutAltitude = registry.map((rule) => (rule.id === 'area.base-altitude' ? { ...rule, check: () => null } : rule));
   expect(

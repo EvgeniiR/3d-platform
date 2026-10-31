@@ -106,6 +106,17 @@ export function hasSnapshotIdentity(snapshot: ProofSnapshot): boolean {
 export function canonicalLine(line: LineRef): LineRef {
   return compare(line[0], line[1]) <= 0 ? [line[0], line[1]] : [line[1], line[0]];
 }
+/**
+ * A through-points plane is the same plane however its points are listed, so a record keeps them in one order and the
+ * order they were written in as `displayOrder`, which printing reads. Otherwise the order of a slot would choose which role
+ * a search tries first.
+ */
+export function canonicalPlaneRecord(record: Extract<PlaneRecord, { readonly triple: Triple }>): PlaneRecord {
+  const triple = [...record.triple].sort(compare) as unknown as Triple;
+  return triple.every((point, at) => point === record.triple[at])
+    ? record
+    : { ...record, triple, displayOrder: record.displayOrder ?? record.triple };
+}
 export function planeId(triple: Triple): string {
   return `plane:${stableKey([...triple].sort(compare))}`;
 }
@@ -158,7 +169,7 @@ function canonicalCycle(cycle: Cycle): Cycle {
   }
   return best!;
 }
-function canonicalAngleTarget(target: AngleTarget): unknown {
+export function canonicalAngleTarget(target: AngleTarget): unknown {
   switch (target.kind) {
     case 'rays':
       return { kind: target.kind, at: target.at, sides: [target.first, target.second].sort(compare) };

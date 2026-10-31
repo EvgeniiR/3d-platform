@@ -78,6 +78,21 @@ export function withCompetitionScope<T>(scope: CompetitionScope, run: () => T): 
     active = outer;
   }
 }
+let poolObserver: ((pool: CompetitionPool, competition: string) => void) | undefined;
+/**
+ * Engineering seam for offline measurement: observes the ranked candidates of every competition run inside `run`. Unlike a
+ * scope it changes nothing in the solve, so the measured proof is the one a teacher gets.
+ */
+export function observeRankedPools<T>(observer: (pool: CompetitionPool, competition: string) => void, run: () => T): T {
+  const outer = poolObserver;
+  poolObserver = observer;
+  try {
+    return run();
+  } finally {
+    poolObserver = outer;
+  }
+}
+export const activePoolObserver = () => poolObserver;
 export function activeCompetitionScope(): CompetitionScope | undefined {
   return active?.scope;
 }

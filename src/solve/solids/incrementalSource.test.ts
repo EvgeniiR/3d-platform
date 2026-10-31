@@ -114,6 +114,8 @@ it('keeps the octagonal radius central angle in the original inverse declaration
       points: Object.keys(admitted.snapshot.points),
       facts,
       spend: () => true,
+      // A radius of a polygon of four or more sides is proposed in the early scan of the search.
+      early: true,
     }),
   ];
   expect(rows).toHaveLength(1);

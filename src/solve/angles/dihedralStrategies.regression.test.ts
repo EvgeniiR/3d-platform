@@ -8,7 +8,7 @@ import { templateScene } from '../../test/scenes';
 import type { Scene } from '../../model/types';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
-import { factKey, planeId, stableKey } from '../claim/identity';
+import { canonicalAngleTarget, factKey, planeId, stableKey } from '../claim/identity';
 import { searchLimits, replay } from '../claim/replay';
 import { search } from '../claim/search';
 import { holds } from '../claim/truth';
@@ -202,7 +202,7 @@ function deleteCriticalPremises(result: { readonly snapshot: ProofSnapshot; read
 
 describe('native box dihedral closure', () => {
   it.each([
-    ['cube-dihedral-abc1', 'dihedral.native-box-transport', 3],
+    ['cube-dihedral-abc1', 'dihedral.native-box-transport', 2],
     ['cube-planes-angle', 'dihedral.native-box-plane-section', 4],
   ] as const)(
     'checks the actual book competition for %s: its printed steps and strict quality advantage over the independent rival',
@@ -289,7 +289,10 @@ describe('native box dihedral closure', () => {
       ];
       expect(holds(outcome.snapshot, root)).toBe(true);
       deleteCriticalPremises({ snapshot: outcome.snapshot, found: outcome });
-      expect(root.kind === 'angle' && root.target).toEqual(prepared.question.target);
+      // A dihedral target is unordered: the proof may spell its two sides in either order.
+      expect(root.kind === 'angle' && stableKey(canonicalAngleTarget(root.target))).toBe(
+        stableKey(canonicalAngleTarget(prepared.question.target)),
+      );
     },
   );
   it('proves the signed native transport without a constructed or substituted side', () => {

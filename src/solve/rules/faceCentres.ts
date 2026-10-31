@@ -1,6 +1,7 @@
 /** Centre theorems use retained semantic premises, independently of native source topology. */
-import { radDiv, radEq, radFromInt } from '../../math/rad';
-import { factKey } from '../claim/identity';
+import { RAD_ONE, radDiv, radEq, radFromInt, radSub } from '../../math/rad';
+import { auxiliaryId, factKey } from '../claim/identity';
+import { holds } from '../claim/truth';
 import type { Claim, RuleRegistry, Triple } from '../claim/types';
 import { findClaim, makeRule, result, sameLine } from './pilotIncidence';
 
@@ -13,6 +14,36 @@ export const triangleCentroidMedian = makeRule({
   chapter: 'planimetry',
   cost: 1,
   print: 'step',
+  backwardKinds: ['division'],
+  /** A centre that divides the median from a vertex in 2:1 needs the midpoint of the opposite side, which is acquired if absent. */
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'division' || !view.spend()) return;
+    const definition = view.snapshot.points[goal.point]?.definition;
+    if (definition?.kind !== 'face-center' || definition.definition !== 'triangle-medians') return;
+    for (const [vertex, end, share] of [
+      [goal.a, goal.b, goal.t],
+      [goal.b, goal.a, radSub(RAD_ONE, goal.t)],
+    ] as const) {
+      const opposite = definition.refs.filter((point) => point !== vertex);
+      if (opposite.length !== 2 || !radEq(share, TWO_THIRDS) || opposite.includes(end)) continue;
+      const [first, second] = opposite;
+      const sides = auxiliaryId({ kind: 'midpoint', a: first, b: second });
+      const midpoint = view.snapshot.points[end]
+        ? holds(view.snapshot, { kind: 'division', point: end, a: first, b: second, t: HALF })
+        : end === sides;
+      if (!midpoint || !view.spend()) continue;
+      const binding = { kind: 'centre.triangle-median', centre: goal.point, triangle: [vertex, first, second], midpoint: end } as const;
+      yield {
+        binding,
+        premises: [
+          { kind: 'triangle-centroid', point: goal.point, triangle: binding.triangle },
+          { kind: 'division', point: end, a: first, b: second, t: HALF },
+        ],
+        conditions: [],
+      };
+    }
+  },
   *bindings(view) {
     const centres: Extract<Claim, { kind: 'triangle-centroid' }>[] = [];
     const midpoints: Extract<Claim, { kind: 'division' }>[] = [];

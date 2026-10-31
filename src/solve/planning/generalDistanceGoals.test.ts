@@ -46,7 +46,7 @@ it('publishes a checked skew perpendicular from the general goal domain with eve
   expect(result.derivation.gaps).toEqual([]);
 });
 
-it('enumerates an admitted endpoint foot and independently proves its skew-distance obligations', () => {
+it('proves the skew distance of an edge and a diagonal through the centre of the face as their common perpendicular', () => {
   const scene = templateScene('cube', { a: '4' });
   const task = withTechniques([], () =>
     prepareSkew({
@@ -60,8 +60,8 @@ it('enumerates an admitted endpoint foot and independently proves its skew-dista
   expect(result.status).toBe('proved');
   if (result.status !== 'proved') throw Error(result.status);
   expect(result.squared).toEqual(parseExact('8'));
-  expect(result.proof.applications.some(({ rule }) => rule === 'construction.foot-line')).toBe(true);
-  expect(hasCheckedFootLength(result.proof)).toBe(true);
+  // The foot of A on BD is the centre of the face, which the search takes as the midpoint of the other diagonal.
+  expect(result.proof.applications.some(({ rule }) => rule === 'square.diagonals')).toBe(true);
   expect(result.proof.applications.some(({ rule }) => rule === 'distance.lines-common-perpendicular')).toBe(true);
   expect(result.derivation.gaps).toEqual([]);
 });

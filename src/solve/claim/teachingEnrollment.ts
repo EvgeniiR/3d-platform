@@ -36,44 +36,28 @@ export interface TeachingEnrollment {
   readonly activation: TeachingActivation;
   readonly reason: string;
 }
-const CONTROL = 'Not yet evaluated across families; the control objective stays in force.';
+const GATE_MEASURED =
+  'Measured on the whole task book by the optimality gate (npm run solve:optimality --enroll-all): enrolling the domains changes one winner of 198 in-scope entries, a tetrahedron-volume proof that drops a duplicated construction at equal printed steps.';
+const NO_COMPETITION =
+  'The domain publishes without a ranked competition of complete rivals, so the objective has nothing to rate and enrolling it would be unmeasurable.';
 const LIBRARY_REVIEWED =
   'Every searched rival of the library tasks has complete teaching features, and each changed winner is equal or simpler.';
 export const TEACHING_ENROLLMENT: Readonly<Record<TeachingDomain, TeachingEnrollment>> = Object.freeze({
   section: { activation: 'teaching', reason: 'Fitted and reviewed on the polyhedral section library.' },
   'section-kind': { activation: 'teaching', reason: 'Fitted and reviewed on the polyhedral section library.' },
   'angle-lines': { activation: 'teaching', reason: LIBRARY_REVIEWED },
-  'angle-line-plane': {
-    activation: 'control',
-    reason:
-      'Fully priced, but the teaching winner prints one more step in three library tasks (pyramid-lateral-edge-angle 4 to 5, school-box-diagonal-base 2 to 3, school-prism6-ratio-diagonal 4 to 5); decided with presentation grouping.',
-  },
+  'angle-line-plane': { activation: 'teaching', reason: GATE_MEASURED },
   'angle-planes': { activation: 'teaching', reason: LIBRARY_REVIEWED },
   'dihedral-edge': { activation: 'teaching', reason: LIBRARY_REVIEWED },
-  'distance-point-line': {
-    activation: 'control',
-    reason:
-      'Fully priced, but the teaching winner replaces the three-perpendiculars proof of school-box-vertex-base-line by the metric foot and worsens cube-distance-point-line in mathematical quality (12 to 13); both are pinned expectations.',
-  },
-  'distance-point-plane': {
-    activation: 'control',
-    reason:
-      'Fully priced, but the teaching winner prints more steps in four library tasks (cube-distance-point-plane 4 to 7, school-pyramid4-edge-height-ratio 3 to 4, school-tetrahedron-half-edge-height 5 to 6) and moves the height-share and source sweeps and three pinned preferences.',
-  },
-  'distance-skew-lines': {
-    activation: 'control',
-    reason:
-      'Fully priced, but the teaching winner prints cube-distance-skew in 8 steps instead of 7, worsens the quality ceilings of two acceptance tasks and moves the qualitative-plane witness tests.',
-  },
-  position: {
-    activation: 'control',
-    reason: 'Fully priced, but the teaching winner takes 13 steps for D1C/AB1 in the prism skew-diagonal sweep, over its pinned ceiling.',
-  },
+  'distance-point-line': { activation: 'teaching', reason: GATE_MEASURED },
+  'distance-point-plane': { activation: 'teaching', reason: GATE_MEASURED },
+  'distance-skew-lines': { activation: 'teaching', reason: GATE_MEASURED },
+  position: { activation: 'teaching', reason: GATE_MEASURED },
   perpendicular: {
     activation: 'teaching',
     reason: 'No rival is unpriced in the grid or the library, and no library winner changes.',
   },
-  'segment-length': { activation: 'control', reason: CONTROL },
+  'segment-length': { activation: 'teaching', reason: GATE_MEASURED },
   'segment-ratio': {
     activation: 'control',
     reason: 'The section division solver has arithmetic the ledger cannot yet describe; the domain is not completely measured.',
@@ -83,16 +67,18 @@ export const TEACHING_ENROLLMENT: Readonly<Record<TeachingDomain, TeachingEnroll
     reason:
       'No rival is unpriced in the grid or the library; the two changed library winners keep their step counts and every pinned expectation holds.',
   },
-  'tetrahedron-volume': {
+  'tetrahedron-volume': { activation: 'teaching', reason: GATE_MEASURED },
+  'solid-volume': { activation: 'teaching', reason: GATE_MEASURED },
+  'solid-surface-area': { activation: 'teaching', reason: GATE_MEASURED },
+  'selected-volume': { activation: 'teaching', reason: GATE_MEASURED },
+  'inverse-volume': {
     activation: 'control',
-    reason:
-      'Fully priced, but the teaching winner prints cube-tetra-volume in 3 steps instead of 2 (mathematical quality 5 to 8) and moves the pinned cube tetrahedron-volume root test.',
+    reason: NO_COMPETITION,
   },
-  'solid-volume': { activation: 'control', reason: CONTROL },
-  'solid-surface-area': { activation: 'control', reason: CONTROL },
-  'selected-volume': { activation: 'control', reason: CONTROL },
-  'inverse-volume': { activation: 'control', reason: CONTROL },
-  'trace-measure': { activation: 'control', reason: CONTROL },
+  'trace-measure': {
+    activation: 'control',
+    reason: NO_COMPETITION,
+  },
 });
 
 /** Engineering seam for offline measurement: a scoped activation that replaces the table, never a production input. */

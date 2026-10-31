@@ -1,12 +1,14 @@
 /** General inverse measure roles propose one original theorem at a time; the shared agenda owns all evidence. */
 import { parseExact } from '../../math/parse';
 import { radEq } from '../../math/rad';
+import { vLenSq, vSub } from '../../math/vec3';
 import { canonicalLine, stableKey } from '../claim/identity';
 import { factShape } from '../claim/factShape';
 import { holds } from '../claim/truth';
 import { definitionParents, definitionWitnesses } from '../definitions/declarations';
 import { affineScaleRoles, baseHeightRoles } from './tetraVolumeRoles';
 import { structuralIndex } from '../planning/structure';
+import { equilateralTriangle } from '../planning/structure/shapes';
 import { acquireIndexedDefinition as acquireMeasureVirtualPoint, acquireSemanticPlane } from './incrementalObjects';
 import type { Claim, ClaimPattern, LineRef, RuleBinding, Triple } from '../claim/types';
 import type { IncrementalGeometryCursor, IncrementalGeometryEvent, IncrementalGeometryView } from './incrementalGeometry';
@@ -41,6 +43,12 @@ function divisionsAt(view: IncrementalGeometryView, point: string): readonly Ext
   });
 }
 
+/** Whether the exact positions give the vertex equal distances to both ends of the base. */
+export function isoscelesApex(index: ReturnType<typeof structuralIndex>, vertex: string, [a, b]: readonly [string, string]): boolean {
+  const [p, q, r] = [vertex, a, b].map((point) => index.position(point));
+  return !!p && !!q && !!r && radEq(vLenSq(vSub(p, q)), vLenSq(vSub(p, r)));
+}
+
 function* triangleAreas(view: IncrementalGeometryView): IncrementalGeometryCursor {
   if (view.goal.kind !== 'triangle-area-sq') return;
   const triangle = view.goal.triangle,
@@ -61,11 +69,29 @@ function* triangleAreas(view: IncrementalGeometryView): IncrementalGeometryCurso
       ]);
     }
   }
-  // Altitude acquisition supplies a definition only; on-line, perpendicularity and both lengths stay open.
-  for (const vertex of triangle) {
+  // Altitude acquisition supplies a definition only; on-line, perpendicularity and both lengths stay open. A foot the figure
+  // already has (a given point, then the midpoint of an isosceles base) needs no construction or one cheap one, so those
+  // altitudes come first; a foot that must be built waits for its object and would otherwise hold back the later vertices.
+  const index = structuralIndex(snapshot);
+  // An equilateral triangle has its own area theorem; an altitude would only wait for an object it does not need.
+  if (equilateralTriangle(index, triangle as unknown as Triple)) return;
+  const altitudes = triangle.map((vertex) => {
+    const base = triangle.filter((point) => point !== vertex) as unknown as [string, string];
+    const line = canonicalLine(base);
+    const proposed = index.footOnLine(vertex, line);
+    // The apex of an isosceles triangle drops its altitude on the midpoint of the base.
+    const apex = !proposed && isoscelesApex(index, vertex, base);
+    const definition = proposed ? (snapshot.points[proposed]?.definition ?? index.virtual.get(proposed)) : undefined;
+    const rank = apex ? 1 : !proposed ? 3 : snapshot.points[proposed] ? 0 : definition?.kind === 'midpoint' ? 1 : 2;
+    return { vertex, line, base, proposed, apex, rank };
+  });
+  for (const { vertex, line, base, proposed, apex } of altitudes.sort((first, second) => first.rank - second.rank)) {
     if (!view.spend()) return;
-    const line = canonicalLine(triangle.filter((point) => point !== vertex) as unknown as LineRef);
-    const foot = yield { kind: 'acquire', request: { kind: 'foot-line', point: vertex, line, preferredName: 'H' } };
+    const foot = apex
+      ? yield { kind: 'acquire', request: { kind: 'midpoint', a: base[0], b: base[1], preferredName: 'M', structural: true } }
+      : proposed
+        ? yield* acquireMeasureVirtualPoint(view, proposed, 'H', undefined, true)
+        : yield { kind: 'acquire', request: { kind: 'foot-line', point: vertex, line, preferredName: 'H' } };
     if (!foot || foot === vertex) continue;
     yield row({ kind: 'area.base-altitude', triangle, vertex, foot }, [
       on(foot, line),
@@ -114,7 +140,7 @@ function* ratios(view: IncrementalGeometryView): IncrementalGeometryCursor {
 }
 
 /** Numerical shares come only from original definition/theorem checks, never coordinate ratios. */
-function* ratioRelations(
+export function* ratioRelations(
   view: IncrementalGeometryView,
   first: LineRef,
   second: LineRef,
@@ -198,6 +224,28 @@ function* tetrahedra(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const tetra = view.goal.tetra,
     snapshot = view.snapshot(),
     seen = new Set<string>();
+  // A height whose foot is a given point needs no construction: it is offered before any apex that waits for an object.
+  for (const apex of tetra) {
+    const base = tetra.filter((point) => point !== apex) as unknown as Triple;
+    for (const plane of Object.keys(snapshot.planes)) {
+      if (!base.every((point) => holds(snapshot, member(point, plane) as Extract<ClaimPattern, { kind: 'in-plane' }>))) continue;
+      for (const foot of Object.keys(snapshot.points)) {
+        if (!view.spend()) return;
+        if (
+          foot === apex ||
+          !holds(snapshot, member(foot, plane) as Extract<ClaimPattern, { kind: 'in-plane' }>) ||
+          !holds(snapshot, { kind: 'line-perp-plane', line: canonicalLine([apex, foot]), plane })
+        )
+          continue;
+        const binding = { kind: 'volume.base-height' as const, tetra: [apex, ...base] as const, apex, base, basePlane: plane, foot };
+        seen.add(stableKey(binding));
+        yield row(binding, baseHeightRoles(binding));
+      }
+    }
+  }
+  // Scaling toward the body a tetrahedron was cut from removes divided vertices. Scaling the other way adds one, and a
+  // tetrahedron of three divided vertices has a goal for every cut, so that direction stops at two.
+  const divided = (ids: readonly string[]) => ids.filter((id) => divisionsAt(view, id).length > 0).length;
   for (const point of Object.keys(snapshot.points))
     for (const division of divisionsAt(view, point)) {
       if (!view.spend()) return;
@@ -208,6 +256,7 @@ function* tetrahedra(view: IncrementalGeometryView): IncrementalGeometryCursor {
       ] as const)
         for (const vertex of tetra.filter((id) => id === point || id === b)) {
           const fixed = tetra.filter((id) => id !== vertex) as unknown as Triple;
+          if (vertex !== point && divided([point, ...fixed]) > 2) continue;
           if (fixed.includes(point) || fixed.includes(b)) continue;
           const existing = Object.keys(view.snapshot().planes).find((plane) =>
             [a, ...fixed].every((id) => holds(view.snapshot(), member(id, plane) as Extract<ClaimPattern, { kind: 'in-plane' }>)),
@@ -291,6 +340,7 @@ function* tetrahedra(view: IncrementalGeometryView): IncrementalGeometryCursor {
         )
           continue;
         const binding = { kind: 'volume.base-height' as const, tetra: [apex, ...base] as const, apex, base, basePlane: plane, foot };
+        if (seen.has(stableKey(binding))) continue;
         yield row(binding, baseHeightRoles(binding));
       }
     }

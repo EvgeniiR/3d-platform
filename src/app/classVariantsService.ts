@@ -1,5 +1,5 @@
 import { classVariantsSelectionKey } from './classVariantsProtocol';
-import type { StoredClassVariant, ClassVariantsPreservation } from './document';
+import type { PinnedClassVariant, ClassVariantsPreservation } from './document';
 import { appLocale } from '../i18n/locale';
 import type { ClassVariantsOptions, ClassVariantsResult, ClassVariantsTask, NextClassVariantsOptions } from '../tasks/classVariants';
 import type { SetEntry } from '../tasks/classVariantsSet';
@@ -146,9 +146,9 @@ export function createClassVariantsService(
       run(task, { kind: 'generate', count: options.count }, options),
     next: (task: ClassVariantsTask, options: Omit<NextClassVariantsOptions, 'onCheckpoint'>) =>
       run(task, { kind: 'next', count: options.count, setSize: options.setSize, exclude: options.exclude }, options),
-    validate: (task: ClassVariantsTask, variants: readonly StoredClassVariant[], options: JobOptions = {}) =>
+    validate: (task: ClassVariantsTask, variants: readonly PinnedClassVariant[], options: JobOptions = {}) =>
       run(task, { kind: 'validate', variants }, options),
-    open: (task: ClassVariantsTask, variant: StoredClassVariant, signal?: AbortSignal) => run(task, { kind: 'open', variant }, { signal }),
+    open: (task: ClassVariantsTask, variant: PinnedClassVariant, signal?: AbortSignal) => run(task, { kind: 'open', variant }, { signal }),
     teacher: (
       task: ClassVariantsTask,
       params: Record<string, string>,

@@ -1,8 +1,18 @@
 /** Exact coordinates screen possible metric roles only; these values never enter checked evidence. */
 import { radDiv, radFromInt } from '../../math/rad';
 import { vCross, vLenSq, vSub } from '../../math/vec3';
-import { resolvePoint } from '../claim/truth';
-import type { Claim, ClaimPattern, ProofSnapshot, Triple } from '../claim/types';
+import { holds, resolvePoint } from '../claim/truth';
+import { isBodyFace } from './solidObligations';
+import type { Claim, ClaimPattern, Cycle, ProofSnapshot, Triple } from '../claim/types';
+
+/**
+ * A regular polygon of six, eight or twelve sides has its area as the fan of its central triangles (`area.regular-fan`), and a
+ * rectangular face of the body as the product of its sides (`section.area-rectangle`); the other partitions of such a polygon
+ * would only open the areas of its diagonal triangles, which the textbook never measures. A rectangular section keeps its fan.
+ */
+export const regularFanCovers = (snapshot: ProofSnapshot, cycle: Cycle) =>
+  ([6, 8, 12].includes(cycle.length) && holds(snapshot, { kind: 'regular-polygon', cycle })) ||
+  (cycle.length === 4 && isBodyFace(snapshot, cycle) && holds(snapshot, { kind: 'shape', cycle, property: 'rectangle' }));
 
 export function polygonMetricProposals(
   snapshot: ProofSnapshot,

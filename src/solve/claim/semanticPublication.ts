@@ -1,9 +1,9 @@
 /** Localized presentation consumes checked mathematical assertions, never the old formula strings. */
 import { appLocale, setAppLocale } from '../../i18n/locale';
 import { tr } from '../../i18n/messages';
-import { displayName, escapeName } from '../../math/format';
+import { capitalize, displayName, escapeName } from '../../math/format';
 import { vEq, type V3 } from '../../math/vec3';
-import { schoolGoalTitle } from './schoolProofNames';
+import { schoolGoalTitle, schoolIntroducedTitle } from './schoolProofNames';
 import { NOTE_BUDGET, type Cue } from '../types';
 import { inTaskPlaneOrder } from '../planeNameOrder';
 import { planeReference } from './planes';
@@ -13,25 +13,98 @@ import { figureFaces } from './sectionTruth';
 import { proofRenderSource, renderProof } from './render';
 import { buildGraphRenderPlan } from './renderGraph';
 import { checkSemanticExplanation, proposeSemanticExplanation } from './semanticExplanation';
-import { renderSemanticExplanationNode, type SemanticExplanationFragment } from './semanticExplanationRender';
+import {
+  budgetSemanticNode,
+  mainAssertions,
+  renderSemanticExplanationNode,
+  type SemanticExplanationFragment,
+} from './semanticExplanationRender';
 import type { SemanticExplanationGap } from './semanticExplanationTypes';
 import type { GraphNamingContext } from './renderGraphTypes';
-import type { BlockTemplate, ProofSnapshot, RenderedProof, RenderPlan, ReplayedProof } from './types';
+import type { BlockTemplate, Claim, ProofSnapshot, RenderedProof, RenderPlan, ReplayedProof } from './types';
 
-/** Every derived implication names its checked theorem and exact conclusion; prior typed rows supply its premises. */
+/**
+ * The note of a paragraph says what follows and why, as a teacher would: one sentence per theorem, with the reason
+ * attached to the fact it proves. Definitions, incidence and the given values are not narrated; where no theorem is
+ * left, the note falls back to the definitions the paragraph stands on.
+ */
 function mathematicalNoteParts(fragment: SemanticExplanationFragment): readonly string[] {
-  // The exact conclusions are already in the checked rows or predicate sentences; prose names their theorem once.
-  const predicates = [...new Set(fragment.notes)].map((note) => (/[.!?]$/.test(note) ? note : `${note}.`));
-  const reasons = [
-    ...new Set(
-      fragment.justifications.map((reason) =>
-        reason.foundational ? tr('по определениям фигуры и построений и аксиомам принадлежности') : reason.basis,
-      ),
-    ),
-  ].map((basis) => `${basis}.`);
-  return [...predicates, ...(reasons.length ? reasons : [tr('Используем данные условия и определения построений.')])];
+  const covered = new Set(fragment.justifications.flatMap((reason) => reason.goals));
+  const sentences = (reasons: SemanticExplanationFragment['justifications'], most: number): string[] => {
+    const byBasis = new Map<string, { facts: string[]; quantities: string[] }>();
+    for (const reason of reasons) {
+      const entry = byBasis.get(reason.basis) ?? { facts: [], quantities: [] };
+      for (const fact of reason.facts) if (!entry.facts.includes(fact)) entry.facts.push(fact);
+      for (const quantity of reason.quantities) if (!entry.quantities.includes(quantity)) entry.quantities.push(quantity);
+      byBasis.set(reason.basis, entry);
+    }
+    return [...byBasis].flatMap(([basis, { facts, quantities }]) => [
+      ...(facts.length ? [tr('Получаем: {{0}} {{1}}.', [facts.slice(0, most).join('; '), basis])] : []),
+      ...(quantities.length ? [tr('Найдём {{0}} {{1}}.', [quantities.slice(0, most).join(', '), basis])] : []),
+    ]);
+  };
+  const reasons = fragment.justifications.filter((reason) => !reason.foundational && !reason.bookkeeping);
+  // A predicate without a theorem of its own is still a statement of the paragraph.
+  const stated = [...new Set(fragment.notes)]
+    .filter((note) => !covered.has(note))
+    .map((note) => capitalize(/[.!?]$/.test(note) ? note : `${note}.`));
+  const wordings = (most: number, withStated: boolean, withIntroductions = true): string[] => {
+    const reasoned = sentences(reasons, most),
+      said = withStated ? stated : [];
+    const definitions =
+      reasoned.length || said.length
+        ? []
+        : sentences(
+            fragment.justifications.filter((reason) => reason.goals.length <= 3 && !reason.bookkeeping),
+            most,
+          );
+    return [...(withIntroductions ? fragment.introductions : []), ...reasoned, ...said, ...definitions];
+  };
+  // The fullest wording that fits the reading budget; the last one names no goals and always fits.
+  for (const [most, withStated, withIntroductions] of [
+    [99, true, true],
+    [3, true, true],
+    [2, false, true],
+    [2, false, false],
+    [1, false, false],
+  ] as const) {
+    const parts = wordings(most, withStated, withIntroductions);
+    if (parts.length && parts.join(' ').length <= NOTE_BUDGET) return parts;
+  }
+  // Too many theorems for a sentence each: the paragraph still says which it stands on, without the goals they prove.
+  // A definition is not a theorem of the step: «По теореме косинусов и по формуле площади прямоугольного треугольника.»
+  const bases = [...new Set(reasons.map((reason) => reason.basis))].filter((basis) => !/^(по определению|by the definition)/.test(basis));
+  const said = (count: number) => {
+    const names = bases.slice(0, count);
+    const sentence = names.length === 1 ? names[0] : tr('{{0}} и {{1}}', [names.slice(0, -1).join(', '), names.at(-1)!]);
+    return [...fragment.introductions, `${capitalize(sentence)}.`];
+  };
+  for (let count = bases.length; count > 0; count--) if (said(count).join(' ').length <= NOTE_BUDGET) return said(count);
+  if (bases.length) return said(1);
+  return [tr('Используем данные условия и определения построений.')];
 }
 const mathematicalNote = (fragment: SemanticExplanationFragment) => mathematicalNoteParts(fragment).join(' ');
+
+/** Claims that restate an incidence, a position or a definition: a step is never titled by one while it proves something else. */
+const TRIVIAL_TITLES: ReadonlySet<string> = new Set([
+  'in-plane',
+  'not-in-plane',
+  'on-line',
+  'line-in-plane',
+  'direction-in-plane',
+  'division',
+  'convex-polygon',
+  'noncollinear',
+  'not-parallel-directions',
+  'not-orthogonal-directions',
+  'unequal-length',
+  'length-less',
+  'parallel-plane-directions',
+]);
+
+/** What one step of the board holds: its formula lines and the rows they wrap into. */
+const BOARD_ITEMS = 6;
+const BOARD_ROWS = 10;
 
 /** Omitting whole checked statements is a gap; changing or adding a statement is a contradiction. */
 function onlyOmittedStatements(actual: string, expected: readonly string[]): boolean {
@@ -193,8 +266,8 @@ export function renderSemanticProof(
     reserved = [...snapshot.reservedNames, ...Object.values(old.names)];
   const oldOwner = new Map(old.steps.flatMap((stage) => old.diagnostics[stage.id].map((owner) => [owner, stage] as const)));
   // Contiguous topological groups preserve the checked quotient and make grouping independent of discovery and locale.
-  const make = (groups: readonly (readonly string[])[]) => {
-    const plan = buildGraphRenderPlan(graph, {
+  const planFor = (groups: readonly (readonly string[])[]) =>
+    buildGraphRenderPlan(graph, {
       anchors: new Set(graph.order),
       policy: {
         id: 'semantic-explanation-paragraphs-v1',
@@ -202,9 +275,13 @@ export function renderSemanticProof(
         split: (block) => [block.applications.map((app) => app.id)],
       },
     });
+  const make = (groups: readonly (readonly string[])[]) => {
+    const plan = planFor(groups);
     return { plan, checked: checkSemanticExplanation(snapshot, proof, proposeSemanticExplanation(snapshot, proof, plan.blocks)) };
   };
-  const fits = (checked: ReturnType<typeof checkSemanticExplanation>, owners: readonly string[]) => {
+  /** An unchecked proposal of a candidate partition, for budgeting only: the packed partition is checked once at the end. */
+  const budgeted = (groups: readonly (readonly string[])[]) => proposeSemanticExplanation(snapshot, proof, planFor(groups).blocks);
+  const fits = (checked: Pick<ReturnType<typeof checkSemanticExplanation>, 'nodes' | 'expressions'>, owners: readonly string[]) => {
     const node = checked.nodes.find(
       (item) => item.owners.length === owners.length && item.owners.every((owner) => owners.includes(owner)),
     )!;
@@ -212,14 +289,105 @@ export function renderSemanticProof(
     try {
       for (const locale of ['ru', 'en'] as const) {
         setAppLocale(locale);
-        const fragment = renderSemanticExplanationNode(checked, node.id, naming, false, proof.root, reserved);
-        if (fragment.lines.reduce((sum, line) => sum + line.split('\\\\').length, 0) > 9 || mathematicalNote(fragment).length > NOTE_BUDGET)
+        const fragment = budgetSemanticNode(checked, node.id, naming, false, proof.root, reserved);
+        if (fragment.lines.length > BOARD_ITEMS || fragment.lines.reduce((sum, line) => sum + line.split('\\\\').length, 0) > BOARD_ROWS)
           return false;
       }
       return true;
     } finally {
       setAppLocale(previousLocale);
     }
+  };
+  /**
+   * One idea per step. Walking the proof from its answer back, each application joins the paragraph of the application
+   * that first uses it, while the board still holds that paragraph (`fits`): a helper computation, a side fact and a
+   * construction are written where they are used, and an application used by several paragraphs is written in the
+   * first. A paragraph that would overflow keeps the application as a paragraph of its own. Bookkeeping that prints
+   * no row (`mainAssertions`) always folds into its consumer. Every merge stays a checked acyclic quotient.
+   */
+  /** Whether contracting the partition keeps the dependency quotient acyclic (a cheap Kahn pass over the graph). */
+  const acyclic = (groups: readonly (readonly string[])[]): boolean => {
+    const owner = new Map(groups.flatMap((group, at) => group.map((id) => [id, at] as const)));
+    const parents = groups.map(() => new Set<number>());
+    const children = groups.map(() => [] as number[]);
+    for (const [id, ids] of graph.dependencies)
+      for (const parent of ids) {
+        const from = owner.get(parent)!,
+          to = owner.get(id)!;
+        if (from !== to && !parents[to].has(from)) {
+          parents[to].add(from);
+          children[from].push(to);
+        }
+      }
+    const pending = parents.map((set) => set.size);
+    const ready = pending.flatMap((count, at) => (count === 0 ? [at] : []));
+    for (let at = 0; at < ready.length; at++) for (const child of children[ready[at]]) if (--pending[child] === 0) ready.push(child);
+    return ready.length === groups.length;
+  };
+  const inlineIntoConsumers = (order: readonly string[]): string[][] => {
+    const position = new Map(order.map((id, at) => [id, at]));
+    const consumers = new Map<string, string[]>(order.map((id) => [id, []]));
+    for (const id of order) for (const parent of graph.dependencies.get(id)!) consumers.get(parent)!.push(id);
+    const introduces = (id: string) => graph.applications.get(id)!.introduces.length;
+    let groups: string[][] = order.map((id) => [id]);
+    const groupOf = (id: string) => groups.find((group) => group.includes(id))!;
+    for (let at = order.length - 1; at >= 0; at--) {
+      const id = order[at];
+      const users = [...consumers.get(id)!].sort((x, y) => position.get(x)! - position.get(y)!);
+      if (!users.length) continue;
+      const source = groupOf(id);
+      // The first user's paragraph, else the next one that keeps the quotient acyclic and the board within its budget.
+      for (const target of [...new Set(users.map(groupOf))]) {
+        if (target === source) break;
+        const merged = [...target, id];
+        if (merged.reduce((sum, member) => sum + introduces(member), 0) > 1) continue;
+        const candidate = [...groups.filter((group) => group !== target && group !== source), merged];
+        try {
+          if (!acyclic(candidate) || !fits(budgeted(candidate), merged)) continue;
+        } catch {
+          continue; // a merge that makes the quotient cyclic or a paragraph unsupported is not made
+        }
+        groups = candidate;
+        break;
+      }
+    }
+    // Paragraphs left over because their user's board is full are siblings: those that feed the same paragraph and are
+    // small together share one step instead of leaving a one-line step each.
+    const firstUser = (group: readonly string[]): string[] | undefined => {
+      const users = group
+        .flatMap((id) => consumers.get(id)!)
+        .filter((user) => !group.includes(user))
+        .sort((x, y) => position.get(x)! - position.get(y)!);
+      return users.length ? groupOf(users[0]) : undefined;
+    };
+    for (const user of [...new Set(groups.map(firstUser))]) {
+      if (!user) continue;
+      let base: string[] | undefined;
+      for (const sibling of groups.filter((group) => firstUser(group) === user).sort((x, y) => position.get(x[0])! - position.get(y[0])!)) {
+        if (!groups.includes(sibling)) continue;
+        if (!base) {
+          base = sibling;
+          continue;
+        }
+        const merged = [...base, ...sibling];
+        if (merged.reduce((sum, member) => sum + introduces(member), 0) > 1) {
+          base = sibling;
+          continue;
+        }
+        const candidate = [...groups.filter((group) => group !== base && group !== sibling), merged];
+        try {
+          if (acyclic(candidate) && fits(budgeted(candidate), merged)) {
+            groups = candidate;
+            base = merged;
+            continue;
+          }
+        } catch {
+          /* a merge that makes the quotient cyclic is not made */
+        }
+        base = sibling;
+      }
+    }
+    return groups;
   };
   let suggested = originalPlan.blocks.map((block) => block.applications.map((application) => application.id));
   let suggestedFits = false;
@@ -231,29 +399,7 @@ export function renderSemanticProof(
     suggested = graph.order.map((owner) => [owner]);
   }
   const groups: string[][] = suggestedFits ? suggested : [];
-  let current: string[] = [],
-    introduced = false;
-  // A checked quotient may keep independent chains together; layout proposes grouping, never mathematical assertions.
-  const order = suggested.flat();
-  for (const [index, id] of (suggestedFits ? [] : order).entries()) {
-    const nextIntroduction = graph.applications.get(id)!.introduces.length > 0;
-    if (current.length && introduced && nextIntroduction) {
-      groups.push(current);
-      current = [];
-      introduced = false;
-    }
-    const candidate = [...current, id];
-    const tested = make([...groups, candidate, ...order.slice(index + 1).map((owner) => [owner])]);
-    if (current.length && !fits(tested.checked, candidate)) {
-      groups.push(current);
-      current = [id];
-      introduced = nextIntroduction;
-    } else {
-      current = candidate;
-      introduced ||= nextIntroduction;
-    }
-  }
-  if (current.length) groups.push(current);
+  if (!suggestedFits) groups.push(...inlineIntoConsumers(suggested.flat()));
   // Optional teaching paragraphs may keep a separate conclusion or construction stage after compact packing.
   // Every refinement remains a checked graph quotient and must fit the same exact semantic budgets.
   if (keepParagraphs && groups.length < suggested.length) {
@@ -287,6 +433,8 @@ export function renderSemanticProof(
   }
   const { plan, checked } = make(groups);
   const seenTitles = new Map<string, number>();
+  const blockAncestry = new Map<string, Set<string>>();
+  const definer = new Map<string, string>();
   const established = new Set(
     Object.entries(snapshot.points)
       .filter(([, record]) => record.origin === 'given')
@@ -299,25 +447,41 @@ export function renderSemanticProof(
     (block, context) => {
       const fragment = renderSemanticExplanationNode(checked, block.id, context, !!block.grouped, proof.root, reserved);
       for (const point of fragment.uses) established.add(point);
-      const available = new Set(established);
-      const stage = oldOwner.get(block.applications.at(-1)!.id)!;
-      const last = checked.nodes.find((node) => node.id === block.id)!.assertions.at(-1);
-      const goal =
-        last?.claim.kind === 'polyhedron-kind'
-          ? last.claim.value === 'regular-tetrahedron'
+      // A point is available to a step that depends on the step that introduced it, not to every earlier step.
+      const ancestors = new Set(block.dependsOn);
+      for (const parent of block.dependsOn) for (const earlier of blockAncestry.get(parent) ?? []) ancestors.add(earlier);
+      blockAncestry.set(block.id, ancestors);
+      const available = new Set(
+        [...established].filter((point) => !definer.has(point) || definer.get(point) === block.id || ancestors.has(definer.get(point)!)),
+      );
+      for (const application of block.applications) for (const point of application.introduces) definer.set(point, block.id);
+      const goalNames = {
+        points: (ids: readonly string[]) => ids.map((id) => displayName(old.names[id])).join(''),
+        plane: (id: string) => {
+          const record = snapshot.planes[id];
+          return record && 'triple' in record
+            ? `(${(record.displayOrder ?? record.triple).map((point) => displayName(old.names[point])).join('')})`
+            : undefined;
+        },
+      };
+      const titleOf = (claim: Claim) =>
+        claim.kind === 'polyhedron-kind'
+          ? claim.value === 'regular-tetrahedron'
             ? tr('Тело — правильный тетраэдр')
             : tr('Тело — правильный октаэдр')
-          : last
-            ? schoolGoalTitle(last.claim, {
-                points: (ids) => ids.map((id) => displayName(old.names[id])).join(''),
-                plane: (id) => {
-                  const record = snapshot.planes[id];
-                  return record && 'triple' in record
-                    ? `(${(record.displayOrder ?? record.triple).map((point) => displayName(old.names[point])).join('')})`
-                    : undefined;
-                },
-              })
-            : undefined;
+          : schoolGoalTitle(claim, goalNames);
+      // The title states the idea of the step: its last result that is more than an incidence or a restated definition.
+      const node = checked.nodes.find((entry) => entry.id === block.id)!;
+      const visible = mainAssertions(node, proof.root);
+      const results = visible.map((assertion) => assertion.claim);
+      const headline = [...visible].reverse().find((assertion) => !TRIVIAL_TITLES.has(assertion.claim.kind) && titleOf(assertion.claim));
+      const goal =
+        (headline && titleOf(headline.claim)) ??
+        (fragment.introducedClaims[0] &&
+          (schoolIntroducedTitle(fragment.introducedClaims[0], goalNames) ?? titleOf(fragment.introducedClaims[0]))) ??
+        (results.length || node.assertions.length ? titleOf((results.at(-1) ?? node.assertions.at(-1)!.claim) as Claim) : undefined);
+      // The drawing and the fallback wording are those of the step the headline belongs to.
+      const stage = oldOwner.get(headline?.evidence.app ?? block.applications.at(-1)!.id) ?? oldOwner.get(block.applications.at(-1)!.id)!;
       const title = goal ?? stage.title,
         ordinal = (seenTitles.get(title) ?? 0) + 1;
       seenTitles.set(title, ordinal);

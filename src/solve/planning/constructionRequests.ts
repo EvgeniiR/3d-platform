@@ -9,9 +9,22 @@ import { definitionPlanes, generatedDefinitionEligible, sameDefinition } from '.
 export type ConstructionRequest =
   | { readonly kind: 'plane'; readonly triple: Triple }
   | { readonly kind: 'authored-point'; readonly point: string }
-  | { readonly kind: 'definition'; readonly definition: PointDefinition; readonly preferredName?: string }
+  | {
+      readonly kind: 'definition';
+      readonly definition: PointDefinition;
+      readonly preferredName?: string;
+      /** The point is one the structural index already places in the figure; see the midpoint request. */
+      readonly structural?: true;
+    }
   | { readonly kind: 'foot-line'; readonly point: string; readonly line: LineRef; readonly preferredName?: string }
-  | { readonly kind: 'midpoint'; readonly a: string; readonly b: string; readonly preferredName?: string }
+  | {
+      readonly kind: 'midpoint';
+      readonly a: string;
+      readonly b: string;
+      readonly preferredName?: string;
+      /** The exact positions of the figure justify this midpoint (it is the foot of an isosceles apex), so it waits for no other branch. */
+      readonly structural?: true;
+    }
   | {
       readonly kind: 'plane-projection';
       readonly point: string;
@@ -25,11 +38,28 @@ interface ConstructionCandidate {
   readonly preferredName: string;
 }
 
+/**
+ * The exact model rejects a construction whose defining preconditions are undefined or degenerate there, such as a
+ * foot onto a line through the point itself or a definition that does not resolve. This only withholds a proposal
+ * (soundness as in modelScreen.ts); the introduction rule still proves every object that is proposed.
+ */
+function degenerateInModel(snapshot: ProofSnapshot, proposed: { point: string; definition: PointDefinition; preferredName: string }) {
+  if (snapshot.points[proposed.point]) return false;
+  const { definition } = proposed;
+  if (definition.kind === 'foot-line' && holds(snapshot, { kind: 'on-line', point: definition.point, line: definition.line })) return true;
+  const { id: _id, ...data } = snapshot;
+  const probe = freezeSnapshot({
+    ...data,
+    points: { ...snapshot.points, [proposed.point]: { origin: 'auxiliary', definition, preferredName: proposed.preferredName } },
+  });
+  return !resolvePoint(probe, proposed.point);
+}
+
 /** Candidate screening supplies neither a premise nor an existence witness; callers retain their work-stop diagnostic. */
 export function* constructionCandidates(
   snapshot: ProofSnapshot,
   request: ConstructionRequest,
-  work: { spend(): boolean } = { spend: () => true },
+  work: { spend(): boolean; pruned?(): void } = { spend: () => true },
 ): Iterable<ConstructionCandidate> {
   if (request.kind === 'authored-point' || request.kind === 'plane') return;
   const candidate = (definition: PointDefinition, preferredName: string): ConstructionCandidate | null => {
@@ -54,7 +84,8 @@ export function* constructionCandidates(
     if (!generatedDefinitionEligible(d)) return;
     const definition = d.kind === 'foot-line' ? { ...d, line: canonicalLine(d.line) } : d;
     const proposed = candidate(definition, d.kind === 'foot-line' || d.kind === 'foot-plane' ? 'H' : 'M');
-    if (proposed) yield proposed;
+    if (proposed && degenerateInModel(snapshot, proposed)) work.pruned?.();
+    else if (proposed) yield proposed;
     return;
   }
   if (request.kind === 'midpoint') {
@@ -69,7 +100,8 @@ export function* constructionCandidates(
   if (request.kind === 'foot-line') {
     if (!work.spend()) return;
     const proposed = candidate({ kind: 'foot-line', point: request.point, line: canonicalLine(request.line) }, 'H');
-    if (proposed) yield proposed;
+    if (proposed && degenerateInModel(snapshot, proposed)) work.pruned?.();
+    else if (proposed) yield proposed;
     return;
   }
   const anchors = planeAnchors(snapshot, request.plane);

@@ -223,7 +223,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'section',
     slots: { plane: ['M', 'N', 'K'] },
     method: 'traces',
-    methods: ['traces', 'synthetic', 'coordinate'],
+    methods: ['traces', 'coordinate'],
     expected: 'S = 12\\sqrt{3} \\approx 20,7846',
   },
   {

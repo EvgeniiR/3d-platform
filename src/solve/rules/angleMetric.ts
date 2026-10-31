@@ -106,13 +106,18 @@ function scaledRayPremises(
     'angle',
     (c) => c.target.kind === 'rays' && c.target.at === o && sameLine([c.target.first, c.target.second], [u, v]),
   );
+  // A ray that is its own reference needs no scale: it is scaled by one.
   const scale = (first: LineRef, second: LineRef) =>
-    facts.find(
-      (c) => (c.kind === 'directed-scale' || c.kind === 'equal-directed-segments') && directedScaleValue(c, first, second) !== null,
-    );
+    first[0] === second[0] && first[1] === second[1]
+      ? null
+      : facts.find(
+          (c) => (c.kind === 'directed-scale' || c.kind === 'equal-directed-segments') && directedScaleValue(c, first, second) !== null,
+        );
   const x = scale([at, a], [o, u]),
     y = scale([at, b], [o, v]);
-  return angle && x && y ? [...new Map([angle, x, y].map((c) => [factKey(c), c])).values()] : null;
+  const identical = (first: LineRef, second: LineRef) => first[0] === second[0] && first[1] === second[1];
+  if (!angle || (!x && !identical([at, a], [o, u])) || (!y && !identical([at, b], [o, v]))) return null;
+  return [...new Map([angle, x, y].filter((c): c is Claim => !!c).map((c) => [factKey(c), c])).values()];
 }
 
 /** A negative directed scale reverses one ray and supplements its checked reference angle. */
@@ -148,11 +153,15 @@ export const angleScaledRays = makeRule({
           if (directedScaleValue(claim, [at, b], [o, v]) !== null) second.push(claim);
         }
       }
+      // A ray that is its own reference needs no scale claim.
+      const unchanged = (one: string, other: string, ref: string, far: string) => one === ref && other === far;
+      const firstScales: (Claim | null)[] = unchanged(at, a, o, u) ? [null] : first;
+      const secondScales: (Claim | null)[] = unchanged(at, b, o, v) ? [null] : second;
       for (const angle of angles)
-        for (const x of first)
-          for (const y of second) {
+        for (const x of firstScales)
+          for (const y of secondScales) {
             if (!view.spend()) return;
-            yield [...new Map([angle, x, y].map((c) => [factKey(c), c])).values()];
+            yield [...new Map([angle, x, y].filter((c): c is Claim => !!c).map((c) => [factKey(c), c])).values()];
           }
     },
   },
@@ -168,8 +177,8 @@ export const angleScaledRays = makeRule({
         }
       return null;
     };
-    const x = scale([at, a], [o, u]),
-      y = scale([at, b], [o, v]);
+    const x = at === o && a === u ? RAD_ONE : scale([at, a], [o, u]),
+      y = at === o && b === v ? RAD_ONE : scale([at, b], [o, v]);
     return x && y
       ? result(ray(at, a, b, { cosSquared: angle.value.cosSquared, cosSign: (angle.value.cosSign * radSign(radMul(x, y))) as -1 | 0 | 1 }))
       : null;

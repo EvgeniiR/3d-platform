@@ -140,7 +140,7 @@ describe('section all-root value profile', () => {
     expect(view.value.rawAliases[0].claim).not.toBe(source.facts[0]);
     expect(view.readValue(source.edges[0].conclusions[0])).not.toBeNull();
     expect(view.goalPolicy.id).toContain('section-method:');
-    expect(view.objective.id).toBe('teaching-work-v5');
+    expect(view.objective.id).toBe('teaching-work-v6');
     expect(view.objective.incomplete).toBe('measured-first');
     expect(Object.isFrozen(view.objective)).toBe(true);
     expect(view.source.coverage.discovery).toBe('prefix');

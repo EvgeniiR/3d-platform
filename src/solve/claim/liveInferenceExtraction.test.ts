@@ -258,3 +258,27 @@ it('widens only the work allowance and retains an independent residency refusal'
   for (const value of [-1, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1])
     expect(() => cursor.widenWork(value)).toThrow('Invalid live extraction work');
 });
+
+it('reads a certified derivation back as one support per fact, before any alternative is searched', () => {
+  // A ladder of diamonds: fact 2k+2 rests on two facts that both rest on 2k, so the unfolded proof tree doubles at each rung.
+  const rungs = 12;
+  const records: Omit<InferenceEdge, 'id'>[] = [leaf(0)];
+  const certified = new Set<number>();
+  for (let rung = 0; rung < rungs; rung++) {
+    const base = 3 * rung;
+    for (const [at, output] of [base + 1, base + 2].entries()) {
+      certified.add(records.length);
+      records.push({ premises: [base], outputs: [output], estimate: at });
+    }
+    certified.add(records.length);
+    records.push({ premises: [base + 1, base + 2], outputs: [base + 3], estimate: 1 });
+  }
+  const source = growing(records);
+  const root = 3 * rungs;
+  const cursor = createLiveInferenceExtraction(source.graph, () => [root], { depth: 64, certified });
+  cursor.notifyGrowth();
+  const first = cursor.advance(1);
+  expect(first.support?.node.edge.outputs).toEqual([root]);
+  // The certificate is read back by walking its facts once each, not by opening a query per path through the diamonds.
+  expect(first.stats.queries).toBeLessThan(4 * rungs);
+});

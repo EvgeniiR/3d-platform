@@ -41,6 +41,7 @@ const READINGS = new Set<RuleId>([
   'angle.planes',
   'angle.linear-dihedral',
   'angle.dihedral-realization',
+  'angle.dihedral-half-plane',
   'angle.rays-directions',
   'angle.lines-directions',
   'area.native-congruent-faces',

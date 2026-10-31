@@ -1,5 +1,5 @@
 import { argumentSelectionKey } from '../solve/argumentSelection/codec';
-import type { StoredClassVariant, ClassVariantsPreservation } from './document';
+import type { PinnedClassVariant, ClassVariantsPreservation } from './document';
 import type { VariantDocumentResult } from './classVariantDocument';
 import type { AppLocale } from '../i18n/locale';
 import type {
@@ -22,8 +22,8 @@ export type VariantCheck = { ok: true; variant: ClassVariant } | ClassVariantChe
 export type VariantOperation =
   | { kind: 'generate'; count: number }
   | { kind: 'next'; count: number; setSize: number; exclude: readonly Record<string, string>[] }
-  | { kind: 'validate'; variants: readonly StoredClassVariant[] }
-  | { kind: 'open'; variant: StoredClassVariant }
+  | { kind: 'validate'; variants: readonly PinnedClassVariant[] }
+  | { kind: 'open'; variant: PinnedClassVariant }
   | { kind: 'teacher'; params: Record<string, string>; existing: readonly Record<string, string>[]; known: readonly ClassVariant[] }
   | { kind: 'warnings'; indexes: readonly number[]; entries: readonly { variant: ClassVariant; source: 'generated' | 'teacher' }[] };
 export interface VariantResults {

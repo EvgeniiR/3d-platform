@@ -1,5 +1,6 @@
 /** Shared localized mathematical goals and theorem names; display only, never saved. */
 import { tr } from '../../i18n/messages';
+import { polygonName } from '../../geometry/polygonKind';
 import { radEq, radFromRat } from '../../math/rad';
 import { rat } from '../../math/rational';
 import type { Claim, Cycle, LineRef, RuleId, SectionShapeProperty } from './types';
@@ -15,6 +16,10 @@ export interface GoalNames {
   /** Whether every one of these points is on the board; a figure with a point still to be built is named by its plane. */
   board?(ids: readonly string[]): boolean;
 }
+
+/** The school name of a regular polygon by its corner count: «правильный треугольник», «квадрат», «правильный шестиугольник». */
+export const regularPolygonLabel = (corners: number): string =>
+  corners === 4 ? tr('квадрат') : tr('правильный {{0}}', [polygonName(corners)]);
 
 function shapeTitle(property: SectionShapeProperty, cycle: string): string {
   switch (property) {
@@ -214,7 +219,9 @@ export function schoolGoalTitle(claim: Claim, goalNames: GoalNames): string | un
     case 'distance-between-lines-sq':
       return tr('расстояние между прямыми {{0}} и {{1}}', [line(claim.first), line(claim.second)]);
     case 'regular-polygon':
-      return tr('{{0}} — правильный многоугольник', [poly(claim.cycle)]);
+      return claim.cycle.length === 4
+        ? tr('{{0}} — квадрат', [poly(claim.cycle)])
+        : tr('{{0}} — правильный {{1}}', [poly(claim.cycle), polygonName(claim.cycle.length)]);
     case 'polygon-centre':
       return tr('точка {{0}} — центр многоугольника {{1}}', [names([claim.point]), poly(claim.cycle)]);
     case 'triangle-centroid':
@@ -259,7 +266,9 @@ export function schoolGoalTitle(claim: Claim, goalNames: GoalNames): string | un
     case 'centre':
       return tr('точка {{0}} — центр квадрата {{1}}', [names([claim.point]), poly(claim.square)]);
     case 'division':
-      return tr('положение точки {{0}} на отрезке {{1}}', [names([claim.point]), names([claim.a, claim.b])]);
+      return radEq(claim.t, radFromRat(rat(1, 2)))
+        ? tr('точка {{0}} — середина отрезка {{1}}', [names([claim.point]), names([claim.a, claim.b])])
+        : tr('положение точки {{0}} на отрезке {{1}}', [names([claim.point]), names([claim.a, claim.b])]);
     case 'in-plane':
       return named(
         [claim.plane],
@@ -505,6 +514,7 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'section.area-perpendicular-diagonals':
       return tr('по формуле площади четырёхугольника через диагонали');
     case 'section.area-parallel-bases':
+    case 'section.area-trapezoid':
     case 'section.area-trapezoid-strip':
       return tr('по формуле площади трапеции');
     case 'section.area-fan':
@@ -549,6 +559,8 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'metric.right-triangle-altitude':
     case 'metric.right-triangle-offset-altitude':
       return tr('по свойству высоты прямоугольного треугольника');
+    case 'metric.altitude-area':
+      return tr('по формуле высоты треугольника через его площадь');
     case 'angle.equilateral':
       return tr('по свойству равностороннего треугольника');
     case 'angle.right-ratio':
@@ -572,6 +584,8 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'angle.linear-dihedral':
     case 'angle.dihedral-realization':
       return tr('по определению линейного угла двугранного угла');
+    case 'angle.dihedral-half-plane':
+      return tr('через независимость двугранного угла от выбора точек в его гранях');
     case 'angle.planes':
       return tr('по определению угла между плоскостями');
     case 'metric.parallel-heights':
@@ -795,5 +809,68 @@ export function schoolConstructionTitle(claim: Claim, point: string, goalNames: 
       const phrase = schoolGoalTitle(claim, goalNames);
       return phrase ? detail(phrase) : tr('Построить точку {{0}}', [names([point])]);
     }
+  }
+}
+
+/** The sentence that introduces an auxiliary point in the note of the step that defines it, as a teacher says it. */
+export function schoolIntroduction(claim: Claim, point: string, goalNames: GoalNames): string {
+  const names = goalNames.points;
+  const line = (l: LineRef): string => names(l);
+  const p = names([point]);
+  const be = (phrase: string) => tr('Пусть {{0}} — {{1}}.', [p, phrase]);
+  switch (claim.kind) {
+    case 'division':
+      return radEq(claim.t, radFromRat(rat(1, 2)))
+        ? be(tr('середина отрезка {{0}}', [names([claim.a, claim.b])]))
+        : tr('Отметим точку {{0}} на отрезке {{1}}.', [p, names([claim.a, claim.b])]);
+    case 'on-line':
+      return tr('Отметим точку {{0}} на прямой {{1}}.', [p, line(claim.line)]);
+    case 'in-plane': {
+      const plane = goalNames.plane(claim.plane);
+      return plane ? tr('Отметим точку {{0}} в плоскости {{1}}.', [p, plane]) : tr('Отметим точку {{0}}.', [p]);
+    }
+    case 'line-position':
+      return claim.value === 'intersecting'
+        ? be(tr('точка пересечения прямых {{0}} и {{1}}', [line(claim.first), line(claim.second)]))
+        : tr('Отметим точку {{0}}.', [p]);
+    case 'polygon-centre':
+      return be(tr('центр многоугольника {{0}}', [names(claim.cycle)]));
+    case 'parallelogram-centre':
+      return be(tr('центр параллелограмма {{0}}', [names(claim.cycle)]));
+    case 'centre':
+      return be(tr('центр квадрата {{0}}', [names(claim.square)]));
+    case 'triangle-centroid':
+      return be(tr('точка пересечения медиан треугольника {{0}}', [names(claim.triangle)]));
+    case 'foot-line':
+      return be(tr('основание перпендикуляра, опущенного из точки {{0}} на прямую {{1}}', [names([claim.point]), line(claim.line)]));
+    case 'foot-plane': {
+      const plane = goalNames.plane(claim.plane);
+      return be(
+        plane
+          ? tr('основание перпендикуляра, опущенного из точки {{0}} на плоскость {{1}}', [names([claim.point]), plane])
+          : tr('основание перпендикуляра, опущенного из точки {{0}} на плоскость', [names([claim.point])]),
+      );
+    }
+    default:
+      return tr('Отметим точку {{0}}.', [p]);
+  }
+}
+
+/** The title of a step that only puts a point on the board: its place, not a restated incidence. */
+export function schoolIntroducedTitle(claim: Claim, goalNames: GoalNames): string | undefined {
+  const names = goalNames.points;
+  switch (claim.kind) {
+    case 'on-line':
+      return tr('точка {{0}} на прямой {{1}}', [names([claim.point]), names(claim.line)]);
+    case 'in-plane': {
+      const plane = goalNames.plane(claim.plane);
+      return plane ? tr('точка {{0}} в плоскости {{1}}', [names([claim.point]), plane]) : undefined;
+    }
+    case 'division':
+      return radEq(claim.t, radFromRat(rat(1, 2)))
+        ? undefined
+        : tr('точка {{0}} на отрезке {{1}}', [names([claim.point]), names([claim.a, claim.b])]);
+    default:
+      return undefined;
   }
 }

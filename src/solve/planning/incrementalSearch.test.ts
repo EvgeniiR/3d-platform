@@ -10,7 +10,8 @@ import { incrementalGeometryFixtures } from './incrementalGeometryFixtures.testS
 import { declareMetricSourcePlanes } from './structure/metricSourceCapabilities';
 import { ordinaryConstructorFrame } from './ordinaryConstructorFrame';
 import type { IncrementalGeometryCursor, IncrementalGeometryView } from '../rules/incrementalGeometry';
-import { createIncrementalSearch, type IncrementalSearchLimits } from './incrementalSearch';
+import { createIncrementalSearch, INCREMENTAL_SEARCH_LIMITS, type IncrementalSearchLimits } from './incrementalSearch';
+import { withSearchAllowance } from '../claim/searchAllowance';
 import { admitConstructionWorld } from './constructionRequests';
 
 function session(fixture: (typeof incrementalGeometryFixtures)[number], limits: Partial<IncrementalSearchLimits> = {}, shared = false) {
@@ -219,7 +220,8 @@ it.each(['package', 'source-provider'] as const)(
       kind === 'package'
         ? { kind: 'orthogonal-directions', first: ['A', 'C'], second: ['B', 'D'] }
         : { kind: 'centre', square, point: helper };
-    const trigger: ClaimPattern = { kind: 'length-sq', segment: ['A', 'B'] };
+    // The diagonal is no given: the search opens the goals of a given fact no further, so a given side would never demand the helper.
+    const trigger: ClaimPattern = { kind: 'length-sq', segment: ['A', 'C'] };
     const registry = ANGLE_RULES.filter((rule) =>
       ['source.admit', 'definition.box', 'definition.regular-base', 'construction.midpoint', 'square.centre', 'square.diagonals'].includes(
         rule.id,
@@ -283,7 +285,8 @@ it.each(['package', 'source-provider'] as const)(
       discover,
       ...(kind === 'package' ? { inheritedDiscovery: false as const } : {}),
     });
-    while (!search.diagnostics().pending.length) search.resume(1);
+    while (!search.diagnostics().pending.length && search.diagnostics().state === 'running') search.resume(1);
+    expect(search.diagnostics().pending.length).toBeGreaterThan(0);
     expect(workspace.snapshot.points[helper]).toBeUndefined();
     expect(search.roots().some((fact) => workspace.facts[fact].kind === root.kind)).toBe(false);
     expect(search.diagnostics().exhaustedConsumers).toBeGreaterThan(0);
@@ -297,3 +300,28 @@ it.each(['package', 'source-provider'] as const)(
     else expect(search.diagnostics().sourceIndexes).toBe(2);
   },
 );
+
+it('stops at the wall-clock allowance of a command and continues the same frontier when widened', () => {
+  const { search, workspace } = session(incrementalGeometryFixtures[0]);
+  let checks = 0;
+  const allowance = { exhausted: () => ++checks > 2 };
+  let diagnostic = search.diagnostics();
+  withSearchAllowance(allowance, () => {
+    while (diagnostic.state === 'running') diagnostic = search.resume(64);
+  });
+  expect(diagnostic.state).toBe('bounded');
+  expect(diagnostic.caps).toContain('work');
+  expect(diagnostic.work).toBeLessThan(INCREMENTAL_SEARCH_LIMITS.work);
+  expect(search.roots()).toEqual([]);
+  const stopped = diagnostic.work;
+  // The next command carries no allowance: widening the work ceiling resumes the retained frontier.
+  search.widenLimits({ work: INCREMENTAL_SEARCH_LIMITS.work });
+  while (diagnostic.state === 'running' || diagnostic.state === 'bounded') {
+    const next = search.resume(64);
+    if (next.work === diagnostic.work && next.state === diagnostic.state) break;
+    diagnostic = next;
+  }
+  expect(diagnostic.work).toBeGreaterThan(stopped);
+  expect(search.roots().length).toBeGreaterThan(0);
+  for (const fact of search.roots()) expect(workspace.facts[fact]).toMatchObject({ kind: 'angle' });
+});

@@ -1,7 +1,7 @@
 /** Closed variant-set decoding; legacy print sets retain their established repair policy. */
 import { tr } from '../i18n/messages';
 import { parseArgumentIntent, argumentIntentIdentity } from '../solve/argumentSelection/codec';
-import type { StoredArgumentIntent } from '../solve/argumentSelection/types';
+import { ARGUMENT_LIMITS } from '../solve/argumentSelection/types';
 import { CLASS_VARIANTS_LIMITS, VARIANTS_COUNT } from './document';
 import type { ClassVariantsSet, ClassVariantsPreservation } from './classVariantsTypes';
 
@@ -11,7 +11,8 @@ function hasPreservation(value: unknown): boolean {
   return (
     isRecord(value) &&
     (Object.hasOwn(value, 'preservation') ||
-      (Array.isArray(value.variants) && value.variants.some((item) => isRecord(item) && Object.hasOwn(item, 'argument'))))
+      (Array.isArray(value.variants) &&
+        value.variants.some((item) => isRecord(item) && (Object.hasOwn(item, 'argument') || Object.hasOwn(item, 'sourceFingerprint')))))
   );
 }
 export type ClassVariantsParseResult =
@@ -70,19 +71,23 @@ export function parseStoredClassVariants(value: unknown): ClassVariantsParseResu
     const params = isRecord(item) ? paramsOf(item.params) : null;
     if (!params || !isRecord(item) || (item.source !== 'generated' && item.source !== 'teacher'))
       return dropped(tr('вариант записан неверно'));
-    let argument: StoredArgumentIntent | undefined;
+    // A row stores only the binding of its argument; a document written when every row repeated the whole argument
+    // still reads, the repeat being checked against the original and dropped.
+    let sourceFingerprint: string | undefined;
     if (Object.hasOwn(item, 'argument')) {
       const parsed = parseArgumentIntent(item.argument);
       if (parsed.status !== 'ready') return dropped(tr('выбранный ход решения записан неверно'));
-      argument = parsed.intent;
+      if (!preservation || argumentIntentIdentity(parsed.intent) !== argumentIntentIdentity(preservation.original))
+        return dropped(tr('выбранный ход решения не соответствует набору'));
+      sourceFingerprint = parsed.intent.sourceFingerprint;
+    } else if (Object.hasOwn(item, 'sourceFingerprint')) {
+      if (typeof item.sourceFingerprint !== 'string' || !item.sourceFingerprint || item.sourceFingerprint.length > ARGUMENT_LIMITS.string)
+        return dropped(tr('выбранный ход решения записан неверно'));
+      sourceFingerprint = item.sourceFingerprint;
     }
-    if (
-      preservation
-        ? !argument || argumentIntentIdentity(argument) !== argumentIntentIdentity(preservation.original)
-        : argument !== undefined
-    )
+    if (preservation ? sourceFingerprint === undefined : sourceFingerprint !== undefined)
       return dropped(tr('выбранный ход решения не соответствует набору'));
-    stored.push({ params, source: item.source, ...(argument ? { argument } : {}) });
+    stored.push({ params, source: item.source, ...(sourceFingerprint !== undefined ? { sourceFingerprint } : {}) });
   }
   const left: ClassVariantsSet['excluded'] = [];
   for (const item of excluded) {

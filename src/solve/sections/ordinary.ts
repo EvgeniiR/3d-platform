@@ -20,6 +20,8 @@ import { createSectionRenderPolicy } from './renderPolicy';
 import { SECTION_RULES } from './registry';
 import type { SectionSolveOptions } from './solve';
 
+/** A section proof joins a construction, a metric argument and an area or kind argument; extracting it takes more than the default. */
+const SECTION_EXTRACTION_WORK = 8192;
 export const SECTION_SEMANTIC_OWNER = 'ordinary.section.semantic-v1';
 const sectionSourceIdentity = (snapshot: ProofSnapshot) =>
   stableKey({
@@ -104,6 +106,7 @@ export function solveOrdinarySection(task: PreparedSectionTask, options: Section
           : null,
     equalValues: (first, second) => (typeof first === 'string' || typeof second === 'string' ? first === second : radEq(first, second)),
     limits: {
+      expansions: SECTION_EXTRACTION_WORK,
       ...options.limits,
       goalCorners: Math.min(options.limits?.goalCorners ?? source.inventory.slots.length, source.inventory.slots.length),
     },

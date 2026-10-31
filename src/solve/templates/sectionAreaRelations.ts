@@ -10,6 +10,7 @@ import { createSectionGeometry } from './sectionIncidence';
 export function sectionAreaRelationsProfile(app: Application, _consumed: ReadonlyMap<string, ReadonlySet<number>>): number | null {
   if (app.rule !== app.binding.kind) return null;
   if (app.binding.kind === 'section.area-homothety') return Math.ceil(app.binding.first.length / 2) + 6;
+  if (app.binding.kind === 'section.area-trapezoid') return 11;
   return app.binding.kind === 'section.area-parallel-bases' ? 9 : null;
 }
 export function sectionAreaRelationsNoteProfile(app: Application): number | null {
@@ -94,6 +95,26 @@ export function createSectionAreaRelationsTemplate(
       g.notes.push(
         tr(
           'Противоположные стороны выпуклого четырёхугольника параллельны. Перпендикуляр к прямой основания задаёт высоту, даже если его основание лежит вне стороны. Площадь равна полусумме оснований, умноженной на высоту.',
+        ),
+      );
+    } else if (app.binding.kind === 'section.area-trapezoid') {
+      const b = app.binding,
+        lengths = inputs.slice(2);
+      if (lengths.length !== 4 || lengths.some((claim) => claim.kind !== 'length-sq')) throw Error('Missing retained trapezoid sides');
+      const [first, second] = [g.segment(b.bases[0]), g.segment(b.bases[1])];
+      const edge = b.cycle.map((point, at) => [point, b.cycle[(at + 1) % 4]] as const);
+      const leg = (at: number) => g.segment(edge[(edge.findIndex((side) => g.segment(side) === first) + at) % 4]);
+      g.add(`\\overrightarrow{${first}}\\parallel\\overrightarrow{${second}}`);
+      lengths.forEach((claim) => g.claim(claim));
+      g.add(`x=\\left|${first}-${second}\\right|`);
+      g.add(`h^{2}=${leg(1)}^{2}-\\left(\\dfrac{x^{2}+${leg(1)}^{2}-${leg(3)}^{2}}{2x}\\right)^{2}`);
+      g.add(`${lhs}=\\dfrac{(${first}+${second})\\cdot h}{2}`);
+      g.value(`${lhs}^{2}`, output.value);
+      g.add(`${lhs}=${rootValue(output.value).tex}`);
+      title = tr('Площадь трапеции по четырём сторонам');
+      g.notes.push(
+        tr(
+          'Сдвинем боковую сторону вдоль основания: получим треугольник со сторонами x, равной разности оснований, и двумя боковыми сторонами. Его высота к стороне x равна высоте трапеции. Площадь трапеции равна полусумме оснований, умноженной на высоту.',
         ),
       );
     } else return null;

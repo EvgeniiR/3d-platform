@@ -69,7 +69,7 @@ describe('direct native edge-angle explanations', () => {
             expect(found.solution.answerTex).toContain('90');
             expect(found.solution.steps).toHaveLength(1);
             const step = found.solution.steps[0];
-            expect(step.lines.some((line) => line.includes('\\perp'))).toBe(true);
+            expect(step.lines.some((line) => line.includes('=90^\\circ'))).toBe(true);
             expect(step.lines).not.toContainEqual(expect.stringContaining('\\theta'));
             const wanted = [a, b, c, d];
             for (const cue of step.cues) {

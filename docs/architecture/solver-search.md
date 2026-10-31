@@ -107,10 +107,48 @@ original replay remain independent checks, including for authored and generated 
 
 Angles, distances, measures, qualitative relations, sections and solid quantities adapt this owner to
 their own root, method and publication obligations. Specialized exact boundary and trace algorithms
-supply checked construction certificates; native section programs retain an explicitly scoped
+supply checked construction certificates; once a section's boundary is held, the same producer reads the
+classified polygon and its direction relations and issues the area of a rectangle, parallelogram or trapezoid, or
+the kind of a parallelogram, rectangle, rhombus, trapezoid or isosceles triangle, as one further checked fragment
+(`sections/measureProducer.ts`; a side that crosses a face is measured by Pythagoras on demand), so the search
+does not have to rediscover those theorem chains. The extraction reads such a certificate back from the producers it
+names, one support per fact, before it searches the alternatives (`certified` in `claim/liveInferenceExtraction.ts`);
+native section programs retain an explicitly scoped
 constructor-free theorem language. Source admission, constructor inventory, table residency, concrete
 support retention and cumulative work have separate limits. Widening extraction work resumes its
 original synchronization, producer and product cursors without refunding prior work.
+
+`planning/modelScreen.ts` evaluates a ground relational demand in the exact snapshot, once per snapshot and
+claim, and the search neither opens a goal nor adds a row nor proposes a construction that the model
+refutes; the snapshot satisfies the admitted givens, so such a claim is unprovable and dropping it grants
+no authority. Producers that scan facts or sources keep per-snapshot indexes instead of rescanning per
+goal. An interactive command runs under a wall-clock allowance (`claim/searchAllowance.ts`); every other
+caller keeps a work-unit allowance, so tests, the probe and the grid stay deterministic.
+
+A goal's roles (feet, translations, parallels) come from its theorems' inverse roles in one generator, figure points
+before constructed ones; a request for an object that depends on no earlier construction waits in a backlog and is
+released oldest first when the job queue drains or a research tranche asks (never on a work timer), so that one
+pending object never starves the later roles of its goal. A rule dispatches again only for facts of the kinds it
+declares reading (`deferredReads`, `theorem.reads`); an idle independent proposer lane is served after the active ones,
+and each fact is paid for once per dispatch round rather than once per rule.
+
+Structural producers are those inverse roles that read `planning/structure/` and the exact positions of the snapshot: they
+offer an equilateral triangle its angle and area theorems, an isosceles apex the midpoint of its base as the foot of its
+altitude, a foot the figure already has before a constructed one, the perpendicular to a divided segment's whole for its
+part, the midline of two points that cut two sides in one share (and, through the midpoint of the common side, of two
+triangle centres), the altitude of a triangle of known area, and a point of a dihedral angle's half-plane in place of another
+(D-101). They never read the figure kind, and what they offer is an
+open obligation that a rule check and replay decide; a role that is cheap to offer comes before one that waits for a new
+object, so that the waiting one does not hold back the rest of its goal. A goal that states a relation between objects (an
+incidence, a direction, a perpendicularity) or that a given fact already establishes opens no further derivation once it holds
+a checked fact. The tool-free rival does not hold the foot of an isosceles apex in the backlog behind an earlier independent
+request.
+
+A rule that declares `backwardEarly` proposes its roles just before the broad backward scans of a goal, and only for the
+shapes it names (the radius of a regular polygon of four or more sides, the fan of one of six or more): the structural measure of a
+polygon is then the first one a goal tries, and the vertex fans, diagonal partitions and the proofs of a body's rectangular
+faces that the textbook never measures are not opened beside it. The area of a face congruent to an earlier face of its
+orbit is derived once, for the first face.
 
 Optional techniques and fixed-domain compiler utilities propose school arguments; their graphs,
 recipe identifiers and priorities grant no source or replay authority to an ordinary adapter. Explicit
@@ -140,15 +178,20 @@ Ordinary competition uses the checked mathematical-work and construction objecti
 semantic wiring and plan identity resolving ties. Enrolled domains use the shared teaching objective
 in `claim/`: connected instances of a teaching idea, transitions between ideas, operand arithmetic,
 construction burden, repeated derivations, and the presence of a general-purpose tool (law of cosines, Heron, converse of
-Pythagoras, translation length) or of an auxiliary point outside the solid; the section domains keep a profile that
-prices neither. Shared quantities count once; a compound rule retains
+Pythagoras, translation length, Stewart-type lengths, distance scaling) or of an auxiliary point outside the solid; the section domains keep a profile that
+prices neither. Shared quantities count once; the incidence facts of one section boundary (membership, non-parallelism, direction transfer) are one idea, as the printer shows them inside the boundary and construction cards; a compound rule retains
 its underlying work. The chapter context constrains admission separately from chapter preferences.
 The enrollment table and objective version bind the rating, whose cache includes the plan's goal
 obligations, source, proof, registry and context (D-100).
 
-Families can search their primary plans before the `goal.*` fallback plans and search the fallbacks only when no
-primary proof publishes (`planning/techniques/tiers.ts`); the mechanism exists but is off for every family, so today
-every complete candidate competes in one pool.
+Structure comes before general-purpose tools in the search itself: the agenda (`planning/incrementalSearch.ts`) holds the
+obligations of a rule that `claim/toolClasses.ts` classes as a tool until the goal's structural alternatives have stalled for a
+bounded head start or nothing else is left, and a search that held a tool back and found nothing runs again in the old order.
+After a first proof that applies a tool, `claim/ordinaryFamily.ts` searches the same question once more with every tool class
+forbidden, within half of the work allowance, and the rival joins the competition only with a proof that the objective rates
+strictly cheaper. Most competitions still hold one
+candidate, because a rival exists only where a structural producer is reachable. `npm run solve:optimality` reports per task-book entry the tools that
+no textbook route names.
 
 Printed block count, macro count, application count and arithmetic-only weight are different measures.
 Packing equations into one stage does not reduce the proof's teaching score. Weights express
@@ -381,8 +424,8 @@ publication, independently of whether ordinary bounded search would rediscover i
 
 `tasks/classVariants.ts` owns generation, revalidation and arithmetic comparison, while the variant
 worker reuses each fresh primary publication for its card answer instead of optimizing it again.
-`app/classVariantsTypes.ts` and its codec store one versioned original series selector and one
-candidate selector per row; Fill and Replace retain that original policy after reload. Legacy sets
+`app/classVariantsTypes.ts` and its codec store one versioned original series selector and, per row, only
+the source binding of its candidate selector; Fill and Replace retain that original policy after reload. Legacy sets
 without the profile use automatic checking, including unpinned task families and unsupported ordinary
 method/source profiles outside reconstruction; regeneration adopts preservation where supported. The existing 40-row bound,
 selector limits and whole-progress limit apply, and full-payload preflight follows the existing

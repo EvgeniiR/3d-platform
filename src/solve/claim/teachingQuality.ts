@@ -3,6 +3,7 @@ import { checkedTeachingArithmeticWork, type TeachingArithmeticWork } from './ar
 import { compoundWork } from './compoundWork';
 import { immutable, stableKey } from './identity';
 import { ruleAllowed } from './policy';
+import { PRICED_TOOL_RULES } from './toolClasses';
 import { structuralIndex } from '../planning/structure/index';
 import { describeTeachingMotifs, relatedTeachingGroups } from './teachingMotifs';
 import { teachingProofSignature } from './teachingSignature';
@@ -47,7 +48,6 @@ const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
       'regular.hexagon-centre-directions',
       'section.parallelogram-bimedian',
       'parallel.midpoint-transfer',
-      'section.direction-transfer',
       'angle.scaled-rays',
       'angle.parallelogram-supplement',
       'section.parallel-intercept',
@@ -120,6 +120,7 @@ const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
       'octahedron.central-axes',
       'angle.line-plane-normal',
       'angle.dihedral-realization',
+      'angle.dihedral-half-plane',
       'square.diagonals',
       'square.diagonal-directions',
       'distance.lines-plane',
@@ -176,6 +177,7 @@ const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
       'section.area-corner-cuts',
       'section.area-perpendicular-diagonals',
       'section.area-parallelogram',
+      'section.area-trapezoid',
       'section.area-parallel-bases',
       'section.area-homothety',
       'section.area-projection',
@@ -233,6 +235,7 @@ const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
   [
     'boundary',
     [
+      'section.direction-transfer',
       'section.transversal-nonparallel',
       'section.noncollinear-area',
       'section.boundary',
@@ -256,16 +259,10 @@ const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
 const IDEAS = new Map(GROUPS.flatMap(([idea, rules]) => rules.map((rule) => [rule, idea] as const)));
 /**
  * General-purpose tools: arguments that work on any triangle, so a teacher uses them only when no structure of the figure
- * gives a shorter way (law of cosines for an angle or a length, Heron, the converse of Pythagoras used to show
- * perpendicularity, the median-translation length). The feature counts their events; the weight decides their price.
+ * gives a shorter way (`claim/toolClasses.ts` classifies the rules). The feature counts their events; the weight decides
+ * their price.
  */
-const GENERAL_TOOLS: ReadonlySet<RuleId> = new Set([
-  'angle.cosine',
-  'length.cosine',
-  'area.heron',
-  'metric.pythagoras-converse',
-  'metric.translation-length',
-]);
+const GENERAL_TOOLS: ReadonlySet<RuleId> = PRICED_TOOL_RULES;
 const IDENTITIES: ReadonlySet<RuleId> = new Set(['area.triangle-polygon', 'section.area-goal']);
 /** How the ledger classifies a rule's technique: a teaching idea, a construction, a definition/identity without work, or unmapped. */
 export function teachingRuleCoverage(spec: Pick<RuleSpec, 'id' | 'family'>): TeachingIdea | 'definition' | 'identity' | 'unmapped' {
@@ -288,7 +285,7 @@ interface TeachingIdeaMotif {
   readonly applications: readonly string[];
 }
 export interface TeachingQuality {
-  readonly manifest: 'teaching-work-v5';
+  readonly manifest: 'teaching-work-v6';
   readonly status: 'measured' | 'incomplete';
   readonly events: readonly TeachingEvent[];
   readonly motifs: readonly TeachingIdeaMotif[];
@@ -396,6 +393,13 @@ export function checkedTeachingQuality(snapshot: ProofSnapshot, proof: ReplayedP
         continue;
       if (relatedTeachingGroups(proof, [archive.get(a.owner)!], [archive.get(b.owner)!])) parent[find(j)] = find(i);
     }
+  // The incidence facts of one section boundary (a plane contains its points, lines are not parallel, a direction lies in a plane)
+  // print as notes and lines of the construction and boundary cards, never as cards of their own, and incidence bookkeeping elsewhere
+  // is free: they are one idea, whatever the number of corners.
+  if (proof.applications.some((app) => app.rule === 'section.boundary')) {
+    const incidence = events.flatMap((event, index) => (event.idea === 'boundary' ? [index] : []));
+    for (const index of incidence.slice(1)) parent[find(index)] = find(incidence[0]);
+  }
   const components = new Map<number, { idea: TeachingIdea; events: number[]; applications: string[] }>();
   events.forEach((event, index) => {
     const root = find(index);
@@ -430,7 +434,7 @@ export function checkedTeachingQuality(snapshot: ProofSnapshot, proof: ReplayedP
     exterior: exteriorPoints(snapshot, proof) > 0 ? 1 : 0,
   };
   return immutable({
-    manifest: 'teaching-work-v5',
+    manifest: 'teaching-work-v6',
     status: unknown.size ? 'incomplete' : 'measured',
     events,
     motifs: ideaMotifs,
@@ -451,7 +455,7 @@ function exteriorPoints(snapshot: ProofSnapshot, proof: ReplayedProof): number {
 }
 export type TeachingWeights = Readonly<Record<keyof TeachingQuality['features'], number>>;
 /**
- * Weights of `teaching-work-v5`. The first four were fitted to agent-reviewed preferences between complete rivals on
+ * Weights of `teaching-work-v6`. The first four were fitted to agent-reviewed preferences between complete rivals on
  * polyhedral sections (a rectangle recognised as a rectangle, an auxiliary-point proof over a median/cosine chain, one coherent
  * argument over a long chain of unrelated ones). Every integer vector in 1..8 that reproduces all reviewed winners
  * weighs arithmetic at least twice the construction burden; this one sits well inside that region. The draft that

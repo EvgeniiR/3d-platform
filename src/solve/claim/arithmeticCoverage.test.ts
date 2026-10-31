@@ -242,7 +242,8 @@ describe('existing family arithmetic explanation coverage', () => {
     const second = expressionResult(snapshot, p.applications, ref(divided, 1));
     expect(first.expression).toMatchObject({ kind: 'operation', value: parseExact('64') });
     expect(second.expression).toMatchObject({ kind: 'operation', value: parseExact('256') });
-    expect(first.expression.id).not.toBe(second.expression.id);
+    // Expression ids number the nodes of one result, so two results are told apart by their exact values.
+    expect(first.expression.value).not.toEqual(second.expression.value);
   });
 
   it('replays the directed orientation of a division-scale transport from its concrete source port', () => {
@@ -255,7 +256,8 @@ describe('existing family arithmetic explanation coverage', () => {
     const first = expressionResult(snapshot, p.applications, ref(scale, 0));
     const second = expressionResult(snapshot, p.applications, ref(scale, 1));
     expect(first.expression).toMatchObject({ kind: 'operation', value: parseExact('1/3') });
-    expect(second.expression).toMatchObject({ kind: 'operation', value: parseExact('2/3') });
+    // The part 2/3 is the share the division states, read as that quantity; the part 1/3 is its complement.
+    expect(second.expression).toMatchObject({ kind: 'quantity', value: parseExact('2/3') });
     const restored = p.add(sectionScaleAsDivision, { kind: 'section.scale-as-division', point: 'P', a: 'B', b: 'A' }, [ref(scale, 1)]);
     expect(expressionResult(snapshot, p.applications, ref(restored)).expression).toMatchObject({
       kind: 'quantity',

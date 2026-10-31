@@ -11,11 +11,22 @@ export type ClassVariantSource = 'generated' | 'teacher';
 /** What «Print» puts on paper: the cards and the answer key, the cards alone, or the key alone. */
 export type ClassVariantsPrint = 'both' | 'cards' | 'answers';
 
-/** Numeric givens and an optional complete argument request; current statements and mathematical evidence are rebuilt. */
+/**
+ * Numeric givens and, for a preserved series, the source binding of the row's chosen argument; current statements
+ * and mathematical evidence are rebuilt. Every row of a series chooses the set's original argument (the one thing
+ * that differs is the binding to the row's numbers), so the argument is stored once, in `preservation`.
+ */
 export interface StoredClassVariant {
   params: Record<string, string>;
   source: ClassVariantSource;
-  /** Freshly bound complete choices; required by the preserved-series policy. */
+  /** `sourceFingerprint` of the row's freshly bound argument; required by the preserved-series policy. */
+  sourceFingerprint?: string;
+}
+
+/** A row as the worker checks and opens it: the complete argument it chooses, bound to the row's numbers. */
+export interface PinnedClassVariant {
+  params: Record<string, string>;
+  source: ClassVariantSource;
   argument?: StoredArgumentIntent;
 }
 

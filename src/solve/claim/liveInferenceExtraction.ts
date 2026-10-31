@@ -26,6 +26,11 @@ export interface LiveExtractionOptions {
   readonly depth: number;
   readonly limits?: Partial<LiveExtractionLimits>;
   readonly supportLimits?: SupportInterningLimits;
+  /**
+   * Edges of checked certificates, which the session grows while it runs. A root that a certificate derives is read back
+   * from the producers the certificate names, one support per fact, before any alternative is searched.
+   */
+  readonly certified?: ReadonlySet<number>;
 }
 export type LiveExtractionStatus = 'running' | 'waiting' | 'exhausted' | 'resource';
 export interface LiveExtractionStats {
@@ -347,6 +352,55 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
       }
     }
   };
+  /** The support of a root read straight from the certified producers: one node per fact, with no search among alternatives. */
+  const servedAt = new Map<number, number>();
+  const serveCertified = () => {
+    const certified = options.certified;
+    if (!certified?.size || synchronization) return;
+    for (const [fact, root] of rootQueries) {
+      if (servedAt.get(fact) === certified.size) continue;
+      servedAt.set(fact, certified.size);
+      const memo = new Map<number, { ref: InferenceSupportRef; depth: number } | null>(),
+        active = new Set<number>();
+      const visit = (target: number): { ref: InferenceSupportRef; depth: number } | null => {
+        const known = memo.get(target);
+        if (known !== undefined) return known;
+        if (active.has(target) || !spend()) return null;
+        active.add(target);
+        const alternatives = producers.get(target) ?? [];
+        // A certificate's own producers first; of the others only the one the search itself would try first.
+        const others = alternatives.filter((producer) => !certified.has(producer.edge.id));
+        const ordered = [...alternatives.filter((producer) => certified.has(producer.edge.id)), ...others.slice(0, 1)];
+        let found: { ref: InferenceSupportRef; depth: number } | null = null;
+        for (const { edge, output } of ordered) {
+          const children: { ref: InferenceSupportRef; depth: number }[] = [];
+          for (const premise of edge.premises) {
+            const child = visit(premise);
+            if (!child) break;
+            children.push(child);
+          }
+          if (children.length !== edge.premises.length) continue;
+          const depth = 1 + Math.max(0, ...children.map((child) => child.depth));
+          if (depth > depthLimit) continue;
+          const node = supports.intern(
+            edge,
+            children.map((child) => child.ref),
+          );
+          if (interning.saturated) {
+            fail('support-cache');
+            break;
+          }
+          found = { ref: { node, output }, depth };
+          break;
+        }
+        active.delete(target);
+        memo.set(target, found);
+        return found;
+      };
+      const support = visit(fact);
+      if (support) deliver(root, support.ref);
+    }
+  };
   const openProducer = (target: Query) => {
     const alternatives = producers.get(target.fact) ?? [];
     // Every selection scan pays, including already inspected alternatives. The
@@ -485,6 +539,7 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
     },
     notifyGrowth() {
       synchronize();
+      serveCertified();
       return { status: status(), stats: diagnostics() };
     },
     close() {

@@ -94,23 +94,19 @@ it.each([
     })),
   );
 });
-it.each([
-  ['tetrahedron', { a: '4' }, '48'],
-  ['prism', { n: '3', a: '6', h: '5' }, '243'],
-] as [string, Record<string, string>, string][])('constructs a triangle foot and derives its metric on %s', (id, params, squared) => {
-  const scene = templateScene(id, params);
-  if (id === 'prism') {
-    setAppLocale('en');
-    scene.points.forEach((point, index) => {
-      point.name = `Teacher${index}`;
-    });
-  }
+// A scalene acute triangle: an equilateral or an isosceles one has its own area theorem or a midpoint foot, never this one.
+it('constructs a triangle foot and derives its metric on a box', () => {
+  const scene = templateScene('box', { a: '3', b: '4', c: '5' });
+  setAppLocale('en');
+  scene.points.forEach((point, index) => {
+    point.name = `Teacher${index}`;
+  });
   const original = structuredClone(scene);
-  const task = prepare(scene, 'triangle-area', ['A', 'B', 'C']);
+  const task = prepare(scene, 'triangle-area', ['A', 'C', 'B1']);
   const rules = MEASURE_RULES.map((rule) =>
     ['area.heron', 'area.equilateral', 'area.right-triangle'].includes(rule.id) ? { ...rule, check: () => null } : rule,
   );
-  const result = proof(task, squared, rules);
+  const result = proof(task, '769/4', rules);
   for (const rule of ['construction.foot-line', 'metric.foot-line-lengths', 'area.base-altitude'])
     expect(
       result.proof.applications.some((app) => app.rule === rule),

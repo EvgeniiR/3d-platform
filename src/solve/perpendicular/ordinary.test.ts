@@ -13,7 +13,9 @@ import { PERPENDICULAR_RULES } from './registry';
 import type { PerpendicularKind } from './types';
 import type { Scene } from '../../model/types';
 
-function checked(scene: Scene, kind: PerpendicularKind, slots: Readonly<Record<string, readonly string[]>>) {
+function checked(scene: Scene, kind: PerpendicularKind, slots: Readonly<Record<string, readonly string[]>>,
+  rules: typeof PERPENDICULAR_RULES = PERPENDICULAR_RULES,
+) {
   const resolved = resolveScene(scene);
   const point = (id: string) => ({
     id,
@@ -31,10 +33,10 @@ function checked(scene: Scene, kind: PerpendicularKind, slots: Readonly<Record<s
   const workspace = createExtensibleInferenceWorkspace(
     task.source,
     task.context,
-    PERPENDICULAR_RULES,
+    rules,
     FIGURE_AUTHORITY,
     undefined,
-    PERPENDICULAR_RULES.filter((rule) =>
+    rules.filter((rule) =>
       [
         'source.admit',
         'definition.box',
@@ -50,7 +52,7 @@ function checked(scene: Scene, kind: PerpendicularKind, slots: Readonly<Record<s
     workspace,
     roots: [task.goal],
     authority: FIGURE_AUTHORITY,
-    registry: PERPENDICULAR_RULES,
+    registry: rules,
     context: task.context,
     discover: ordinaryDiscovery,
   });
@@ -90,12 +92,14 @@ it.each(['1/3', '2', 'sqrt(2)'])('uses the same open perpendicular criteria at e
 it('acquires an independent authored midpoint by need for the tetrahedron opposite-edge criterion', () => {
   const scene = templateScene('tetrahedron', { a: '4' });
   scene.points.push({ id: 'TeacherM', name: 'TeacherM', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } });
-  const { workspace, proof, concrete, task } = checked(scene, 'prove-lines-perpendicular', { l1: ['A', 'B'], l2: ['C', 'D'] });
+  // The altitude of an equilateral face needs no midpoint from the statement; the criterion through the authored one is checked without that rule.
+  const rules = PERPENDICULAR_RULES.filter((rule) => rule.id !== 'regular.side-altitude');
+  const { workspace, proof, concrete, task } = checked(scene, 'prove-lines-perpendicular', { l1: ['A', 'B'], l2: ['C', 'D'] }, rules);
   expect(task.source.points.TeacherM).toBeUndefined();
   expect(workspace.snapshot.points.TeacherM).toMatchObject({ origin: 'given', name: 'TeacherM' });
   expect(proof.applications.some((app) => app.rule === 'metric.isosceles-altitude')).toBe(true);
   expect(proof.applications.some((app) => app.rule === 'perpendicular.two-directions')).toBe(true);
-  const removed = PERPENDICULAR_RULES.map((rule) => (rule.id === 'metric.isosceles-altitude' ? { ...rule, check: () => null } : rule));
+  const removed = rules.map((rule) => (rule.id === 'metric.isosceles-altitude' ? { ...rule, check: () => null } : rule));
   expect(
     replay(workspace.snapshot, concrete.candidate, concrete.store, removed, undefined, FIGURE_AUTHORITY, { context: task.context }).ok,
   ).toBe(false);

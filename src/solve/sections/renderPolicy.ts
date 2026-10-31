@@ -311,6 +311,8 @@ function sharedNoteEnvelope(app: Application, snapshot: ProofSnapshot, proof: Re
     if (!angle || angle.kind !== 'angle') throw new Error('Section chord note needs its checked central angle');
     return angle.value.cosSign === -1 && radEq(angle.value.cosSquared, RAD_ONE) ? 77 : 123;
   }
+  if (b.kind === 'regular.inscribed-right-angle')
+    return 130 + [b.diameter[0], b.diameter[1], b.diameter[0], b.vertex, b.diameter[1]].reduce((n, p) => n + point(p), 0);
   if (b.kind === 'perpendicular.two-directions')
     return 66 + 2 * [...b.line, ...b.first, ...b.second].reduce((n, p) => n + point(p), 0) + point(b.intersection) + 2 * plane(b.plane);
   if (b.kind === 'angle.planes') return 96 + plane(b.first) + plane(b.second);

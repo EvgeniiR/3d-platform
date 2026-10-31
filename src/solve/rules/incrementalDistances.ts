@@ -2,7 +2,7 @@
 import { footOnLine, footOnPlane } from '../../geometry/section';
 import { radDiv, radIsZero, radMul, radSquare, radSub } from '../../math/rad';
 import { parseExact } from '../../math/parse';
-import { vCross, vDot, vEq, vIsZero, vLenSq, vSub } from '../../math/vec3';
+import { vAdd, vCross, vDot, vEq, vIsZero, vLenSq, vScale, vSub, type V3 } from '../../math/vec3';
 import { canonicalLine, stableKey } from '../claim/identity';
 import { planeAnchors, planeTriple } from '../claim/planes';
 import { holds, resolvePlane, resolvePoint } from '../claim/truth';
@@ -10,6 +10,7 @@ import type { ClaimPattern, LineRef, RuleBinding, Triple } from '../claim/types'
 import { definitionWitnesses } from '../definitions/declarations';
 import { structuralIndex } from '../planning/structure';
 import { acquireIndexedDefinition, acquireSemanticPlane } from './incrementalObjects';
+import { regularAltitudeFoot } from './regularMetric';
 import type { IncrementalGeometryCursor, IncrementalGeometryEvent, IncrementalGeometryView } from './incrementalGeometry';
 
 const length = (line: LineRef): ClaimPattern => ({ kind: 'length-sq', segment: canonicalLine(line) });
@@ -44,6 +45,55 @@ function* pointLine(view: IncrementalGeometryView): IncrementalGeometryCursor {
     ]);
 }
 
+/** The share of the side `first`-`second` at which a vertex of a regular polygon of the figure has its altitude foot, if it has one. */
+function regularFootShare(view: IncrementalGeometryView, vertex: string, first: string, second: string) {
+  const snapshot = view.snapshot();
+  for (const ring of structuralIndex(snapshot).structure.rings) {
+    if (!view.spend()) return null;
+    const share = regularAltitudeFoot(ring.cycle, vertex, [first, second]);
+    if (share && holds(snapshot, { kind: 'regular-polygon', cycle: ring.cycle } as Extract<ClaimPattern, { kind: 'regular-polygon' }>)) return share;
+  }
+  return null;
+}
+
+/**
+ * The foot on a plane of a point that divides a segment, as the same division of the feet of the segment's ends. An end in the plane
+ * is its own foot; the other end's foot must be an index point. Exact positions decide, the theorems still check every premise.
+ */
+function* divisionFoot(
+  view: IncrementalGeometryView,
+  point: string,
+  plane: string,
+): Generator<IncrementalGeometryEvent, string | null, string | null> {
+  const snapshot = view.snapshot(),
+    index = structuralIndex(snapshot),
+    record = snapshot.points[point],
+    target = resolvePlane(snapshot, plane),
+    position = resolvePoint(snapshot, point);
+  if (!record || !target || !position) return null;
+  const exact = footOnPlane(position, target);
+  if (!exact) return null;
+  for (const division of definitionWitnesses(point, record.definition)) {
+    if (division.kind !== 'division' || division.point !== point) continue;
+    const feet: string[] = [];
+    for (const end of [division.a, division.b]) {
+      if (!view.spend()) return null;
+      const indexed = holds(snapshot, member(end, plane) as Extract<ClaimPattern, { kind: 'in-plane' }>) ? end : index.foot(end, plane);
+      const foot = indexed ? yield* acquireIndexedDefinition(view, indexed, 'O') : null;
+      if (!foot) break;
+      feet.push(foot);
+    }
+    if (feet.length !== 2 || feet[0] === feet[1]) continue;
+    const divided: string | null = yield {
+      kind: 'acquire',
+      request: { kind: 'definition', definition: { kind: 'division', a: feet[0], b: feet[1], t: division.t }, preferredName: 'H' },
+    };
+    const placed = divided && resolvePoint(view.snapshot(), divided);
+    if (divided && divided !== point && placed && vEq(placed, exact)) return divided;
+  }
+  return null;
+}
+
 /** A section trace is proposed one carrier at a time; numeric projection supplies no incidence or perpendicular premise. */
 function* perpendicularFeet(
   view: IncrementalGeometryView,
@@ -73,7 +123,13 @@ function* perpendicularFeet(
     const foot = yield* acquireIndexedDefinition(view, indexed, 'H');
     if (foot && foot !== point) yield* emit(foot);
   }
+  // A point that divides a segment projects onto the same division of the projections of its ends: the foot is placed by its
+  // share, and the parallels through the ends give the height and the foot's position as similar triangles.
+  const division = yield* divisionFoot(view, point, plane);
+  if (division) yield* emit(division);
   const members = index.pointsIn(plane);
+  // Points of one carrier line give one foot; a second pair on the same line would only wait for another object.
+  const carried: { readonly a: V3; readonly direction: V3 }[] = [];
   for (let at = 0; at < members.length; at++)
     for (let other = at + 1; other < members.length; other++) {
       if (!view.spend()) return;
@@ -82,14 +138,35 @@ function* perpendicularFeet(
       if (!a || !b || vIsZero(vSub(a, b))) continue;
       const projection = footOnLine(position, a, b);
       if (!projection || !vEq(projection, exact)) continue;
+      const direction = vSub(b, a);
+      if (carried.some((line) => vIsZero(vCross(line.direction, direction)) && vIsZero(vCross(line.direction, vSub(a, line.a))))) continue;
       const first = yield* acquireIndexedDefinition(view, members[at], 'O');
       const second = yield* acquireIndexedDefinition(view, members[other], 'M');
       if (!first || !second || first === second) continue;
+      // The perpendicular from a vertex of a regular polygon to the line of a side meets it at a known share of that side: the
+      // foot is placed by that share and the side altitude of the polygon gives the length, with no foot-line bookkeeping.
+      const share = regularFootShare(view, point, first, second);
+      if (share) {
+        const divided = yield {
+          kind: 'acquire',
+          request: { kind: 'definition', definition: { kind: 'division', a: share.a, b: share.b, t: share.t }, preferredName: 'H' },
+        };
+        if (divided && divided !== point && !seen.has(divided)) {
+          seen.add(divided);
+          yield row({ kind: 'distance.perpendicular', point, foot: divided, plane }, [
+            member(divided, plane),
+            normal([point, divided], plane),
+            length([point, divided]),
+          ]);
+        }
+      }
       const foot = yield {
         kind: 'acquire',
         request: { kind: 'foot-line', point, line: canonicalLine([first, second]), preferredName: 'H' },
       };
-      if (foot) yield* emit(foot);
+      if (!foot) continue;
+      carried.push({ a, direction });
+      yield* emit(foot);
     }
   if (seen.size) return;
   const triple = planeTriple(view.snapshot(), plane);
@@ -102,12 +179,41 @@ function* perpendicularFeet(
   }
 }
 
+/** Authored and acquired affine relationships retain their original directed shares; they need no new object. */
+function* divisionScales(view: IncrementalGeometryView, goal: { readonly point: string; readonly plane: string }): IncrementalGeometryCursor {
+  for (const [point, record] of Object.entries(view.snapshot().points)) {
+    if (!view.spend()) return;
+    for (const division of definitionWitnesses(point, record.definition)) {
+      if (division.kind !== 'division') continue;
+      for (const [a, b] of [
+        [division.a, division.b],
+        [division.b, division.a],
+      ] as const) {
+        if (!holds(view.snapshot(), member(a, goal.plane) as Extract<ClaimPattern, { kind: 'in-plane' }>)) continue;
+        if (goal.point === point)
+          yield row({ kind: 'distance.share-scale', point, a, b, plane: goal.plane }, [
+            member(a, goal.plane),
+            division,
+            { kind: 'distance-sq', point: b, plane: goal.plane },
+          ]);
+        if (goal.point === b)
+          yield row({ kind: 'distance.affine-scale', point, a, b, plane: goal.plane, inverse: true }, [
+            member(a, goal.plane),
+            division,
+            { kind: 'distance-sq', point, plane: goal.plane },
+          ]);
+      }
+    }
+  }
+}
+
 function* pointPlane(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const goal = view.goal;
   if (goal.kind !== 'distance-sq') return;
   const snapshot = view.snapshot();
   if (holds(snapshot, member(goal.point, goal.plane) as Extract<ClaimPattern, { kind: 'in-plane' }>))
     yield row({ kind: 'distance.zero', point: goal.point, plane: goal.plane }, [member(goal.point, goal.plane)]);
+  if (view.context?.method !== 'volume') yield* divisionScales(view, goal);
   // Every original volume root separately proves its supporting height independent of this distance.
   const base = planeAnchors(snapshot, goal.plane);
   const volume =
@@ -176,31 +282,6 @@ function* pointPlane(view: IncrementalGeometryView): IncrementalGeometryCursor {
       ]);
   }
   if (volume) yield volume;
-  // Authored and acquired affine relationships retain their original directed shares.
-  for (const [point, record] of Object.entries(view.snapshot().points)) {
-    if (!view.spend()) return;
-    for (const division of definitionWitnesses(point, record.definition)) {
-      if (division.kind !== 'division') continue;
-      for (const [a, b] of [
-        [division.a, division.b],
-        [division.b, division.a],
-      ] as const) {
-        if (!holds(view.snapshot(), member(a, goal.plane) as Extract<ClaimPattern, { kind: 'in-plane' }>)) continue;
-        if (goal.point === point)
-          yield row({ kind: 'distance.share-scale', point, a, b, plane: goal.plane }, [
-            member(a, goal.plane),
-            division,
-            { kind: 'distance-sq', point: b, plane: goal.plane },
-          ]);
-        if (goal.point === b)
-          yield row({ kind: 'distance.affine-scale', point, a, b, plane: goal.plane, inverse: true }, [
-            member(a, goal.plane),
-            division,
-            { kind: 'distance-sq', point, plane: goal.plane },
-          ]);
-      }
-    }
-  }
 }
 
 function* skew(view: IncrementalGeometryView): IncrementalGeometryCursor {
@@ -230,7 +311,10 @@ function* skew(view: IncrementalGeometryView): IncrementalGeometryCursor {
         vv = vLenSq(v),
         uv = vDot(u, v);
       const t = radDiv(radSub(radMul(vDot(w, u), vv), radMul(vDot(w, v), uv)), radSub(radMul(uu, vv), radSquare(uv)));
-      if (t && view.spend()) {
+      // A common perpendicular that meets the first line at an index point is proposed below with the index points as its ends
+      // (midpoints and their feet); this division role is for a foot that no index point stands for.
+      const at = t && index.locate(vAdd(a, vScale(u, t)));
+      if (t && !at && view.spend()) {
         const p = yield {
           kind: 'acquire',
           request: { kind: 'definition', definition: { kind: 'division', a: goal.first[0], b: goal.first[1], t }, preferredName: 'M' },

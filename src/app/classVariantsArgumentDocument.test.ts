@@ -12,7 +12,7 @@ import { checkedCloudPayload, CLOUD_PAYLOAD_MAX_BYTES } from './cloudLimits';
 import { publicationPayload } from './document';
 import { toDocumentState, applyDocumentState, createInitialState } from './store';
 import { generateClassVariants, type ClassVariant, type ClassVariantsTask } from '../tasks/classVariants';
-import { newSet, DEFAULT_CLASS_VARIANTS_SETTINGS, storedVariant } from '../tasks/classVariantsSet';
+import { newSet, DEFAULT_CLASS_VARIANTS_SETTINGS, pinnedVariant } from '../tasks/classVariantsSet';
 import { executeClassVariantsCommand } from './classVariantsExecution';
 import type { ClassVariantsResponse } from './classVariantsProtocol';
 import { taskSolveInput } from '../tasks/taskSolveInput';
@@ -49,7 +49,7 @@ async function open(current = task, chosen = variant) {
       selectionKey: classVariantsSelectionKey(source),
       locale: 'ru',
       task: source,
-      operation: { kind: 'open', variant: storedVariant(chosen, 'generated') },
+      operation: { kind: 'open', variant: pinnedVariant(chosen, 'generated') },
     },
     (message) => messages.push(structuredClone(message)),
   );
@@ -140,11 +140,15 @@ describe('variant argument persistence and opening', () => {
 
   it('fails malformed preserved sets instead of autosaving erased choices and keeps legacy repair', () => {
     const document = toDocumentState(argumentProgressTask().state);
+    const { sourceFingerprint: _bound, ...unbound } = set.variants[0];
     const malformed = [
       { ...set, preservation: undefined },
       { ...set, preservation: { ...set.preservation, profile: 'unknown' } },
-      { ...set, variants: [{ ...set.variants[0], argument: undefined }] },
-      { ...set, variants: [{ ...set.variants[0], argument: { ...variant.argument, root: { producer: 9999, output: 0 } } }] },
+      { ...set, variants: [unbound] },
+      { ...set, variants: [{ ...unbound, sourceFingerprint: '' }] },
+      { ...set, variants: [{ ...unbound, sourceFingerprint: 7 }] },
+      { ...set, variants: [{ ...unbound, argument: { ...variant.argument, root: { producer: 9999, output: 0 } } }] },
+      { ...set, variants: [{ ...unbound, argument: { ...variant.argument, goal: { kind: 'segment-length' } } }] },
     ];
     for (const classVariants of malformed) expect(parseDocument({ ...document, classVariants }).ok).toBe(false);
     const legacy = { ...set, preservation: undefined, variants: [{ params: { a: '5' }, source: 'generated' }] };
@@ -159,16 +163,22 @@ describe('variant argument persistence and opening', () => {
     const changed = {
       ...set,
       preservation: { ...set.preservation!, original },
-      variants: set.variants.map((row) => ({
-        ...row,
-        argument: { ...row.argument!, owner: { ...row.argument!.owner, plan: 'unavailable-current-recipe' } },
-      })),
     };
     const parsed = parseDocument({ ...document, classVariants: changed });
     expect(parsed.ok && parsed.document.classVariants).toEqual(changed);
   });
 
-  it('uses existing complete-payload limits rather than rejecting a valid forty-row cube set at512KiB', () => {
+  it('reads a set whose rows each repeat the chosen argument, keeping only the binding of every row', () => {
+    const document = toDocumentState(argumentProgressTask().state);
+    const repeated = { ...set, variants: set.variants.map((row, at) => ({ params: row.params, source: row.source, argument: variant.argument, at })) };
+    const parsed = parseDocument({ ...document, classVariants: { ...set, variants: repeated.variants.map(({ at: _at, ...row }) => row) } });
+    expect(parsed.ok && parsed.document.classVariants).toEqual({
+      ...set,
+      variants: set.variants.map((row) => ({ params: row.params, source: row.source, sourceFingerprint: variant.argument!.sourceFingerprint })),
+    });
+  });
+
+  it('keeps a forty-row cube set far inside the complete-payload limit because the chosen argument is stored once', () => {
     const operation = createArgumentOperation();
     const rows = [];
     for (let edge = 5; edge <= 44; edge++) {
@@ -182,13 +192,17 @@ describe('variant argument persistence and opening', () => {
         operation,
       );
       if (result.status !== 'published') throw Error(result.reason);
-      rows.push({ params: changed.rebuilt.scene.template!.params, source: 'teacher' as const, argument: result.intent });
+      rows.push({
+        params: changed.rebuilt.scene.template!.params,
+        source: 'teacher' as const,
+        sourceFingerprint: result.intent.sourceFingerprint,
+      });
     }
     const forty = { ...set, count: 40, variants: rows };
     const document = { ...toDocumentState(argumentProgressTask().state), classVariants: forty };
     const bytes = new TextEncoder().encode(JSON.stringify(document)).length;
-    expect(bytes).toBeGreaterThan(512 * 1024);
-    expect(bytes).toBeLessThanOrEqual(CLOUD_PAYLOAD_MAX_BYTES);
+    // Every row holds its numbers and a binding; the proof, whose size follows the task, sits once in `preservation`.
+    expect(bytes).toBeLessThanOrEqual(CLOUD_PAYLOAD_MAX_BYTES / 4);
     expect(parseDocument(document).ok).toBe(true);
     expect(() => checkedCloudPayload(document)).not.toThrow();
   });

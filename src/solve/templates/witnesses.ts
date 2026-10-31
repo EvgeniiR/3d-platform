@@ -187,6 +187,7 @@ export function completeTeachingWitnesses(applications: readonly Application[], 
       case 'section.boundary':
       case 'section.area-rectangle':
       case 'section.area-parallelogram':
+      case 'section.area-trapezoid':
       case 'section.area-perpendicular-diagonals':
         contour(b.cycle);
         if (b.kind === 'section.area-perpendicular-diagonals') {

@@ -160,12 +160,13 @@ describe('complete selected school arguments', () => {
     }
   });
   it('reopens a concrete numeric construction binding after fresh source checks while refusing structural series transport', () => {
-    const input = { ...libraryInput(findLibraryTask('prism6-distance-plane')!).input, method: 'volume' as const };
+    // The synthetic route keeps the auxiliary division of the base edge that the numeric binding names; the volume route measures the foot instead.
+    const input = { ...libraryInput(findLibraryTask('prism6-distance-plane')!).input, method: 'synthetic' as const };
     const outcome = solve('distance-point-plane', input);
     const captured = captureArgument('distance-point-plane', input, outcome, createArgumentOperation());
     expect(captured.status, captured.status === 'ready' ? '' : captured.reason).toBe('ready');
     if (captured.status !== 'ready') throw Error(captured.reason);
-    recordSelector('prism6-literal-volume', captured.intent);
+    recordSelector('prism6-literal-division', captured.intent);
     const node = captured.intent.nodes.find((n) => n.binding.kind === 'construction.division');
     expect(node?.binding).toMatchObject({ kind: 'construction.division', t: { terms: [{ r: '1', n: '-1', d: '2' }] } });
     const reopened = publication(

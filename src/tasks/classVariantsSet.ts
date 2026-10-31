@@ -24,6 +24,7 @@ import {
   type ClassVariantSource,
   type ClassVariantsPrint,
   type ClassVariantsSet,
+  type PinnedClassVariant,
   type StoredClassVariant,
   VARIANTS_COUNT,
 } from '../app/document';
@@ -72,7 +73,7 @@ export function paramsKey(params: Readonly<Record<string, string>>): string {
 }
 
 /** A cache identity includes complete current source binding, not just numbers. */
-export function storedVariantKey(stored: Pick<StoredClassVariant, 'params' | 'argument'>): string {
+export function storedVariantKey(stored: Pick<PinnedClassVariant, 'params' | 'argument'>): string {
   return `${paramsKey(stored.params)}|${stored.argument ? argumentSelectionKey(stored.argument) : 'legacy'}`;
 }
 
@@ -102,15 +103,21 @@ export function newSet(
 }
 
 function checkedRows(set: ClassVariantsSet, variants: StoredClassVariant[]): StoredClassVariant[] {
-  if (
-    variants.some((row) =>
-      set.preservation
-        ? !row.argument || argumentIntentIdentity(row.argument) !== argumentIntentIdentity(set.preservation.original)
-        : row.argument !== undefined,
-    )
-  )
+  if (variants.some((row) => (set.preservation ? row.sourceFingerprint === undefined : row.sourceFingerprint !== undefined)))
     throw Error('Inconsistent variant argument series');
   return variants;
+}
+
+/** The row as the worker checks it: the set's original argument, bound to the row's numbers. */
+export function pinnedRow(set: Pick<ClassVariantsSet, 'preservation'>, stored: StoredClassVariant): PinnedClassVariant {
+  const { params, source, sourceFingerprint } = stored;
+  return {
+    params,
+    source,
+    ...(set.preservation && sourceFingerprint !== undefined
+      ? { argument: { ...set.preservation.original, sourceFingerprint } }
+      : {}),
+  };
 }
 
 /** The print choices and the repeat choice; the count has its own rules (`withCount`, `withOwnVariant`, `withoutVariant`). */
@@ -199,6 +206,15 @@ export function withReplacedVariant(set: ClassVariantsSet, index: number, replac
 }
 
 export function storedVariant(variant: ClassVariant, source: ClassVariantSource): StoredClassVariant {
+  return {
+    params: { ...variant.params },
+    source,
+    ...(variant.argument ? { sourceFingerprint: variant.argument.sourceFingerprint } : {}),
+  };
+}
+
+/** A checked variant as the worker opens it, with its own complete argument. */
+export function pinnedVariant(variant: ClassVariant, source: ClassVariantSource): PinnedClassVariant {
   return { params: { ...variant.params }, source, ...(variant.argument ? { argument: variant.argument } : {}) };
 }
 
@@ -230,7 +246,7 @@ function numbered(variant: ClassVariant, index: number): ClassVariant {
 
 export type StoredSetStatus =
   /** Some variants are not checked yet. */
-  | { kind: 'checking'; missing: StoredClassVariant[] }
+  | { kind: 'checking'; missing: PinnedClassVariant[] }
   /** The task changed since the set was made, or a variant is no longer solved. Not printable. */
   | { kind: 'stale' }
   | { kind: 'ready'; entries: SetEntry[] };
@@ -241,9 +257,10 @@ export type StoredSetStatus =
  */
 export function storedSetStatus(set: ClassVariantsSet, basis: string, cache: VariantCache): StoredSetStatus {
   if (set.basis !== basis) return { kind: 'stale' };
-  const missing: StoredClassVariant[] = [];
+  const missing: PinnedClassVariant[] = [];
   const entries: SetEntry[] = [];
-  for (const [index, stored] of set.variants.entries()) {
+  for (const [index, row] of set.variants.entries()) {
+    const stored = pinnedRow(set, row);
     const key = storedVariantKey(stored);
     if (cache.failed.has(key)) return { kind: 'stale' };
     const variant = cache.checked.get(key);
@@ -265,7 +282,7 @@ const macrotask = (): Promise<void> =>
  */
 export async function checkMissing(
   task: ClassVariantsTask,
-  missing: readonly StoredClassVariant[],
+  missing: readonly PinnedClassVariant[],
   cache: VariantCache,
   signal?: AbortSignal,
 ): Promise<void> {
