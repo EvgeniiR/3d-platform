@@ -252,6 +252,21 @@ function presentationGraph(snapshot: ProofSnapshot, proof: ReplayedProof, graph:
   };
 }
 
+const semanticOrders = new WeakMap<ReplayedProof, (a: Application, b: Application) => number>();
+/**
+ * A total order of a proof's applications that does not depend on their ids. An id is bound to its snapshot, so the same
+ * argument rebuilt on a re-authenticated snapshot would otherwise print its independent steps in another order.
+ */
+export function semanticApplicationOrder(snapshot: ProofSnapshot, proof: ReplayedProof): (a: Application, b: Application) => number {
+  let order = semanticOrders.get(proof);
+  if (!order) {
+    const { signatures } = proofGraph(snapshot, proof);
+    order = (a, b) => compare(signatures.get(a.id)!, signatures.get(b.id)!) || compare(a.id, b.id);
+    semanticOrders.set(proof, order);
+  }
+  return order;
+}
+
 /** Presentation structure and naming data only; an arbitrary proof record grants no mathematical authority. */
 export function proofRenderSource(
   snapshot: ProofSnapshot,
@@ -303,6 +318,25 @@ function renderScene(snapshot: ProofSnapshot, proof: ReplayedProof): RenderScene
     ),
     reservedNames: snapshot.reservedNames,
   };
+}
+
+/**
+ * The plan a publication prints: the family's teaching policy when it can group this proof, else the common language.
+ * Optional teaching groups cannot remove a checked argument from publication; the semantic publisher still checks
+ * every assertion. The ordinary solve and the reconstruction of a selected argument share this one rule, so a proof the
+ * solve published is printable again from its stored form.
+ */
+export function buildPublicationRenderPlan(
+  snapshot: ProofSnapshot,
+  proof: ReplayedProof,
+  rules: RuleRegistry,
+  policy: RenderPolicy | undefined,
+): RenderPlan {
+  try {
+    return buildSchoolRenderPlan(snapshot, proof, rules, { policy });
+  } catch {
+    return buildSchoolRenderPlan(snapshot, proof, rules);
+  }
 }
 
 /** Legacy requests retain their application-only return type and byte-for-byte planning path. */

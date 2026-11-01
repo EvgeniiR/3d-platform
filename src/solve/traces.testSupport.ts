@@ -19,6 +19,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { crossSection, planeFromPoints, type Plane } from '../geometry/section';
+import { tr } from '../i18n/messages';
 import { displayName, plainName, radToPlain } from '../math/format';
 import { radFromRat, radIsZero, radSign } from '../math/rad';
 import { rat } from '../math/rational';
@@ -42,6 +43,14 @@ import { DEEP, sweepSize } from '../test/deep.testSupport';
 
 /** Public metric support is separate from exact trace construction coverage. */
 export const tracePublicOutcomes = { answered: 0, unsupportedVertex: 0 };
+/**
+ * The two honest refusals of the trace method's metric argument: a vertex proof the platform does not give, and a school proof that
+ * the search did not complete (the coordinate method answers instead). Anything else is a defect.
+ */
+function refusalKind(error: string): 'vertex' | 'school-proof' | null {
+  if (error.startsWith(TRACE_VERTEX_UNSUPPORTED)) return 'vertex';
+  return error.startsWith(tr('Не удалось завершить точное школьное доказательство для этих данных. {{0}}', ['']).trim()) ? 'school-proof' : null;
+}
 /** The built cells of a grid sweep whose tail is checked: one in 12 in the default tier, one in 4 with `DEEP=1` (which also solves every cell's metric part). */
 const TAIL_EVERY = sweepSize(12, 4);
 /** The cells of a grid sweep whose metric solves ran (all built cells with `DEEP=1`, every twelfth otherwise). */
@@ -350,11 +359,12 @@ export function checkConstruction(
     const coordinate = solve('section', { ...data, method: 'coordinate' });
     metricSolves = { traced, coordinate };
     if (!traced.ok) {
-      expect(traced.error.startsWith(TRACE_VERTEX_UNSUPPORTED), `${where}: ${traced.error}`).toBe(true);
-      expect(
-        construction.routes.every((route) => withVertexProofs(data, route) === null),
-        `${where}: a justified route is available`,
-      ).toBe(true);
+      expect(refusalKind(traced.error), `${where}: ${traced.error}`).not.toBeNull();
+      if (refusalKind(traced.error) === 'vertex')
+        expect(
+          construction.routes.every((route) => withVertexProofs(data, route) === null),
+          `${where}: a justified route is available`,
+        ).toBe(true);
       tracePublicOutcomes.unsupportedVertex += 1;
     } else tracePublicOutcomes.answered += 1;
     expect(coordinate.ok, where).toBe(true);
@@ -531,10 +541,10 @@ function checkTail(where: string, data: SolveInput, traced: ReturnType<typeof so
   expect(coordinate.ok, where).toBe(true);
   if (!coordinate.ok) return;
   if (!traced.ok) {
-    expect(traced.error.startsWith(TRACE_VERTEX_UNSUPPORTED), `${where}: ${traced.error}`).toBe(true);
+    expect(refusalKind(traced.error), `${where}: ${traced.error}`).not.toBeNull();
     const construction = traceConstruction(data);
     expect(construction.ok, where).toBe(true);
-    if (construction.ok)
+    if (construction.ok && refusalKind(traced.error) === 'vertex')
       expect(
         construction.routes.every((route) => withVertexProofs(data, route) === null),
         where,

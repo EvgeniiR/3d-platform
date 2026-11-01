@@ -53,6 +53,9 @@ export interface FigurePanelProps {
    */
   collectingActionId?: string | null;
   onCollect?: (action: ObjectAction) => void;
+  onCollectOperand?: (selection: SceneObjectSelection) => void;
+  onCancelCollect?: () => void;
+  onFinishCollect?: () => void;
   /**
    * The object under the cursor in the list. Hovering is not selecting: it opens nothing and
    * changes nothing, it only shows on the drawing what the row is about.

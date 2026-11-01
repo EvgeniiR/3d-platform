@@ -3,19 +3,15 @@ import { trRich } from '../trRich';
 /** The overview route: the figure card, the list of the scene's objects and the figure's own elements. */
 
 import { displayName } from '../../math/format';
-import { statementBodyText } from '../../tasks/bodyStatement';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { bodyWord, describeCircle, describePolyhedron, describeSection } from '../../model/sceneWording';
 import { figureMeasures } from '../../model/measures';
-import { activeParams, choiceLabel, getTemplate, parameterSentenceLabel, statedClause } from '../../model/templates';
-import { presentTemplate } from '../../model/templatePresentation';
-import { dimensionalPlain } from '../../math/dimension';
 import { Button, Callout, ExplainToggle, Explanation, useExplanation } from '../atoms';
 import { catalogGroups } from '../../app/catalogGroups';
 import type { FigurePanelProps } from './types';
 import { MeasureReveal } from './panelParts';
 import { FigureEditedCallout, FigureIssueList } from './figureNotices';
-import { LengthUnitRow } from './LengthUnitRow';
+import { FigureSummary } from './FigureSummary';
 import { CatalogGroupView, FigureElements } from './ObjectCatalog';
 
 export function FigureOverview({
@@ -35,9 +31,8 @@ export function FigureOverview({
   dispatch,
 }: FigurePanelProps): ReactNode {
   const { scene } = state;
+  const [query, setQuery] = useState('');
   const [unfolded, setUnfolded] = useState<Record<string, boolean>>({});
-  const definition = getTemplate(state.templateId);
-  const template = definition ? presentTemplate(definition, scene) : null;
   const vertices = scene.points.filter((point) => point.role === 'vertex').length;
   // A click on a row leads away from the list, and `pointerleave` on a vanishing button will no
   // longer arrive: the list itself removes the highlight when it leaves the screen.
@@ -59,9 +54,13 @@ export function FigureOverview({
   );
   // The teacher's own objects, kind by kind; a kind the scene has none of is not listed — a
   // row of zeros on a clean board says nothing the hint below does not.
-  const builtGroups = groups.filter((group) => group.origin === 'built' && group.rows.length > 0);
-  const figureGroups = groups.filter((group) => group.origin === 'figure');
-  const constructed = builtGroups.length > 0;
+  const matching = groups.map((group) => ({
+    ...group,
+    rows: group.rows.filter((row) => `${row.title} ${row.detail}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())),
+  }));
+  const builtGroups = matching.filter((group) => group.origin === 'built' && group.rows.length > 0);
+  const figureGroups = matching.filter((group) => group.origin === 'figure');
+  const constructed = groups.some((group) => group.origin === 'built' && group.rows.length > 0);
   // The list's description is read on request. An empty board keeps its instruction on
   // screen (it is the only place that says where an object's menu comes from), so there
   // is nothing to explain yet.
@@ -88,37 +87,6 @@ export function FigureOverview({
           ),
     [roundOverview, faces, state.scale],
   );
-  const onlyBody = roundOverview && scene.bodies.length === 1 ? scene.bodies[0] : null;
-  const overviewTitle = roundOverview
-    ? onlyBody
-      ? `${bodyWord(onlyBody.kind).charAt(0).toUpperCase()}${bodyWord(onlyBody.kind).slice(1)}`
-      : tr('Круглые тела')
-    : // A template that builds no vertices (“Empty scene”) is not a figure the teacher chose:
-      // once vertices were typed in, the polyhedron is a hand-made one.
-      template && (template.id !== 'empty' || vertices === 0)
-      ? template.title
-      : tr('Ручной многогранник');
-  // The sizes of the figure that is on the drawing: the parameters the scene was built with,
-  // not the text last typed into the editor. A size that was refused ("-3") stays in the field
-  // with its reason; the overview must never describe a figure that does not exist.
-  const builtParams = scene.template?.params ?? state.templateParams;
-  const parameterSummary = (template ? activeParams(template, builtParams) : [])
-    .filter((parameter) => parameter.kind !== 'choice' || parameter.role !== 'givens')
-    .map((parameter) => {
-      const value = builtParams[parameter.key] ?? parameter.default;
-      if (parameter.kind === 'choice') {
-        const shown = choiceLabel(parameter, value);
-        if (parameter.given === 'equals') return `${parameter.label} ${shown}`;
-        if (parameter.given === 'phrase') return statedClause(parameter, value);
-        if (parameter.summary === 'labelled') return `${parameterSentenceLabel(parameter)} ${shown}`;
-        return shown;
-      }
-      // A numeric given carries its declared dimensional power — the same rule the generated
-      // statement follows for this parameter (`src/tasks/statement.ts`, `case 'parameter'`).
-      return `${parameterSentenceLabel(parameter)} ${dimensionalPlain(value, parameter.dimensionPower ?? 1, state.scale)}`;
-    })
-    .join(' · ');
-
   // An object's error is visible outside the catalogue too: it used to be shown only by the
   // editor's lists, and editing the dimensions could silently break an inscribed body.
   const broken = [
@@ -137,32 +105,12 @@ export function FigureOverview({
   return (
     <div className="panel figure-overview" data-figure-route="overview" data-practice-target="select-edge">
       {introduction}
-      <section className="overview-card" aria-labelledby="figure-overview-heading">
-        <div className="overview-card__head">
-          <div>
-            <span className="overview-card__eyebrow">{tr('Фигура')}</span>
-            <h3 id="figure-overview-heading">{overviewTitle}</h3>
-          </div>
-          <Button practiceTarget="figure-editor" size="sm" variant="ghost" onClick={() => onRoute('editor')}>
-            {tr('Изменить фигуру')}
-          </Button>
-        </div>
-        <p className="overview-card__summary">
-          {roundOverview
-            ? onlyBody
-              ? statementBodyText(scene, onlyBody, state.scale)
-              : tr('Круглые тела: {{0}}', [scene.bodies.length])
-            : tr('{{0}}вершины: {{1}}{{2}}', [
-                parameterSummary ? `${parameterSummary} · ` : '',
-                vertices,
-                faces.length > 0 ? tr(' · грани: {{0}}', [faces.length]) : '',
-              ])}
-        </p>
+      <FigureSummary state={state} faces={faces} onEdit={() => onRoute('editor')}>
         {state.templateError ? <Callout kind="error">{state.templateError}</Callout> : null}
         {scene.template ? <FigureEditedCallout state={state} dispatch={dispatch} /> : null}
         <FigureIssueList issues={figureAnalysis.issues} scene={scene} onSelect={onSelect} />
         <MeasureReveal measurements={figureSize} />
-      </section>
+      </FigureSummary>
 
       <section className="overview-card" aria-labelledby="objects-overview-heading">
         <div className="overview-card__head">
@@ -181,11 +129,22 @@ export function FigureOverview({
             <p className="hint">{objectsExplanation}</p>
           </Explanation>
         ) : null}
+        <label className="field construction-object-search">
+          <span className="sr-only">{tr('Поиск объектов по имени')}</span>
+          <input
+            className="text-input"
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={tr('Поиск объектов по имени')}
+          />
+        </label>
+        {query && matching.every((group) => group.rows.length === 0) ? <p className="hint">{tr('Ничего не найдено.')}</p> : null}
         {builtGroups.map((group) => (
           <CatalogGroupView
             key={group.id}
             group={group}
-            open={unfolded[group.id] !== false}
+            open={Boolean(query.trim()) || unfolded[group.id] !== false}
             onToggle={() => setUnfolded((current) => ({ ...current, [group.id]: current[group.id] === false }))}
             state={state}
             dispatch={dispatch}
@@ -213,8 +172,7 @@ export function FigureOverview({
         ) : null}
       </section>
 
-      <FigureElements {...{ state, dispatch, onSelect, onHover }} groups={figureGroups} />
-      <LengthUnitRow scale={state.scale} dispatch={dispatch} />
+      <FigureElements {...{ state, dispatch, onSelect, onHover }} groups={figureGroups} searching={Boolean(query.trim())} />
     </div>
   );
 }

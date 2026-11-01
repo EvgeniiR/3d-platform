@@ -1,5 +1,5 @@
 /**
- * Where the words of the orthographic drawing stand so that none lies on another, on a point or on
+ * Where the words of the flat drawings stand so that none lies on another, on a point or on
  * a right-angle mark.
  *
  * Every label has a place the drawing gives it with nothing in the way: a name up and to the right
@@ -9,10 +9,11 @@
  * mark, the centre's name on the length of the diagonal through it — the label of lower priority
  * moves, by the solver the 3D scene lays its labels out with (`scene/labelPlacement.ts`).
  *
- * Pure layout in drawing units: boxes in, positions out. The text has no font to measure, so its
- * width is the estimate the cues use (`CHARACTER_WIDTH`), a generous one.
+ * Pure layout in drawing units: boxes in, positions out. The SVG adapter supplies actual painted
+ * glyph bounds; a conservative estimate covers the first render before measurement.
  */
 
+import type { FlatLabelMetrics } from './flatLabelMetrics';
 import type { Pt2 } from '../geometry/vec';
 import { measureOffsets, placeLabels, type Box, type LabelRequest, type Offset } from '../scene/labelPlacement';
 import { CHARACTER_WIDTH } from './projectionCues';
@@ -28,15 +29,25 @@ export interface ProjectionLabel {
   anchor: 'start' | 'middle';
   /** The line a length names, in SVG coordinates: the label steps across it before anywhere else. */
   along?: readonly [Pt2, Pt2];
+  /** The mathematical point a displaced name or cue belongs to. */
+  target?: Pt2;
 }
 
 /** The box the text occupies at its default place, by the generous width estimate. */
-export function labelBox(label: ProjectionLabel): Box {
-  const width = [...label.text].length * CHARACTER_WIDTH * label.size;
+export function labelBox(label: ProjectionLabel, metrics?: FlatLabelMetrics): Box {
+  const measured = metrics?.get(label.id);
+  if (measured?.text === label.text && measured.size === label.size) {
+    return { ...measured.box, left: label.at[0] + measured.box.left, top: label.at[1] + measured.box.top };
+  }
+  const width =
+    [...label.text].reduce((sum, letter) => sum + (/[MW]/.test(letter) ? 0.95 : /[A-Z]/.test(letter) ? 0.8 : CHARACTER_WIDTH), 0) *
+    label.size;
+  // Include the painted halo and font overhang, not only the typographic advance.
+  const pad = label.size * 0.2;
   const height = label.size * 1.1;
   return label.anchor === 'start'
-    ? { left: label.at[0], top: label.at[1] - label.size * 0.85, width, height }
-    : { left: label.at[0] - width / 2, top: label.at[1] - height / 2, width, height };
+    ? { left: label.at[0] - pad, top: label.at[1] - label.size * 0.85 - pad, width: width + pad * 2, height: height + pad * 2 }
+    : { left: label.at[0] - width / 2 - pad, top: label.at[1] - height / 2 - pad, width: width + pad * 2, height: height + pad * 2 };
 }
 
 /** The smallest box holding the points. */
@@ -52,32 +63,92 @@ export function boxAround(points: readonly Pt2[], margin = 0): Box {
  * The position of every label, by id, in the order given: earlier labels keep their place, later
  * ones step aside. `obstacles` are the marks no label may cover.
  */
-export function layoutProjectionLabels(labels: readonly ProjectionLabel[], obstacles: readonly Box[], font: number): Map<string, Pt2> {
-  const boxes = labels.map(labelBox);
-  const bounds = boxAround(
-    [...boxes, ...obstacles].flatMap((box): Pt2[] => [
+export function layoutProjectionLabels(
+  labels: readonly ProjectionLabel[],
+  obstacles: readonly Box[],
+  font: number,
+  metrics?: FlatLabelMetrics,
+): Map<string, Pt2> {
+  if (labels.length === 0) return new Map();
+  // The shared solver operates in screen-like units: its inset and rounded search rings are
+  // pixels. Normalize first so a millimetre-sized and a metre-sized drawing behave identically.
+  const scale = 16 / font;
+  const point = ([x, y]: Pt2): Pt2 => [x * scale, y * scale];
+  const scaledBox = (box: Box): Box => ({
+    left: box.left * scale,
+    top: box.top * scale,
+    width: box.width * scale,
+    height: box.height * scale,
+  });
+  const boxes = labels.map((label) => scaledBox(labelBox(label, metrics)));
+  const marks = obstacles.map(scaledBox);
+  const ink = boxAround(
+    [...boxes, ...marks].flatMap((box): Pt2[] => [
       [box.left, box.top],
       [box.left + box.width, box.top + box.height],
     ]),
-    font * 40,
   );
-  // One unit of the solver's distances is the chip of the 3D scene, about thirteen pixels tall.
-  const step = font / 16;
+  const rowHeights = boxes.map((box) => box.height + 6);
+  // Search bounds are not the visible frame. Reserve a last-resort row per caption beyond
+  // every local candidate, so the shared solver never has to clamp a crowded label on another.
+  const bounds = { left: ink.left, top: ink.top, width: ink.width, height: ink.height };
+  const padding = Math.max(640, 560 + rowHeights.reduce((sum, height) => sum + height, 0));
+  bounds.left -= padding;
+  bounds.top -= padding;
+  bounds.width += padding * 2;
+  bounds.height += padding * 2;
+  let rowTop = ink.top + ink.height + 544;
+  const overflow: Offset[] = [];
+  for (const radius of [96, 128, 160, 192, 256, 320, 384, 512]) {
+    for (let direction = 0; direction < 32; direction += 1) {
+      const angle = (direction * Math.PI) / 16;
+      overflow.push([radius * Math.cos(angle), radius * Math.sin(angle)]);
+    }
+  }
   const requests = labels.map((label, index): LabelRequest => {
     const base = boxes[index];
     const preferred: Offset[] = [[0, 0]];
     if (label.along) {
-      const [a, b] = label.along;
-      const from = (point: Pt2): Offset => [point[0] - bounds.left, point[1] - bounds.top];
-      preferred.push(...measureOffsets(bounds, from(a), from(b), base, step));
+      const from = (at: Pt2): Offset => {
+        const [x, y] = point(at);
+        return [x - bounds.left, y - bounds.top];
+      };
+      preferred.push(...measureOffsets(bounds, from(label.along[0]), from(label.along[1]), base, 1));
     }
-    return { kind: 'anchored', id: label.id, base, preferred };
+    const fallback: Offset[] = [...overflow, [0, rowTop - base.top]];
+    rowTop += rowHeights[index];
+    return { kind: 'anchored', id: label.id, base, preferred, fallback };
   });
-  const placed = placeLabels(bounds, step, requests, obstacles);
+  const placed = placeLabels(bounds, 1, requests, marks);
   return new Map(
     labels.map((label, index): [string, Pt2] => {
       const [x, y] = placed[index].offset;
-      return [label.id, [label.at[0] + x, label.at[1] + y]];
+      return [label.id, [label.at[0] + x / scale, label.at[1] + y / scale]];
     }),
   );
+}
+
+/** A displaced caption is tied back to its content, stopping at its painted box. */
+export function labelLeader(label: ProjectionLabel, at: Pt2, font: number, metrics?: FlatLabelMetrics): readonly [Pt2, Pt2] | null {
+  if (Math.hypot(at[0] - label.at[0], at[1] - label.at[1]) <= font * 1.75) return null;
+  const target = label.target ?? label.at;
+  const box = labelBox({ ...label, at }, metrics);
+  const edge: Pt2 = [
+    Math.max(box.left, Math.min(target[0], box.left + box.width)),
+    Math.max(box.top, Math.min(target[1], box.top + box.height)),
+  ];
+  return [target, edge];
+}
+
+/** Face copies on a shared fold print one point; separated copies on cut edges remain distinct. */
+export function uniqueFlatMarks<T extends { id: string; at: Pt2 }>(marks: readonly T[]): T[] {
+  if (marks.length === 0) return [];
+  const bounds = boxAround(marks.map((mark) => mark.at));
+  const tolerance = Math.max(bounds.width, bounds.height, Number.EPSILON) * 1e-10;
+  const unique: T[] = [];
+  for (const mark of marks) {
+    if (!unique.some((other) => other.id === mark.id && Math.hypot(other.at[0] - mark.at[0], other.at[1] - mark.at[1]) <= tolerance))
+      unique.push(mark);
+  }
+  return unique;
 }

@@ -47,6 +47,17 @@ describe('substantive displayed ratio contract', () => {
     const empty = { ...rendered, steps: [{ ...rendered.steps[0], lines: [] }] };
     expect(() => assertSectionPresentation(proof, empty)).toThrow('Empty');
   });
+  it.each([
+    { kind: 'section.menelaus', triangle: ['A', 'B', 'C'], first: 'M', second: 'N', target: 'P' },
+    { kind: 'section.parallelogram-trace-division', cycle: ['A', 'B', 'C', 'D'], first: 'M', second: 'N', point: 'P', mode: 'adjacent' },
+  ] as const)('accepts a ratio stated as an equality chain through its substituted law for $kind', (binding) => {
+    const chain = '\\dfrac{\\overline{AP}}{\\overline{AB}}=\\dfrac{\\dfrac{1}{3}}{1}=\\dfrac{1}{3}';
+    const { proof, rendered } = fixture(binding, chain);
+    const unchained = { ...rendered, steps: [{ ...rendered.steps[0], lines: [chain.replace(/=\\dfrac\{\\dfrac\{1\}\{3\}\}\{1\}/, '')] }] };
+    expect(() => assertSectionPresentation(proof, rendered)).not.toThrow();
+    // Without the substituted middle member the chain is only a restated value, not the law at work.
+    expect(() => assertSectionPresentation(proof, unchained)).toThrow(/substantive ratio/);
+  });
   it('rejects application coverage without an actual displayed stage and absent dependencies', () => {
     const { proof, rendered } = fixture(
       { kind: 'section.menelaus', triangle: ['A', 'B', 'C'], first: 'M', second: 'N', target: 'P' },

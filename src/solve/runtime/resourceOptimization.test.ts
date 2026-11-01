@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appLocale, setAppLocale } from '../../i18n/locale';
 import { nativeBoxProgramSourceTask } from '../sections/nativeBoxProgramSource.testSupport';
+import { prepareOrdinarySection } from '../sections/ordinary';
+import { immutable } from '../claim/identity';
 import { SECTION_RULES } from '../sections/registry';
 import { resourceClosureDecisionView } from '../claim/resourceClosureEncoding';
 import { nativeSectionDomainView } from '../sections/nativeSectionDomain';
@@ -305,6 +307,14 @@ function proposalLedger(): BrowserSatLedger {
     assetBytes: 0,
   });
 }
+/** The native box program of a section question, with the authenticated ordinary source that a world job requires. */
+function ordinaryBoxTask(dimensions: readonly [string, string, string], renamed = false) {
+  const native = nativeBoxProgramSourceTask(dimensions, renamed);
+  if (!native.input) throw Error('The native box task has no solve input');
+  const ordinary = prepareOrdinarySection(native.input, 'section');
+  if (ordinary.status !== 'ready') throw Error(ordinary.reason);
+  return immutable({ ...native, source: ordinary.source, ordinary: ordinary.ordinary });
+}
 function optimizationRun(
   options: {
     readonly decisions?: number;
@@ -332,7 +342,7 @@ function optimizationRun(
   return created.run;
 }
 async function freshWorld(run: ResourceOptimizationRun, onProgress?: (view: ResourceOptimizationView) => void) {
-  const task = await runResourceOptimizationAcquisition(run, () => nativeBoxProgramSourceTask(['2', '3', '7'], true));
+  const task = await runResourceOptimizationAcquisition(run, () => ordinaryBoxTask(['2', '3', '7'], true));
   const result = await runNativeSectionOptimizationWorld(run, { task, sourceLabel: 'fresh-current-input' }, onProgress);
   return { ...result, task };
 }
@@ -561,7 +571,7 @@ describe('current-input finite native optimization', () => {
     let now = 500;
     vi.spyOn(performance, 'now').mockImplementation(() => now);
     const run = optimizationRun({ decisions: 0 });
-    const task = await runResourceOptimizationAcquisition(run, () => nativeBoxProgramSourceTask(['2', '3', '7']));
+    const task = await runResourceOptimizationAcquisition(run, () => ordinaryBoxTask(['2', '3', '7']));
     const first = await runNativeSectionOptimizationWorld(run, { task });
     expect(first.view.publication).toBeDefined();
     const spent = resourceOptimizationRunAccounting(run);
@@ -580,10 +590,10 @@ describe('current-input finite native optimization', () => {
 
   it('keeps worlds from different original inputs out of a common run even when point IDs match', async () => {
     const run = optimizationRun({ decisions: 0 });
-    const firstTask = await runResourceOptimizationAcquisition(run, () => nativeBoxProgramSourceTask(['2', '3', '7']));
+    const firstTask = await runResourceOptimizationAcquisition(run, () => ordinaryBoxTask(['2', '3', '7']));
     const first = await runNativeSectionOptimizationWorld(run, { task: firstTask });
     expect(first.view.publication).toBeDefined();
-    const otherTask = await runResourceOptimizationAcquisition(run, () => nativeBoxProgramSourceTask(['2', '3', '8']));
+    const otherTask = await runResourceOptimizationAcquisition(run, () => ordinaryBoxTask(['2', '3', '8']));
     const other = await runNativeSectionOptimizationWorld(run, { task: otherTask });
     expect(other.view.status).toBe('binding-changed');
     expect(other.view.mathematical).toBeUndefined();

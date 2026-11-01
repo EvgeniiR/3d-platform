@@ -44,7 +44,7 @@ const PRISM = LIBRARY.find((task) => task.id === 'school-prism3-quarter-edge')!;
 function exploring(): AppState {
   const solved = run(createInitialState(), { type: 'load-library-task', task: PRISM }, { type: 'solve' });
   const ids = stepIds(solved);
-  expect(ids.length).toBeGreaterThanOrEqual(3);
+  expect(ids.length).toBeGreaterThanOrEqual(2);
   const shown = run(
     solved,
     { type: 'reveal-next', stepIds: ids },

@@ -37,7 +37,7 @@ export function partsOutcome(kind: TaskKind, input: SolveInput, enabled = PARTS_
         };
   const prepared = preparePartSource(familyKind(kind), input);
   if (prepared.status === 'outside-framework')
-    return kind !== 'volume-ratio'
+    return kind !== 'volume-ratio' && prepared.reason !== 'closure'
       ? null
       : {
           ok: false,

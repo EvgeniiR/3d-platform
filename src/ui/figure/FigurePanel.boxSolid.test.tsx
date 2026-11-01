@@ -80,7 +80,11 @@ async function choose(select: HTMLSelectElement, optionText: string): Promise<vo
 
 async function openSolidForm(state: AppState, dispatched: Action[]): Promise<HTMLElement> {
   const panel = await renderPanel(state, 'add', dispatched);
-  const bodyTab = [...panel.querySelectorAll<HTMLButtonElement>('.segmented__item')].find((node) => node.textContent === 'Тело');
+  const another = [...panel.querySelectorAll<HTMLButtonElement>('button')].find((node) => node.textContent === 'Другое построение');
+  if (another) await act(async () => another.click());
+  const bodyTab = [...panel.querySelectorAll<HTMLButtonElement>('.construction-choice')].find(
+    (node) => node.querySelector('strong')?.textContent === 'Тело',
+  );
   await act(async () => bodyTab!.click());
   return panel;
 }

@@ -20,7 +20,16 @@ describe('document statement', () => {
     if (state.statement.mode !== 'scene') return;
     expect(state.statement.edited).toBe(false);
     expect(state.statement.nodes.some((node) => node.kind === 'reference' && node.reference.kind === 'taskField')).toBe(true);
-    expect(statementText(state)).toContain('объект не выбран');
+    expect(statementText(state)).toContain('первая прямая');
+    expect(statementText(state)).toContain('вторая прямая');
+  });
+
+  it('keeps an incomplete line as a named placeholder rather than presenting one point as a line', () => {
+    const state = { ...createInitialState(), slots: { l1: ['A'], l2: ['A', 'B'] } };
+    const field = resolveStatementReference(state, { kind: 'taskField', key: 'l1' });
+    expect(field.text).toBe('первая прямая');
+    expect(field.valid).toBe(false);
+    expect(field.pointIds).toEqual(['A']);
   });
 
   it('the taskbook loads the exact authored wording as explicit nodes', () => {

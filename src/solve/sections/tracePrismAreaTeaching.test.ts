@@ -117,9 +117,11 @@ it.each([
   for (const locale of ['ru', 'en'] as const) {
     setAppLocale(locale);
     const rendered = renderSectionSolution(snapshot, proof, SECTION_RULES, recipe, createSectionRenderPolicy([snapshot]));
-    expect(rendered.solution.steps).toHaveLength(8);
+    // A stage whose rows pass the board's bound is split in two by the renderer, so the steps number the stages or one more.
+    expect(rendered.solution.steps.length).toBeGreaterThanOrEqual(model.stages.length);
+    expect(rendered.solution.steps.length).toBeLessThanOrEqual(model.stages.length + 1);
     expect(rendered.solution.steps.every((step) => step.cues.length > 0 && (step.note?.length ?? 0) <= 340)).toBe(true);
-    expect(new Set(rendered.solution.steps.map((step) => step.title)).size).toBe(8);
+    expect(new Set(rendered.solution.steps.map((step) => step.title)).size).toBe(rendered.solution.steps.length);
     const three = proof.applications.find((app) => app.binding.kind === 'perpendicular.three')!;
     if (three.binding.kind !== 'perpendicular.three') throw Error('Expected height witness');
     const t = three.binding;

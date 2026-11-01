@@ -1,6 +1,17 @@
+import {
+  closeDrawingTools,
+  drawingTools,
+  openWorkPanel,
+  drawerSettled,
+  libraryButton,
+  libraryDialog,
+  nextFrames,
+  openMoreViewSettings,
+  openViewMenu,
+  waitForScene,
+} from './helpers';
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { drawerSettled, libraryButton, libraryDialog, nextFrames, openMoreViewSettings, openViewMenu, waitForScene } from './helpers';
 
 /**
  * The board on a 1366×768 notebook: every control has to be reachable without a scroll the
@@ -25,8 +36,8 @@ test('“View” opens whole: every setting is in view and nothing scrolls', asy
   expect(box.y + box.height).toBeLessThanOrEqual(768);
   const [scrollHeight, clientHeight] = await panel.evaluate((element) => [element.scrollHeight, element.clientHeight]);
   expect(scrollHeight).toBeLessThanOrEqual(clientHeight + 1);
-  // The last setting is the two-tap steps: it has to stand inside the panel, not under its edge.
-  const last = (await panel.locator('label.switch').filter({ hasText: 'Шаг в два касания' }).boundingBox())!;
+  // Every drawing switch stands inside the panel, not under its edge.
+  const last = (await panel.locator('label.switch:visible').last().boundingBox())!;
   expect(last.y + last.height).toBeLessThanOrEqual(box.y + box.height);
   expect(last.height).toBeGreaterThanOrEqual(40);
 });
@@ -36,7 +47,7 @@ test('the taskbook shows at least three cards whole, each with a 40 px favorites
   await libraryButton(page).click();
   const library = libraryDialog(page);
   await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await library.getByRole('button', { name: 'Все задачи' }).click();
+  await library.getByRole('button', { name: 'Готовые задачи', exact: true }).click();
   const list = library.locator('.tasks-browser__list');
   await expect(list).toBeVisible();
   const frame = (await list.boundingBox())!;
@@ -54,16 +65,16 @@ test('the taskbook shows at least three cards whole, each with a 40 px favorites
   }
 });
 
-test('the construction drawer leaves the drawing tabs fully visible above it', async ({ page }) => {
+test('the adjacent Construction panel leaves every drawing tab reachable', async ({ page }) => {
   await start(page);
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).click();
+  await openWorkPanel(page, 'construction');
   const drawer = page.locator('.column--left');
   await drawerSettled(drawer);
   const edge = (await drawer.boundingBox())!;
   for (const name of ['Фигура', 'Развёртка', 'Проекция', 'Набросок']) {
     const tab = page.getByRole('button', { name, exact: true });
     const box = (await tab.boundingBox())!;
-    expect(box.y + box.height, `the «${name}» tab ends above the drawer`).toBeLessThanOrEqual(edge.y);
+    expect(box.x, `the «${name}» tab begins beside the work panel`).toBeGreaterThanOrEqual(edge.x + edge.width - 1);
     // Hit-tested: the tab itself, not the drawer, answers at its centre.
     const answers = await tab.evaluate((element) => {
       const rect = element.getBoundingClientRect();
@@ -74,37 +85,61 @@ test('the construction drawer leaves the drawing tabs fully visible above it', a
   }
 });
 
-test('a flat drawing is not left under the task drawer: the figure beside it yields', async ({ page }) => {
+test('switching authoring tabs preserves paired drawings and the available drawing area', async ({ page }) => {
   await start(page);
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await expect(page.getByTestId('net')).toBeVisible();
-  const before = (await page.getByTestId('net').boundingBox())!;
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true }).click();
-  const drawer = page.locator('.column--right');
-  await drawerSettled(drawer);
-  const edge = (await drawer.boundingBox())!;
-  const net = (await page.getByTestId('net').boundingBox())!;
-  // The drawing now has the room the figure took, and what shows of it is left of the drawer.
-  expect(net.width).toBeGreaterThan(before.width);
-  expect(net.x).toBeLessThan(edge.x - 300);
-  await expect(page.locator('.scene-panel')).toBeHidden();
-
-  // Closing the drawer brings the pair back.
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true }).click();
+  const before = await page.getByTestId('net').boundingBox();
+  const scene = await page.locator('.scene-panel').boundingBox();
+  await openWorkPanel(page, 'problem');
+  await drawerSettled(page.locator('.work-panel'));
+  expect(await page.getByTestId('net').boundingBox()).toEqual(before);
+  expect(await page.locator('.scene-panel').boundingBox()).toEqual(scene);
+  const panel = (await page.locator('.work-panel').boundingBox())!;
+  expect(before!.x).toBeGreaterThanOrEqual(panel.x + panel.width - 1);
+  await openWorkPanel(page, 'construction');
+  expect(await page.getByTestId('net').boundingBox()).toEqual(before);
   await expect(page.locator('.scene-panel')).toBeVisible();
 });
 
-test('the sketch tools all fit the rail, the last one whole', async ({ page }) => {
+test('the horizontal sketch tools remain labeled and individually reachable', async ({ page }) => {
   await start(page);
   await page.getByRole('button', { name: 'Набросок', exact: true }).click();
   const rail = page.locator('.toolrail');
   await expect(rail).toBeVisible();
-  const frame = (await rail.boundingBox())!;
+  const controls = await drawingTools(page);
+  const frame = (await controls.boundingBox())!;
+  const modes = controls.locator('.tool:not([aria-label="Разложить фигуру на плоскость"]):not([aria-label="Сложить фигуру обратно"])');
+  await expect(modes).toHaveCount(9);
+  expect(await modes.evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')))).toEqual([
+    'Обзор — двигать лист',
+    'Выбрать — выбор объектов наброска',
+    'Поставить точку наброска',
+    'Линия / ломаная — последовательно соединять точки наброска',
+    'Карандаш — рисовать от руки',
+    'Окружность — нарисовать окружность или эллипс',
+    'Пометка угла — отметить угол дугой',
+    'Облако плоскости — нарисовать условную плоскость',
+    'Надпись — поставить произвольный текст',
+  ]);
+  const withFigure = await page.locator('.scene-panel').isVisible();
+  const fold = controls.getByRole('button', { name: /^(Разложить фигуру на плоскость|Сложить фигуру обратно)$/ });
+  await expect(fold).toHaveCount(withFigure ? 1 : 0);
+  await expect(controls.locator('.tool')).toHaveCount(withFigure ? 10 : 9);
+  if (withFigure) {
+    await expect(fold).toBeEnabled();
+    await expect(fold).toHaveAccessibleName('Разложить фигуру на плоскость');
+    await expect(fold).toHaveAttribute('aria-pressed', 'false');
+  }
   const [scrollHeight, clientHeight] = await rail.evaluate((element) => [element.scrollHeight, element.clientHeight]);
-  expect(scrollHeight, 'the rail holds its tools without scrolling').toBeLessThanOrEqual(clientHeight + 1);
-  for (const tool of await rail.locator('.tool').all()) {
+  expect(scrollHeight, 'the horizontal strip never needs vertical scrolling').toBeLessThanOrEqual(clientHeight + 1);
+  for (const tool of await controls.locator('.tool').all()) {
+    await tool.scrollIntoViewIfNeeded();
     const box = (await tool.boundingBox())!;
+    await expect(tool.locator('.tool__label')).not.toHaveText('');
+    await expect(tool).toBeInViewport({ ratio: 1 });
     expect(box.y + box.height).toBeLessThanOrEqual(frame.y + frame.height + 1);
     expect(box.height).toBeGreaterThanOrEqual(40);
   }
+  await closeDrawingTools(page);
 });

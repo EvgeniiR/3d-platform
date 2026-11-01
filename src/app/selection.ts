@@ -1,4 +1,5 @@
 import { tr } from '../i18n/messages';
+import { polyhedronFaceKey, selectedPolyhedronFace, type PolyhedronFaceSelection } from './polyhedronFaces';
 /**
  * The object currently selected in the drawing.
  *
@@ -21,6 +22,7 @@ export type SceneObjectSelection =
   | { kind: 'segment'; id: string; pointIds: [string, string] }
   | { kind: 'edge'; key: string; pointIds: [string, string] }
   | { kind: 'face'; ids: string[] }
+  | PolyhedronFaceSelection
   | { kind: 'circle'; id: string }
   | { kind: 'polyhedron'; id: string }
   | { kind: 'section'; id: string }
@@ -101,6 +103,7 @@ export function operandKind(selection: SceneObjectSelection): OperandKind | null
  * for writing them.
  */
 export function selectionKey(selection: SceneObjectSelection): string {
+  if (selection.kind === 'polyhedron-face') return `polyhedron-face:${polyhedronFaceKey(selection.polyhedronId, selection.ids)}`;
   return selection.kind === 'face'
     ? `face:${selection.ids.join('|')}`
     : selection.kind === 'edge'
@@ -134,6 +137,8 @@ export function sameSelection(one: SceneObjectSelection, two: SceneObjectSelecti
       return one.id === (two as typeof one).id;
     case 'edge':
       return one.key === (two as typeof one).key;
+    case 'polyhedron-face':
+      return polyhedronFaceKey(one.polyhedronId, one.ids) === polyhedronFaceKey((two as typeof one).polyhedronId, (two as typeof one).ids);
     case 'face':
       return faceKey(one.ids) === faceKey((two as typeof one).ids);
   }
@@ -191,6 +196,11 @@ export function liveSelection(
       return scene.sections.some((section) => section.id === selection.id) ? selection : null;
     case 'body':
       return scene.bodies.some((body) => body.id === selection.id) ? selection : null;
+    case 'polyhedron-face': {
+      const face = selectedPolyhedronFace(scene, selection);
+      if (!face) return null;
+      return face.ids.every((id, index) => id === selection.ids[index]) ? selection : { ...selection, ids: [...face.ids] };
+    }
     case 'face': {
       const key = faceKey(selection.ids);
       const face = faces.find((candidate) => faceKey(candidate.ids) === key);

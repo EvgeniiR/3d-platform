@@ -27,11 +27,11 @@ import { sameProjectionBase } from '../geometry/project';
 import { displayName } from '../math/format';
 import { sameDefinition } from '../model/definitions';
 import { faceName, faceRefsForDisplay, pointName } from '../model/sceneNames';
-import { findPointByDefinition, nextAuxName, sectionOnPlane } from '../model/sceneObjects';
+import { canonicalEdgeKey, findPointByDefinition, nextAuxName, sectionOnPlane } from '../model/sceneObjects';
 import type { ScenePoint, SceneSection, Segment } from '../model/types';
 import type { ViewportFlags } from '../scene/view';
 import { usedPointNames } from './pointNames';
-import { lineNaming } from './segmentNames';
+import { edgeLine, lineNaming } from './segmentNames';
 import { isLineSelection, type SceneObjectSelection } from './selection';
 import type { Action, AppState } from './store';
 
@@ -320,6 +320,19 @@ export function practicePickAllowed(
   const ids = hit.pointIds;
   if (!ids || ids.length !== 2) return false;
   return (hit.kind === 'segment' || hit.kind === 'edge' || hit.kind === 'line') && samePair(ids[0], ids[1], wait.a, wait.b);
+}
+
+/** The ordinary named selection offered alongside a press on an object in the lesson. */
+export function practiceNamedChoice(state: AppState, step: number, surface: PracticeSurface): { selection: SceneObjectSelection; name: string } | null {
+  const wait = practiceWait(state, step, surface);
+  if (wait?.kind !== 'line' || wait.role !== 'object') return null;
+  const segment = segmentBetween(state, wait.a, wait.b);
+  const pointIds: [string, string] = [wait.a, wait.b];
+  const selection: SceneObjectSelection = segment
+    ? { kind: 'segment', id: segment.id, pointIds }
+    : { kind: 'edge', key: canonicalEdgeKey(wait.a, wait.b), pointIds };
+  if (!practicePickAllowed(state, step, surface, selection)) return null;
+  return { selection, name: lineNaming(state.scene, segment ?? edgeLine(pointIds)).name };
 }
 
 /** Do these chosen objects name the cut and the object the step builds with it? */

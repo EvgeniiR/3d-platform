@@ -99,14 +99,14 @@ describe('the checkpoint follows the reveal while the question is the start’s 
   });
 
   it('freezes after an edit of the question and brings the step back with the drawing', () => {
-    const state = prism(3);
+    const state = prism(2);
     const edited = run(state, { type: 'set-template-param', key: 'h', value: '16' });
     expect(edited.solved).toBe(false);
     expect(edited.revealed).toBe(0);
-    expect(edited.lessonCheckpoint!.reveal.revealed).toBe(3);
+    expect(edited.lessonCheckpoint!.reveal.revealed).toBe(2);
     // The teacher goes on: the new solution is computed and walked a step.
     const again = run(edited, { type: 'solve' }, { type: 'reveal-next', stepIds: stepIds(run(edited, { type: 'solve' })) });
-    expect(again.lessonCheckpoint!.reveal.revealed).toBe(3);
+    expect(again.lessonCheckpoint!.reveal.revealed).toBe(2);
 
     const back = run(again, { type: 'return-to-walkthrough-start' });
     expect(back.scene).toBe(state.scene);

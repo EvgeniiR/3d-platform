@@ -46,7 +46,7 @@ function faceCentre(state: AppState): [number, number, number] {
 }
 
 describe('task fields by clicks', () => {
-  it('fills slots by clicks and moves on to the next object by itself', () => {
+  it('continues an explicit request through the next incomplete field', () => {
     const initial = createInitialState();
     const [a, b, c] = initial.scene.points;
     const state = run(initial, { type: 'set-active-slot', key: 'l1' }, { type: 'pick-point', id: a.id }, { type: 'pick-point', id: b.id });
@@ -248,67 +248,31 @@ describe('safe choosing of task data', () => {
     const filled = run(start, { type: 'slot-add-point', key: 'l1', id: a.id }, { type: 'slot-add-point', key: 'l1', id: b.id });
     const restarted = reducer(filled, { type: 'restart-slot', key: 'l1' });
     expect(restarted.slots.l1).toEqual([]);
-    expect(restarted.activeSlot).toBe('l1');
+    expect(restarted.activeSlot).toBeNull();
 
     const undone = reducer(restarted, { type: 'undo' });
     expect(undone.slots.l1).toEqual([a.id, b.id]);
-    // Undo returned the data, but the field stayed what the user chose: jumping to the next
-    // unfilled one switched on a wait for data that nobody asked for.
-    expect(undone.activeSlot).toBe('l1');
+    // Undo restores the data and ends the explicit capture session.
+    expect(undone.activeSlot).toBeNull();
   });
 
-  it('changes only workspace focus when already-empty slots are restarted or cleared', () => {
+  it('does not start a request while clearing or removing field data', () => {
     const start = reducer(createInitialState(), { type: 'set-mode', mode: 'draw' });
-    const restart = reducer(start, { type: 'restart-slot', key: 'l1' });
-    expect(restart).not.toBe(start);
-    expect(restart.activeSlot).toBe('l1');
-    expect(restart.mode).toBe('select');
-    expect(restart.slots).toBe(start.slots);
-    expect(restart.revision).toBe(start.revision);
-    expect(restart.history).toBe(start.history);
-    expect(reducer(restart, { type: 'restart-slot', key: 'l1' })).toBe(restart);
+    expect(reducer(start, { type: 'restart-slot', key: 'l1' })).toBe(start);
+    const cleared = reducer({ ...start, activeSlot: 'l2', mode: 'select' }, { type: 'clear-slots' });
+    expect(cleared.activeSlot).toBeNull();
+    expect(cleared.slots).toBe(start.slots);
+    expect(cleared.history).toBe(start.history);
 
-    const onSecondSlot = { ...start, activeSlot: 'l2', mode: 'points' as const };
-    const cleared = reducer(onSecondSlot, { type: 'clear-slots' });
-    expect(cleared.activeSlot).toBe('l1');
-    expect(cleared.mode).toBe('select');
-    expect(cleared.slots).toBe(onSecondSlot.slots);
-    expect(cleared.revision).toBe(onSecondSlot.revision);
-    expect(cleared.history).toBe(onSecondSlot.history);
-    expect(reducer(cleared, { type: 'clear-slots' })).toBe(cleared);
-  });
-
-  it('arms Select after removing, restarting or clearing task data from a construction tool', () => {
-    const start = createInitialState();
-    const [a, b, c, d] = start.scene.points;
-    const filled = run(
-      start,
-      { type: 'slot-add-point', key: 'l1', id: a.id },
-      { type: 'slot-add-point', key: 'l1', id: b.id },
-      { type: 'slot-add-point', key: 'l2', id: c.id },
-      { type: 'slot-add-point', key: 'l2', id: d.id },
-    );
-
-    const removed = reducer({ ...filled, mode: 'draw' }, { type: 'slot-remove-point', key: 'l1', index: 1 });
-    expect(removed.mode).toBe('select');
-    expect(removed.activeSlot).toBe('l1');
-    const refilled = reducer(removed, { type: 'pick-point', id: c.id });
-    expect(refilled.slots.l1).toEqual([a.id, c.id]);
-    expect(refilled.pendingSegmentStart).toBeNull();
-
-    const restarted = reducer({ ...filled, mode: 'points' }, { type: 'restart-slot', key: 'l1' });
-    expect(restarted.mode).toBe('select');
-    expect(restarted.activeSlot).toBe('l1');
-    const pickedAfterRestart = reducer(restarted, { type: 'pick-point', id: c.id });
-    expect(pickedAfterRestart.slots.l1).toEqual([c.id]);
-    expect(pickedAfterRestart.scene).toBe(restarted.scene);
-
-    const cleared = reducer({ ...filled, mode: 'draw' }, { type: 'clear-slots' });
-    expect(cleared.mode).toBe('select');
-    expect(cleared.activeSlot).toBe('l1');
-    const pickedAfterClear = reducer(cleared, { type: 'pick-point', id: a.id });
-    expect(pickedAfterClear.slots.l1).toEqual([a.id]);
-    expect(pickedAfterClear.pendingSegmentStart).toBeNull();
+    const filled = { ...createInitialState(), slots: { l1: ['A', 'B'], l2: ['C'] } };
+    const removed = reducer(filled, { type: 'slot-remove-point', key: 'l1', index: 1 });
+    expect(removed.activeSlot).toBeNull();
+    expect(removed.slots.l1).toEqual(['A']);
+    const current = reducer({ ...filled, activeSlot: 'l2' }, { type: 'slot-remove-point', key: 'l2', index: 0 });
+    expect(current.activeSlot).toBe('l2');
+    const other = reducer({ ...filled, activeSlot: 'l2' }, { type: 'restart-slot', key: 'l1' });
+    expect(other.activeSlot).toBeNull();
+    expect(other.slots.l1).toEqual([]);
   });
 
   it('keeps task capture and construction tools mutually exclusive in both directions', () => {

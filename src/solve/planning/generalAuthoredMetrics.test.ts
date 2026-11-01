@@ -164,14 +164,6 @@ describe('general selected authored metric definitions', () => {
     ).toBe(true);
   });
 
-  it('uses the same selected dependency language for ratios and tetrahedron volumes', () => {
-    const scene = boxDag();
-    const ratio = measure(scene, 'segment-ratio', { s1: ['A', 'T'], s2: ['A', 'B'] });
-    expect(ratio.result.value.squared).toEqual(parseExact('1/12'));
-    const volume = measure(scene, 'tetrahedron-volume', { tetra: ['A', 'P', 'Q', 'R'] });
-    expect(volume.result.value.squared).toEqual(parseExact('16/9'));
-  });
-
   it('ignores unrelated scene definitions in the selected domain and proof support', () => {
     const scene = boxDag();
     const before = enrollment(scene, ['A', 'T'], 5, 3);

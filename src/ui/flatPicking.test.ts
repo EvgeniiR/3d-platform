@@ -214,3 +214,15 @@ describe('a press inside a polyhedron on points', () => {
     expect(chooseFlatObject(null, null, null, null, null, null, inner)).toEqual({ kind: 'polyhedron', id: 'poly' });
   });
 });
+
+it('retains the owning secondary face in its displayed layer and keeps unsupported captures on the main figure', () => {
+  const face = { kind: 'face' as const, refs: ['A', 'B', 'C', 'D'] };
+  const area = { id: 'inner', ids: ['P', 'Q', 'R', 'T'] };
+  expect(chooseFlatObject(face, null, null, null, null, null, area)).toEqual({
+    kind: 'polyhedron-face',
+    polyhedronId: 'inner',
+    ids: area.ids,
+  });
+  expect(chooseFlatObject(face, null, null, null, ['face'], null, area)).toEqual({ kind: 'face', refs: face.refs });
+  expect(chooseFlatObject(face, null, null, null, null, { id: 'cut' }, area)).toEqual({ kind: 'section', id: 'cut' });
+});

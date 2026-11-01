@@ -45,7 +45,7 @@ import { note, undoable, undoableAs } from './messages';
 import type { AppState, Handlers, RepeatableConstructionKind } from './types';
 
 export type ObjectAction =
-  | { type: 'add-face-circle'; kind: SceneCircle['kind']; refs: string[] }
+  | { type: 'add-face-circle'; kind: SceneCircle['kind']; refs: string[]; reveal?: true }
   | { type: 'remove-circle'; id: string }
   | { type: 'add-polyhedron'; refs: readonly string[] }
   /** A cube or a cuboid on a rectangle of the scene: four dependent points and the polyhedron on the eight. */
@@ -86,7 +86,7 @@ export type ObjectAction =
   | { type: 'intersect-lines'; selections: SceneObjectSelections }
   | { type: 'ensure-circle-center'; id: string }
   | { type: 'construct-circle'; id: string; construction: CircleConstruction; pointId?: string }
-  | { type: 'add-body'; body: NewBody }
+  | { type: 'add-body'; body: NewBody; reveal?: true }
   | { type: 'remove-body'; id: string }
   | { type: 'set-body-color'; id: string; color: SegmentColor }
   | { type: 'toggle-body-bold'; id: string }
@@ -280,7 +280,12 @@ export const objectHandlers: Handlers<ObjectAction> = {
     if (withDrawn === state.scene) return { ...state, message: note(tr('Эта окружность уже построена')) };
     const circle = withDrawn.circles.find((item) => !state.scene.circles.some((previous) => previous.id === item.id))!;
     const centered = ensureCircleCenter(withDrawn, circle.id);
-    return { ...state, scene: centered.ok ? centered.scene : withDrawn, message: centered.ok ? null : note(centered.reason) };
+    return {
+      ...state,
+      scene: centered.ok ? centered.scene : withDrawn,
+      message: centered.ok ? null : note(centered.reason),
+      created: action.reveal ? { kind: 'circle', id: circle.id } : state.created,
+    };
   },
 
   'ensure-circle-center': (state, action) => {
@@ -372,7 +377,8 @@ export const objectHandlers: Handlers<ObjectAction> = {
     if (!liveNewBody(state.scene, action.body)) return state;
     const scene = withBody(state.scene, action.body);
     if (scene === state.scene) return { ...state, message: note(tr('Такое тело уже построено')) };
-    return { ...state, scene, message: null };
+    const body = scene.bodies.find((candidate) => !state.scene.bodies.some((previous) => previous.id === candidate.id))!;
+    return { ...state, scene, message: null, created: action.reveal ? { kind: 'body', id: body.id } : state.created };
   },
 
   'remove-body': (state, action) => {

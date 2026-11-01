@@ -1,12 +1,23 @@
 import { appLocale } from '../i18n/locale';
 import { tr } from '../i18n/messages';
-import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  type ReactNode,
+  type Ref,
+  useImperativeHandle,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { Action, AppState } from '../app/store';
 import { createStatementNodeId, type StatementNode, type StatementReference } from '../app/document';
 import { plainName } from '../math/format';
 import { faceRefsForDisplay } from '../model/sceneNames';
 import { describePlane } from '../model/sceneWording';
-import { getTaskSpec, isPlaneSlotValue, slotIds, type PlaneSlotValue } from '../solve/types';
+import { getTaskSpec, isPlaneSlotValue, slotHasValue, slotIds, type PlaneSlotValue } from '../solve/types';
 import { fillSlotActions } from '../app/slotFill';
 import { referencedSlot, statementNodeRemoval } from '../app/statementTokens';
 import { statementParts, type FieldAccent, type StatementPart } from '../tasks/statement';
@@ -120,6 +131,16 @@ function ReferenceToken({
   );
 }
 
+/** Display-only grouping: source text and caret-bearing editor nodes retain their identities. */
+function readingParts(parts: readonly StatementPart[]) {
+  return parts.map((part, index) => {
+    const next = parts[index + 1];
+    const ending = part.kind === 'reference' && next?.kind === 'text' ? (next.text.match(/^[.,;:!?…\)\]»”]+/u)?.[0] ?? '') : '';
+    const prefix = part.kind === 'text' && parts[index - 1]?.kind === 'reference' ? (part.text.match(/^[.,;:!?…\)\]»”]+/u)?.[0] ?? '') : '';
+    return { part: part.kind === 'text' && prefix ? { ...part, text: part.text.slice(prefix.length) } : part, ending };
+  });
+}
+
 export function StatementView({
   parts,
   activePointId,
@@ -131,11 +152,14 @@ export function StatementView({
 }): ReactNode {
   return (
     <p className="statement statement--linked-view">
-      {parts.map((part) =>
+      {readingParts(parts).map(({ part, ending }) =>
         part.kind === 'text' ? (
           <Fragment key={part.id}>{part.text}</Fragment>
         ) : (
-          <ReferenceToken key={part.id} part={part} activePointId={activePointId} onFocus={onFocus} />
+          <span key={part.id} className={ending ? 'statement-reference-ending' : undefined}>
+            <ReferenceToken part={part} activePointId={activePointId} onFocus={onFocus} />
+            {ending}
+          </span>
         ),
       )}
     </p>
@@ -146,21 +170,24 @@ function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function editorHtml(parts: readonly StatementPart[], removeLabelOf: (part: StatementPart) => string): string {
-  return parts
-    .map((part) => {
+function editorHtml(parts: readonly StatementPart[], removeLabelOf: (part: StatementPart) => string, editing: boolean): string {
+  return (editing ? parts.map((part) => ({ part, ending: '' })) : readingParts(parts))
+    .map(({ part, ending }) => {
       if (part.kind === 'text') {
-        const text = part.text === '' ? '<br data-caret-placeholder="true">' : escapeHtml(part.text).replace(/\n/g, '<br>');
+        const text =
+          part.text === '' ? (editing ? '<br data-caret-placeholder="true">' : '') : escapeHtml(part.text).replace(/\n/g, '<br>');
         return `<span data-text-id="${escapeHtml(part.id)}">${text}</span>`;
       }
       const classes = tokenClassName(part, false);
       const { title, aria } = tokenDescription(part);
-      return (
+      const token =
         `<span class="${classes}" contenteditable="false" data-reference-id="${escapeHtml(part.id)}">` +
         `<button type="button" class="statement-token__value" data-token-edit="${escapeHtml(part.id)}" title="${escapeHtml(title)}" aria-label="${escapeHtml(aria)}">${escapeHtml(part.text)}</button>` +
-        `<button type="button" class="statement-token__remove" data-token-remove="${escapeHtml(part.id)}" aria-label="${escapeHtml(removeLabelOf(part))}">×</button>` +
-        '</span>'
-      );
+        (editing
+          ? `<button type="button" class="statement-token__remove" data-token-remove="${escapeHtml(part.id)}" aria-label="${escapeHtml(removeLabelOf(part))}">×</button>`
+          : '') +
+        '</span>';
+      return ending ? `<span class="statement-reference-ending">${token}${escapeHtml(ending)}</span>` : token;
     })
     .join('');
 }
@@ -387,7 +414,10 @@ function SceneStatementEditor({
   pickedReference,
   onStartScenePick,
   onCancelScenePick,
-}: StatementEditorProps): ReactNode {
+  onTaskFieldRequest,
+  onReferenceInputStart,
+  editing,
+}: StatementEditorProps & { editing: boolean }): ReactNode {
   const statement = state.statement.mode === 'scene' ? state.statement : null;
   const nodes = statement?.nodes ?? [];
   const fallbackTextId = [...nodes].reverse().find((node) => node.kind === 'text')?.id;
@@ -448,10 +478,10 @@ function SceneStatementEditor({
       : tr('Убрать «{{0}}» из текста условия', [part.text]);
   };
   const html = useMemo(
-    () => editorHtml(parts, removeLabelOf),
+    () => editorHtml(parts, removeLabelOf, editing),
     // The label of the cross depends on the value of the task field, which lives in the state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [parts, state.slots, state.taskKind],
+    [parts, state.slots, state.taskKind, editing],
   );
   const activeOption = shownOptions[activeOptionIndex] ?? null;
 
@@ -463,11 +493,12 @@ function SceneStatementEditor({
     requestAnimationFrame(() => {
       const editor = editorRef.current;
       if (!editor) return;
-      if (!caretRef.current || !placeCaret(editor, caretRef.current)) editor.focus();
+      if (!editing || !caretRef.current || !placeCaret(editor, caretRef.current)) editor.focus();
     });
   };
 
   const closePicker = (restoreFocus = true) => {
+    if (restoreFocus && slotPickKey && state.activeSlot === slotPickKey) dispatch({ type: 'set-active-slot', key: null });
     setPickerOpen(false);
     setQuery('');
     setReplaceId(null);
@@ -479,6 +510,7 @@ function SceneStatementEditor({
   };
 
   const commitEditor = (root: HTMLElement, requestedCaret?: CaretPoint | null) => {
+    if (!editing) return;
     caretRef.current = requestedCaret ?? caretIn(root, fallbackTextId) ?? caretRef.current;
     if (requestedCaret) focusRequest.current = requestedCaret;
     dispatch({ type: 'set-scene-statement', nodes: nodesFromEditor(root, statement?.nodes ?? []) });
@@ -563,6 +595,16 @@ function SceneStatementEditor({
 
   useEffect(() => () => cancelScenePickRef.current(), []);
 
+  useEffect(() => {
+    if (editing) return;
+    if (slotPickKey && state.activeSlot === slotPickKey) dispatch({ type: 'set-active-slot', key: null });
+    closePicker(false);
+    setPendingRemoveId(null);
+    onReferenceFocus(null);
+    // Finishing wording also ends its transient captures; semantic fields stay unchanged.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
+
   const choose = (picked: StatementReference) => {
     if (!statement) return;
     // A click reaches a face in whatever traversal the hull gave it, which says nothing about
@@ -577,6 +619,7 @@ function SceneStatementEditor({
       if (!fill) return;
       for (const action of fill) dispatch(action);
       closePicker(false);
+      restoreEditorFocus();
       return;
     }
     if (replaceId && statement.nodes.some((node) => node.id === replaceId && node.kind === 'reference')) {
@@ -588,6 +631,7 @@ function SceneStatementEditor({
       dispatch({ type: 'set-scene-statement', nodes: inserted.nodes });
     }
     closePicker(false);
+    restoreEditorFocus();
   };
 
   useEffect(() => {
@@ -637,11 +681,13 @@ function SceneStatementEditor({
       ) : null}
       <div
         ref={editorRef}
-        className="statement-editor__surface"
-        contentEditable
+        className={`statement-editor__surface${editing ? '' : ' statement-editor__surface--reading'}`}
+        contentEditable={editing}
         suppressContentEditableWarning
         role="textbox"
         aria-multiline="true"
+        aria-readonly={!editing}
+        tabIndex={editing ? 0 : -1}
         aria-label={tr('Условие, связанное с фигурой')}
         data-placeholder={tr('Введите условие задачи')}
         onFocus={(event) => {
@@ -676,6 +722,10 @@ function SceneStatementEditor({
           const editPart = parts.find((candidate) => candidate.kind === 'reference' && candidate.id === editId);
           const slot = editPart?.kind === 'reference' ? referencedSlot(state, editPart.reference) : null;
           if (slot) {
+            if (onTaskFieldRequest) {
+              onTaskFieldRequest(slot.key);
+              return;
+            }
             // A task field's placeholder is the field itself. A click on it switches on waiting
             // for an object on the drawing and opens the list of what this field accepts; a
             // second click cancels the waiting.
@@ -694,12 +744,14 @@ function SceneStatementEditor({
             return;
           }
           rememberCaret();
+          onReferenceInputStart?.();
           setReplaceId(editId);
           setSlotPickKey(null);
           setPickerOpen(true);
         }}
         onKeyUp={rememberCaret}
         onKeyDown={(event) => {
+          if (!editing) return;
           if (event.key === 'Escape' && pickerOpen) {
             event.preventDefault();
             event.stopPropagation();
@@ -725,6 +777,7 @@ function SceneStatementEditor({
           }
         }}
         onCompositionStart={() => {
+          if (!editing) return;
           composingRef.current = true;
         }}
         onCompositionEnd={(event) => {
@@ -732,6 +785,7 @@ function SceneStatementEditor({
           commitEditor(event.currentTarget);
         }}
         onBeforeInput={(event) => {
+          if (!editing) return;
           const inputType = (event.nativeEvent as InputEvent).inputType;
           if (inputType !== 'insertParagraph' && inputType !== 'insertLineBreak') return;
           event.preventDefault();
@@ -746,6 +800,7 @@ function SceneStatementEditor({
           dispatch({ type: 'set-scene-statement', nodes: inserted.nodes });
         }}
         onPaste={(event) => {
+          if (!editing) return;
           event.preventDefault();
           suppressNextInputRef.current = true;
           queueMicrotask(() => {
@@ -758,6 +813,7 @@ function SceneStatementEditor({
           dispatch({ type: 'set-scene-statement', nodes: inserted.nodes });
         }}
         onInput={(event) => {
+          if (!editing) return;
           if (suppressNextInputRef.current) {
             suppressNextInputRef.current = false;
             return;
@@ -766,28 +822,31 @@ function SceneStatementEditor({
         }}
       />
 
-      <div className="statement-editor__toolbar">
-        <Button
-          size="sm"
-          variant="ghost"
-          ariaExpanded={pickerOpen}
-          ariaControls={optionsId}
-          onClick={() => {
-            if (pickerOpen) {
-              closePicker();
-              return;
-            }
-            rememberCaret();
-            setReplaceId(null);
-            setSlotPickKey(null);
-            setPickerOpen(true);
-            setActiveOptionIndex(0);
-          }}
-        >
-          {pickerOpen ? tr('Закрыть выбор') : tr('Вставить объект')}
-        </Button>
-        <span className="hint hint--tight">{tr('или нажмите @')}</span>
-      </div>
+      {editing ? (
+        <div className="statement-editor__toolbar">
+          <Button
+            size="sm"
+            variant="ghost"
+            ariaExpanded={pickerOpen}
+            ariaControls={optionsId}
+            onClick={() => {
+              if (pickerOpen) {
+                closePicker();
+                return;
+              }
+              onReferenceInputStart?.();
+              rememberCaret();
+              setReplaceId(null);
+              setSlotPickKey(null);
+              setPickerOpen(true);
+              setActiveOptionIndex(0);
+            }}
+          >
+            {pickerOpen ? tr('Закрыть выбор') : tr('Вставить объект')}
+          </Button>
+          <span className="hint hint--tight">{tr('или нажмите @')}</span>
+        </div>
+      ) : null}
 
       {pickerOpen ? (
         <div className={`statement-picker${pickSlot ? ' statement-picker--slot' : ''}`} id={optionsId}>
@@ -805,6 +864,11 @@ function SceneStatementEditor({
                 {tr(' · или щёлкните объект на любом чертеже')}
               </span>
             </p>
+          ) : null}
+          {pickSlot && slotHasValue(state.slots[pickSlot.key]) ? (
+            <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'restart-slot', key: pickSlot.key })}>
+              {tr('Очистить поле «{{0}}»', [pickSlot.label])}
+            </Button>
           ) : null}
           <input
             ref={searchRef}
@@ -917,7 +981,18 @@ function SceneStatementEditor({
   );
 }
 
+export interface StatementEditorHandle {
+  editWording: () => void;
+}
+
 export interface StatementEditorProps {
+  canEdit?: boolean;
+  editorHandle?: Ref<StatementEditorHandle>;
+  /** Task-field shortcuts enter the same canonical input session as the Question rows. */
+  onTaskFieldRequest?: (key: string) => void;
+  onBeginWording?: () => void;
+  onReferenceInputStart?: () => void;
+  heading?: ReactNode;
   /** The "?" of the statement's heading in the panel: what each mode means is read from it. */
   explanation: ExplanationState;
   state: AppState;
@@ -934,6 +1009,32 @@ export interface StatementEditorProps {
 export function StatementEditor(props: StatementEditorProps): ReactNode {
   const { state, dispatch, explanation } = props;
   const [confirmFlatten, setConfirmFlatten] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  useImperativeHandle(
+    props.editorHandle,
+    () => ({
+      editWording: () => {
+        props.onBeginWording?.();
+        setEditing(true);
+        surfaceRef.current?.querySelector<HTMLElement>('[contenteditable="true"], textarea')?.focus();
+      },
+    }),
+    [],
+  );
+  useEffect(() => {
+    setEditing(false);
+    setConfirmFlatten(false);
+  }, [state.documentId, state.taskKind]);
+  useLayoutEffect(() => {
+    if (editing) surfaceRef.current?.querySelector<HTMLElement>('[contenteditable="true"], textarea')?.focus();
+  }, [editing, state.statement.mode]);
+  useEffect(() => {
+    if (props.canEdit === false) {
+      setEditing(false);
+      setConfirmFlatten(false);
+    }
+  }, [props.canEdit]);
   const changeMode = (mode: 'plain' | 'scene') => {
     if (mode === state.statement.mode) return;
     if (mode === 'plain' && state.statement.mode === 'scene' && state.statement.nodes.some((node) => node.kind === 'reference')) {
@@ -944,7 +1045,26 @@ export function StatementEditor(props: StatementEditorProps): ReactNode {
   };
 
   return (
-    <div className="statement-mode">
+    <div className="statement-mode" ref={surfaceRef}>
+      <div className="task-subsection__head statement-mode__head">
+        {props.heading}
+        <div className="statement-mode__actions" hidden={props.canEdit === false}>
+          <Button
+            size="sm"
+            active={editing}
+            onClick={() => {
+              if (!editing) props.onBeginWording?.();
+              setEditing(!editing);
+              if (editing) {
+                props.onCancelScenePick();
+                props.onReferenceFocus(null);
+              }
+            }}
+          >
+            {editing ? tr('Завершить редактирование') : tr('Редактировать текст')}
+          </Button>
+        </div>
+      </div>
       {confirmFlatten ? (
         <ConfirmModal
           title={tr('Сделать условие обычным текстом?')}
@@ -959,24 +1079,34 @@ export function StatementEditor(props: StatementEditorProps): ReactNode {
           onClose={() => setConfirmFlatten(false)}
         />
       ) : null}
-      <Segmented
-        value={state.statement.mode}
-        onChange={changeMode}
-        options={[
-          { value: 'plain', label: tr('Обычный текст') },
-          { value: 'scene', label: tr('Связанное с фигурой') },
-        ]}
-      />
+      {editing ? (
+        <details className="statement-text-options">
+          <summary>{tr('Параметры текста')}</summary>
+          <p className="hint hint--tight">
+            {tr(
+              'Связанный текст обновляет имена объектов и значения вместе с чертежом. Обычный текст сохраняет текущие слова без обновления.',
+            )}
+          </p>
+          <Segmented
+            value={state.statement.mode}
+            onChange={changeMode}
+            options={[
+              { value: 'plain', label: tr('Обычный текст') },
+              { value: 'scene', label: tr('Связанное с фигурой') },
+            ]}
+          />
+        </details>
+      ) : null}
       {/* What the chosen mode means is read from the "?" of the statement's heading. */}
       <Explanation explanation={explanation}>
         <p className="hint hint--tight">
           {state.statement.mode === 'plain'
             ? tr('Этот текст не меняется вместе с фигурой и не используется для вычисления.')
-            : tr('Точки, линии, грани и параметры обновляются вместе с фигурой. Решение строится по блоку «Данные задачи».')}
+            : tr('Точки, линии, грани и параметры обновляются вместе с фигурой. Решение строится по блоку «Вопрос задачи».')}
         </p>
       </Explanation>
       {state.statement.mode === 'plain' ? (
-        <>
+        editing ? (
           <textarea
             className="statement statement--editor"
             value={state.statement.text}
@@ -984,11 +1114,11 @@ export function StatementEditor(props: StatementEditorProps): ReactNode {
             aria-label={tr('Обычный текст условия')}
             placeholder={tr('Введите условие задачи')}
           />
-        </>
+        ) : (
+          <p className="statement statement--plain-reading">{state.statement.text || tr('Введите условие задачи')}</p>
+        )
       ) : (
-        <>
-          <SceneStatementEditor {...props} />
-        </>
+        <SceneStatementEditor {...props} editing={editing} />
       )}
     </div>
   );

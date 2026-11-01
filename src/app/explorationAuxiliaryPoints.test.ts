@@ -9,8 +9,8 @@ import { explorationCues, explorationStepCues } from '../ui/exploration/presenta
 
 describe('auxiliary points on the scene', () => {
   it('draws a constructed point, named, only after the step that builds it, and keeps it for the rest of the path', () => {
-    const request = libraryRequest('cube-section-hexagon');
-    const scene = toSolvePoints(libraryInput(LIBRARY.find((task) => task.id === 'cube-section-hexagon')!).geometry);
+    const request = libraryRequest('cube-line-plane');
+    const scene = toSolvePoints(libraryInput(LIBRARY.find((task) => task.id === 'cube-line-plane')!).geometry);
     const { session, view } = openSession(request);
     let current = view;
     let built: { id: string; name: string; position: V3 } | undefined;

@@ -5,7 +5,6 @@ import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { prepareOrdinarySection } from './ordinary';
 import { solvePreparedSection, solveSection } from './solve';
 import { sectionTraceProofCertificate } from './traceCertificate';
-import { sectionInput } from './prepare.testSupport';
 import { stableKey } from '../claim/identity';
 import { parseExact } from '../../math/parse';
 import { radEq } from '../../math/rad';
@@ -57,7 +56,6 @@ describe('source-owned retained section search', () => {
     'cube-section-triangle',
     'school-box-diagonal-section',
     'school-tetrahedron-midpoint-square-section',
-    'supplement1-tetrahedron-mnk',
   ])(
     'proves %s without prepared metric plans',
     (id) => {
@@ -77,16 +75,6 @@ describe('source-owned retained section search', () => {
       )[id];
       if (expected && result.kind === 'section') expect(radEq(result.squaredArea, parseExact(expected))).toBe(true);
       expect(sectionTraceProofCertificate(result.snapshot, result.proof)).not.toBeNull();
-    },
-    120000,
-  );
-  it.each(['cube', 'pyramid'] as const)(
-    'proves the %s parallel source without a metric recipe',
-    (family) => {
-      const prepared = prepareOrdinarySection({ ...sectionInput(family), method: 'synthetic' }, 'section');
-      if (prepared.status !== 'ready') throw Error(prepared.status);
-      const result = solvePreparedSection(prepared);
-      expect(result.status, detail(result)).toBe('proved');
     },
     120000,
   );

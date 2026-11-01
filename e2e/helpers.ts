@@ -83,7 +83,7 @@ export async function openMoreViewSettings(page: Page): Promise<void> {
 
 /**
  * A toggle of the 3D drawing's display lies in the «Вид» list; the rarely changed ones
- * (projection, dashes, fill, axes, grid, two-tap steps) behind «Другие настройки», which this
+ * (projection, dashes, fill, axes, grid) behind «Другие настройки», which this
  * opens when the toggle is not on show.
  */
 export async function displaySwitch(page: Page, label: string): Promise<Locator> {
@@ -319,17 +319,19 @@ export async function faceSpot(page: Page): Promise<[number, number]> {
   return first;
 }
 
-/** Ensure the construction drawer is open on compact workspaces. */
+/** Navigate the retained work panel through its labeled tabs. */
+export async function openWorkPanel(page: Page, tab: 'construction' | 'problem' | 'solution'): Promise<void> {
+  const names = { construction: /^(Построение|Construction)$/, problem: /^(Задача|Problem)$/, solution: /^(Решение|Solution)$/ };
+  const button = page.getByRole('tab', { name: names[tab], exact: true });
+  await expect(button).toBeVisible();
+  if ((await button.getAttribute('aria-selected')) !== 'true') await button.click();
+  await expect(button).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator(`#work-${tab}`)).toBeVisible();
+}
+
+/** Ensure the teacher is looking at Construction before using its retained route. */
 async function openFigurePanel(page: Page): Promise<void> {
-  const panelTab = page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true });
-  if (!(await panelTab.isVisible())) {
-    // A wide shell has no tab row; a folded column (the walkthrough folds it) opens from its stub.
-    const stub = page.locator('.column-stub--left');
-    if (await stub.isVisible()) await stub.click();
-    return;
-  }
-  if ((await panelTab.getAttribute('aria-expanded')) !== 'true') await panelTab.click();
-  await expect(panelTab).toHaveAttribute('aria-expanded', 'true');
+  await openWorkPanel(page, 'construction');
 }
 
 /** Where the column routes lead: overview (with the object list), figure editor, adding. */
@@ -344,24 +346,18 @@ type FigureRoute = 'overview' | 'editor' | 'add';
 export async function openFigureRoute(page: Page, route: FigureRoute): Promise<void> {
   await openFigurePanel(page);
   const column = page.locator('.column--left');
-  const marker = column.locator('[data-figure-route]').first();
-  const openers: Record<Exclude<FigureRoute, 'overview'>, string> = {
-    editor: 'Изменить фигуру',
-    add: 'Добавить построение',
-  };
-
+  const openers = { editor: /^(Изменить фигуру|Edit figure)$/, add: /^(Добавить построение|Add construction)$/ };
   for (let step = 0; step < 8; step += 1) {
+    const inspector = column.locator('.object-inspector:visible, .several-inspector:visible');
+    if (await inspector.count()) {
+      await inspector.locator('.context-panel__head .btn').first().click();
+      continue;
+    }
+    const marker = column.locator('[data-figure-route]:visible').first();
     const current = await marker.getAttribute('data-figure-route');
-    if (current === route) {
-      await expect(marker).toHaveAttribute('data-figure-route', route);
-      return;
-    }
-    if (current === 'overview' && route !== 'overview') {
-      await column.getByRole('button', { name: openers[route], exact: true }).click();
-    } else {
-      // «Назад» is labelled by the place it returns to, so we take it by its position in the header.
-      await column.locator('.context-panel__head .btn').first().click();
-    }
+    if (current === route) return;
+    if (current === 'overview' && route !== 'overview') await column.getByRole('button', { name: openers[route], exact: true }).click();
+    else await column.locator('.context-panel__head:visible .btn').first().click();
   }
   throw new Error(`Could not open the column route «${route}»`);
 }
@@ -413,24 +409,29 @@ export async function openObjectCatalog(page: Page): Promise<void> {
   if ((await elements.count()) > 0 && (await elements.getAttribute('aria-expanded')) !== 'true') await elements.click();
 }
 
-/** The new point form. */
-export async function openPointForm(page: Page): Promise<void> {
+/** Choose a construction result through the visible chooser, retaining drafts in the other forms. */
+export async function openConstructionForm(page: Page, kind: 'point' | 'segment' | 'circle' | 'section' | 'body'): Promise<void> {
   await openFigureRoute(page, 'add');
-  await page.locator('.add-object-panel').getByRole('button', { name: 'Точка', exact: true }).click();
+  const panel = page.locator('.add-object-panel');
+  const choice = panel.locator(`[data-add-choice="${kind}"]`);
+  if (!(await choice.isVisible()))
+    await panel.getByRole('button', { name: /^(Другое построение|Another construction)$/, exact: true }).click();
+  await choice.click();
+  await expect(panel.locator('.construction-form__head h3')).toBeVisible();
+}
+
+export async function openPointForm(page: Page): Promise<void> {
+  await openConstructionForm(page, 'point');
   await expect(page.getByLabel('Способ задания точки')).toBeVisible();
 }
 
-/** The new face circle form. */
 export async function openCircleForm(page: Page): Promise<void> {
-  await openFigureRoute(page, 'add');
-  await page.locator('.add-object-panel').getByRole('button', { name: 'Окружность', exact: true }).click();
+  await openConstructionForm(page, 'circle');
   await expect(page.getByLabel('Вид окружности')).toBeVisible();
 }
 
-/** The new round solid form. */
 export async function openBodyForm(page: Page): Promise<void> {
-  await openFigureRoute(page, 'add');
-  await page.locator('.add-object-panel').getByRole('button', { name: 'Тело', exact: true }).click();
+  await openConstructionForm(page, 'body');
   await expect(page.getByLabel('Вид тела')).toBeVisible();
 }
 
@@ -574,6 +575,7 @@ export async function useCoarsePointer(page: Page): Promise<void> {
       { name: 'pointer', value: 'coarse' },
       { name: 'any-pointer', value: 'coarse' },
       { name: 'hover', value: 'none' },
+      { name: 'any-hover', value: 'none' },
     ],
   });
 }
@@ -930,6 +932,92 @@ export async function findPointSpot(page: Page, name: string, options: { preferI
   throw new Error(`Point ${name} could not be caught under the cursor`);
 }
 
+/** The real drawing controls: a complete row when it fits, or an explicit Tools disclosure. */
+export async function drawingTools(page: Page, options: { tap?: boolean } = {}): Promise<Locator> {
+  const rail = page.locator('.toolrail');
+  await expect(rail).toBeVisible();
+  if ((await rail.locator('.toolrail__items').getAttribute('inert')) !== null) {
+    const trigger = rail.locator(':scope > .popover > .popover__button');
+    if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+      if (options.tap) await trigger.tap();
+      else await trigger.click();
+    }
+    const menu = page.locator('.toolrail-menu');
+    await expect(menu).toBeVisible();
+    return menu;
+  }
+  const row = rail.locator('.toolrail__items');
+  await expect(row).toBeVisible();
+  return row;
+}
+
+/** Close only the drawing disclosure; Escape must leave any construction beneath it intact. */
+export async function closeDrawingTools(page: Page): Promise<void> {
+  if (await page.locator('.toolrail-menu').isVisible()) {
+    const requests = page.locator('.capture-bar, .segment-end, .construction-operation');
+    const before = await requests.allTextContents();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.toolrail-menu')).toHaveCount(0);
+    await expect(page.locator('.toolrail > .popover > .popover__button')).toBeFocused();
+    await expect(requests, 'closing Tools preserves every active capture and unfinished construction').toHaveText(before);
+  }
+}
+
+/** Choose the same semantic tool with a mouse or finger, including when its row overflows. */
+export async function chooseDrawingTool(
+  page: Page,
+  name: string | RegExp,
+  options: { exact?: boolean; tap?: boolean } = {},
+): Promise<void> {
+  const controls = await drawingTools(page, options);
+  const button = controls.getByRole('button', { name, exact: options.exact });
+  if (options.tap) await button.tap();
+  else await button.click();
+  await expect(page.locator('.toolrail-menu')).toHaveCount(0);
+}
+
+/** Inspect active state on a real visible control, then dismiss only the disclosure opened for it. */
+export async function expectDrawingToolState(
+  page: Page,
+  name: string | RegExp,
+  active: boolean,
+  options: { exact?: boolean; tap?: boolean } = {},
+): Promise<void> {
+  const requests = page.locator('.capture-bar, .segment-end, .construction-operation');
+  const before = await requests.allTextContents();
+  const controls = await drawingTools(page, options);
+  await expect(controls.getByRole('button', { name, exact: options.exact })).toHaveAttribute('aria-pressed', String(active));
+  await closeDrawingTools(page);
+  await expect(requests, 'inspecting tool state cannot cancel an initial, restored or active capture').toHaveText(before);
+}
+
+/** Header actions are secondary commands in the visible Solution card's Actions disclosure. */
+export async function openWalkthroughActions(page: Page, options: { tap?: boolean } = {}): Promise<Locator> {
+  await openWorkPanel(page, 'solution');
+  const trigger = walkthroughCard(page).locator('.walkthrough__head .popover__button');
+  await expect(trigger).toBeVisible();
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+    if (options.tap) await trigger.tap();
+    else await trigger.click();
+  }
+  const actions = page.locator('.walkthrough__tools');
+  await expect(actions).toBeVisible();
+  return actions;
+}
+
+/** Invoke an explicit Solution header action and let its destination own focus. */
+export async function chooseWalkthroughAction(
+  page: Page,
+  name: string | RegExp,
+  options: { exact?: boolean; tap?: boolean } = {},
+): Promise<void> {
+  const actions = await openWalkthroughActions(page, options);
+  const action = actions.getByRole('button', { name, exact: options.exact });
+  if (options.tap) await action.tap();
+  else await action.click();
+  await expect(page.locator('.walkthrough__tools')).toHaveCount(0);
+}
+
 /**
  * Where the named points are drawn, in fractions of the canvas, for building geometry on.
  *
@@ -941,11 +1029,10 @@ export async function findPointSpot(page: Page, name: string, options: { preferI
  * label is anchored off its point, outwards from the figure. Leaves «Выбор объектов» in hand.
  */
 export async function pointCentres(page: Page, names: readonly string[]): Promise<[number, number][]> {
-  const rail = page.locator('.toolrail');
-  await rail.getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Перенести точку — двигать точки');
   const spots: [number, number][] = [];
   for (const name of names) spots.push(await findPointSpot(page, name, { preferInterior: true }));
-  await rail.getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбрать — выбор объектов');
   return spots;
 }
 
@@ -970,7 +1057,7 @@ export async function addPointByCoords(page: Page, x: string, y: string, z: stri
 
 /** The length unit is chosen from a list: «без единицы», «масштаб a», «см» and so on. */
 export async function chooseScale(page: Page, label: string): Promise<void> {
-  await openFigureRoute(page, 'overview');
+  await openFigureEditor(page, false);
   await page.getByLabel('Единица длины', { exact: true }).selectOption({ label });
 }
 
@@ -987,51 +1074,87 @@ export async function copyShareLink(page: Page): Promise<string> {
   return url;
 }
 
-/**
- * Unfold the rows of «Данные задачи».
- *
- * A linked statement that names every task field keeps the block folded (D-061): the same
- * fields already stand in the text as placeholders, and clicking one of them arms exactly
- * the row that is folded away. A test that works through the statement needs nothing; a
- * test that works with the rows themselves opens them first.
- *
- * The call is idempotent — a block that is already open, or one that cannot fold at all,
- * has no «Показать поля» button and is left alone.
- */
+/** Open the canonical editor below the readable statement. */
 export async function openTaskFields(page: Page): Promise<void> {
-  const open = page.getByRole('button', { name: 'Показать поля' });
-  if ((await open.count()) > 0) await open.first().click();
+  await openWorkPanel(page, 'problem');
+  const edit = page.locator('.task-edit');
+  if (await edit.isVisible()) await edit.click();
+  await expect(page.locator('#task-data-slots')).toBeVisible();
 }
 
-/** Chooses a standard camera view (or «вписать») in the «Вид» list and closes the list again. */
+/** A linked-statement shortcut, used only when a test exercises the prose's shared field state. */
+export function taskFieldToken(page: Page, label: string): Locator {
+  return page.locator(`.task-panel .statement-token__value[title^=${JSON.stringify(`${label}:`)}]:visible`).first();
+}
+
+/** Open the canonical field's name picker through its explicit full-size action. */
+export async function openTaskField(page: Page, label: string): Promise<Locator> {
+  await openTaskFields(page);
+  const row = page.locator('.question-field:visible').filter({ has: page.getByText(label, { exact: true }) });
+  await expect(row).toBeVisible();
+  const edit = row.locator('.question-field__edit');
+  if (await edit.isVisible()) await edit.click();
+  const names = row.locator('.question-field__actions button[aria-controls]');
+  // A preceding field may already have handed this same name session to the row.
+  // Never toggle an auto-opened next picker closed while filling it.
+  if ((await names.getAttribute('aria-expanded')) !== 'true') await names.click();
+  await expect(row.locator('.question-operand-picker')).toBeVisible();
+  return row;
+}
+
+/** Explicitly arm one mathematical field for the next drawing press. */
+export async function armTaskField(page: Page, label: string): Promise<Locator> {
+  await openTaskFields(page);
+  const row = page.locator('.question-field:visible').filter({ has: page.getByText(label, { exact: true }) });
+  const edit = row.locator('.question-field__edit');
+  if (await edit.isVisible()) await edit.click();
+  const button = row.locator('.question-field__actions > button').first();
+  if (!(await button.getAttribute('class'))?.includes('is-active')) await button.click();
+  await expect(row).toHaveClass(/is-active/);
+  return row;
+}
+
+/** Name ordered points within the continuous remaining-question input session. */
+export async function fillTaskField(page: Page, label: string, names: readonly string[]): Promise<void> {
+  for (const name of names) {
+    const surface = await openTaskField(page, label);
+    await surface.getByRole('button', { name: new RegExp(`^(Точка|Point) ${displayName(name)}$`) }).click();
+  }
+}
+
+/** Fits the figure directly, or chooses a standard camera view in the «Вид» list. */
 export async function chooseCameraView(page: Page, name: string): Promise<void> {
+  if (name === 'вписать') {
+    await page.locator('.center-tabs').getByRole('button', { name: 'Вписать фигуру', exact: true }).click();
+    return;
+  }
   const panel = await openViewMenu(page);
   await panel.getByRole('button', { name, exact: true }).click();
   await closeDisplayMenu(page);
 }
 
-/** The one line «Метод решения: … [Сменить ▾]» of the task panel and its opener. */
+/** The one line current-method disclosure of the task panel and its opener. */
 export function methodLine(page: Page): Locator {
-  return page.locator('.method-line');
+  return page.locator('.method-line:visible');
 }
 
 /**
- * «Сменить ▾» of the method line that is on screen. The task panel stays in the document, inert, while the
+ * The current-method control of the method line that is on screen. The task panel stays in the document, inert, while the
  * walkthrough is open, and the walkthrough carries the same line; only the one a person can press counts.
  */
 function methodChange(page: Page): Locator {
-  return page.getByRole('button', { name: /^Сменить/ }).filter({ visible: true });
+  return page.getByRole('button', { name: /^(Метод решения|Solution method):/ }).filter({ visible: true });
 }
 
 /**
  * The method list of the task panel (or of the walkthrough, which carries the same line): one radio per
- * method, behind «Сменить ▾» of the line «Метод решения: …». Opens it when it is folded and returns the radio group.
+ * method, opened by the current-method control. Opens it when it is folded and returns the radio group.
  */
 export async function openMethodChoice(page: Page): Promise<Locator> {
-  const group = page.getByRole('group', { name: 'Метод решения', exact: true }).filter({ visible: true });
-  const change = methodChange(page);
-  await expect(change.or(group).first()).toBeVisible();
-  if (!(await group.isVisible())) await change.click();
+  let group = page.getByRole('group', { name: /^(Метод решения|Solution method)$/, exact: true }).filter({ visible: true });
+  if (!(await group.isVisible()) && !(await methodChange(page).isVisible())) await openWorkPanel(page, 'problem');
+  group = page.getByRole('group', { name: /^(Метод решения|Solution method)$/, exact: true }).filter({ visible: true });
+  if (!(await group.isVisible())) await methodChange(page).click();
   await expect(group).toBeVisible();
   return group;
 }
@@ -1039,7 +1162,9 @@ export async function openMethodChoice(page: Page): Promise<Locator> {
 /** Folds the method list again, when it is open. */
 async function closeMethodChoice(page: Page): Promise<void> {
   const change = methodChange(page);
-  if ((await change.getAttribute('aria-expanded')) === 'true') await change.click();
+  if (await change.isVisible()) {
+    if ((await change.getAttribute('aria-expanded')) === 'true') await change.click();
+  }
 }
 
 /** The radio of a method by its code (`coordinate`, `synthetic`, `traces`, `volume`). */
@@ -1047,12 +1172,14 @@ function methodRadio(group: Locator, code: string): Locator {
   return group.locator(`input[type="radio"][value="${code}"]`);
 }
 
-/** Chooses a solution method in the list; choosing folds the list, and choosing the one already chosen just folds it. */
+/** Choose from expanded authoring rows or from the Solution card's compact disclosure. */
 export async function chooseMethod(page: Page, code: string): Promise<void> {
-  const radio = methodRadio(await openMethodChoice(page), code);
+  const group = await openMethodChoice(page);
+  const radio = methodRadio(group, code);
   if (await radio.isChecked()) await closeMethodChoice(page);
-  else await radio.click(); // not check(): choosing folds the list, so the radio is gone before check() could verify it
-  await expect(methodChange(page)).toHaveAttribute('aria-expanded', 'false');
+  else await radio.click();
+  if (await group.isVisible()) await expect(methodRadio(group, code)).toBeChecked();
+  else await expect(methodChange(page)).toHaveAttribute('aria-expanded', 'false');
 }
 
 /** Which method the line names: opens the list, reads the checked radio, folds it. */
@@ -1096,7 +1223,9 @@ export async function openTaskbookPreview(page: Page, title: string, pick: Taskb
   await libraryButton(page).click();
   const dialog = libraryDialog(page);
   await dialog.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Все задачи' }).click();
+  await dialog.getByRole('button', { name: 'Готовые задачи', exact: true }).click();
+  const reset = dialog.getByRole('button', { name: 'Сбросить отбор', exact: true });
+  if (await reset.isVisible()) await reset.click();
   if (pick.figure) await dialog.getByLabel('Фигура в задачнике', { exact: true }).selectOption(pick.figure);
   if (pick.search !== false) await dialog.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
   const items = dialog.locator('.library-item');
@@ -1112,13 +1241,15 @@ export async function openTaskbookPreview(page: Page, title: string, pick: Taskb
  */
 export async function openTaskbookTask(page: Page, title: string, pick: TaskbookPick = {}): Promise<void> {
   const { dialog, preview } = await openTaskbookPreview(page, title, pick);
-  await preview.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+  await preview.getByRole('button', { name: 'Открыть копию', exact: true }).click();
   const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
   if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   await expectOpenedTask(page, title);
   await page.waitForSelector('.viewport canvas');
   await nextFrames(page);
+  // Opening a task is followed by its visible authoring surface, through ordinary navigation.
+  await openWorkPanel(page, 'problem');
 }
 
 /**
@@ -1165,14 +1296,17 @@ export async function expectAuth(page: Page, status: 'signed-in' | 'signed-out')
   await expect(page.locator('.topbar__item-meta[data-auth]')).toHaveAttribute('data-auth', status);
 }
 
-/**
- * Opens «Оформление и видимость» in an object's inspector (idempotent): hiding the object, its
- * thickness, the continuation and the arrow of a line, and the palette stand behind it.
- */
+/** Open Appearance explicitly before editing its secondary style choices. */
 export async function openAppearance(inspector: Locator): Promise<void> {
-  const toggle = inspector.getByRole('button', { name: 'Оформление и видимость', exact: true });
+  await expect(inspector.locator('.object-appearance')).toBeVisible();
+  const toggle = inspector.locator('.object-appearance__toggle');
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(inspector.locator('.object-appearance__body')).toBeVisible();
+  const vector = inspector.locator('.object-appearance').getByRole('button', { name: 'Вектор', exact: true });
+  if (await vector.count()) {
+    if ((await vector.getAttribute('aria-expanded')) !== 'true') await vector.click();
+    await expect(vector).toHaveAttribute('aria-expanded', 'true');
+  }
 }
 
 /** Opens a prepared state as a file: the way to a state the screen itself would not let one reach. */
@@ -1217,7 +1351,7 @@ export function walkthroughCard(page: Page): Locator {
 
 /** «Разбор решения» in the problem column: the one press that opens the walkthrough. */
 export function walkthroughEntry(page: Page): Locator {
-  return page.getByRole('button', { name: 'Разбор решения', exact: true });
+  return page.getByRole('button', { name: /^(Разбор решения|Solution walkthrough)$/, exact: true });
 }
 
 /**
@@ -1227,6 +1361,7 @@ export function walkthroughEntry(page: Page): Locator {
 export async function openWalkthrough(page: Page, options: { tap?: boolean; timeout?: number } = {}): Promise<Locator> {
   const entry = walkthroughEntry(page);
   const card = walkthroughCard(page);
+  if (!(await card.isVisible())) await openWorkPanel(page, (await card.count()) ? 'solution' : 'problem');
   await expect
     .poll(async () => (await card.isVisible()) || ((await entry.isVisible()) && (await entry.isEnabled())), {
       timeout: options.timeout ?? 30_000,
@@ -1305,16 +1440,16 @@ export async function forEachStep(page: Page, visit: (row: Locator, index: numbe
 
 /** «Вернуться к задаче»: leaves the walkthrough for the problem column. */
 export async function exitWalkthrough(page: Page): Promise<void> {
-  // The card, or the remote of the folded walkthrough: both carry the way out.
-  const way = walkthroughCard(page).or(page.locator('.step-remote')).getByRole('button', { name: 'Вернуться к задаче', exact: true });
-  await way.click();
+  await openWorkPanel(page, 'solution');
+  await chooseWalkthroughAction(page, 'Вернуться к задаче', { exact: true });
   await expect(walkthroughCard(page)).toHaveCount(0);
   await expect(page.locator('.step-remote')).toHaveCount(0);
 }
 
 /** Open the named mathematical group before using its action, as a teacher does. */
 export async function inspectorAction(page: Page, name: string): Promise<Locator> {
-  const inspector = page.locator('.column--left .object-inspector');
+  await openWorkPanel(page, 'construction');
+  const inspector = page.locator('.column--left .object-inspector:visible');
   const action = page.getByRole('button', { name, exact: true, includeHidden: true });
   const disclosure = inspector.locator('.panel-disclosure').filter({ has: action });
   if (await disclosure.count()) {
@@ -1322,4 +1457,12 @@ export async function inspectorAction(page: Page, name: string): Promise<Locator
     if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
   }
   return inspector.getByRole('button', { name, exact: true });
+}
+
+/** Open wording controls without toggling an editor that is already open. */
+export async function openStatementEditor(page: Page): Promise<void> {
+  await openWorkPanel(page, 'problem');
+  const button = page.locator('.statement-mode__actions button');
+  await expect(button).toBeVisible();
+  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
 }

@@ -40,6 +40,8 @@ export type LabelRequest =
       previous?: Offset;
       /** Offsets tried first, after `previous`. */
       preferred?: readonly Offset[];
+      /** Adapter-owned overflow positions, tried only after the ordinary local search. */
+      fallback?: readonly Offset[];
     }
   | { kind: 'axis'; id: string; base: Box };
 
@@ -193,6 +195,7 @@ export function placeLabels(
         ...(request.preferred ?? []),
         ...candidates(base),
         ...extended,
+        ...(request.fallback ?? []),
         clamped,
         [clamped[0] - 18 * step, clamped[1]],
         [clamped[0] + 18 * step, clamped[1]],

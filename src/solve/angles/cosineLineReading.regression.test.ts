@@ -13,6 +13,7 @@ import { cosineLineReading } from '../templates/cosineCalculation';
 import { NOTE_BUDGET } from '../types';
 import { ANGLE_RULES } from './registry';
 import { renderAngleSolution } from './templates';
+import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
 
 afterEach(() => setAppLocale('ru'));
 
@@ -63,16 +64,14 @@ describe('one computed acute angle read on parallel carriers', () => {
         expect(rendered.solution.steps.length).toBeLessThanOrEqual(4);
         expect(checkPrintedProof(proof, rendered, snapshot).gaps).toEqual([]);
         expect(new Set(rendered.plan.blocks.flatMap((block) => block.applications))).toEqual(new Set(proof.applications));
-        const terminal = rendered.plan.blocks.find((block) => cosineLineReading(proof, block.applications));
-        expect(terminal).toBeDefined();
         for (const [at, step] of rendered.solution.steps.entries()) {
-          const physicalRows = step.lines.reduce((sum, line) => sum + 1 + (line.match(/\\\\/g)?.length ?? 0), 0);
-          expect(physicalRows).toBeLessThanOrEqual(9);
+          const rows = physicalRows(step.lines);
+          expect(rows).toBeLessThanOrEqual(STEP_ROW_LIMIT);
           expect(step.note!.length).toBeLessThanOrEqual(NOTE_BUDGET);
           for (const line of step.lines) expect(() => katex.renderToString(line, { throwOnError: true })).not.toThrow();
           const pair = cosineLineReading(proof, rendered.plan.blocks[at].applications);
           if (pair) {
-            expect(physicalRows).toBeLessThanOrEqual(pair.rows);
+            expect(rows).toBeLessThanOrEqual(pair.rows);
             expect(step.lines.some((line) => line.includes('\\varphi=\\theta='))).toBe(true);
             expect(step.lines.some((line) => line.includes('|\\cos\\theta|'))).toBe(false);
           }

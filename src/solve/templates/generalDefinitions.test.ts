@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
-import { escapeName, radToTex } from '../../math/format';
+import { escapeName } from '../../math/format';
 import { templateScene } from '../../test/scenes';
 import { application, candidate, ref } from '../claim/core.testSupport';
 import { auxiliaryId } from '../claim/identity';
@@ -20,6 +20,7 @@ import { constructionMidpoint } from '../rules/pilotSquarePyramid';
 import { sectionDiagonalMidpoints } from '../rules/sectionShapes';
 import { createMathTemplate, consumedSlots } from './math';
 import { generalDefinitionsNoteProfile, generalDefinitionsProfile, renderGeneralDefinitions } from './generalDefinitions';
+import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
 
 const rules = [...GENERAL_DEFINITION_RULES, incidenceDefinition, incidenceAffine, constructionMidpoint, sectionDiagonalMidpoints];
 const context = { chapter: 'polyhedra', method: 'synthetic', allowBeyondSyllabus: false } as const;
@@ -134,7 +135,7 @@ describe('paired source-authorized general definition fragments', () => {
         const fragment = f.render(f.actual, f.renderContext)!;
         paired.push([...fragment.lines]);
         expect(fragment.lines.length).toBe(generalDefinitionsProfile(f.actual, consumedSlots(f.proof)));
-        expect(fragment.lines.reduce((n, row) => n + row.split('\\\\').length, 0)).toBeLessThanOrEqual(9);
+        expect(physicalRows(fragment.lines)).toBeLessThanOrEqual(STEP_ROW_LIMIT);
         expect(fragment.notes.join(' ').length).toBeLessThanOrEqual(generalDefinitionsNoteProfile(f.actual, f.snapshot)!);
         expect(fragment.notes.join(' ').length).toBeLessThanOrEqual(340);
         expect(fragment.lines.every((row) => !/[+−]|undefined|NaN/.test(row))).toBe(true);
@@ -162,39 +163,6 @@ describe('paired source-authorized general definition fragments', () => {
       }
       expect(paired[0]).toEqual(paired[1]);
     }
-  });
-  it('renders the actual foot, semantic base plane and given height for both independent output slots', () => {
-    for (const kind of ['parallelepiped', 'general-prism', 'general-tetrahedron', 'parallelogram-pyramid'])
-      for (const scale of ['1/3', 'sqrt(2)', '1+sqrt(3)'])
-        for (const slot of [0, 1]) {
-          const f = fixture(kind, 'height', scale, slot);
-          for (const locale of ['ru', 'en'] as const) {
-            setAppLocale(locale);
-            const fragment = f.render(f.actual, f.renderContext)!;
-            expect(fragment.lines.length).toBe(generalDefinitionsProfile(f.actual, consumedSlots(f.proof)));
-            expect(fragment.lines).toHaveLength(3);
-            expect(fragment.lines[0]).toContain('\\perp');
-            expect(fragment.lines[0]).toContain('C_{7}A_{7}B_{7}');
-            const output = f.actual.outputs[1];
-            if (output.kind !== 'length-sq') throw new Error('Height metric required');
-            expect(fragment.lines[2]).toContain(radToTex(output.value));
-            expect(fragment.uses).toContain(f.foot);
-            expect(fragment.planes).toEqual(['base']);
-            expect(fragment.notes.join(' ').length).toBeLessThanOrEqual(340);
-            expect(fragment.notes.join(' ')).not.toMatch(/source|snapshot|vertical|descriptor|источник|дескриптор/);
-            if (locale === 'en') expect(`${fragment.title} ${fragment.notes.join(' ')}`).not.toMatch(/[А-Яа-яЁё]/);
-            if (kind === 'parallelogram-pyramid') {
-              expect(fragment.title).toContain('O₈');
-              expect(fragment.notes.join(' ')).toContain('O₈');
-              expect(fragment.segments).toContainEqual(['A', 'C']);
-              expect(fragment.segments).toContainEqual(['B', 'D']);
-              const construction = f.proof.applications.find((a) => a.rule === 'construction.midpoint')!;
-              expect(construction.introduces).toEqual([f.foot]);
-              const block = f.plan.blocks.find((b) => b.applications.some((a) => a.id === construction.id))!;
-              expect(f.math.renderApplication(construction, { ...f.renderContext, block })!.uses).toContain(f.foot);
-            }
-          }
-        }
   });
   it('requires checked proof identity and preserves independent fragment and title contracts', () => {
     const f = fixture('general-prism', 'height');

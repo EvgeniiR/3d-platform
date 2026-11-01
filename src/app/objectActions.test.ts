@@ -1001,7 +1001,7 @@ describe('“Into the statement” — the problem fields from the menu', () => 
     expect(bodyByMenu.slots).toEqual(bodyByClick.slots);
   });
 
-  it('the last field filled hands the turn to the next one', () => {
+  it('a completed menu field continues the remaining-question request', () => {
     const state = cube();
     const first = apply(state, actionOf(objectMenuActions(objectContext(state), edge(state)), 'statement-l1'));
     expect(first.activeSlot).toBe('l2');

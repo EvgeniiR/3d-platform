@@ -8,6 +8,7 @@ import {
   libraryDialog,
   nextFrames,
   openTaskFields,
+  fillTaskField,
   openWalkthrough,
   waitForScene,
   walkthroughCard,
@@ -26,14 +27,10 @@ test.beforeEach(async ({ page }) => {
 
 /** The angle between lines AB and AC — the default task, filled in with two lists. */
 async function solveAngleLines(page: Page): Promise<void> {
-  // The rows of task data are folded while the statement names every field.
+  // Fill the mathematical fields directly in the linked statement.
   await openTaskFields(page);
-  const first = page.getByLabel('Добавить точку: Первая прямая');
-  await first.selectOption({ label: 'A' });
-  await first.selectOption({ label: 'B' });
-  const second = page.getByLabel('Добавить точку: Вторая прямая');
-  await second.selectOption({ label: 'A' });
-  await second.selectOption({ label: 'C' });
+  await fillTaskField(page, 'Первая прямая', ['A', 'B']);
+  await fillTaskField(page, 'Вторая прямая', ['A', 'C']);
   await openWalkthrough(page);
 }
 
@@ -42,9 +39,9 @@ async function openLibraryTask(page: Page, title: string): Promise<void> {
   await libraryButton(page).click();
   const dialog = libraryDialog(page);
   await dialog.getByRole('tab', { name: 'Задачник' }).click();
-  await dialog.getByRole('button', { name: 'Все задачи' }).click();
+  await dialog.getByRole('button', { name: 'Готовые задачи', exact: true }).click();
   await dialog.locator('.library-item').filter({ hasText: title }).click();
-  await dialog.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+  await dialog.getByRole('complementary', { name: 'Просмотр задачи' }).getByRole('button', { name: 'Открыть копию', exact: true }).click();
   await waitForScene(page);
 }
 

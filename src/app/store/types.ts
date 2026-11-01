@@ -72,6 +72,8 @@ export type DragTransaction = { kind: 'exact'; id: string } | { kind: 'sketch'; 
  */
 export interface AppMessage {
   text: string;
+  /** A refusal of this explicit question capture; ends with progress or its request. */
+  questionCapture?: string;
   undo?: boolean;
   /**
    * The status-line label. By default an undoable message is about a loss: “Deleted”.

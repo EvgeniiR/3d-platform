@@ -196,6 +196,90 @@ describe('fitFrame', () => {
  * without resizing it, and the fit aims into what it leaves: a grid of canvas shapes,
  * drawings and covers rather than the one drawer of one screenshot.
  */
+describe('fitFrame around corner controls', () => {
+  it('keeps compact walkthrough ink large when clearing a control sideways needs less shrinkage', () => {
+    const stage = { width: 700, height: 243.5 };
+    const ink = { x: -1.6311837434768677, y: -5.12278413772583, w: 7.356379508972168, h: 6.125419437885284 };
+    const buttons: FloatingControl[] = [
+      { side: 'top', left: 8, top: 8, right: 224.21875, bottom: 58 },
+      { side: 'top', left: 506.59375, top: 8, right: 692, bottom: 58 },
+      { side: 'bottom', left: 521.1875, top: 185.5, right: 692, bottom: 235.5 },
+    ];
+    const frame = fitFrame({ x: 2, y: -2 }, ink, stage, buttons);
+    const scale = stage.width / frame.w;
+    expect(scale).toBeCloseTo((350 - 224.21875 - 8) / (2 - ink.x), 10);
+    expect(4 * scale).toBeGreaterThan(120);
+    const shown = inkOnStage(ink, frame, stage);
+    expect(buttons.some((button) => overlaps(shown, button))).toBe(false);
+  });
+
+  it('uses the whole available height when real 48-pixel board controls leave a clear centre', () => {
+    const stage = { width: 692, height: 189.5 };
+    const ink = { x: -3.5790157318115234, y: -5.685314178466797, w: 10.139891624450684, h: 8.353782653808594 };
+    const buttons: FloatingControl[] = [
+      { side: 'top', left: 8, top: 8, right: 231.578125, bottom: 66 },
+      { side: 'top', left: 498.59375, top: 8, right: 684, bottom: 66 },
+      { side: 'bottom', left: 506.28125, top: 123.5, right: 684, bottom: 181.5 },
+    ];
+    const frame = fitFrame({ x: 2, y: -2 }, ink, stage, buttons);
+    expect(frame).toEqual(fitFrame({ x: 2, y: -2 }, ink, stage, []));
+    expect(buttons.some((button) => overlaps(inkOnStage(ink, frame, stage), button))).toBe(false);
+  });
+
+  it('finds at least every feasible sampled scale across pane sizes, shifted controls and reserved bands', () => {
+    for (const stage of STAGES) {
+      for (const geometry of INKS) {
+        for (const position of [0, 0.2, 0.4, 0.6, 0.8]) {
+          for (const bottomShare of [0, 0.15, 0.35]) {
+            const cover = { left: stage.width * 0.1, right: stage.width * 0.2, bottom: stage.height * bottomShare };
+            const ink = withLabels(geometry);
+            const centre = centreOf(geometry);
+            const buttons: FloatingControl[] = [
+              ...controls(stage),
+              { side: 'top', left: stage.width * position, right: stage.width * position + stage.width * 0.15, top: 8, bottom: 74 },
+            ];
+            const clearances = buttons.map((button) => ({
+              left: button.left - 8,
+              right: button.right + 8,
+              top: button.top - 8,
+              bottom: button.bottom + 8,
+            }));
+            const free = fitFrame(centre, ink, stage, [], cover);
+            const maximum = stage.width / free.w;
+            const frame = fitFrame(centre, ink, stage, buttons, cover);
+            const chosen = stage.width / frame.w;
+            const middle = { x: cover.left + (stage.width - cover.left - cover.right) / 2, y: (stage.height - cover.bottom) / 2 };
+            let feasible = false;
+            for (let sample = 1; sample <= 256; sample += 1) {
+              const scale = (maximum * sample) / 256;
+              const candidate = {
+                left: middle.x + (ink.x - centre.x) * scale,
+                right: middle.x + (ink.x + ink.w - centre.x) * scale,
+                top: middle.y + (ink.y - centre.y) * scale,
+                bottom: middle.y + (ink.y + ink.h - centre.y) * scale,
+              };
+              if (
+                clearances.some(
+                  (button) =>
+                    candidate.right > button.left &&
+                    candidate.left < button.right &&
+                    candidate.bottom > button.top &&
+                    candidate.top < button.bottom,
+                )
+              )
+                continue;
+              feasible = true;
+              expect(chosen + 1e-8).toBeGreaterThanOrEqual(scale);
+            }
+            if (feasible) expect(clearances.some((button) => overlaps(inkOnStage(ink, frame, stage), button))).toBe(false);
+            expect(fitFrame(centre, ink, stage, [...buttons].reverse(), cover)).toEqual(frame);
+          }
+        }
+      }
+    }
+  });
+});
+
 describe('fitFrame beside an overlay drawer', () => {
   const covers = (stage: { width: number }): SideCover[] => [
     { left: 0, right: stage.width * 0.3 },
@@ -282,6 +366,36 @@ describe('fitFrame beside an overlay drawer', () => {
     // A drawing wholly behind a drawer is covered whole, never more than its width.
     expect(coverOf({ left: 1300, right: 1668 }, workspace, { left: 0, right: 480 })).toEqual({ left: 0, right: 368 });
     expect(coverOf({ left: 108, right: 1668 }, workspace, { left: 0, right: 0 })).toEqual({ left: 0, right: 0 });
+  });
+});
+
+describe('fitFrame above a walkthrough caption', () => {
+  it('fits asymmetric labels above each caption height with drawers and corner controls', () => {
+    for (const stage of STAGES) {
+      for (const geometry of INKS) {
+        for (const share of [0.05, 0.15, 0.3, 0.5, 0.7]) {
+          const cover = { left: stage.width * 0.1, right: stage.width * 0.2, bottom: stage.height * share };
+          const ink = withLabels(geometry);
+          const frame = fitFrame(centreOf(geometry), ink, stage, controls(stage), cover);
+          const shown = inkOnStage(ink, frame, stage);
+          expect(shown.bottom).toBeLessThanOrEqual(stage.height - cover.bottom + 0.001);
+          expect(shown.top).toBeGreaterThanOrEqual(-0.001);
+          expect(shown.left).toBeGreaterThanOrEqual(cover.left - 0.001);
+          expect(shown.right).toBeLessThanOrEqual(stage.width - cover.right + 0.001);
+          expect(frame.w / frame.h).toBeCloseTo(stage.width / stage.height, 6);
+          expect(fitFrame(centreOf(geometry), ink, stage, controls(stage), cover)).toEqual(frame);
+        }
+      }
+    }
+  });
+
+  it('uses the whole height when a caption leaves less than a quarter of the pane', () => {
+    for (const stage of STAGES) {
+      const ink = INKS[0];
+      expect(fitFrame(centreOf(ink), ink, stage, [], { left: 0, right: 0, bottom: stage.height * 0.8 })).toEqual(
+        fitFrame(centreOf(ink), ink, stage, []),
+      );
+    }
   });
 });
 

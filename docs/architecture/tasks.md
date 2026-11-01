@@ -41,7 +41,8 @@ draft and "Recent replacements", which is what makes it undoable); only the shar
 
 The statement has two modes. `plain` stores independent author text. `scene` stores text nodes and typed
 references (figure, round solid, point id, pair of line endpoints, validated face, parameter, task field). A
-new task gets an editable scene template at once; there is no separate automatic original. A reference's
+new task gets a scene template at once; wording editing is explicit, while its reference and task-field
+controls remain usable in reading mode. A reference's
 label is rebuilt from the current model every time, so renaming or resizing needs no rewrite; a deleted
 reference stays a visible error but does not block computation (D-012). A size reference is true only while
 the figure follows its template: once a vertex is moved off it, the reference resolves as unavailable
@@ -50,7 +51,7 @@ Generated statements name the figure kind and define auxiliary points in depende
 current scene rather than stored as prose; coordinates the teacher entered stay coordinate givens. Typed
 authored text is verbatim; legacy prose without a generator identity stays verbatim even if its edited flag
 is false. Solvers read only `taskKind` and the task fields — never Russian text and never statement tokens
-(D-012). Hover, focus and "insert by picking" are UI state outside `DocumentState`; a reference pick is
+(D-012). Every canonical question field remains available through explicit editing below the statement, independently of which fields its prose names. Hover, focus and "insert by picking" are UI state outside `DocumentState`; a reference pick is
 handled by every drawing with the same priority (point, line, round solid, face) and does not change the
 standing tool, and the transient auto-created end of an unfinished line is never offered as a reference.
 `src/app/statementFocus.ts` classifies a reference once for cues and net focus; naming order never defines
@@ -61,9 +62,7 @@ A reference to a task field is the field itself, not a copy: clicking it arms th
 in through the same actions as a click on the drawing (`src/app/slotFill.ts`), and
 `replace-statement-reference` never applies to it, so the text cannot name one object while another is
 solved for. Volume ratios retain ordered body fields: an explicit numerator and a visible main-figure
-default denominator. The remove button follows the field's value, not its label. In linked mode "Problem data"
-collapses once the text names every field, never in plain text, and a field counts as named when the text
-names its chosen object. While a step is on screen a field token carries the accent of its object in the
+default denominator. The remove button follows the field's value, not its label. Canonical fields remain available in both statement modes, and an omitted field has a visible repair action. While a step is on screen a field token carries the accent of its object in the
 drawing (one colour per field, none for a field drawn in several colours; pinned to the
 solvers by `statementAccent.test.ts`; colours are the `--cue-*` tokens).
 
@@ -133,14 +132,14 @@ ordinary pages dropping what it shows.
 
 ## The library window and built-in tasks
 
-**Library window** (`src/ui/TasksModal.tsx`): task book, saved problems, publications. Saved problems
-separates saved problems, recovery and device originals; recovery opens an independent document with
+**Library window** (`src/ui/TasksModal.tsx`): task book, saved problems, publications. My problems
+separates saved problems, recent replacements, unreadable files and device originals; recovery opens an independent document with
 `source: recovery`, never marking it a named problem. The library reads one scoped snapshot at a time
 (only the current namespace's key range), refreshes are guarded by an epoch, and collections page by a
 sentinel (local collections from memory, server collections by cursor, re-armed only after the request
 finishes). Built-in and community sources are two states of one control; a preview or discussion leaves
 the board untouched, only the explicit open action goes through replacement and recovery, and expected
-fixture answers never enter previews. Search and filters are transient `TasksViewState`.
+fixture answers never enter previews. Search and filters are transient `TasksViewState`; results fill the Library until selection opens a preview beside them at wide widths or with a state-preserving return to results.
 
 A built-in task (`src/tasks/library.ts`) defines extra points with any point definition of the model by names that the loader turns into ids (circle-based definitions excepted: the task book authors no
 circles). A face-based centre must name exactly the vertices of one hull face and is recognised as the

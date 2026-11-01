@@ -3,7 +3,6 @@ import { tr } from '../../i18n/messages';
 
 import { questionScene } from '../questionScene';
 import { sameLessonDocument } from '../lessonChanges';
-import { getTaskSpec } from '../../solve/types';
 import { storedStatement } from '../document';
 import type { DocumentState } from '../document';
 import { validateDocumentState } from '../persist';
@@ -171,15 +170,8 @@ export function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
     templateError: null,
     taskKind: entry.taskKind,
     slots: entry.slots,
-    /**
-     * Undo returns work, it does not switch a mode on.
-     *
-     * Here stood «the first unfilled slot», and any Ctrl+Z in the middle of a walkthrough
-     * switched on waiting for task data: the banner demanded a point be chosen, and the next
-     * click on the drawing went into the statement instead of selecting. The slot stays what
-     * the user chose — if it still belongs to this task.
-     */
-    activeSlot: getTaskSpec(entry.taskKind).slots.some((slot) => slot.key === state.activeSlot) ? state.activeSlot : null,
+    // History restores authored data, never a question-capture session (D-042).
+    activeSlot: null,
     statement: entry.statement,
     scale: entry.scale,
     figureEdited: entry.figureEdited,

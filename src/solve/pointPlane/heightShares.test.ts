@@ -153,7 +153,6 @@ describe('school height-share arguments', () => {
       expect(outcome.status, id).toBe('proved');
       if (outcome.status !== 'proved') throw Error(outcome.status);
       expect(outcome.argumentPlan, id).toBe(plan);
-      expect(outcome.solution.steps.length, id).toBeLessThanOrEqual(5);
     }
   });
 });

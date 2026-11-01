@@ -24,5 +24,8 @@ export interface PreparedPartSource {
 }
 export type PartPreparation =
   | PreparedPartSource
-  | { readonly status: 'outside-framework'; readonly reason: 'kind' | 'method' | 'route' | 'target' | 'source-mode' | 'configuration' }
+  | {
+      readonly status: 'outside-framework';
+      readonly reason: 'kind' | 'method' | 'route' | 'target' | 'source-mode' | 'closure' | 'configuration';
+    }
   | { readonly status: 'invalid-input'; readonly reason: 'fields' | 'geometry' | 'definitions' | 'point-mismatch' };

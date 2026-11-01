@@ -26,11 +26,12 @@ export type PickedHit =
   | { kind: 'circle'; id: string; at: [number, number, number] }
   | { kind: 'section'; id: string; at: [number, number, number] }
   | { kind: 'polyhedron'; id: string; at: [number, number, number] }
+  | { kind: 'polyhedron-face'; polyhedronId: string; pointIds: string[]; at: [number, number, number] }
   | { kind: 'face'; pointIds: string[]; corners: [number, number, number][]; at: [number, number, number] }
   | { kind: 'body'; id: string; at: [number, number, number] };
 
 /** Everything a press can hit at all: this order answers whether the pointer is over emptiness. */
-export const ANY_PICK: readonly PickKind[] = ['point', 'segment', 'circle', 'section', 'polyhedron', 'body', 'face'];
+export const ANY_PICK: readonly PickKind[] = ['point', 'segment', 'circle', 'section', 'polyhedron-face', 'polyhedron', 'body', 'face'];
 
 /** The object a hit lights while the pointer rests on it; a body only where a press would take a part of its surface. */
 export function hoverKey(hit: PickedHit, bodyPreview: BodyPreview | null): HitKey | null {
@@ -40,6 +41,8 @@ export function hoverKey(hit: PickedHit, bodyPreview: BodyPreview | null): HitKe
     case 'section':
     case 'polyhedron':
       return { kind: hit.kind, id: hit.id };
+    case 'polyhedron-face':
+      return { kind: 'polyhedron-face', polyhedronId: hit.polyhedronId, key: faceKey(hit.pointIds) };
     case 'segment':
       return { kind: 'segment', id: hit.segmentId };
     case 'face':
@@ -119,7 +122,7 @@ export class ScenePicker {
     // lines and points become reachable behind it, and it no longer accepts a point itself.
     const hits = rays.filter((hit) => {
       const kind = hit.object.userData.kind as PickKind;
-      if (!kinds.includes(kind)) return false;
+      if (!kinds.includes(kind) && !(kind === 'polyhedron' && kinds.includes('polyhedron-face'))) return false;
       // «Surface fill» removes the body's surface from the drawing, not the section: it is
       // drawn in both cases and therefore remains a target in both (D-073).
       if (kind === 'section') return true;
@@ -206,7 +209,7 @@ export class ScenePicker {
      *
      * The fill of a polyhedron on points comes right after the section's: an inner body is
      * always behind a near face of the figure, so by depth it could never win, yet it is
-     * drawn over that face. The press selects the whole object, as there is no face to pick on it.
+     * drawn over that face. Ordinary selection names its nearest face; body captures retain the whole object.
      */
     const sectionArea = hits.find((hit) => hit.object.userData.area === true);
     const shellArea = hits.find((hit) => hit.object.userData.kind === 'polyhedron');
@@ -220,6 +223,13 @@ export class ScenePicker {
       return { kind: 'section', id: surface.object.userData.id as string, at };
     }
     if (surface.object.userData.kind === 'polyhedron') {
+      if (kinds.includes('polyhedron-face') && surface.object.userData.ids)
+        return {
+          kind: 'polyhedron-face',
+          polyhedronId: surface.object.userData.id as string,
+          pointIds: surface.object.userData.ids as string[],
+          at,
+        };
       return { kind: 'polyhedron', id: surface.object.userData.id as string, at };
     }
     return {

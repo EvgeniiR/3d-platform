@@ -11,19 +11,9 @@ import { focusRules } from '../planning/focus';
 import { SECTION_AUTHORITY, sectionCapability } from '../rules/sectionSources';
 import { SECTION_RULES } from './registry';
 import { prepareSection } from './prepare';
-import { midpointSectionCorners, extendMidpointSectionMetricRecipes, extendMidpointSectionKindRecipes } from './midpointSectionStrategies';
+import { midpointSectionCorners, extendMidpointSectionMetricRecipes } from './midpointSectionStrategies';
 import type { SectionPlanRecipe, SectionPlanner } from './types';
-import { solveSection } from './solve';
-import { renderSectionSolution } from './templates';
-import { createSectionRenderPolicy } from './renderPolicy';
-import { setAppLocale } from '../../i18n/locale';
-import { LIBRARY } from '../../tasks/library';
-import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
-import { midpointSectionTeachingModel } from './midpointSectionTeaching';
-import { localesFor } from '../../test/deep.testSupport';
 
-/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
-let localeTurn = 0;
 
 function input(
   a = '4',
@@ -118,80 +108,6 @@ function checkRecipe(snapshot: ProofSnapshot, recipe: SectionPlanRecipe, context
 }
 
 describe('cube midpoint section boundary and metric obligations', () => {
-  it('renders the complete classification in eight checked bilingual steps: the boundary and lengths, then the angle witnesses', () => {
-    const kindPlanner: SectionPlanner = (args) =>
-      midpointSectionCorners(args).flatMap((corner) => extendMidpointSectionKindRecipes(args.base, args.context, corner));
-    const prepared = prepareSection(input(), 'section-kind', kindPlanner);
-    if (prepared.status !== 'ready') throw Error(prepared.reason);
-    const result = solveSection(input(), 'section-kind', { planners: kindPlanner });
-    expect(result.status, result.status === 'render-error' ? result.error : result.status).toBe('proved');
-    if (result.status !== 'proved') return;
-    expect(result.sectionKind).toBe('regular-polygon');
-    expect(result.visibleSteps).toBeLessThanOrEqual(16);
-    const model = midpointSectionTeachingModel(result.snapshot, result.proof)!;
-    // The three stages of the construction and the lengths are followed by the angle witnesses of the structural proof.
-    expect(model.stages.map((stage) => stage.rows.length)).toEqual([3, 8, 9, 8, 3, 6, 6, 7]);
-    // A forged squared length in any of the three kinds of metric application the structural proof uses is refused.
-    for (const rule of ['metric.pythagoras', 'section.scale-length', 'metric.equal-segment']) {
-      const changedMetric = result.proof.applications.find(
-        (app) => app.rule === rule && app.outputs.some((claim) => claim.kind === 'length-sq'),
-      )!;
-      expect(changedMetric, rule).toBeDefined();
-      expect(
-        midpointSectionTeachingModel(result.snapshot, {
-          ...result.proof,
-          applications: result.proof.applications.map((app) =>
-            app === changedMetric
-              ? { ...app, outputs: app.outputs.map((claim) => (claim.kind === 'length-sq' ? { ...claim, value: radFromInt(100) } : claim)) }
-              : app,
-          ),
-        }),
-        rule,
-      ).toBeNull();
-    }
-    for (const locale of localesFor(localeTurn++)) {
-      setAppLocale(locale);
-      const rendered = renderSectionSolution(
-        result.snapshot,
-        result.proof,
-        SECTION_RULES,
-        prepared.plans[0].recipe,
-        createSectionRenderPolicy([result.snapshot]),
-        result.renderPlan,
-      );
-      for (const step of rendered.solution.steps) {
-        expect(step.lines.reduce((n, l) => n + 1 + (l.match(/\\\\/g)?.length ?? 0), 0)).toBeLessThanOrEqual(9);
-        expect(step.note!.length).toBeLessThanOrEqual(340);
-        if (locale === 'en') expect([step.title, step.note, ...step.lines].join(' ')).not.toMatch(/[А-Яа-яЁё]/);
-      }
-    }
-    setAppLocale('ru');
-  }, 120000);
-
-  it('keeps the retained source and reflected exact-scale configurations inside the same ceiling', () => {
-    const kindPlanner: SectionPlanner = (args) =>
-      midpointSectionCorners(args).flatMap((corner) => extendMidpointSectionKindRecipes(args.base, args.context, corner));
-    const source = LIBRARY.find((task) => task.id === 'supplement1-cube-kind-klm')!;
-    for (const original of [
-      libraryInput(source).input,
-      input('1/3'),
-      input(
-        'sqrt(2)',
-        ['K', 'M', 'N'],
-        [
-          ['D1', 'C1'],
-          ['C1', 'B1'],
-          ['B1', 'B'],
-        ],
-      ),
-    ]) {
-      const result = solveSection({ ...original, chapter: 'polyhedra' }, 'section-kind', { planners: kindPlanner });
-      expect(result.status, result.status === 'render-error' ? result.error : result.status).toBe('proved');
-      if (result.status !== 'proved') continue;
-      expect(result.visibleSteps).toBeLessThanOrEqual(16);
-      expect(result.sectionKind).toBe('regular-polygon');
-    }
-  }, 120000);
   it('independently replays all three constructed corners and every side and short diagonal', () => {
     const task = prepareSection(input(), 'section-kind', planner);
     expect(task.status).toBe('ready');

@@ -4,12 +4,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentEnvelope, DocumentState } from '../app/document';
-import type { FavoriteEntry, TaskbookTarget } from '../app/catalog';
+import type { CatalogBackend, CatalogDetail, FavoriteEntry, TaskbookTarget } from '../app/catalog';
 import type { FavoritesController } from '../app/useFavorites';
 import { createInitialState, toDocumentState } from '../app/store';
 import { LIBRARY } from '../tasks/library';
+import { LIBRARY_LEVELS, LIBRARY_METHODS } from '../tasks/catalogMetadata';
 import { ExportModal, HelpModal, ScenesModal } from './Modals';
-import { initialTasksView, type TasksViewState } from './TasksModal';
+import { TasksModal, initialTasksView, type TasksModalProps, type TasksViewState } from './TasksModal';
 
 /** Markers verify each visible workflow, independently of content implementation. */
 const TOPIC_MARKERS: readonly { title: string; marker: string }[] = [
@@ -26,6 +27,7 @@ const DOM_GLOBALS = [
   'window',
   'document',
   'navigator',
+  'location',
   'Element',
   'HTMLElement',
   'HTMLButtonElement',
@@ -51,6 +53,7 @@ beforeEach(() => {
   Reflect.set(globalThis, 'window', testWindow);
   Reflect.set(globalThis, 'document', testWindow.document);
   Reflect.set(globalThis, 'navigator', testWindow.navigator);
+  Reflect.set(globalThis, 'location', testWindow.location);
   Reflect.set(globalThis, 'Element', testWindow.Element);
   Reflect.set(globalThis, 'HTMLElement', testWindow.HTMLElement);
   Reflect.set(globalThis, 'HTMLButtonElement', testWindow.HTMLButtonElement);
@@ -262,19 +265,48 @@ function scenesMarkup(override: {
 /** Which tab greets the teacher: it has `aria-selected="true"`. */
 function openTab(markup: string): 'mine' | 'library' {
   const mine =
-    /aria-selected="true"[^>]*>\s*Сохранённые задачи/.test(markup) ||
-    /aria-selected="true"[^>]*class="is-active"[^>]*>\s*Сохранённые задачи/.test(markup);
+    /aria-selected="true"[^>]*>\s*Мои задачи/.test(markup) ||
+    /aria-selected="true"[^>]*class="is-active"[^>]*>\s*Мои задачи/.test(markup);
   const library = /aria-selected="true"[^>]*>\s*Задачник/.test(markup);
   if (mine === library) throw new Error('Ровно одна вкладка должна быть выбрана');
   return mine ? 'mine' : 'library';
 }
 
 describe('ScenesModal', () => {
+  it('keeps task type and figure direct and discloses secondary filters on request', () => {
+    const markup = scenesMarkup({});
+    expect(markup).toContain('aria-label="Тип задачи"');
+    expect(markup).toContain('aria-label="Фигура в задачнике"');
+    expect(markup).toMatch(/aria-expanded="false"[^>]*>Ещё фильтры/);
+    expect(markup).not.toContain('aria-label="Способ решения в задачнике"');
+    expect(markup).not.toContain('aria-label="Уровень в задачнике"');
+  });
+
+  it('names active secondary filters even while their controls are collapsed and during preview', () => {
+    const viewState = {
+      ...initialTasksView(false),
+      libraryMethod: LIBRARY_METHODS[0].id,
+      libraryLevel: LIBRARY_LEVELS[0].id,
+      selectedTask: `builtin:${LIBRARY[0].id}`,
+    };
+    const markup = scenesMarkup({ viewState });
+    expect(markup).toContain('Ещё фильтры · 2');
+    expect(markup).toContain(`Способ решения: ${LIBRARY_METHODS[0].label}`);
+    expect(markup).toContain(`Уровень: ${LIBRARY_LEVELS[0].label}`);
+    expect(markup).toContain('Сбросить отбор');
+    expect(markup).toContain('Открыть копию');
+  });
+
+  it('offers a direct reset for a collection selection alone', () => {
+    const markup = scenesMarkup({ viewState: { ...initialTasksView(false), libraryCollection: 'core' } });
+    expect(markup).toContain('Сбросить отбор');
+  });
+
   it('opens on the task library while the teacher has saved nothing', () => {
     const markup = scenesMarkup({});
     expect(openTab(markup)).toBe('library');
-    expect(markup).toContain('создаёт вашу независимую копию');
-    expect(markup).toContain('ответ — скрытым');
+    expect(markup).not.toContain('tasks-detail');
+    expect(markup).toContain('К чертежу');
     // The empty shelf is not what greets a new teacher any more.
     expect(markup).not.toContain('Сохранённых задач нет.');
   });
@@ -314,6 +346,135 @@ describe('ScenesModal', () => {
     expect(markup).toContain('Избранных задач здесь нет');
     expect(markup).toContain('Показать все задачи');
     expect(markup).toContain('Избранных готовых задач: 0');
+  });
+});
+
+describe('Library preview navigation', () => {
+  const props = (overrides: Partial<TasksModalProps> = {}): TasksModalProps => ({
+    current: CURRENT, currentMeaningful: false, currentNamed: false, currentStatus: 'Draft',
+    scenes: [], recovery: [], deviceDraft: null, deviceScenes: [], favorites: favoritesStub(),
+    onClose: vi.fn(), onOpen: vi.fn(), onCopy: vi.fn(), onSaveCurrent: vi.fn(), onAddDevice: vi.fn(),
+    onDelete: vi.fn(), onPickTask: vi.fn(), onImport: vi.fn(), onExport: vi.fn(), ...overrides,
+  });
+  it('reopens an older named revision while an identical saved snapshot only returns to the drawing', async () => {
+    const saved = { ...envelope(CURRENT.documentId), revision: CURRENT.revision, payload: CURRENT };
+    const current = { ...CURRENT, revision: CURRENT.revision + 1 };
+    const handlers = props({ current, scenes: [saved], viewState: initialTasksView(true) });
+    await act(async () => root.render(<TasksModal {...handlers} />));
+    const row = query('.tasks-scene-card')[0];
+    const open = [...row.querySelectorAll('button')].find((button) => button.textContent === 'Открыть');
+    expect(open).toBeDefined();
+    await act(async () => open!.click());
+    expect(handlers.onOpen).toHaveBeenCalledWith(CURRENT);
+    expect(handlers.onClose).not.toHaveBeenCalled();
+    await act(async () => root.render(<TasksModal {...handlers} current={CURRENT} />));
+    const shortcut = query('.tasks-scene-card button').find((button) => button.textContent === 'Открыта сейчас') as HTMLButtonElement;
+    expect(shortcut).toBeDefined();
+    await act(async () => shortcut.click());
+    expect(handlers.onClose).toHaveBeenCalledOnce();
+    expect(handlers.onOpen).toHaveBeenCalledTimes(1);
+  });
+  it('mounts preview only on selection and returns focus and scroll to the same result without opening work', async () => {
+    const handlers = props();
+    await act(async () => root.render(<TasksModal {...handlers} />));
+    expect(query('.tasks-detail')).toHaveLength(0);
+    const list = query('.tasks-browser__list')[0] as HTMLElement;
+    list.scrollTop = 123;
+    const card = query('.library-item')[0] as HTMLButtonElement;
+    await act(async () => card.click());
+    expect(query('.tasks-detail')).toHaveLength(1);
+    expect(testWindow.document.activeElement).toBe(query('.tasks-detail')[0]);
+    expect(handlers.onPickTask).not.toHaveBeenCalled();
+    expect(handlers.onOpen).not.toHaveBeenCalled();
+    await act(async () => (query('.tasks-preview-back')[0].parentElement as HTMLElement).click());
+    expect(query('.tasks-detail')).toHaveLength(0);
+    expect(testWindow.document.activeElement).toBe(card);
+    expect(list.scrollTop).toBe(123);
+  });
+  it('does not restore result focus when navigation changes the selected preview', async () => {
+    const initial = { ...initialTasksView(false), selectedTask: `builtin:${LIBRARY[0].id}` };
+    await act(async () => root.render(<TasksModal {...props({ viewState: initial })} />));
+    const input = query('input[aria-label="Поиск по задачнику"]')[0] as HTMLInputElement;
+    await act(async () => {
+      input.focus();
+      root.render(<TasksModal {...props({ viewState: { ...initial, libraryQuery: 'no matching problem', selectedTask: null } })} />);
+    });
+    expect(testWindow.document.activeElement).toBe(input);
+    expect(query('.tasks-detail')).toHaveLength(0);
+  });
+  const publication = (id: string): CatalogDetail => ({ publicationId: id, title: `Problem ${id}`, description: `Condition ${id}`,
+    authorName: 'Teacher', publishedAt: '2026-01-01', taskKind: CURRENT.taskKind, templateId: null, views: 0, status: 'published', payload: CURRENT });
+  const tick = async () => { await act(async () => { await vi.runOnlyPendingTimersAsync(); }); };
+  it('retries only a late-page preview while preserving loaded results and search focus', async () => {
+    vi.useFakeTimers();
+    const oldObserver = Reflect.get(globalThis, 'IntersectionObserver');
+    let reachEnd!: () => void;
+    Reflect.set(globalThis, 'IntersectionObserver', class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) { reachEnd = () => callback([{ isIntersecting: true }]); }
+      observe() {} disconnect() {}
+    });
+    try {
+      const a = publication('a'); const b = publication('b');
+      const listCatalog = vi.fn().mockResolvedValueOnce({ publications: [a], nextCursor: 'page-2' }).mockResolvedValueOnce({ publications: [b], nextCursor: null });
+      const getPublication = vi.fn().mockResolvedValue(b).mockRejectedValueOnce(new Error('Preview failed'));
+      const backend = { listCatalog, getPublication } as unknown as CatalogBackend;
+      await act(async () => root.render(<TasksModal {...props({ catalog: backend, viewState: undefined })} />));
+      await act(async () => (query('.tasks-source button')[1] as HTMLElement).click());
+      await tick();
+      await act(async () => reachEnd());
+      expect(query('.tasks-result')).toHaveLength(2);
+      await act(async () => (query('[data-task-key="publication:b"]')[0] as HTMLElement).click());
+      expect(query('.tasks-detail')[0].textContent).toContain('Preview failed');
+      const retry = query('.tasks-detail button').find((item) => item.textContent === 'Повторить') as HTMLElement;
+      await act(async () => retry.click());
+      expect(query('.tasks-detail h3')[0].textContent).toBe('Problem b');
+      expect(listCatalog).toHaveBeenCalledTimes(2);
+      await act(async () => (query('.tasks-preview-back')[0].parentElement as HTMLElement).click());
+      expect(query('.tasks-result')).toHaveLength(2);
+      expect(testWindow.document.activeElement?.getAttribute('data-task-key')).toBe('publication:b');
+      // A controlled query update models the parent applying search while the old
+      // page remains connected until the request effect clears it.
+      await act(async () => (query('[data-task-key="publication:b"]')[0] as HTMLElement).click());
+      const search = query('input[aria-label="Поиск по задачнику"]')[0] as HTMLInputElement;
+      await act(async () => {
+        search.focus();
+        root.render(<TasksModal {...props({ catalog: backend, viewState: { ...initialTasksView(false), source: 'community', libraryQuery: 'different', selectedTask: null } })} />);
+      });
+      expect(testWindow.document.activeElement).toBe(search);
+
+    } finally { vi.useRealTimers(); Reflect.set(globalThis, 'IntersectionObserver', oldObserver); }
+  });
+  it('does not replace a newer preview when an earlier listing change finishes', async () => {
+    vi.useFakeTimers();
+    try {
+      const a = publication('a'); const b = publication('b');
+      let finish!: (value: CatalogDetail) => void;
+      const backend = {
+        listOwnPublications: vi.fn().mockResolvedValue({ publications: [a, b], nextCursor: null }),
+        getPublication: vi.fn((id: string) => Promise.resolve(id === 'a' ? a : b)),
+        setListed: vi.fn(() => new Promise<CatalogDetail>((resolve) => { finish = resolve; })),
+      } as unknown as CatalogBackend;
+      await act(async () => root.render(<TasksModal {...props({ catalog: backend, signedIn: true })} />));
+      await act(async () => (query('.tasks-workspace > .tasks-tabs button')[2] as HTMLElement).click());
+      await tick();
+      await act(async () => (query('[data-task-key="publication:a"]')[0] as HTMLElement).click());
+      const withdraw = query('.tasks-card-secondary button').find((item) => item.textContent === 'Убрать из задачника') as HTMLElement;
+      await act(async () => withdraw.click());
+      const confirm = query('button').find((item) => item.textContent === 'Убрать из общего списка') as HTMLElement;
+      await act(async () => confirm.click());
+      await act(async () => (query('[data-task-key="publication:b"]')[0] as HTMLElement).click());
+      expect(query('.tasks-detail h3')[0].textContent).toBe('Problem b');
+      await act(async () => finish({ ...a, status: 'withdrawn' }));
+      expect(query('.tasks-detail h3')[0].textContent).toBe('Problem b');
+    } finally { vi.useRealTimers(); }
+  });
+  it('keeps unreadable files separate and never offers an unsafe open', async () => {
+    const broken = { ...envelope('broken'), incompatible: true, payload: { version: 999 } } as unknown as DocumentEnvelope;
+    await act(async () => root.render(<TasksModal {...props({ unreadable: [broken], viewState: { ...initialTasksView(true), mine: 'unreadable' } })} />));
+    const card = query('.tasks-scene-card')[0];
+    expect(card.textContent).toContain('Выгрузить файл');
+    expect(card.textContent).not.toContain('Открыть');
+    expect(query('.tasks-scene-card .tasks-excerpt')).toHaveLength(0);
   });
 });
 

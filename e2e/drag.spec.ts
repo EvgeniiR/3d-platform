@@ -1,5 +1,5 @@
-import { expect, test } from './fixtures';
 import {
+  chooseDrawingTool,
   ON_FACE_SNAPPED,
   SPOT,
   addPointByCoords,
@@ -15,6 +15,7 @@ import {
   vertexInputs,
   waitForScene,
 } from './helpers';
+import { expect, test } from './fixtures';
 
 /**
  * Dragging is checked only here: the raycast against the drag plane and the pointer
@@ -36,11 +37,11 @@ test.beforeEach(async ({ page }) => {
 
 test('a point on a face can be dragged and stays a point on the face', async ({ page }) => {
   await openObjectCatalog(page);
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await clickScene(page, SPOT.faceFree);
   const before = await pointDefs(page).first().textContent();
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const spot = await findPointSpot(page, 'M');
   await dragScene(page, spot, [spot[0] + 0.06, spot[1] - 0.08]);
 
@@ -52,11 +53,11 @@ test('a point on a face can be dragged and stays a point on the face', async ({ 
 
 test('Ctrl+Z returns the point to its former place in one press', async ({ page }) => {
   await openObjectCatalog(page);
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await clickScene(page, SPOT.faceFree);
   const before = await pointDefs(page).first().textContent();
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const spot = await findPointSpot(page, 'M');
   await dragScene(page, spot, [spot[0] + 0.06, spot[1] - 0.08]);
   expect(await pointDefs(page).first().textContent()).not.toBe(before);
@@ -66,7 +67,7 @@ test('Ctrl+Z returns the point to its former place in one press', async ({ page 
 });
 
 test('a vertex moves along grid nodes, and undo returns it', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const before = await coordValues(page);
 
   const spot = await findPointSpot(page, 'A');
@@ -113,7 +114,7 @@ test('the strip under the scene names the reason and restores the figure with on
 });
 
 test('moving along the height is switched on by a button, without a keyboard', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   await page.getByRole('button', { name: 'вверх и вниз' }).click();
   const before = await coordValues(page);
 
@@ -141,7 +142,7 @@ function finite(values: (number | null)[]): number[] {
 }
 
 test('a drag past the canvas edge does not cause an abrupt jump', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('The scene canvas is not drawn');
 
@@ -188,7 +189,7 @@ test('a grazing ray does not start a hidden gesture and explains the refusal', a
   await expect(pointDefs(page)).toHaveCount(1);
   const before = await pointDefs(page).first().textContent();
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   await chooseCameraView(page, 'спереди');
   const spot = await findPointSpot(page, 'M');
   await dragScene(page, spot, [spot[0] + 0.15, spot[1]]);
@@ -209,7 +210,7 @@ test('a grazing ray does not start a hidden gesture and explains the refusal', a
  */
 
 test('Escape in the middle of a gesture returns the point to its place', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('The scene canvas is not drawn');
   const before = await coordValues(page);
@@ -233,7 +234,7 @@ test('Escape in the middle of a gesture returns the point to its place', async (
 });
 
 test('rotating the scene from an empty spot does not move points', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const before = await coordValues(page);
 
   // The canvas corner is surely empty: camera rotation begins there, not a drag.

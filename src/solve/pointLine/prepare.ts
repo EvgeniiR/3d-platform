@@ -26,11 +26,6 @@ export type PointLinePreparation =
       readonly status: 'outside-framework';
       readonly reason: 'method' | 'route' | 'source-mode' | 'closure' | 'configuration' | 'generation-budget';
       readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
-      readonly pending?: {
-        readonly question: PointLineQuestion;
-        readonly snapshot: import('../claim/types').ProofSnapshot;
-        readonly context: import('../claim/types').ProofContext;
-      };
     }
   | { readonly status: 'invalid-input'; readonly reason: 'fields' | 'geometry' | 'point-mismatch' | 'definitions' };
 

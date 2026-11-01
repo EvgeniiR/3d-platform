@@ -1,11 +1,11 @@
-import { type Locator, type Page } from '@playwright/test';
-import { expect, test } from './fixtures';
 import {
+  chooseDrawingTool,
   clickScene,
   exitWalkthrough,
   expectOpenedTask,
   faceSpot,
   openObjectCatalog,
+  openWorkPanel,
   openTaskbookTask,
   openWalkthrough,
   pointCentres,
@@ -13,6 +13,8 @@ import {
   waitForStoredWork,
   walkthroughCard,
 } from './helpers';
+import { type Locator, type Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /**
  * What the teacher draws during the solution walkthrough, and the one way back (D-024, D-099).
@@ -33,7 +35,6 @@ const counter = (page: Page): Locator => card(page).locator('.walkthrough__count
 const changes = (page: Page): Locator => card(page).getByTestId('lesson-changes');
 const offer = (page: Page): Locator => page.getByTestId('walkthrough-offer');
 const strip = (page: Page): Locator => page.locator('.center-status');
-const rail = (page: Page): Locator => page.locator('.toolrail');
 
 /** The walkthrough of the prism task opened at the given step; the answer stays hidden. */
 async function walkTo(page: Page, step: number): Promise<void> {
@@ -51,14 +52,10 @@ async function walkTo(page: Page, step: number): Promise<void> {
 async function drawDiagonal(page: Page): Promise<void> {
   // The spots are asked of the scene as it stands now: the card narrowed the canvas and the camera was fitted again.
   const spots = await pointCentres(page, ['A1', 'B']);
-  await rail(page)
-    .getByRole('button', { name: /^Построить отрезок/ })
-    .click();
+  await chooseDrawingTool(page, /^Построить отрезок/);
   await clickScene(page, spots[0]);
   await clickScene(page, spots[1]);
-  await rail(page)
-    .getByRole('button', { name: /^Выбрать/ })
-    .click();
+  await chooseDrawingTool(page, /^Выбрать/);
 }
 
 /** M moves from a quarter of CC₁ to its middle: a point the task names. */
@@ -73,24 +70,24 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-test('a segment drawn at step 3 leaves the step and the hidden answer, and the card names it', async ({ page }) => {
-  await walkTo(page, 3);
+test('a segment drawn at step 2 leaves the step and the hidden answer, and the card names it', async ({ page }) => {
+  await walkTo(page, 2);
   await expect(changes(page)).toHaveCount(0);
   await drawDiagonal(page);
 
   await expect(changes(page)).toBeVisible();
   await expect(changes(page)).toContainText('Изменено во время разбора');
   await expect(changes(page)).toContainText(/Добавлено: отрезок/);
-  // The class is where it was: step 3, the answer closed, the three rows still there.
-  await expect(counter(page)).toHaveText(/^Шаг 3 из/);
-  await expect(card(page).locator('.steps > li')).toHaveCount(3);
+  // The class is where it was: step 2, the answer closed, the two rows still there.
+  await expect(counter(page)).toHaveText(/^Шаг 2 из/);
+  await expect(card(page).locator('.steps > li')).toHaveCount(2);
   await expect(card(page).locator('.answer__hidden')).toBeVisible();
 
-  // Pressing on goes on from step 3, not from the start.
+  // Pressing on goes on from step 2, not from the start.
   await card(page)
     .getByRole('button', { name: /^Следующий шаг/ })
     .click();
-  await expect(counter(page)).toHaveText(/^Шаг 4 из/);
+  await expect(counter(page)).toHaveText(/^Шаг 3 из/);
 });
 
 test('a point the task names restarts the steps, and the way back returns them with the drawing, undoably', async ({ page }) => {
@@ -100,6 +97,7 @@ test('a point the task names restarts the steps, and the way back returns them w
   await expect(counter(page)).toHaveText(/^Шаг 3 из/);
 
   await moveM(page);
+  await openWorkPanel(page, 'solution');
   // M is a point of the question: the steps begin again, the answer is closed, and the card says what moved.
   await expect(counter(page)).toHaveText(/^Шагов: \d+$/);
   await expect(card(page).locator('.steps')).toHaveCount(0);
@@ -127,13 +125,9 @@ test('a point the task names restarts the steps, and the way back returns them w
 
 test('a point placed on a face at step 2 is drawing as well', async ({ page }) => {
   await walkTo(page, 2);
-  await rail(page)
-    .getByRole('button', { name: /^Поставить точку/ })
-    .click();
+  await chooseDrawingTool(page, /^Поставить точку/);
   await clickScene(page, await faceSpot(page));
-  await rail(page)
-    .getByRole('button', { name: /^Выбрать/ })
-    .click();
+  await chooseDrawingTool(page, /^Выбрать/);
   await expect(changes(page)).toContainText(/Добавлено: точка/);
   await expect(counter(page)).toHaveText(/^Шаг 2 из/);
   await expect(card(page).locator('.answer__hidden')).toBeVisible();
@@ -187,12 +181,8 @@ test('an unchanged drawing leaves no row on the card and no offer on the strip',
   await walkTo(page, 2);
   await expect(changes(page)).toHaveCount(0);
   // A look at the figure and a switch of the view change nothing of the lesson.
-  await rail(page)
-    .getByRole('button', { name: /^Поставить точку/ })
-    .click();
-  await rail(page)
-    .getByRole('button', { name: /^Выбрать/ })
-    .click();
+  await chooseDrawingTool(page, /^Поставить точку/);
+  await chooseDrawingTool(page, /^Выбрать/);
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await page.getByRole('button', { name: 'Фигура', exact: true }).click();
   await expect(changes(page)).toHaveCount(0);
@@ -209,9 +199,9 @@ test('a reload leaves neither the row nor the offer: the start of a walkthrough 
   await page.reload();
   await page.waitForSelector('.viewport canvas');
   await expectOpenedTask(page, PRISM);
-  await expect(card(page)).toHaveCount(0);
+  await expect(card(page)).toBeVisible();
+  await expect(changes(page)).toHaveCount(0);
   await expect(offer(page)).toHaveCount(0);
-  await expect(page.getByTestId('walkthrough-hint')).toBeVisible();
   // The segment itself is saved with the drawing, like any other.
   await openObjectCatalog(page);
   await expect(page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row')).toHaveCount(1);

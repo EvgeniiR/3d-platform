@@ -177,7 +177,8 @@ describe('the viewpoint of a solution step', () => {
             expect(aim && inPlane(aim, slots.plane), `${where}: aimed in the plane`).toBe(true);
             break;
           case 'distance-point-line':
-            if (view.trueShape && drawsItsPlane(step)) {
+            // A true-shape view across the distance triangle may also label a point off its plane; the triangle itself must lie in it.
+            if (view.trueShape) {
               expect(
                 [slots.point[0], ...slots.line].every((point) => perpendicular(vSub(point.position, view.plane.through), view.direction)),
                 `${where}: the distance triangle contains the point and target line`,
@@ -222,7 +223,7 @@ describe('the viewpoint of a solution step', () => {
             !showsTaskFigure &&
             view.trueShape &&
             ((planeTask && (method === 'synthetic' || method === 'traces' || drawsItsPlane(step))) ||
-              (task.kind === 'distance-point-line' && drawsItsPlane(step))) &&
+              task.kind === 'distance-point-line') &&
             figuresAcross(step.cues, view.direction).some((points) =>
               points.every((point) => perpendicular(vSub(point, view.plane.through), view.direction)),
             );

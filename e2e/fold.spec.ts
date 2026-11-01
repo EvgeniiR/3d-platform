@@ -1,6 +1,7 @@
-import { expect, test } from './fixtures';
-import { FOLD_VIEW_MIN_NORMAL_SHARE } from '../src/geometry/foldView';
 import {
+  chooseDrawingTool,
+  closeDrawingTools,
+  drawingTools,
   SPOT,
   canvas,
   clickScene,
@@ -12,6 +13,8 @@ import {
   pointLabelAnchors,
   waitForScene,
 } from './helpers';
+import { expect, test } from './fixtures';
+import { FOLD_VIEW_MIN_NORMAL_SHARE } from '../src/geometry/foldView';
 
 /**
  * Folding a figure into a net. Checks what the module does not see: that the scene
@@ -23,6 +26,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
   await openObjectCatalog(page);
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
 });
 
 function slider(page: import('@playwright/test').Page) {
@@ -34,27 +38,28 @@ function slider(page: import('@playwright/test').Page) {
  * permanent place under the scene any more. It is opened by a rail button.
  */
 async function openFold(page: import('@playwright/test').Page): Promise<void> {
-  await page.getByRole('button', { name: 'Разложить' }).click();
+  await chooseDrawingTool(page, /^Разложить/);
   await expect(slider(page)).toBeVisible();
 }
 
 test('the button unfolds the figure and folds it back', async ({ page }) => {
-  const button = page.getByRole('button', { name: 'Разложить' });
   await expect(slider(page)).toBeHidden();
 
-  await button.click();
+  await chooseDrawingTool(page, /^Разложить/);
   // The motion takes about a second and a half and ends with full unfolding.
-  await expect(page.getByRole('button', { name: 'Сложить' })).toBeVisible({ timeout: 5000 });
+  await expect((await drawingTools(page)).getByRole('button', { name: /^Сложить/ })).toBeVisible({ timeout: 5000 });
+  await closeDrawingTools(page);
   await expect(slider(page)).toHaveValue('100');
   await expect(canvas(page)).toBeVisible();
 
-  await page.getByRole('button', { name: 'Сложить' }).click();
-  await expect(page.getByRole('button', { name: 'Разложить' })).toBeVisible({ timeout: 5000 });
+  await chooseDrawingTool(page, /^Сложить/);
+  await expect((await drawingTools(page)).getByRole('button', { name: /^Разложить/ })).toBeVisible({ timeout: 5000 });
+  await closeDrawingTools(page);
   await expect(slider(page)).toHaveValue('0');
 });
 
 test('no points are placed on an unfolded figure', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await openFold(page);
   await slider(page).fill('100');
 
@@ -64,17 +69,17 @@ test('no points are placed on an unfolded figure', async ({ page }) => {
 });
 
 test('any mode folds the figure back', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await openFold(page);
   await slider(page).fill('100');
   await expect(slider(page)).toHaveValue('100');
 
   // A teacher at the board must not guess why it stopped working: took up a
   // tool — the figure folded itself, and the display closed together with it.
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   await expect(slider(page)).toBeHidden();
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await clickScene(page, SPOT.faceFree);
   await expect(pointDefs(page)).toHaveCount(1);
 });
@@ -130,7 +135,8 @@ test('a cone unfolds through intermediate states into its existing net', async (
   await openFigureEditor(page);
   await page.getByLabel('Заготовка фигуры').selectOption('cone');
 
-  await expect(page.getByRole('button', { name: 'Разложить' })).toBeVisible();
+  await expect((await drawingTools(page)).getByRole('button', { name: /^Разложить/ })).toBeVisible();
+  await closeDrawingTools(page);
   await openFold(page);
   await slider(page).fill('10');
   await expect(slider(page)).toHaveValue('10');
@@ -161,7 +167,8 @@ test('a cone unfolds through intermediate states into its existing net', async (
   if (!almostFinalApex) throw new Error('The almost-final cone apex label is not visible');
 
   await slider(page).fill('100');
-  await expect(page.getByRole('button', { name: 'Сложить' })).toBeVisible();
+  await expect((await drawingTools(page)).getByRole('button', { name: /^Сложить/ })).toBeVisible();
+  await closeDrawingTools(page);
   await expect(slider(page)).toHaveValue('100');
   await expect(canvas(page)).toHaveAttribute('data-fold-sheet-normal-share', /.+/);
   await nextFrames(page);
@@ -182,7 +189,7 @@ test('front and side views frame the final cone net above an edge-on angle', asy
 
   for (const view of ['спереди', 'сбоку']) {
     await chooseCameraView(page, view);
-    await page.getByRole('button', { name: 'Разложить' }).click();
+    await chooseDrawingTool(page, /^Разложить/);
     await expect(slider(page)).toBeVisible();
     await slider(page).fill('100');
     await expect
@@ -204,6 +211,7 @@ test('replacing an unfolding cone with a sphere closes the fold lifecycle', asyn
   await openFigureEditor(page);
   await page.getByLabel('Заготовка фигуры').selectOption('sphere');
   await expect(slider(page)).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Разложить' })).toHaveCount(0);
+  await expect((await drawingTools(page)).getByRole('button', { name: /^Разложить/ })).toHaveCount(0);
+  await closeDrawingTools(page);
   await expect(canvas(page)).toBeVisible();
 });

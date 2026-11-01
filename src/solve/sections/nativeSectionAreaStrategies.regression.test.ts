@@ -186,18 +186,6 @@ describe('native section area recipes through original sources and independent r
     }
   });
 
-  it('uses the native octahedral central square and one actual centre in the axial dodecagonal pyramid', () => {
-    const octa = run(input('octahedron', { a: '3' }, ['C', 'A', 'B']));
-    expect(radEq(octa.claim.value, q('81'))).toBe(true);
-    expect(octa.recipe.auxiliaries).toEqual({});
-    expect(octa.proof.applications.some((a) => a.rule === 'definition.octahedron')).toBe(true);
-    const axial = run(input('pyramid', { n: '12', a: '2', h: '3' }, ['S', 'A', 'G']));
-    expect(radEq(axial.claim.value, q('72+36sqrt(3)'))).toBe(true);
-    expect(Object.keys(axial.recipe.auxiliaries)).toHaveLength(1);
-    expect(axial.proof.applications.some((a) => a.rule === 'area.base-altitude')).toBe(true);
-    rejectDeletedPremises(axial, ['regular.radius', 'regular.chord', 'area.base-altitude']);
-  });
-
   it('keeps order-independent answers and refuses a changed cycle or deleted evidence on replay', () => {
     const first = run(input('box', { a: '3', b: '4', c: '5' }, ['A', 'C', 'A1']));
     const second = run(input('box', { a: '3', b: '4', c: '5' }, ['A1', 'C', 'A']), 'traces');

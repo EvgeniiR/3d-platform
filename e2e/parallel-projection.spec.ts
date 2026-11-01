@@ -1,6 +1,8 @@
-import { type Page } from '@playwright/test';
-import { expect, test } from './fixtures';
 import {
+  chooseDrawingTool,
+  closeDrawingTools,
+  drawingTools,
+  openConstructionForm,
   addPointByCoords,
   canvas,
   chooseCameraView,
@@ -20,6 +22,8 @@ import {
   waitForScene,
   waitForStoredWork,
 } from './helpers';
+import { type Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /**
  * The drawing convention of the 3D scene: perspective, or the parallel projection the
@@ -199,19 +203,19 @@ test('parallel projection picks vertices, faces, points and round solids as pers
   await setParallelProjection(page, true);
 
   // A face: the preview promises a point on it, and a press places one.
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   const spot = await faceSpot(page);
   await clickScene(page, spot);
   await expect(pointDefs(page)).toHaveCount(1);
 
   // A point dragged along its face stays on it.
   const before = await pointDefs(page).first().textContent();
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const [moving] = await pointCentres(page, ['M']);
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   await dragScene(page, moving, [moving[0] + 0.06, moving[1] - 0.05]);
   expect(await pointDefs(page).first().textContent()).not.toBe(before);
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
 
   // A vertex: a press names it.
   const [b1] = await pointCentres(page, ['B1']);
@@ -233,7 +237,7 @@ test('a round solid is picked by its silhouette in parallel projection', async (
   await openFigureEditor(page);
   await page.getByLabel('Заготовка фигуры').selectOption('cylinder');
   await setParallelProjection(page, true);
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('The scene canvas is not visible');
   let outline: [number, number] | null = null;
@@ -243,7 +247,7 @@ test('a round solid is picked by its silhouette in parallel projection', async (
     if (await canvas(page).getAttribute('data-hovered-body-surface')) outline = [fx, 0.5];
   }
   if (!outline) throw new Error('The silhouette of the cylinder was not found');
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
   await clickScene(page, outline);
   await expect(page.locator('.column--left .object-inspector')).toHaveAttribute('data-inspects', 'body');
 });
@@ -251,7 +255,7 @@ test('a round solid is picked by its silhouette in parallel projection', async (
 test('a section is picked by its fill in parallel projection', async ({ page }) => {
   await setParallelProjection(page, true);
   await page.locator('.column--left').getByRole('button', { name: 'Добавить построение', exact: true }).click();
-  await page.locator('.add-object-panel').getByRole('button', { name: 'Сечение', exact: true }).click();
+  await openConstructionForm(page, 'section');
   await page.getByLabel('1-я точка секущей плоскости').selectOption('A');
   await page.getByLabel('2-я точка секущей плоскости').selectOption('B');
   await page.getByLabel('3-я точка секущей плоскости').selectOption('C1');
@@ -269,12 +273,15 @@ test('a section is picked by its fill in parallel projection', async ({ page }) 
 test('folding and unfolding the figure leaves the parallel drawing where it was', async ({ page }) => {
   await openObjectCatalog(page);
   await setParallelProjection(page, true);
+  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   const before = await settledAnchors(page);
 
-  await page.getByRole('button', { name: 'Разложить' }).click();
-  await expect(page.getByRole('button', { name: 'Сложить' })).toBeVisible();
-  await page.getByRole('button', { name: 'Сложить' }).click();
-  await expect(page.getByRole('button', { name: 'Разложить' })).toBeVisible();
+  await chooseDrawingTool(page, /^Разложить/);
+  await expect((await drawingTools(page)).getByRole('button', { name: /^Сложить/ })).toBeVisible();
+  await closeDrawingTools(page);
+  await chooseDrawingTool(page, /^Сложить/);
+  await expect((await drawingTools(page)).getByRole('button', { name: /^Разложить/ })).toBeVisible();
+  await closeDrawingTools(page);
   await expect(page.getByLabel('Степень раскрытия фигуры')).toHaveValue('0');
 
   const after = await settledAnchors(page);

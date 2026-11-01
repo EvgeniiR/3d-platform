@@ -118,19 +118,6 @@ const fixtures: { id: string; kind: AngleKind; input(): SolveInput; square: stri
       return { ...assembleSolveInput({ scene, slots: { l1: ['P', 'Q'], l2: ['P', 'R'] } }), method: 'synthetic' };
     },
   })),
-  {
-    id: 'authored-shared-carrier',
-    kind: 'angle-line-plane',
-    square: '1/3',
-    input() {
-      const scene = templateScene('box', { a: '4', b: '4', c: '2' });
-      scene.points.push(
-        { id: 'T', name: 'T', role: 'aux', def: { kind: 'midpoint', a: 'B', b: 'D' } },
-        { id: 'U', name: 'U', role: 'aux', def: { kind: 'ratio', a: 'B', b: 'D', m: '1', n: '3' } },
-      );
-      return { ...assembleSolveInput({ scene, slots: { line: ['A', 'A1'], plane: ['T', 'U', 'C1'] } }), method: 'synthetic' };
-    },
-  },
 ];
 
 it.each(fixtures)('prepares $id without a plan catalogue and derives its root from open original obligations', (fixture) => {

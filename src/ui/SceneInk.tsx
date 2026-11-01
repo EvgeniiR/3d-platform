@@ -128,7 +128,10 @@ export interface NotesToolbarProps {
   controller: RefObject<NotesController | null>;
 }
 
-export type NotesCommand = { kind: 'tool'; tool: InkTool } | { kind: 'undo' | 'redo' | 'clear' | 'close' | 'suspend' };
+export type NotesCommand =
+  | { kind: 'tool'; tool: InkTool }
+  | { kind: 'text-background'; enabled: boolean }
+  | { kind: 'undo' | 'redo' | 'clear' | 'close' | 'suspend' };
 export interface NotesController {
   run: (command: NotesCommand) => boolean;
 }
@@ -237,6 +240,16 @@ export function NotesToolbar({ session, controller }: NotesToolbarProps) {
           </NotesButton>
         ))}
       </div>
+      {session.tool === 'text' || history.present.some((item) => item.kind === 'text') ? (
+        <NotesButton
+          className="btn hit-target btn--default scene-ink__background"
+          aria-pressed={session.textBackground}
+          onClick={() => controller.current?.run({ kind: 'text-background', enabled: !session.textBackground })}
+        >
+          <span aria-hidden="true">{session.textBackground ? '☑' : '☐'}</span>
+          {tr('Фон текста')}
+        </NotesButton>
+      ) : null}
       <div className="scene-ink__history">
         <NotesButton disabled={!history.past.length} onClick={() => controller.current?.run({ kind: 'undo' })}>
           {tr('Отменить')}
@@ -488,6 +501,10 @@ export function SceneInk({
   };
 
   const runCommand = (command: NotesCommand): boolean => {
+    if (command.kind === 'text-background') {
+      onChange((current) => ({ ...current, textBackground: command.enabled }));
+      return true;
+    }
     if (command.kind === 'suspend') {
       cancelGesture();
       setEditor(null);
@@ -656,7 +673,10 @@ export function SceneInk({
       : null;
   const toolHint = editor ? tr('Введите текст и нажмите «Готово».') : NOTE_TOOLS.find((entry) => entry.kind === session.tool)?.hint;
   return (
-    <div className={`scene-ink ${session.editing ? 'scene-ink--editing' : 'scene-ink--passive'}`} aria-hidden={!session.editing}>
+    <div
+      className={`scene-ink ${session.editing ? 'scene-ink--editing' : 'scene-ink--passive'}${session.textBackground ? ' scene-ink--text-background' : ''}`}
+      aria-hidden={!session.editing}
+    >
       <div
         ref={stage}
         className={`scene-ink__stage scene-ink__stage--${session.tool}`}

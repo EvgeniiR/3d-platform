@@ -24,7 +24,19 @@ async function render(
   options: readonly SolutionMethodOption[],
   method: SolutionMethod,
   extra: Partial<
-    Pick<MethodChooserProps, 'status' | 'ready' | 'reason' | 'onChange' | 'selectedArgument' | 'onAutomatic' | 'formulaOnly'>
+    Pick<
+      MethodChooserProps,
+      | 'status'
+      | 'ready'
+      | 'reason'
+      | 'onChange'
+      | 'selectedArgument'
+      | 'onAutomatic'
+      | 'formulaOnly'
+      | 'authoring'
+      | 'routeLabel'
+      | 'routeFallback'
+    >
   > = {},
 ): Promise<HTMLElement> {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
@@ -37,6 +49,7 @@ async function render(
     root!.render(
       <MethodChooser
         method={method}
+        authoring={extra.authoring}
         options={options}
         ready={extra.ready ?? true}
         status={extra.status}
@@ -45,7 +58,8 @@ async function render(
         onChange={extra.onChange ?? (() => undefined)}
         selectedArgument={extra.selectedArgument}
         onAutomatic={extra.onAutomatic}
-        routeFallback={false}
+        routeFallback={extra.routeFallback ?? false}
+        routeLabel={extra.routeLabel}
         onRoute={() => undefined}
       />,
     );
@@ -53,7 +67,7 @@ async function render(
   return host;
 }
 
-const opener = (node: HTMLElement) => [...node.querySelectorAll('button')].find((button) => button.textContent?.startsWith('Сменить'))!;
+const opener = (node: HTMLElement) => node.querySelector<HTMLButtonElement>('.method-line__choice')!;
 const radios = (node: HTMLElement) => [...node.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
 
 describe('the method list is one radio per method', () => {
@@ -69,11 +83,17 @@ describe('the method list is one radio per method', () => {
     expect(onChange).toHaveBeenCalledWith('coordinate');
   });
 
-  it('names the method in a line, and shows no list until “Change” is pressed', async () => {
+  it('uses the current method as one labelled outlined disclosure', async () => {
     const task = LIBRARY.find((entry) => entry.kind === 'angle-lines')!;
     const options = getMethodOptions(task.kind, libraryInput(task).input);
     const node = await render(options, 'coordinate');
-    expect(node.querySelector('.method-line')?.textContent).toContain('Метод решения:');
+    expect(opener(node).getAttribute('aria-label')).toBe(
+      `Метод решения: ${options.find((option) => option.method === 'coordinate')!.label}`,
+    );
+    expect(opener(node).classList.contains('btn--ghost')).toBe(false);
+    expect(opener(node).querySelector('.method-line__label')?.textContent).toBe('Метод решения:');
+    expect(node.querySelectorAll('.method-line button')).toHaveLength(1);
+    expect(node.querySelector('.method-line')?.textContent).not.toContain('Сменить');
     expect(node.querySelector('.method-line strong')?.textContent).toBe(options.find((option) => option.method === 'coordinate')!.label);
     expect(radios(node)).toHaveLength(0);
     expect(opener(node).getAttribute('aria-expanded')).toBe('false');
@@ -171,3 +191,60 @@ it('offers an explicit automatic choice even when a retained argument has a form
     expect(node.querySelector('.method-body')).toBeNull();
   }
 });
+
+it('keeps the authoring method, availability and selected route visible before explicit method change', async () => {
+  const options = (['synthetic', 'coordinate'] as const).map((method) => ({ ...getSolutionMethodSpec(method), available: true }));
+  const onChange = vi.fn();
+  const node = await render(options, 'synthetic', {
+    authoring: true,
+    onChange,
+    routeLabel: 'Teacher-selected construction',
+    routeFallback: true,
+  });
+  expect(radios(node)).toHaveLength(0);
+  expect(opener(node).textContent).toContain('Сменить метод');
+  expect(node.querySelector('.method-line__status')?.textContent).toBe('Метод доступен.');
+  expect(node.querySelector('.method-line__route')?.textContent).toBe('Teacher-selected construction');
+  expect(node.querySelector('.route-choice__fallback')?.textContent).toContain('ход по умолчанию');
+  expect(onChange).not.toHaveBeenCalled();
+  await act(async () => opener(node).click());
+  expect(radios(node)).toHaveLength(options.length);
+  expect(node.querySelector('.method-options')?.textContent).toContain(options[1].description);
+  await act(async () => radios(node)[1].click());
+  expect(onChange).toHaveBeenCalledWith('coordinate');
+  expect(radios(node)).toHaveLength(0);
+  expect(document.activeElement).toBe(opener(node));
+});
+
+it.each(['pending', 'error', 'incomplete', 'refused'] as const)(
+  'keeps current authoring %s feedback visible while choices are closed',
+  async (condition) => {
+    const options = [{ ...getSolutionMethodSpec('synthetic'), available: false, reason: 'Exact current refusal' }];
+    const node = await render(options, 'synthetic', {
+      authoring: true,
+      status: condition === 'pending' || condition === 'error' ? condition : undefined,
+      ready: condition !== 'incomplete',
+      reason: condition === 'refused' ? options[0].reason : null,
+    });
+    expect(radios(node)).toHaveLength(0);
+    expect(node.textContent).toContain(
+      condition === 'pending'
+        ? 'Проверяем метод…'
+        : condition === 'error'
+          ? 'Не удалось проверить метод.'
+          : condition === 'incomplete'
+            ? 'Доступность метода проверяется после заполнения данных.'
+            : 'Exact current refusal',
+    );
+    await act(async () => opener(node).click());
+    if (condition === 'refused') expect(radios(node)[0].disabled).toBe(true);
+    else expect(radios(node)[0].disabled).toBe(false);
+    const radio = radios(node)[0];
+    await act(async () => {
+      radio.focus();
+      radio.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(radios(node)).toHaveLength(0);
+    expect(document.activeElement).toBe(opener(node));
+  },
+);

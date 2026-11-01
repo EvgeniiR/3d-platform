@@ -60,7 +60,11 @@ async function renderPanel(state: AppState, dispatched: Action[]): Promise<HTMLE
 function withParallelPlane(): AppState {
   const start = reducer(createInitialState(), { type: 'set-task-kind', kind: 'section' });
   const id = (name: string) => start.scene.points.find((point) => point.name === name)?.id ?? '';
-  return { ...start, slots: { ...start.slots, plane: { refs: ['A', 'B', 'C', 'C1'].map(id), form: 'parallel-line' } } };
+  return {
+    ...start,
+    statement: { mode: 'plain', text: 'Teacher-authored condition', edited: true },
+    slots: { ...start.slots, plane: { refs: ['A', 'B', 'C', 'C1'].map(id), form: 'parallel-line' } },
+  };
 }
 
 describe('the plane field in the task panel', () => {
@@ -91,7 +95,10 @@ describe('the plane field in the task panel', () => {
   it('keeps three-point chips and the counter for a plane through points', async () => {
     const start = reducer(createInitialState(), { type: 'set-task-kind', kind: 'section' });
     const ids = ['A', 'B', 'C'].map((name) => start.scene.points.find((point) => point.name === name)!.id);
-    const view = await renderPanel({ ...start, slots: { ...start.slots, plane: ids } }, []);
+    const view = await renderPanel(
+      { ...start, statement: { mode: 'plain', text: 'Teacher-authored condition', edited: true }, slots: { ...start.slots, plane: ids } },
+      [],
+    );
     const slot = view.querySelector('.slot__chips')!.closest('.slot')!;
     expect(slot.querySelectorAll('.chip')).toHaveLength(3);
     expect(slot.querySelector('.slot__count')?.textContent).toBe('3/3');

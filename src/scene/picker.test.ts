@@ -22,7 +22,7 @@ const figure = {
   bodies: [],
 } as unknown as RenderFigure;
 
-function setup(options: { folded?: boolean; fill?: boolean; shell?: boolean; cut?: boolean } = {}) {
+function setup(options: { folded?: boolean; fill?: boolean; shell?: boolean; cut?: boolean; faceIds?: string[] } = {}) {
   const camera = new THREE.PerspectiveCamera(40, WIDTH / HEIGHT, 0.1, 100);
   camera.position.set(1, -4, 5);
   camera.lookAt(1, 1, 0);
@@ -43,7 +43,7 @@ function setup(options: { folded?: boolean; fill?: boolean; shell?: boolean; cut
     mesh.updateMatrixWorld();
     pickGroup.add(mesh);
   };
-  if (options.shell) area({ kind: 'polyhedron', id: 'oct' }, -1);
+  if (options.shell) area({ kind: 'polyhedron', id: 'oct', ...(options.faceIds ? { ids: options.faceIds } : {}) }, -1);
   if (options.cut) area({ kind: 'section', id: 'cut', area: true }, 0.5);
   const picker = new ScenePicker({
     element,
@@ -108,6 +108,24 @@ describe('ScenePicker', () => {
     const off = setup({ shell: true, fill: false });
     expect(off.picker.pick(off.screen(1, 1.2), ['polyhedron'])).toBeNull();
     expect(off.picker.pick(off.screen(1, 1.2), ANY_PICK)).toBeNull();
+  });
+
+  it('selects an inner face ahead of the translucent figure throughout its interior and retains whole-body captures', () => {
+    const ids = ['P', 'Q', 'R', 'T'];
+    const on = setup({ shell: true, faceIds: ids });
+    for (const x of [0.4, 0.8, 1.2, 1.6])
+      for (const y of [0.6, 1, 1.4, 1.8]) {
+        expect(on.picker.pick(on.screen(x, y), ['polyhedron-face', 'polyhedron', 'face'])).toMatchObject({
+          kind: 'polyhedron-face',
+          polyhedronId: 'oct',
+          pointIds: ids,
+        });
+        expect(on.picker.pick(on.screen(x, y), ['polyhedron', 'face'])).toMatchObject({ kind: 'polyhedron', id: 'oct' });
+      }
+    const off = setup({ shell: true, faceIds: ids, fill: false });
+    expect(off.picker.pick(off.screen(1, 1.2), ANY_PICK)).toBeNull();
+    const hidden = setup();
+    expect(hidden.picker.pick(hidden.screen(1, 1.2), ['polyhedron-face', 'face'])).toMatchObject({ kind: 'face' });
   });
 
   it('lets a section fill in front of it win, and a line over it stay a line', () => {

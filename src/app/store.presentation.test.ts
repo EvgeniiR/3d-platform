@@ -185,8 +185,9 @@ describe('showing preparation', () => {
       { type: 'solve' },
     );
 
-    const flagged = reducer(solved, { type: 'set-flag', key: 'grid', value: false });
-    expect(flagged.presentation.flags.grid).toBe(false);
+    expect(solved.presentation.flags.grid).toBe(false);
+    const flagged = reducer(solved, { type: 'set-flag', key: 'grid', value: true });
+    expect(flagged.presentation.flags.grid).toBe(true);
     // Autosave must notice it…
     expect(flagged.revision).toBe(solved.revision + 1);
     // …while undo must not: switching the grid does not mean solving the task differently.

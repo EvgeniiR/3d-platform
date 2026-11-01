@@ -1,3 +1,4 @@
+import { openTaskFields } from './helpers';
 import { mkdirSync } from 'node:fs';
 import { test, expect } from './fixtures';
 import { createInitialState, reducer, toDocumentState } from '../src/app/store';
@@ -26,6 +27,7 @@ for (const profile of ['desktop', 'touch'] as const) {
         await waitForScene(page);
         await openFigureEditor(page);
         await page.getByLabel('Заготовка фигуры').selectOption(body);
+        await openTaskFields(page);
         await page.getByLabel('Что найти', { exact: true }).selectOption('solid-volume');
         await openObjectCatalog(page);
         const name = body === 'cylinder' ? 'O₁' : 'S';
@@ -83,6 +85,7 @@ test.describe('selected round-body dimensions', () => {
       await expect(page.getByLabel(label, { exact: true })).toHaveValue(kind === 'cone' ? '5' : '10');
       await expect(page.getByLabel('Высота', { exact: true })).toHaveCount(0);
       await expect(page.getByLabel('Радиус основания', { exact: true })).toHaveCount(0);
+      await openTaskFields(page);
       await page.getByLabel('Что найти', { exact: true }).selectOption('solid-volume');
       await waitForStoredWork(page);
       await page.reload();

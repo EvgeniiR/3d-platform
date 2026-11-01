@@ -1,3 +1,4 @@
+import { openWorkPanel } from './helpers';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import katex from 'katex';
@@ -63,8 +64,7 @@ async function importState(page: Page, state: AppState, name: string) {
   if (await confirm.isVisible()) await confirm.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(confirm).toBeHidden();
   await expect(currentTitle).toHaveValue(title);
-  const drawer = page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true });
-  if ((await drawer.isVisible()) && (await drawer.getAttribute('aria-expanded')) !== 'true') await drawer.click();
+  await openWorkPanel(page, 'problem');
   await expect(walkthroughEntry(page)).toBeVisible();
 }
 async function shot(page: Page, name: string) {

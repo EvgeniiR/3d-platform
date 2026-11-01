@@ -9,6 +9,7 @@ import { createArgumentOperation } from './operation';
 import { parseArgumentIntent, argumentIntentIdentity } from './codec';
 import type { StoredArgumentIntent } from './types';
 import { proofSemanticSignature } from '../claim/proofQuality';
+import { stableKey } from '../claim/identity';
 import * as search from '../planning/incrementalSearch';
 
 type Mutable<T> = T extends readonly (infer Item)[]
@@ -179,8 +180,11 @@ it('captures only the selected definition closure when later independent arena w
   if (first.status !== 'ready' || second.status !== 'ready') throw Error('Selected closure capture refused');
   expect(Object.values(later.published.diagnostics.snapshot!.points).filter((point) => point.origin === 'auxiliary')).toHaveLength(2);
   expect(second.intent.owner.auxiliaries).toHaveLength(1);
-  expect(second.intent).toEqual(first.intent);
-  expect(second.publication.solution).toEqual(first.publication.solution);
+  // The order of independent siblings follows each checked proof, which depends on the snapshot; the closure itself does not.
+  const closure = (intent: typeof first.intent) => intent.nodes.map((node) => stableKey({ rule: node.rule, binding: node.binding })).sort();
+  expect(closure(second.intent)).toEqual(closure(first.intent));
+  expect(second.intent.owner.auxiliaries).toEqual(first.intent.owner.auxiliaries);
+  expect(second.publication.solution.answerTex).toBe(first.publication.solution.answerTex);
 });
 
 it('keeps a selected mathematical witness when a teacher rename reserves its former auxiliary alias', () => {

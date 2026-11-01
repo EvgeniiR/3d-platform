@@ -7,6 +7,7 @@ import { defaultParams, getTemplate } from '../model/templates';
 import {
   baseExists,
   bodyHitAt,
+  polyhedronFaceHitAt,
   defaultBase,
   flatToSpace,
   hitAt,
@@ -542,6 +543,30 @@ describe('the sides of a polyhedron on points in the projection', () => {
     };
   }
 
+  it('picks the owning inner face by ray depth across viewing directions and interior points', () => {
+    const input = withOctahedron();
+    for (const direction of [v3int(3, 2, 1), v3int(-2, 1, 4), v3int(1, -3, 2), v3int(-3, -2, 1)]) {
+      const drawing = project(input, { kind: 'direction', direction, through: v3int(3, 3, 3) });
+      for (const face of drawing.polyhedra[0].faces.filter((face) => face.front)) {
+        for (const weights of [
+          [1 / 3, 1 / 3, 1 / 3],
+          [0.2, 0.3, 0.5],
+          [0.6, 0.2, 0.2],
+          [0.1, 0.7, 0.2],
+        ]) {
+          const at: [number, number] = [0, 0];
+          face.at.forEach((point, i) => {
+            at[0] += weights[i] * point[0];
+            at[1] += weights[i] * point[1];
+          });
+          const picked = polyhedronFaceHitAt(drawing, at);
+          expect(picked?.id).toBe('oct');
+          expect(picked?.ids.slice().sort()).toEqual(face.ids.slice().sort());
+        }
+      }
+    }
+  });
+
   it('flattens every face of the polyhedron into the drawing frame, with its fill', () => {
     const input = withOctahedron();
     const filled: ProjectionInput = { ...input, polyhedra: input.polyhedra?.map((shell) => ({ ...shell, fill: 0x123456 })) };
@@ -552,7 +577,9 @@ describe('the sides of a polyhedron on points in the projection', () => {
     expect(flat.fill).toBe(0x123456);
     expect(flat.faces).toHaveLength(8);
     filled.polyhedra?.[0].faces.forEach((face, index) => {
-      face.corners.forEach((corner, place) => expect(flat.faces[index][place]).toEqual(spaceToFlat(projection, corner)));
+      expect(flat.faces[index].ids).toEqual(face.ids);
+      expect(Number.isFinite(flat.faces[index].depth)).toBe(true);
+      face.corners.forEach((corner, place) => expect(flat.faces[index].at[place]).toEqual(spaceToFlat(projection, corner)));
     });
     expect(project(input, { kind: 'direction', direction: v3int(3, 2, 1), through: v3int(3, 3, 3) }).polyhedra[0].fill).toBeUndefined();
     expect(

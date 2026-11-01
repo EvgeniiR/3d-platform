@@ -22,7 +22,7 @@ import { ratioFieldsStatus } from './ratioFields';
 import type { InspectorContext } from './inspectorContext';
 
 export function inspectPoint(ctx: InspectorContext, selection: Extract<SceneObjectSelection, { kind: 'point' }>): ReactNode {
-  const { props, scene, main, appearance, removals, title, shell, unavailable } = ctx;
+  const { props, scene, main, furtherActions, appearance, removals, title, shell, unavailable } = ctx;
   const { state, dispatch, onSelect } = props;
   const point = scene.points.find((candidate) => candidate.id === selection.id);
   if (!point) return unavailable;
@@ -36,6 +36,16 @@ export function inspectPoint(ctx: InspectorContext, selection: Extract<SceneObje
   return shell(
     title,
     <>
+      <Field label={tr('Имя')}>
+        {/* ASCII here for the same reason as in the vertex table: this box holds the
+              stored name and is typed into. */}
+        <TextInput
+          value={point.name}
+          onChange={(name) => dispatch({ type: 'rename-point', id: point.id, name })}
+          ariaLabel={tr('Имя точки {{0}}', [point.name])}
+        />
+      </Field>
+      <PointEditor point={point} scene={scene} scale={state.scale} dispatch={dispatch} />
       <MeasurementList measurements={resolved?.position ? pointMeasures(resolved.position, state.scale) : []} />
       {/* A point given by coordinates is described by the row above and the fields below; the
             one word «координаты» would only repeat them. */}
@@ -57,16 +67,9 @@ export function inspectPoint(ctx: InspectorContext, selection: Extract<SceneObje
           {trRich('Точка вышла за пределы {{0}}. Продолжите прямую, чтобы она дошла до точки.', [unreachedLinePhrase(scene, line)])}
         </Callout>
       ))}
-      <Field label={tr('Имя')}>
-        {/* ASCII here for the same reason as in the vertex table: this box holds the
-              stored name and is typed into. */}
-        <TextInput
-          value={point.name}
-          onChange={(name) => dispatch({ type: 'rename-point', id: point.id, name })}
-          ariaLabel={tr('Имя точки {{0}}', [point.name])}
-        />
-      </Field>
-      <PointEditor point={point} scene={scene} scale={state.scale} dispatch={dispatch} />
+      {main}
+      {furtherActions}
+      {appearance()}
       {anchored.length > 0 ? (
         <div className="definition-card">
           <strong>{trRich('На этой точке держится: {{0}}', [anchored.map((body) => describeBody(scene, body)).join('; ')])}</strong>
@@ -79,8 +82,6 @@ export function inspectPoint(ctx: InspectorContext, selection: Extract<SceneObje
           </div>
         </div>
       ) : null}
-      {main}
-      {appearance()}
       {removals}
     </>,
   );
@@ -139,18 +140,22 @@ function PointEditor({
     const def = point.def;
     return (
       <div className="point-list__edit">
-        {(['x', 'y', 'z'] as const).map((axis) => (
-          <TextInput
-            key={axis}
-            mono
-            width="4.6em"
-            value={def[axis]}
-            invalid={!tryParseExact(def[axis]).ok}
-            onChange={(value) => dispatch({ type: 'set-point-coord', id: point.id, axis, value })}
-            placeholder={measuredLabel(axis, scale)}
-            ariaLabel={tr('{{0}} точки {{1}}', [measuredLabel(axis, scale), displayName(point.name)])}
-          />
-        ))}
+        {(['x', 'y', 'z'] as const).map((axis) => {
+          const parsed = tryParseExact(def[axis]);
+          return (
+            <Field key={axis} label={measuredLabel(axis, scale)} error={parsed.ok ? null : parsed.error}>
+              <TextInput
+                mono
+                width="4.6em"
+                value={def[axis]}
+                invalid={!tryParseExact(def[axis]).ok}
+                onChange={(value) => dispatch({ type: 'set-point-coord', id: point.id, axis, value })}
+                placeholder={measuredLabel(axis, scale)}
+                ariaLabel={tr('{{0}} точки {{1}}', [measuredLabel(axis, scale), displayName(point.name)])}
+              />
+            </Field>
+          );
+        })}
       </div>
     );
   }

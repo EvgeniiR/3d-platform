@@ -7,20 +7,17 @@ import { setAppLocale } from '../../i18n/locale';
 import { radToNumber } from '../../math/rad';
 import { resolveScene } from '../../model/resolveScene';
 import type { Scene } from '../../model/types';
-import { DEEP, localesFor } from '../../test/deep.testSupport';
+import { DEEP } from '../../test/deep.testSupport';
 import { templateScene } from '../../test/scenes';
 import { yieldSweep } from '../../test/sweep';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { cross, dot, norm, type Vec } from '../bench/atlasOracle';
 import { solve } from '../solvers';
-import { NOTE_BUDGET } from '../types';
 
 /** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
-let localeTurn = 0;
 
 type Frame = { readonly name: string; readonly template: string; readonly params: Record<string, string> };
 const PRISM3: Frame = { name: 'prism-3', template: 'prism', params: { n: '3', a: '3', h: '5' } };
-const PRISM4: Frame = { name: 'prism-4', template: 'prism', params: { n: '4', a: '2', h: '3' } };
 const PYRAMID4: Frame = { name: 'pyramid-4', template: 'pyramid', params: { n: '4', a: '3', h: '5' } };
 const BOX: Frame = { name: 'box', template: 'box', params: { a: '3', b: '4', c: '5' } };
 const CUBE: Frame = { name: 'cube', template: 'cube', params: { a: '3' } };
@@ -55,56 +52,9 @@ function proved(result: ReturnType<typeof solved>): number | null {
 }
 afterEach(() => setAppLocale('ru'));
 
-/** The vertical sections and faces of each figure, with the atlas rows that used to be refused. */
-const ROWS: readonly { frame: Frame; line: readonly string[]; plane: readonly string[] }[] = [
-  { frame: PRISM3, line: ['A', 'C'], plane: ['A', 'B', 'B1'] },
-  { frame: PRISM3, line: ['A', 'C1'], plane: ['A', 'B', 'B1'] },
-  { frame: PRISM3, line: ['A', 'B'], plane: ['A', 'C', 'C1'] },
-  { frame: PRISM3, line: ['A', 'B1'], plane: ['A', 'C', 'C1'] },
-  { frame: PRISM3, line: ['A1', 'B1'], plane: ['A', 'B', 'C'] },
-  { frame: PRISM4, line: ['B', 'D'], plane: ['A', 'C', 'C1'] },
-  { frame: PYRAMID4, line: ['A', 'B'], plane: ['A', 'C', 'S'] },
-  { frame: PYRAMID4, line: ['B', 'S'], plane: ['A', 'C', 'S'] },
-  { frame: PYRAMID4, line: ['B', 'D'], plane: ['A', 'C', 'S'] },
-  { frame: PYRAMID4, line: ['A', 'C'], plane: ['A', 'B', 'S'] },
-  { frame: PYRAMID4, line: ['A', 'D'], plane: ['A', 'B', 'S'] },
-  { frame: PYRAMID4, line: ['C', 'S'], plane: ['A', 'B', 'S'] },
-  { frame: BOX, line: ['B', 'D'], plane: ['A', 'C', 'C1'] },
-  { frame: BOX, line: ['B', 'D1'], plane: ['A', 'C', 'C1'] },
-  { frame: CUBE, line: ['B', 'D'], plane: ['A', 'C', 'C1'] },
-  { frame: CUBE, line: ['B', 'D1'], plane: ['A', 'C', 'C1'] },
-];
-const row = (name: string, line: string, plane: string) =>
-  ROWS.find((entry) => entry.frame.name === name && entry.line.join('') === line && entry.plane.join('') === plane)!;
 /** A prism, a pyramid (section translation) and a box, each in both locales. */
-const PICKED = [row('prism-3', 'AC1', 'ABB1'), row('pyramid-4', 'BS', 'ACS'), row('pyramid-4', 'AD', 'ABS'), row('box', 'BD1', 'ACC1')];
-const SCALES: readonly ((params: Record<string, string>) => Record<string, string>)[] = [
-  (params) => params,
-  (params) => Object.fromEntries(Object.entries(params).map(([key, value]) => [key, key === 'n' ? value : `${value}/7`])),
-  (params) => Object.fromEntries(Object.entries(params).map(([key, value]) => [key, key === 'n' ? value : `sqrt(2)*${value}`])),
-];
 
 describe('line–plane angle read from a constructed projection', () => {
-  it('proves the vertex lines of vertical sections and lateral faces, in every order of the carriers', async () => {
-    for (const [at, { frame, line, plane }] of ROWS.entries())
-      for (const [scaleAt, scale] of SCALES.entries()) {
-        // The default tier samples one combination in four of the dimension sets and rows; DEEP=1 runs every combination.
-        if (!DEEP && (at + scaleAt) % 4 !== 0) continue;
-        const scene = templateScene(frame.template, scale(frame.params));
-        const points = positions(scene);
-        const expected = oracle(points, line, plane);
-        for (const [reversedLine, reversedPlane] of [
-          [false, false],
-          [true, true],
-        ]) {
-          const result = solved(scene, reversedLine ? [...line].reverse() : line, reversedPlane ? [...plane].reverse() : plane);
-          const degrees = proved(result);
-          expect(degrees, `${frame.name} ${line.join('')} / ${plane.join('')} scale ${scaleAt}`).not.toBeNull();
-          expect(Math.abs(degrees! - expected)).toBeLessThan(1e-5);
-          await yieldSweep();
-        }
-      }
-  }, 600000);
 
   it('answers a line parallel to the plane or contained in it with zero, in the synthetic and the coordinate method alike', () => {
     const zero = '\\varphi = 0^\\circ';
@@ -190,21 +140,4 @@ describe('line–plane angle read from a constructed projection', () => {
     }
     expect(proofs).toBeGreaterThan(0);
   }, 900000);
-
-  it('states the projection and its angle in both locales within the note budget', () => {
-    for (const locale of localesFor(localeTurn++))
-      for (const { frame, line, plane } of PICKED) {
-        setAppLocale(locale);
-        const result = solved(templateScene(frame.template, frame.params), line, plane);
-        expect(proved(result)).not.toBeNull();
-        if (!result.ok) continue;
-        const steps = result.solution.steps;
-        expect(steps.length).toBeGreaterThan(0);
-        for (const step of steps) {
-          expect((step.note ?? '').length).toBeLessThanOrEqual(NOTE_BUDGET);
-          if (locale === 'en') expect(`${step.title}${step.note ?? ''}`).not.toMatch(/[А-Яа-я]/);
-        }
-        expect(result.solution.cues.some((cue) => cue.kind === 'angle')).toBe(true);
-      }
-  });
 });

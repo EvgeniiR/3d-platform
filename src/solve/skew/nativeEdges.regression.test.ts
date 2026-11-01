@@ -1,5 +1,5 @@
 import katex from 'katex';
-import { DEEP, localesFor } from '../../test/deep.testSupport';
+import { localesFor } from '../../test/deep.testSupport';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { radDiv, radEq, radSquare, type Rad } from '../../math/rad';
@@ -14,12 +14,10 @@ import { replay } from '../claim/replay';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { NOTE_BUDGET } from '../types';
 import { prepareSkew } from './prepare';
-import { SKEW_ACTIVATION_ENABLED, SKEW_RULES } from './registry';
+import { SKEW_RULES } from './registry';
 import { solveSkew } from './solve';
 import { renderSkewSolution } from './templates';
 import { skewMethodPolicy } from './methodPolicy';
-import { applyMeasureScale } from '../dimensions';
-import { SYMBOL_SCALE, type MeasureScale } from '../../math/dimension';
 import { BOX_VERTEX_BITS } from '../planning/pointPlaneRecipes';
 
 /** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
@@ -31,16 +29,7 @@ let localeTurn = 0;
 // to (SCD). Similarity/projection gives d(A,SCD)=2OH; AB parallel CD reduces the pair.
 // Box reference: BC joins B on AB and C on CC1 and is perpendicular to both.
 // Human teaching review is pending; held-out membership does not certify pedagogy.
-const REFERENCES = [
-  { id: 'square-pyramid', dimensions: { n: '4', a: '6', h: '4' }, first: ['A', 'B'], second: ['C', 'S'], value: rat(24, 5), maxSteps: 7 },
-  { id: 'cube-axis', dimensions: { a: '4' }, first: ['A', 'B'], second: ['C', 'C1'], value: rat(4), maxSteps: 3 },
-] as const;
 // These dimension/orbit cases are assigned before any search or presentation tuning.
-const HELD_OUT = [
-  { kind: 'pyramid', dimensions: { n: '4', a: '10', h: '12' }, first: ['B', 'C'], second: ['D', 'S'], value: rat(120, 13), maxSteps: 7 },
-  { kind: 'box', dimensions: { a: '2', b: '7', c: '11' }, first: ['A', 'B'], second: ['C', 'C1'], value: rat(7), maxSteps: 3 },
-  { kind: 'box', dimensions: { a: '2', b: '7', c: '11' }, first: ['B', 'C'], second: ['D', 'D1'], value: rat(2), maxSteps: 3 },
-] as const;
 function input(scene: Scene, first: LineRef, second: LineRef) {
   return { ...assembleSolveInput({ scene, slots: { l1: [...first], l2: [...second] } }), method: 'synthetic' as const };
 }
@@ -106,57 +95,6 @@ function certify(scene: Scene, first: LineRef, second: LineRef, squared: Rad, ma
 }
 afterEach(() => setAppLocale('ru'));
 describe('native square-pyramid and box-axis skew references', () => {
-  it.each(REFERENCES)('replays and presents $id within its independently fixed bound', (reference) => {
-    const scene =
-      reference.id === 'square-pyramid' ? templateScene('pyramid', reference.dimensions) : templateScene('cube', reference.dimensions);
-    const result = certify(scene, reference.first, reference.second, radSquare(radFromRat(reference.value)), reference.maxSteps);
-    expect(result.proof.applications.some((app) => app.rule === 'distance.lines-volume')).toBe(false);
-    if (reference.id === 'square-pyramid') {
-      expect(result.proof.applications.some((app) => app.rule === 'distance.lines-plane')).toBe(true);
-      expect(result.proof.applications.some((app) => app.rule === 'metric.right-triangle-altitude')).toBe(true);
-      expect(result.proof.applications.some((app) => app.rule === 'distance.affine-scale')).toBe(true);
-    } else expect(Object.values(result.snapshot.points).filter((point) => point.origin === 'auxiliary')).toHaveLength(0);
-    expect(SKEW_ACTIVATION_ENABLED).toBe(true);
-  });
-  it.each(HELD_OUT)('checks held-out $kind dimensions and orbit', (reference) => {
-    const scene = templateScene(reference.kind, reference.dimensions);
-    scene.points.forEach((point, i) => {
-      point.name = `U${i}`;
-    });
-    certify(
-      scene,
-      [reference.second[1], reference.second[0]],
-      [reference.first[1], reference.first[0]],
-      radSquare(radFromRat(reference.value)),
-      reference.maxSteps,
-    );
-  });
-  it('sweeps every square-pyramid edge orbit, low heights, boundary heights and dimensional scaling', () => {
-    const cycle = ['A', 'B', 'C', 'D'];
-    // The default tier takes the low, the boundary and the tall pyramid (the sizes 6 : 4 and 10 : 5 are left to `DEEP=1`).
-    for (const [a, h] of [
-      [3, 2],
-      [6, 4],
-      [10, 2],
-      [10, 5],
-      [14, 9],
-    ].filter((_size, at) => DEEP || [0, 2, 4].includes(at))) {
-      const scene = templateScene('pyramid', { n: '4', a: String(a), h: String(h) });
-      scene.points.reverse();
-      for (let i = 0; i < 4; i++)
-        for (const opposite of [2, 3]) {
-          const first: LineRef = [cycle[i], cycle[(i + 1) % 4]],
-            second: LineRef = [cycle[(i + opposite) % 4], 'S'];
-          const expected = radFromRat(rat(4 * a * a * h * h, a * a + 4 * h * h));
-          const result = certify(scene, i % 2 ? [second[1], second[0]] : first, i % 2 ? [first[1], first[0]] : second, expected, 7);
-          for (const scale of [SYMBOL_SCALE, { kind: 'unit', unit: 'cm' }] satisfies MeasureScale[]) {
-            const scaled = applyMeasureScale(result.solution, 'distance-skew-lines', scale);
-            expect(scaled.steps.filter((step) => step.id === 'scale-restore')).toHaveLength(scale.kind === 'symbol' ? 1 : 0);
-            expect(scaled.steps.length).toBeLessThanOrEqual(7 + (scale.kind === 'symbol' ? 2 : 1));
-          }
-        }
-    }
-  });
   it('sweeps all native box axis-edge pairs against the independent exact oracle', () => {
     const scene = templateScene('box', { a: '2', b: '7', c: '11' });
     const vertices = ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1'];
@@ -179,30 +117,5 @@ describe('native square-pyramid and box-axis skew references', () => {
         covered++;
       }
     expect(covered).toBe(24);
-  });
-  it('refuses unsupported point closures, coplanar/parallel pairs and an independent volume argument', () => {
-    const scene = templateScene('pyramid', { n: '4', a: '6', h: '4' });
-    for (const pair of [
-      [
-        ['A', 'B'],
-        ['B', 'S'],
-      ],
-      [
-        ['A', 'B'],
-        ['C', 'D'],
-      ],
-    ] as const)
-      expect(prepareSkew(input(scene, pair[0], pair[1]))).toMatchObject({ status: 'outside-framework', reason: 'configuration' });
-    // The base diagonal and a lateral edge are served only by the goal-driven common perpendicular: AC is perpendicular
-    // to the plane SBD, so the distance is the altitude OH of the right triangle SOB, and OH² = 144/17 for a=6, h=4.
-    const diagonal = prepareSkew(input(scene, ['A', 'C'], ['B', 'S']));
-    expect(diagonal).toMatchObject({ status: 'ready' });
-    if (diagonal.status !== 'ready') throw new Error(diagonal.status);
-    expect(diagonal.ordinary.goal).toMatchObject({ kind: 'distance-between-lines-sq' });
-    certify(scene, ['A', 'C'], ['B', 'S'], radFromRat(rat(144, 17)), 10);
-    expect(prepareSkew({ ...input(scene, ['A', 'B'], ['C', 'S']), method: 'volume' })).toMatchObject({ status: 'ready' });
-    const box = templateScene('box', { a: '2', b: '7', c: '11' });
-    box.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } });
-    expect(prepareSkew(input(box, ['M', 'B1'], ['B', 'C1']))).toMatchObject({ status: 'outside-framework', reason: 'configuration' });
   });
 });

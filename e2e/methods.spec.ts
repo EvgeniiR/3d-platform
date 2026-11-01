@@ -1,3 +1,5 @@
+import { openWorkPanel } from './helpers';
+import { openTaskFields } from './helpers';
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
@@ -121,6 +123,7 @@ test('an unavailable reopened lesson recovers its explanation from the problem c
   await waitForStoredWork(page);
   await page.reload();
   await waitForScene(page);
+  await openWorkPanel(page, 'problem');
   await expect(page.locator('.solution-method__reason')).not.toBeEmpty();
   await expect(walkthroughEntry(page)).toBeDisabled();
   await expect(page.locator('.answer__value')).toHaveCount(0);
@@ -168,6 +171,7 @@ for (const [title, closing] of [
 test('an octahedron volume is available to the geometric argument and agrees with the coordinate one', async ({ page }) => {
   await openFigureEditor(page);
   await page.getByLabel('Заготовка фигуры').selectOption('octahedron');
+  await openTaskFields(page);
   await page.getByLabel('Что найти').selectOption('solid-volume');
   await chooseMethod(page, 'coordinate');
   await expectMethodAvailable(page, 'synthetic', true);
@@ -192,7 +196,7 @@ for (const title of [
   test(`a formula-only task names its method without an unavailable comparison: ${title}`, async ({ page }) => {
     await openTaskbookTask(page, title);
     await expect(page.locator('.solution-method__name')).toHaveText('По формулам тела');
-    await expect(page.getByRole('button', { name: /^Сменить/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Метод решения:/ })).toHaveCount(0);
     await waitForStoredWork(page);
     await page.reload();
     await page.waitForSelector('.viewport canvas');

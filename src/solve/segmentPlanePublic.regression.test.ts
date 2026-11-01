@@ -56,7 +56,7 @@ it('proves mn/k over independent prism shares, heights, endpoint orientations an
               expect(result.solution.argument).toBe('school');
               expect(proof.applications.filter((app) => app.rule === 'section.triangle-scale')).toHaveLength(2);
               expect(result.solution.steps.every((step) => step.cues.length > 0)).toBe(true);
-              expect(result.search?.outcome).toBe('proved');
+              expect(result.search?.outcome).toBe('checked');
             }
           await yieldSweep();
         }

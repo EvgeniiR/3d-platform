@@ -28,6 +28,7 @@ export type ScenePicks = Pick<
   | 'onPickPoint'
   | 'onPickSegment'
   | 'onPickPolyhedron'
+  | 'onPickPolyhedronFace'
   | 'onPickCircle'
   | 'onPickSection'
   | 'onPickFace'
@@ -137,6 +138,10 @@ export function drawingPicks({
         }
       }
       dispatch({ type: 'pick-segment', ids, at, crossings: crossingsOn(ids) });
+    },
+    onPickPolyhedronFace: (id, ids, additive) => {
+      if (state.mode === 'select' && state.activeSlot === null && !statementPickActive && !taskPickActive)
+        selectObject({ kind: 'polyhedron-face', polyhedronId: id, ids: [...ids] }, true, additive);
     },
     onPickPolyhedron: (id, additive) => {
       pickPolyhedron(id, additive);

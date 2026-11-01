@@ -48,6 +48,13 @@
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
 }
+/* The one-row profile shares the ordinary title/status stack's height and padding. */
+@media (min-width: 601px) and (max-width: 1279px) {
+  .practice-topbar {
+    padding: var(--compact-header-padding-block) var(--compact-header-padding-inline);
+    min-height: calc(var(--compact-header-content-height) + 2 * var(--compact-header-padding-block) + 1px);
+  }
+}
 .practice-topbar__identity {
   margin-right: auto;
   display: flex;
@@ -67,14 +74,9 @@
   color: var(--text);
   font-size: var(--fs-secondary);
 }
-.workspace.workspace--practice {
-  --col-right: 340px;
-}
-.workspace.workspace--practice > .column-stub--right {
-  display: none;
-}
 .practice-guide {
-  grid-column: 3;
+  grid-column: 1 / -1;
+  grid-row: 1;
   min-width: 0;
   min-height: 0;
   max-height: 100%;
@@ -456,26 +458,6 @@ option[data-practice-wanted] {
     font-size: 16px;
   }
 }
-/*
- * The instruction card as a row above the workspace, not a column beside it.
- *
- * Below 1400 px there is no room for a third column, and in the closing chapter there is
- * no room of another kind: the “Problem” column needs its place back, because the step is
- * pressed inside it, and then the walkthrough's card takes it. Both cases are the same layout, so the workspace says which one it is
- * (`workspace--practice-row`) instead of the stylesheet guessing from the width alone.
- */
-.workspace.workspace--practice-row {
-  grid-template-rows: 152px auto minmax(0, 1fr);
-}
-.workspace.workspace--practice-row > .workspace__tabs {
-  grid-row: 2;
-}
-.workspace.workspace--practice-row > .column--center {
-  grid-row: 3;
-}
-.workspace.workspace--practice-row > .column--left {
-  top: calc(176px + var(--target) + 12px);
-}
 .workspace--practice-row .practice-guide {
   /* Across every column: on a narrow screen the others are drawers, and in the closing
      chapter the card shares the grid with two real columns standing below it. */
@@ -522,6 +504,11 @@ option[data-practice-wanted] {
   line-height: 1.4;
   margin-bottom: 6px;
 }
+/* Empty trailing paragraph space does not consume the fixed instruction row. */
+.workspace--practice-row .practice-guide .practice-callout > p:last-child,
+.workspace--practice-row .practice-guide .practice-callout > :last-child > p:last-child {
+  margin-bottom: 0;
+}
 .workspace--practice-row .practice-guide .practice-callout__tip {
   font-size: 12px;
   padding-top: 0;
@@ -563,33 +550,11 @@ option[data-practice-wanted] {
  * measured from — which would push them off the screen.
  */
 @media (min-width: 1401px) {
-  .workspace.workspace--practice-row > .column--left,
-  .workspace.workspace--practice-row > .column--right {
-    grid-row: 3;
-  }
-}
-
-/* The card of the walkthrough takes the problem column's place, in the row under the guide;
-   a phone stacks it under the drawing, in a row of its own. */
-.workspace.workspace--practice-row > .walkthrough {
-  grid-row: 3;
 }
 @media (max-width: 760px) {
-  .workspace.workspace--practice-row.workspace--walkthrough {
-    grid-template-rows: 152px auto minmax(0, 1fr) minmax(0, 1fr);
-  }
-  .workspace.workspace--practice-row > .walkthrough {
-    grid-row: 4;
-  }
 }
 
 @media (pointer: coarse) {
-  .workspace.workspace--practice-row {
-    grid-template-rows: 174px auto minmax(0, 1fr);
-  }
-  .workspace.workspace--practice-row > .column--left {
-    top: calc(198px + var(--target) + 12px);
-  }
   .workspace--practice-row .practice-guide p {
     font-size: 16px;
   }
@@ -646,12 +611,6 @@ option[data-practice-wanted] {
   .practice-callout__purpose,
   .practice-callout__tip {
     display: none;
-  }
-  .workspace.workspace--practice {
-    grid-template-rows: 124px auto minmax(0, 1fr);
-  }
-  .workspace.workspace--practice > .column--left {
-    top: calc(148px + var(--target) + 12px);
   }
 }
 
@@ -753,27 +712,9 @@ option[data-practice-wanted] {
     grid-row: 1;
   }
 }
-/* A finished lesson says more than a step does, so its row is a little taller than a step's;
-   the drawing still keeps the screen. Where the strip's buttons wrap onto a second line the
-   row grows by that line and no more. */
-.workspace.workspace--practice-row:has(.practice-guide[data-phase='complete']) {
-  grid-template-rows: 176px auto minmax(0, 1fr);
-}
-.workspace.workspace--practice-row:has(.practice-guide[data-phase='complete']) > .column--left {
-  top: calc(200px + var(--target) + 12px);
-}
 @media (max-width: 1100px) {
-  .workspace.workspace--practice-row:has(.practice-guide[data-phase='complete']) {
-    grid-template-rows: 224px auto minmax(0, 1fr);
-  }
-  .workspace.workspace--practice-row:has(.practice-guide[data-phase='complete']) > .column--left {
-    top: calc(248px + var(--target) + 12px);
-  }
 }
 @media (max-width: 600px) {
-  .workspace.workspace--practice-row:has(.practice-guide[data-phase='complete']) {
-    grid-template-rows: 300px auto minmax(0, 1fr);
-  }
   .practice-guide[data-phase='complete'] .practice-guide__progress {
     display: none;
   }
@@ -785,10 +726,74 @@ option[data-practice-wanted] {
 /* The compact drawing header stays reachable above the practice drawer as well.
    Measuring its bottom includes the current guide row, including the completion card. */
 @media (min-width: 760px) and (max-width: 1400px) {
-  .workspace.workspace--practice-row > .column--left,
-  .workspace.workspace--practice-row:has(.practice-guide[data-phase='complete']) > .column--left {
-    grid-column: auto;
-    grid-row: auto;
-    top: var(--drawing-header-bottom);
+}
+
+/* The guide shares the single-panel shell, above the retained authoring and drawing bodies. */
+.workspace.workspace--practice {
+  grid-template-rows: 152px minmax(0, 1fr);
+}
+.workspace.workspace--practice > .work-panel {
+  grid-column: 1;
+  grid-row: 2;
+}
+.workspace.workspace--practice > .column--center {
+  grid-column: 2;
+  grid-row: 2;
+}
+.workspace--practice .practice-guide {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  align-self: stretch;
+  border-radius: 0;
+  border-inline: 0;
+}
+.workspace.workspace--practice.workspace--work-overlay > .column--center,
+.workspace.workspace--practice.workspace--work-closed > .column--center {
+  grid-column: 1;
+}
+/* Named selection replaces the footer hint, keeping the existing instruction rows. */
+.workspace--practice-row .practice-guide[data-named-choice='true'] {
+  grid-template-columns: 145px minmax(0, 1fr) 210px;
+  gap: 16px;
+}
+.practice-guide[data-named-choice='true'] .practice-guide__footer .btn {
+  min-height: 40px;
+  white-space: normal;
+}
+@media (pointer: coarse) {
+  .practice-guide[data-named-choice='true'] .practice-guide__footer .btn {
+    min-height: 48px;
   }
+}
+@media (max-width: 900px) {
+  .workspace--practice-row .practice-guide[data-named-choice='true'] {
+    grid-template-columns: minmax(0, 1fr) 210px;
+  }
+  .practice-guide[data-named-choice='true'] .practice-guide__progress {
+    display: none;
+  }
+  .practice-guide[data-named-choice='true'] .practice-callout {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+  .practice-guide[data-named-choice='true'] .practice-guide__footer {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+    padding-top: 0;
+  }
+}
+@media (max-width: 600px) {
+  .workspace--practice-row .practice-guide[data-named-choice='true'] {
+    grid-template-columns: minmax(0, 1fr) 180px;
+  }
+  .practice-guide[data-named-choice='true'] .practice-guide__footer {
+    display: flex;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+.workspace.workspace--practice.workspace--work-overlay > .work-panel {
+  grid-column: auto;
+  grid-row: auto;
 }

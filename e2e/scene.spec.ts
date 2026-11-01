@@ -1,6 +1,7 @@
-import { type Page } from '@playwright/test';
-import { expect, test } from './fixtures';
 import {
+  expectDrawingToolState,
+  chooseDrawingTool,
+  armTaskField,
   ON_EDGE,
   ON_FACE_FREE,
   ON_FACE_SNAPPED,
@@ -23,6 +24,10 @@ import {
   openObjectCatalog,
   openPointForm,
   openTaskFields,
+  openStatementEditor,
+  taskFieldToken,
+  openTaskField,
+  fillTaskField,
   openWalkthrough,
   pointCentres,
   pointDefs,
@@ -34,6 +39,8 @@ import {
   waitForSavedDraft,
   waitForScene,
 } from './helpers';
+import { type Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /**
  * Checks only what unit tests cannot see: a ray hitting a face,
@@ -98,13 +105,12 @@ test('the background menu takes the last construction back', async ({ page }) =>
  * build — and the entry must build exactly that, without changing the tool.
  */
 test('“Place a point here” places a point under the cursor without changing the tool', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   const spot = await faceSpot(page);
   const promised = await previewAt(page, spot);
   expect(promised, 'the scene must promise a point on a face').not.toBeNull();
 
-  const select = page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' });
-  await select.click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   const bounds = await canvas(page).boundingBox();
   if (!bounds) throw new Error('Scene canvas has no bounds');
   const at = [bounds.x + bounds.width * spot[0], bounds.y + bounds.height * spot[1]] as const;
@@ -115,7 +121,7 @@ test('“Place a point here” places a point under the cursor without changing 
   await menu.getByRole('menuitem', { name: 'Поставить точку здесь' }).click();
 
   // The tool did not change: the teacher was in “Select” and stayed there.
-  await expect(select).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Выбор объектов', true);
   await openObjectCatalog(page);
   await expect(pointDefs(page)).toHaveCount(1);
   await expect(pointDefs(page).first()).toContainText(promised as string);
@@ -127,17 +133,16 @@ test('“Place a point here” places a point under the cursor without changing 
 
 /** The same entry along a line: it lands on the edge, not on the face beside it. */
 test('“Place a point here” on an edge gives an edge point', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const a = await findPointSpot(page, 'A');
   const b = await findPointSpot(page, 'B');
   const spot: [number, number] = [a[0] + (b[0] - a[0]) * 0.2, a[1] + (b[1] - a[1]) * 0.2 - 0.02];
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   const promised = await previewAt(page, spot);
   expect(promised, 'the scene must promise a point on an edge').not.toBeNull();
 
-  const select = page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' });
-  await select.click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   const bounds = await canvas(page).boundingBox();
   if (!bounds) throw new Error('Scene canvas has no bounds');
   await page.mouse.click(bounds.x + bounds.width * spot[0], bounds.y + bounds.height * spot[1], { button: 'right' });
@@ -146,7 +151,7 @@ test('“Place a point here” on an edge gives an edge point', async ({ page })
   await expect(menu.locator('.scene-context-menu__title')).toHaveText(/^Ребро /);
   await menu.getByRole('menuitem', { name: 'Поставить точку здесь' }).click();
 
-  await expect(select).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Выбор объектов', true);
   await openObjectCatalog(page);
   await expect(pointDefs(page).first()).toHaveText(ON_EDGE);
   await page.keyboard.press('Control+z');
@@ -156,9 +161,9 @@ test('“Place a point here” on an edge gives an edge point', async ({ page })
 /** A right click selects the object: the menu and the inspector speak about one thing. */
 test('a right click names the vertex and opens that same vertex in the inspector', async ({ page }) => {
   // Where the vertex sits on the canvas is answered by the scene itself, in move mode.
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const spot = await findPointSpot(page, 'A');
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   const bounds = await canvas(page).boundingBox();
   if (!bounds) throw new Error('Scene canvas has no bounds');
   await page.mouse.click(bounds.x + bounds.width * spot[0], bounds.y + bounds.height * spot[1], { button: 'right' });
@@ -198,10 +203,9 @@ test('a long hold of the left button does not open the menu', async ({ page }) =
  * Escape is one step: the menu goes away while the tool and the selection stay in place.
  */
 test("the Menu key opens the selected object's menu at the object itself", async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const spot = await findPointSpot(page, 'A');
-  const select = page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' });
-  await select.click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   const bounds = await canvas(page).boundingBox();
   if (!bounds) throw new Error('Scene canvas has no bounds');
   const at = { x: bounds.x + bounds.width * spot[0], y: bounds.y + bounds.height * spot[1] };
@@ -231,7 +235,7 @@ test("the Menu key opens the selected object's menu at the object itself", async
 
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
-  await expect(select).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Выбор объектов', true);
   await expect(inspector.locator('.context-panel__head')).toContainText('Вершина A');
 
   // The Menu key does exactly the same.
@@ -250,10 +254,10 @@ test.describe('on a 1920×1080 screen', () => {
   test('a menu opened near the bottom of the drawing opens upwards, clear of the edge it names', async ({ page }) => {
     // The middle of each vertex's hit zone, which is the vertex itself: the press has to
     // land on the line between the two.
-    await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+    await chooseDrawingTool(page, 'Двигать точки');
     const a = await findPointSpot(page, 'A', { preferInterior: true });
     const b = await findPointSpot(page, 'B', { preferInterior: true });
-    await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+    await chooseDrawingTool(page, 'Выбор объектов');
     const bounds = (await canvas(page).boundingBox())!;
     const menu = page.getByRole('menu', { name: 'Действия с объектом' });
     const viewport = page.viewportSize()!;
@@ -300,14 +304,14 @@ test('a point given by coordinates does not become a vertex and does not break f
 });
 
 test('a click on a face places a point with parameters by quarters', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await clickScene(page, SPOT.faceFree);
 
   await expect(pointDefs(page)).toHaveText([ON_FACE_SNAPPED]);
 });
 
 test('a point can be placed on any face, not only on the front ones', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
 
   // The top face: its vertex winding is opposite to the front ones, and a single-sided
   // material made it invisible to the ray — clicks on it vanished silently.
@@ -320,11 +324,11 @@ test('a point can be placed on any face, not only on the front ones', async ({ p
 
 test('a click near an edge places a point on the edge, not on the face', async ({ page }) => {
   // Screen positions of vertices are found by their labels — the same way as in the drag checks.
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const a = await findPointSpot(page, 'A');
   const b = await findPointSpot(page, 'B');
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   // A fifth of edge AB, shifted a couple of percent into the face so that the ray surely
   // hits. Farther from the middle than it looks on screen: perspective stretches the near end.
   await clickScene(page, [a[0] + (b[0] - a[0]) * 0.2, a[1] + (b[1] - a[1]) * 0.2 - 0.02]);
@@ -335,12 +339,12 @@ test('a click near an edge places a point on the edge, not on the face', async (
 test('without faces the surface cannot be picked, and the far edge is reachable through it', async ({ page }) => {
   // DD₁ runs behind the visible faces of the cube. Remember its screen position before
   // switching to the point mode: coordinates are taken from the real vertices, not by eye.
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const d = await findPointSpot(page, 'D');
   const d1 = await findPointSpot(page, 'D1');
   const hiddenEdge = [d[0] + (d1[0] - d[0]) * 0.3, d[1] + (d1[1] - d[1]) * 0.3] as const;
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   // Places inside faces are chosen by the scene itself: a fraction of the canvas size would land
   // now on a face, now on an edge — depending on how the centre is divided.
   const onFace = await faceSpots(page);
@@ -370,7 +374,7 @@ test('without faces the surface cannot be picked, and the far edge is reachable 
 
   // In the construction mode an empty surface also starts nothing, and a point
   // already available on the far edge can become the end of a segment.
-  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await chooseDrawingTool(page, 'Строить отрезки');
   await clickScene(page, empty as [number, number]);
   await expect(page.locator('.segment-end')).toBeHidden();
   await clickScene(page, hiddenEdge);
@@ -378,7 +382,7 @@ test('without faces the surface cannot be picked, and the far edge is reachable 
 });
 
 test('without snapping a point lands exactly where it was clicked', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await sceneSwitch(page, 'К характерным точкам').click();
   await clickScene(page, SPOT.faceFree);
 
@@ -387,7 +391,7 @@ test('without snapping a point lands exactly where it was clicked', async ({ pag
 });
 
 test('a repeated click on the same spot does not multiply points', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await clickScene(page, SPOT.faceFree);
   await clickScene(page, SPOT.faceFree);
 
@@ -436,7 +440,7 @@ test('a face with no inscribed circle says so instead of offering one', async ({
 });
 
 test('a segment from a point on a face to a point given by coordinates', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await chooseDrawingTool(page, 'Строить отрезки');
   await clickScene(page, SPOT.rightFace);
 
   // While the second end is not given, the strip under the scene offers to enter it by coordinates.
@@ -455,7 +459,7 @@ test('a segment from a point on a face to a point given by coordinates', async (
 });
 
 test('a new edge size applies at once and keeps the point on the face', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await clickScene(page, SPOT.faceFree);
   const before = await pointDefs(page).first().textContent();
   expect(before).toMatch(ON_FACE_SNAPPED);
@@ -474,7 +478,7 @@ test('a new edge size applies at once and keeps the point on the face', async ({
 });
 
 test('changing the blank asks before erasing what has been built', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await clickScene(page, SPOT.faceFree);
   await expect(pointDefs(page)).toHaveCount(1);
 
@@ -498,7 +502,7 @@ test('changing the blank asks before erasing what has been built', async ({ page
 });
 
 test('“New problem” leaves the previous work in recovery', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await clickScene(page, SPOT.faceFree);
   await expect(pointDefs(page)).toHaveCount(1);
 
@@ -522,7 +526,7 @@ test('“New problem” leaves the previous work in recovery', async ({ page }) 
 });
 
 test('a link restores the points on faces and the built segment', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await clickScene(page, SPOT.faceFree);
   await clickScene(page, SPOT.faceFreeOther);
   const before = await pointDefs(page).allTextContents();
@@ -605,13 +609,13 @@ test('a base-rim point accepts 15-degree steps and blocks unsupported angles', a
  * to the next field, and the solution computed out of all of it.
  */
 test('the statement is assembled with the right button at the drawing', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const spots = {
     A: await findPointSpot(page, 'A'),
     B: await findPointSpot(page, 'B'),
     C: await findPointSpot(page, 'C'),
   };
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
 
   const bounds = await canvas(page).boundingBox();
   if (!bounds) throw new Error('Scene canvas has no bounds');
@@ -621,26 +625,29 @@ test('the statement is assembled with the right button at the drawing', async ({
   };
 
   const menu = page.getByRole('menu', { name: 'Действия с объектом' });
-  const slot = (label: string) => page.locator('.slot').filter({ has: page.getByText(label, { exact: true }) });
 
   await rightClick('A');
   await expect(menu.locator('.scene-context-menu__title')).toHaveText('Вершина A');
   await menu.getByRole('menuitem', { name: 'В условие: Первая прямая (0/2)' }).click();
-  await expect(slot('Первая прямая').locator('.slot__count')).toHaveText('1/2');
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Первая прямая')).toHaveText('A');
 
   await rightClick('B');
   // The waiting field leads and says how much of it is already gathered.
   await expect(menu.getByRole('menuitem').first()).toHaveText('В условие: Первая прямая (1/2) — ждёт объект');
   await menu.getByRole('menuitem').first().click();
-  await expect(slot('Первая прямая').locator('.slot__count')).toHaveText('2/2');
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Первая прямая')).toHaveText('AB');
 
-  // A filled field is not offered again, and the turn has passed to the next one.
+  // The completed field is skipped while the remaining question continues.
+  await expect(page.locator('.capture-bar')).toContainText('Вторая прямая');
   await rightClick('C');
   await expect(menu.getByRole('menuitem', { name: /Первая прямая/ })).toHaveCount(0);
   await menu.getByRole('menuitem', { name: 'В условие: Вторая прямая (0/2)' }).click();
   await rightClick('A');
   await menu.getByRole('menuitem', { name: 'В условие: Вторая прямая (1/2)' }).click();
-  await expect(slot('Вторая прямая').locator('.slot__count')).toHaveText('2/2');
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Вторая прямая')).toHaveText('CA');
 
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
@@ -662,9 +669,8 @@ test('an edge fills a line field with one menu entry', async ({ page }) => {
   await expect(menu.locator('.scene-context-menu__title')).toHaveText(/^Ребро /);
   await menu.getByRole('menuitem', { name: 'В условие: Первая прямая (0/2)' }).click();
 
-  const first = page.locator('.slot').filter({ has: page.getByText('Первая прямая', { exact: true }) });
-  await expect(first.locator('.slot__count')).toHaveText('2/2');
-  await expect(first.locator('.chip')).toHaveCount(2);
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Первая прямая')).toHaveText('AB');
 });
 
 /** A corner of the canvas, certain to miss the figure: no face, no edge, no point there. */
@@ -679,9 +685,9 @@ async function emptySpot(page: Page): Promise<{ x: number; y: number }> {
  * nothing to take the selection off with: the inspector stayed open until the next hit.
  */
 test('a click on empty space clears the selection and leaves a waiting task field alone', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const spot = await findPointSpot(page, 'A');
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   await clickScene(page, spot);
 
   const inspector = page.locator('.column--left .object-inspector');
@@ -690,7 +696,7 @@ test('a click on empty space clears the selection and leaves a waiting task fiel
   // Waiting for task data is started by a visible button — a miss does not cancel it.
   // The rows of task data are folded while the statement names every field.
   await openTaskFields(page);
-  await page.locator('.slot').first().getByText('Выбрать на чертеже').click();
+  await openTaskField(page, 'Первая прямая');
   await expect(page.locator('.capture-bar')).toBeVisible();
 
   const empty = await emptySpot(page);
@@ -719,41 +725,44 @@ test('a press on the scene clears accidental browser text selection', async ({ p
 
 test('task capture and construction tools hand the next click to each other explicitly', async ({ page }) => {
   await openTaskFields(page);
-  const firstSlot = page.locator('.slot').first();
-  await firstSlot.getByText('Выбрать на чертеже').click();
+  await openTaskField(page, 'Первая прямая');
   await expect(page.locator('.capture-bar')).toBeVisible();
 
   // Choosing a construction tool stops the task field from intercepting its clicks.
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку', exact: true }).click();
+  await chooseDrawingTool(page, 'Поставить точку', { exact: true });
   await expect(page.locator('.capture-bar')).toHaveCount(0);
 
   // Conversely, changing to a task that needs data while Draw is active arms Select.
-  const draw = page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' });
-  await draw.click();
-  await expect(draw).toHaveAttribute('aria-pressed', 'true');
+  await chooseDrawingTool(page, 'Строить отрезки');
+  await expectDrawingToolState(page, 'Строить отрезки', true);
+  await openTaskFields(page);
   await page.getByLabel('Что найти').selectOption('distance-point-line');
-  await expect(draw).toHaveAttribute('aria-pressed', 'false');
+  await expectDrawingToolState(page, 'Строить отрезки', false);
+  await expect(page.locator('.capture-bar')).toContainText('Точка');
+  await armTaskField(page, 'Точка');
   await expect(page.locator('.capture-bar')).toBeVisible();
 });
 
-test('clearing a task field while Draw is active makes the next point fill it instead of starting a line', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+test('clearing a task field keeps Draw active until an explicit field request', async ({ page }) => {
+  await chooseDrawingTool(page, 'Двигать точки');
   const c = await findPointSpot(page, 'C', { preferInterior: true });
   await openTaskFields(page);
-  const firstSlot = page.locator('.slot').first();
-  const picker = firstSlot.getByRole('combobox', { name: /Добавить точку/ });
-  await picker.selectOption({ label: 'A' });
-  await picker.selectOption({ label: 'B' });
-  await expect(firstSlot.locator('.slot__chip, .chip')).toHaveCount(2);
+  await fillTaskField(page, 'Первая прямая', ['A', 'B']);
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Первая прямая')).toHaveText('AB');
+  await openStatementEditor(page);
 
-  const draw = page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' });
-  await draw.click();
-  await firstSlot.locator('.slot__clear').click();
-  await expect(draw).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('.capture-bar')).toBeVisible();
+  await chooseDrawingTool(page, 'Строить отрезки');
+  await page.locator('[data-slot-key="l1"]').getByRole('button', { name: 'Очистить поле «Первая прямая»', exact: true }).click();
+  await expectDrawingToolState(page, 'Строить отрезки', true);
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
+  await armTaskField(page, 'Первая прямая');
+  await expectDrawingToolState(page, 'Строить отрезки', false);
 
   await clickScene(page, c);
-  await expect(firstSlot.locator('.chip')).toContainText('C');
+  await openTaskFields(page);
+  await expect(page.locator('.question-field[data-slot-key="l1"] .chip').first()).toContainText('C');
+  await expect(taskFieldToken(page, 'Первая прямая')).toHaveText('первая прямая');
   await expect(page.locator('.center-status')).not.toContainText('Отрезок начат');
 });
 
@@ -798,10 +807,12 @@ test('Ctrl and Cmd clicks select two lines and create the natural task directly'
   await expect(inspector).toBeVisible();
 
   await inspector.getByRole('button', { name: 'Найти угол между прямыми' }).click();
+  await openTaskFields(page);
   await expect(page.getByLabel('Что найти')).toHaveValue('angle-lines');
-  const slots = page.locator('.slot');
-  await expect(slots.nth(0).locator('.slot__count')).toHaveText('2/2');
-  await expect(slots.nth(1).locator('.slot__count')).toHaveText('2/2');
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Первая прямая')).toHaveText('AB');
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Вторая прямая')).toHaveText('BB₁');
 
   // Both semantic selections travel to another drawing, not just the primary one.
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
@@ -809,7 +820,7 @@ test('Ctrl and Cmd clicks select two lines and create the natural task directly'
 });
 
 test('Delete does not guess which member of a selected pair to remove', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const a = await findPointSpot(page, 'A');
   const b = await findPointSpot(page, 'B');
   const b1 = await findPointSpot(page, 'B1');
@@ -818,13 +829,13 @@ test('Delete does not guess which member of a selected pair to remove', async ({
     (one[1] + two[1]) / 2,
   ];
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await chooseDrawingTool(page, 'Строить отрезки');
   await clickScene(page, a);
   await clickScene(page, b1);
   const drawn = page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row');
   await expect(drawn).toHaveCount(1);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   await clickScene(page, middle(a, b1));
   await page.keyboard.down('Control');
   await clickScene(page, middle(b, b1));
@@ -838,10 +849,10 @@ test('Delete does not guess which member of a selected pair to remove', async ({
 });
 
 test('the neutral status names the selection and advances to its exact next action', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const a = await findPointSpot(page, 'A');
   const b = await findPointSpot(page, 'B');
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
 
   await clickScene(page, SPOT.faceFree);
   const status = page.locator('.center-status');
@@ -864,16 +875,16 @@ test('the neutral status names the selection and advances to its exact next acti
  * under the drawing names the deleted object and offers it back in one press.
  */
 test('Delete removes the selected segment and the line under the drawing brings it back', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const a = await findPointSpot(page, 'A');
   const b1 = await findPointSpot(page, 'B1');
-  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await chooseDrawingTool(page, 'Строить отрезки');
   await clickScene(page, a);
   await clickScene(page, b1);
   const drawn = page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row');
   await expect(drawn).toHaveCount(1);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   await clickScene(page, [(a[0] + b1[0]) / 2, (a[1] + b1[1]) / 2]);
   await expect(page.locator('.column--left .object-inspector')).toHaveAttribute('data-inspects', 'segment');
 
@@ -887,9 +898,9 @@ test('Delete removes the selected segment and the line under the drawing brings 
 
 /** A vertex takes the figure with it — the key asks in the same words the menu uses. */
 test('Delete asks first over a vertex', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const spot = await findPointSpot(page, 'A');
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   await clickScene(page, spot);
   await expect(page.locator('.column--left .object-inspector')).toHaveAttribute('data-inspects', 'point');
 
@@ -902,20 +913,19 @@ test('Delete asks first over a vertex', async ({ page }) => {
 
 /** The digits are the keyboard way into the tools; inside a field they stay digits. */
 test('digits switch tools, and inside a text field they do not', async ({ page }) => {
-  const rail = page.locator('.toolrail');
   await page.keyboard.press('2');
-  await expect(rail.getByRole('button', { name: 'Поставить точку', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Поставить точку', true, { exact: true });
   await page.keyboard.press('3');
-  await expect(rail.getByRole('button', { name: 'Строить отрезки' })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Строить отрезки', true);
   await page.keyboard.press('1');
-  await expect(rail.getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Выбор объектов', true);
 
   await openFigureEditor(page);
   const coordinate = vertexInputs(page).first();
   await coordinate.click();
   const before = await coordinate.inputValue();
   await page.keyboard.press('2');
-  await expect(rail.getByRole('button', { name: 'Поставить точку', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await expectDrawingToolState(page, 'Поставить точку', false, { exact: true });
   expect(await coordinate.inputValue()).not.toBe(before);
 });
 
@@ -926,10 +936,10 @@ test('digits switch tools, and inside a text field they do not', async ({ page }
  * drawing and the row of the inspector are one and the same text.
  */
 test('the selected object keeps its size closed until it is asked for', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const a = await findPointSpot(page, 'A');
   const b = await findPointSpot(page, 'B');
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   await clickScene(page, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
 
   const inspector = page.locator('.column--left .object-inspector');
@@ -985,7 +995,7 @@ test('the selected object keeps its size closed until it is asked for', async ({
  */
 test('a hidden point leaves the drawing, stays in the catalogue and comes back', async ({ page }) => {
   // A point on a face, not inside the body: from inside the face itself would cover it.
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await clickScene(page, await faceSpot(page));
   await openObjectCatalog(page);
   const row = page.getByTestId('point-row');
@@ -997,9 +1007,9 @@ test('a hidden point leaves the drawing, stays in the catalogue and comes back',
   await expect(label).toHaveCount(1);
 
   // Where the point lies on the canvas, the scene answers by itself.
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const spot = await findPointSpot(page, name, { preferInterior: true });
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   const bounds = await canvas(page).boundingBox();
   if (!bounds) throw new Error('Scene canvas has no bounds');
   const at = { x: bounds.x + bounds.width * spot[0], y: bounds.y + bounds.height * spot[1] };
@@ -1048,9 +1058,9 @@ test('a hidden point leaves the drawing, stays in the catalogue and comes back',
 
 /** A polyhedron vertex has nothing to hide with: the figure is defined by its vertices. */
 test('a polyhedron vertex has no “Hide” item', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const spot = await findPointSpot(page, 'A');
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   const bounds = await canvas(page).boundingBox();
   if (!bounds) throw new Error('Scene canvas has no bounds');
   await page.mouse.click(bounds.x + bounds.width * spot[0], bounds.y + bounds.height * spot[1], { button: 'right' });

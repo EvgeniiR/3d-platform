@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { ANGLE_RULES } from '../angles/registry';
+import { assembleSolveInput } from '../../tasks/taskSolveInput';
+import { solve } from '../solvers';
 import { templateScene } from '../../test/scenes';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { EXPLANATION_PROFILE_RULES } from './explanationProfile';
@@ -172,4 +174,25 @@ describe('checked semantic mathematical formatting', () => {
     const copied = { ...semantic } as CheckedSemanticExplanation;
     expect(() => renderSemanticExplanationNode(copied, proof.root.app, naming)).toThrow(/not been independently checked/);
   });
+});
+
+it('retains the checked parallel witness when its producer is in another paragraph', () => {
+  const input = {
+    ...assembleSolveInput({
+      scene: templateScene('box', { a: '4', b: '3', c: '5' }),
+      taskKind: 'prove-line-plane-parallel',
+      slots: { line: ['A', 'A1'], plane: ['D', 'D1', 'C1'] },
+    }),
+    method: 'synthetic' as const,
+  };
+  const result = solve('prove-line-plane-parallel', input);
+  if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked proof');
+  const { semantic, naming } = semanticFixture(result.diagnostics.snapshot!, result.diagnostics.proof);
+  const root = result.diagnostics.proof.root;
+  const rootNode = semantic.nodes.find((node) => node.owners.includes(root.app))!;
+  const rendered = renderSemanticExplanationNode(semantic, rootNode.id, naming, false, result.diagnostics.proof.root);
+  expect(rendered.lines.some((row) => row.includes('\\overrightarrow{CC_{1}}'))).toBe(true);
+  expect(rendered.lines.some((row) => row.startsWith('CC_{1}\\subset'))).toBe(true);
+  expect(rendered.notes.join(' ')).toContain('⊂');
+  expect(rendered.obligations).toEqual([]);
 });

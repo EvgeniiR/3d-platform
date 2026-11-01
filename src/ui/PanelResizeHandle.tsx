@@ -20,26 +20,32 @@ import {
  */
 export function usePanelWidth(mode: PanelMode) {
   const [stored, setStored] = useState<StoredPanelWidths>(readStoredPanelWidths);
-  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
+  const viewportWidth = () => document.documentElement.clientWidth || window.innerWidth;
+  const [profile, setProfile] = useState(() => ({ width: viewportWidth(), coarse: window.matchMedia('(pointer: coarse)').matches }));
+  const windowWidth = profile.width;
   useEffect(() => {
-    const onResize = () => setWindowWidth(window.innerWidth);
+    const pointer = window.matchMedia('(pointer: coarse)');
+    const onResize = () => setProfile({ width: viewportWidth(), coarse: pointer.matches });
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    pointer.addEventListener('change', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      pointer.removeEventListener('change', onResize);
+    };
   }, []);
   const { min, max } = panelLimits(mode, windowWidth);
-  const width = effectivePanelWidth(stored[mode], mode, windowWidth);
+  const width = effectivePanelWidth(stored[mode], mode, windowWidth, profile.coarse);
   const commit = useCallback(
     (next: number | null) => {
-      const value = next === null ? null : clampPanelWidth(next, mode, window.innerWidth);
+      const value = next === null ? null : clampPanelWidth(next, mode, viewportWidth());
       storePanelWidth(mode, value);
       setStored((was) => ({ ...was, [mode]: value }));
     },
     [mode],
   );
-  // Set only for a remembered choice: without one the stylesheet's own width stands, so a
-  // device that never touched the handle is laid out exactly as before it existed.
-  const style = (stored[mode] === null ? undefined : { '--task-width': `${width}px` }) as CSSProperties | undefined;
-  return { width, min, max, defaultWidth: effectivePanelWidth(null, mode, windowWidth), commit, style };
+  // Rendering, separator values and the drag origin share this number in every panel body.
+  const style = { '--task-width': `${width}px` } as CSSProperties;
+  return { width, min, max, defaultWidth: effectivePanelWidth(null, mode, windowWidth, profile.coarse), commit, style };
 }
 
 /** A second tap this soon and this near the first one is a double tap. */
@@ -52,6 +58,7 @@ interface Props {
   max: number;
   /** `null` is the reset to the default width. */
   onCommit: (width: number | null) => void;
+  side?: 'left' | 'right';
 }
 
 /**
@@ -65,7 +72,7 @@ interface Props {
  * automatic framing — once the hand lets go. Double-click and double-tap are one rule
  * written on pointer events: a browser's `dblclick` is not reliably sent for a touch.
  */
-export function PanelResizeHandle({ width, min, max, onCommit }: Props) {
+export function PanelResizeHandle({ width, min, max, onCommit, side = 'right' }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; x: number; from: number; live: number } | null>(null);
   const lastTap = useRef<{ time: number; x: number; y: number } | null>(null);
@@ -103,8 +110,9 @@ export function PanelResizeHandle({ width, min, max, onCommit }: Props) {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const step = event.shiftKey ? PANEL_STEP_BIG : PANEL_STEP;
     // The panel is anchored to the right edge: moving the handle left widens it.
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') onCommit(Math.min(max, width + step));
-    else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') onCommit(Math.max(min, width - step));
+    if (event.key === (side === 'left' ? 'ArrowRight' : 'ArrowLeft') || event.key === 'ArrowUp') onCommit(Math.min(max, width + step));
+    else if (event.key === (side === 'left' ? 'ArrowLeft' : 'ArrowRight') || event.key === 'ArrowDown')
+      onCommit(Math.max(min, width - step));
     else if (event.key === 'Home') onCommit(min);
     else if (event.key === 'End') onCommit(max);
     else if (event.key === 'Enter') onCommit(null);
@@ -115,10 +123,10 @@ export function PanelResizeHandle({ width, min, max, onCommit }: Props) {
   return (
     <div
       ref={ref}
-      className={`panel-resize${dragging ? ' panel-resize--dragging' : ''}`}
+      className={`panel-resize panel-resize--${side}${dragging ? ' panel-resize--dragging' : ''}`}
       role="separator"
       aria-orientation="vertical"
-      aria-label={tr('Ширина панели «Задача»')}
+      aria-label={side === 'left' ? tr('Ширина рабочей панели') : tr('Ширина панели «Задача»')}
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={width}
@@ -135,13 +143,17 @@ export function PanelResizeHandle({ width, min, max, onCommit }: Props) {
       onPointerMove={(event) => {
         const current = drag.current;
         if (!current || current.id !== event.pointerId) return;
-        const next = Math.min(max, Math.max(min, Math.round(current.from + current.x - event.clientX)));
+        const next = Math.min(
+          max,
+          Math.max(min, Math.round(current.from + (side === 'left' ? event.clientX - current.x : current.x - event.clientX))),
+        );
         if (next === current.live) return;
         current.live = next;
         ref.current?.closest<HTMLElement>('.workspace')?.style.setProperty('--task-width', `${next}px`);
       }}
       onPointerUp={finish}
       onPointerCancel={finish}
+      onLostPointerCapture={finish}
       onKeyDown={onKeyDown}
     >
       <span className="panel-resize__grip" aria-hidden="true" />

@@ -217,7 +217,8 @@ const RULES: readonly Rule[] = [
     id: 'cosine-of-plain-sight',
     stage: 'R3-B',
     where: 'line',
-    pattern: /^\\cos\\angle [^=]+=.*=(?:0|\\dfrac\{1\}\{2\}|\\dfrac\{\\sqrt\{3\}\}\{2\})$/,
+    // Only the cosine rule: the cosine of an angle of a right triangle (HO : √(SO² + HO²) = 1/2) is how a dihedral angle is found.
+    pattern: /^\\cos\\angle [^=]+=.*\\dfrac\{[^{}]*-[^{}]*\}\{2.*=(?:0|\\dfrac\{1\}\{2\}|\\dfrac\{\\sqrt\{3\}\}\{2\})$/,
     allowed: 0,
   },
   // R3-B: the geometric method does not speak the coordinate method's shares: a box dimension is a part of an edge, said in words.

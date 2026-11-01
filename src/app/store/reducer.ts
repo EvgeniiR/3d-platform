@@ -15,6 +15,7 @@ import {
   wholeGesture,
 } from '../history';
 import {
+  withCaptureRefusal,
   withLastingNotice,
   withLessonCheckpoint,
   withPristineRevision,
@@ -47,7 +48,13 @@ export function reducer(state: AppState, action: Action): AppState {
       state,
       withSolutionProgress(
         state,
-        withLastingNotice(state, withStaleCause(state, withLessonCheckpoint(state, withRevealInvariants(reduce(state, action))))),
+        withLastingNotice(
+          state,
+          withStaleCause(
+            state,
+            withLessonCheckpoint(state, withRevealInvariants(withCaptureRefusal(state, reduce(state, action), action))),
+          ),
+        ),
         action,
       ),
       action,
@@ -61,6 +68,8 @@ function reduce(state: AppState, action: Action): AppState {
   if (action.type === 'apply-saved') return acknowledgeSavedDocument(state, action.document, action.base, action.sourceDocumentId);
 
   if (action.type === 'undo' || action.type === 'redo' || action.type === 'undo-figure-edits') {
+    // History never resumes an explicit remaining-question capture, including gesture cancellation.
+    if (state.activeSlot !== null) state = { ...state, activeSlot: null };
     // A provisional point has its origin in the private transient history slot. Consume
     // that slot without creating a redo entry: otherwise Redo could resurrect the
     // invisible, orphaned endpoint after the construction was cancelled. A pending

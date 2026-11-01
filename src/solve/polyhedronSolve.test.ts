@@ -197,12 +197,15 @@ describe('the answers the platform is asked for', () => {
       'Вид многогранника метод объёмов не определяет. Выберите геометрический или координатно-векторный метод.',
     );
     for (const kind of ['solid-volume', 'solid-surface-area'] as const) {
+      // The list is honest: the coordinate argument is always offered, and the geometric one exactly when it answers.
+      const input = inputFor(scene, kind, id);
+      const geometric = solve(kind, { ...input, method: 'synthetic' }).ok;
       const available = options(kind)
         .filter((option) => option.available)
         .map((option) => option.method);
-      expect(available, kind).toEqual(kind === 'solid-volume' ? ['synthetic', 'coordinate'] : ['coordinate']);
+      expect(available, kind).toEqual(geometric ? ['synthetic', 'coordinate'] : ['coordinate']);
       expect(options(kind).find((option) => option.method === 'volume')?.reason, kind).toBe(
-        `Объём и площадь поверхности многогранника на выбранных точках метод объёмов не находит. Выберите ${kind === 'solid-volume' ? 'геометрический или координатно-векторный' : 'координатно-векторный'} метод.`,
+        `Объём и площадь поверхности многогранника на выбранных точках метод объёмов не находит. Выберите ${geometric ? 'геометрический или координатно-векторный' : 'координатно-векторный'} метод.`,
       );
     }
     // The figure keeps the ordinary list of arguments: the whole cube is answered by the geometric family as well.

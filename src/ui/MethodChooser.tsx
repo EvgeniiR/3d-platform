@@ -6,9 +6,12 @@ import { traceContinuationDescription } from '../solve/solutionMethodSpecs';
 import { routeKey, type RouteCode } from '../solve/routes';
 import type { Solution, SolutionMethod } from '../solve/types';
 import { Button, Callout, ExplainToggle, Explanation, useExplanation } from './atoms';
+import './methodChooser.css';
 
 export interface MethodChooserProps {
   method: SolutionMethod;
+  /** The authoring summary also names the explicit method-change action and availability. */
+  authoring?: boolean;
   options: readonly SolutionMethodOption[];
   /** The task's data are complete: only then an unavailable method is marked as such. */
   ready: boolean;
@@ -36,19 +39,16 @@ export interface MethodChooserProps {
 /**
  * Method switching is lesson navigation, available while the solution is explained too (D-091).
  *
- * It is always one line the class can read — «Метод решения: <name> [· route] [Сменить ▾]» —
- * because the method was chosen at preparation and is changed rarely. «Сменить ▾» opens the choice
- * in place as one radio per method, each with its name and a line of what it does; a method that
- * cannot answer this task is disabled and says why next to its name, so a comparison needs no
- * table of its own. Choosing a method folds the list again and returns the focus to the button. The
- * folded list is not in the tree, so no hidden control stays an active area. The route choice of
- * a method (R2) stands under the list.
+ * Authoring and Solution use a labelled disclosure with the same complete method choices.
+ * Choosing inside that disclosure folds it and restores focus to its trigger.
+ * A refused method states its reason beside the option and remains visible in the current selection.
  *
  * The reason the chosen method cannot be used stands in one callout under the line, with a
  * button for the first method that can.
  */
 export function MethodChooser({
   method,
+  authoring = false,
   options,
   ready,
   status,
@@ -74,7 +74,13 @@ export function MethodChooser({
   // The list is as tall as four methods; the column scrolls, so the list that has just opened is
   // brought into view (clear of the card's controls, see `scroll-margin` in the stylesheet).
   useEffect(() => {
-    if (opened) bodyRef.current?.scrollIntoView?.({ block: 'nearest' });
+    if (!opened) return;
+    const body = bodyRef.current;
+    const scroll = body?.closest<HTMLElement>('.column__scroll, .walkthrough__scroll');
+    if (!body || !scroll) return;
+    const box = body.getBoundingClientRect();
+    const view = scroll.getBoundingClientRect();
+    if (box.top > view.bottom - 80) scroll.scrollTop += box.top - view.top - 80;
   }, [opened]);
   const selected = options.find((option) => option.method === method);
   const continuation = method === 'traces' ? traceContinuationDescription(selected?.argument) : null;
@@ -115,7 +121,7 @@ export function MethodChooser({
    * not a warning to read out before the class.
    */
   const routeChoice =
-    (routes && routes.length >= 2) || routeFallback ? (
+    routes && routes.length >= 2 ? (
       <div className="route-choice">
         {routes && routes.length >= 2 ? (
           <>
@@ -141,11 +147,6 @@ export function MethodChooser({
             <p className="hint hint--tight">{tr('Ответ тот же; меняются вспомогательные построения.')}</p>
           </>
         ) : null}
-        {routeFallback ? (
-          <p className="hint hint--tight route-choice__fallback">
-            {tr('Выбранный ход не подходит к этим данным — показан ход по умолчанию.')}
-          </p>
-        ) : null}
       </div>
     ) : null;
   const currentRoute =
@@ -162,21 +163,56 @@ export function MethodChooser({
   return (
     <div className="solution-method solution-method--line" data-practice-target="solution-method">
       <div className="method-line">
-        <span className="method-line__text">
-          <span className="method-line__label">{tr('Метод решения')}:</span> <strong>{selected?.label}</strong>
-          {currentRoute ? <span className="method-line__route"> · {currentRoute}</span> : null}
-        </span>
-        <Button variant="ghost" buttonRef={openerRef} ariaExpanded={opened} ariaControls={bodyId} onClick={() => setOpened(!opened)}>
-          {tr('Сменить ')}
-          {opened ? '▴' : '▾'}
+        <Button
+          className="method-line__choice"
+          buttonRef={openerRef}
+          ariaLabel={`${tr('Метод решения')}: ${selected?.label ?? ''}${authoring ? `. ${opened ? tr('Закрыть выбор метода') : tr('Сменить метод')}` : ''}`}
+          ariaExpanded={opened}
+          ariaControls={bodyId}
+          onClick={() => setOpened(!opened)}
+        >
+          <span className="method-line__copy">
+            <span className="method-line__label">{tr('Метод решения')}:</span> <strong>{selected?.label}</strong>
+          </span>
+          {authoring ? <span className="method-line__change">{opened ? tr('Закрыть выбор метода') : tr('Сменить метод')}</span> : null}
+          <span aria-hidden="true">{opened ? '▴' : '▾'}</span>
         </Button>
+        {authoring && !reason ? (
+          <span className="method-line__status" role="status" aria-live="polite">
+            {status === 'pending'
+              ? tr('Проверяем метод…')
+              : status === 'error'
+                ? tr('Не удалось проверить метод.')
+                : !ready
+                  ? tr('Доступность метода проверяется после заполнения данных.')
+                  : selected?.available
+                    ? tr('Метод доступен.')
+                    : selected?.reason}
+          </span>
+        ) : null}
+        {currentRoute ? <span className="method-line__route">{currentRoute}</span> : null}
       </div>
       {continuation ? <p className="hint hint--tight method-continuation">{continuation}</p> : null}
       {refusal}
+      {routeFallback ? (
+        <p className="hint hint--tight route-choice__fallback">
+          {tr('Выбранный ход не подходит к этим данным — показан ход по умолчанию.')}
+        </p>
+      ) : null}
       {opened ? (
-        <div className="method-body" id={bodyId} ref={bodyRef}>
+        <div
+          className="method-body"
+          id={bodyId}
+          ref={bodyRef}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+              close();
+            }
+          }}
+        >
           <fieldset className="method-options">
-            <legend>{tr('Метод решения')}</legend>
+            <legend className={authoring ? 'sr-only' : undefined}>{tr('Метод решения')}</legend>
             {options.map((option) => {
               const blocked = ready && !option.available && status === undefined;
               const checking = status === 'pending' && !option.available;
@@ -219,7 +255,12 @@ export function MethodChooser({
               {tr('Автоматический выбор хода')}
             </Button>
           ) : null}
-          {routeChoice}
+          {routeChoice ? (
+            <details className="method-other-routes">
+              <summary>{tr('Другие ходы этим методом')}</summary>
+              {routeChoice}
+            </details>
+          ) : null}
           <p className="hint hint--tight">{tr('После смены метода ответ и шаги снова скрыты; чертёж и условие не меняются.')}</p>
         </div>
       ) : null}

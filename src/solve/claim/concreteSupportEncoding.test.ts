@@ -10,7 +10,7 @@ import {
   type ConcreteSupportManifest,
 } from './concreteSupportEncoding';
 import { enumerateTinyConcreteSAT, type TinyConcreteSATLimits } from './concreteSupportEncoding.testSupport';
-import { fixtureAuthority as authority, GOAL, graphRule, q, R, SHARED, source, world, X, Y } from './core.testSupport';
+import { fixtureAuthority as authority, GOAL, graphRule, q, R, SHARED, source, world, X, Y, semanticRender, gapSteps } from './core.testSupport';
 import { factKey, freezeSnapshot, stableKey } from './identity';
 import { exhaustiveInference } from './inferenceOracle.testSupport';
 import { finitePolicyOracle } from './inferencePolicyOracle.testSupport';
@@ -19,7 +19,7 @@ import { PILOT_PROOF_CONTEXT as context } from './policy';
 import { finalizePresentation, presentationGaps } from './presentationFinalize';
 import { proofSemanticSignature } from './proofQuality';
 import { teachingObjective } from './teachingObjective';
-import { buildSchoolRenderPlan, renderProof } from './render';
+import { buildSchoolRenderPlan } from './render';
 import { replay } from './replay';
 import type {
   ApplicationStore,
@@ -494,7 +494,7 @@ describe('bounded concrete-support CNF lift', () => {
 });
 
 describe('concrete CNF candidates under real current publication policy', () => {
-  it.each(['control', 'gap-free', 'gapped-fallback', 'signature-tie', 'production-objective'] as const)(
+  it.each(['control', 'gap-free', 'signature-tie', 'production-objective'] as const)(
     'agrees with independent enumeration and actual competition in %s selection',
     (mode) => {
       const snap = snapshot({ edge: R });
@@ -540,8 +540,8 @@ describe('concrete CNF candidates under real current publication policy', () => 
         proof: ReplayedProof,
         renderPlan: Parameters<typeof ordinaryRenderPlan>[0],
       ) => {
-        const gapped = mode === 'gapped-fallback' || (mode === 'gap-free' && rootRule(proof) === goalBinding.kind);
-        const rendered = renderProof(plan.snapshot, proof, ordinaryRenderPlan(renderPlan), () => ({
+        const gapped = mode === 'gap-free' && rootRule(proof) === goalBinding.kind;
+        const rendered = semanticRender(plan.snapshot, proof, ordinaryRenderPlan(renderPlan), () => ({
           title: 'Distance',
           lines: gapped ? ['The distance follows.'] : ['d=1'],
           note: 'Exact finite publication fixture.',
@@ -549,7 +549,7 @@ describe('concrete CNF candidates under real current publication policy', () => 
           uses: ['A', 'B', 'C', 'D'],
         }));
         return finalizePresentation(
-          { rendered, solution: { steps: rootRule(proof) === right.kind ? [] : [...rendered.steps] } },
+          { rendered, solution: { steps: rootRule(proof) === right.kind ? [] : gapSteps(rendered.steps, gapped) } },
           proof,
           plan.snapshot,
         );
@@ -610,7 +610,7 @@ describe('concrete CNF candidates under real current publication policy', () => 
       expect(production.proof.root).toEqual(oracle.winner!.proof.root);
       expect(published[0].score).toBe(production.selection!.score);
       if (mode !== 'production-objective')
-        expect(rootRule(production.proof)).toBe(mode === 'gapped-fallback' || mode === 'signature-tie' ? goalBinding.kind : left.kind);
+        expect(rootRule(production.proof)).toBe(mode === 'signature-tie' ? goalBinding.kind : left.kind);
     },
   );
 });

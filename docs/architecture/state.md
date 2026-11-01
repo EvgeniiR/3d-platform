@@ -125,7 +125,7 @@ autosaved over it within a moment, so reading the draft is the rescue point: in 
 record the parser refused to its own key (`unreadable:<documentId>`). Putting it in the read covers cloud
 hydration too; a storage too full to copy fails the read, which stops autosave, so the old
 row survives. At most five are kept, keyed by document, leaving only by the teacher's own delete. They show
-as a notice with export on the load that found them and as a "Recovery" card offering export and delete
+as a notice with export on the load that found them and under "My problems → Files needing recovery", offering export and delete
 only; D-076 makes this permanent (a build rolled back, or the school machine after working at home).
 
 ## Local and cloud storage
@@ -192,8 +192,8 @@ failures only, imports no store and no shared controls, and every action on it c
   the first action; with no report the screen offers no file and says earlier stored work is unchanged.
 - A state whose render throws never becomes the draft: a failed render does not commit, and unmount
   cancels the pending autosave. Replacing the draft is the exception, storing an incoming document before its
-  first render, so an undrawable document is already the draft, and the displaced work is in "Recovery".
+  first render, so an undrawable document is already the draft, and the displaced work is in "My problems → Recent replacements".
 - `app/crashRecovery.ts` keeps two notes in `sessionStorage`; a failure within two minutes of the
   reload after a crash is "repeated" and makes "Start with a clean board" the first action. The clean
   start is a one-shot flag taken by the ordinary workspace, drops the address hash so a link cannot put the
-  document back, and moves a meaningful draft into "Recovery" instead of applying it.
+  document back, and moves a meaningful draft into "My problems → Recent replacements" instead of applying it.

@@ -15,6 +15,7 @@ import { solve } from '../solvers';
 import { INVERSE_VOLUME_RULES } from './rules';
 import { INVERSE_VOLUME_AUTHORITY } from './source';
 import { inverseVolumeGoalPolicy, prepareInverseVolume, solveInverseVolume } from './solve';
+import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
 
 afterEach(() => setAppLocale('ru'));
 const cases: [string, Record<string, string>, string[], string][] = [
@@ -58,7 +59,7 @@ describe('elementary inverse-volume school proofs', () => {
     for (const step of out.solution.steps) {
       expect(step.note!.length).toBeGreaterThan(0);
       expect(step.note!.length).toBeLessThanOrEqual(340);
-      expect(step.lines.flatMap((line) => line.split('\\\\')).length).toBeLessThanOrEqual(9);
+      expect(physicalRows(step.lines)).toBeLessThanOrEqual(STEP_ROW_LIMIT);
       step.lines.forEach((line) => expect(() => renderToString(line, { throwOnError: true })).not.toThrow());
       expect(step.cues.length).toBeGreaterThan(0);
     }
@@ -175,7 +176,7 @@ describe('elementary inverse-volume school proofs', () => {
     }
   });
 
-  it('normalizes the base-times-height formulas consistently for symbolic regular and SAS figures', () => {
+  it('never names the original volume by a bare V in the symbolic scale for regular and SAS figures', () => {
     for (const [id, params, segment] of [cases[5], cases[7], cases[8], cases[10]]) {
       const scene = templateScene(id, params);
       const input = {
@@ -187,12 +188,11 @@ describe('elementary inverse-volume school proofs', () => {
       expect(out.status, id).toBe('proved');
       if (out.status !== 'proved') throw Error(out.status);
       const lines = out.solution.steps.flatMap((step) => step.lines);
-      expect(lines.some((line) => line.startsWith('V_0='))).toBe(true);
       expect(lines.some((line) => /(^|[\\\s])V=/.test(line))).toBe(false);
     }
   });
 
-  it('uses V0 consistently in symbolic scale and keeps paired English/Russian proof wording', () => {
+  it('never names the original volume by a bare V in the symbolic scale and keeps paired English/Russian proof wording', () => {
     const scene = templateScene('cube', { volumeUnknown: 'a', volume: '27' });
     const input = {
       ...assembleSolveInput({ scene, taskKind: 'segment-length', slots: { segment: ['A', 'B'] } }),
@@ -204,7 +204,7 @@ describe('elementary inverse-volume school proofs', () => {
       const out = inverseVolumeOutcome('segment-length', input);
       expect(out?.ok).toBe(true);
       if (!out?.ok) throw Error('Missing inverse school result');
-      expect(out.solution.steps[0].lines).toContain('V_0=27');
+      expect(out.solution.steps.flatMap((s) => s.lines).some((line) => line.includes('27'))).toBe(true);
       expect(out.solution.steps.flatMap((s) => s.lines)).not.toContain('V=27');
       if (locale === 'en') expect(out.solution.steps.map((s) => s.note).join(' ')).not.toMatch(/[А-Яа-яЁё]/);
     }

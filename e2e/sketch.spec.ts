@@ -1,6 +1,9 @@
-import { type Locator, type Page } from '@playwright/test';
-import { expect, test } from './fixtures';
 import {
+  closeDrawingTools,
+  chooseDrawingTool,
+  drawingTools,
+  expectDrawingToolState,
+  openWorkPanel,
   dragScene,
   findPointSpot,
   nextFrames,
@@ -11,6 +14,8 @@ import {
   waitForStoredWork,
   waitForScene,
 } from './helpers';
+import { type Locator, type Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { SKETCH_TEXT_EM_PER_CODE_POINT } from '../src/ui/sketch/sketchGeometry';
 import { MIN_GRID_STEP } from '../src/ui/sketch/sketchGrid';
 
@@ -136,14 +141,14 @@ test('wide owner labels stay fitted and selectable at their painted far edge', a
   };
 
   const spot = { x: stage.x + stage.width * 0.25, y: stage.y + stage.height * 0.3 };
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await page.mouse.click(spot.x, spot.y);
   await expect(page.getByTestId('sketch-point')).toHaveCount(1);
   // A placed point is NOT selected — it arrives auto-named and visible, unlike a label or a
   // plane cloud, which are meaningless until typed into and therefore open their own route
   // straight away (`SketchPanel.handleTap`). So its name is renamed the ordinary way: pick
   // the point in «Выбрать» first, which is also the mode the far-edge checks below need.
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
   await page.mouse.click(spot.x, spot.y);
   const pointText = 'ШЩЖ'.repeat(12);
   await page.getByLabel('Имя точки наброска').fill(pointText);
@@ -153,7 +158,7 @@ test('wide owner labels stay fitted and selectable at their painted far edge', a
   await selectFarEdge(pointName, 'point');
   await overview('point');
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
+  await chooseDrawingTool(page, 'Облако плоскости');
   await page.mouse.move(stage.x + stage.width * 0.25, stage.y + stage.height * 0.65);
   await page.mouse.down();
   await page.mouse.move(stage.x + stage.width * 0.45, stage.y + stage.height * 0.82, { steps: 6 });
@@ -165,7 +170,7 @@ test('wide owner labels stay fitted and selectable at their painted far edge', a
   await fit.click();
   const blobName = page.getByTestId('sketch-blob-label');
   await overview('blob');
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
   await selectFarEdge(blobName, 'blob');
 });
 
@@ -236,7 +241,7 @@ test('“figure alongside” puts the sketch beside the figure and does not hind
   const sketch = page.getByTestId('sketch');
   const box = await sketch.boundingBox();
   if (!box) throw new Error('The sketch is not drawn');
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.6);
   await expect(sketchPointNames(page)).toHaveCount(1);
   expect(await page.locator('.viewport-labels .scene-label__name').count()).toBe(figurePoints);
@@ -260,17 +265,18 @@ test('“Sketch / Construction” gives the column and rail to the figure withou
   const focusSwitch = page.getByRole('group', { name: 'Какую панель показывать слева' });
   await expect(focusSwitch).toBeVisible();
   await expect(page.locator('#column-figure').getByText('Готовые схемы')).toBeVisible();
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Карандаш' })).toBeVisible();
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Перенести точку' })).toHaveCount(0);
+  await expect((await drawingTools(page)).getByRole('button', { name: 'Карандаш' })).toBeVisible();
+  await expect((await drawingTools(page)).getByRole('button', { name: 'Перенести точку' })).toHaveCount(0);
+  await closeDrawingTools(page);
 
   await focusSwitch.getByText('Построение').click();
   await expect(page.locator('#column-figure').getByText('Изменить')).toBeVisible();
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Карандаш' })).toHaveCount(0);
-  const moveTool = page.locator('.toolrail').getByRole('button', { name: 'Перенести точку' });
+  await expect((await drawingTools(page)).getByRole('button', { name: 'Карандаш' })).toHaveCount(0);
+  const moveTool = (await drawingTools(page)).getByRole('button', { name: 'Перенести точку' });
   await expect(moveTool).toBeEnabled();
 
   // Move a figure vertex while looking at the sketch beside it — exactly what the toggle is for.
-  await moveTool.click();
+  await chooseDrawingTool(page, 'Перенести точку');
   const spot = await findPointSpot(page, 'A');
   await dragScene(page, spot, [spot[0] - 0.1, spot[1] - 0.1]);
   await expect(page.locator('.topbar__history').getByRole('button', { name: 'Отменить', exact: true })).toBeEnabled();
@@ -278,8 +284,9 @@ test('“Sketch / Construction” gives the column and rail to the figure withou
 
   await focusSwitch.getByText('Набросок').click();
   await expect(page.locator('#column-figure').getByText('Готовые схемы')).toBeVisible();
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Карандаш' })).toBeVisible();
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Перенести точку' })).toHaveCount(0);
+  await expect((await drawingTools(page)).getByRole('button', { name: 'Карандаш' })).toBeVisible();
+  await expect((await drawingTools(page)).getByRole('button', { name: 'Перенести точку' })).toHaveCount(0);
+  await closeDrawingTools(page);
 });
 
 test.describe('by touch', () => {
@@ -293,7 +300,7 @@ test.describe('by touch', () => {
     const box = await sketch.boundingBox();
     if (!box) throw new Error('The sketch is not drawn');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     // A tap without movement (dx=dy=0, one step) — the same device as in net.spec.ts.
     await svgTouchDrag(sketch, { x: box.x + box.width * 0.3, y: box.y + box.height * 0.3 }, 0, 0, 1);
     await svgTouchDrag(sketch, { x: box.x + box.width * 0.6, y: box.y + box.height * 0.3 }, 0, 0, 1);
@@ -301,7 +308,7 @@ test.describe('by touch', () => {
     await expect(sketchPointNames(page).nth(0)).toHaveText('A');
     await expect(sketchPointNames(page).nth(1)).toHaveText('B');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+    await chooseDrawingTool(page, 'Линия / ломаная');
     await svgTouchDrag(sketch, { x: box.x + box.width * 0.3, y: box.y + box.height * 0.3 }, 0, 0, 1);
     await svgTouchDrag(sketch, { x: box.x + box.width * 0.6, y: box.y + box.height * 0.3 }, 0, 0, 1);
     await expect(page.getByTestId('sketch-line')).toHaveCount(1);
@@ -314,13 +321,13 @@ test.describe('by touch', () => {
     const box = await sketch.boundingBox();
     if (!box) throw new Error('The sketch is not drawn');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     const a = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.3 };
     const b = { x: box.x + box.width * 0.6, y: box.y + box.height * 0.3 };
     await svgTouchDrag(sketch, a, 0, 0, 1);
     await svgTouchDrag(sketch, b, 0, 0, 1);
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+    await chooseDrawingTool(page, 'Линия / ломаная');
     await svgTouchDrag(sketch, a, 0, 0, 1);
     await svgTouchDrag(sketch, b, 0, 0, 1);
     await expect(page.getByTestId('sketch-line')).toHaveCount(1);
@@ -334,7 +341,7 @@ test.describe('by touch', () => {
     });
     const before = await readEndpoints();
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+    await chooseDrawingTool(page, 'Выбрать');
     await svgTouchDrag(sketch, a, 60, -40);
 
     const after = await readEndpoints();
@@ -357,7 +364,7 @@ test.describe('by touch', () => {
     const box = await sketch.boundingBox();
     if (!box) throw new Error('The sketch is not drawn');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     await svgTouchDrag(sketch, { x: box.x + box.width * 0.5, y: box.y + box.height * 0.5 }, 60, 0);
 
     // The canvas did not pan…
@@ -387,16 +394,16 @@ test('a stroke, equality ticks and parallel arrows are set explicitly on the sel
   const box = await sketch.boundingBox();
   if (!box) throw new Error('The sketch is not drawn');
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.3);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+  await chooseDrawingTool(page, 'Линия / ломаная');
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.3);
   await expect(page.getByTestId('sketch-line')).toHaveCount(1);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
   await clickRendered(page, sketch.getByTestId('sketch-line').locator('line.sketch-line'));
   await expect(page.locator('[data-sketch-route="line"]')).toBeVisible();
 
@@ -450,7 +457,7 @@ test('a line becomes dashed only inside an explicitly chosen plane', async ({ pa
   const box = await sketch.boundingBox();
   if (!box) throw new Error('The sketch is not drawn');
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
+  await chooseDrawingTool(page, 'Облако плоскости');
   await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.4);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.65, box.y + box.height * 0.6, { steps: 6 });
@@ -479,14 +486,14 @@ test('a line becomes dashed only inside an explicitly chosen plane', async ({ pa
   // the perpendicular foot exercise the same hidden-fragment language as the line.
   const left = { x: box.x + box.width * 0.4, y: box.y + box.height * 0.5 };
   const right = { x: box.x + box.width * 0.8, y: box.y + box.height * 0.5 };
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await page.mouse.click(left.x, left.y);
   await page.mouse.click(right.x, right.y);
-  await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+  await chooseDrawingTool(page, 'Линия / ломаная');
   await page.mouse.click(left.x, left.y);
   await page.mouse.click(right.x, right.y);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
   await page.mouse.click((left.x + right.x) / 2, left.y);
   const inspector = page.locator('[data-sketch-route="line"]');
   await expect(inspector).toBeVisible();
@@ -507,14 +514,14 @@ test('a line becomes dashed only inside an explicitly chosen plane', async ({ pa
 
   // At the drawer breakpoint the picker owns the drawing width. Starting it closes the
   // left drawer, then Done/Cancel/Escape restore the exact previous state and focus.
-  await page.setViewportSize({ width: 1366, height: 900 });
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).click();
+  await page.setViewportSize({ width: 800, height: 900 });
+  await openWorkPanel(page, 'construction');
   const relationTrigger = inspector.getByRole('button', { name: 'Выбрать плоскости на чертеже' });
   await relationTrigger.click();
   let relationPicker = page.getByTestId('sketch-relation-picker');
   const planeCheckbox = relationPicker.getByRole('checkbox').first();
-  await expect(page.locator('main.workspace')).toHaveClass(/workspace--left-closed/);
-  await expect(page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true })).toBeDisabled();
+  await expect(page.locator('main.workspace')).toHaveClass(/workspace--work-closed/);
+  await expect(page.getByRole('tab', { name: 'Построение', exact: true, includeHidden: true })).toBeDisabled();
   await expect(planeCheckbox).toBeFocused();
   await expect(relationPicker.getByRole('button', { name: 'Готово' })).toBeEnabled();
   const firstRepeatedPlane = relationPicker.getByRole('checkbox', { name: 'Плоскость α · 1/2' });
@@ -544,8 +551,8 @@ test('a line becomes dashed only inside an explicitly chosen plane', async ({ pa
   // Escape cancels the transient checklist without authoring a relation or a history step.
   await page.keyboard.press('Escape');
   await expect(relationPicker).toHaveCount(0);
-  await expect(page.locator('main.workspace')).toHaveClass(/workspace--panel-left/);
-  await expect(page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true })).toBeEnabled();
+  await expect(page.locator('main.workspace')).toHaveClass(/workspace--work-open/);
+  await expect(page.getByRole('tab', { name: 'Построение', exact: true, includeHidden: true })).toBeEnabled();
   await expect(relationTrigger).toBeFocused();
   await expect(page.getByTestId('sketch-line-hidden-fragment')).toHaveCount(0);
 
@@ -573,14 +580,14 @@ test('a line becomes dashed only inside an explicitly chosen plane', async ({ pa
   // A pointer tool change and a numeric shortcut both cancel the transient picker; no
   // relation can be committed behind a newly active construction tool.
   await relationTrigger.click();
-  await page.locator('.toolrail').getByRole('button', { name: 'Карандаш' }).click();
+  await chooseDrawingTool(page, 'Карандаш');
   await expect(page.getByTestId('sketch-relation-picker')).toHaveCount(0);
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Карандаш' })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Карандаш', true);
   await relationTrigger.click();
   await expect(page.getByTestId('sketch-relation-picker').getByRole('checkbox').first()).toBeFocused();
   await page.keyboard.press('3');
   await expect(page.getByTestId('sketch-relation-picker')).toHaveCount(0);
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Поставить точку', true);
   await expect(sketch).toBeFocused();
 
   // The keyboard checklist and canvas clicks edit the same transient selection.
@@ -654,12 +661,12 @@ test('relation picker follows planes removed through Undo', async ({ page }) => 
 
   const left = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.25 };
   const right = { x: box.x + box.width * 0.7, y: box.y + box.height * 0.25 };
-  await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+  await chooseDrawingTool(page, 'Линия / ломаная');
   await page.mouse.click(left.x, left.y);
   await page.mouse.click(right.x, right.y);
   await page.keyboard.press('Escape');
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
+  await chooseDrawingTool(page, 'Облако плоскости');
   for (const [fromX, toX] of [
     [0.15, 0.35],
     [0.65, 0.85],
@@ -671,7 +678,7 @@ test('relation picker follows planes removed through Undo', async ({ page }) => 
   }
   await expect(page.getByTestId('sketch-blob')).toHaveCount(2);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
   await clickRendered(page, sketch.getByTestId('sketch-line').locator('line.sketch-line'));
   const trigger = page.locator('[data-sketch-route="line"]').getByRole('button', { name: 'Выбрать плоскости на чертеже' });
   await trigger.click();
@@ -709,10 +716,10 @@ test('a polyline continues, and the frame selects, moves, duplicates and deletes
     { x: box.x + box.width * 0.5, y: box.y + box.height * 0.4 },
     { x: box.x + box.width * 0.65, y: box.y + box.height * 0.4 },
   ];
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   for (const point of points) await page.mouse.click(point.x, point.y);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+  await chooseDrawingTool(page, 'Линия / ломаная');
   for (const point of points) await page.mouse.click(point.x, point.y);
   await expect(page.getByTestId('sketch-line')).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Завершить ломаную' })).toBeVisible();
@@ -720,7 +727,7 @@ test('a polyline continues, and the frame selects, moves, duplicates and deletes
   await expect(page.getByRole('button', { name: 'Завершить ломаную' })).toHaveCount(0);
   await expect(page.getByTestId('sketch-line')).toHaveCount(2);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
   await page.mouse.move(points[0].x - 35, points[0].y - 35);
   await page.mouse.down();
   await page.mouse.move(points[2].x + 35, points[2].y + 35, { steps: 8 });
@@ -773,9 +780,8 @@ test('“Pan” moves the sheet and builds nothing, and Space no longer touches 
   const sketch = page.getByTestId('sketch');
   const box = await sketch.boundingBox();
   if (!box) throw new Error('The sketch is not drawn');
-  const rail = page.locator('.toolrail');
 
-  await rail.getByRole('button', { name: 'Обзор' }).click();
+  await chooseDrawingTool(page, 'Обзор');
   const before = await viewBoxOf(sketch);
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
   await page.mouse.down();
@@ -785,11 +791,11 @@ test('“Pan” moves the sheet and builds nothing, and Space no longer touches 
   expect(after[0]).not.toBeCloseTo(before[0], 5);
   // The hand moves the sheet and nothing else: no point, no selection, and the tool stays put.
   await expect(page.getByTestId('sketch-point')).toHaveCount(0);
-  await expect(rail.getByRole('button', { name: 'Обзор' })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Обзор', true);
 
   // Space used to be a temporary hand and is one no longer: under «Выбрать» a drag draws a
   // marquee and the sheet stays where it is.
-  await rail.getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
   await sketch.focus();
   const beforeSpace = await viewBoxOf(sketch);
   await page.keyboard.down('Space');
@@ -813,12 +819,11 @@ test('“Pan” moves the sheet and builds nothing, and Space no longer touches 
 
 test('after a reload the sketch opens with “Pan” rather than with a building tool', async ({ page }) => {
   await openEmptySketch(page);
-  const rail = page.locator('.toolrail');
   const sketch = page.getByTestId('sketch');
   const box = await sketch.boundingBox();
   if (!box) throw new Error('The sketch is not drawn');
 
-  await rail.getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.4);
   await expect(sketchPointNames(page)).toHaveCount(1);
   await waitForStoredWork(page);
@@ -828,22 +833,22 @@ test('after a reload the sketch opens with “Pan” rather than with a building
   // The tool is stored nowhere, so the page opens with the default of whichever drawing
   // opened: for the sketch that is the hand, not «Поставить точку», under which the first
   // stray click would leave a point behind.
-  await expect(rail.getByRole('button', { name: 'Обзор' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(rail.getByRole('button', { name: 'Поставить точку' })).toHaveAttribute('aria-pressed', 'false');
+  await expectDrawingToolState(page, 'Обзор', true);
+  await expectDrawingToolState(page, 'Поставить точку', false);
   await expect(sketchPointNames(page)).toHaveCount(1);
 
   // The default travels with the drawing instead of being lost on the first tab switch:
   // nobody chose «Выбрать» on the figure, so the sketch opens with the hand again.
   await page.getByRole('button', { name: 'Фигура', exact: true }).click();
-  await expect(rail.getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Выбор объектов', true);
   await page.getByRole('button', { name: 'Набросок', exact: true }).click();
-  await expect(rail.getByRole('button', { name: 'Обзор' })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Обзор', true);
 
   // A tool picked by hand survives the round trip.
-  await rail.getByRole('button', { name: 'Линия / ломаная' }).click();
+  await chooseDrawingTool(page, 'Линия / ломаная');
   await page.getByRole('button', { name: 'Фигура', exact: true }).click();
   await page.getByRole('button', { name: 'Набросок', exact: true }).click();
-  await expect(rail.getByRole('button', { name: 'Линия / ломаная' })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Линия / ломаная', true);
 });
 
 test('an unfinished polyline survives the trip into “Pan” and continues on the way back', async ({ page }) => {
@@ -851,15 +856,14 @@ test('an unfinished polyline survives the trip into “Pan” and continues on t
   const sketch = page.getByTestId('sketch');
   const box = await sketch.boundingBox();
   if (!box) throw new Error('The sketch is not drawn');
-  const rail = page.locator('.toolrail');
 
-  await rail.getByRole('button', { name: 'Линия / ломаная' }).click();
+  await chooseDrawingTool(page, 'Линия / ломаная');
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.6);
   await expect(page.getByTestId('sketch-point')).toHaveCount(1);
 
   // Gone to look at another corner of the sheet: the polyline's first point has to stay
   // where it is, and the status strip has to say the construction is waiting.
-  await rail.getByRole('button', { name: 'Обзор' }).click();
+  await chooseDrawingTool(page, 'Обзор');
   await expect(page.getByTestId('sketch-point')).toHaveCount(1);
   await expect(page.locator('.center-status')).toContainText('ломаная ждёт');
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
@@ -867,7 +871,7 @@ test('an unfinished polyline survives the trip into “Pan” and continues on t
   await page.mouse.move(box.x + box.width * 0.42, box.y + box.height * 0.46, { steps: 6 });
   await page.mouse.up();
 
-  await rail.getByRole('button', { name: 'Линия / ломаная' }).click();
+  await chooseDrawingTool(page, 'Линия / ломаная');
   await page.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.35);
   await expect(page.getByTestId('sketch-line')).toHaveCount(1);
   await expect(page.getByTestId('sketch-point')).toHaveCount(2);
@@ -880,7 +884,7 @@ test('handles change the size and rotation of a circle and a plane right on the 
   if (!box) throw new Error('The sketch is not drawn');
 
   const centre = { x: box.x + box.width * 0.35, y: box.y + box.height * 0.45 };
-  await page.locator('.toolrail').getByRole('button', { name: 'Окружность' }).click();
+  await chooseDrawingTool(page, 'Окружность');
   await page.mouse.move(centre.x, centre.y);
   await page.mouse.down();
   await page.mouse.move(centre.x + 90, centre.y + 50, { steps: 8 });
@@ -888,7 +892,7 @@ test('handles change the size and rotation of a circle and a plane right on the 
   const ellipse = page.getByTestId('sketch-circle').locator('ellipse');
   const beforeRx = Number(await ellipse.getAttribute('rx'));
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
   await clickRendered(page, ellipse, 1, 0.5);
   const circleHandles = page.getByTestId('sketch-circle-handles');
   await expect(circleHandles).toBeVisible();
@@ -948,7 +952,7 @@ test('handles change the size and rotation of a circle and a plane right on the 
   await page.mouse.up();
   await expect(page.getByTestId('sketch-circle')).toHaveAttribute('transform', /rotate/);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
+  await chooseDrawingTool(page, 'Облако плоскости');
   const cloudStart = { x: box.x + box.width * 0.6, y: box.y + box.height * 0.35 };
   await page.mouse.move(cloudStart.x, cloudStart.y);
   await page.mouse.down();
@@ -956,7 +960,7 @@ test('handles change the size and rotation of a circle and a plane right on the 
   await page.mouse.up();
   const cloud = page.getByTestId('sketch-blob').last().locator('path');
   const beforePath = await cloud.getAttribute('d');
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
   await page.mouse.click(cloudStart.x + 80, cloudStart.y + 55);
   const blobHandles = page.getByTestId('sketch-blob-handles');
   await expect(blobHandles).toBeVisible();
@@ -984,13 +988,13 @@ test('the object list lets a group selection be assembled from the keyboard', as
   const sketch = page.getByTestId('sketch');
   const box = await sketch.boundingBox();
   if (!box) throw new Error('The sketch is not drawn');
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await page.mouse.click(box.x + box.width * 0.35, box.y + box.height * 0.4);
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.4);
 
   // Duplicate visible names are legitimate in a schematic. Stable compact ordinals are
   // shown to sighted users and exposed under the exact same accessible name.
-  await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
+  await chooseDrawingTool(page, 'Облако плоскости');
   for (const [fromX, toX] of [
     [0.15, 0.3],
     [0.65, 0.8],
@@ -1001,7 +1005,7 @@ test('the object list lets a group selection be assembled from the keyboard', as
     await page.mouse.up();
     await page.getByLabel('Подпись условной плоскости').fill('α');
   }
-  await page.locator('.toolrail').getByRole('button', { name: 'Надпись' }).click();
+  await chooseDrawingTool(page, 'Надпись');
   for (const x of [0.35, 0.6]) {
     await page.mouse.click(box.x + box.width * x, box.y + box.height * 0.25);
     await expect(page.getByLabel('Текст надписи наброска')).toBeFocused();
@@ -1011,10 +1015,10 @@ test('the object list lets a group selection be assembled from the keyboard', as
   await page.locator('[data-sketch-route="label"]').getByRole('button', { name: 'К обзору' }).click();
   // Opening the list from any construction tool must itself enter Select; otherwise Done
   // returns to a canvas where arrows do nothing and the next click creates an object.
-  await page.locator('.toolrail').getByRole('button', { name: 'Карандаш' }).click();
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Карандаш' })).toHaveAttribute('aria-pressed', 'true');
+  await chooseDrawingTool(page, 'Карандаш');
+  await expectDrawingToolState(page, 'Карандаш', true);
   await page.getByRole('button', { name: 'Объекты наброска' }).click();
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбрать' })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Выбрать', true);
   const picker = page.locator('[data-sketch-route="objects"]');
   await expect(picker).toBeVisible();
   const firstPlaneRow = picker.getByRole('button', { name: 'Плоскость α · 1/2' });
@@ -1071,15 +1075,15 @@ test('deleting a point removes it and the dependent line, undone in one step', a
   const box = await sketch.boundingBox();
   if (!box) throw new Error('The sketch is not drawn');
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.3);
-  await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+  await chooseDrawingTool(page, 'Линия / ломаная');
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.3);
   await expect(page.getByTestId('sketch-line')).toHaveCount(1);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
   await expect(page.locator('[data-sketch-route="point"]')).toBeVisible();
   await page.getByRole('button', { name: /Удалить точку/ }).click();
@@ -1111,12 +1115,12 @@ test('an open dialog keeps Delete and Escape to itself, leaving the sketch behin
   const box = await sketch.boundingBox();
   if (!box) throw new Error('The sketch is not drawn');
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await page.mouse.click(box.x + box.width * 0.35, box.y + box.height * 0.35);
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.5);
   await expect(sketchPointNames(page)).toHaveCount(2);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
   await clickRendered(page, sketch.getByTestId('sketch-point').first().locator('.sketch-dot'));
   await expect(page.locator('[data-sketch-route="point"]')).toBeVisible();
 
@@ -1154,13 +1158,13 @@ test('deleting a line drawn by tapping empty canvas twice removes both endpoints
 
   // Both taps land on empty canvas — the draw tool creates each endpoint itself, exactly
   // the case the product owner reported: points never asked for on their own.
-  await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+  await chooseDrawingTool(page, 'Линия / ломаная');
   await page.mouse.click(spotA.x, spotA.y);
   await page.mouse.click(spotB.x, spotB.y);
   await expect(sketchPointNames(page)).toHaveCount(2);
   await expect(page.getByTestId('sketch-line')).toHaveCount(1);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
   await clickRendered(page, sketch.getByTestId('sketch-line').locator('line.sketch-line'));
   await expect(page.locator('[data-sketch-route="line"]')).toBeVisible();
   await page.getByRole('button', { name: /Удалить линию/ }).click();
@@ -1181,11 +1185,11 @@ test('the middle of a short line selects the line, not the name of one of its en
   const box = await sketch.boundingBox();
   if (!box) throw new Error('The sketch is not drawn');
   const from = { x: box.x + box.width * 0.4, y: box.y + box.height * 0.4 };
-  await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+  await chooseDrawingTool(page, 'Линия / ломаная');
   await page.mouse.click(from.x, from.y);
   await page.mouse.click(from.x + 120, from.y);
   await expect(page.getByTestId('sketch-line')).toHaveCount(1);
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
 
   // The names stand up and to the right of their points, over the line; a name wins only where the
   // pointer is on the letter itself, so every spot of the line clear of both ends and both letters is the line's.
@@ -1217,17 +1221,17 @@ test('deleting a line joining two deliberately placed points leaves both points 
 
   // Both points are placed on purpose first, then joined — the draw tool lands on an
   // existing point at each tap instead of creating one of its own.
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await page.mouse.click(spotA.x, spotA.y);
   await page.mouse.click(spotB.x, spotB.y);
   await expect(sketchPointNames(page)).toHaveCount(2);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+  await chooseDrawingTool(page, 'Линия / ломаная');
   await page.mouse.click(spotA.x, spotA.y);
   await page.mouse.click(spotB.x, spotB.y);
   await expect(page.getByTestId('sketch-line')).toHaveCount(1);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
   await clickRendered(page, sketch.getByTestId('sketch-line').locator('line.sketch-line'));
   await expect(page.locator('[data-sketch-route="line"]')).toBeVisible();
   await page.getByRole('button', { name: /Удалить линию/ }).click();
@@ -1244,39 +1248,36 @@ test('a plane cloud and a caption appear with their own tools and get a label', 
   const box = await sketch.boundingBox();
   if (!box) throw new Error('The sketch is not drawn');
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
+  await chooseDrawingTool(page, 'Облако плоскости');
   await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.45, { steps: 6 });
   await page.mouse.up();
   await expect(page.getByTestId('sketch-blob')).toHaveCount(1);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Надпись' }).click();
+  await chooseDrawingTool(page, 'Надпись');
   await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.7);
   await expect(page.locator('[data-testid="sketch-label"]')).toHaveCount(1);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
   await page.getByTestId('sketch-blob').click();
   await page.getByLabel('Подпись условной плоскости').fill('α');
   await expect(page.locator('.sketch-blob-label')).toHaveText('α');
 });
 
-// Placing a label focuses its «Текст» field — but a field inside a collapsed column is
-// `display: none`, and focus on it does nothing: the teacher placed an inscription, watched
-// a bare mark appear and typed into a canvas that answers keys with tool shortcuts. The
-// column that holds the field now opens with the object that needs it, so the promise holds
-// whatever state the teacher left the column in.
-test('“Text” and “Plane region” open the collapsed column and allow typing at once', async ({ page }) => {
+// Placing text opens its Construction editor even while the teacher reads another tab.
+// Focus follows the visible text field rather than leaving typing on the drawing.
+test('“Text” and “Plane region” open Construction and allow typing at once', async ({ page }) => {
   await openEmptySketch(page);
-  await page.locator('.column--left .column__collapse').click();
+  await openWorkPanel(page, 'problem');
   await expect(page.locator('.column--left')).toBeHidden();
 
   const sketch = page.getByTestId('sketch');
-  // Measured with the column already collapsed: the drawing owns the freed width now.
+  // Work tabs keep the same drawing dimensions.
   const box = await sketch.boundingBox();
   if (!box) throw new Error('The sketch is not drawn');
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Надпись' }).click();
+  await chooseDrawingTool(page, 'Надпись');
   await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
   await expect(page.getByTestId('sketch-label')).toHaveCount(1);
   await expect(page.locator('[data-sketch-route="label"]')).toBeVisible();
@@ -1288,11 +1289,11 @@ test('“Text” and “Plane region” open the collapsed column and allow typi
 
   // A plane cloud makes the same promise about its own caption, and used to lose it the
   // same way.
-  await page.locator('.column--left .column__collapse').click();
+  await openWorkPanel(page, 'problem');
   await expect(page.locator('.column--left')).toBeHidden();
   const wide = await sketch.boundingBox();
   if (!wide) throw new Error('The sketch is not drawn');
-  await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
+  await chooseDrawingTool(page, 'Облако плоскости');
   await page.mouse.move(wide.x + wide.width * 0.2, wide.y + wide.height * 0.2);
   await page.mouse.down();
   await page.mouse.move(wide.x + wide.width * 0.45, wide.y + wide.height * 0.4, { steps: 6 });
@@ -1316,7 +1317,7 @@ test('“Text” selects the placed object and allows typing into it at once', a
   const box = await sketch.boundingBox();
   if (!box) throw new Error('The sketch is not drawn');
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Надпись' }).click();
+  await chooseDrawingTool(page, 'Надпись');
   await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
 
   // The object exists, is already selected, and its own route is open — no separate trip
@@ -1344,7 +1345,7 @@ test('“Text” selects the placed object and allows typing into it at once', a
 
   const longLabelBox = await labelTexts.last().boundingBox();
   if (!longLabelBox) throw new Error('The long caption is not drawn');
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
   await page.locator('[data-sketch-route="label"]').getByRole('button', { name: 'К обзору' }).click();
   await page.mouse.click(longLabelBox.x + longLabelBox.width - 2, longLabelBox.y + longLabelBox.height / 2);
   await expect(page.locator('[data-sketch-route="label"]')).toBeVisible();
@@ -1375,7 +1376,7 @@ test('a nested smaller cloud stays pickable under a larger one', async ({ page }
     await page.mouse.up();
   };
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
+  await chooseDrawingTool(page, 'Облако плоскости');
   // The small cloud is drawn FIRST, centred on the canvas…
   await drag([0.46, 0.46], [0.54, 0.54]);
   // …then a big cloud is drawn SECOND, fully enclosing it — exactly the arrangement that
@@ -1383,7 +1384,7 @@ test('a nested smaller cloud stays pickable under a larger one', async ({ page }
   await drag([0.1, 0.1], [0.9, 0.9]);
   await expect(page.getByTestId('sketch-blob')).toHaveCount(2);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
   const label = page.getByLabel('Подпись условной плоскости');
 
   // A click at the shared centre picks the SMALL cloud (drawn first, so labelled «α»),
@@ -1431,7 +1432,7 @@ test('survives a page reload', async ({ page }) => {
   const box = await sketch.boundingBox();
   if (!box) throw new Error('The sketch is not drawn');
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.4);
   await expect(sketchPointNames(page)).toHaveCount(1);
   await waitForStoredWork(page);
@@ -1479,11 +1480,11 @@ test.describe('ready-made diagrams', () => {
     const box = await sketch.boundingBox();
     if (!box) throw new Error('The sketch is not drawn');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.4);
     await expect(canvasPointNames(page)).toHaveCount(1);
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+    await chooseDrawingTool(page, 'Выбрать');
     await page.getByRole('button', { name: 'Готовые схемы' }).click();
     const items = page.locator('.sketch-preset-item');
 
@@ -1526,22 +1527,22 @@ test.describe('“Clear the sketch”', () => {
     const box = await sketch.boundingBox();
     if (!box) throw new Error('The sketch is not drawn');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
     await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.3);
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+    await chooseDrawingTool(page, 'Линия / ломаная');
     await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
     await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.3);
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
+    await chooseDrawingTool(page, 'Облако плоскости');
     await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.6);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.75, { steps: 6 });
     await page.mouse.up();
     await expect(page.getByTestId('sketch-blob')).toHaveCount(1);
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Надпись' }).click();
+    await chooseDrawingTool(page, 'Надпись');
     await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.2);
     // Placing a label lands on its own route — back out to the overview, where the
     // whole-sketch actions live.
@@ -1630,11 +1631,11 @@ test.describe('reference directions and the grid while drawing', () => {
   ): Promise<{ a: { x: number; y: number }; b: { x: number; y: number } }> {
     const a = { x: box.x + box.width * 0.15, y: box.y + box.height * 0.3 };
     const b = { x: box.x + box.width * 0.65, y: box.y + box.height * 0.3 };
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     await page.locator('label.switch').filter({ hasText: 'Привязка к сетке' }).click();
     await page.mouse.click(a.x, a.y);
     await page.mouse.click(b.x, b.y);
-    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+    await chooseDrawingTool(page, 'Линия / ломаная');
     await page.mouse.click(a.x, a.y);
     await page.mouse.click(b.x, b.y);
     await expect(page.getByTestId('sketch-line')).toHaveCount(1);
@@ -1650,11 +1651,11 @@ test.describe('reference directions and the grid while drawing', () => {
     const guide = sketch.getByTestId('sketch-guide');
     const rubberBand = sketch.getByTestId('sketch-draw-preview');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.6);
     const a = await renderedSpot(sketch.getByTestId('sketch-point').first().locator('.sketch-dot'));
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+    await chooseDrawingTool(page, 'Линия / ломаная');
     await page.mouse.click(a.x, a.y);
     // A few pixels off true vertical — well inside the lock's own tolerance.
     await page.mouse.move(a.x + 4, a.y - 140, { steps: 8 });
@@ -1676,7 +1677,7 @@ test.describe('reference directions and the grid while drawing', () => {
     const box = await sketch.boundingBox();
     if (!box) throw new Error('The sketch is not drawn');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+    await chooseDrawingTool(page, 'Линия / ломаная');
     // A deliberately oblique source line — off the 45° ladder.
     const p1 = { x: box.x + box.width * 0.25, y: box.y + box.height * 0.55 };
     const p2 = { x: p1.x + 250, y: p1.y - 90 };
@@ -1718,7 +1719,7 @@ test.describe('reference directions and the grid while drawing', () => {
     if (!box) throw new Error('The sketch is not drawn');
     const marker = sketch.getByTestId('sketch-snap-marker');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     // Grid off too, so a miss on the angle ladder has nothing left to fall back onto —
     // the clean case for "not caught at all" rather than "caught by the other snap". The
     // toggle lives on the canvas overlay itself, next to «К опорным направлениям», and
@@ -1727,7 +1728,7 @@ test.describe('reference directions and the grid while drawing', () => {
 
     const a = { x: box.x + box.width * 0.4, y: box.y + box.height * 0.35 };
     await page.mouse.click(a.x, a.y);
-    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+    await chooseDrawingTool(page, 'Линия / ломаная');
     await page.mouse.click(a.x, a.y);
 
     // ~24° off horizontal: comfortably outside the ladder's tolerance band around every
@@ -1749,7 +1750,7 @@ test.describe('reference directions and the grid while drawing', () => {
     const box = await sketch.boundingBox();
     if (!box) throw new Error('The sketch is not drawn');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+    await chooseDrawingTool(page, 'Линия / ломаная');
     await page.locator('label.switch').filter({ hasText: 'К опорным направлениям' }).click();
 
     const a = { x: box.x + box.width * 0.35, y: box.y + box.height * 0.5 };
@@ -1777,7 +1778,7 @@ test.describe('reference directions and the grid while drawing', () => {
     if (!box) throw new Error('The sketch is not drawn');
     const dot = (nth: number) => page.locator('[data-testid="sketch-point"] .sketch-dot').nth(nth);
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     // A fraction of the canvas picked so the resulting sketch coordinate is nowhere near
     // a half-unit multiple by chance.
     await page.mouse.click(box.x + box.width * 0.5137, box.y + box.height * 0.6183);
@@ -1802,11 +1803,11 @@ test.describe('reference directions and the grid while drawing', () => {
     const step = Number(await sketch.getByTestId('sketch-grid').getAttribute('data-step'));
     expect(step).toBeGreaterThan(0);
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     const a = { x: box.x + box.width * 0.25, y: box.y + box.height * 0.55 };
     await page.mouse.click(a.x, a.y);
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+    await chooseDrawingTool(page, 'Линия / ломаная');
     await page.mouse.click(a.x, a.y);
     // Almost horizontal — inside the lock's tolerance, at a length that is no multiple of
     // the step.
@@ -1829,7 +1830,7 @@ test.describe('reference directions and the grid while drawing', () => {
     const box = await sketch.boundingBox();
     if (!box) throw new Error('The sketch is not drawn');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+    await chooseDrawingTool(page, 'Линия / ломаная');
     await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.6);
     await expect(page.getByTestId('sketch-point')).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Завершить ломаную' })).toBeVisible();
@@ -1850,12 +1851,12 @@ test.describe('reference directions and the grid while drawing', () => {
     const box = await sketch.boundingBox();
     if (!box) throw new Error('The sketch is not drawn');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Надпись' }).click();
+    await chooseDrawingTool(page, 'Надпись');
     await expect(page.locator('label.switch').filter({ hasText: 'Привязка к сетке' })).toBeVisible();
     // «К опорным направлениям» has no direction to lock a label onto, so it stays hidden.
     await expect(page.locator('label.switch').filter({ hasText: 'К опорным направлениям' })).toHaveCount(0);
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+    await chooseDrawingTool(page, 'Выбрать');
     await expect(page.locator('label.switch').filter({ hasText: 'Привязка к сетке' })).toHaveCount(0);
   });
 
@@ -1969,7 +1970,7 @@ test.describe('reference directions and the grid while drawing', () => {
     if (!box) throw new Error('The sketch is not drawn');
     const reach = Math.min(box.width, box.height) * 0.8;
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     await page.locator('label.switch').filter({ hasText: 'Привязка к сетке' }).click();
     const row = box.y + box.height * 0.5;
     const source = { x: box.x + 8, y: row };
@@ -2001,14 +2002,14 @@ test.describe('reference directions and the grid while drawing', () => {
       const box = await sketch.boundingBox();
       if (!box) throw new Error('The sketch is not drawn');
 
-      await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+      await chooseDrawingTool(page, 'Поставить точку');
       await page.locator('label.switch').filter({ hasText: 'Привязка к сетке' }).click();
       const a = { x: box.x + box.width * 0.15, y: box.y + box.height * 0.3 };
       const b = { x: box.x + box.width * 0.65, y: box.y + box.height * 0.3 };
       await svgTouchDrag(sketch, a, 0, 0, 1);
       await svgTouchDrag(sketch, b, 0, 0, 1);
 
-      await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+      await chooseDrawingTool(page, 'Линия / ломаная');
       await svgTouchDrag(sketch, a, 0, 0, 1);
       await svgTouchDrag(sketch, b, 0, 0, 1);
       await expect(page.getByTestId('sketch-line')).toHaveCount(1);
@@ -2047,12 +2048,12 @@ test.describe('reference directions and the grid while drawing', () => {
       const box = await sketch.boundingBox();
       if (!box) throw new Error('The sketch is not drawn');
 
-      await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+      await chooseDrawingTool(page, 'Поставить точку');
       const a = { x: box.x + box.width * 0.35, y: box.y + box.height * 0.45 };
       await svgTouchDrag(sketch, a, 0, 0, 1);
       await expect(sketchPointNames(page)).toHaveCount(1);
 
-      await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+      await chooseDrawingTool(page, 'Линия / ломаная');
       const hold = await svgTouchHold(sketch);
 
       // A few pixels off A — inside the touch pick radius — reuses the point instead of
@@ -2106,19 +2107,19 @@ test.describe('lines, the grid and the new tools', () => {
     const box = await sketch.boundingBox();
     if (!box) throw new Error('The sketch is not drawn');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     await page.mouse.click(box.x + box.width * 0.28, box.y + box.height * 0.72);
     await page.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.36);
     const a = await dotAt(page, 'A');
     const b = await dotAt(page, 'B');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+    await chooseDrawingTool(page, 'Линия / ломаная');
     await page.mouse.click(a.x, a.y);
     await page.mouse.click(b.x, b.y);
     await expect(page.getByTestId('sketch-line')).toHaveCount(1);
 
     // Hover the middle of a slanted line: the preview must announce precisely "on the line".
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     await page.mouse.move(middle.x, middle.y);
     await expect(page.getByTestId('sketch-snap-marker')).toHaveAttribute('data-snap-kind', 'on-line');
@@ -2141,7 +2142,7 @@ test.describe('lines, the grid and the new tools', () => {
     expect(before).toBeGreaterThan(0);
 
     // The label beside the toggle names the same step that rounding goes to.
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     const label = page.getByTestId('sketch-grid-step');
     await expect(label).toHaveText(`шаг ${String(before).replace('.', ',')}`);
 
@@ -2162,7 +2163,7 @@ test.describe('lines, the grid and the new tools', () => {
     const box = await sketch.boundingBox();
     if (!box) throw new Error('The sketch is not drawn');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Карандаш' }).click();
+    await chooseDrawingTool(page, 'Карандаш');
     const from = { x: box.x + box.width * 0.25, y: box.y + box.height * 0.3 };
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
@@ -2172,7 +2173,7 @@ test.describe('lines, the grid and the new tools', () => {
     await page.mouse.up();
     await expect(page.getByTestId('sketch-stroke')).toHaveCount(1);
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+    await chooseDrawingTool(page, 'Выбрать');
     await page.mouse.click(from.x, from.y);
     await expect(page.locator('[data-sketch-route="stroke"]')).toBeVisible();
 
@@ -2198,7 +2199,7 @@ test.describe('lines, the grid and the new tools', () => {
       await page.mouse.up();
     };
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Окружность' }).click();
+    await chooseDrawingTool(page, 'Окружность');
     // Without grid snapping only what «К опорным направлениям» decides remains: an almost
     // round trace is straightened into a true circle.
     await page.locator('label.switch').filter({ hasText: 'Привязка к сетке' }).click();
@@ -2217,7 +2218,7 @@ test.describe('lines, the grid and the new tools', () => {
     }
 
     // A click on the outline itself — a sketch circle is a line, not a filled disc.
-    await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+    await chooseDrawingTool(page, 'Выбрать');
     const outlineBox = await outlines.nth(0).boundingBox();
     if (!outlineBox) throw new Error('The circle is not drawn');
     await page.mouse.click(outlineBox.x + outlineBox.width / 2, outlineBox.y);
@@ -2229,17 +2230,17 @@ test.describe('lines, the grid and the new tools', () => {
     const box = await sketch.boundingBox();
     if (!box) throw new Error('The sketch is not drawn');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.65);
     await page.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.65);
     const a = await dotAt(page, 'A');
     const b = await dotAt(page, 'B');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+    await chooseDrawingTool(page, 'Линия / ломаная');
     await page.mouse.click(a.x, a.y);
     await page.mouse.click(b.x, b.y);
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+    await chooseDrawingTool(page, 'Выбрать');
     await page.mouse.click((a.x + b.x) / 2, (a.y + b.y) / 2);
     await expect(page.locator('[data-sketch-route="line"]')).toBeVisible();
     const middleButton = page.getByRole('button', { name: 'Добавить середину' });
@@ -2259,7 +2260,7 @@ test.describe('lines, the grid and the new tools', () => {
     const box = await sketch.boundingBox();
     if (!box) throw new Error('The sketch is not drawn');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.7);
     await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.7);
     await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.4);
@@ -2267,7 +2268,7 @@ test.describe('lines, the grid and the new tools', () => {
     const b = await dotAt(page, 'B');
     const c = await dotAt(page, 'C');
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Пометка угла' }).click();
+    await chooseDrawingTool(page, 'Пометка угла');
     await page.mouse.click(b.x, b.y);
     // After the first click the vertex is marked but the angle mark does not exist yet — the hint names the next step.
     await expect(page.getByTestId('sketch-angle-pick')).toHaveCount(1);
@@ -2279,7 +2280,7 @@ test.describe('lines, the grid and the new tools', () => {
     await expect(page.getByTestId('sketch-angle-pick')).toHaveCount(0);
 
     // A click on the arc itself opens its properties — not on the whole angle, but on the drawn stroke.
-    await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+    await chooseDrawingTool(page, 'Выбрать');
     const arc = await page.locator('[data-testid="sketch-angle"] path').first().boundingBox();
     if (!arc) throw new Error('The arc is not drawn');
     await page.mouse.click(arc.x + arc.width * 0.293, arc.y + arc.height * 0.293);
@@ -2311,7 +2312,7 @@ test('the sheet stops zooming out while the drawing is still visible, and the li
   if (!box) throw new Error('The sketch is not drawn');
   const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await page.mouse.click(centre.x, centre.y);
   await expect(sketchPointNames(page)).toHaveCount(1);
 

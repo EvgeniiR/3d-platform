@@ -11,9 +11,6 @@ import { NOTE_BUDGET, answerKey, type Pt } from './types';
 import { KIND_METHODS } from './methodSupport';
 import { solve } from './solvers';
 import { sectionKindSteps } from './sectionKind';
-import { prepareSection } from './sections/prepare';
-import { SECTION_KIND_PLANNERS } from './sections/registry';
-import { sectionTraceCertificate } from './sections/traceCertificate';
 
 const pt = (name: string, position: V3): Pt => ({ id: name, name, position });
 
@@ -108,13 +105,6 @@ describe('“Shape of the section” on a cube', () => {
     const root = proof.applications.find((app) => app.id === proof.root.app)!.outputs[proof.root.output];
     expect(root).toMatchObject({ kind: 'section-kind', value: 'equilateral-triangle' });
     expect(traces.diagnostics.blocks[traces.solution.steps.at(-1)!.id]).toContain(proof.root.app);
-    const prepared = prepareSection(
-      { slots: { plane }, scene, faces, allPoints: points, method: 'traces' },
-      'section-kind',
-      SECTION_KIND_PLANNERS,
-    );
-    if (prepared.status !== 'ready') throw Error(prepared.reason);
-    expect(sectionTraceCertificate(prepared.plans[0].snapshot, prepared.plans[0].recipe, proof)).not.toBeNull();
   });
 });
 

@@ -33,6 +33,7 @@ export type HitKey =
   | { kind: 'segment'; id: string }
   | { kind: 'polyhedron'; id: string }
   | { kind: 'face'; key: string }
+  | { kind: 'polyhedron-face'; polyhedronId: string; key: string }
   | { kind: 'circle'; id: string }
   | { kind: 'section'; id: string }
   /** Without a surface the whole body; with one, the part of its surface a press would take. */
@@ -44,6 +45,8 @@ type HaloMode = 'selection' | 'hover';
 /** A stable text for comparing two keys. */
 export function hitKeyText(key: HitKey): string {
   switch (key.kind) {
+    case 'polyhedron-face':
+      return `polyhedron-face:${JSON.stringify([key.polyhedronId, key.key])}`;
     case 'face':
       return `face:${key.key}`;
     case 'body':
@@ -58,6 +61,8 @@ export function selectionKey(selection: SceneObjectSelection): HitKey {
   switch (selection.kind) {
     case 'edge':
       return { kind: 'segment', id: `topology-${selection.key}` };
+    case 'polyhedron-face':
+      return { kind: 'polyhedron-face', polyhedronId: selection.polyhedronId, key: faceKey(selection.ids) };
     case 'face':
       return { kind: 'face', key: faceKey(selection.ids) };
     default:
@@ -218,6 +223,27 @@ const KINDS: { [K in HitKey['kind']]: Descriptor<Extract<HitKey, { kind: K }>> }
     coveredBySelection: (_host, key, selected) => selected.has(hitKeyText(key)),
   },
 
+  'polyhedron-face': {
+    halo(host, key, mode) {
+      const face = host
+        .figure()
+        .polyhedra.find((body) => body.id === key.polyhedronId)
+        ?.faces.find((face) => faceKey(face.ids) === key.key);
+      if (!face || face.corners.length < 3) return [];
+      const fill = fillHalo(fanGeometry(face.corners), mode, 0.16, 0.3);
+      if (mode === 'hover') return [fill];
+      const corners = vectors(face.corners);
+      return [fill, host.kit.fatLine([...corners, corners[0]], PALETTE.selection, 5, false, true)];
+    },
+    anchor(host, key) {
+      const face = host
+        .figure()
+        .polyhedra.find((body) => body.id === key.polyhedronId)
+        ?.faces.find((face) => faceKey(face.ids) === key.key);
+      return face ? centreOf(face.corners) : null;
+    },
+    coveredBySelection: (_host, key, selected) => selected.has(hitKeyText(key)),
+  },
   face: {
     halo(host, key, mode) {
       const face = faceOf(host, key.key);
@@ -362,10 +388,15 @@ export class Highlights {
     return descriptor(key).anchor(this.host, key);
   }
 
+  private addHalo(group: THREE.Group, key: HitKey, mode: HaloMode): void {
+    // A selection or hover may outlive its render object; an empty halo is normal.
+    for (const part of descriptor(key).halo(this.host, key, mode)) group.add(part);
+  }
+
   private rebuildSelection(): void {
     const { groups, kit } = this.host;
     kit.clear(groups.selection);
-    for (const key of this.selected) groups.selection.add(...descriptor(key).halo(this.host, key, 'selection'));
+    for (const key of this.selected) this.addHalo(groups.selection, key, 'selection');
   }
 
   private rebuildHover(): void {
@@ -375,6 +406,6 @@ export class Highlights {
     if (!key) return;
     const chosen = new Set(this.selected.map(hitKeyText));
     if (descriptor(key).coveredBySelection(this.host, key, chosen)) return;
-    groups.hover.add(...descriptor(key).halo(this.host, key, 'hover'));
+    this.addHalo(groups.hover, key, 'hover');
   }
 }

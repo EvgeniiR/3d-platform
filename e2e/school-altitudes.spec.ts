@@ -31,10 +31,10 @@ for (const profile of ['desktop', 'touch-board'] as const) {
       await libraryButton(page).click();
       const library = libraryDialog(page);
       await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
-      await library.getByRole('button', { name: 'Все задачи' }).click();
+      await library.getByRole('button', { name: 'Готовые задачи', exact: true }).click();
       await library.getByLabel('Фигура в задачнике', { exact: true }).selectOption('cube');
       await library.locator('.library-item').filter({ hasText: 'угол между плоскостями ABC и BDC₁' }).click();
-      await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+      await library.getByRole('button', { name: 'Открыть копию', exact: true }).click();
       // The method the task carries lands with the task, and overwrites one chosen earlier
       // (see e2e/school-angles.spec.ts): wait for the name before answering the panel.
       await expectOpenedTask(page, /угол между плоскостями ABC и BDC₁/);

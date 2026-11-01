@@ -74,7 +74,7 @@ along the edge of a dihedral angle, face on to a triangle.
   you edit** keeps it on the board and recomputes it exactly while the teacher moves a point
   or types a dimension; any other change of the task hides it again.
 - **Other numbers for the same problem.** **Problem variants**, beside **Solution walkthrough** in the **Problem**
-  column, finds as many equally hard versions of the task on the board as you ask for (2 to 40): the same figure and
+  tab, finds as many equally hard versions of the task on the board as you ask for (2 to 40): the same figure and
   question, an answer of the same kind, a solution of the same length. It prints one card per variant (two or four to
   an A4 page, optionally with the figure) and an answer key; each variant can be replaced or removed and you can add
   variants of your own dimensions. The set is saved with the task, and marked out of date if the task changes. A task
@@ -82,9 +82,9 @@ along the edge of a dihedral angle, face on to a triangle.
 - **The solution walkthrough explains the solution beside an editable drawing.** **Solution walkthrough** opens a
   large card with the statement and the steps next to the drawing; the answer and steps stay hidden until requested.
   Nothing is read-only: a construction drawn during the walkthrough that the task does not name leaves the steps
-  where they are, the card names what was drawn and returns the drawing to the start in one undoable step. Folded,
-  the card leaves a step remote under the drawing; with **Reveal steps in two taps** a step opens its question first
-  and its computation on the next press.
+  where they are, the card names what was drawn and returns the drawing to the start in one undoable step. Visiting
+  **Construction** retains the current step and its remote under the drawing; **Open solution** returns to the same step.
+  With **Reveal steps in two taps** a step opens its question first and its computation on the next press.
 - **Explain directly over the scene.** **Annotations** opens temporary pencil strokes, a
   translucent marker and text over the live figure. Notes stay fixed to the screen while the
   teacher returns to **Back to figure**, changes the camera or builds another object. **Hide
@@ -253,10 +253,10 @@ creates a separate problem. Autosave continues to protect the current draft.
   list the next time it opens, and have a filter of their own beside the other filters.
   Without an account the marks stay on the device; signing in offers to carry them into the
   account, where they follow you from the desk you prepare at to the board you teach at.
-- **Saved problems:** continue the current draft, search all saved problems, restore a recently replaced problem
-  (Recovery keeps the five most recent works and opens a separate copy), or explicitly copy device work into the
+- **My problems:** continue the current draft, search all saved problems, restore a recently replaced problem
+  (**My problems → Recent replacements** keeps the five most recent works and opens a separate copy), or explicitly copy device work into the
   signed-in account. A draft this version cannot read, such as one written by a newer build, is put aside rather than
-  overwritten: a notice offers the file at once and the record waits in Recovery for export or deletion.
+  overwritten: a notice offers the file at once and the record waits under **My problems → Files needing recovery** for export or deletion.
 - **My publications:** publish a reviewed snapshot under the public name from your
   profile, find its address, and inspect its opening count. Removing a publication from
   discovery keeps its address working; it can later be returned to the task book.

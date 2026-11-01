@@ -8,11 +8,11 @@ const cards = (page: Page) => tasks(page).locator('.library-item');
 async function openTaskbook(page: Page) {
   await libraryButton(page).click();
   await tasks(page).getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await tasks(page).getByRole('button', { name: 'Все задачи' }).click();
+  await tasks(page).getByRole('button', { name: 'Готовые задачи', exact: true }).click();
   return tasks(page);
 }
 async function closeTaskbook(page: Page) {
-  await tasks(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await tasks(page).getByRole('button', { name: 'К чертежу', exact: true }).click();
   await expect(tasks(page)).not.toBeVisible();
 }
 /** The card of one exercise, with its own mark beside it. */
@@ -21,7 +21,7 @@ function card(page: Page, title: string) {
 }
 const titles = (page: Page) => cards(page).locator('.library-item__title').allInnerTexts();
 /**
- * The mark of a card: a star in its corner, named after the problem. Its name changes with
+ * The mark of a card: a separate star target beside it, named after the problem. Its name changes with
  * its state, so it is found by the part that does not.
  */
 const star = (host: Locator) => host.getByRole('button', { name: /^(Добавить в избранное|Убрать из избранного): / });
@@ -111,7 +111,24 @@ test('the mark is reachable from the task description and from a narrow board', 
   const previewMark = preview.getByRole('button', { name: 'Избранное', exact: true });
   await expect(previewMark).toBeInViewport({ ratio: 1 });
   expect((await previewMark.boundingBox())?.height).toBeGreaterThanOrEqual(40);
+  const open = preview.getByRole('button', { name: 'Открыть копию', exact: true });
+  const back = preview.getByRole('button', { name: 'Назад к результатам', exact: true });
+  const primaryActions = [previewMark, open, back];
+  const before = await Promise.all(primaryActions.map((button) => button.boundingBox()));
+  const expectReachable = async () => {
+    for (const button of primaryActions) {
+      await expect(button).toBeInViewport({ ratio: 1 });
+      expect(await button.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      })).toBe(true);
+    }
+  };
+  await expectReachable();
   await previewMark.click();
   await expect(previewMark).toHaveAttribute('aria-pressed', 'true');
-  await expect(preview.getByRole('button', { name: 'Открыть задачу', exact: true })).toBeInViewport({ ratio: 1 });
+  expect(await Promise.all(primaryActions.map((button) => button.boundingBox()))).toEqual(before);
+  await preview.locator('.school-task-preview').evaluate((article) => article.scrollTo(0, article.scrollHeight));
+  await expectReachable();
+  expect(await Promise.all(primaryActions.map((button) => button.boundingBox()))).toEqual(before);
 });

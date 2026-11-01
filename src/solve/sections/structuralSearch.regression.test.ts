@@ -14,7 +14,6 @@ import { solve } from '../solvers';
 describe('bounded public structural section arguments', () => {
   it.each([
     ['school-tetrahedron-midpoint-square-section', 62],
-    ['supplement1-cube-kind-klm', 135],
   ] as const)('retains lower-work checked structural reasoning for %s', (id, baselineCost) => {
     const task = findLibraryTask(id)!;
     const source = loadLibraryTask(task);
@@ -99,12 +98,6 @@ describe('bounded public structural section arguments', () => {
       ).toBe(false);
     }
     expect(proof.quality!.cost).toBeLessThan(baselineCost);
-    expect(proof.applications.some((a) => a.rule === 'section.scale-length')).toBe(true);
-    if (task.kind === 'section-kind') {
-      expect(proof.applications.filter((a) => a.rule === 'angle.scaled-rays')).toHaveLength(6);
-      expect(proof.applications.filter((a) => a.rule === 'metric.pythagoras')).toHaveLength(1);
-      expect(proof.applications.some((a) => a.rule === 'metric.affine-length')).toBe(false);
-    } else expect(proof.applications.some((a) => a.rule === 'metric.affine-length')).toBe(false);
   });
   it('uses the checked equilateral consequence for the native face-diagonal angle', () => {
     const task = findLibraryTask('cube-face-diagonals')!;

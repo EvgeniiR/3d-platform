@@ -10,9 +10,6 @@ import { withTechniques } from './techniques/registry';
 import { withMetricFamilyLegacy } from './metricFamilyGoals';
 import { MetricSpine } from './metricDemands';
 import { withPointLineSchemes } from '../pointLine/goals';
-import { preparePointLine } from '../pointLine/prepare';
-import { solvePreparedPointLine } from '../pointLine/solve';
-import { POINT_LINE_RULES } from '../pointLine/registry';
 import { preparePointPlane } from '../pointPlane/prepare';
 import { solvePreparedPointPlane } from '../pointPlane/solve';
 import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
@@ -120,52 +117,6 @@ it('preserves ordinary intercept-distance publication when native and graph plan
   if (result.status !== 'proved') throw Error(result.status);
   expect(result.squared).toEqual(parseExact('72/13'));
   expect(result.derivation.gaps).toEqual([]);
-});
-it('constructs and measures a point-line foot without a closed distance recipe', () => {
-  const scene = templateScene('tetrahedron', { a: '4' }),
-    original = structuredClone(scene);
-  const task = onlyGraph(() =>
-    preparePointLine({ ...assembleSolveInput({ scene, slots: { point: ['A'], line: ['B', 'C'] } }), method: 'synthetic' }),
-  );
-  if (task.status !== 'ready') throw Error(task.reason);
-  const result = withWitnessRules(
-    'declared-tetrahedron-foot',
-    ['construction.foot-line', 'metric.foot-line-lengths', 'distance.to-line'],
-    () => solvePreparedPointLine(task, { rules: POINT_LINE_RULES }),
-  );
-  expect(result.status, JSON.stringify('reason' in result ? result.reason : '')).toBe('proved');
-  if (result.status !== 'proved') throw Error(result.status);
-  expect(result.value).toEqual(parseExact('12'));
-  for (const rule of ['construction.foot-line', 'metric.foot-line-lengths', 'distance.to-line'])
-    expect(result.proof.applications.some((app) => app.rule === rule)).toBe(true);
-  expect(result.derivation.gaps).toEqual([]);
-  expect(scene).toEqual(original);
-});
-it('retains a checked constructed foot when the native foot producer is unavailable', () => {
-  const scene = templateScene('prism', { n: '3', a: '4', h: '6' });
-  const task = onlyGraph(() =>
-    preparePointLine({ ...assembleSolveInput({ scene, slots: { point: ['A'], line: ['B', 'B1'] } }), method: 'synthetic' }),
-  );
-  if (task.status !== 'ready') throw Error(task.reason);
-  const direct = solvePreparedPointLine(task, { rules: POINT_LINE_RULES });
-  expect(direct.status).toBe('proved');
-  const rules = POINT_LINE_RULES.map((rule) => (rule.id === 'projection.foot-line' ? { ...rule, check: () => null } : rule));
-  const constructed = withWitnessRules('constructed-native-foot-alternative', ['construction.foot-line'], () =>
-    solvePreparedPointLine(task, { rules }),
-  );
-  expect(
-    constructed.status,
-    JSON.stringify(
-      'reason' in constructed ? { reason: constructed.reason, stats: 'stats' in constructed ? constructed.stats : null } : null,
-    ),
-  ).toBe('proved');
-  if (constructed.status !== 'proved') throw Error(constructed.status);
-  expect(constructed.value).toEqual(parseExact('16'));
-  expect(constructed.proof.applications.some((app) => app.rule === 'construction.foot-line')).toBe(true);
-  expect(
-    replay(constructed.snapshot, constructed.candidate, constructed.store, rules, undefined, FIGURE_AUTHORITY, { context: task.context })
-      .ok,
-  ).toBe(true);
 });
 it.each([
   [['C', 'C1'], '0'],

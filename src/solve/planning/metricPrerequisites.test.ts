@@ -84,17 +84,3 @@ it.each([
   const withoutRightAngle = rules.map((rule) => (rule.id === 'definition.box' ? { ...rule, check: () => null } : rule));
   expect(solvePreparedPointLine(task, { rules: withoutRightAngle }).status).toBe('not-found');
 });
-
-it('does not discharge the right-angle premise for a nonright altitude with the same constructor', () => {
-  const rules = POINT_LINE_RULES.filter(({ id }) => id !== 'metric.foot-line-lengths'),
-    task = withTechniques([], () =>
-      withPointLineSchemes([], () =>
-        preparePointLine({
-          ...assembleSolveInput({ scene: templateScene('cube', { a: '6' }), slots: { point: ['A1'], line: ['B', 'D'] } }),
-          method: 'synthetic',
-        }),
-      ),
-    );
-  if (task.status !== 'ready') throw Error(task.reason);
-  expect(solvePreparedPointLine(task, { rules }).status).toBe('not-found');
-});

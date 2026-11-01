@@ -3,7 +3,9 @@ import { vEq } from '../../math/vec3';
 import { immutable, stableKey } from '../claim/identity';
 import { proofContext } from '../claim/policy';
 import { resolvePoint } from '../claim/truth';
-import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
+import { authoredFigureDefinition, checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
+import { figureVertices } from '../claim/sectionTruth';
+import { resolveScene } from '../../model/resolveScene';
 import { requestedPartBody, partConfiguration, partParentVertices } from './authority';
 import { decidedBodyKind } from './bodyKind';
 import {
@@ -66,18 +68,38 @@ export function preparePartSource(
   )
     return undefinedBody();
   const selected = [...new Set([...wholeVertices, ...requestedBodies(question).flatMap((body) => body.vertices)])];
-  if (!selectedDefinitionClosure(scene, selected)) return undefinedBody();
-  const admitted = createFigureSnapshot(scene, selected, {}, {}, 'definition-arena-v1');
-  let snapshot = admitted && ordinaryConstructorFrame(declareMetricSourcePlanes(admitted));
-  if (!snapshot) return undefinedBody();
+  const closure = selectedDefinitionClosure(scene, selected),
+    resolved = resolveScene(scene),
+    native = new Set(figureVertices(figure));
+  if (!closure || [...closure].some((id) => !resolved.byId.get(id)?.position)) return { status: 'invalid-input', reason: 'definitions' };
   if (
     input.allPoints &&
     (new Set(input.allPoints.map((point) => point.id)).size !== input.allPoints.length ||
-      Object.keys(snapshot.points).some((id) => {
+      [...new Set([...native, ...closure])].some((id) => {
         const point = input.allPoints!.find((point) => point.id === id),
-          exact = resolvePoint(snapshot!, id);
+          exact = resolved.byId.get(id)?.position;
         return !point || !exact || !vEq(point.position, exact);
       }))
+  )
+    return { status: 'invalid-input', reason: 'point-mismatch' };
+  // A valid model construction may still have no school-proof source declaration.
+  if (
+    [...closure].some((id) => {
+      const point = scene.points.find((point) => point.id === id)!;
+      return !native.has(id) && point.def.kind !== 'coords' && !authoredFigureDefinition(scene, closure, figure, id);
+    })
+  )
+    return { status: 'outside-framework', reason: 'closure' };
+  const admitted = createFigureSnapshot(scene, selected, {}, {}, 'definition-arena-v1');
+  let snapshot = admitted && ordinaryConstructorFrame(declareMetricSourcePlanes(admitted));
+  if (!snapshot) return { status: 'invalid-input', reason: 'definitions' };
+  if (
+    input.allPoints &&
+    Object.keys(snapshot.points).some((id) => {
+      const supplied = input.allPoints!.find((point) => point.id === id),
+        exact = resolvePoint(snapshot!, id);
+      return !supplied || !exact || !vEq(supplied.position, exact);
+    })
   )
     return { status: 'invalid-input', reason: 'point-mismatch' };
   const configuration = partConfiguration(snapshot, question);

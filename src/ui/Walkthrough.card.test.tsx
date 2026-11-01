@@ -8,6 +8,7 @@
 import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LIBRARY } from '../tasks/library';
+import { createSceneStatement } from '../tasks/statement';
 import type { LessonChanges } from '../app/lessonChanges';
 import { createInitialState, type Action, type AppState } from '../app/store';
 import { cleanup, renderCard, solutionOf } from './walkthroughRender.testSupport';
@@ -18,7 +19,12 @@ afterEach(cleanup);
 const PRISM = LIBRARY.find((task) => task.id === 'school-prism3-oblique-plane-distance')!;
 
 function solvedPrism(): AppState {
-  return run(createInitialState(), { type: 'load-library-task', task: PRISM }, { type: 'solve' });
+  return run(
+    createInitialState(),
+    { type: 'load-library-task', task: PRISM },
+    { type: 'set-solution-method', method: 'coordinate' },
+    { type: 'solve' },
+  );
 }
 
 function opened(count: number, ...more: Action[]): AppState {
@@ -89,12 +95,44 @@ describe('the steps on the card', () => {
   });
 });
 
+describe('the question beside the statement', () => {
+  it('omits the duplicate only for an untouched complete canonical linked request', async () => {
+    const base = run(solvedPrism(), { type: 'set-solution-method', method: 'coordinate' }, { type: 'solve' });
+    const canonical = createSceneStatement(base);
+    if (canonical.mode !== 'scene') throw new Error('Expected linked generated statement');
+    const statements = [
+      [canonical, false],
+      [{ ...canonical, edited: true }, true],
+      [{ ...canonical, generator: { kind: 'library', taskId: PRISM.id } }, true],
+      [{ ...canonical, nodes: canonical.nodes.filter((node) => node.kind !== 'reference' || node.reference.kind !== 'taskField') }, true],
+      [{ mode: 'plain', text: 'Teacher-authored wording', edited: true }, true],
+    ] as const;
+    for (const [statement, expected] of statements) {
+      const { host } = await renderCard({ ...base, statement });
+      expect(host.querySelector('.solution__question') !== null).toBe(expected);
+      expect(host.querySelector('.statement')?.textContent).toBeTruthy();
+    }
+  });
+});
+
 describe('the controls of the card', () => {
+  it('keeps rare disclosure preferences off the card without revealing the answer', async () => {
+    const initial = run(solvedPrism(), { type: 'set-solution-method', method: 'coordinate' }, { type: 'solve' });
+    const { host, dispatched } = await renderCard(initial);
+    expect(host.textContent).not.toContain('Шаг в два касания');
+    expect(buttonNamed(host, 'Показать ответ')).toBeDefined();
+    expect(host.querySelector('[data-testid="walkthrough-answer"] .answer__hidden')?.textContent).toBe('скрыт');
+    expect(host.querySelector('.walkthrough__answer')).toBeNull();
+    expect(host.querySelector('.walkthrough__nav [data-testid="walkthrough-answer"]')).not.toBeNull();
+    expect(dispatched).toEqual([]);
+  });
+
   it('has the five presses of the lesson, none of them small', async () => {
     const { host, dispatched } = await renderCard(opened(1));
     const names = ['‹ Шаг назад', 'Следующий шаг ›', 'Показать ответ', 'Показать все шаги'];
     for (const name of names) expect(buttonNamed(host, name), name).toBeDefined();
-    for (const name of ['Во весь экран', 'Свернуть', 'Вернуться к задаче']) expect(buttonNamed(host, name), name).toBeDefined();
+    await act(async () => buttonNamed(host, 'Действия разбора')!.click());
+    for (const name of ['Во весь экран', 'Свернуть', 'Вернуться к задаче']) expect(buttonNamed(document.body, name), name).toBeDefined();
     for (const button of host.querySelectorAll('.walkthrough__head button, .walkthrough__nav button')) {
       expect(button.classList.contains('btn--sm'), button.textContent ?? '').toBe(false);
     }
@@ -105,13 +143,18 @@ describe('the controls of the card', () => {
   it('calls the workspace for the fold, the way out and the full screen', async () => {
     const calls: string[] = [];
     const { host } = await renderCard(opened(1), { calls });
-    for (const name of ['Во весь экран', 'Свернуть', 'Вернуться к задаче']) await act(async () => buttonNamed(host, name)!.click());
+    for (const name of ['Во весь экран', 'Свернуть', 'Вернуться к задаче']) {
+      await act(async () => buttonNamed(host, 'Действия разбора')!.click());
+      await act(async () => buttonNamed(document.body, name)!.click());
+      expect(document.querySelector('.popover__panel')).toBeNull();
+    }
     expect(calls).toEqual(['fullscreen', 'collapse', 'exit']);
   });
 
   it('leaves out the full screen where the browser has none', async () => {
     const { host } = await renderCard(opened(1), { fullscreenAvailable: false });
-    expect(buttonNamed(host, 'Во весь экран')).toBeUndefined();
+    await act(async () => buttonNamed(host, 'Действия разбора')!.click());
+    expect(buttonNamed(document.body, 'Во весь экран')).toBeUndefined();
   });
 
   it('keeps the next press as a statement once every step is open', async () => {

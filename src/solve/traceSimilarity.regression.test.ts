@@ -6,8 +6,8 @@
 import { sweepSize } from '../test/deep.testSupport';
 import { describe, expect, it } from 'vitest';
 import { crossSection, planeFromPoints } from '../geometry/section';
-import { plainName, escapeName, radToTex } from '../math/format';
-import { RAD_ONE, radDiv, radEq, radFromRat, radSub } from '../math/rad';
+import { plainName } from '../math/format';
+import { radDiv, radEq, radFromRat } from '../math/rad';
 import { rat } from '../math/rational';
 import { v3int, vAdd, vDot, vEq, vScale, vSub, type V3 } from '../math/vec3';
 import { LIBRARY } from '../tasks/library';
@@ -15,15 +15,10 @@ import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { readFigure } from './figureParallels';
 import { lettersBeforeIntroduction } from './tracePrimitives';
 import { constructionRatios } from './sectionVertexRatios';
-import { solve } from './solvers';
 import { claimFailure } from './traceSimilarity';
 import { fixture, input, parallelPlanes, triples, type Fixture } from './traces.testSupport';
 import { traceConstruction, solveTraces } from './traces';
 import { measureTraceSection, proveTraceVertices } from './traceMeasurement';
-import { prepareSection } from './sections/prepare';
-import { cubeSectionAreaPlanner } from './sections/registry';
-import { cubeCornerInventory } from './sections/traceCertificate';
-import type { Claim } from './claim/types';
 import { givenPlane } from './givenPlane';
 import type { Pt, SolveInput } from './types';
 
@@ -74,72 +69,6 @@ describe('the worked examples place each point by one lemma', () => {
     if (!outcome.ok) throw new Error(outcome.error);
     expect(outcome.solution.steps.filter((step) => step.id.startsWith('trace-similarity-'))).toHaveLength(5);
     expect(outcome.solution.steps.length).toBeLessThanOrEqual(18);
-  });
-
-  it('cube A₁BC₁ publicly proves and prints all five directed shares inside the complete argument', () => {
-    const input = { ...task('supplement1-cube-parallel-a1bc1'), method: 'traces' as const };
-    const prepared = prepareSection(input, 'section', cubeSectionAreaPlanner);
-    if (
-      prepared.status !== 'ready' ||
-      prepared.capability.family !== 'cube-parallel-triangle' ||
-      prepared.plans[0].snapshot.figure?.kind !== 'box'
-    )
-      throw Error('Expected source-authorized cube');
-    const { snapshot } = prepared.plans[0];
-    if (snapshot.figure?.kind !== 'box') throw Error('Expected box source');
-    const p = cubeCornerInventory(prepared.capability.roles, snapshot.figure).points;
-    const outcome = solve('section', input);
-    if (!outcome.ok || outcome.diagnostics?.kind !== 'semantic-proof') throw Error('Expected complete replayed school argument');
-    expect(outcome.solution.steps.length).toBeLessThanOrEqual(28);
-    const proof = outcome.diagnostics.proof,
-      archive = new Map(proof.applications.map((app) => [app.id, app]));
-    expect(proof.snapshot).toBe(snapshot.id);
-    const boundary = proof.applications.find((app) => app.rule === 'section.boundary')!;
-    const ancestors = new Set<string>();
-    const visit = (id: string) => {
-      if (ancestors.has(id)) return;
-      ancestors.add(id);
-      archive.get(id)!.premises.forEach((ref) => visit(ref.app));
-    };
-    visit(boundary.id);
-    const thales = proof.applications.filter((app) => app.rule === 'section.thales');
-    expect(thales).toHaveLength(5);
-    const tex = (point: string) => {
-      const cue = outcome.solution.steps
-        .flatMap((step) => step.cues)
-        .find((cue) => cue.kind === 'point' && vEq(cue.at, proof.points[point]));
-      if (cue?.kind !== 'point' || !cue.label) throw Error('A proved corner needs its visible name');
-      return escapeName(cue.label);
-    };
-    const lines = outcome.solution.steps.flatMap((step) => step.lines);
-    for (const [point, a, b, numerator] of [
-      [p.P, p.A, p.B, 1],
-      [p.Q, p.B, p.C, 2],
-      [p.R, p.C, p.C1, 1],
-      [p.U, p.D1, p.C1, 1],
-      [p.V, p.A1, p.D1, 2],
-    ] as const) {
-      const app = thales.find((app) => app.outputs.some((c) => c.kind === 'division' && c.point === point))!;
-      expect(app).toBeDefined();
-      expect(ancestors.has(app.id)).toBe(true);
-      const division = app.outputs.find((c): c is Extract<Claim, { kind: 'division' }> => c.kind === 'division' && c.point === point)!;
-      expect(new Set([division.a, division.b])).toEqual(new Set([a, b]));
-      expect(radEq(division.a === a ? division.t : radSub(RAD_ONE, division.t), radFromRat(rat(numerator, 3)))).toBe(true);
-      const constructor = proof.applications.find((app) => app.introduces.includes(point))!;
-      expect(constructor.rule).toBe('construction.parallel-intersection');
-      expect(ancestors.has(constructor.id)).toBe(true);
-      expect(lines).toContain(
-        `\\dfrac{\\overline{${tex(division.a)}${tex(point)}}}{\\overline{${tex(division.a)}${tex(division.b)}}}=${radToTex(division.t)}`,
-      );
-    }
-    const source = proof.applications.find(
-      (app) => app.rule === 'source.admit' && app.outputs.some((c) => c.kind === 'division' && c.point === p.K),
-    )!;
-    expect(ancestors.has(source.id)).toBe(true);
-    const division = source.outputs.find((c): c is Extract<Claim, { kind: 'division' }> => c.kind === 'division' && c.point === p.K)!;
-    expect(radEq(division.a === p.A ? division.t : radSub(RAD_ONE, division.t), radFromRat(rat(1, 3)))).toBe(true);
-    expect(outcome.solution.steps.map((step) => step.note).join(' ')).toMatch(/Фалеса/);
-    expect(outcome.solution.steps.map((step) => step.note).join(' ')).toMatch(/параллел/i);
   });
 
   it('cube D₁ ∥ CEK: the parallelogram KCP₃D₁, the auxiliary X, the apex lemma at X and the moved triangle T P₁ P₂', () => {

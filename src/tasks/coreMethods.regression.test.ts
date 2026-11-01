@@ -18,7 +18,7 @@ const ROWS: Record<string, SolutionMethod[]> = {
   'cube-distance-skew': ['synthetic', 'volume', 'coordinate'],
   'cube-tetra-volume': ['synthetic', 'coordinate'],
   'cube-section-triangle': ['traces', 'synthetic', 'coordinate'],
-  'cube-section-hexagon': ['traces', 'synthetic', 'coordinate'],
+  'cube-section-hexagon': ['traces', 'coordinate'],
   'pyramid-dihedral-base': ['synthetic', 'coordinate'],
   'pyramid-lateral-edge-angle': ['synthetic', 'coordinate'],
   'prism6-diagonals': ['synthetic', 'coordinate'],

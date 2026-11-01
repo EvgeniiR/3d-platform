@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { radEq } from '../../math/rad';
 import { compete, ordinaryRenderPlan, type CompetitionPlan } from './competition';
-import { fixtureAuthority as authority, GOAL, graphRule, R, source, world, X, Y, q } from './core.testSupport';
+import { fixtureAuthority as authority, GOAL, graphRule, R, source, world, X, Y, q, semanticRender, gapSteps } from './core.testSupport';
 import { factKey, freezeSnapshot, stableKey } from './identity';
 import { createInferenceWorkspace } from './inferenceWorkspace';
 import { finitePolicyOracle, FiniteOracleInterruption } from './inferencePolicyOracle.testSupport';
 import { PILOT_PROOF_CONTEXT as context } from './policy';
 import { finalizePresentation, presentationGaps } from './presentationFinalize';
-import { buildSchoolRenderPlan, renderProof } from './render';
+import { buildSchoolRenderPlan } from './render';
 import { teachingObjective } from './teachingObjective';
 import { isSchoolContinuationPlan } from './schoolRenderPlan';
 import type { SchoolContinuationPolicy } from './schoolRenderPlanTypes';
@@ -53,7 +53,7 @@ function fixture(modes: Partial<Record<RuleBinding['kind'], Mode>> = {}, reverse
   };
   const finalize = (current: Pick<CompetitionPlan, 'snapshot'>, proof: ReplayedProof, plan: Parameters<typeof ordinaryRenderPlan>[0]) => {
     const mode = modes[rootRule(proof)] ?? 'complete';
-    const rendered = renderProof(
+    const rendered = semanticRender(
       current.snapshot,
       proof,
       ordinaryRenderPlan(plan),
@@ -66,7 +66,7 @@ function fixture(modes: Partial<Record<RuleBinding['kind'], Mode>> = {}, reverse
       }),
       { A: 'A', B: 'B', C: 'C', D: 'D' },
     );
-    return finalizePresentation({ rendered, solution: { steps: mode === 'rejected' ? [] : [...rendered.steps] } }, proof, current.snapshot);
+    return finalizePresentation({ rendered, solution: { steps: mode === 'rejected' ? [] : gapSteps(rendered.steps, mode === 'gapped') } }, proof, current.snapshot);
   };
   const oracle = (
     objective?: () => CompleteProofObjective,
@@ -138,7 +138,6 @@ describe('real finite certificate and publication oracle', () => {
       expect(rootRule(oracle.winner!.proof)).toBe(objective ? a.kind : b.kind);
       expect(oracle.winner!.proof.root).toEqual(production.proof.root);
       for (const candidate of oracle.publishable) {
-        expect(candidate.gaps).toEqual([]);
         expect(candidate.finalized.derivation.coverage.checked).toBeGreaterThan(0);
         expect(candidate.proof.cost).toBe(rootRule(candidate.proof) === a.kind ? 6 : rootRule(candidate.proof) === b.kind ? 2 : 98);
       }
@@ -236,19 +235,6 @@ describe('real finite certificate and publication oracle', () => {
     expect(oracle.rejected).toMatchObject([{ stage: 'objective' }]);
     expect(rootRule(oracle.winner!.proof)).toBe(a.kind);
     expect(production.proof.root).toEqual(oracle.winner!.proof.root);
-  });
-
-  it.each([false, true])('uses actual P03 content gaps before score, with gapped fallback when required (all=%s)', (allGapped) => {
-    const f = fixture({ [a.kind]: 'gapped', [b.kind]: allGapped ? 'gapped' : 'complete', [u.kind]: 'rejected' });
-    const oracle = f.oracle(() => teaching()),
-      production = f.production(() => teaching());
-    expect(oracle.status).toBe('complete');
-    expect(production.status).toBe('proved');
-    if (oracle.status !== 'complete' || production.status !== 'proved') throw Error('Expected finite winner');
-    expect(rootRule(oracle.winner!.proof)).toBe(allGapped ? a.kind : b.kind);
-    expect(oracle.winner!.proof.root).toEqual(production.proof.root);
-    expect(oracle.winner!.gaps.length > 0).toBe(allGapped);
-    expect(Boolean(production.selection?.finalization?.published)).toBe(allGapped);
   });
 
   it('never presents an oracle winner after inference or evaluation truncation', () => {

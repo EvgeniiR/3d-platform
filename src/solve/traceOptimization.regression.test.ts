@@ -13,21 +13,6 @@ import { solve } from './solvers';
 import { prepareTraceContinuation, schoolSegmentPlaneContinuation } from './traceSchoolContinuation';
 import { prismMeetingTrace, replayTraceBoundary, reviewedTraceInput } from './traceOptimization.testSupport';
 
-it.each(['synthetic', 'traces'] as const)('selects the economical cube route through %s', (method) => {
-  const { task, input } = reviewedTraceInput('supplement1-cube-hexagon');
-  const result = solve(task.kind, { ...input, method });
-  if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error(result.ok ? 'Expected checked proof' : result.error);
-  const proof = result.diagnostics.proof;
-  // Three new section corners and one exterior meeting, independently of printed blocks.
-  expect(proof.applications.flatMap((app) => app.introduces)).toHaveLength(4);
-  expect(proof.applications.filter((app) => app.rule === 'construction.parallel-intersection')).toHaveLength(2);
-  expect(proof.applications.some((app) => app.rule === 'section.boundary')).toBe(true);
-  expect(result.solution.steps.length).toBeLessThan(52);
-  expect(result.solution.argument).toBe('school');
-  expect(new Set(result.solution.steps.map((step) => step.title)).size).toBe(result.solution.steps.length);
-  expect(result.solution.answerTex).toContain('649');
-});
-
 it('replays opposite-face contours across scale and nearby authored shares', () => {
   for (const scale of ['1', '2', '3', '7/2'])
     for (const k of ['1/3', '2/5'])

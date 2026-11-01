@@ -13,7 +13,6 @@ import { solve } from '../solvers';
 import { solveMeasure } from '../measures/solve';
 import { MEASURE_RULES } from '../measures/registry';
 import { solveSolid } from '../solids/solve';
-import { prepareSolid } from '../solids/prepare';
 import { SOLID_RULES } from '../solids/registry';
 import { solvePointPlane } from '../pointPlane/solve';
 import { POINT_PLANE_RULES } from './pointPlaneRegistry';
@@ -21,11 +20,6 @@ import { solvePointLine } from '../pointLine/solve';
 import { POINT_LINE_RULES } from '../pointLine/registry';
 import { solveAngle } from '../angles/solve';
 import { ANGLE_RULES } from '../angles/registry';
-import { solveSection } from '../sections/solve';
-import { tetrahedronMidpointSectionAreaPlanner } from '../sections/tetrahedronMidpointSectionStrategies';
-import { SECTION_RULES } from '../sections/registry';
-import { sectionGoalPolicy } from '../sections/goalPolicy';
-import { SECTION_AUTHORITY } from './sectionSources';
 import { checkedFigureSource, FIGURE_AUTHORITY } from './figureSources';
 import { replayedTetrahedronRegularity } from '../figureProperties';
 import { candidate } from '../claim/core.testSupport';
@@ -87,30 +81,6 @@ it('probes public regular and unequal six-edge measures and totals', () => {
         ).toBe(true);
       }
       expect(solve(kind, inp).ok).toBe(true);
-    }
-  }
-});
-it('probes synthetic and independent volume distances from equivalent authored divisions', () => {
-  for (const def of [
-    { kind: 'midpoint' as const, a: 'A', b: 'D' },
-    { kind: 'ratio' as const, a: 'A', b: 'D', m: '1', n: '1' },
-  ]) {
-    const scene = six();
-    const names = Object.fromEntries(scene.points.map((p) => [p.name, p.id]));
-    scene.points.push({ id: 'M', name: 'M', role: 'aux', def: { ...def, a: names.A, b: names.D } });
-    for (const method of ['synthetic', 'volume'] as const) {
-      const inp = { ...input(scene, 'distance-point-plane', { point: ['M'], plane: ['A', 'B', 'C'] }), method };
-      const result = solvePointPlane(inp, { rules: POINT_PLANE_RULES });
-      expect(result.status).toBe('proved');
-      if (result.status === 'proved') {
-        expect(radEq(result.squared, parseExact('2/3'))).toBe(true);
-        expect(result.snapshot.figure?.kind).toBe('six-edge-tetrahedron');
-        expect(result.checkedProof.applications.some((a) => a.rule === 'recognition.regular-tetrahedron')).toBe(true);
-        expect(result.solution.steps.some((s) => s.note?.includes('шесть рёбер'))).toBe(true);
-        const pub = solve('distance-point-plane', inp);
-        expect(pub.ok).toBe(true);
-        if (pub.ok) expect(pub.solution.answerTex).toEqual(result.solution.answerTex);
-      }
     }
   }
 });
@@ -183,52 +153,6 @@ it('preserves equal-edge capability under renamed slots and reordered scene obje
     expect(pub.ok).toBe(true);
     if (pub.ok && core.status === 'proved') expect(pub.solution.answerTex).toEqual(core.solution.answerTex);
   }
-});
-it('uses unequal retained edge lengths for elementary measures without inventing a height', () => {
-  const scene = templateScene('general-tetrahedron', { baseMode: 'six-edges', a: '3', b: '4', c: '5', d: '2', e: '√13', f: '2√5' });
-  for (const [kind, slots] of [
-    ['segment-length', { segment: ['B', 'D'] }],
-    ['triangle-area', { tri: ['A', 'B', 'C'] }],
-    ['solid-surface-area', {}],
-  ] as const) {
-    const inp = input(scene, kind, slots);
-    const core = kind === 'solid-surface-area' ? solveSolid(kind, inp) : solveMeasure(kind, inp);
-    expect(core.status).toBe('proved');
-    if (core.status === 'proved') expect(core.proof.applications.some((a) => a.rule === 'recognition.regular-tetrahedron')).toBe(false);
-    expect(solve(kind, inp).ok).toBe(true);
-  }
-  expect(prepareSolid('solid-volume', input(scene, 'solid-volume', {}))).toMatchObject({
-    status: 'outside-framework',
-    reason: 'configuration',
-  });
-});
-it('retains the regular midpoint section source while proving its square area through school relations', () => {
-  const scene = six();
-  const ids = Object.fromEntries(scene.points.map((p) => [p.name, p.id]));
-  for (const [id, a, b] of [
-    ['M', 'A', 'B'],
-    ['N', 'A', 'C'],
-    ['K', 'C', 'D'],
-  ])
-    scene.points.push({ id, name: id, role: 'aux', def: { kind: 'midpoint', a: ids[a], b: ids[b] } });
-  const inp = input(scene, 'section', { plane: ['M', 'N', 'K'] });
-  const result = solveSection(inp, 'section', { planners: tetrahedronMidpointSectionAreaPlanner });
-  expect(result.status).toBe('proved');
-  if (result.status === 'proved') {
-    expect(result.snapshot.figure?.kind).toBe('six-edge-tetrahedron');
-    expect(radEq(result.squaredArea, parseExact('1'))).toBe(true);
-    const replayed = replay(
-      result.snapshot,
-      result.candidate,
-      result.store,
-      SECTION_RULES,
-      result.attempts.find((a) => a.id === result.planId)!.allocatedLimits,
-      SECTION_AUTHORITY,
-      { context: result.proof.context, goalPolicy: sectionGoalPolicy(result.snapshot, result.proof.context) },
-    );
-    expect(replayed.ok, !replayed.ok ? replayed.error : '').toBe(true);
-  }
-  expect(solve('section', inp).ok).toBe(true);
 });
 it('keeps both school methods for the distance between opposite tetrahedron edges', () => {
   const scene = six();

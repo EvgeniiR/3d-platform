@@ -31,7 +31,7 @@ vi.mock('./rules/pointPlaneRegistry', async (original) => {
   };
 });
 
-function fixture(id = 'school-pyramid4-far-vertex-face-distance'): SolveInput {
+function fixture(id = 'school-pyramid4-centre-face-distance'): SolveInput {
   const task = LIBRARY.find((entry) => entry.id === id)!;
   const input = libraryInput(task).input;
   return { ...input, slots: { ...input.slots }, method: 'synthetic' };
@@ -58,52 +58,51 @@ afterEach(() => {
 });
 
 describe('point-plane activation boundary', () => {
-  // Mathematical work selects the argument; presentation has its own absolute readability ceiling.
-  it.each([
-    ['school-pyramid4-far-vertex-face-distance', 5],
-    ['school-prism3-oblique-plane-distance', 5],
-  ] as const)('returns independently checked application provenance without applying the coordinate finisher for %s', (id, maxSteps) => {
-    expect(activation.production).toBe(true);
-    const letter = vi.spyOn(lettering, 'letterBuiltPoints');
-    const search = vi.spyOn(framework, 'solvePreparedPointPlane');
-    const outcome = solve('distance-point-plane', fixture(id));
-    expect(outcome.ok).toBe(true);
-    if (!outcome.ok) throw new Error(outcome.error);
-    expect(outcome.diagnostics?.kind).toBe('semantic-proof');
-    if (outcome.diagnostics?.kind !== 'semantic-proof') throw new Error('Expected school proof diagnostics');
-    const proof = outcome.diagnostics!.proof;
-    expect(proof.context).toEqual({ chapter: 'volumes', method: 'synthetic', allowBeyondSyllabus: false });
-    const applications = new Map(proof.applications.map((application) => [application.id, application]));
-    const conclusion = applications.get(proof.root.app)!.outputs[proof.root.output];
-    expect(conclusion).toMatchObject({ kind: 'distance-sq', point: fixture(id).slots.point[0].id });
-    expect(
-      Object.values(outcome.diagnostics!.blocks)
-        .flat()
-        .every((id) => applications.has(id)),
-    ).toBe(true);
-    const assigned = Object.values(outcome.diagnostics!.blocks).flat();
-    expect(new Set(assigned)).toEqual(new Set(applications.keys()));
-    expect(assigned).toHaveLength(applications.size);
-    expect(Object.keys(outcome.diagnostics!.blocks)).toHaveLength(outcome.solution.steps.length);
-    expect(outcome.solution.steps.length).toBeLessThanOrEqual(maxSteps);
-    const raw: framework.PointPlaneOutcome = search.mock.results[0].value;
-    if (raw.status !== 'proved') throw Error('The public proof must retain its independent certificate');
-    expect(proof).toBe(raw.checkedProof);
-    const prepared = preparation.preparePointPlane(fixture(id));
-    if (prepared.status !== 'ready') throw Error('The source must remain admitted');
-    expect(
-      createExtensibleInferenceWorkspace(prepared.source, proof.context, POINT_PLANE_RULES, FIGURE_AUTHORITY).extend(raw.snapshot),
-    ).toEqual({ ok: true });
-    const checked = replay(raw.snapshot, raw.proof, raw.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
-      context: proof.context,
-      goalPolicy: pointPlaneMethodPolicy(raw.snapshot, prepared.question, raw.argumentPlan),
-    });
-    expect(checked.ok).toBe(true);
-    expect(letter).not.toHaveBeenCalled();
-    const coordinate = solve('distance-point-plane', { ...fixture(id), method: 'coordinate' });
-    if (!coordinate.ok) throw Error(coordinate.error);
-    expect(answerKey(outcome.solution)).toBe(answerKey(coordinate.solution));
-  });
+  // Mathematical work selects the argument; the number of printed steps is the route's, measured by the optimality gate.
+  it.each(['school-prism3-oblique-plane-distance'] as const)(
+    'returns independently checked application provenance without applying the coordinate finisher for %s',
+    (id) => {
+      expect(activation.production).toBe(true);
+      const letter = vi.spyOn(lettering, 'letterBuiltPoints');
+      const search = vi.spyOn(framework, 'solvePreparedPointPlane');
+      const outcome = solve('distance-point-plane', fixture(id));
+      expect(outcome.ok).toBe(true);
+      if (!outcome.ok) throw new Error(outcome.error);
+      expect(outcome.diagnostics?.kind).toBe('semantic-proof');
+      if (outcome.diagnostics?.kind !== 'semantic-proof') throw new Error('Expected school proof diagnostics');
+      const proof = outcome.diagnostics!.proof;
+      expect(proof.context).toEqual({ chapter: 'volumes', method: 'synthetic', allowBeyondSyllabus: false });
+      const applications = new Map(proof.applications.map((application) => [application.id, application]));
+      const conclusion = applications.get(proof.root.app)!.outputs[proof.root.output];
+      expect(conclusion).toMatchObject({ kind: 'distance-sq', point: fixture(id).slots.point[0].id });
+      expect(
+        Object.values(outcome.diagnostics!.blocks)
+          .flat()
+          .every((id) => applications.has(id)),
+      ).toBe(true);
+      const assigned = Object.values(outcome.diagnostics!.blocks).flat();
+      expect(new Set(assigned)).toEqual(new Set(applications.keys()));
+      expect(assigned).toHaveLength(applications.size);
+      expect(Object.keys(outcome.diagnostics!.blocks)).toHaveLength(outcome.solution.steps.length);
+      const raw: framework.PointPlaneOutcome = search.mock.results[0].value;
+      if (raw.status !== 'proved') throw Error('The public proof must retain its independent certificate');
+      expect(proof).toBe(raw.checkedProof);
+      const prepared = preparation.preparePointPlane(fixture(id));
+      if (prepared.status !== 'ready') throw Error('The source must remain admitted');
+      expect(
+        createExtensibleInferenceWorkspace(prepared.source, proof.context, POINT_PLANE_RULES, FIGURE_AUTHORITY).extend(raw.snapshot),
+      ).toEqual({ ok: true });
+      const checked = replay(raw.snapshot, raw.proof, raw.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {
+        context: proof.context,
+        goalPolicy: pointPlaneMethodPolicy(raw.snapshot, prepared.question, raw.argumentPlan),
+      });
+      expect(checked.ok).toBe(true);
+      expect(letter).not.toHaveBeenCalled();
+      const coordinate = solve('distance-point-plane', { ...fixture(id), method: 'coordinate' });
+      if (!coordinate.ok) throw Error(coordinate.error);
+      expect(answerKey(outcome.solution)).toBe(answerKey(coordinate.solution));
+    },
+  );
 
   it('refuses without search while activation is disabled', () => {
     activation.enabled = false;

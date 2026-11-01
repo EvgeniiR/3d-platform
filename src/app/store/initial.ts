@@ -41,8 +41,7 @@ export function createInitialState(): AppState {
     classVariants: null,
     solutionProgress: null,
     slots: emptySlots(kind),
-    // A neutral start: a slot is activated by an explicit user action (choosing a task type,
-    // clicking a slot row), not immediately when the board is first opened.
+    // A neutral start: only an explicit field action activates drawing capture.
     activeSlot: null,
     statement: { mode: 'plain', text: '', edited: false },
     provenance: { source: 'new', templateId: template.id, libraryTaskId: null },
@@ -63,7 +62,7 @@ export function createInitialState(): AppState {
     sketchAnchorSnap: true,
     sketchGridSnap: true,
     dragAxis: 'plane',
-    presentation: DEFAULT_PRESENTATION,
+    presentation: { ...DEFAULT_PRESENTATION, flags: { ...DEFAULT_PRESENTATION.flags, axes: false, grid: false } },
     sketchFocus: 'sketch',
     scale: PLAIN_SCALE,
     refitToken: 0,

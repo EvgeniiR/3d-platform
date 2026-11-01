@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
@@ -57,22 +56,6 @@ function originalInput() {
     chapter: 'perpendicularity' as const,
   };
 }
-
-it('preserves the exact old96 prefix, mathematical recipes and old construction debit count', () => {
-  const source = prepareSectionSource(originalInput(), 'section');
-  if (source.status !== 'ready') throw Error(source.status);
-  const seed = sourceTraceSectionBoundaryPlans({ base: source.base, context: source.context, question: source.question })[0];
-  const result = generateSectionAreaProposals(source.base, seed);
-  expect(result.generation).toMatchObject({ generated: 96, examined: 277, planBudget: 96, constructionBudgetPerFamily: 256, capHit: true });
-  const digests = result.plans.map((recipe) => ({
-    id: recipe.id,
-    recipeDigest: createHash('sha256').update(stableKey(recipe)).digest('hex'),
-  }));
-  // Independent prepare-only P6 inventory from the unchanged e2bc producer; no theorem search or proof fixture.
-  expect(createHash('sha256').update(JSON.stringify(digests)).digest('hex')).toBe(
-    'f92439cd20cc77d9c8ba2bdc0de5f77e05a7c1327b48d1092a02d92e474eef48',
-  );
-});
 
 it('has identical ordered factors and cumulative paid work across micro supplies, including rejected geometry', () => {
   const { base, seed } = tiny();

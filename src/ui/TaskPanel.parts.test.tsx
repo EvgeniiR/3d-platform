@@ -19,7 +19,7 @@ afterEach(() => {
 function fixture(): AppState {
   const source = referencePartInput('parts-box', { kind: 'solid-volume-ratio', numerator: 'S', denominator: 'W' });
   const state = reducer({ ...createInitialState(), scene: source.scene! }, { type: 'set-task-kind', kind: 'volume-ratio' });
-  return { ...state, statement: { mode: 'plain', text: 'Choose an ordered quotient of volumes.', edited: true } };
+  return { ...state, activeSlot: null, statement: { mode: 'plain', text: 'Choose an ordered quotient of volumes.', edited: true } };
 }
 async function render(state: AppState, actions: Action[]) {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
@@ -76,7 +76,7 @@ describe('ordered volume target controls', () => {
       numerator.dispatchEvent(new Event('change', { bubbles: true }));
     });
     expect(actions.at(-1)).toEqual({ type: 'set-slot-target', key: 'numerator', value: selected });
-    const pick = [...numerator.closest('.slot')!.querySelectorAll('button')].find((button) => button.textContent === 'Выбрать на чертеже')!;
+    const pick = [...numerator.closest('.slot')!.querySelectorAll('button')].find((button) => button.textContent === 'На чертеже')!;
     await act(async () => pick.click());
     expect(actions.at(-1)).toEqual({ type: 'set-active-slot', key: 'numerator' });
     expect(reducer(state, actions.at(-1)!).activeSlot).toBe('numerator');

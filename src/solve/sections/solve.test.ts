@@ -1,4 +1,3 @@
-import { finalizeCachedCompetition } from '../claim/competition.testSupport';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
@@ -7,7 +6,7 @@ import { replay } from '../claim/replay';
 import { sectionGoalPolicy } from './goalPolicy';
 import { createSectionRenderPolicy } from './renderPolicy';
 import { factKey } from '../claim/identity';
-import type { CompetitionCertificate, CompetitionRequest, CompetitionResult } from '../claim/competition';
+import type { CompetitionRequest, CompetitionResult } from '../claim/competition';
 import type { Rad } from '../../math/rad';
 import type { SchoolContinuationPolicy, SchoolRenderPlan } from '../claim/schoolRenderPlanTypes';
 import * as competition from '../claim/competition';
@@ -184,43 +183,5 @@ describe('section competition adapter', () => {
     ).toMatchObject({ status: 'invalid-input' });
     expect(solvePreparedSection({ ...task, plans: [first, first, first] })).toMatchObject({ status: 'invalid-input' });
     expect(spy).not.toHaveBeenCalled();
-  });
-  it('retains a selected certificate on rendering failure and passes the same policy and selected plan to rendering', () => {
-    // This mock isolates certificate transport; it makes no assertion of mathematical replay acceptance.
-    const task = prepared('traces'),
-      { snapshot, recipe } = task.plans[0];
-    const claim = { kind: 'section-area-sq' as const, plane: recipe.question.plane, cycle: recipe.cycle, value: radFromInt(2028) };
-    const cert: CompetitionCertificate<Rad> = {
-      planId: recipe.id,
-      snapshot,
-      candidate: { root: { app: 'transport-only', output: 0, fact: factKey(claim) }, applications: [] },
-      store: {},
-      proof: {
-        context: task.context,
-        snapshot: snapshot.id,
-        root: { app: 'transport-only', output: 0, fact: factKey(claim) },
-        applications: [],
-        points: {},
-        cost: 41,
-      },
-      renderPlan: { blocks: [], cost: 41 },
-      value: claim.value,
-      attempts: [],
-      stats,
-      search: 'bounded',
-    };
-    let policy: CompetitionRequest<Rad>['renderPolicy'] | undefined;
-    vi.spyOn(competition, 'compete').mockImplementation(<V>(request: CompetitionRequest<V, SchoolContinuationPolicy | undefined>) => {
-      policy = request.renderPolicy;
-      return finalizeCachedCompetition(request, { ...cert, status: 'proved' } as unknown as CompetitionResult<V>);
-    });
-    const render = vi.spyOn(templates, 'renderSectionSolution').mockImplementation(() => {
-      throw new Error('Missing checked fragment');
-    });
-    const outcome = solvePreparedSection(task);
-    expect(outcome).toMatchObject({ status: 'not-found', reason: 'presentation' });
-    expect(render.mock.calls[0][4]).toBe(policy);
-    expect(render.mock.calls[0][5]).toBe(cert.renderPlan);
-    expect(outcome.status === 'not-found' && outcome.finalizationRejected?.[0].root).toBe(cert.proof.root);
   });
 });

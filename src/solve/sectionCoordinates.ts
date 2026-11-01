@@ -27,6 +27,7 @@ import {
 
 import { NOTE_BUDGET, type Cue, type GivenPlane, type Pt, type SolutionStep, type SolveInput } from './types';
 import type { V3 } from '../math/vec3';
+import { STEP_ROW_LIMIT, physicalRows } from './claim/stepRows';
 
 /**
  * The plane function `f(X)=n\cdot(X-P)`, with the dot product hung under the normal when
@@ -333,8 +334,7 @@ export interface DerivedCorner {
  */
 export function foldMetricSteps(steps: readonly SolutionStep[]): SolutionStep[] {
   const foldable = (step: SolutionStep) => /(^|-)coordinate-[a-z-]+$|^section-area(-vector)?$/.test(step.id);
-  const rowsOf = (group: readonly SolutionStep[]) =>
-    group.flatMap((step) => step.lines).reduce((sum, line) => sum + 1 + (line.match(/\\\\/g)?.length ?? 0), 0);
+  const rowsOf = (group: readonly SolutionStep[]) => physicalRows(group.flatMap((step) => step.lines));
   const noteOf = (group: readonly SolutionStep[]) =>
     group
       .map((step) => step.note)
@@ -366,7 +366,7 @@ export function foldMetricSteps(steps: readonly SolutionStep[]): SolutionStep[] 
   };
   for (const step of steps) {
     const joined = [...group, step];
-    if (group.length > 0 && foldable(step) && rowsOf(joined) <= 9 && noteOf(joined).length <= NOTE_BUDGET) group = joined;
+    if (group.length > 0 && foldable(step) && rowsOf(joined) <= STEP_ROW_LIMIT && noteOf(joined).length <= NOTE_BUDGET) group = joined;
     else {
       flush();
       group = [step];

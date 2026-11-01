@@ -1,8 +1,9 @@
 import { tr } from '../../i18n/messages';
-import { type ReactNode, type RefObject, useEffect, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import type { AppState } from '../../app/store';
 import {
   practiceListChoice,
+  type practiceNamedChoice,
   practiceNames,
   practiceTargetKey,
   PRACTICE_SOLVE,
@@ -46,19 +47,22 @@ const CONTROL_STEPS: Record<number, string> = {
 /** What of the walkthrough is only reading the solution: its steps, its answer and its size. */
 const READING = [
   '.walkthrough__nav button',
+  '[data-practice-target="walkthrough-actions"]',
   '.steps--walkthrough button',
   '.steps-footer button',
   '.walkthrough__tools button:not(.walkthrough__exit)',
   '.step-remote button:not(.step-remote__exit)',
 ].join(',');
 /** Once the lesson is over the way out of the card, and the way back into it, are free as well. */
-const READING_AFTER = '.walkthrough__tools button,.step-remote button';
+const READING_AFTER = '.walkthrough__tools button,[data-practice-target="walkthrough-actions"],.step-remote button';
 export function PracticeGuide({
   state,
   step,
   wait,
   active,
   feedback,
+  namedChoice,
+  onChooseNamed,
   controls,
   root,
   revealFigure,
@@ -70,6 +74,8 @@ export function PracticeGuide({
   wait: PracticeWait | null;
   active: boolean;
   feedback: string | null;
+  namedChoice: ReturnType<typeof practiceNamedChoice>;
+  onChooseNamed: () => void;
   controls: PracticeControls;
   root: RefObject<HTMLDivElement | null>;
   revealFigure: (open: boolean) => void;
@@ -79,6 +85,7 @@ export function PracticeGuide({
 }): ReactNode {
   const [restart, setRestart] = useState(false);
   const [target, setTarget] = useState('');
+  const namedSelectionStep = useRef<number | null>(null);
   const complete = step >= PRACTICE_STEPS;
   // On a wide screen the collection window does not cover the card, and one explanation
   // printed twice, three pixels apart, reads as a fault. The window owns the step while it
@@ -125,7 +132,8 @@ export function PracticeGuide({
     };
     const update = () => {
       cleanup();
-      const has = (selector: string) => app.querySelector(selector);
+      const has = (selector: string) =>
+        [...app.querySelectorAll<HTMLElement>(selector)].find((element) => !element.closest('[hidden], [inert]')) ?? null;
       const key =
         step === 0
           ? has(FIELD.template)
@@ -166,7 +174,10 @@ export function PracticeGuide({
         library: '.practice-topbar [data-practice-target="library"]',
         'library-open': '.school-task-preview__actions .btn',
       };
-      const current = complete ? null : has(selectors[key] ?? '[data-no-target]');
+      const toolStep = ['draw-tool', 'select-tool', 'unfold-tool', 'fold-tool'].includes(key);
+      const current = complete
+        ? null
+        : (has(selectors[key] ?? '[data-no-target]') ?? (toolStep ? has('[data-practice-target="drawing-tools"]') : null));
       current?.classList.add('practice-target');
       // Choosing an exercise has no single next control, so the mark goes on the cards
       // themselves — all of them, because any one of them answers the step. A frame around
@@ -181,10 +192,11 @@ export function PracticeGuide({
        * lit: it says where they are, and pressing it changes nothing.
        */
       const besideChapter = (el: HTMLElement) =>
-        Boolean(el.closest('.tasks-footer,.task-discussion')) ||
-        (Boolean(el.closest('.tasks-tabs,.tasks-rail')) &&
+        Boolean(el.closest('.tasks-footer,.task-discussion,.modal__header-actions')) ||
+        el.matches('.school-task-preview > .btn') ||
+        (Boolean(el.closest('.tasks-tabs,.tasks-source')) &&
           el.getAttribute('aria-selected') !== 'true' &&
-          el.getAttribute('aria-current') !== 'true');
+          el.getAttribute('aria-pressed') !== 'true');
       app.querySelectorAll<HTMLElement>('button,input,select,textarea,summary,[contenteditable="true"],[role="button"]').forEach((el) => {
         // The top bar and open dialogs stay reachable, except where they carry this
         // lesson's own action: the taskbook button waits for its chapter.
@@ -198,6 +210,7 @@ export function PracticeGuide({
           // of a mistake may not itself be withheld.
           el.matches('[data-practice-target="cancel-segment"],[data-practice-target="capture-stop"]') ||
           el.matches('[data-practice-choice]') ||
+          (toolStep && el.matches('[data-practice-target="drawing-tools"]')) ||
           // Its own chapter owns the appearance opener: the panel it opens is the step's
           // answer, and a teacher must be able to close it again and reopen it.
           ((chapter === DISPLAY_CHAPTER || complete) && el.matches('[data-practice-target="view-menu"]')) ||
@@ -277,12 +290,21 @@ export function PracticeGuide({
        */
       const holder = document.activeElement;
       const stranded = !holder || holder === document.body || Boolean(holder.closest('[inert]'));
-      if (stranded && next instanceof HTMLElement) next.focus({ preventScroll: true });
+      // Explicit named selection removes its own button. Hand focus to the resulting
+      // action even if the newly mounted inspector first focused its heading.
+      const namedHandoff = namedSelectionStep.current === step && wait?.kind === 'action';
+      if (namedHandoff) namedSelectionStep.current = null;
+      if ((stranded || namedHandoff) && next instanceof HTMLElement) next.focus({ preventScroll: true });
     });
   }, [step, target, waitKey, active]);
   return (
     <>
-      <section className="practice-guide" aria-label={tr('Практическое знакомство')} data-phase={complete ? 'complete' : step}>
+      <section
+        className="practice-guide"
+        aria-label={tr('Практическое знакомство')}
+        data-phase={complete ? 'complete' : step}
+        data-named-choice={namedChoice ? 'true' : undefined}
+      >
         <div className="practice-guide__progress">
           <span className="practice-guide__eyebrow">{tr('Знакомство · {{0}} из {{1}}', [chapter, chapters.length])}</span>
           <ol className="practice-guide__chapters" aria-label={tr('Этапы знакомства')}>
@@ -363,7 +385,19 @@ export function PracticeGuide({
         )}
         {complete ? null : (
           <div className="practice-guide__footer">
-            <span>{tr('Нужная кнопка, поле или объект выделен')}</span>
+            {namedChoice ? (
+              <Button
+                practiceTarget="name-object"
+                onClick={() => {
+                  namedSelectionStep.current = step;
+                  onChooseNamed();
+                }}
+              >
+                {tr('Выбрать {{0}} по имени', [namedChoice.name])}
+              </Button>
+            ) : (
+              <span>{tr('Нужная кнопка, поле или объект выделен')}</span>
+            )}
             <button className="help-link" onClick={() => setRestart(true)}>
               {tr('Начать заново')}
             </button>

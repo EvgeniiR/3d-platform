@@ -81,7 +81,7 @@ they never enter `Scene`, `PresentationState`, history, drafts, exports or share
 one uniform 2D frame established when notes open (camera, representation and geometry changes
 do not move them), and disappear on a new task or reload. While editing, only the note stage
 takes input; "Back to figure" makes the overlay passive and pointer-transparent so scene
-picking, camera gestures, shortcuts and dialogs keep their ownership. The session is workspace
+picking, camera gestures, shortcuts and dialogs keep their ownership; placed text is transparent by default, with a session-wide background toggle that preserves the open editor. The session is workspace
 state above the conditionally mounted `ScenePanel`; replacing the document starts a fresh one.
 `src/ui/sceneInk.ts` keeps the item/history types, frame fitting and eraser arithmetic independent
 of the document. The persistent Sketch page is the route for schematics that belong to a lesson.

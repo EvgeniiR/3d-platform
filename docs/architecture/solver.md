@@ -153,7 +153,10 @@ These are enforced piecemeal by corpus tests, not by one rule, so they are recor
 - Generated formulas are bounded by construction, not trimmed afterwards: at most two summands per row (a longer
   sum wraps between its terms, and a long sum over a whole number is written as the multiplied side, so Heron reads
   `16·S² = …`, a sum over a product is a stacked fraction, and the position of a foot on its line is written as the ratio
-  `C₁H/C₁M`; an abbreviation letter is the last resort and is never a serial symbol), equal summands collected, a
+  `C₁H/C₁M`; a formula still too long for a row is written in letters for its lengths and ratios, defined on the
+  row above; an abbreviation letter is the last resort and is never a serial symbol), a chain wider than 72
+  characters continues on the next row and a step prints at most nine rows, an acute angle is stated by its cosine,
+  equal summands collected, a
   polygon of more than six vertices named with an ellipsis, a chain of one relation shortened, factors joined by an
   explicit `·`. The gate is
   `e2e/walkthrough-formula-width.spec.ts`, a property test over every line of every library task by every

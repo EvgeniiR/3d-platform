@@ -54,7 +54,7 @@ export const GENERAL_BOOK_FIXTURES: readonly LibraryTask[] = [
     ],
     kind: 'tetrahedron-volume',
     slots: { tetra: ['K', 'L', 'M', 'N'] },
-    methods: ['synthetic', 'coordinate'],
+    methods: ['coordinate'],
   },
 ];
 

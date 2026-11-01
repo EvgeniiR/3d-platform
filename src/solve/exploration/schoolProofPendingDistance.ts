@@ -15,57 +15,39 @@ export interface PendingSchoolDistance {
   readonly snapshot: ProofSnapshot;
 }
 
-/** Source adapters authenticate the target, curriculum and carrier independently of discovery. */
+/** Source adapters authenticate the target, curriculum and carrier independently of discovery; the primary competition is the ordinary owner's. */
 export function pendingSchoolDistance(request: ExplorationRequest): PendingSchoolDistance | undefined {
   if (request.kind === 'distance-point-line') {
     const task = preparePointLine(request.input);
-    const admitted =
-      task.status === 'ready'
-        ? { question: task.question, snapshot: task.source }
-        : task.status === 'outside-framework'
-          ? task.pending
-          : undefined;
-    if (!admitted) return undefined;
+    if (task.status !== 'ready') return undefined;
     return {
-      primary: stableKey(['distance-point-line', admitted.question]),
-      goal: schoolGoalOf({ kind: 'distance-to-line-sq', point: admitted.question.point, line: admitted.question.line, value: RAD_ZERO }),
-      snapshot: admitted.snapshot,
+      primary: stableKey([task.ordinary.owner]),
+      goal: schoolGoalOf({ kind: 'distance-to-line-sq', point: task.question.point, line: task.question.line, value: RAD_ZERO }),
+      snapshot: task.source,
     };
   }
   if (request.kind === 'distance-point-plane') {
     const task = preparePointPlane(request.input);
-    const admitted =
-      task.status === 'ready'
-        ? { point: task.question.point, plane: task.question.plane, snapshot: task.source }
-        : task.status === 'outside-framework'
-          ? task.pending
-          : undefined;
-    if (!admitted) return undefined;
-    const { point, plane } = admitted;
+    if (task.status !== 'ready') return undefined;
+    const { point, plane } = task.question;
     return {
-      primary: stableKey(['distance-point-plane', { point, plane }]),
+      primary: stableKey([task.ordinary.owner]),
       goal: schoolGoalOf({ kind: 'distance-sq', point, plane, value: RAD_ZERO }),
-      snapshot: admitted.snapshot,
+      snapshot: task.source,
     };
   }
   if (request.kind === 'distance-skew-lines') {
     const task = prepareSkew(request.input);
-    const admitted =
-      task.status === 'ready'
-        ? { question: task.originalSkewQuestion, snapshot: task.source }
-        : task.status === 'outside-framework'
-          ? task.pending
-          : undefined;
-    if (!admitted) return undefined;
+    if (task.status !== 'ready') return undefined;
     return {
-      primary: stableKey(['distance-skew-lines', admitted.question]),
+      primary: stableKey([task.ordinary.owner]),
       goal: schoolGoalOf({
         kind: 'distance-between-lines-sq',
-        first: admitted.question.first,
-        second: admitted.question.second,
+        first: task.originalSkewQuestion.first,
+        second: task.originalSkewQuestion.second,
         value: RAD_ZERO,
       }),
-      snapshot: admitted.snapshot,
+      snapshot: task.source,
     };
   }
   return undefined;

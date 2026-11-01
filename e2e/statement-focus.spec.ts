@@ -1,8 +1,10 @@
+import { openTaskFields } from './helpers';
 import { expect, test } from './fixtures';
-import { libraryButton, nextFrames, openFigureEditor, openTaskFields, waitForScene } from './helpers';
+import { libraryButton, nextFrames, openFigureEditor, fillTaskField, waitForScene } from './helpers';
 import type { Page } from '@playwright/test';
 
 async function task(page: Page, kind: string) {
+  await openTaskFields(page);
   await page.getByLabel('Что найти', { exact: true }).selectOption(kind);
   const dialog = page.getByRole('dialog', { name: 'Изменить тип задачи?' });
   if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Заменить условие и данные' }).click();
@@ -48,9 +50,7 @@ test('a body field highlights all box faces on the projection and net, and clear
 
 test('a tetrahedron field highlights its four triangular faces, independently of vertex order', async ({ page }) => {
   await task(page, 'tetrahedron-volume');
-  await openTaskFields(page);
-  const add = page.getByLabel('Добавить точку: Вершины тетраэдра');
-  for (const name of ['C₁', 'A', 'D', 'B']) await add.selectOption({ label: name });
+  await fillTaskField(page, 'Вершины тетраэдра', ['C1', 'A', 'D', 'B']);
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   await token(page).hover();
   const polygons = page.getByTestId('projection-cue-polygon');
@@ -98,6 +98,7 @@ test('a constructed polyhedron has the same four faces through its task field an
   await (await chooser).setFiles({ name: 'polyhedron.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(document)) });
   const replacement = page.getByRole('dialog', { name: 'Открыть другую задачу?', exact: true });
   if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+  await openTaskFields(page);
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   const polygons = page.getByTestId('projection-cue-polygon');
   await token(page).hover();

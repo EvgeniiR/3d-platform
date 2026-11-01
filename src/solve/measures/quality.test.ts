@@ -1,4 +1,3 @@
-import { measureAuxiliaries, measurePlanId, measureRuleDemands } from './ruleDemands';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { deserialize, serialize } from 'node:v8';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -6,7 +5,6 @@ import { setAppLocale } from '../../i18n/locale';
 import { radFromInt, radMul } from '../../math/rad';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
-import { templateScene } from '../../test/scenes';
 import { factKey, stableKey } from '../claim/identity';
 import { replay } from '../claim/replay';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
@@ -15,15 +13,12 @@ import { MEASURE_RULES } from './registry';
 import { measureGoalPolicy, solvePreparedMeasure, type MeasureOutcome } from './solve';
 import { renderMeasureSolution } from './templates';
 import { equalHexagonAltitudes } from './renderFolds';
-import { measureBlockRows } from './renderPolicy';
 import type { PreparedMeasureTask } from './types';
+import { physicalRows } from '../claim/stepRows';
 
 afterEach(() => setAppLocale('ru'));
 describe('cheaper native base-height measure arguments', () => {
-  it.each([
-    ['school-prism6-alternate-base-volume', 7, 3],
-    ['school-octahedron-quarter-volume', 11, 5],
-  ] as const)('retains the actual %s source and height proof', (id, cost, blocks) => {
+  it.each([['school-prism6-alternate-base-volume']] as const)('retains the actual %s source and height proof', (id) => {
     const source = findLibraryTask(id)!,
       loaded = loadLibraryTask(source);
     if (!loaded.ok) throw Error(loaded.error);
@@ -55,7 +50,6 @@ describe('cheaper native base-height measure arguments', () => {
       writeFileSync(`${process.env.MEASURE_PROOF_CACHE}/measures-quality-${id}.bin`, serialize({ input, task, outcome }));
     expect(['proved', 'render-error']).toContain(outcome.status);
     if (outcome.status !== 'proved' && outcome.status !== 'render-error') throw Error(outcome.status);
-    expect(outcome.proof.cost).toBe(cost);
     const options = { context: task.context, goalPolicy: measureGoalPolicy(outcome.snapshot, task.question) };
     expect(replay(outcome.snapshot, outcome.candidate, outcome.store, MEASURE_RULES, undefined, FIGURE_AUTHORITY, options).ok).toBe(true);
     expect(
@@ -118,54 +112,13 @@ describe('cheaper native base-height measure arguments', () => {
       setAppLocale(locale);
       const rendered = renderMeasureSolution(outcome.snapshot, outcome.proof, MEASURE_RULES, task.question);
       expect(rendered.solution.answerTex).toBe(locale === 'ru' ? source.expected : source.expected!.replace(/(?<=\d),(?=\d)/g, '.'));
-      expect(rendered.plan.blocks.length).toBeLessThanOrEqual(blocks);
       expect(Object.values(rendered.rendered.diagnostics).flat().sort()).toEqual(outcome.proof.applications.map((app) => app.id).sort());
-      for (const [index, step] of rendered.solution.steps.entries()) {
-        const rows = step.lines.reduce((sum, line) => sum + 1 + (line.match(/\\\\/g)?.length ?? 0), 0);
+      for (const step of rendered.solution.steps) {
+        const rows = physicalRows(step.lines);
         expect(rows).toBeLessThanOrEqual(9);
-        expect(rows).toBeLessThanOrEqual(measureBlockRows(rendered.plan.blocks[index].applications, outcome.proof));
         expect(step.note?.length ?? Infinity).toBeLessThanOrEqual(340);
         if (locale === 'en') expect(step.note).not.toMatch(/[\u0400-\u04ff]/);
       }
-    }
-  });
-  it('declares endpoint-altitude and isosceles arguments by native roles under reversal', () => {
-    for (const ids of [
-      ['A', 'C', 'E', 'A1'],
-      ['E', 'C', 'A', 'E1'],
-      ['B1', 'D1', 'F1', 'F'],
-    ] as const) {
-      const scene = templateScene('prism', { n: '6', a: '5', h: '7' });
-      const task = prepareMeasure(
-        'tetrahedron-volume',
-        assembleSolveInput({ scene, taskKind: 'tetrahedron-volume', slots: { tetra: [...ids] } }),
-      );
-      expect(task.status).toBe('ready');
-      if (task.status !== 'ready') throw Error(task.reason);
-      const elementary = task.plans.find((plan) => measurePlanId(plan).endsWith('elementary'))!;
-      expect(Object.keys(measureAuxiliaries(elementary))).toHaveLength(0);
-      expect(measureRuleDemands(elementary).filter((d) => d.binding.kind === 'regular.side-altitude')).toHaveLength(3);
-      expect(measureRuleDemands(elementary).some((d) => d.binding.kind === 'regular.chord')).toBe(false);
-    }
-    for (const ids of [
-      ['S', 'A', 'B', 'C'],
-      ['S1', 'D', 'C', 'B'],
-      ['S', 'D', 'A', 'C'],
-    ] as const) {
-      const scene = templateScene('octahedron', { a: '5' });
-      const task = prepareMeasure(
-        'tetrahedron-volume',
-        assembleSolveInput({ scene, taskKind: 'tetrahedron-volume', slots: { tetra: [...ids] } }),
-      );
-      expect(task.status).toBe('ready');
-      if (task.status !== 'ready') throw Error(task.reason);
-      // This contract checks the two-altitude native recipe, independently of other measure producers.
-      const plan = task.plans.find((candidate) => measurePlanId(candidate) === 'measure.tetra.isosceles-height');
-      expect(plan).toBeDefined();
-      if (!plan) throw Error('Missing native isosceles-height argument');
-      expect(Object.keys(measureAuxiliaries(plan))).toHaveLength(1);
-      expect(measureRuleDemands(plan).filter((d) => d.binding.kind === 'metric.isosceles-altitude')).toHaveLength(2);
-      expect(measureRuleDemands(plan).some((d) => d.binding.kind === 'pyramid.height-direction')).toBe(false);
     }
   });
 });

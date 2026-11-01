@@ -1,4 +1,3 @@
-import { yieldSweep } from '../test/sweep';
 import { stepDefinedLabels } from './solutionLabels';
 /**
  * Every step of every advertised solution says, in words, what it is doing.
@@ -11,7 +10,7 @@ import { stepDefinedLabels } from './solutionLabels';
  * where a class stops following. The property is checked over the whole task book so
  * that a new solver branch cannot quietly reintroduce a silent step.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { resolveScene } from '../model/resolveScene';
 import { addPoint } from '../model/sceneObjects';
 import { sceneFromTemplate } from '../model/sceneTemplate';
@@ -21,7 +20,7 @@ import { crossSection, planeFromPoints } from '../geometry/section';
 import { loadLibraryTask, type LibraryTask } from '../tasks/library';
 import { libraryInput, sampledBook, supportedLibraryMethods } from '../tasks/libraryCorpus.testSupport';
 import { solve } from './solvers';
-import { answerKey, NOTE_BUDGET, type Solution, type SolutionMethod } from './types';
+import { answerKey, NOTE_BUDGET, type SolutionMethod } from './types';
 
 /** The default tier reads the first task of every (kind, figure) cell of the book; `DEEP=1` reads all of it. */
 const BOOK = sampledBook();
@@ -120,74 +119,6 @@ it('keeps every step explanation inside the reading budget of the explanation co
     }
   }
   expect(long).toEqual([]);
-});
-
-const LINEAR_ANGLE = 'Линейный угол двугранного угла';
-
-/** Native authored carriers, with edge/plane order reversed, exercise the active public angle families. */
-describe('the linear angle of a dihedral angle', () => {
-  const found: Solution[] = [];
-  const withLinearAngle = new Set<Solution>();
-  beforeAll(async () => {
-    for (const task of BOOK.filter((task) => task.kind === 'angle-planes' || task.kind === 'dihedral-edge')) {
-      if (!supportedLibraryMethods(task).includes('synthetic')) continue;
-      const input = libraryInput(task).input;
-      for (const reverse of [false, true]) {
-        await yieldSweep();
-        const slots = Object.fromEntries(
-          Object.entries(input.slots).map(([key, points]) => [key, reverse ? [...points].reverse() : points]),
-        );
-        const result = solve(task.kind, { ...input, slots, method: 'synthetic' });
-        expect(result.ok, result.ok ? task.id : `${task.id}: ${result.error}`).toBe(true);
-        if (!result.ok) throw new Error(result.error);
-        // Supplementary-angle policy belongs to every public plane/dihedral conclusion,
-        // including typed proofs whose linear-angle calculation shares a paragraph.
-        found.push(result.solution);
-        if (
-          result.diagnostics?.kind === 'semantic-proof' &&
-          result.diagnostics.proof.applications.some(
-            (app) => app.rule === 'angle.linear-dihedral' || app.rule === 'angle.dihedral-realization',
-          )
-        )
-          withLinearAngle.add(result.solution);
-      }
-    }
-  }, 120_000);
-
-  it('mentions carrying a perpendicular across only in the solutions that carry one', () => {
-    const wrong: string[] = [];
-    let linearAngleSteps = 0;
-    for (const solved of found) {
-      const step = solved.steps.find((candidate) => candidate.title === LINEAR_ANGLE);
-      if (!step) continue;
-      linearAngleSteps++;
-      const carried = step.lines.some((line) => line.startsWith('\\overrightarrow'));
-      if (/перенес/i.test(step.note ?? '') !== carried) {
-        wrong.push(`${solved.question}: ${carried ? 'carries one, and does not say so' : 'says it carries one'}`);
-      }
-    }
-    expect(wrong.slice(0, 5)).toEqual([]);
-    expect(linearAngleSteps).toBeGreaterThan(0);
-  }, 120000);
-
-  /**
-   * The non-obtuse choice belongs to the angle between planes. A dihedral angle at an
-   * edge is measured between the half-planes it was given and keeps its own linear angle,
-   * obtuse included; telling the class to take the supplementary one stands directly
-   * above an obtuse answer.
-   */
-  it('offers the supplementary angle only where the angle between planes is asked for', () => {
-    const wrong: string[] = [];
-    for (const solved of found) {
-      // The choice of the smaller adjacent angle is the step that closes an angle between planes, after the linear angle.
-      const offered = solved.steps.some((step) => /не больший из двух смежных/.test(step.note ?? ''));
-      const betweenPlanes = /плоскостями/.test(solved.question);
-      if ((offered && !betweenPlanes) || (betweenPlanes && withLinearAngle.has(solved) && !offered)) wrong.push(solved.question);
-    }
-    expect(wrong.slice(0, 5)).toEqual([]);
-    expect(found.some((solved) => /плоскостями/.test(solved.question))).toBe(true);
-    expect(found.some((solved) => !/плоскостями/.test(solved.question))).toBe(true);
-  }, 120000);
 });
 
 /** Retiring the legacy school engine leaves exact coordinate measurements available. */

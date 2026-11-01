@@ -41,7 +41,7 @@ function driver(request: ExplorationRequest) {
 
 describe('a chained press', () => {
   it('chooses a construction and performs it in one command, as the two ordinary events', () => {
-    const run = driver(libraryRequest('cube-section-hexagon'));
+    const run = driver(libraryRequest('cube-line-plane'));
     let pressed = false;
     for (let turn = 0; turn < 120 && !pressed && run.view.status !== 'complete'; turn++) {
       const choice = run.view.choices.find(
@@ -74,7 +74,7 @@ describe('a chained press', () => {
 
 describe('on to the next choice', () => {
   it('takes every move that needs no decision and stops at a choice between ways or at the end', () => {
-    const run = driver(libraryRequest('cube-section-hexagon'));
+    const run = driver(libraryRequest('prism6-diagonals'));
     let rounds = 0;
     for (; run.view.status !== 'complete' && rounds < 12; rounds++) {
       const before = run.view.history.length;

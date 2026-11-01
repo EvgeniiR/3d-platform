@@ -1,10 +1,10 @@
-/** The strip above the drawing: which drawing is in front of us, the notes, and the view list. */
+/** Representation tabs and view actions at the top edge of the drawing. */
 
 import type { Dispatch, ReactNode, RefObject } from 'react';
 import { tr } from '../i18n/messages';
 import type { SceneController } from '../ui/ScenePanel';
 import { NotesButton, NotesIcon } from '../ui/SceneInk';
-import { Segmented, Switch } from '../ui/atoms';
+import { Button, Segmented } from '../ui/atoms';
 import { ViewMenu } from '../ui/ViewMenu';
 import type { ViewportFlags } from '../scene/view';
 import type { Action, AppState, CenterView } from './store';
@@ -53,7 +53,6 @@ export function CenterTabs({
   dispatch,
   practice,
   withFigure,
-  pairAvailable,
   sceneNotesEditing,
   onToggleNotes,
   dashedAvailable,
@@ -66,7 +65,6 @@ export function CenterTabs({
   dispatch: Dispatch<Action>;
   practice: boolean;
   withFigure: boolean;
-  pairAvailable: boolean;
   sceneNotesEditing: boolean;
   /** Ends note editing, or starts it when the scene is mounted. */
   onToggleNotes: () => void;
@@ -76,25 +74,15 @@ export function CenterTabs({
   onPreset: (flags: ViewportFlags) => void;
 }): ReactNode {
   return (
-    <div ref={headerRef} className={`center-tabs${withFigure ? ' center-tabs--over-scene' : ''}`}>
+    <div ref={headerRef} className="center-tabs">
       <div className="center-tabs__views">
         <Segmented
           value={state.presentation.centerView}
-          onChange={(view) => dispatch({ type: 'set-presentation', key: 'centerView', value: view })}
+          onChange={(value) => dispatch({ type: 'set-presentation', key: 'centerView', value })}
           ariaLabel={tr('Какой чертёж показывать')}
           options={[
-            {
-              value: 'figure',
-              label: tr('Фигура'),
-              title: tr('Только объёмный чертёж'),
-              icon: CENTER_VIEW_ICONS.figure,
-            },
-            {
-              value: 'net',
-              label: tr('Развёртка'),
-              title: tr('Плоская развёртка многогранника'),
-              icon: CENTER_VIEW_ICONS.net,
-            },
+            { value: 'figure', label: tr('Фигура'), title: tr('Только объёмный чертёж'), icon: CENTER_VIEW_ICONS.figure },
+            { value: 'net', label: tr('Развёртка'), title: tr('Плоская развёртка многогранника'), icon: CENTER_VIEW_ICONS.net },
             {
               value: 'projection',
               label: tr('Проекция'),
@@ -110,26 +98,23 @@ export function CenterTabs({
           ]}
         />
       </div>
-
-      {/* There is nothing to put beside the figure itself — it has no switch. A sketch has
-        one, but only when the document really has a figure: see `pairAvailable` above. */}
-      {state.presentation.centerView === 'figure' || !pairAvailable ? null : (
-        <Switch
-          checked={state.presentation.withFigure}
-          onChange={(value) => dispatch({ type: 'set-presentation', key: 'withFigure', value: value })}
-          label={tr('фигура рядом')}
-          title={tr('Показывать объёмную фигуру рядом с плоским чертежом')}
-        />
-      )}
-
-      {/* The right side of the header: what concerns the drawing as a whole. Annotations
-        and the view list are about the 3D scene, so they stand only while it is on
-        screen; in the guided lesson the annotations are not part of the route. */}
       <div className="center-tabs__actions">
+        {withFigure ? (
+          <Button size="sm" onClick={() => controller.current?.fitView()} title={tr('Показать фигуру целиком')}>
+            {tr('Вписать фигуру')}
+          </Button>
+        ) : null}
         {withFigure && !practice ? (
-          <NotesButton className="btn hit-target btn--default btn--sm center-tabs__notes" onClick={() => onToggleNotes()}>
+          <NotesButton
+            className={`btn hit-target btn--sm center-tabs__notes${sceneNotesEditing ? ' btn--primary center-tabs__notes--editing' : ' btn--default'}`}
+            aria-pressed={sceneNotesEditing}
+            onClick={() => onToggleNotes()}
+          >
             {sceneNotesEditing ? (
-              tr('К фигуре')
+              <>
+                <span aria-hidden="true">←</span>
+                {tr('К фигуре')}
+              </>
             ) : (
               <>
                 <NotesIcon />
@@ -150,7 +135,6 @@ export function CenterTabs({
           dashedAvailable={dashedAvailable}
           closeRequested={closeViewMenu}
           onStandardView={(view) => controller.current?.setStandardView(view)}
-          onFit={() => controller.current?.fitView()}
           onPreset={onPreset}
           dispatch={dispatch}
         />

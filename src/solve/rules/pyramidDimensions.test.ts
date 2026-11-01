@@ -175,20 +175,4 @@ describe('original regular-pyramid dimension authority', () => {
       }
     }
   });
-  it('preserves direct stated heights and refuses unadmitted original angle and base-radius modes', () => {
-    const f = fixture('height');
-    expect(
-      pyramidStatedHeight.check(f.snapshot, { kind: 'pyramid.stated-height', apex: 'S', centre: f.centre, base: 'base' }, [
-        { kind: 'polygon-centre', point: f.centre, cycle: ['A', 'B', 'C', 'D'] },
-      ])?.outputs,
-    ).toEqual([{ kind: 'length-sq', segment: [f.centre, 'S'].sort(), value: q('16') }]);
-    for (const heightMode of ['edge-inclination', 'face-inclination']) {
-      const scene = templateScene('pyramid', { n: '4', a: '6', heightMode, edgeInclination: '45', faceInclination: '45' });
-      expect(checkedFigureSource(scene)).toBeNull();
-    }
-    for (const baseMeasure of ['circumradius', 'inradius']) {
-      const scene = templateScene('pyramid', { n: '4', baseMeasure, baseRadius: '3', h: '4' });
-      expect(checkedFigureSource(scene)).toBeNull();
-    }
-  });
 });

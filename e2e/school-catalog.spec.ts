@@ -1,12 +1,12 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { expectMethod, libraryButton, libraryDialog, openWalkthrough, stepRows, stepsText, waitForScene } from './helpers';
+import { expectMethod, libraryButton, libraryDialog, openWalkthrough, openWorkPanel, stepRows, stepsText, waitForScene } from './helpers';
 
 async function openSchoolBook(page: Page) {
   await libraryButton(page).click();
   const dialog = libraryDialog(page);
   await dialog.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Все задачи' }).click();
+  await dialog.getByRole('button', { name: 'Готовые задачи', exact: true }).click();
   return dialog;
 }
 
@@ -20,6 +20,7 @@ test('a teacher finds an advanced volume exercise and opens that method with the
   const dialog = await openSchoolBook(page);
   await dialog.getByLabel('Тип задачи', { exact: true }).selectOption('distance-point-plane');
   await dialog.getByLabel('Фигура в задачнике', { exact: true }).selectOption('triangular-prism');
+  await dialog.getByRole('button', { name: 'Ещё фильтры', exact: true }).click();
   await dialog.getByLabel('Способ решения в задачнике', { exact: true }).selectOption('volume');
   await dialog.getByLabel('Уровень в задачнике', { exact: true }).selectOption('exam');
   await expect(dialog.locator('.library-item')).toHaveCount(1);
@@ -28,10 +29,10 @@ test('a teacher finds an advanced volume exercise and opens that method with the
   const preview = dialog.getByRole('complementary', { name: 'Просмотр задачи' });
   await expect(preview).toContainText('Метод объёмов');
   await expect(preview).not.toContainText('24√273');
-  await expect(preview.getByRole('button', { name: 'Открыть задачу', exact: true })).toBeInViewport({ ratio: 1 });
-  await preview.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+  await expect(preview.getByRole('button', { name: 'Открыть копию', exact: true })).toBeInViewport({ ratio: 1 });
+  await preview.getByRole('button', { name: 'Открыть копию', exact: true }).click();
   const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
-  if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть', exact: true }).click();
+  if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   await expectMethod(page, 'volume');
   await openWalkthrough(page);
@@ -42,12 +43,16 @@ test('a teacher finds an advanced volume exercise and opens that method with the
 test('combined filters survive a closed catalogue and reset together after an empty result', async ({ page }) => {
   let dialog = await openSchoolBook(page);
   await dialog.getByLabel('Фигура в задачнике', { exact: true }).selectOption('octahedron');
+  await dialog.getByRole('button', { name: 'Ещё фильтры', exact: true }).click();
   await dialog.getByLabel('Способ решения в задачнике', { exact: true }).selectOption('volume');
   await expect(dialog.locator('.library-item')).toHaveCount(0);
   await expect(dialog.getByText('Готовых задач по этому запросу нет. Измените запрос или фильтры.')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await dialog.getByRole('button', { name: 'К чертежу', exact: true }).click();
   dialog = await openSchoolBook(page);
   await expect(dialog.getByLabel('Фигура в задачнике', { exact: true })).toHaveValue('octahedron');
+  await expect(dialog.getByRole('button', { name: 'Ещё фильтры · 1', exact: true })).toHaveAttribute('aria-expanded', 'false');
+  await expect(dialog.locator('.tasks-active-filters')).toContainText('Метод объёмов');
+  await dialog.getByRole('button', { name: 'Ещё фильтры · 1', exact: true }).click();
   await expect(dialog.getByLabel('Способ решения в задачнике', { exact: true })).toHaveValue('volume');
   await dialog.getByRole('button', { name: 'Сбросить отбор', exact: true }).click();
   await expect(dialog.getByLabel('Фигура в задачнике', { exact: true })).toHaveValue('');
@@ -65,7 +70,7 @@ test('the ready-made list keeps growing as the teacher scrolls to its end', asyn
   const dialog = await openSchoolBook(page);
   const cards = dialog.locator('.library-item');
   await expect(cards).toHaveCount(24);
-  // Four screens of exercises are legible at once, not one and a half.
+  // Several complete cards remain readable before scrolling.
   const list = dialog.locator('.tasks-browser__list');
   const box = await list.boundingBox();
   const visible = await cards.evaluateAll(
@@ -105,8 +110,13 @@ for (const size of [
   test(`school filters stay readable and operable at ${size.width} by ${size.height}`, async ({ page }) => {
     await page.setViewportSize(size);
     const dialog = await openSchoolBook(page);
+    await expect(dialog.getByLabel('Способ решения в задачнике', { exact: true })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Ещё фильтры', exact: true }).click();
     await dialog.getByLabel('Способ решения в задачнике', { exact: true }).selectOption('synthetic');
-    for (const name of ['Фигура в задачнике', 'Способ решения в задачнике', 'Уровень в задачнике']) {
+    await dialog.getByRole('button', { name: 'Ещё фильтры · 1', exact: true }).click();
+    await expect(dialog.locator('.tasks-active-filters')).toContainText('Геометрический');
+    await dialog.getByRole('button', { name: 'Ещё фильтры · 1', exact: true }).click();
+    for (const name of ['Фигура в задачнике', 'Способ решения в задачнике', 'Уровень в задачнике', 'Сборник в задачнике']) {
       const control = dialog.getByLabel(name, { exact: true });
       await expect(control).toBeVisible();
       const box = await control.boundingBox();
@@ -115,10 +125,17 @@ for (const size of [
       expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(size.width);
     }
     expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
-    await expect(dialog.locator('.library-item').first()).toContainText('Геометрический');
+    if (size.width <= 700 || size.height <= 700) {
+      const surface = dialog.locator('.tasks-workspace > [role="tabpanel"]');
+      await expect.poll(() => surface.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+      expect((await dialog.locator('.tasks-browser__list').boundingBox())?.height).toBeGreaterThanOrEqual(260);
+    }
     await dialog.locator('.library-item').first().click();
     const preview = dialog.getByRole('complementary', { name: 'Просмотр задачи' });
-    const open = preview.getByRole('button', { name: 'Открыть задачу', exact: true });
+    if (size.width >= 1300) await expect(dialog.locator('.tasks-browser__list')).toBeVisible();
+    else await expect(dialog.locator('.tasks-browser__list')).toBeHidden();
+    await expect(preview.locator('.school-task-details')).toContainText('Геометрический');
+    const open = preview.getByRole('button', { name: 'Открыть копию', exact: true });
     await expect(open).toBeInViewport({ ratio: 1 });
     const before = await open.boundingBox();
     expect(before?.height).toBeGreaterThanOrEqual(40);
@@ -134,10 +151,11 @@ for (const size of [
 
 test('the “Supplement 1” collection lists its tasks and opens one on the board', async ({ page }) => {
   const dialog = await openSchoolBook(page);
-  const railItem = dialog.locator('.tasks-rail__item').filter({ hasText: 'Дополнение 1' });
-  await expect(railItem).toBeVisible();
-  await expect(railItem.locator('.tasks-rail__count')).toHaveText('107');
-  await railItem.click();
+  await dialog.getByRole('button', { name: 'Ещё фильтры', exact: true }).click();
+  const collection = dialog.getByLabel('Сборник в задачнике', { exact: true });
+  await expect(collection).toBeVisible();
+  await collection.selectOption('supplement-1');
+  await expect(dialog.locator('.tasks-count')).toHaveText('Готовых задач: 107');
   const cards = dialog.locator('.library-item');
   // The list grows as it is scrolled to its end; reaching the end brings the whole collection.
   const list = dialog.locator('.tasks-browser__list');
@@ -156,11 +174,12 @@ test('the “Supplement 1” collection lists its tasks and opens one on the boa
   const preview = dialog.getByRole('complementary', { name: 'Просмотр задачи' });
   await expect(preview).toContainText('Дополнение 1');
   await expect(preview.locator('.catalog-statement')).toContainText('Постройте сечение пирамиды');
-  await preview.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+  await preview.getByRole('button', { name: 'Открыть копию', exact: true }).click();
   const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
-  if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть', exact: true }).click();
+  if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   await expect(page.locator('.viewport canvas')).toBeVisible();
+  await openWorkPanel(page, 'problem');
   await expect(page.locator('.statement-editor__surface')).toContainText('Постройте сечение пирамиды');
 });
 
@@ -177,10 +196,11 @@ for (const exercise of [
     const preview = dialog.getByRole('complementary', { name: 'Просмотр задачи' });
     await expect(preview.locator('.catalog-statement')).toContainText(`высота равна ${exercise.height}`);
     if (exercise.construction) await expect(preview.locator('.catalog-statement')).toContainText(exercise.construction);
-    await preview.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+    await preview.getByRole('button', { name: 'Открыть копию', exact: true }).click();
     const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
-    if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть', exact: true }).click();
+    if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
     await expect(dialog).not.toBeVisible();
+    await openWorkPanel(page, 'problem');
     await expect(page.locator('.statement-editor__surface')).toContainText(`высота равна ${exercise.height}`);
     if (exercise.construction) await expect(page.locator('.statement-editor__surface')).toContainText(exercise.construction);
     await expect(page.locator('.answer__value')).toHaveCount(0);
@@ -208,6 +228,7 @@ for (const exercise of [
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);
       await page.reload();
       await expect(page.locator('.viewport canvas')).toBeVisible();
+      await openWorkPanel(page, 'problem');
       await expect(page.locator('.statement-editor__surface')).toContainText(exercise.construction);
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);
       await expect(page.locator('.answer__value')).toHaveCount(0);

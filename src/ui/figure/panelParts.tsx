@@ -1,9 +1,15 @@
 import { tr } from '../../i18n/messages';
 /** Parts shared by the routes and the inspectors of the construction column: its header with the Back button, a disclosure, the measurements. */
 
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Measurement } from '../../model/measures';
 import { Button, ExplainToggle, type ExplanationState } from '../atoms';
+
+/** Measurements travel through the shared shell, remaining closed beside appearance. */
+export const InspectorMeasurementContext = createContext<{ measurements: readonly Measurement[]; reserveWhenEmpty: boolean }>({
+  measurements: [],
+  reserveWhenEmpty: false,
+});
 
 export function ContextPanelHeader({
   title,
@@ -13,6 +19,7 @@ export function ContextPanelHeader({
   help,
   subtitle,
   extra,
+  navigation,
 }: {
   title: string;
   backLabel: string;
@@ -25,10 +32,11 @@ export function ContextPanelHeader({
   subtitle?: string | null;
   /** Under the name: «Показать размеры» of the object. It scrolls with the panel, the bar above stays. */
   extra?: ReactNode;
+  navigation?: ReactNode;
 }): ReactNode {
   const heading = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
-    if (!focusTitle || !heading.current) return;
+    if (!focusTitle || !heading.current || heading.current.closest('[hidden], [inert]')) return;
     // A new inspector replaces the catalog in the same scroll container. Its sticky title
     // can already be visible while the first controls remain above the reading position.
     const scroll = heading.current.closest<HTMLElement>('.column__scroll');
@@ -47,6 +55,7 @@ export function ContextPanelHeader({
         <strong ref={heading} tabIndex={focusTitle ? -1 : undefined}>
           {title}
         </strong>
+        {navigation}
         {help ? <ExplainToggle explanation={help} subject={title} /> : null}
       </header>
       {subtitle || extra ? (

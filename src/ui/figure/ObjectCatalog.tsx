@@ -4,7 +4,8 @@ import { tr } from '../../i18n/messages';
 import { type ReactNode, useId, useState } from 'react';
 import type { Action, AppState } from '../../app/store';
 import { Button } from '../atoms';
-import type { SceneObjectSelection } from '../../app/selection';
+import { sameSelection, type SceneObjectSelections, type SceneObjectSelection } from '../../app/selection';
+import { hideableRef, namedByStatement } from '../../app/visibility';
 import { runObjectAction, visibilityAction } from '../../app/objectActions';
 import type { CatalogGroup } from '../../app/catalogGroups';
 import type { FigurePanelProps } from './types';
@@ -56,8 +57,10 @@ export function CatalogGroupView({
   dispatch,
   onSelect,
   onHover,
+  selected = [],
 }: {
   group: CatalogGroup;
+  selected?: SceneObjectSelections;
   state: AppState;
   /** Present for a foldable group; a group without it is always open. */
   open?: boolean;
@@ -89,12 +92,15 @@ export function CatalogGroupView({
                point) here and there is one and the same action, not a similar button
                next to the list. */
             const visibility = visibilityAction(state, row.selection);
-            const off = visibility?.active === true;
+            const ref = hideableRef(state.scene, row.selection);
+            const forced = Boolean(ref && ref.kind !== 'section' && namedByStatement(state, ref));
+            const off = visibility?.active === true && !forced;
             return (
               <div className="object-row-line" key={row.key} data-hidden={off ? 'true' : undefined}>
                 <button
                   type="button"
                   className="object-row"
+                  aria-pressed={selected.some((selection) => sameSelection(selection, row.selection))}
                   data-testid={row.testId}
                   onClick={() => onSelect(row.selection)}
                   // Hovering and focus show the object on the drawing: a list of two
@@ -115,6 +121,9 @@ export function CatalogGroupView({
                     {/* A hidden object stays in the list and says so about itself: otherwise
                         there would be nothing to answer «where did point M go» with. */}
                     {off ? <small className="object-row__hidden">{tr('не на чертеже')}</small> : null}
+                    {forced && visibility?.active && visibility.hint ? (
+                      <small className="object-row__visibility-reason">{visibility.hint}</small>
+                    ) : null}
                     {row.error ? <small className="object-row__error">{row.error}</small> : null}
                   </span>
                   <span aria-hidden="true">›</span>
@@ -150,7 +159,7 @@ export function CatalogGroupView({
  * folded until it is asked for. Local state on purpose — it is a reading aid, not preparation.
  */
 export function FigureElements(
-  props: Pick<FigurePanelProps, 'state' | 'dispatch' | 'onSelect' | 'onHover'> & { groups: CatalogGroup[] },
+  props: Pick<FigurePanelProps, 'state' | 'dispatch' | 'onSelect' | 'onHover'> & { groups: CatalogGroup[]; searching?: boolean },
 ): ReactNode {
   const [open, setOpen] = useState(false);
   const [unfolded, setUnfolded] = useState<Record<string, boolean>>({});
@@ -159,17 +168,23 @@ export function FigureElements(
   if (total === 0) return null;
   return (
     <div className="figure-elements">
-      <Button variant="ghost" className="btn--row" ariaExpanded={open} ariaControls={regionId} onClick={() => setOpen(!open)}>
+      <Button
+        variant="ghost"
+        className="btn--row"
+        ariaExpanded={open || props.searching}
+        ariaControls={regionId}
+        onClick={() => setOpen(!open)}
+      >
         {tr('Элементы фигуры')}
       </Button>
-      <div id={regionId} hidden={!open}>
-        {open
+      <div id={regionId} hidden={!open && !props.searching}>
+        {open || props.searching
           ? props.groups.map((group) => (
               <CatalogGroupView
                 key={group.id}
                 group={group}
                 state={props.state}
-                open={unfolded[group.id] === true}
+                open={props.searching || unfolded[group.id] === true}
                 onToggle={() => setUnfolded((current) => ({ ...current, [group.id]: !(current[group.id] === true) }))}
                 dispatch={props.dispatch}
                 onSelect={props.onSelect}

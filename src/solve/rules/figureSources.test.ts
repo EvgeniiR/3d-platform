@@ -807,7 +807,7 @@ describe('direct general SAS and SSS source authority', () => {
   it('uses only explicit native base triples and rejects a conflicting canonical plane identity', () => {
     const scene = templateScene('parallelepiped', { a: '4', b: '3', angle: '60', h: '4', foot: 'A' });
     const snapshot = createFigureSnapshot(scene, [], { base: { triple: ['D', 'A', 'B'], displayOrder: ['B', 'D', 'A'] } }, {})!;
-    expect(generalSource(snapshot.figure!).basePlane).toBe('base');
+    expect(generalSource(snapshot.figure!).basePlane).toBe('plane:["A","B","C"]');
     expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
     const relative = { definition: { form: 'parallel-line' as const, points: ['A', 'B'] as const, line: ['A1', 'D1'] as const } };
     const relativeSnapshot = createFigureSnapshot(scene, [], { relative }, {})!;
@@ -818,7 +818,7 @@ describe('direct general SAS and SSS source authority', () => {
     expect(createFigureSnapshot(scene, [], { base: { triple: ['A', 'B', 'C'], displayOrder: ['A', 'B', 'A1'] } }, {})).toBeNull();
     const data = input(snapshot),
       planes = { ...snapshot.planes };
-    delete planes.base;
+    delete planes[canonical];
     expect(FIGURE_AUTHORITY.validate(freezeSnapshot({ ...data, planes }))).toBe(false);
   });
 });

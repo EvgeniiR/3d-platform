@@ -12,7 +12,7 @@ import { freezeConstructorCatalogue } from '../planning/constructorCatalogue';
 import { resolvePoint } from '../claim/truth';
 import { prepareSectionSource, type PreparedSectionTask } from './prepare';
 import { SECTION_RULES } from './registry';
-import { originalCongruenceWorksheet, structuralSectionObservation } from './nativeBoxSectionExplanation.testSupport';
+import { originalCongruenceWorksheet, structuralSectionObservation, structuralSectionTask } from './nativeBoxSectionExplanation.testSupport';
 
 function worksheet(snapshot: ProofSnapshot, context: ReplayedProof['context'], initial: readonly Application[] = []) {
   const apps = new Map(initial.map((app) => [app.id, app]));
@@ -64,8 +64,10 @@ function worksheet(snapshot: ProofSnapshot, context: ReplayedProof['context'], i
 /** Replace five one-point incidence deductions by two complete stock bundles, never by a proof histogram case. */
 export function bundledNativeWorksheet(boundaryConvex = true) {
   const original = structuralSectionObservation();
-  const { snapshot } = original;
-  const work = worksheet(snapshot, original.proof.context);
+  // The saved snapshot predates the lifecycle of an admission; the worksheet is rebuilt on the snapshot that today's admission builds.
+  const { task } = structuralSectionTask();
+  const snapshot = task.plans[0].snapshot;
+  const work = worksheet(snapshot, task.context);
   const plane = work.apply({ kind: 'section.plane-definition', plane: snapshot.section!.plane }, []);
   const face = work.apply({ kind: 'section.native-face', plane: 'plane:["A","B","C"]', cycle: ['A', 'B', 'C', 'D'] }, []);
   const originalApps = new Map(original.proof.applications.map((app) => [app.id, app]));

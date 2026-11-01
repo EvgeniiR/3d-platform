@@ -220,11 +220,11 @@ describe("a teacher's own numbers", () => {
   });
 
   it('warns about a heavier solution: a root where the original has a whole number', () => {
-    // The solution of the box 3 × 4 × 12 prints the whole space diagonal AC₁ = 13; the box 3 × 4 × 10 leaves it √125.
+    // The solution of the box 3 × 4 × 12 prints the whole base diagonal AC = 5 and the cosine 5/13; the box 3 × 4 × 10 leaves the cosine over √125, the box 6 × 8 × 24 keeps AC = 10 and the cosine 5/13.
     const state = variantFixture(LIBRARY.find((t) => t.id === 'school-box-diagonal-base')!);
     const result = check({ a: '3', b: '4', c: '10' }, [], state);
     expect(result.ok && result.warnings.map((warning) => warning.kind)).toContain('heavier-value');
-    const same = check({ a: '4', b: '6', c: '12' }, [], state);
+    const same = check({ a: '6', b: '8', c: '24' }, [], state);
     expect(same.ok && same.warnings.map((warning) => warning.kind)).not.toContain('heavier-value');
   });
 

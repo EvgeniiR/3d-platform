@@ -179,7 +179,7 @@ function sketchStatus(input: StripInput): StripStatus {
   if (sketch.selectionCount === 1) {
     return status(tr('Набросок'), tr('Быстрые пометки — под чертежом, все свойства — в колонке слева'), 'action');
   }
-  return status(null, tr('Выберите инструмент в рельсе слева от чертежа'));
+  return status(null, tr('Выберите инструмент на панели инструментов над чертежом'));
 }
 
 /** The one line under the drawing. */
@@ -298,7 +298,7 @@ export function captureRequestOf(input: CaptureInput): CaptureRequest | null {
     return { title: tr('Вставка в условие'), message: tr('Выберите точку, линию, грань или тело на любом чертеже') };
   }
   if (input.bodyTargetPickActive) {
-    return { title: input.activeFieldLabel ?? tr('Тело'), message: tr('Выберите круглое тело на любом чертеже') };
+    return { title: input.activeFieldLabel ?? tr('Тело'), message: tr('Выберите тело на любом чертеже') };
   }
   const collecting = input.collecting;
   if (collecting) {

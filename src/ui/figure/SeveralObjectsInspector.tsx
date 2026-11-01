@@ -2,7 +2,7 @@ import { tr } from '../../i18n/messages';
 /** The inspector of two or three chosen objects. */
 
 import { type ReactNode, useState } from 'react';
-import { Callout, useExplanation } from '../atoms';
+import { Button, Callout, useExplanation } from '../atoms';
 import { ConfirmModal } from '../Modals';
 import { selectionKey, type SceneObjectSelections } from '../../app/selection';
 import { multiObjectActions, NO_SEVERAL_ACTION_HINT } from '../../app/multiObjectActions';
@@ -25,6 +25,7 @@ export function SeveralObjectsInspector(
     selections: SceneObjectSelections;
     backLabel: string;
     onBack: () => void;
+    navigation?: ReactNode;
   },
 ): ReactNode {
   const { state, selections, backLabel, onBack, dispatch } = props;
@@ -72,6 +73,7 @@ export function SeveralObjectsInspector(
         backLabel={backLabel}
         onBack={onBack}
         focusTitle
+        navigation={props.navigation}
         help={hasActionExplanation(actions) ? help : undefined}
       />
       <div className="object-inspector__body">
@@ -80,6 +82,9 @@ export function SeveralObjectsInspector(
             <li key={selectionKey(selections[index])}>{name}</li>
           ))}
         </ol>
+        <Button variant="ghost" onClick={() => props.onSelect(null)}>
+          {tr('Снять выбор')}
+        </Button>
         {actions.length > 0 ? (
           <ObjectActionButtons
             actions={actions}

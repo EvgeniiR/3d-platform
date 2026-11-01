@@ -83,7 +83,7 @@ function chain(f: ReturnType<typeof fixture>) {
     midpoint,
     side,
   ]);
-  const [height] = checked(s, { kind: 'pyramid.stated-height', apex: 'S', centre: o, base: 'base' }, [centre]);
+  const [height] = checked(s, { kind: 'pyramid.stated-height', apex: 'S', centre: o, base: (s.figure as { basePlane: string }).basePlane }, [centre]);
   const [heightPerpendicular] = checked(s, { kind: 'pyramid.height-direction', apex: 'S', centre: o, base: 'base' }, [centre]);
   const [mOnAB] = checked(s, { kind: 'incidence.affine', point: m, carrier: { kind: 'line', line: line(A, B) } }, [
     midpoint,

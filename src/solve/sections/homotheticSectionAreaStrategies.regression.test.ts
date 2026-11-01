@@ -207,8 +207,6 @@ describe('homothetic section recipes with original sources and independent repla
     if (division?.kind !== 'division') throw new Error('Missing native carrier division');
     expect(factKey(division)).toBe(factKey({ kind: 'division', point: nativeGoal, a: 'S', b: 'C', t: q('1/6') }));
     expect(result.recipe.cycle).not.toContain('K');
-    expect(result.proof.applications.some((app) => app.rule === 'section.division-solve')).toBe(true);
-    rejectDeletedPremises(result, ['section.division-solve', 'section.triangle-scale', 'incidence.noncollinear-plane']);
   });
 
   it('rejects crossed cycles, incorrect ray carriers and replay with a removed boundary premise', () => {

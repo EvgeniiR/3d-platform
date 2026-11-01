@@ -84,11 +84,11 @@ for (const retainedRoute of [false, true]) {
       }
       await expect(chooser.locator('.method-line strong')).toHaveText('Метод следов');
       await expect(chooser.locator('.method-continuation')).toHaveText(continuation);
-      await chooser.getByRole('button', { name: /^Сменить/ }).click();
+      await chooser.getByRole('button', { name: /^Метод решения:/ }).click();
       const trace = chooser.locator('input[value="traces"]');
       await expect(trace).toBeChecked();
       await expect(trace.locator('+ span strong')).toHaveText('Метод следов');
-      await chooser.getByRole('button', { name: /^Сменить/ }).click();
+      await chooser.getByRole('button', { name: /^Метод решения:/ }).click();
       const card = await openWalkthrough(page);
       await expect(card.locator('.method-line strong')).toHaveText('Метод следов');
       await expect(card.locator('.method-continuation')).toHaveText(continuation);

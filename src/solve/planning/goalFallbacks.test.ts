@@ -1,4 +1,3 @@
-import { withWitnessRules } from './ordinaryWitness.testSupport';
 import { replay } from '../claim/replay';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { preparePointPlane as preparePointPlaneWithAlternatives } from '../pointPlane/prepare';
@@ -11,10 +10,6 @@ import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { ANGLE_RULES } from '../angles/registry';
 import { prepareAngle as prepareAngleWithAlternatives } from '../angles/prepare';
 import { solvePreparedAngle } from '../angles/solve';
-import { POINT_LINE_RULES } from '../pointLine/registry';
-import { preparePointLine as preparePointLineWithAlternatives } from '../pointLine/prepare';
-import { solvePreparedPointLine } from '../pointLine/solve';
-import { pointLineAltitude, withPointLineSchemes } from '../pointLine/goals';
 import { PERPENDICULAR_RULES } from '../perpendicular/registry';
 import { preparePerpendicular } from '../perpendicular/prepare';
 import { solvePreparedPerpendicular } from '../perpendicular/solve';
@@ -34,10 +29,6 @@ import { withDisabledRecipes } from './techniques/legacy';
 // The declared theorem language remains available with optional proposal producers disabled.
 const preparePointPlane = (...args: Parameters<typeof preparePointPlaneWithAlternatives>) =>
   withDisabledRecipes(['graph.*'], () => withTechniques([], () => preparePointPlaneWithAlternatives(...args)));
-const preparePointLine = (...args: Parameters<typeof preparePointLineWithAlternatives>) =>
-  withDisabledRecipes(['graph.*'], () =>
-    withTechniques([], () => withPointLineSchemes([pointLineAltitude], () => preparePointLineWithAlternatives(...args))),
-  );
 const prepareAngle = (...args: Parameters<typeof prepareAngleWithAlternatives>) =>
   withDisabledRecipes(['graph.*'], () => withTechniques([], () => prepareAngleWithAlternatives(...args)));
 const prepareMeasure = (...args: Parameters<typeof prepareMeasureWithAlternatives>) =>
@@ -48,33 +39,6 @@ const limits = { proposals: 50000, combinations: 50000, applications: 512, facts
 const scene = () => templateScene('box', { a: '2', b: '3', c: '4' });
 
 describe('preparation independent of specialized planners', () => {
-  it('constructs and proves a point-line altitude when every special point-line recipe is disabled', () => {
-    const task = preparePointLine(assembleSolveInput({ scene: scene(), slots: { point: ['A1'], line: ['B', 'C'] } }));
-    expect(task.status).toBe('ready');
-    if (task.status !== 'ready') return;
-    expect(task.ordinary.goal?.kind).toBe('distance-to-line-sq');
-    expect(Object.values(task.source.points).every(({ origin }) => origin === 'given')).toBe(true);
-    const found = withWitnessRules('declared-altitude-method', ['construction.foot-line', 'metric.foot-line-lengths'], () =>
-      solvePreparedPointLine(task, { rules: POINT_LINE_RULES, limits }),
-    );
-    expect(found.status).toBe('proved');
-    if (found.status === 'proved') {
-      expect(found.proof.applications.some((app) => app.rule === 'construction.foot-line')).toBe(true);
-      expect(found.proof.applications.some((app) => app.rule === 'metric.foot-line-lengths')).toBe(true);
-      const measured = found.proof.applications.find((app) => app.rule === 'metric.foot-line-lengths')!;
-      expect(measured.binding).toMatchObject({ point: 'A1', a: 'B', b: 'C' });
-      expect(
-        replay(found.snapshot, found.candidate, found.store, POINT_LINE_RULES, undefined, FIGURE_AUTHORITY, { context: task.context }).ok,
-      ).toBe(true);
-      const claims = measured.premises.map((ref) => found.store[ref.app].outputs[ref.output]);
-      expect(claims).toEqual([
-        expect.objectContaining({ kind: 'foot-line', point: 'A1', line: ['B', 'C'] }),
-        expect.objectContaining({ kind: 'length-sq', segment: ['B', 'C'] }),
-        expect.objectContaining({ kind: 'length-sq', segment: ['A1', 'B'] }),
-        expect.objectContaining({ kind: 'length-sq', segment: ['A1', 'C'] }),
-      ]);
-    }
-  });
   it('constructs and proves a common-ray angle without the angle planner registry', () => {
     const task = prepareAngle('angle-lines', assembleSolveInput({ scene: scene(), slots: { l1: ['A', 'B'], l2: ['A', 'C'] } }));
     expect(task.status).toBe('ready');

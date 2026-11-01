@@ -52,7 +52,7 @@ const THEME_OPTIONS: { value: Theme; label: string; title: string }[] = [
   },
 ];
 
-const COMPACT_TOOLBAR_QUERY = '(max-width: 600px), (max-width: 1000px) and (pointer: coarse)';
+const COMPACT_TOOLBAR_QUERY = '(max-width: 1279px)';
 
 /** The guided lesson shows the same taskbook button, so its icon is shared, not copied. */
 export function Icon({ kind }: { kind: 'library' | 'undo' | 'redo' }) {
@@ -142,7 +142,7 @@ export function Topbar(props: TopbarProps) {
   // One emphasis per region: Save is the top bar's only primary (and only while there is
   // something to save); navigation and history are quiet ghost buttons.
   const library = (
-    <Button variant="ghost" onClick={run(props.onLibrary)}>
+    <Button className="topbar__library" variant="ghost" onClick={run(props.onLibrary)}>
       <Icon kind="library" />
       {tr('Библиотека')}
     </Button>
@@ -208,7 +208,6 @@ export function Topbar(props: TopbarProps) {
       <div id={panelId} className="topbar__panel" hidden={!expanded} role="group" aria-label={tr('Дополнительные команды')}>
         {narrow ? (
           <div className="topbar__panel-group topbar__panel-group--bar">
-            {saveButton}
             {share}
             {history}
             {help}
@@ -294,12 +293,13 @@ export function Topbar(props: TopbarProps) {
       <h1 className="sr-only">{props.appTitle}</h1>
       {narrow ? (
         <>
+          <div className="topbar__navigation">{library}</div>
           <div className="topbar__document">
             {title}
             {status}
           </div>
           <div className="topbar__compact-actions">
-            {library}
+            {saveButton}
             {more}
           </div>
         </>
@@ -326,7 +326,6 @@ export function Topbar(props: TopbarProps) {
           <span>{props.save.issue}</span>
           {props.save.offerExport && <Button onClick={run(props.onSaveToFile)}>{tr('Экспортировать')}</Button>}
           {props.save.offerAccount && <Button onClick={run(props.onAccount)}>{tr('Открыть аккаунт')}</Button>}
-          {props.save.offerSave && narrow && saveButton}
           {props.save.retryable && <Button onClick={run(props.onRetry)}>{tr('Повторить отправку')}</Button>}
         </div>
       )}

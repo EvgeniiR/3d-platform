@@ -235,7 +235,7 @@ const centroidReferences = (['synthetic', 'coordinate'] as const).map((method) =
   draft({
     fixture: GENERAL_BOOK_FIXTURES[4],
     method,
-    context: 'advertised-book-method',
+    context: method === 'synthetic' ? 'synthetic-migration-probe' : 'advertised-book-method',
     centroidHomothety: true,
     teacherSteps:
       method === 'synthetic'

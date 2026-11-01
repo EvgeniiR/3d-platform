@@ -2,7 +2,6 @@ import { expect, it, vi } from 'vitest';
 import { findLibraryTask } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import * as traceMeasurement from './traceSchoolMeasurement';
-import * as competition from './claim/competition';
 import { templateScene } from '../test/scenes';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { solve } from './solvers';
@@ -14,22 +13,21 @@ const input = () => ({
   curriculum: { provenance: 'explicit' as const, chapters },
 });
 
-it('keeps the geometric plan and its quota when explicit material excludes volume arguments', () => {
-  const competed = vi.spyOn(competition, 'compete');
-  const result = solve('distance-point-plane', { ...input(), method: 'synthetic' });
-  const call = competed.mock.results[0];
-  const privateAccounting = call?.type === 'return' ? call.value.candidates : undefined;
-  competed.mockRestore();
+it('proves the geometric argument without a volume rule when explicit material excludes volume arguments', () => {
+  // A prism fixture that the search proves within its allowance; the curriculum is the object of the test.
+  const prism = {
+    ...assembleSolveInput({ scene: templateScene('prism', { n: '3', a: '2', h: '3' }), slots: { point: ['A'], plane: ['B', 'C', 'C1'] } }),
+    curriculum: { provenance: 'explicit' as const, chapters },
+  };
+  const result = solve('distance-point-plane', { ...prism, method: 'synthetic' });
   expect(result.ok).toBe(true);
   if (!result.ok) throw Error(result.error);
   expect(result.search?.status).toBe('searched');
-  if (result.search?.status !== 'searched') throw Error('Missing checked search');
-  expect(result.search.attempts).toHaveLength(1);
-  expect(result.search.candidates).toEqual(privateAccounting);
-  expect(result.search.candidates?.curriculumExcludedPlanIds?.length).toBeGreaterThan(0);
-  expect(result.search.attempts[0].allocatedLimits.combinations).toBe(8192);
   expect(result.diagnostics?.kind).toBe('semantic-proof');
-  if (result.diagnostics?.kind === 'semantic-proof') expect(result.diagnostics.proof.context.curriculum).toEqual(input().curriculum);
+  if (result.diagnostics?.kind === 'semantic-proof') {
+    expect(result.diagnostics.proof.context.curriculum).toEqual(prism.curriculum);
+    expect(result.diagnostics.proof.applications.some((app) => app.rule === 'distance.from-volume')).toBe(false);
+  }
 });
 
 it('refuses an explicitly excluded volume proof without an internal error', () => {

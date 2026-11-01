@@ -1,6 +1,9 @@
+import { openTaskFields } from './helpers';
+import { openWorkPanel } from './helpers';
 import { expect, test } from './fixtures';
 import {
   methodLine,
+  openStatementEditor,
   nextFrames,
   openFigureEditor,
   useCoarsePointer,
@@ -19,6 +22,7 @@ for (const template of ['cylinder', 'cone', 'sphere'] as const) {
     await waitForScene(page);
     await openFigureEditor(page);
     await page.getByLabel('Заготовка фигуры').selectOption(template);
+    await openTaskFields(page);
     await page.getByLabel('Что найти', { exact: true }).selectOption('solid-volume');
     const card = await openWalkthrough(page, { tap: true });
     const text = (await card.locator('.statement--linked-view').textContent())!;
@@ -45,7 +49,7 @@ for (const profile of [
   { width: 900, height: 700, coarse: true },
   { width: 390, height: 844, coarse: true },
 ]) {
-  test(`expanded task data uses the available width and keeps primary controls operable at ${profile.width}`, async ({ page }) => {
+  test(`plain-text task data uses the available width and keeps primary controls operable at ${profile.width}`, async ({ page }) => {
     await page.setViewportSize(profile);
     if (profile.coarse) await useCoarsePointer(page);
     await page.goto('/');
@@ -61,13 +65,20 @@ for (const profile of [
       const objects = await page.getByRole('button', { name: 'Добавить построение', exact: true }).boundingBox();
       expect(objects!.height).toBeGreaterThanOrEqual(40);
     }
-    if (profile.width <= 1400) await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true }).click();
-    await page.getByRole('button', { name: 'Показать поля', exact: true }).click();
+    await openWorkPanel(page, 'problem');
+    await expect(page.getByRole('heading', { name: 'Данные задачи', exact: true })).toHaveCount(0);
+    await openStatementEditor(page);
+    await page.locator('.statement-text-options summary').click();
+    await page.getByRole('button', { name: 'Обычный текст', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Сделать условие обычным текстом?' })
+      .getByRole('button', { name: 'Заменить связанный текст', exact: true })
+      .click();
     const section = page.locator('[data-practice-target="task-data"]');
     // The explanation of the block is read on request; opened, it spans the block.
-    await section.getByRole('button', { name: 'Пояснение: Данные задачи', exact: true }).click();
+    await section.getByRole('button', { name: 'Пояснение: Вопрос задачи', exact: true }).click();
     const block = await section.boundingBox();
-    const explanation = await section.locator('.task-data-hint').boundingBox();
+    const explanation = await section.locator('.explanation').boundingBox();
     expect(explanation!.width).toBeGreaterThan(block!.width * 0.95);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     for (const control of await page.locator('.task-panel button, .task-panel select, .task-panel summary').all()) {
@@ -85,7 +96,6 @@ for (const profile of [
       expect(Math.max(bounds!.height, zone.height), label).toBeGreaterThanOrEqual(40);
       expect(Math.max(bounds!.width, zone.width), label).toBeGreaterThanOrEqual(40);
     }
-    await page.getByRole('button', { name: 'Скрыть поля', exact: true }).click();
     await methodLine(page).scrollIntoViewIfNeeded();
     await expect(methodLine(page)).toBeVisible();
     await walkthroughEntry(page).scrollIntoViewIfNeeded();

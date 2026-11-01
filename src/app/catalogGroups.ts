@@ -240,6 +240,7 @@ export function selectionKindLine(
   role: 'vertex' | 'aux' | undefined,
   selection: SceneObjectSelection,
 ): string | null {
+  if (selection.kind === 'polyhedron-face') return tr('грань многогранника');
   if (selection.kind === 'point') return role === 'aux' ? tr('дополнительная точка') : tr('вершина многогранника');
   if (selection.kind === 'section') return tr('сечение плоскостью');
   const key = selectionKey(selection);

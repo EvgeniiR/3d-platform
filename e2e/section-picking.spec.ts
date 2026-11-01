@@ -1,3 +1,4 @@
+import { openConstructionForm } from './helpers';
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { canvas, nextFrames, openFigureRoute, openObjectCatalog, openViewMenu, pointCentres, steadyReading, waitForScene } from './helpers';
@@ -36,7 +37,7 @@ test.beforeEach(async ({ page }) => {
 
 async function buildSection(page: Page): Promise<void> {
   await openFigureRoute(page, 'add');
-  await page.locator('.add-object-panel').getByRole('button', { name: 'Сечение', exact: true }).click();
+  await openConstructionForm(page, 'section');
   await page.getByLabel('1-я точка секущей плоскости').selectOption('A');
   await page.getByLabel('2-я точка секущей плоскости').selectOption('B');
   await page.getByLabel('3-я точка секущей плоскости').selectOption('C1');

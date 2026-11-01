@@ -49,7 +49,7 @@ export function SegmentEndForm({
       </Button>
       {/* A started segment can also be cancelled with the Esc key, but there is no keyboard at the board. */}
       <Button size="sm" variant="ghost" onClick={onCancel} title={tr('Отменить начатый отрезок (Esc)')}>
-        {tr('отменить')}
+        {tr('Отменить начатый отрезок')}
       </Button>
       <div className="segment-end__errors" role="status" aria-live="polite" aria-atomic="true">
         {fields.map(({ axis, parsed }) =>

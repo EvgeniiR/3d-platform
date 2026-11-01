@@ -869,7 +869,8 @@ function auditArithmetic(
                       : operation('subtract', radius, operation('divide', side, constant(4)));
               const value = b.sideMidpoint && output.segment.includes(b.sideMidpoint) ? apothem : radius;
               known.set(scalarKey(output), value);
-              ordinaryValue(output);
+              // The radius of an octagon is a nested radical: its square is known, and the root is not an exact number to write.
+              if (radSqrt(scalarValue(output)!) !== null) ordinaryValue(output);
             }
             continue;
           }
@@ -1493,7 +1494,10 @@ function auditArithmetic(
     }
   }
   const conclusion = archive.get(root.app)?.outputs[root.output];
-  if (conclusion && conclusion.kind.endsWith('-sq') && scalarValue(conclusion)) {
+  // The answer is the root of the checked square. A square with no exact root in the number type (a nested radical such as
+  // (219 + 50√2)/4) is printed as that root and owes no calculation; any other failure leaves the answer unmeasured.
+  const squared = conclusion && conclusion.kind.endsWith('-sq') ? scalarValue(conclusion) : undefined;
+  if (conclusion && squared && radSqrt(squared) !== null) {
     try {
       ordinaryValue(conclusion);
     } catch {

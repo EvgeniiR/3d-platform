@@ -32,7 +32,7 @@ async function press(target: Locator) {
 
 async function chooseGeometricMethod(page: Page) {
   const group = page.getByRole('group', { name: 'Метод решения', exact: true });
-  const change = page.getByRole('button', { name: /^Сменить/ });
+  const change = page.getByRole('button', { name: /^Метод решения:/ });
   await expect(change.or(group).first()).toBeVisible();
   if (!(await group.isVisible())) await press(change);
   const radio = group.locator('input[value="synthetic"]');

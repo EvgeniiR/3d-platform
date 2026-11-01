@@ -39,6 +39,7 @@ export function Modal({
   className = '',
   dismissible = true,
   closeText,
+  headerActions,
   initialFocus = 'control',
 }: {
   title: string;
@@ -48,6 +49,7 @@ export function Modal({
   className?: string;
   dismissible?: boolean;
   closeText?: string;
+  headerActions?: ReactNode;
   initialFocus?: 'control' | 'dialog';
 }): ReactNode {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -131,6 +133,7 @@ export function Modal({
       >
         <header className="modal__header">
           <h2>{title}</h2>
+          {headerActions ? <div className="modal__header-actions">{headerActions}</div> : null}
           {dismissible ? (
             <button type="button" className="modal__close hit-target" onClick={onClose} aria-label={closeText ?? tr('Закрыть')}>
               {closeText ?? '×'}
@@ -242,7 +245,7 @@ export function ReplaceDocumentModal({
           puts another document on the screen. */}
       <p className="hint">
         {tr(
-          'Она останется в разделе «Библиотека → Сохранённые задачи → Восстановление», поэтому её можно вернуть даже после перезагрузки.',
+          'Она останется в разделе «Библиотека → Мои задачи → Недавние замены», поэтому её можно вернуть даже после перезагрузки.',
         )}
       </p>
       <div className="confirm__actions">
@@ -405,7 +408,7 @@ export function SaveSceneModal({
     <Modal title={copy ? tr('Сохранить копию') : tr('Сохранить задачу')} onClose={onClose}>
       <p className="modal__lead">
         {tr(
-          'Текущая работа автоматически сохраняется как черновик. Укажите название, чтобы найти задачу в разделе «Сохранённые задачи». В дальнейшем кнопка «Сохранить» обновит эту задачу.',
+          'Текущая работа автоматически сохраняется как черновик. Укажите название, чтобы найти задачу в «Библиотека» → «Мои задачи» → «Сохранённые». В дальнейшем кнопка «Сохранить» обновит эту задачу.',
         )}
       </p>
       <label className="save-scene__field">

@@ -1,3 +1,4 @@
+import { canonicalTaskSlots } from '../tasks/taskSlots';
 import { encodeDocumentExport } from './documentPayload';
 import { parseStoredClassVariants } from './classVariantsCodec';
 import { tr } from '../i18n/messages';
@@ -1432,8 +1433,7 @@ function parseSlots(
   issues: Issues,
 ): Record<string, SlotValue> | null {
   const specs = getTaskSpec(kind).slots;
-  const slots: Record<string, SlotValue> = {};
-  for (const spec of specs) slots[spec.key] = [];
+  const slots = canonicalTaskSlots(kind, {});
   if (raw === undefined || raw === null) return slots;
   if (!isRecord(raw)) return issues.error(path, tr('нужен объект полей задачи'));
 
@@ -1957,7 +1957,7 @@ export function validateDocumentState(value: unknown): DocumentState | null {
  * unacceptable. At the document boundary the choice of input language no longer matters.
  */
 export function canonicalDocument(document: DocumentState): DocumentState {
-  return { ...document, scene: canonicalScene(document.scene) };
+  return { ...document, slots: canonicalTaskSlots(document.taskKind, document.slots), scene: canonicalScene(document.scene) };
 }
 
 /** The exact same expression spelling serves document writing and durable question identity. */

@@ -1,5 +1,5 @@
-import { expect, test } from './fixtures';
 import {
+  chooseDrawingTool,
   clickScene,
   closeDisplayMenu,
   displaySwitch,
@@ -18,6 +18,7 @@ import {
   waitForScene,
   SHOWN_NAME_PATTERN,
 } from './helpers';
+import { expect, test } from './fixtures';
 
 /**
  * The net. Checks what the module does not see: that the drawing reached the screen,
@@ -71,7 +72,7 @@ test("a cube's net has six faces with labelled lengths", async ({ page }) => {
 });
 
 test('a click on the net places a point on a face, like a click on the figure', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
 
   const [x, y] = await faceCenter(page, 0);
@@ -84,7 +85,7 @@ test('a click on the net places a point on a face, like a click on the figure', 
 });
 
 test('a point from the net is visible on the figure, and vice versa', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
 
   // Place it on the net. There are more labels in the scene than points: there are also the axes and the origin,
@@ -105,7 +106,7 @@ test('a point from the net is visible on the figure, and vice versa', async ({ p
 });
 
 test('the cursor shows what will appear on click', { tag: '@mouse' }, async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await expect(page.getByTestId('net-preview')).toHaveCount(0);
 
@@ -120,7 +121,7 @@ test.describe('finger gesture', () => {
   test.use({ hasTouch: true });
 
   test.beforeEach(async ({ page }) => {
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
     await expect(page.getByTestId('net')).toBeVisible();
   });
@@ -191,7 +192,7 @@ test('context fit restores the original net frame', async ({ page }) => {
 });
 
 test('the mouse places a point even after a small movement', { tag: '@mouse' }, async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
 
   const [x, y] = await faceCenter(page, 0);
@@ -212,10 +213,10 @@ test('the length toggle removes the labels', async ({ page }) => {
 });
 
 test('a visible drawn surface segment gets one exact net label', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const a = await findPointSpot(page, 'A');
   const b1 = await findPointSpot(page, 'B1');
-  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await chooseDrawingTool(page, 'Строить отрезки');
   await clickScene(page, a);
   await clickScene(page, b1);
 
@@ -263,7 +264,7 @@ test('hovering a list row highlights the face on the net as well', async ({ page
  * the pattern either — one rule for all three drawings.
  */
 test('a hidden point disappears from the net too', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await clickScene(page, await faceSpot(page));
   await openObjectCatalog(page);
   await expect(pointDefs(page)).toHaveCount(1);
@@ -291,7 +292,7 @@ test('a point placed on an outside-face circle chord stays on the unfolded drawi
   await sceneSwitch(page, 'фигура рядом').click();
   await page.locator('.net-panel').getByRole('button', { name: 'вписать', exact: true }).click();
   await page.locator('.net-panel').getByRole('button', { name: 'Приблизить развёртку', exact: true }).click();
-  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await chooseDrawingTool(page, 'Строить отрезки');
   for (const degrees of [-30, 30]) {
     const at = await page.getByTestId('net-circle').evaluate((element, degrees) => {
       const circle = element as SVGCircleElement;
@@ -323,7 +324,7 @@ test('a point placed on an outside-face circle chord stays on the unfolded drawi
     return { x: point.x, y: point.y };
   });
   const oldMarks = await page.getByTestId('net-point').count();
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await page.mouse.move(midpoint.x, midpoint.y);
   await expect(page.getByTestId('net-preview')).toHaveCount(1);
   await page.mouse.click(midpoint.x, midpoint.y);

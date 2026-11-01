@@ -147,13 +147,13 @@ describe('the top bar and its "More" disclosure', () => {
     expect(calls.onAccount).toHaveBeenCalledTimes(1);
   });
 
-  it('narrow: More also holds Save, Share, Undo, Redo and Help, and the bar keeps only the library', async () => {
+  it('compact: Save and Library stay visible while More holds secondary commands', async () => {
     useWidth(true);
     const calls = await render(SIGNED_OUT);
     await openMore();
     const inside = (name: string) => byName(name, panel());
+    expect(panel().contains(byName(tr('Сохранить'))!)).toBe(false);
     for (const name of [
-      tr('Сохранить'),
       tr('Поделиться'),
       tr('Отменить'),
       tr('Вернуть', [], undefined, 'history.redo'),

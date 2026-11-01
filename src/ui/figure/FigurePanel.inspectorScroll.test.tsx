@@ -21,6 +21,7 @@ afterEach(() => {
   root = null;
   container?.remove();
   container = null;
+  document.body.replaceChildren();
   vi.restoreAllMocks();
 });
 
@@ -58,6 +59,19 @@ async function render(state: AppState, selections: SceneObjectSelections): Promi
     ),
   );
 }
+
+it('uses one mathematical inspector title and a compact figure identity with explicit object navigation', async () => {
+  const state = createInitialState();
+  await render(state, [{ kind: 'point', id: state.scene.points[0].id }]);
+  expect(container!.querySelectorAll('.context-panel__head strong')).toHaveLength(1);
+  expect(container!.querySelector('.figure-identity')).not.toBeNull();
+  expect(container!.querySelector('.construction-figure-summary .overview-card__summary')).toBeNull();
+  const choose = container!.querySelector<HTMLButtonElement>('.context-panel__head .popover__button')!;
+  expect(choose.textContent).toContain('Другой объект');
+  await act(async () => choose.click());
+  expect(document.querySelector('.construction-navigator input[type="search"]')).not.toBeNull();
+  expect(document.querySelectorAll('.construction-navigator .object-row').length).toBeGreaterThan(0);
+});
 
 describe('opening an object inspector from a scrolled catalog', () => {
   for (const multiple of [false, true]) {

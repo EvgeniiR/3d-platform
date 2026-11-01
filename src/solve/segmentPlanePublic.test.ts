@@ -28,7 +28,7 @@ it('exposes the same source-bound prism ratio through both public school entry p
     expect(geometric.solution.answerTex).toBe('AL:LC = 1:1');
     expect(geometric.solution.method).toBe('synthetic');
     expect(geometric.solution.argument).toBe('school');
-    expect(geometric.search?.outcome).toBe('proved');
+    expect(geometric.search?.outcome).toBe('checked');
     if (locale === 'en') expect(geometric.solution.steps.every((step) => !/[А-Яа-яЁё]/.test(step.note!))).toBe(true);
   }
 });

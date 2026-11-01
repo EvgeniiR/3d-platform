@@ -1,11 +1,10 @@
 /**
  * What the committed baseline still guards: no task/method lost or turned into an error or a new refusal, no changed kind,
- * the structural checks of the proofs, and the absolute ceilings of the accepted references. The baseline's printed answer text,
- * step counts and costs are not pinned: they move with every valid change of the presentation and of the search, and the answers
- * are held to independent truth by the reference validation and by `printedAnswers.*.regression.test.ts`.
+ * the structural checks of the proofs. The baseline's printed answer text, step counts, costs, the pedagogical-cost proofs and the step ceilings of the accepted
+ * references are not pinned: they move with every valid change of the presentation and of the teaching objective (the optimality
+ * gate and the task-book run measure the routes), and the answers are held to independent truth by the reference validation
+ * and by `printedAnswers.*.regression.test.ts`.
  */
-const MOVES_WITH_IMPROVEMENT =
-  /: (answer changed|steps worsened|pedagogical cost worsened|mathematical quality worsened|coordinate cost worsened|coordinate proof blocks worsened|one-dimension steps worsened)/;
 
 /**
  * The committed wave-0 benchmark in shares: each share collects the printed records of every third book task and ratchets
@@ -20,6 +19,7 @@ import baselineJson from './bench-baseline.json';
 import refusalsJson from './bench-refusals.json';
 import { parseRefusals } from './refusals';
 import { BENCHMARK_REFERENCES, TEACHER_REFERENCES } from './references';
+import { MOVES_WITH_IMPROVEMENT } from './benchMoves.testSupport';
 import { caseKey, formatScore, parseBaseline, scoreCorpus } from './scorer';
 
 const BASELINE_PARTS = 3;

@@ -11,6 +11,7 @@ import {
   practiceEndpointAllowed,
   practiceMidpoint,
   practiceNames,
+  practiceNamedChoice,
   practicePickAllowed,
   practiceSection,
   practiceStep,
@@ -120,6 +121,28 @@ function throughTheSection(): Lesson {
 }
 
 describe('fixed interface practice', () => {
+  it('offers named selection only for the current object, never an endpoint or captured operand', () => {
+    let state = reducer(createInitialState(), { type: 'set-template', id: 'box' });
+    state = reducer(state, { type: 'set-mode', mode: 'select' });
+    const empty = { chosen: [], collecting: null };
+    expect(practiceNamedChoice(state, 3, empty)?.selection).toEqual(edge('B', 'B1'));
+    state = reducer(state, { type: 'add-derived-point', def: { kind: 'midpoint', a: 'B', b: 'B1' } });
+    const midpoint = practiceMidpoint(state)!;
+    state = reducer(state, { type: 'set-mode', mode: 'draw' });
+    state = reducer(state, { type: 'pick-point', id: 'A' });
+    state = reducer(state, { type: 'pick-point', id: midpoint.id });
+    state = reducer(state, { type: 'set-mode', mode: 'select' });
+    const before = JSON.stringify(state);
+    for (const step of [7, 9]) {
+      const choice = practiceNamedChoice(state, step, empty)!;
+      expect(choice.selection).toEqual(lineOf(state, 'A', midpoint.id));
+      expect(practicePickAllowed(state, step, empty, choice.selection)).toBe(true);
+      expect(practiceWait(state, step, { chosen: [choice.selection], collecting: null })).toEqual({ kind: 'action', id: step === 7 ? 'intersect-lines' : 'section-pair' });
+      expect(practiceNamedChoice(state, step, { ...empty, collecting: step === 7 ? 'intersect-lines' : 'section-pair' })).toBeNull();
+    }
+    for (const step of [0, 1, 2, 4, 5, 6, 8, 10, 11]) expect(practiceNamedChoice(state, step, empty)).toBeNull();
+    expect(JSON.stringify(state)).toBe(before);
+  });
   it('walks its whole route, one milestone per construction', () => {
     const lesson = new Lesson();
     expect(lesson.step).toBe(0);

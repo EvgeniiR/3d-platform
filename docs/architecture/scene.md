@@ -165,8 +165,7 @@ vertex is rejected, since the figure is defined by its vertices (D-030).
 ## What is selected under the pointer
 
 What is selected is what is drawn (D-073). Thin targets (point, segment, circle, a section's
-outline, a round solid's silhouette) keep priority at any depth; area targets (a face, a round
-solid's surface, a section's fill, a polyhedron on points' fill) compete by depth and the nearest wins. A face turned away has
+outline, a round solid's silhouette) keep priority at any depth; area targets follow the displayed layers (sections, additional polyhedra, then figure surfaces), with the nearest face inside each body retaining its owner and explicit coplanar-owner choices in the inspector. A face turned away has
 no screen area; its vertices and edges stay reachable through it, and the face is in the object
 list. A round solid's silhouette is searched on screen with the point radius (10 px mouse, 20 px
 touch) over the pieces drawn now, and the hover/selection halo follows that same silhouette.

@@ -126,7 +126,7 @@ model claim geometry it does not contain.
 A polyhedron on chosen points of the scene — “polyhedron with vertices at the centres of the faces of a cube” — is a
 second polyhedral body of the same kind: convex, stored as the points it is spanned by, its faces derived
 by the same exact hull (D-030). It is drawn and measured — its kind, volume and surface — and is not a
-figure: no sections, net, face selection or points on its surface; drawn as a body, its fill is one area that selects the object (D-073). The rejected alternatives were a full
+figure: no sections, net or points on its surface; its filled faces are selected with their owning body retained, while its edges select the body (D-073). The rejected alternatives were a full
 second figure, which multiplies every figure-level operation and its refusals by the number of such
 bodies, and drawing its edges as ordinary segments, which stores a snapshot of an answer (D-092). The
 accepted cost is that a teacher who wants to cut the inner body must build that body as the figure itself.
@@ -802,8 +802,7 @@ the user's origin. The route is exposed in markup so its visible state can be te
 ## D-081. Editing ownership is assigned once
 
 The editor owns the base figure: template, dimensions, and vertex coordinates. The
-overview's object list and the inspector own scene objects. Document-wide measurement scale belongs to
-neither.
+overview's object list and the inspector own scene objects. The measurement scale belongs to the whole document, including when edited beside figure dimensions.
 
 The rejected alternative edits one object from several unrelated surfaces. It creates
 duplicate controls, competing selection state, and inconsistent validation.

@@ -1,6 +1,13 @@
+import {
+  chooseDrawingTool,
+  chooseTaughtValue,
+  nextFrames,
+  waitForScene,
+  useCoarsePointer,
+  touchDrag,
+} from './helpers';
 import { type Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { chooseTaughtValue, nextFrames, waitForScene, useCoarsePointer, touchDrag } from './helpers';
 import { buildSection } from './practiceRoute';
 
 const cue = (page: Page) => page.locator('.practice-callout');
@@ -10,7 +17,7 @@ async function begin(page: Page) {
   await page.getByRole('button', { name: 'Начать знакомство', exact: true }).click();
   await page.getByRole('button', { name: 'Изменить фигуру', exact: true }).click();
   await chooseTaughtValue(page, 'Заготовка фигуры', 'box');
-  await page.locator('.tool[aria-label^="Построить отрезок"]').click();
+  await chooseDrawingTool(page, /^Построить отрезок/);
   await expect(cue(page)).toHaveAttribute('data-subaction', '1:endpoint:');
 }
 async function safe(page: Page) {

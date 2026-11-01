@@ -28,6 +28,15 @@ export function sameRoute(one: RouteCode | undefined, two: RouteCode | undefined
   return one && two ? routeKey(one) === routeKey(two) : one === two;
 }
 
+/** An unsuccessful capture attempt ends with accepted progress, cancellation or an explicit retry. */
+export function withCaptureRefusal(before: AppState, after: AppState, action: Action): AppState {
+  if (!after.message?.questionCapture || after.message !== before.message) return after;
+  const explicitRequest = action.type === 'set-active-slot' && action.key === after.activeSlot;
+  return explicitRequest || after.activeSlot === null || before.activeSlot !== after.activeSlot || before.slots !== after.slots
+    ? { ...after, message: null }
+    : after;
+}
+
 /**
  * A lasting notice (the take-back after a return to the start of a walkthrough) ends with the
  * walkthrough or with the next change of what the lesson holds — and not on a timer.

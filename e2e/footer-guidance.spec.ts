@@ -1,3 +1,5 @@
+import { openObjectCatalog } from './helpers';
+import { openWorkPanel } from './helpers';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
@@ -45,28 +47,8 @@ async function importLesson(page: Page, state: AppState) {
   await page.waitForSelector('.viewport canvas');
 }
 async function taskPanel(page: Page, open: boolean) {
-  const workspace = page.locator('.workspace');
-  const isOpen = (await workspace.getAttribute('class'))!.includes('workspace--panel-right');
-  if (isOpen === open) return;
-  const ribbon = page.locator('.workspace__tabs');
-  if (await ribbon.isVisible()) await ribbon.getByRole('button', { name: 'Задача', exact: true }).click();
-  else if (open) await page.locator('.column-stub--right').click();
-  else await page.getByRole('button', { name: 'Скрыть колонку «Задача»', exact: true }).click();
-  await expect(workspace).toHaveClass(open ? /workspace--panel-right/ : /workspace--right-closed/);
-  if (open)
-    await expect
-      .poll(async () => {
-        const box = (await page.locator('.column--right').boundingBox())!;
-        return box.x + box.width;
-      })
-      .toBeLessThanOrEqual((await page.viewportSize())!.width);
-  await nextFrames(page);
-}
-async function closeConstruction(page: Page) {
-  if (!(await page.locator('.workspace').getAttribute('class'))!.includes('workspace--panel-left')) return;
-  const ribbon = page.locator('.workspace__tabs');
-  if (await ribbon.isVisible()) await ribbon.getByRole('button', { name: 'Построение', exact: true }).click();
-  else await page.getByRole('button', { name: 'Скрыть колонку «Построение»', exact: true }).click();
+  await openWorkPanel(page, open ? 'problem' : 'construction');
+  await expect(page.locator('.column--right')).toBeVisible({ visible: open });
   await nextFrames(page);
 }
 async function scenePosition(page: Page) {
@@ -81,16 +63,15 @@ async function scenePosition(page: Page) {
     };
   });
 }
-async function footerClear(page: Page, side: 'left' | 'right') {
-  const drawer = page.locator(`.column--${side}`);
+async function footerClear(page: Page, _side: 'left' | 'right') {
   const footer = page.locator('.center-status');
-  const edge = (await footer.boundingBox())!.y;
-  await expect
-    .poll(async () => {
-      const box = (await drawer.boundingBox())!;
-      return box.y + box.height;
-    })
-    .toBeLessThanOrEqual(edge + 1);
+  const panel = (await page.locator('.work-panel').boundingBox())!;
+  const drawing = (await page.locator('.column--center').boundingBox())!;
+  if (await page.locator('.workspace').evaluate((element) => element.classList.contains('workspace--work-stacked'))) {
+    expect(panel.y).toBeGreaterThanOrEqual(drawing.y + drawing.height - 1);
+  } else {
+    expect(panel.x).toBeGreaterThanOrEqual(drawing.x + drawing.width - 1);
+  }
   // The strip as a whole, not its text: a narrow centre hands the row to the step remote.
   expect(
     await footer.evaluate((node) => {
@@ -109,7 +90,7 @@ for (const profile of [
 ]) {
   test.describe(profile.id, () => {
     test.use({ hasTouch: profile.coarse });
-    test(`task guidance follows the visible entry with open and collapsed panels on ${profile.id}`, async ({ page }) => {
+    test(`task guidance follows the visible entry across Problem and Construction tabs on ${profile.id}`, async ({ page }) => {
       await page.setViewportSize(profile);
       if (profile.coarse) await useCoarsePointer(page);
       await page.goto('/');
@@ -119,14 +100,13 @@ for (const profile of [
       expect(await page.evaluate(() => navigator.maxTouchPoints > 0)).toBe(profile.coarse);
       const lesson = LIBRARY.find((task) => task.id === 'cylinder-transverse-section')!;
       await importLesson(page, reducer(createInitialState(), { type: 'load-library-task', task: lesson }));
-      await closeConstruction(page);
       await taskPanel(page, false);
       const footer = page.locator('.center-status__text');
       await expect(footer).toContainText('«Задача» → «Разбор решения»');
       await expect(footer).not.toContainText('правой колонке');
-      await capture(page, `${profile.id}-collapsed`);
+      await capture(page, `${profile.id}-construction`);
       await taskPanel(page, true);
-      await expect(footer).toContainText(profile.width > 1400 ? '«Разбор решения» в правой колонке' : '«Разбор решения» в панели «Задача»');
+      await expect(footer).toContainText('«Разбор решения» в панели «Задача»');
       if (profile.width <= 1400) await footerClear(page, 'right');
       await openWalkthrough(page);
       await expect(footer).toContainText('Разбор решения: шаг 0 из');
@@ -172,7 +152,7 @@ for (const profile of [
       };
       await importLesson(page, state);
       // Where the problem is a drawer, its tab opens it first.
-      if (profile.width <= 1400) await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true }).tap();
+      await openWorkPanel(page, 'problem');
       await page.getByRole('button', { name: 'Разбор решения', exact: true }).tap();
       await expect(page.getByTestId('walkthrough')).toBeVisible();
       // The entry reshapes the centre column, the reshaping refits the camera, and every
@@ -183,11 +163,11 @@ for (const profile of [
       // column stands in the grid (above 1400 px) opening it reshapes the canvas, so the camera
       // is compared only where the column is a drawer over an unchanged canvas.
       await chooseCameraView(page, 'изометрия');
-      const compact = profile.width <= 1400;
+      const compact = profile.width < 900;
       const before = await steadyReading(page, () => scenePosition(page), 'the camera after the entry into the walkthrough');
       expect(before.points.length).toBeGreaterThanOrEqual(8);
-      if (compact) await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).tap();
-      else await page.locator('.column-stub--left').tap();
+      await openWorkPanel(page, 'construction');
+      await openObjectCatalog(page);
       await page.locator('.object-row').filter({ hasText: 'B₁M' }).click();
       const inspector = page.locator('.object-inspector');
       await expect(inspector).toBeVisible();
@@ -203,11 +183,6 @@ for (const profile of [
       if (compact) await footerClear(page, 'left');
       if (compact) expect(await scenePosition(page)).toEqual(before);
       await capture(page, `${profile.id}-measurement`);
-      // On a phone the open drawer covers the whole header, «Вид» with it: close it first.
-      if (profile.width <= 760) {
-        await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).tap();
-        await expect(page.locator('.column--left')).not.toBeInViewport();
-      }
       const appearance = viewMenuButton(page);
       await appearance.tap();
       await expect(appearance).toHaveAttribute('aria-expanded', 'true');
@@ -231,7 +206,7 @@ for (const profile of [
       await expect(appearance).toHaveAttribute('aria-expanded', 'false');
       if (compact) {
         expect(await scenePosition(page)).toEqual(before);
-        await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).tap();
+        await openWorkPanel(page, 'construction');
         await nextFrames(page);
         expect(await scenePosition(page)).toEqual(before);
       }
@@ -259,7 +234,7 @@ test.describe('coarse figure warnings', () => {
       await chooseCameraView(page, 'изометрия');
       await nextFrames(page);
       const before = await scenePosition(page);
-      await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).click();
+      await openWorkPanel(page, 'construction');
       await footerClear(page, 'left');
       await expect(page.locator('.center-status__text')).toContainText('Вершина A лежит внутри выпуклой оболочки');
       expect(await scenePosition(page)).toEqual(before);

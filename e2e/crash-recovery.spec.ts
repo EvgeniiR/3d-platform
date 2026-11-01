@@ -141,7 +141,7 @@ test('a failed render shows the crash screen, and a reload brings back the last 
   ]);
   await expect(screen.locator('.btn--primary')).toHaveText('Перезагрузить страницу');
   await expect(screen.getByRole('button', { name: 'Перезагрузить страницу' })).toBeFocused();
-  await expect(screen).toContainText('«Библиотека» → «Сохранённые задачи» → «Восстановление»');
+  await expect(screen).toContainText('«Библиотека» → «Мои задачи» → «Недавние замены»');
 
   // The letter carries the error and the build, and nothing of the lesson. Where no mail
   // program opens it, the address stands on the screen to be written to by hand.
@@ -219,7 +219,7 @@ test('work the draft has not caught up with is handed over as a file first', asy
   await expect(titleField(page)).toHaveValue('Урок о конусе');
 });
 
-test('a clean board moves the work into “Recovery” and says so once', async ({ page }) => {
+test('a clean board moves the work into “Recent replacements” and says so once', async ({ page }) => {
   await storedLesson(page, 'Урок о пирамиде');
   await armRenderCrash(page);
   await titleField(page).fill(`Урок о пирамиде ${MARKER}`);
@@ -228,13 +228,13 @@ test('a clean board moves the work into “Recovery” and says so once', async 
   await waitForScene(page);
   await expect(titleField(page)).toHaveValue('');
   const notice = page.locator('.storage-warning--note');
-  await expect(notice).toContainText('Прежняя работа сохранена в «Библиотека» → «Сохранённые задачи» → «Восстановление»');
+  await expect(notice).toContainText('Прежняя работа сохранена в «Библиотека» → «Мои задачи» → «Недавние замены»');
   expect(await readDraft(page)).not.toContain('Урок о пирамиде');
 
-  await notice.getByRole('button', { name: 'Открыть «Восстановление»' }).click();
+  await notice.getByRole('button', { name: 'Открыть «Недавние замены»' }).click();
   const library = libraryDialog(page);
-  await expect(library.getByRole('tab', { name: /Восстановление/ })).toHaveAttribute('aria-selected', 'true');
-  const cards = library.getByRole('tabpanel', { name: /Восстановление/ }).locator('.scene-card');
+  await expect(library.getByRole('tab', { name: /Недавние замены/ })).toHaveAttribute('aria-selected', 'true');
+  const cards = library.getByRole('tabpanel', { name: /Недавние замены/ }).locator('.scene-card');
   await expect(cards.filter({ hasText: 'Урок о пирамиде' })).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(library).toHaveCount(0);
@@ -274,11 +274,11 @@ test('a failure that returns after the reload points to a clean board, which bre
   expect(await readDraft(page)).not.toContain(MARKER);
   expect(await readRecovery(page)).toContain(`Урок о шаре ${MARKER}`);
   // The failure is still armed and the card shows the title as text, not in a field.
-  await notice.getByRole('button', { name: 'Открыть «Восстановление»' }).click();
+  await notice.getByRole('button', { name: 'Открыть «Недавние замены»' }).click();
   const library = libraryDialog(page);
   await expect(
     library
-      .getByRole('tabpanel', { name: /Восстановление/ })
+      .getByRole('tabpanel', { name: /Недавние замены/ })
       .locator('.scene-card')
       .filter({ hasText: `Урок о шаре ${MARKER}` }),
   ).toHaveCount(1);

@@ -1,5 +1,5 @@
-import { expect, test } from './fixtures';
 import {
+  chooseDrawingTool,
   canvas,
   chooseScale,
   clickScene,
@@ -22,8 +22,11 @@ import {
   waitForScene,
   SHOWN_NAME_PATTERN,
   openTaskFields,
+  openTaskField,
+  fillTaskField,
   openAppearance,
 } from './helpers';
+import { expect, test } from './fixtures';
 
 /**
  * The detached drawing. Checks what the module does not see: that the drawing reached the screen,
@@ -88,11 +91,9 @@ test('hovering a list row highlights the object on the drawing', async ({ page }
 });
 
 test('a statement reference is highlighted on both flat drawings', async ({ page }) => {
-  // The rows of task data are folded while the statement names every field.
+  // Fill the mathematical fields directly in the linked statement.
   await openTaskFields(page);
-  const first = page.getByLabel('Добавить точку: Первая прямая');
-  await first.selectOption({ label: 'A' });
-  await first.selectOption({ label: 'B' });
+  await fillTaskField(page, 'Первая прямая', ['A', 'B']);
   const token = page.locator('.statement-token--taskField').first();
 
   await openProjection(page);
@@ -381,9 +382,9 @@ test('task capture does not replace the inspector with an overlapping circle', a
   const faceHeading = await heading.textContent();
   await inspector.getByRole('button', { name: 'Построить вписанную окружность' }).click();
 
-  // The rows of task data are folded while the statement names every field.
+  // Fill the mathematical fields directly in the linked statement.
   await openTaskFields(page);
-  await page.locator('.column--right').getByRole('button', { name: 'Выбрать на чертеже' }).first().click();
+  await openTaskField(page, 'Первая прямая');
   await expect(page.locator('.capture-bar')).toBeVisible();
   await page.locator('[data-circle-id]').first().click({ force: true });
 
@@ -449,7 +450,7 @@ test('the unit of length labels the dimensions on the drawing', async ({ page })
 });
 
 test('a click on the drawing places a point on a face, like a click on the figure', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await openProjection(page);
 
   const box = await page.getByTestId('projection').boundingBox();
@@ -463,7 +464,7 @@ test('a click on the drawing places a point on a face, like a click on the figur
 });
 
 test('a point from the drawing is visible on the figure, and vice versa', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await openProjection(page);
   await expect(page.getByTestId('projection')).toBeVisible();
 
@@ -495,7 +496,7 @@ test.describe('finger gesture', () => {
   }
 
   test.beforeEach(async ({ page }) => {
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     await openProjection(page);
   });
 
@@ -558,7 +559,7 @@ test('with a figure selected the “figure alongside” toggle is hidden but kee
 });
 
 test('the cursor shows what will appear on click', { tag: '@mouse' }, async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await openProjection(page);
   await expect(page.getByTestId('projection-preview')).toHaveCount(0);
 
@@ -595,9 +596,9 @@ test('“View this face” builds the drawing on the face that was clicked', asy
 
   // The scene finds the spot itself: in «Поставить точку» it promises a point on a face
   // under the pointer, which means a face is there rather than an edge or a vertex.
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   const spot = await faceSpot(page);
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   const bounds = await canvas(page).boundingBox();
   if (!bounds) throw new Error('Scene canvas has no bounds');
   await page.mouse.click(bounds.x + bounds.width * spot[0], bounds.y + bounds.height * spot[1], { button: 'right' });
@@ -629,9 +630,9 @@ test('“View this face” builds the drawing on the face that was clicked', asy
 
 /** The same door at a vertex: the drawing stands on the look out of it. */
 test('“View from this vertex” opens the drawing on that vertex', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const spot = await findPointSpot(page, 'A');
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   const bounds = await canvas(page).boundingBox();
   if (!bounds) throw new Error('Scene canvas has no bounds');
   await page.mouse.click(bounds.x + bounds.width * spot[0], bounds.y + bounds.height * spot[1], { button: 'right' });
@@ -648,7 +649,7 @@ test('“View from this vertex” opens the drawing on that vertex', async ({ pa
 
 /** The same rule on the detached drawing: a hidden point is not drawn there either. */
 test('a hidden point disappears from the detached drawing too', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await clickScene(page, await faceSpot(page));
   await openObjectCatalog(page);
   await expect(pointDefs(page)).toHaveCount(1);
@@ -672,7 +673,7 @@ test('an edge-on circumcircle remains visible and refuses ambiguous points acros
   await page.getByRole('button', { name: 'Построить окружность' }).click();
   await openObjectCatalog(page);
   await openProjection(page);
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   const bases = await basePicker(page)
     .locator('option')
     .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value).filter((value) => value.startsWith('f:')));
@@ -710,10 +711,10 @@ test('an edge-on circumcircle remains visible and refuses ambiguous points acros
 
 /** A drawn line between two vertices, continued past both of its ends. */
 async function continuedLine(page: import('@playwright/test').Page, from: string, to: string): Promise<void> {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const first = await findPointSpot(page, from);
   const second = await findPointSpot(page, to);
-  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await chooseDrawingTool(page, 'Строить отрезки');
   await clickScene(page, first);
   await clickScene(page, second);
 
@@ -747,7 +748,7 @@ test('the drawing continues a line past its ends, and the dashes take a press', 
   // Aim at the middle of a dash: right by the end of the line a press would land on the
   // vertex, and past the frame it would miss the drawing altogether. The element's own
   // bounding box is no help here — it knows nothing about the frame.
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   const spot = await dashes
     .locator('line')
     .first()
@@ -779,10 +780,10 @@ test('the drawing continues a line past its ends, and the dashes take a press', 
  * its own colour — the catalogue and the drawing may not disagree about what exists.
  */
 test('a drawn line that lands on an edge stays on the drawing', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const a = await findPointSpot(page, 'A');
   const b1 = await findPointSpot(page, 'B1');
-  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await chooseDrawingTool(page, 'Строить отрезки');
   await clickScene(page, a);
   await clickScene(page, b1);
 

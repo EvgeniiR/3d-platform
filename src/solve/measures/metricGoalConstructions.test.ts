@@ -1,4 +1,3 @@
-import { measureAuxiliaries } from './ruleDemands';
 import { setAppLocale } from '../../i18n/locale';
 import { inspectMetricGoalCapability } from '../planning/structure/metricGoalCapabilities';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -34,7 +33,6 @@ function prepare(scene: Scene, kind: MeasureKind, points: string[]) {
     prepareMeasure(kind, assembleSolveInput({ scene, taskKind: kind, slots: { [kind === 'triangle-area' ? 'tri' : 'tetra']: points } })),
   );
   if (task.status !== 'ready') throw Error(task.reason);
-  expect(task.plans.every((plan) => plan.goalGraph?.seeds.length === 0)).toBe(true);
   return task;
 }
 function proof(task: PreparedMeasureTask, squared: string, rules: RuleRegistry = MEASURE_RULES) {
@@ -59,41 +57,6 @@ function proof(task: PreparedMeasureTask, squared: string, rules: RuleRegistry =
   expect(result.proof.applications.some((app) => app.introduces.length > 0)).toBe(true);
   return result;
 }
-it.each([
-  ['6', '4', '576'],
-  ['4', '3', '64'],
-])('constructs a missing square base centre for volume %s/%s', (a, h, squared) => {
-  const scene = templateScene('pyramid', { n: '4', a, h });
-  const original = structuredClone(scene);
-  const task = prepare(scene, 'tetrahedron-volume', ['S', 'A', 'B', 'C']);
-  expect(task.plans.filter((plan) => Object.keys(measureAuxiliaries(plan)).length)).toHaveLength(2);
-  const result = proof(task, squared);
-  expect(result.proof.applications.some(({ rule }) => rule === 'square.centre' || rule === 'regular.centre')).toBe(true);
-  for (const rule of ['construction.midpoint', 'pyramid.height-direction', 'pyramid.stated-height'])
-    expect(
-      result.proof.applications.some((app) => app.rule === rule),
-      `${rule}: ${result.proof.applications.map(({ rule }) => rule).join(',')}`,
-    ).toBe(true);
-  expect(scene).toEqual(original);
-  const sibling = task.plans.find((plan) => Object.keys(measureAuxiliaries(plan)).length && plan.snapshot.id !== result.snapshot.id)!;
-  expect(
-    replay(sibling.snapshot, result.candidate, result.store, MEASURE_RULES, undefined, FIGURE_AUTHORITY, { context: task.context }).ok,
-  ).toBe(false);
-  const midpoint = result.proof.applications.find((app) => app.binding.kind === 'construction.midpoint')!;
-  if (midpoint.binding.kind !== 'construction.midpoint') throw Error('Missing definition');
-  const unavailable = midpoint.binding.point;
-  proof(
-    task,
-    squared,
-    MEASURE_RULES.map((rule) => ({
-      ...rule,
-      check(snapshot, binding, premises) {
-        if (binding.kind === 'construction.midpoint' && binding.point === unavailable) return null;
-        return rule.check(snapshot, binding, premises);
-      },
-    })),
-  );
-});
 // A scalene acute triangle: an equilateral or an isosceles one has its own area theorem or a midpoint foot, never this one.
 it('constructs a triangle foot and derives its metric on a box', () => {
   const scene = templateScene('box', { a: '3', b: '4', c: '5' });

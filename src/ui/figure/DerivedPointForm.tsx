@@ -2,7 +2,7 @@ import { tr } from '../../i18n/messages';
 /** The add form of a point: the way of defining it and the fields that way needs. */
 
 import { displayName } from '../../math/format';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { tryParseExact } from '../../math/parse';
 import { faceSupport } from '../../model/faceCircles';
 import type { FigureFace } from '../../model/figure';
@@ -76,6 +76,7 @@ export function DerivedPointForm({
   dispatch: (action: Action) => void;
 }): ReactNode {
   const [inputs, update] = useDerivedPointInputs();
+  const coordinateErrorId = useId();
   const { kind, first, second, source, faceKey, bodyId, cap, angle, latitude, share, m, n, coords } = inputs;
 
   const options = useMemo(
@@ -138,21 +139,31 @@ export function DerivedPointForm({
       </Field>
 
       {needs.coords ? (
-        <div className="derived-form__row">
-          {(['x', 'y', 'z'] as const).map((axis) => (
-            <TextInput
-              key={axis}
-              mono
-              width="5.4em"
-              value={coords[axis]}
-              invalid={!tryParseExact(coords[axis]).ok}
-              onChange={(value) => update((current) => ({ coords: { ...current.coords, [axis]: value } }))}
-              onEnter={() => canAdd && add()}
-              placeholder={measuredLabel(axis, scale)}
-              ariaLabel={tr('Координата {{0}} новой точки', [measuredLabel(axis, scale)])}
-            />
-          ))}
-        </div>
+        <>
+          <div className="derived-form__row derived-form__coordinates">
+            {(['x', 'y', 'z'] as const).map((axis) => (
+              <Field key={axis} label={measuredLabel(axis, scale)}>
+                <TextInput
+                  mono
+                  value={coords[axis]}
+                  invalid={!tryParseExact(coords[axis]).ok}
+                  onChange={(value) => update((current) => ({ coords: { ...current.coords, [axis]: value } }))}
+                  onEnter={() => canAdd && add()}
+                  ariaLabel={tr('Координата {{0}} новой точки', [measuredLabel(axis, scale)])}
+                  ariaDescribedBy={!tryParseExact(coords[axis]).ok ? `${coordinateErrorId}-${axis}` : undefined}
+                />
+              </Field>
+            ))}
+          </div>
+          {(['x', 'y', 'z'] as const).map((axis) => {
+            const parsed = tryParseExact(coords[axis]);
+            return !parsed.ok ? (
+              <p key={axis} className="field__error" id={`${coordinateErrorId}-${axis}`} role="status">
+                {measuredLabel(axis, scale)}: {parsed.error}
+              </p>
+            ) : null;
+          })}
+        </>
       ) : null}
 
       {needs.polyhedronCenter && !alreadyBuilt ? (
@@ -173,8 +184,12 @@ export function DerivedPointForm({
 
       {needs.ends ? (
         <div className="derived-form__row">
-          <Select value={first} onChange={(value) => update({ first: value })} options={options} ariaLabel={tr('Первая точка')} />
-          <Select value={second} onChange={(value) => update({ second: value })} options={options} ariaLabel={tr('Вторая точка')} />
+          <Field label={tr('Первая точка')}>
+            <Select value={first} onChange={(value) => update({ first: value })} options={options} ariaLabel={tr('Первая точка')} />
+          </Field>
+          <Field label={tr('Вторая точка')}>
+            <Select value={second} onChange={(value) => update({ second: value })} options={options} ariaLabel={tr('Вторая точка')} />
+          </Field>
         </div>
       ) : null}
 

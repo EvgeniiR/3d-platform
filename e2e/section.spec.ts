@@ -1,6 +1,9 @@
+import { openTaskFields } from './helpers';
+import { openConstructionForm } from './helpers';
+import { fillTaskField } from './helpers';
 import { inspectorAction, libraryButton, libraryDialog } from './helpers';
 import { expect, test } from './fixtures';
-import { canvas, clickScene, findPointSpot, openFigureRoute, openObjectCatalog, waitForScene, waitForStoredWork } from './helpers';
+import { canvas, clickScene, pointCentres, openFigureRoute, openObjectCatalog, waitForScene, waitForStoredWork } from './helpers';
 import { createInitialState, reducer, toDocumentState, type AppState } from '../src/app/store';
 
 /** The drawing tabs above the centre column; “Figure” also names a filter in the catalogue. */
@@ -25,7 +28,7 @@ test.beforeEach(async ({ page }) => {
 /** Build the section of the initial cube through A, B and C₁. */
 async function buildSection(page: import('@playwright/test').Page): Promise<void> {
   await openFigureRoute(page, 'add');
-  await page.locator('.add-object-panel').getByRole('button', { name: 'Сечение', exact: true }).click();
+  await openConstructionForm(page, 'section');
   await page.getByLabel('1-я точка секущей плоскости').selectOption('A');
   await page.getByLabel('2-я точка секущей плоскости').selectOption('B');
   await page.getByLabel('3-я точка секущей плоскости').selectOption('C1');
@@ -76,7 +79,7 @@ test('a section is built by the form, lands on the drawing, hides and survives a
 
 test('the form explains a refusal before pressing, rather than building an object with a reason', async ({ page }) => {
   await openFigureRoute(page, 'add');
-  await page.locator('.add-object-panel').getByRole('button', { name: 'Сечение', exact: true }).click();
+  await openConstructionForm(page, 'section');
   // While three points are not named, there is nothing to build — and the button says so itself.
   await page.getByLabel('1-я точка секущей плоскости').selectOption('A');
   await page.getByLabel('2-я точка секущей плоскости').selectOption('B');
@@ -97,15 +100,12 @@ test('the form explains a refusal before pressing, rather than building an objec
 /**
  * The middle of the drawn edge AB — the one canvas click these tests need.
  *
- * Measured first, in “Move points”, because the hover probe behind `findPointSpot`
- * recognises a vertex by the grab cursor; the tool goes back to “Select” straight after,
- * and the spot does not move.
+ * Measured first with the shared interior point probes: averaging the first hit on each
+ * vertex would average the rims of two pick spheres, which can miss the thinner edge.
+ * The tool goes back to “Select” straight after, and the spot does not move.
  */
 async function edgeAB(page: import('@playwright/test').Page): Promise<[number, number]> {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
-  const a = await findPointSpot(page, 'A');
-  const b = await findPointSpot(page, 'B');
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  const [a, b] = await pointCentres(page, ['A', 'B']);
   return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 }
 
@@ -135,7 +135,7 @@ test('an «edge and point» pair builds a section, and its vertices and sides wi
   const spot = await edgeAB(page);
   // A point off edge AB: the midpoint of CC₁, built by the form, without aiming at the drawing.
   await openFigureRoute(page, 'add');
-  await page.locator('.add-object-panel').getByRole('button', { name: 'Точка', exact: true }).click();
+  await openConstructionForm(page, 'point');
   await page.getByLabel('Способ задания точки').selectOption('midpoint');
   await page.getByLabel('Первая точка', { exact: true }).selectOption('C');
   await page.getByLabel('Вторая точка', { exact: true }).selectOption('C1');
@@ -230,13 +230,9 @@ const buildFromTask = (page: import('@playwright/test').Page) =>
   page.locator('[data-task-action="add-section"]').getByRole('button', { name: 'Построить сечение на чертеже' });
 
 test('the task field puts the cut on the drawing, and the two then name each other', async ({ page }) => {
+  await openTaskFields(page);
   await page.getByLabel('Что найти').selectOption('section');
-  const data = page.locator('[data-practice-target="task-data"]');
-  const unfold = data.getByRole('button', { name: 'Показать поля' });
-  if (await unfold.count()) await unfold.click();
-  for (const name of ['A', 'B', 'C1']) {
-    await data.getByLabel('Добавить точку: Секущая плоскость').selectOption(name);
-  }
+  await fillTaskField(page, 'Секущая плоскость', ['A', 'B', 'C1']);
 
   await buildFromTask(page).click();
   await expect(buildFromTask(page)).toBeDisabled();

@@ -1,15 +1,18 @@
-import type { Locator } from '@playwright/test';
-import { test, expect } from './fixtures';
 import {
+  openMethodChoice,
+  chooseWalkthroughAction,
   libraryButton,
   libraryDialog,
   nextFrames,
+  openWorkPanel,
   useCoarsePointer,
   waitForScene,
   waitForStoredWork,
   walkthroughCard,
   walkthroughEntry,
 } from './helpers';
+import type { Locator } from '@playwright/test';
+import { test, expect } from './fixtures';
 
 const title = 'Пирамида: вид сечения через K и L параллельно SC';
 for (const board of [false, true]) {
@@ -29,22 +32,21 @@ for (const board of [false, true]) {
       await activate(libraryButton(page));
       const library = libraryDialog(page);
       await activate(library.getByRole('tab', { name: 'Задачник', exact: true }));
-      await activate(library.getByRole('button', { name: 'Все задачи' }));
+      await activate(library.getByRole('button', { name: 'Готовые задачи', exact: true }));
       await library.getByLabel('Фигура в задачнике', { exact: true }).selectOption('triangular-pyramid');
       await library.getByLabel('Тип задачи', { exact: true }).selectOption('section-kind');
       await activate(library.locator('.library-item').filter({ hasText: title }).first());
       await activate(
-        library.getByRole('complementary', { name: 'Просмотр задачи' }).getByRole('button', { name: 'Открыть задачу', exact: true }),
+        library.getByRole('complementary', { name: 'Просмотр задачи' }).getByRole('button', { name: 'Открыть копию', exact: true }),
       );
       const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
       if (await replace.isVisible()) await activate(replace.getByRole('button', { name: 'Открыть задачу', exact: true }));
       await expect(library).not.toBeVisible();
-      const group = page.getByRole('group', { name: 'Метод решения', exact: true });
-      const change = page.getByRole('button', { name: /^Сменить/ });
-      if (!(await group.isVisible())) await activate(change);
+      await openWorkPanel(page, 'problem');
+      const group = await openMethodChoice(page);
       const radio = group.locator('input[type="radio"][value="synthetic"]');
       if (!(await radio.isChecked())) await activate(radio);
-      else await activate(change);
+
       await activate(walkthroughEntry(page));
       const card = walkthroughCard(page);
       await expect(card).toBeVisible();
@@ -60,16 +62,17 @@ for (const board of [false, true]) {
       await activate(card.getByRole('button', { name: 'Показать ответ', exact: true }));
       await expect(card).toContainText('трапеция');
       await page.screenshot({ path: info.outputPath('complete-classification.png') });
-      await activate(card.getByRole('button', { name: 'Свернуть', exact: true }));
+      await chooseWalkthroughAction(page, 'Свернуть', { exact: true, tap: board });
       const remote = page.locator('.step-remote');
       await expect(remote).toBeVisible();
       await activate(remote.getByRole('button', { name: 'Развернуть разбор', exact: true }));
       await expect(card).toBeVisible();
-      await activate(card.getByRole('button', { name: 'Вернуться к задаче', exact: true }));
+      await chooseWalkthroughAction(page, 'Вернуться к задаче', { exact: true, tap: board });
       await waitForStoredWork(page);
       await page.reload();
       await waitForScene(page, true, ['S', 'A', 'B', 'C', 'K', 'L']);
       await expect(walkthroughCard(page)).toHaveCount(0);
+      await openWorkPanel(page, 'problem');
       await expect(walkthroughEntry(page)).toBeVisible();
       await activate(walkthroughEntry(page));
       await expect(walkthroughCard(page)).toBeVisible();

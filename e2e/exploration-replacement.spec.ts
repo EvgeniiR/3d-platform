@@ -1,3 +1,4 @@
+import { openWorkPanel } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createInitialState, reducer } from '../src/app/store';
@@ -13,15 +14,27 @@ async function press(button: Locator, touch: boolean): Promise<void> {
   else await button.click();
 }
 
-async function writeStep(page: Page, touch: boolean): Promise<void> {
+async function writeStep(page: Page, touch: boolean, wayTitle?: RegExp): Promise<void> {
   const move = card(page).locator('.exploration__move');
   // A worker revision may replace a disabled old primary with collapsed ways.
   // Choose only after the current goal has an actionable control.
   const available = move.locator('.btn--primary:enabled, .exploration__way-head:enabled').first();
   await expect(available).toBeVisible({ timeout: 60_000 });
-  if ((await move.locator('.btn--primary:enabled').count()) === 0)
-    await press(move.locator('.exploration__way-head:enabled').first(), touch);
-  await press(move.locator('.btn--primary').first(), touch);
+  if (wayTitle) {
+    const way = move.locator('.exploration__way').filter({
+      has: page.locator('.exploration__way-title').filter({ hasText: wayTitle }),
+    });
+    await expect(way).toHaveCount(1, { timeout: 60_000 });
+    const head = way.locator('.exploration__way-head');
+    await expect(head).toBeVisible();
+    if ((await head.getAttribute('aria-expanded')) !== 'true') await press(head, touch);
+    await expect(head).toHaveAttribute('aria-expanded', 'true');
+    await press(way.locator('.exploration__way-body .btn--primary'), touch);
+  } else {
+    if ((await move.locator('.btn--primary:enabled').count()) === 0)
+      await press(move.locator('.exploration__way-head:enabled').first(), touch);
+    await press(move.locator('.btn--primary').first(), touch);
+  }
   await nextFrames(page);
   await expect(available.or(card(page).locator('.exploration__end')).first()).toBeVisible({ timeout: 60_000 });
 }
@@ -44,6 +57,7 @@ test('replaces an interior diagonal proof, retains its angle consumer and reopen
     method: 'synthetic',
   });
   await openDocumentState(page, state, 'en');
+  await openWorkPanel(page, 'problem');
   await press(page.getByRole('button', { name: 'Explore the solution', exact: true }), touch);
   // Retain a real searched rival before completing the first argument.
   await press(card(page).getByRole('button', { name: 'Search further', exact: true }), touch);
@@ -52,7 +66,41 @@ test('replaces an interior diagonal proof, retains its angle consumer and reopen
   });
   const stop = card(page).getByRole('button', { name: 'Stop', exact: true });
   if (await stop.isVisible()) await press(stop, touch);
-  for (let turn = 0; turn < 80 && !(await card(page).locator('.exploration__end').isVisible()); turn++) await writeStep(page, touch);
+  // Measure the body diagonal through B, so BC₁ is the interior proof we later replace.
+  // The first offered argument may instead use the base diagonal AC.
+  await writeStep(page, touch, /^through the sine of the angle between a line and a plane(?:\s*new)?$/);
+  await expect(card(page).locator('.exploration__move > h3')).toHaveText(/^length of (?:AC₁|C₁A)$/);
+  // Choosing a path starts a separate search at this length goal.
+  const throughB = /^by the Pythagorean theorem in the triangle (?:ABC₁|C₁BA)(?:\s*new)?$/;
+  await press(card(page).locator('.exploration__move').getByRole('button', { name: 'Search further', exact: true }), touch);
+  await expect(card(page).locator('.exploration__move .exploration__way-title').filter({ hasText: throughB })).toHaveCount(1, {
+    timeout: 90_000,
+  });
+  if (await stop.isVisible()) await press(stop, touch);
+  await writeStep(page, touch, throughB);
+  let diagonalRivalRetained = false;
+  for (let turn = 0; turn < 80 && !(await card(page).locator('.exploration__end').isVisible()); turn++) {
+    const move = card(page).locator('.exploration__move');
+    const diagonalGoal = move.locator(':scope > h3').filter({ hasText: /^length of (?:BC₁|C₁B)$/ });
+    if (!diagonalRivalRetained && (await diagonalGoal.isVisible())) {
+      // A rival for a different goal cannot replace BC₁: retain two choices here before committing it.
+      await press(move.getByRole('button', { name: 'Search further', exact: true }), touch);
+      const enabledWays = move.locator('.exploration__way-head:enabled').filter({ visible: true });
+      const titles = async () =>
+        (await enabledWays.locator('.exploration__way-title').allTextContents()).map((title) => title.replace(/\s*new$/, '').trim());
+      const search = move.locator('.exploration__search');
+      await expect.poll(async () => {
+        if (new Set(await titles()).size >= 2) return true;
+        return /^Search (?:finished:|stopped at|was interrupted)/.test((await search.textContent())?.trim() ?? '');
+      }, { timeout: 90_000 }).toBe(true);
+      expect(new Set(await titles()).size, `BC₁ rival search: ${await search.textContent()}`).toBeGreaterThanOrEqual(2);
+      await expect(diagonalGoal).toBeVisible();
+      if (await stop.isVisible()) await press(stop, touch);
+      diagonalRivalRetained = true;
+    }
+    await writeStep(page, touch);
+  }
+  expect(diagonalRivalRetained, 'two distinct BC₁ proof choices are offered before its proof is committed').toBe(true);
   await expect(card(page).locator('.exploration__end')).toBeVisible({ timeout: 60_000 });
   await expect(proof(page).locator(':scope > li').first()).toBeVisible();
   const rootHistory = await proof(page).locator(':scope > li').last().getAttribute('data-history');

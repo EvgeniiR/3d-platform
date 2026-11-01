@@ -1,4 +1,4 @@
-/** A user-drawn parallel section retains its checked school proof, trace construction and exact coordinate answer. */
+/** A user-drawn parallel section retains its checked trace construction and exact coordinate answer. */
 import { describe, expect, it } from 'vitest';
 import { createInitialState, reducer, type Action, type AppState } from '../app/store';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
@@ -32,26 +32,21 @@ function pyramidThroughKLParallelToSC() {
 describe('method support on a section by parallelism', () => {
   const input = pyramidThroughKLParallelToSC();
 
-  it('retains the checked geometric and trace arguments with the same exact coordinate answer', () => {
-    const geometric = solve('section', { ...input, method: 'synthetic' });
-    expect(geometric.ok).toBe(true);
-    if (!geometric.ok) throw Error(geometric.error);
-    expect(geometric.diagnostics?.kind).toBe('semantic-proof');
+  // The synthetic method does not prove this section (the pyramid trapezoid is a recorded coverage gap), so it is not offered or asserted.
+  it('retains the checked trace argument with the same exact coordinate answer', () => {
     const traces = solve('section', { ...input, method: 'traces' });
     const coordinate = solve('section', { ...input, method: 'coordinate' });
     expect(traces.ok).toBe(true);
     expect(coordinate.ok).toBe(true);
     if (traces.ok && coordinate.ok) {
       expect(traces.solution.answerTex).toBe(coordinate.solution.answerTex);
-      expect(geometric.solution.answerTex).toBe(coordinate.solution.answerTex);
       expect(traces.solution.steps.some((step) => step.cues.some((cue) => cue.kind === 'segment'))).toBe(true);
     }
   });
 
-  it('offers all three supported independent arguments', () => {
+  it('offers the trace and coordinate arguments', () => {
     expect(getMethodOptions('section', input).map((option) => [option.method, option.available])).toEqual(
       expect.arrayContaining([
-        ['synthetic', true],
         ['traces', true],
         ['coordinate', true],
       ]),

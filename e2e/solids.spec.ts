@@ -1,6 +1,8 @@
-import { type Page } from '@playwright/test';
-import { expect, test } from './fixtures';
 import {
+  chooseDrawingTool,
+  expectDrawingToolState,
+  openConstructionForm,
+  openStatementEditor,
   addPointByCoords,
   canvas,
   clickScene,
@@ -15,11 +17,15 @@ import {
   previewAt,
   waitForScene,
   openTaskFields,
+  openTaskField,
+  taskFieldToken,
   openWalkthrough,
   walkthroughCard,
   walkthroughEntry,
   exitWalkthrough,
 } from './helpers';
+import { type Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 const ROUND_BODY_PROBES: readonly [number, number][] = [
   [0.5, 0.5],
@@ -122,19 +128,19 @@ test('round solids preview the snapped surface in point and segment modes', asyn
 
   for (const template of ['cylinder', 'cone', 'sphere'] as const) {
     await page.getByLabel('Заготовка фигуры').selectOption(template);
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     const pointPreview = await findRoundBodyPreview(page);
     expect(pointPreview.label).toMatch(/^\(.+; .+; .+\)$/);
     expect(pointPreview.surface).toMatch(expectedSurfaces[template]);
 
-    await page.locator('.toolrail').getByRole('button', { name: 'Построить отрезок' }).click();
+    await chooseDrawingTool(page, 'Построить отрезок');
     const segmentPreview = await findRoundBodyPreview(page);
     expect(segmentPreview.label).toMatch(/^\(.+; .+; .+\)$/);
     expect(segmentPreview.surface).toMatch(expectedSurfaces[template]);
   }
 
   await page.getByLabel('Заготовка фигуры').selectOption('cylinder');
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   const preview = await findRoundBodyPreview(page);
   await clickScene(page, preview.spot);
   await openObjectCatalog(page);
@@ -148,12 +154,11 @@ test('round solids preview the snapped surface in point and segment modes', asyn
 test('“Place a point here” places a point on the surface of a round solid', async ({ page }) => {
   await page.getByLabel('Заготовка фигуры').selectOption('sphere');
   await openObjectCatalog(page);
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   // Not the very middle of the outline: the sphere's centre stands there, and the click would go to the point.
   const preview = await findRoundBodyPreview(page, ROUND_BODY_PROBES.slice(1));
 
-  const select = page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' });
-  await select.click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('The scene canvas is not visible');
   await page.mouse.click(box.x + box.width * preview.spot[0], box.y + box.height * preview.spot[1], { button: 'right' });
@@ -162,7 +167,7 @@ test('“Place a point here” places a point on the surface of a round solid', 
   await expect(menu.locator('.scene-context-menu__title')).toHaveText('Шар');
   await menu.getByRole('menuitem', { name: 'Поставить точку здесь' }).click();
 
-  await expect(select).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Выбор объектов', true);
   await openObjectCatalog(page);
   // The point is described by the sphere itself: “on the sphere …” or, at a pole, “top point of the sphere …”.
   const onSphere = page.getByTestId('point-def').filter({ hasText: 'шар' });
@@ -258,7 +263,7 @@ test('a straight segment on a developable solid piece gets one exact net label',
   const box = await rect.boundingBox();
   if (!box) throw new Error('The cylinder side net is not visible');
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await chooseDrawingTool(page, 'Строить отрезки');
   await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.25);
   await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.75);
 
@@ -287,7 +292,7 @@ test('a straight segment on a developable solid piece gets one exact net label',
 test('surface points can be created on the projection and the net', async ({ page }) => {
   await page.getByLabel('Заготовка фигуры').selectOption('cylinder');
   await openObjectCatalog(page);
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
 
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   const projected = page.getByTestId('projection-body');
@@ -316,7 +321,7 @@ test('surface points can be created on the projection and the net', async ({ pag
 test('a click places a 1-to-2 generatrix point and carries it onto the net', async ({ page }) => {
   await page.getByLabel('Заготовка фигуры').selectOption('cylinder');
   await openObjectCatalog(page);
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
 
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   const projected = page.getByTestId('projection-body');
@@ -347,20 +352,22 @@ test('a click places a 1-to-2 generatrix point and carries it onto the net', asy
 
 test('volume and total surface area solve the selected round solid', async ({ page }) => {
   await page.getByLabel('Заготовка фигуры').selectOption('cone');
-  await page.getByLabel('Что найти').selectOption('solid-volume');
-  // The row of the round-solid field is folded while the statement names it.
   await openTaskFields(page);
-  await page.getByLabel('Тело', { exact: true }).selectOption({ index: 1 });
+  await page.getByLabel('Что найти').selectOption('solid-volume');
+  // Choose the body through the linked field in the statement.
+  await openTaskFields(page);
+  await (await openTaskField(page, 'Тело')).getByRole('combobox').selectOption({ index: 1 });
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__value')).toContainText('20,944');
 
   await exitWalkthrough(page);
+  await openTaskFields(page);
   await page.getByLabel('Что найти').selectOption('solid-surface-area');
   const confirm = page.getByRole('dialog', { name: 'Изменить тип задачи?' });
   await confirm.getByRole('button', { name: 'Заменить условие и данные' }).click();
   await openTaskFields(page);
-  await page.getByLabel('Тело', { exact: true }).selectOption({ index: 1 });
+  await (await openTaskField(page, 'Тело')).getByRole('combobox').selectOption({ index: 1 });
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__value')).toContainText('46,4024');
@@ -368,6 +375,7 @@ test('volume and total surface area solve the selected round solid', async ({ pa
 
 test('replacing a sole round-solid template keeps its volume task ready', async ({ page }) => {
   await page.getByLabel('Заготовка фигуры').selectOption('cylinder');
+  await openTaskFields(page);
   await page.getByLabel('Что найти').selectOption('solid-volume');
 
   for (const [templateId, bodyWord] of [
@@ -413,10 +421,11 @@ test('a click on a solid inserts it into the statement', async ({ page }) => {
 
   // The fill of the inscribed sphere stands behind the cube's face, and a click into it goes to the nearest
   // fill — the face itself. The sphere is named by its outline: the cube does not cover it (D-073).
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   const spot = await bodyOutlineSpot(page);
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
 
+  await openStatementEditor(page);
   await page.getByRole('button', { name: 'Вставить объект' }).click();
   await page.getByRole('button', { name: 'Выбрать на фигуре', exact: true }).click();
   await expect(page.locator('.capture-bar')).toContainText('Выберите точку, линию, грань или тело на любом чертеже');
@@ -437,8 +446,10 @@ test('a transverse cylinder section produces a circle with pi in its exact area'
   await page.getByTestId('section-row').click();
   await page.locator('.column--left .object-inspector').getByRole('button', { name: 'Найти площадь этого сечения' }).click();
 
-  await expect(page.getByLabel('Что сечём', { exact: true })).toHaveValue('body-1');
-  await expect(page.locator('.slot').filter({ hasText: 'Секущая плоскость' }).locator('.slot__count')).toHaveText('3/3');
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Что сечём')).toContainText('цилиндр');
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Секущая плоскость')).toHaveText(/^([A-Z][₀-₉]*){3}$/);
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
 
@@ -565,7 +576,7 @@ test('an axial section of a cylinder is an object, and gives its own four letter
 test('a recognized cube centre is semantic and cannot be duplicated', async ({ page }) => {
   await page.locator('.column--left .context-panel__head .btn').first().click();
   await page.getByRole('button', { name: 'Добавить построение', exact: true }).click();
-  await page.locator('.add-object-panel').getByRole('button', { name: 'Точка', exact: true }).click();
+  await openConstructionForm(page, 'point');
   await page.getByLabel('Способ задания точки').selectOption('polyhedron-center');
 
   await expect(page.getByText('центр симметрии многогранника', { exact: true })).toBeVisible();
@@ -645,7 +656,7 @@ async function addSphere(page: Page, centre: [string, string, string], radius: s
 
 /** Screen positions of vertices are found by their labels — by the same device as the segment checks. */
 async function vertexSpots(page: Page, names: string[]): Promise<[number, number][]> {
-  await page.locator('.toolrail').getByRole('button', { name: 'Перенести точку' }).click();
+  await chooseDrawingTool(page, 'Перенести точку');
   const spots: [number, number][] = [];
   for (const name of names) spots.push(await findPointSpot(page, name));
   return spots;
@@ -655,13 +666,13 @@ test('a point is placed on a segment drawn inside a sphere', async ({ page }) =>
   await addSphere(page, ['2', '2', '2'], '2');
 
   const [a, c1] = await vertexSpots(page, ['A', 'C1']);
-  await page.locator('.toolrail').getByRole('button', { name: 'Построить отрезок' }).click();
+  await chooseDrawingTool(page, 'Построить отрезок');
   await clickScene(page, a);
   await clickScene(page, c1);
 
   // A third of the diagonal from A lies inside the inscribed sphere, and in front of it stand both the sphere's
   // surface and the cube's face. The segment is drawn through both of them — so it is also picked.
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await clickScene(page, [a[0] + (c1[0] - a[0]) / 3, a[1] + (c1[1] - a[1]) / 3]);
 
   await openObjectCatalog(page);
@@ -673,7 +684,7 @@ test('a sphere in front of a polyhedron wins over the face behind it', async ({ 
   // The sphere's centre is moved out of the cube along the view — towards the viewer. On screen the sphere
   // therefore stands where the cube does, but nearer than it.
   await addSphere(page, ['3.535', '-0.181', '3.373'], '1.5');
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
 
   // Behind the spot stands the cube's face: the hidden solid reveals it. A line within the pick radius
   // of the spot would answer instead of the face (an edge is found by its distance on the screen,
@@ -704,7 +715,7 @@ test('a sphere in front of a polyhedron wins over the face behind it', async ({ 
 
 test("removing the fill leaves the solid's outline and makes it selectable", async ({ page }) => {
   await page.getByLabel('Заготовка фигуры').selectOption('sphere');
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('The scene canvas is not visible');
 
@@ -734,7 +745,7 @@ test("removing the fill leaves the solid's outline and makes it selectable", asy
   expect(await previewAt(page, outline, box)).not.toBeNull();
 
   // And the solid in wireframe is picked precisely by its outline.
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+  await chooseDrawingTool(page, 'Выбрать');
   await clickScene(page, outline);
   await expect(page.locator('.column--left .object-inspector .context-panel__head')).toContainText('Шар');
 });

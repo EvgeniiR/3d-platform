@@ -3,7 +3,7 @@ import { appLocale, setAppLocale } from '../../i18n/locale';
 import { tr } from '../../i18n/messages';
 import { capitalize, displayName, escapeName } from '../../math/format';
 import { vEq, type V3 } from '../../math/vec3';
-import { schoolGoalTitle, schoolIntroducedTitle } from './schoolProofNames';
+import { schoolGoalTitle, schoolIntroducedClause, schoolIntroducedTitle } from './schoolProofNames';
 import { NOTE_BUDGET, type Cue } from '../types';
 import { inTaskPlaneOrder } from '../planeNameOrder';
 import { planeReference } from './planes';
@@ -22,6 +22,7 @@ import {
 import type { SemanticExplanationGap } from './semanticExplanationTypes';
 import type { GraphNamingContext } from './renderGraphTypes';
 import type { BlockTemplate, Claim, ProofSnapshot, RenderedProof, RenderPlan, ReplayedProof } from './types';
+import { STEP_ROW_LIMIT, physicalRows } from './stepRows';
 
 /**
  * The note of a paragraph says what follows and why, as a teacher would: one sentence per theorem, with the reason
@@ -48,7 +49,7 @@ function mathematicalNoteParts(fragment: SemanticExplanationFragment): readonly 
   const stated = [...new Set(fragment.notes)]
     .filter((note) => !covered.has(note))
     .map((note) => capitalize(/[.!?]$/.test(note) ? note : `${note}.`));
-  const wordings = (most: number, withStated: boolean, withIntroductions = true): string[] => {
+  const wordings = (most: number, withStated: boolean): string[] => {
     const reasoned = sentences(reasons, most),
       said = withStated ? stated : [];
     const definitions =
@@ -58,17 +59,17 @@ function mathematicalNoteParts(fragment: SemanticExplanationFragment): readonly 
             fragment.justifications.filter((reason) => reason.goals.length <= 3 && !reason.bookkeeping),
             most,
           );
-    return [...(withIntroductions ? fragment.introductions : []), ...reasoned, ...said, ...definitions];
+    return [...fragment.introductions, ...reasoned, ...said, ...definitions];
   };
-  // The fullest wording that fits the reading budget; the last one names no goals and always fits.
-  for (const [most, withStated, withIntroductions] of [
-    [99, true, true],
-    [3, true, true],
-    [2, false, true],
-    [2, false, false],
-    [1, false, false],
+  // The fullest wording that fits the reading budget; the last one names no goals and always fits. A point the step puts on
+  // the board is always introduced: it is the first thing a reader needs, and it is never dropped for room.
+  for (const [most, withStated] of [
+    [99, true],
+    [3, true],
+    [2, false],
+    [1, false],
   ] as const) {
-    const parts = wordings(most, withStated, withIntroductions);
+    const parts = wordings(most, withStated);
     if (parts.length && parts.join(' ').length <= NOTE_BUDGET) return parts;
   }
   // Too many theorems for a sentence each: the paragraph still says which it stands on, without the goals they prove.
@@ -81,6 +82,7 @@ function mathematicalNoteParts(fragment: SemanticExplanationFragment): readonly 
   };
   for (let count = bases.length; count > 0; count--) if (said(count).join(' ').length <= NOTE_BUDGET) return said(count);
   if (bases.length) return said(1);
+  if (fragment.introductions.length) return [...fragment.introductions];
   return [tr('Используем данные условия и определения построений.')];
 }
 const mathematicalNote = (fragment: SemanticExplanationFragment) => mathematicalNoteParts(fragment).join(' ');
@@ -104,7 +106,6 @@ const TRIVIAL_TITLES: ReadonlySet<string> = new Set([
 
 /** What one step of the board holds: its formula lines and the rows they wrap into. */
 const BOARD_ITEMS = 6;
-const BOARD_ROWS = 10;
 
 /** Omitting whole checked statements is a gap; changing or adding a statement is a contradiction. */
 function onlyOmittedStatements(actual: string, expected: readonly string[]): boolean {
@@ -290,8 +291,7 @@ export function renderSemanticProof(
       for (const locale of ['ru', 'en'] as const) {
         setAppLocale(locale);
         const fragment = budgetSemanticNode(checked, node.id, naming, false, proof.root, reserved);
-        if (fragment.lines.length > BOARD_ITEMS || fragment.lines.reduce((sum, line) => sum + line.split('\\\\').length, 0) > BOARD_ROWS)
-          return false;
+        if (fragment.lines.length > BOARD_ITEMS || physicalRows(fragment.lines) > STEP_ROW_LIMIT) return false;
       }
       return true;
     } finally {
@@ -475,14 +475,28 @@ export function renderSemanticProof(
       const visible = mainAssertions(node, proof.root);
       const results = visible.map((assertion) => assertion.claim);
       const headline = [...visible].reverse().find((assertion) => !TRIVIAL_TITLES.has(assertion.claim.kind) && titleOf(assertion.claim));
+      // Several polygon areas in one step (the equal faces of a prism) are titled as a set, not by the last of them.
+      const areas = visible.filter((assertion) => assertion.claim.kind === 'polygon-area-sq').length;
       const goal =
+        (headline?.claim.kind === 'polygon-area-sq' && areas >= 3 ? tr('площади {{0}} многоугольников', [areas]) : undefined) ??
         (headline && titleOf(headline.claim)) ??
         (fragment.introducedClaims[0] &&
           (schoolIntroducedTitle(fragment.introducedClaims[0], goalNames) ?? titleOf(fragment.introducedClaims[0]))) ??
         (results.length || node.assertions.length ? titleOf((results.at(-1) ?? node.assertions.at(-1)!.claim) as Claim) : undefined);
       // The drawing and the fallback wording are those of the step the headline belongs to.
       const stage = oldOwner.get(headline?.evidence.app ?? block.applications.at(-1)!.id) ?? oldOwner.get(block.applications.at(-1)!.id)!;
-      const title = goal ?? stage.title,
+      // A title is read before the note that introduces a point: a title that names a point of this step defines it.
+      const namedIn = (text: string, id: string) =>
+        [...text.matchAll(/(?<!\p{L})((?:[A-Z][₀-₉]*)+)(?!\p{L})/gu)].some((run) =>
+          (run[1].match(/[A-Z][₀-₉]*/g) ?? ([] as string[])).includes(displayName(old.names[id])),
+        ) && !text.includes(`${displayName(old.names[id])} —`);
+      const placedTitle = fragment.introducedClaims[0] && schoolIntroducedTitle(fragment.introducedClaims[0], goalNames);
+      const defined = fragment.introducedPoints.flatMap((id, at) => {
+        if (!goal || goal === placedTitle || !namedIn(goal, id)) return [];
+        const clause = schoolIntroducedClause(fragment.introducedClaims[at], id, goalNames);
+        return clause ? [clause] : [];
+      });
+      const title = (goal && defined.length ? tr('{{0}}, где {{1}}', [goal, defined.join('; ')]) : goal) ?? stage.title,
         ordinal = (seenTitles.get(title) ?? 0) + 1;
       seenTitles.set(title, ordinal);
       const cues = retainedCues(stage.cues, available, old.names, proof);

@@ -20,7 +20,7 @@ afterEach(() => {
   host.remove();
 });
 
-it('keeps the collapsed answer complete and clears notation on hiding, replacement and exit', async () => {
+it('keeps answer content on the solution card while the remote preserves explicit reveal and return', async () => {
   const definitions = definitionFixture();
   const solution: Solution = {
     question: 'Fixture',
@@ -55,20 +55,24 @@ it('keeps the collapsed answer complete and clears notation on hiding, replaceme
       ),
     );
   };
-  const toggle = (): HTMLButtonElement | null => host.querySelector('.answer-definitions__toggle');
   await render();
-  expect(toggle()!.getAttribute('aria-expanded')).toBe('false');
-  await act(async () => toggle()!.click());
-  expect(host.querySelectorAll('.answer-definitions__row')).toHaveLength(12);
-  expect(dispatch).not.toHaveBeenCalled();
-  await render(state, { ...solution });
-  expect(toggle()!.getAttribute('aria-expanded')).toBe('false');
-  await render({ ...state, hideAnswer: true });
-  expect(toggle()).toBeNull();
-  await render();
-  expect(toggle()!.getAttribute('aria-expanded')).toBe('false');
+  expect(host.querySelector('[data-testid="strip-answer"]')).toBeNull();
+  expect(host.querySelector('.answer-definitions__toggle')).toBeNull();
+  const answer = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Скрыть ответ')!;
+  expect(answer).toBeDefined();
+  await act(async () => answer.click());
+  expect(dispatch).toHaveBeenCalledWith({ type: 'toggle-hide-answer' });
+  for (const next of [{ ...state, hideAnswer: true }, state, { ...state, walkthrough: null }]) {
+    await render(next as AppState);
+    expect(host.querySelector('[data-testid="strip-answer"]')).toBeNull();
+    expect(host.querySelector('.answer-definitions__toggle')).toBeNull();
+    const guidance = host.querySelector('.center-status__text')?.textContent;
+    if (next.walkthrough === null) expect(guidance).toContain('Решение готово — шаги и ответ в «Разборе решения»');
+    else expect(guidance).toContain('Разбор решения: шаг 0 из 0');
+  }
   await render(state, null);
-  expect(toggle()).toBeNull();
-  await render({ ...state, walkthrough: null });
-  expect(toggle()).toBeNull();
+  const expand = host.querySelector<HTMLButtonElement>('.step-remote__expand')!;
+  expect(expand).not.toBeNull();
+  await act(async () => expand.click());
+  expect(dispatch).toHaveBeenCalledWith({ type: 'set-walkthrough-view', view: 'card' });
 });

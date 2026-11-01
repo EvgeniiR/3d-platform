@@ -18,7 +18,6 @@ import type {
   RuleBinding,
   RuleSpec,
 } from '../claim/types';
-import type { MeasureRecipe } from '../measures/types';
 import type { RuleDemand } from '../planning/demandTypes';
 import { metricAffineLength } from '../rules/elementaryMetric';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
@@ -113,22 +112,4 @@ export function compileTetraDivisionLength(snapshot: ProofSnapshot, segment: Lin
   if (context.method !== 'synthetic') return { status: 'unsupported', reason: 'method' };
   const normalized = certifyTetraDivisionLength(snapshot, segment);
   return normalized.status === 'certified' ? reconstructTetraDivisionProof(snapshot, normalized.certificate, context) : normalized;
-}
-
-/** Explicit adapter for an ordinary competitor; default planning does not enroll this experiment. */
-export function tetraDivisionLengthRecipe(snapshot: ProofSnapshot, segment: LineRef, context: ProofContext): MeasureRecipe | null {
-  // Do not validate/rebuild unrelated source families at the adapter boundary.
-  if (snapshot.figure?.kind !== 'six-edge-tetrahedron') return null;
-  const compiled = compileTetraDivisionLength(snapshot, segment, context);
-  return compiled.status === 'compiled'
-    ? immutable({
-        id: 'measure.length.affine-gram',
-        argument: 'segment-metric',
-        auxiliaries: {},
-        planes: {},
-        witnesses: [],
-        ruleIds: TETRA_DIVISION_RULES.map((rule) => rule.id),
-        demands: compiled.result.demands,
-      })
-    : null;
 }

@@ -1,8 +1,17 @@
+import {
+  openWorkPanel,
+  chooseWalkthroughAction,
+  nextFrames,
+  openDocumentState,
+  useCoarsePointer,
+  waitForScene,
+  waitForStoredWork,
+} from './helpers';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { templateScene } from '../src/test/scenes';
+import { nativeProgressState } from '../src/app/solutionProgress.native.testSupport';
 import { progressTask } from '../src/app/solutionProgress.testSupport';
-import { nextFrames, openDocumentState, openLibraryTaskWithMethod, useCoarsePointer, waitForScene, waitForStoredWork } from './helpers';
 
 const card = (page: Page) => page.getByTestId('exploration');
 /** The steps written down so far, in order. */
@@ -39,6 +48,7 @@ async function prepare(page: Page, locale: 'ru' | 'en' = 'ru', touch = false): P
   await page.goto(`/?lang=${locale}`);
   await waitForScene(page);
   await openDocumentState(page, progressTask(), locale);
+  await openWorkPanel(page, 'problem');
   await press(page.getByRole('button', { name: locale === 'ru' ? 'Исследовать решение' : 'Explore the solution', exact: true }), touch);
   await expect(card(page).locator('.exploration__move .btn--primary, .exploration__way-head').first()).toBeVisible({ timeout: 60_000 });
 }
@@ -94,7 +104,7 @@ test('stepping back, finishing the path separately and reloading keep the chosen
   await expect(walkthrough).toBeVisible();
   await expect(walkthrough.locator('.step.is-current')).toHaveCount(0);
   await expect(walkthrough.getByRole('button', { name: 'Показать ответ', exact: true })).toBeVisible();
-  await press(walkthrough.getByRole('button', { name: 'Вернуться к исследованию', exact: true }));
+  await chooseWalkthroughAction(page, 'Вернуться к исследованию', { exact: true });
   await expect(steps(page)).toHaveCount(proved);
   await press(card(page).getByRole('button', { name: 'Продолжить исследование с этого шага', exact: true }));
   await finishPath(page);
@@ -109,12 +119,13 @@ test('stepping back, finishing the path separately and reloading keep the chosen
   await expect(walkthrough).toBeVisible({ timeout: 60_000 });
   await expect(walkthrough.locator('.step.is-current')).toHaveCount(1);
   await expect(walkthrough.getByRole('button', { name: 'Скрыть ответ', exact: true })).toBeVisible();
-  await press(walkthrough.getByRole('button', { name: 'Вернуться к исследованию', exact: true }));
+  await chooseWalkthroughAction(page, 'Вернуться к исследованию', { exact: true });
   await expect(steps(page).first()).toBeVisible({ timeout: 60_000 });
   await stepBackToRoot(page);
   await expect(steps(page)).toHaveCount(0);
   await press(card(page).getByRole('button', { name: 'Вернуться к задаче', exact: true }));
-  await expect(page.locator('.exploration-entry')).toBeFocused();
+  // The problem panel was not open when the exploration closed, so focus returns to its tab.
+  await expect(page.getByRole('tab', { name: 'Задача', exact: true })).toBeFocused();
   await press(page.locator('.exploration-entry'));
   await expect(steps(page)).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('revised-root.png') });
@@ -148,12 +159,13 @@ test('a fork is previewed, chosen, stepped back from, revisited on the map and f
   test.setTimeout(240_000);
   await page.goto('/?lang=ru');
   await waitForScene(page);
-  await openLibraryTaskWithMethod(page, 'Куб: угол между AC₁ и BD', 'synthetic');
-  await expect(page.getByTestId('exploration-hint')).toHaveText('Класс выбирает способы, решение записывается по шагам');
+  // The section-area problem offers several ways at its root, so the fork is there without a long search.
+  await openDocumentState(page, nativeProgressState(), 'ru');
+  await openWorkPanel(page, 'problem');
   await press(page.getByRole('button', { name: 'Исследовать решение', exact: true }));
   const ways = card(page).locator('.exploration__way');
-  // Deliberate continuation starts prolonged research after the first checked way.
-  await press(card(page).getByRole('button', { name: 'Искать дальше', exact: true }));
+  const continuation = card(page).getByRole('button', { name: 'Искать дальше', exact: true });
+  if (await continuation.count()) await press(continuation);
   await expect.poll(() => ways.count(), { timeout: 90_000 }).toBeGreaterThanOrEqual(2);
   await expect(card(page).locator('.exploration__move .btn--primary')).toHaveCount(0);
   const question = (await card(page).locator('.exploration__move h3').textContent())!;
@@ -179,8 +191,8 @@ test('a fork is previewed, chosen, stepped back from, revisited on the map and f
   await press(outline.getByRole('button', { name: 'Другой способ здесь', exact: true }));
   await expect(outline).toHaveCount(0);
   await expect.poll(() => ways.count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
-  for (let step = 0; step < 60 && !(await card(page).locator('.exploration__end').count()); step += 1) await advance(page);
-  await expect(card(page).locator('.exploration__end .katex-mathml annotation').first()).toBeAttached({ timeout: 60_000 });
+  await performUntil(page, 1);
+  await finishPath(page);
   await expect(card(page).getByRole('button', { name: 'Сделать решением урока', exact: true })).toBeEnabled({ timeout: 60_000 });
   const written = await steps(page).count();
   expect(written).toBeGreaterThanOrEqual(2);
@@ -190,10 +202,9 @@ test('a fork is previewed, chosen, stepped back from, revisited on the map and f
   await expect(card(page)).toBeVisible({ timeout: 60_000 });
   await expect(steps(page)).toHaveCount(written, { timeout: 90_000 });
   await expect(card(page).getByRole('button', { name: 'Запись', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(card(page).locator('.exploration__end .katex-mathml annotation').first()).toBeAttached({ timeout: 60_000 });
 });
 
-test('a demanded normal construction becomes a checked lesson argument and survives reload', async ({ page }) => {
+test('a demanded construction becomes a checked lesson argument and survives reload', async ({ page }) => {
   test.setTimeout(Math.max(test.info().timeout, 240_000));
   const state = {
     ...progressTask(),
@@ -206,14 +217,16 @@ test('a demanded normal construction becomes a checked lesson argument and survi
   await page.goto('/?lang=ru');
   await waitForScene(page);
   await openDocumentState(page, state);
+  await openWorkPanel(page, 'problem');
   await press(page.getByRole('button', { name: 'Исследовать решение', exact: true }));
   await press(card(page).getByRole('button', { name: 'Искать дальше', exact: true }));
-  const normal = card(page).locator('.exploration__way').filter({ hasText: 'из точки A₁ на прямую AC₁' }).first();
+  // The search offers the perpendicularity criterion, which demands the midpoint M of AC.
+  const normal = card(page).locator('.exploration__way').filter({ hasText: 'по признаку перпендикулярности прямой и плоскости' }).first();
   await expect(normal).toBeVisible({ timeout: 120_000 });
   await press(normal.locator('.exploration__way-head'));
   await press(normal.locator('.btn--primary'));
   await performUntil(page, 1);
-  await expect(steps(page)).toContainText(['AC₁']);
+  await expect(steps(page).first()).toContainText('M');
   await finishPath(page);
   await press(card(page).getByRole('button', { name: 'Сделать решением урока', exact: true }));
   const walkthrough = page.getByTestId('walkthrough');

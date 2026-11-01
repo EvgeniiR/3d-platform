@@ -57,6 +57,11 @@ export function schoolGoalTitle(claim: Claim, goalNames: GoalNames): string | un
     const planeNames = planes.map((id) => goalNames.plane(id));
     return planeNames.every((name): name is string => name !== undefined) ? phrase(planeNames) : fallback();
   };
+  /** A section is named by its vertices, so a plane through those same points needs no second name: the plane of BDA₁ is BDA₁. */
+  const planeOfCycle = (cycle: Cycle, plane: string): boolean => {
+    const tokens = (text: string) => (text.match(/\p{Lu}[₀-₉]*/gu) ?? []).sort().join();
+    return tokens(poly(cycle)) === tokens(plane);
+  };
   switch (claim.kind) {
     case 'regular-tetrahedron':
       return tr('тетраэдр {{0}} правильный', [poly(claim.vertices)]);
@@ -156,7 +161,10 @@ export function schoolGoalTitle(claim: Claim, goalNames: GoalNames): string | un
         );
       return named(
         [claim.plane],
-        ([plane]) => tr('граница сечения {{0}} плоскостью {{1}}', [poly(claim.cycle), plane]),
+        ([plane]) =>
+          planeOfCycle(claim.cycle, plane)
+            ? tr('граница сечения {{0}}', [poly(claim.cycle)])
+            : tr('граница сечения {{0}} плоскостью {{1}}', [poly(claim.cycle), plane]),
         () => tr('граница сечения {{0}}', [poly(claim.cycle)]),
       );
     case 'section-area-sq':
@@ -168,7 +176,10 @@ export function schoolGoalTitle(claim: Claim, goalNames: GoalNames): string | un
         );
       return named(
         [claim.plane],
-        ([plane]) => tr('площадь сечения {{0}} плоскостью {{1}}', [poly(claim.cycle), plane]),
+        ([plane]) =>
+          planeOfCycle(claim.cycle, plane)
+            ? tr('площадь сечения {{0}}', [poly(claim.cycle)])
+            : tr('площадь сечения {{0}} плоскостью {{1}}', [poly(claim.cycle), plane]),
         () => tr('площадь сечения {{0}}', [poly(claim.cycle)]),
       );
     case 'section-kind':
@@ -180,7 +191,10 @@ export function schoolGoalTitle(claim: Claim, goalNames: GoalNames): string | un
         );
       return named(
         [claim.plane],
-        ([plane]) => tr('вид сечения {{0}} плоскостью {{1}}', [poly(claim.cycle), plane]),
+        ([plane]) =>
+          planeOfCycle(claim.cycle, plane)
+            ? tr('вид сечения {{0}}', [poly(claim.cycle)])
+            : tr('вид сечения {{0}} плоскостью {{1}}', [poly(claim.cycle), plane]),
         () => tr('вид сечения {{0}}', [poly(claim.cycle)]),
       );
     case 'angle': {
@@ -284,7 +298,7 @@ export function schoolGoalTitle(claim: Claim, goalNames: GoalNames): string | un
         () => tr('прямая {{0}} лежит в данной плоскости', [line(claim.line)]),
       );
     case 'orthogonal-directions':
-      return tr('{{0}} ⟂ {{1}}', [line(claim.first), line(claim.second)]);
+      return tr('прямые {{0}} и {{1}} перпендикулярны', [line(claim.first), line(claim.second)]);
     case 'line-perp-plane':
       return named(
         [claim.plane],
@@ -812,48 +826,64 @@ export function schoolConstructionTitle(claim: Claim, point: string, goalNames: 
   }
 }
 
+/** What an introduced point is, as a noun phrase («середина отрезка AB»); undefined for a point that is only marked. */
+function introducedPhrase(claim: Claim, goalNames: GoalNames): string | undefined {
+  const names = goalNames.points;
+  const line = (l: LineRef): string => names(l);
+  switch (claim.kind) {
+    case 'division':
+      return radEq(claim.t, radFromRat(rat(1, 2))) ? tr('середина отрезка {{0}}', [names([claim.a, claim.b])]) : undefined;
+    case 'line-position':
+      return claim.value === 'intersecting' ? tr('точка пересечения прямых {{0}} и {{1}}', [line(claim.first), line(claim.second)]) : undefined;
+    case 'polygon-centre':
+      return tr('центр многоугольника {{0}}', [names(claim.cycle)]);
+    case 'parallelogram-centre':
+      return tr('центр параллелограмма {{0}}', [names(claim.cycle)]);
+    case 'centre':
+      return tr('центр квадрата {{0}}', [names(claim.square)]);
+    case 'triangle-centroid':
+      return tr('точка пересечения медиан треугольника {{0}}', [names(claim.triangle)]);
+    case 'foot-line':
+      return tr('основание перпендикуляра, опущенного из точки {{0}} на прямую {{1}}', [names([claim.point]), line(claim.line)]);
+    case 'foot-plane': {
+      const plane = goalNames.plane(claim.plane);
+      return plane
+        ? tr('основание перпендикуляра, опущенного из точки {{0}} на плоскость {{1}}', [names([claim.point]), plane])
+        : tr('основание перпендикуляра, опущенного из точки {{0}} на плоскость', [names([claim.point])]);
+    }
+    default:
+      return undefined;
+  }
+}
+
 /** The sentence that introduces an auxiliary point in the note of the step that defines it, as a teacher says it. */
 export function schoolIntroduction(claim: Claim, point: string, goalNames: GoalNames): string {
   const names = goalNames.points;
-  const line = (l: LineRef): string => names(l);
   const p = names([point]);
-  const be = (phrase: string) => tr('Пусть {{0}} — {{1}}.', [p, phrase]);
+  const phrase = introducedPhrase(claim, goalNames);
+  if (phrase) return tr('Пусть {{0}} — {{1}}.', [p, phrase]);
   switch (claim.kind) {
     case 'division':
-      return radEq(claim.t, radFromRat(rat(1, 2)))
-        ? be(tr('середина отрезка {{0}}', [names([claim.a, claim.b])]))
-        : tr('Отметим точку {{0}} на отрезке {{1}}.', [p, names([claim.a, claim.b])]);
+      return tr('Отметим точку {{0}} на отрезке {{1}}.', [p, names([claim.a, claim.b])]);
     case 'on-line':
-      return tr('Отметим точку {{0}} на прямой {{1}}.', [p, line(claim.line)]);
+      return tr('Отметим точку {{0}} на прямой {{1}}.', [p, names(claim.line)]);
     case 'in-plane': {
       const plane = goalNames.plane(claim.plane);
       return plane ? tr('Отметим точку {{0}} в плоскости {{1}}.', [p, plane]) : tr('Отметим точку {{0}}.', [p]);
     }
-    case 'line-position':
-      return claim.value === 'intersecting'
-        ? be(tr('точка пересечения прямых {{0}} и {{1}}', [line(claim.first), line(claim.second)]))
-        : tr('Отметим точку {{0}}.', [p]);
-    case 'polygon-centre':
-      return be(tr('центр многоугольника {{0}}', [names(claim.cycle)]));
-    case 'parallelogram-centre':
-      return be(tr('центр параллелограмма {{0}}', [names(claim.cycle)]));
-    case 'centre':
-      return be(tr('центр квадрата {{0}}', [names(claim.square)]));
-    case 'triangle-centroid':
-      return be(tr('точка пересечения медиан треугольника {{0}}', [names(claim.triangle)]));
-    case 'foot-line':
-      return be(tr('основание перпендикуляра, опущенного из точки {{0}} на прямую {{1}}', [names([claim.point]), line(claim.line)]));
-    case 'foot-plane': {
-      const plane = goalNames.plane(claim.plane);
-      return be(
-        plane
-          ? tr('основание перпендикуляра, опущенного из точки {{0}} на плоскость {{1}}', [names([claim.point]), plane])
-          : tr('основание перпендикуляра, опущенного из точки {{0}} на плоскость', [names([claim.point])]),
-      );
-    }
     default:
       return tr('Отметим точку {{0}}.', [p]);
   }
+}
+
+/**
+ * The clause that defines a point where a title already names it: «B₁M, где M — середина отрезка CC₁». A title is read before
+ * the note that introduces the point, so a title that uses a new point carries its definition.
+ */
+export function schoolIntroducedClause(claim: Claim, point: string, goalNames: GoalNames): string | undefined {
+  const phrase = introducedPhrase(claim, goalNames);
+  if (phrase) return tr('{{0}} — {{1}}', [goalNames.points([point]), phrase]);
+  return schoolIntroducedTitle(claim, goalNames);
 }
 
 /** The title of a step that only puts a point on the board: its place, not a restated incidence. */

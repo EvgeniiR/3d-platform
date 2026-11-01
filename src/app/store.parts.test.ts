@@ -34,7 +34,7 @@ describe('ordered public volume targets', () => {
     // The ratio has the coordinate and the geometric argument: the method already chosen stays.
     expect(state.solutionMethod).toBe(initial.solutionMethod);
     expect(KIND_METHODS['volume-ratio']).toContain(state.solutionMethod);
-    expect(state.activeSlot).toBeNull();
+    expect(state.activeSlot).toBe('numerator');
     expect(targetFieldValue(state, first)).toBe('');
     expect(targetFieldValue(state, second)).toBe('figure');
     expect(taskIsReady(state)).toBe(false);

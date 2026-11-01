@@ -1,6 +1,16 @@
+import {
+  chooseWalkthroughAction,
+  openWorkPanel,
+  fillTaskField,
+  exitWalkthrough,
+  nextFrames,
+  openTaskFields,
+  openWalkthrough,
+  walkthroughCard,
+  waitForScene,
+} from './helpers';
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { exitWalkthrough, nextFrames, openTaskFields, openWalkthrough, walkthroughCard, waitForScene } from './helpers';
 
 /**
  * The step remote of the folded walkthrough (G1): with the card put away, the bottom strip
@@ -14,20 +24,16 @@ const caption = (page: Page): Locator => page.getByTestId('step-caption');
 
 async function fillAngleLines(page: Page): Promise<void> {
   await openTaskFields(page);
-  const first = page.getByLabel('Добавить точку: Первая прямая');
-  await first.selectOption({ label: 'A' });
-  await first.selectOption({ label: 'B' });
-  const second = page.getByLabel('Добавить точку: Вторая прямая');
-  await second.selectOption({ label: 'A' });
-  await second.selectOption({ label: 'C' });
+  await fillTaskField(page, 'Первая прямая', ['A', 'B']);
+  await fillTaskField(page, 'Вторая прямая', ['A', 'C']);
 }
 
 /** The walkthrough opened over the solved task and the card folded: the remote is in the strip. */
 async function fold(page: Page): Promise<void> {
   await fillAngleLines(page);
   await openWalkthrough(page);
-  await walkthroughCard(page).getByRole('button', { name: 'Свернуть', exact: true }).click();
-  await expect(walkthroughCard(page)).toHaveCount(0);
+  await chooseWalkthroughAction(page, 'Свернуть', { exact: true });
+  await expect(walkthroughCard(page)).toBeHidden();
   await expect(remote(page)).toBeVisible();
   await nextFrames(page);
 }
@@ -37,7 +43,7 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-test('the strip steps through the solution and shows the answer with the card folded', async ({ page }) => {
+test('the strip steps through the solution and opens Solution for deliberate answer disclosure', async ({ page }) => {
   await fold(page);
 
   // Nothing revealed yet: no caption, and the answer is not in the strip.
@@ -64,14 +70,18 @@ test('the strip steps through the solution and shows the answer with the card fo
   await expect(caption(page).locator('.step-caption__title')).toHaveText(first);
   await remote(page).getByRole('button', { name: 'Следующий шаг', exact: true }).click();
 
-  // The answer is written in the strip itself, and the same button takes it back.
-  await remote(page).getByRole('button', { name: 'Показать ответ', exact: true }).click();
-  await expect(page.getByTestId('strip-answer')).toBeVisible();
-  await remote(page).getByRole('button', { name: 'Скрыть ответ', exact: true }).click();
+  // The compact remote never discloses an answer; the named return opens its full-size controls.
+  await expect(remote(page).getByRole('button', { name: 'Показать ответ', exact: true })).toHaveCount(0);
   await expect(page.getByTestId('strip-answer')).toHaveCount(0);
-
-  // The same state the card reads: unfolded, its counter agrees.
   await remote(page).getByRole('button', { name: 'Развернуть разбор', exact: true }).click();
+  await walkthroughCard(page).getByRole('button', { name: 'Показать ответ', exact: true }).click();
+  await expect(walkthroughCard(page).locator('.answer__value')).toBeVisible();
+  await openWorkPanel(page, 'construction');
+  await expect(page.getByTestId('strip-answer')).toHaveCount(0);
+  await remote(page).getByRole('button', { name: 'Развернуть разбор', exact: true }).click();
+  await expect(walkthroughCard(page).locator('.answer__value')).toBeVisible();
+  await walkthroughCard(page).getByRole('button', { name: 'Скрыть ответ', exact: true }).click();
+  await expect(walkthroughCard(page).locator('.answer__value')).toHaveCount(0);
   await expect(walkthroughCard(page).locator('.walkthrough__counter')).toHaveText(/^Шаг 2 из \d+$/);
 });
 
@@ -132,7 +142,7 @@ test('the strip controls are at least 40 px and the caption is large', async ({ 
   expect(size).toBeGreaterThanOrEqual(28);
 });
 
-test('the remote carries the way back to the card and the way out of the walkthrough', async ({ page }) => {
+test('the remote returns to Solution and its visible exit returns to Problem', async ({ page }) => {
   await fold(page);
   await remote(page).getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
   await expect(caption(page)).toBeVisible();
@@ -143,7 +153,7 @@ test('the remote carries the way back to the card and the way out of the walkthr
   await expect(caption(page)).toHaveCount(0);
 
   // Folded again and left from the strip: the problem column is back, the steps stay where they stood.
-  await walkthroughCard(page).getByRole('button', { name: 'Свернуть', exact: true }).click();
+  await chooseWalkthroughAction(page, 'Свернуть', { exact: true });
   await exitWalkthrough(page);
   await expect(remote(page)).toHaveCount(0);
   await expect(caption(page)).toHaveCount(0);

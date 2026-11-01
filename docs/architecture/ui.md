@@ -7,8 +7,7 @@ The interface: the composition root, emphasis, the construction column, selectio
 The primary scenario is a teacher at a PC; the second is an interactive whiteboard, where significant
 actions need neither keyboard nor hover and targets are large. The interface speaks domain terms; an
 internal model distinction becomes a user-facing action only where a correct geometric operation stands
-behind it. The "Problem" column poses the task (what is sought, statement, canonical data, method) and
-always stays the authoring form; walkthrough and guided exploration explain the current task in mutually exclusive cards beside the live drawing (D-099).
+behind it. The "Problem" tab leads with the statement, with canonical data behind an explicit edit action (open automatically for incomplete questions) and compact operand rows that expand without clearing their values; walkthrough and guided exploration explain the current task in mutually exclusive cards in the Solution tab beside the live drawing (D-099).
 Guided exploration exposes mathematical proof replacement explicitly and shows the current argument in
 dependency order, with valid unused steps and superseded arguments in separate disclosures.
 
@@ -16,7 +15,7 @@ dependency order, with valid unused steps and superseded arguments in separate d
 and wires the rest; each concern has its own module and the workspace passes them values and setters. Persistence is
 `useDocumentSession` (its windows are `DocumentDialogs`, its notices `WorkspaceNotices`); selection, the object menu and the
 sketch selection are `useSelectionState`, `useObjectInteraction` and `useSketchSelection`; the keyboard is
-`useWorkspaceKeys`; the columns are `useShellLayout`; `drawingPicks.ts` says what a press on each drawing means. What is
+`useWorkspaceKeys`; panel navigation is `useShellLayout`; `drawingPicks.ts` says what a press on each drawing means. What is
 drawn is derived in `src/app/workspaceView/`: pure builders (the render model, the net sheet and fold plan, the projection,
 hover previews, cues, the centre layout, the status strip's precedence and the capture bar) with thin hooks that run them
 under `useMemo`, so the rules are tested without React. `CenterTabs`, `CenterStatus` and `ObjectContextMenu` are the
@@ -38,14 +37,7 @@ per section (local state, never persisted, never hover). What stays on screen: w
 refused, empty-state guidance, a status or result, the one instruction of an active mode, a warning about
 data loss, a number format.
 
-**The left column ("Construction")** has one named route state `overview | editor | add` (workspace state in
-`App`, so Escape and entering the walkthrough can send it home). Exactly one route shows, a selection overlays
-the current route without replacing it, and every back control names its destination. The column is `src/ui/figure/`: `FigurePanel.tsx` only chooses between the route and the inspector, and the rows of the objects list come from `src/app/catalogGroups.ts`. Ownership is split once:
-the editor owns the figure itself (template, sizes, vertices), the overview's object list and the inspector
-own scene objects, and no object is editable from two places by different means. The figure editor commits
-only a valid subset: invalid syntax or a nonpositive length attaches to its field, a remembered draft always
-wins, a refused draft is never described by the overview, and changing the definition is one undoable edit
-(one shared preflight serves the loss confirmation and the reducer; family-owned derivations carry a figure across a definition change using exact predicates).
+**Construction** retains its overview, figure editor and add-form routes while an inspector is open; one inspector header owns its selected title and searchable navigator, which reads the same object catalogue and semantic selection as the drawing; compact subroute figure identity leaves full dimensions in the overview and editor. The figure editor owns the figure, while the catalogue and inspector own its constructions; a secondary polyhedron's face inspector offers guarded measurements and owner navigation, with alternative coplanar owners and the body's face list behind disclosures; result-first Add forms keep their own operands and submit, and active contextual operations share drawing and name-based operand collection; invalid drafts keep the last valid drawing, and rebuilding remains one undoable edit.
 
 **Selection** is one transient ordered `SceneObjectSelections` of at most three (`MAX_SELECTED_OBJECTS`) (a
 cutting plane is named by three points and nothing takes four), the only selection state there is (D-082),
@@ -60,7 +52,7 @@ inspector and the context menu, which draws the entries marked for it in the sam
 "Properties…" (the menu is derived, never picked). Each action carries its removal question, so dependants are
 asked about in one voice from the inspector button, the menu and the Delete key; destructive entries sit last
 behind a separator. `ObjectAction.group` (mathematical categories) changes presentation only. Measurements,
-names, definition cards and the colour palette are not actions; thickness is (one press, one result).
+names, definition cards and the colour palette are not actions; thickness is (one press, one result), and a current-style summary opens appearance and visibility controls after the mathematical commands.
 The hide/show action is shared by the list and the catalogue eye. "View this face / from this vertex" are ordinary
 store actions on the projection base; "Make this the front face" is a `turn` effect (camera only, no undo step,
 only where the 3D scene is on screen). A transient "Repeat: …" accelerator copies only a semantic kind
@@ -82,8 +74,7 @@ exception that takes the press whatever was asked, a click that cannot be taken 
 changes nothing (at a board a slip of the finger is ordinary), a right press names an object too, and the
 capture is exclusive with task-slot and statement captures. The last object runs the construction as one
 history step; a refusal keeps the objects and says the same sentence the disabled inspector button shows
-(D-069). A successful construction is recorded in transient `AppState.created` and selected so its own
-actions are at hand; the handover does not replace an open add form or editor.
+(D-069). Successful constructions expose transient `AppState.created`; the drawing hands it to selection, while Add names the live result with explicit inspection and retains its form.
 
 A line in a definition may be "through a point parallel to a line": `cross-plane` and `cross-lines` take either
 the second end or a direction `along: [S, C]` (exactly one), which is how parallels and projections along a
@@ -105,9 +96,8 @@ selection, overview); in a text field it belongs to the field. A click on nothin
 pick over every kind also misses, and cancels nothing started. Delete/Backspace take the object's `danger`
 action from the list. One question (`keyBelongsElsewhere` in `src/app/workspaceKeys.ts`, which also holds the Escape ladder and the Delete
 target as pure decisions) decides which presses belong to the drawing (text field, modal, open menu, drag in progress). Keys `1`–`4` are the rail's tools (`1`–`9` on Sketch) by
-physical position (`event.code`) in rail order, `F` fits; Space is bound to nothing. Waiting
-for task data is started by the user, never by the app. Entering the walkthrough neutralizes the workspace
-(tool Select, pending construction settled, every capture, menu and selection cancelled, column folded) and
+physical position (`event.code`) in rail order, `F` fits; Space is bound to nothing. An explicit task-data request continues through incomplete canonical fields in specification order, including body targets and semantic defaults; drawing/name input preference stays transient, and cancel or history ends the request. Entering the walkthrough neutralizes the workspace
+(tool Select, pending construction settled, every capture, menu and selection cancelled, Solution tab opened) and
 refuses nothing afterwards.
 
 **What just went is said under the drawing**: `state.message` is `AppMessage { text, undo? }`, one channel;
@@ -138,10 +128,10 @@ edit cannot silently break an inscribed solid, and a figure warning names the ve
 state, global Undo/Redo, then Share, Help and "More ▾" (one disclosure, not an ARIA menu, since it holds a select
 and a segmented control; it carries the device settings, language and theme). Targets are at least 40 px (48 px
 with a coarse pointer). Save keeps its label and position, and only meaningful work awaiting an explicit save
-gets the accent. At up to 600 px, or 1000 px with a coarse pointer, Save, Share, Undo/Redo and Help move into
+gets the accent. At up to 1279 px, the compact bar keeps Save visible while Share, Undo/Redo and Help move into
 "More ▾"; Escape closes it and restores focus, modal commands first focus the persistent trigger, and error rows
-wrap instead of clamping. The "View" list is a `Popover` portaled inside the app (above drawers, below modal
-confirmations) so guided target discovery and theme inheritance work.
+wrap instead of clamping. The drawing header holds representation tabs, figure fitting, notes and View; step-disclosure preferences sit under View → More settings → Solution. The "View" list is a `Popover`
+portaled inside the app (above drawers, below modal confirmations) so guided target discovery and theme inheritance work.
 
 ## Text and readability
 
@@ -192,22 +182,7 @@ the walkthrough card reads the same step through `--walkthrough-scale`.
 
 ## Layout
 
-Layout has two independent axes, and they never share a media query.
-
-- **The centre split** is a container query on the canvas width inside the centre column, not on the window:
-  a collapsed side column changes the available width at the same window size, and the 96 px tool rail
-  (sized by its longest label word, which cannot wrap) takes width that has nothing to do with whether two
-  drawings fit side by side. They stand side by side while each has the measured minimum (390 px), otherwise
-  they stack; at phone width the figure yields its place to the selected flat drawing while the saved
-  "figure alongside" setting is unchanged. A companion drawing that cannot exist is removed from the split
-  and its exact refusal is overlaid on the 3D scene instead of an empty half panel.
-- **The shell** is resolved by the window. Column widths are variables, not a layout per combination of
-  collapsed columns. Below 1400 px the centre stays in place and the side columns become mutually exclusive
-  slide-out drawers that stay in the tree (scroll position and the WebGL context survive). A closed column is
-  `inert`; focus inside a column as it closes moves in the same commit to the control that brings it back;
-  a focus scheduled for a column that opens must wait for the commit that opens it. A drawer overlays the
-  drawing without resizing its canvas or camera; from 760 px both drawers start below the full-width drawing
-  header, below 760 px the phone's full overlay policy applies.
+`useShellLayout` owns one permanent right-hand work panel with Construction, Problem and an explanation's Solution tab; ordinary selection never changes its reading tab, explicit navigation preserves compatible captures, and editing another intent cancels them. The panel stands beside the drawing from 900 px and below it on narrower screens; inactive bodies are inert, and the Construction frame keeps the current explanation step visible above its scrolling inspector. A Library corner joins the left tool rail and the representation tabs above the scene, each occupying its own layout area; the fixed status strip owns selection actions, and paired representations follow their drawing container's width.
 
 **Layers.** What sits above the drawing obeys one scale of `--z-*` variables; the scene writes a `z-index` on
 every vertex label by camera distance, so the label layer needs its own stacking context to keep those numbers
@@ -221,12 +196,7 @@ the drawing and takes no presses except its "Stop selecting" (a swallowed press 
 unreachable); standing it in the layout would shift the drawing under the aiming hand. Appearing content must
 never resize the canvas during an interaction, because a refit would move the point under the pointer.
 
-**The width of "Problem"** is a device preference (`src/app/panelWidth.ts`, `localStorage`, never the
-document): `PanelResizeHandle` (an ARIA `separator`) sets `--task-width`, which feeds the column and drawer
-variables and the right drawer inset, so every consumer sees the same two numbers. The column and the drawer
-remember separately (one covers the drawing, the other takes room from it); limits are applied where the width
-is read, so a window that shrinks and grows returns the panel to the stored choice. A drag moves only the
-variable and commits once; afterwards the scene refits only an untouched automatic frame.
+**Panel width** is a device preference (`src/app/panelWidth.ts`), never lesson state; one numeric width supplies the rendered authoring panel, accessible separator and pointer drag, and Solution remembers a separate reading width through the same resizing path.
 
 **Fitting a flat drawing** ("fit" on the net and projection) is computed in screen points, with
 labels, leaving room for the buttons only when the drawing runs into them, and in the strip a drawer leaves. Two
@@ -236,23 +206,14 @@ snap); labels and buttons only constrain the size, with room reserved on both si
 measured once per drawing at a frame known in advance, because the bounding box of `<text>` is not scale-invariant and
 re-measuring would give a slightly different frame on every "fit".
 
-**The vertical layout** reserves height for exactly two fixed strips; everything else lives in the side rail or
-overlays the canvas. The vertical rail is identical in every workspace state (the walkthrough included) and
-every icon carries a label, since a board has no tooltip. The centre header combines the drawing tabs with
-"Annotations" and "View ▾" (`src/ui/ViewMenu.tsx`: camera views, quick looks, label switches and drawing size,
-rarely changed switches behind "More settings"); the View panel is a non-modal disclosure with a logical keyboard
-route, not a focus trap. The bottom strip carries only the current mode, exactly the next action, the capture
-bar, undo notices and, with the walkthrough collapsed, the step remote; snapping hints, drag direction and
-coordinate entry are overlays above the canvas. The strip also carries the way back from a loss ("Undo" beside a
-removal notice, "Reset" beside a broken figure, which undoes the whole editing session of vertex moves), in every
-state of the workspace, because a board has no Ctrl+Z. The header has explicit tiers (one row above 1700 px, two rows to 1001 px, stacked to 601 px with a fine pointer, narrow disclosure below); a solid accent belongs only to the active tool and to meaningful work awaiting Save.
+**Drawing continuity.** Tabs and inspectors stay mounted; navigation never remounts the canvas or resets a manual camera. Captures and undo notices use the fixed status strip, while the hidden explanation keeps its focused step and cues and offers its existing remote when the teacher visits Construction.
 
 **Labels.** DOM labels in the 3D scene are laid out after projection in screen coordinates, in priority order:
 vertices, the selected object's size, solution-cue labels, axis letters; when room is tight a coordinate row
 disappears before a point name. Crowded labels search rings around their anchor and keep a still-valid offset
 through small camera moves; an off-camera anchor does not take its cue label off-canvas. Visible control wording
 is also the accessible name (an `aria-label` may clarify a symbol but must contain the visible label).
-The projection lays out its names, heights, lengths and angle texts by the same solver (`projectionLabels.ts`), with its dots and right-angle marks as obstacles: each word keeps its usual place until it collides.
+The net and projection place names, measurements and solution cues through `projectionLabels.ts`, which normalizes drawing units for the shared screen-space solver, includes painted halos in label bounds, avoids point and right-angle marks, and ties displaced labels to their content with leaders.
 
 ## Density and touch targets
 

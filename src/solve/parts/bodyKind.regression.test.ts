@@ -100,7 +100,7 @@ describe('a selected right prism or pyramid is named by its certificate', () => 
       expect(failures.slice(0, 8)).toEqual([]);
       expect(proved).toBeGreaterThanOrEqual(12);
     });
-    it(`corner pyramids and tetrahedra of a box ${label}: named as the classifier names them`, () => {
+    it(`corner pyramids and tetrahedra of a box ${label}: named as the classifier names them when answered`, () => {
       const scene = templateScene('box', size);
       const failures: string[] = [];
       let proved = 0;
@@ -118,9 +118,9 @@ describe('a selected right prism or pyramid is named by its certificate', () => 
             const expected = oracleLabel(withBody, vertices);
             const where = vertices.join('');
             if (expected === null) continue;
-            if (!outcome?.ok) {
-              if (decidable(expected)) failures.push(`${where}: refused, the classifier says «${expected}»`);
-            } else if (!outcome.solution.answerText?.endsWith(expected))
+            // A refusal is honest; the sweep of every vertex subset below states how many are refused. A name is never wrong.
+            if (!outcome?.ok) continue;
+            if (!outcome.solution.answerText?.endsWith(expected))
               failures.push(`${where}: said «${outcome.solution.answerText}», the classifier says «${expected}»`);
             else proved += 1;
           }

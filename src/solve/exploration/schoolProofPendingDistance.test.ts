@@ -119,19 +119,3 @@ it('refuses a source mismatch instead of admitting its unanswered target', () =>
   control.quickPaused = true;
   expect(createSolutionExploration(request)).toEqual({ status: 'unsupported', reason: 'input' });
 });
-
-it('retains source-admitted target metadata before a generation cursor emits its first plan', async () => {
-  const { createGenerationSession } = await import('../planning/generationSession');
-  const { preparePointLine } = await import('../pointLine/prepare');
-  const generation = createGenerationSession();
-  generation.beginSlice(1);
-  const input = {
-    ...assembleSolveInput({ scene: templateScene('cube', { a: '4' }), slots: { point: ['A'], line: ['B', 'D'] } }),
-    method: 'synthetic' as const,
-  };
-  const prepared = withCompetitionScope({ id: 'pending-generation-source', generation }, () => preparePointLine(input));
-  expect(prepared.status).toBe('outside-framework');
-  if (prepared.status !== 'outside-framework') throw Error('Expected a not-yet-emitted generation prefix');
-  expect(prepared.pending?.question).toEqual({ kind: 'distance-point-line', point: 'A', line: ['B', 'D'] });
-  expect(prepared.pending?.snapshot.points.A.origin).toBe('given');
-});

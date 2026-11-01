@@ -224,7 +224,7 @@ function bodyKindOf(scene: Scene, bodyId: string): SceneBody['kind'] {
 }
 
 export function inspectSection(ctx: InspectorContext, selection: Extract<SceneObjectSelection, { kind: 'section' }>): ReactNode {
-  const { props, scene, main, appearance, removals, title, shell, unavailable } = ctx;
+  const { props, scene, main, furtherActions, appearance, removals, title, shell, unavailable } = ctx;
   const { state, dispatch } = props;
   const section = scene.sections.find((candidate) => candidate.id === selection.id);
   const resolved = props.sections.find((candidate) => candidate.id === selection.id);
@@ -278,6 +278,7 @@ export function inspectSection(ctx: InspectorContext, selection: Extract<SceneOb
         <Callout kind="info">{resolved.geometry.note}</Callout>
       ) : null}
       {main}
+      {furtherActions}
       {appearance(
         <ObjectStyleEditor
           current={section.color ?? 'default'}

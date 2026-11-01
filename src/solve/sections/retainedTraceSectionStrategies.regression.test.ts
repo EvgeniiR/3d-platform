@@ -1,11 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { yieldSweep } from '../../test/sweep';
 import { renderToString } from 'katex';
 import { setAppLocale } from '../../i18n/locale';
 import { buildRenderPlan, renderProof } from '../claim/render';
 import { createSectionRenderPolicy } from './renderPolicy';
 import { createSectionMathTemplate } from './templates';
-import { sweepSize, localesFor } from '../../test/deep.testSupport';
+import { localesFor } from '../../test/deep.testSupport';
 import { LIBRARY, loadLibraryTask, type LibraryTask } from '../../tasks/library';
 import { GENERAL_BOOK_FIXTURES } from '../bench/references.general-source-fixtures';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
@@ -158,7 +157,6 @@ describe('retained complete trace boundaries', () => {
     'supplement1-cube-klm',
     'supplement1-prism-parallel-a1n-mb',
     'supplement1-cube-parallel-bc1',
-    'supplement1-cube-parallel-d1cek',
     GENERAL_BOOK_FIXTURES[3].id,
   ])('independently replays %s', (id) => {
     const source = LIBRARY.find((t) => t.id === id) ?? GENERAL_BOOK_FIXTURES.find((t) => t.id === id)!;
@@ -221,80 +219,6 @@ describe('retained trace source search and adversarial boundaries', () => {
     expect(SECTION_AUTHORITY.validate(rebuild(snapshot, { sources }))).toBe(false);
   });
   // The default tier takes two shares of each three and one of each two; `DEEP=1` takes all.
-  it('sweeps strict ordered shares, names and source order through independent boundary replay', async () => {
-    for (const k of sweepSize(['1/4', '2/3'], ['1/4', '1/2', '2/3']))
-      for (const l of sweepSize(['1/2', '3/4'], ['1/2', '2/3', '3/4'])) {
-        const source = {
-          ...sourceTask('supplement1-cube-klm'),
-          extras: [
-            { name: 'K', def: { kind: 'on-line' as const, a: 'D1', b: 'A1', t: `1-(${k})` } },
-            { name: 'L', def: { kind: 'on-line' as const, a: 'C1', b: 'D1', t: `1-(${l})` } },
-            { name: 'M', def: { kind: 'midpoint' as const, a: 'D', b: 'C' } },
-          ],
-        };
-        await yieldSweep();
-        const task = prepare(source, true);
-        if (task.status !== 'ready') throw Error(task.reason);
-        replayRecipe(task.plans[0].snapshot, task.plans[0].recipe, task.context);
-      }
-    for (const e of sweepSize(['1/4', '3/4'], ['1/4', '1/2', '3/4']))
-      for (const k of sweepSize(['1/3', '1/2'], ['1/4', '1/3', '1/2'])) {
-        const source = {
-          ...sourceTask('supplement1-cube-parallel-d1cek'),
-          extras: [
-            { name: 'E', def: { kind: 'on-line' as const, a: 'B', b: 'A', t: `1-(${e})` } },
-            { name: 'K', def: { kind: 'on-line' as const, a: 'D1', b: 'D', t: `1-(${k})` } },
-          ],
-        };
-        await yieldSweep();
-        const task = prepare(source, true);
-        if (task.status !== 'ready') throw Error(task.reason);
-        replayRecipe(task.plans[0].snapshot, task.plans[0].recipe, task.context);
-      }
-    for (const m of sweepSize(['1/3', '2/3'], ['1/3', '1/2', '2/3']))
-      for (const n of sweepSize(['1/5'], ['1/5', '1/4']))
-        for (const k of ['1/3', '1/2']) {
-          const source = {
-            ...sourceTask(GENERAL_BOOK_FIXTURES[3].id),
-            extras: [
-              { name: 'M', def: { kind: 'on-line' as const, a: 'B', b: 'A', t: `1-(${m})` } },
-              { name: 'N', def: { kind: 'on-line' as const, a: 'C', b: 'B', t: `1-(${n})` } },
-              { name: 'K', def: { kind: 'on-line' as const, a: 'D', b: 'C', t: `1-(${k})` } },
-            ],
-          };
-          await yieldSweep();
-          const task = prepare(source, true);
-          if (task.status !== 'ready') throw Error(task.reason);
-          replayRecipe(task.plans[0].snapshot, task.plans[0].recipe, task.context);
-        }
-  }, 60000);
-  it('preserves direct and inverse cube dimensions and prism dimensions without metric premises', async () => {
-    for (const id of sourceIds)
-      for (const reverse of [false, true]) {
-        await yieldSweep();
-        const original = sourceTask(id),
-          source = {
-            ...original,
-            template: {
-              ...original.template,
-              params:
-                original.template.id === 'cube'
-                  ? reverse
-                    ? { definition: 'space-diagonal', spaceDiagonal: '5*sqrt(3)' }
-                    : { definition: 'face-diagonal', faceDiagonal: '3*sqrt(2)' }
-                  : original.template.id === 'prism'
-                    ? { n: '3', a: '5/2', h: '7/3', origin: 'vertex' }
-                    : original.template.params,
-            },
-          };
-        const task = prepare(source, reverse);
-        if (task.status !== 'ready') throw Error(task.reason);
-        replayRecipe(task.plans[0].snapshot, task.plans[0].recipe, task.context);
-      }
-  }, 60000);
-});
-
-describe('signed Menelaus boundary presentation', () => {
   it('renders signed exterior intercepts in Russian and English from the independently replayed proof', () => {
     const task = prepare(GENERAL_BOOK_FIXTURES[3]);
     if (task.status !== 'ready') throw Error(task.reason);

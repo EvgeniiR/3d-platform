@@ -1,3 +1,4 @@
+import { appLocale } from '../i18n/locale';
 import { tr } from '../i18n/messages';
 import {
   statementReferenceNode,
@@ -572,7 +573,10 @@ export function resolveStatementReference(
       const valid = field !== undefined && ids.length === field.count && found.length === ids.length;
       const broken = field === undefined || found.length !== ids.length;
       return {
-        text: found.length > 0 ? found.map((point) => displayName(point.name)).join('') : tr('объект не выбран'),
+        text:
+          found.length > 0 && (valid || broken)
+            ? found.map((point) => displayName(point.name)).join('')
+            : (field?.label.toLocaleLowerCase(appLocale()) ?? tr('объект не выбран')),
         label: field
           ? `${field.label}: ${valid ? found.map((point) => displayName(point.name)).join('') : tr('не заполнено')}`
           : tr('Поле задачи больше не существует'),

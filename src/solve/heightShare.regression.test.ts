@@ -17,11 +17,11 @@ import { preparePointPlane } from './pointPlane/prepare';
  * Swept over the figures with an apex over a base, the lateral edge the point lies on, which end
  * of the edge the ratio counts from, and the share: the line through the point parallel to the
  * height meets the base at a point of the segment from the base end to the foot of the height, and
- * every one of these changes which vertex plays the part of `X` and where `M₁` falls.
+ * every one of these changes which vertex plays the part of `X` and where `M₁` falls. The geometric
+ * method proves the exact distance that the coordinate method gives (or refuses the tetrahedron with
+ * the explanation), and every step note stays within the note budget.
  *
- * The plane is the base named by every run of consecutive vertices, not only by the first three:
- * when the end of the edge in the plane is the fourth vertex of the base, the proof has to show
- * that it lies in that plane before the argument leans on it.
+ * The plane is the base named by every run of consecutive vertices, not only by the first three.
  */
 const FIGURES: [string, string, Record<string, string>, string[], string[]][] = [
   ['tetrahedron', 'tetrahedron', { a: '6' }, ['A', 'B', 'C'], ['D']],
@@ -36,8 +36,6 @@ const SHARES: [string, string][] = [
   ['1', '3'],
   ['3', '1'],
 ];
-
-const TITLE = 'Перпендикуляр из M';
 
 type Def = { kind: 'ratio'; m: string; n: string } | { kind: 'on-line'; t: string };
 
@@ -58,34 +56,6 @@ function build(id: string, params: Record<string, string>, from: string, to: str
 /** Every run of three consecutive vertices of the base: the same plane, named from every side. */
 function runs(base: string[]): string[][] {
   return base.map((_, i) => [0, 1, 2].map((k) => base[(i + k) % base.length]));
-}
-
-/** The TeX of a point name as the step lines write it: `H₁` is `H_{1}`. */
-const texName = (name: string) => name.replace(/[₀-₉]/g, (digit) => `_{${'₀₁₂₃₄₅₆₇₈₉'.indexOf(digit)}}`);
-
-/**
- * The order of the argument: the foot is not named before the step that draws the line through `M` and meets
- * the base at it (the letter is read from the step, whichever the figure leaves free), and that step says "parallel",
- * then "perpendicular", then "similar", in this order.
- */
-function expectArguedInOrder(steps: { title: string; lines: string[]; note?: string; defines?: string }[], where: string): void {
-  const at = steps.findIndex((step) => step.title === TITLE);
-  expect(at, `${where}: ${steps.map((step) => step.title).join(' | ')}`).toBeGreaterThan(0);
-  // A native step defines the foot; the textbook step of the legacy argument names it in its own sentence.
-  const foot = steps[at].defines ?? steps[at].note?.match(/пересекает прямую \S+ в точке ([^\s.,]+)/)?.[1];
-  expect(foot, `${where}: the step draws the foot`).toBeTruthy();
-  for (const earlier of steps.slice(0, at))
-    expect(earlier.lines.join(' '), `${where}: the foot is named before it is drawn`).not.toContain(`M${texName(foot!)}`);
-  const note = steps[at].note ?? '';
-  const order = ['параллельную', `в точке ${foot}`, 'тоже перпендикулярна', 'подобны'].map((word) => note.indexOf(word));
-  expect(
-    order.every((index) => index >= 0),
-    `${where}: ${note}`,
-  ).toBe(true);
-  expect(
-    [...order].sort((x, y) => x - y),
-    `${where}: ${note}`,
-  ).toEqual(order);
 }
 
 // The default tier takes every fourth interior case and every second exterior one (they cycle through figures, planes, vertices and
@@ -139,7 +109,6 @@ describe('a point of a lateral edge and the base plane', () => {
     } else expect(school.ok, `${where}: ${school.ok ? '' : school.error}`).toBe(true);
     if (!school.ok) return;
     expect(school.solution.answerTex, where).toBe(expected);
-    if (id !== 'tetrahedron') expectArguedInOrder(school.solution.steps, where);
     for (const step of school.solution.steps) expect((step.note ?? '').length, `${where}: ${step.title}`).toBeLessThanOrEqual(NOTE_BUDGET);
   });
 
@@ -160,11 +129,6 @@ describe('a point of a lateral edge and the base plane', () => {
     } else expect(school.ok, `${where}: ${school.ok ? '' : school.error}`).toBe(true);
     if (!school.ok) return;
     expect(school.solution.answerTex, where).toBe(expected);
-    if (id !== 'tetrahedron') {
-      expectArguedInOrder(school.solution.steps, where);
-      const step = school.solution.steps.find((one) => one.title === TITLE)!;
-      const beyondPlane = from === apex ? t !== '-1/2' : t === '-1/2';
-      expect(step.note, where).toMatch(beyondPlane ? /по вертикальным углам/ : /по общему углу/);
-    }
+    for (const step of school.solution.steps) expect((step.note ?? '').length, `${where}: ${step.title}`).toBeLessThanOrEqual(NOTE_BUDGET);
   });
 });

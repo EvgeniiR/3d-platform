@@ -41,7 +41,7 @@ for (const switchDocument of [false, true]) {
     }
     await libraryButton(page).click();
     const library = libraryDialog(page);
-    await library.getByRole('tab', { name: 'Сохранённые задачи', exact: true }).click();
+    await library.getByRole('tab', { name: 'Мои задачи', exact: true }).click();
     // The app's in-memory library has not yet received the save acknowledgment.
     if (!switchDocument) await expect(library.locator('.scene-card').filter({ hasText: 'Original lesson' })).toHaveCount(1);
     await page.evaluate(
@@ -64,7 +64,7 @@ for (const switchDocument of [false, true]) {
     );
     await expect(library.locator('.scene-card').filter({ hasText: 'Saved while elsewhere' })).toHaveCount(1);
     await expect(library).toBeVisible();
-    await library.getByRole('button', { name: 'Закрыть', exact: true }).click();
+    await library.getByRole('button', { name: 'К чертежу', exact: true }).click();
     await expect(page.getByLabel('Название задачи')).toHaveValue(switchDocument ? 'New workspace' : 'Saved while elsewhere');
     if (switchDocument) {
       await page.getByRole('button', { name: 'Сохранить', exact: true }).click();

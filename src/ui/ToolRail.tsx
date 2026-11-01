@@ -1,14 +1,7 @@
 import { tr } from '../i18n/messages';
-/**
- * The vertical tool rail to the left of the drawing.
- *
- * The former mode strip lay as a horizontal band above the scene and needed 1307 px on one
- * line — the central column gets that much on no screen, so it always wrapped onto two or
- * three lines and took height away from the drawing. In the rail the same choice takes next
- * to no vertical room: the column is short of height but has width to spare.
- */
+/** Labeled drawing tools share one vertical group beside the persistent canvas. */
 
-import type { ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import type { CenterView } from '../app/document';
 import type { InteractionMode } from '../app/store';
 import { ToolButton } from './atoms';
@@ -240,7 +233,6 @@ export function ToolRail({
   notesToolbar?: ReactNode;
 }): ReactNode {
   const tools = toolsFor(view);
-
   if (notesToolbar) {
     return (
       <nav className="toolrail toolrail--notes" aria-label={tr('Инструменты пометок')}>
@@ -249,21 +241,14 @@ export function ToolRail({
     );
   }
 
-  return (
-    // `key={view}` remounts the rail on every view switch. Without it, a tool that exists in
-    // both tool sets — “Select” — keeps its DOM node across the switch, so leaving it loses
-    // `.is-active` and plays its 0.12s fade-out while the freshly mounted new active tool
-    // (“Pan” entering the sketch) is already lit: for that overlap both read as selected,
-    // which looks like the old tool flashing before the real one takes over.
-    <nav key={view} className="toolrail" aria-label={tr('Инструменты')}>
+  const buttons = (
+    <>
       {tools.map((tool) => (
         <ToolButton
           key={tool.value}
           icon={ICONS[tool.value]}
           label={tool.label}
           ariaLabel={tool.ariaLabel}
-          /* The tooltip names the tool's key, so it is learnt in passing rather than out
-             of the help. An unavailable button gets no key: it would not help there. */
           title={
             tool.value === 'move' && moveDisabled
               ? tr('Недоступно без объёмной фигуры рядом: включите «фигура рядом» или переключитесь на «Фигура»')
@@ -274,14 +259,6 @@ export function ToolRail({
           onClick={() => onModeChange(tool.value)}
         />
       ))}
-
-      {/*
-        Unfolding belongs here rather than next to the camera views: none of the four
-        views touches the figure, while this one lays it out flat and makes it stop
-        accepting clicks for as long as it stays open. Among the viewpoints it would
-        read as a fifth viewpoint. It sits behind a divider because it changes the
-        figure, not the selected tool.
-      */}
       {foldAvailable ? (
         <>
           <span className="toolrail__split" aria-hidden="true" />
@@ -295,6 +272,11 @@ export function ToolRail({
           />
         </>
       ) : null}
+    </>
+  );
+  return (
+    <nav key={view} className="toolrail" aria-label={tr('Инструменты')}>
+      <div className="toolrail__items">{buttons}</div>
     </nav>
   );
 }

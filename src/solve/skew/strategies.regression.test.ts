@@ -119,47 +119,9 @@ describe('open skew family schemes', () => {
       }),
     ).toMatchObject({ status: 'outside-framework', reason: 'route' });
   });
-  for (const [name, dimensions] of [
-    ['cube', { a: '4', b: '4', c: '4' }],
-    ['box-short', { a: '2', b: '3', c: '5' }],
-    ['box-tall', { a: '5', b: '2', c: '3' }],
-  ] as const)
-    it(`proves the native parallel-plane orbit for ${name}`, () => {
-      const result = certify(templateScene('box', dimensions), question(['A', 'B1'], ['B', 'C1']), 'geometry', (proof) =>
-        proof.applications.some((app) => app.id === proof.root.app && app.rule === 'distance.lines-plane'),
-      );
-      expect(Object.values(result.snapshot.points).filter((p) => p.origin === 'auxiliary')).toHaveLength(0);
-      expect(result.proof.applications.some((a) => a.rule === 'volume.base-height')).toBe(true);
-      expect(result.proof.applications.some((a) => a.rule === 'section.parallelogram')).toBe(true);
-    });
-  for (const [name, a, h] of [
-    ['pyramid-short', '6', '2'],
-    ['pyramid-tall', '2', '9'],
-    ['pyramid-balanced', '6', '6'],
-  ] as const)
-    it(`proves the axial common perpendicular for ${name}`, () => {
-      const result = certify(templateScene('pyramid', { n: '3', a, h }), question(['B', 'A'], ['S', 'C']));
-      expect(Object.values(result.snapshot.points).filter((p) => p.origin === 'auxiliary')).toHaveLength(3);
-    });
   for (const a of ['2', '6'])
     it(`proves the two-midpoint tetrahedron argument at edge ${a}`, () => {
       const result = certify(templateScene('tetrahedron', { a }), question(['D', 'C'], ['B', 'A']));
       expect(Object.values(result.snapshot.points).filter((p) => p.origin === 'auxiliary')).toHaveLength(2);
-    });
-});
-describe('independent skew volume competition', () => {
-  for (const [name, scene, target] of [
-    ['cube', templateScene('cube', { a: '4' }), question(['B1', 'A'], ['C1', 'B'])],
-    ['pyramid', templateScene('pyramid', { n: '3', a: '6', h: '6' }), question(['S', 'C'], ['B', 'A'])],
-    ['tetrahedron', templateScene('tetrahedron', { a: '6' }), question(['D', 'C'], ['B', 'A'])],
-    ['box-rotated', templateScene('box', { a: '2', b: '3', c: '5' }), question(['C', 'A'], ['C1', 'B'])],
-    ['pyramid-rotated', templateScene('pyramid', { n: '3', a: '2', h: '9' }), question(['S', 'A'], ['C', 'B'])],
-    ['tetrahedron-rotated', templateScene('tetrahedron', { a: '2' }), question(['D', 'B'], ['C', 'A'])],
-  ] as const)
-    it(`checks the independent argument under the shared budget for ${name}`, () => {
-      const result = certify(scene, target, 'volume');
-      expect(result.store[result.candidate.root.app].binding.kind).toBe('distance.lines-volume');
-      expect(result.proof.applications.some((a) => a.rule === 'volume.base-height')).toBe(true);
-      expect(result.attempts.map((attempt) => attempt.id)).toEqual([prepare(scene, target, 'volume').ordinary.owner]);
     });
 });

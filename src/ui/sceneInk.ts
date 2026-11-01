@@ -20,6 +20,7 @@ export interface InkSession {
   visible: boolean;
   editing: boolean;
   tool: InkTool;
+  textBackground: boolean;
 }
 
 export const EMPTY_INK_SESSION: InkSession = {
@@ -28,6 +29,7 @@ export const EMPTY_INK_SESSION: InkSession = {
   visible: false,
   editing: false,
   tool: 'pencil',
+  textBackground: false,
 };
 
 export function commitInk(history: InkHistory, items: InkItem[]): InkHistory {

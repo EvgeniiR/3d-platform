@@ -1,6 +1,6 @@
 import { tr } from '../../i18n/messages';
 import { trRich } from '../trRich';
-/** The document's length unit as one row under the overview's cards. */
+/** The document's shared length unit, edited alongside dimensions. */
 
 import type { ReactNode } from 'react';
 import type { Action } from '../../app/store';
@@ -33,17 +33,7 @@ export function scaleSummary(scale: MeasureScale): string {
   return scale.kind === 'plain' ? tr('без единицы') : scale.kind === 'symbol' ? tr('масштаб a') : unitLabel(scale.unit);
 }
 
-/**
- * The document's length unit, one row under the overview's cards.
- *
- * The unit belongs to the document rather than to the figure or to any object — sizes,
- * coordinates and the solution's answer are all written in it (D-081) — so it is neither in
- * the figure editor nor in the catalogue. It is set once per lesson, if at all, so it is a
- * single row under the cards rather than a card of its own.
- *
- * The row is deliberately not a named region: a region and the list inside it under one
- * name read to a screen reader as two elements called the same.
- */
+/** The lesson's shared scale, edited beside the figure dimensions and used by every quantity. */
 export function LengthUnitRow({ scale, dispatch }: { scale: MeasureScale; dispatch: (action: Action) => void }): ReactNode {
   const explanation = useExplanation();
   // What the chosen unit means for the numbers is a description, read on request; the unit

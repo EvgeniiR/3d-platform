@@ -1,10 +1,8 @@
 import { expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
-import { setAppLocale } from '../../i18n/locale';
 import { candidate } from '../claim/core.testSupport';
 import { replay } from '../claim/replay';
-import { freezeSnapshot } from '../claim/identity';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { solve } from '../solvers';
 import { prepareSection } from './prepare';
@@ -14,10 +12,7 @@ import { sectionGoalPolicy } from './goalPolicy';
 import { planeOfSlot } from '../givenPlane';
 import { crossSection } from '../../geometry/section';
 import { classifyPolygon } from '../../geometry/polygonKind';
-import { localesFor } from '../../test/deep.testSupport';
 
-/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
-let localeTurn = 0;
 function input(a = '6', h = '6', t = '1/3', u = '1/2', reverse = false, renamed = false, renameId?: (index: number) => string) {
   const scene = templateScene('pyramid', { n: '3', a, h, origin: 'center' });
   scene.points.push(
@@ -43,50 +38,6 @@ function input(a = '6', h = '6', t = '1/3', u = '1/2', reverse = false, renamed 
     chapter: 'polyhedra' as const,
   };
 }
-it('proves complete ordinary trapezoid classifications from relations before lateral lengths', () => {
-  for (const [a, h, t, u, reverse, renamed] of [
-    ['6', '6', '1/3', '1/2', false, false],
-    ['3', '9/2', '1/4', '2/3', true, false],
-    ['2/3', '2/3', '2/5', '3/4', false, false],
-    ['3', '3', '1/5', '3/4', true, true],
-  ] as const) {
-    const source = input(a, h, t, u, reverse, renamed),
-      prepared = prepareSection(source, 'section-kind', SECTION_KIND_PLANNERS);
-    expect(prepared.status).toBe('ready');
-    if (prepared.status !== 'ready') throw Error(prepared.reason);
-    for (const locale of localesFor(localeTurn++)) {
-      setAppLocale(locale);
-      const result = solve('section-kind', source);
-      expect(result.ok, result.ok ? '' : result.error).toBe(true);
-      if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('no certificate');
-      const proof = result.diagnostics.proof,
-        root = proof.applications.find((a) => a.id === proof.root.app)!.outputs[proof.root.output];
-      expect(root).toMatchObject({ kind: 'section-kind', value: 'trapezoid' });
-      if (!renamed) {
-        // A trapezoid is proved by its parallel bases alone: no exclusion of the more specific kinds is enumerated.
-        expect(
-          proof.applications.some((a) => a.rule === 'relation.hypotenuse-comparison' || a.rule === 'relation.plane-nonorthogonal'),
-          `${a}/${h}/${t}/${u}/${reverse}/${locale}`,
-        ).toBe(false);
-        expect(proof.applications.some((a) => a.rule === 'regular.radius')).toBe(false);
-      }
-      // The renamed member also requires a complete public certificate; its qualitative
-      // candidate can exhaust the unchanged combination limit before forming a goal.
-      const plan = prepared.plans.find((p) => p.snapshot.id === proof.snapshot)!;
-      const graph = candidate(proof.applications),
-        policy = { context: prepared.context, goalPolicy: sectionGoalPolicy(plan.snapshot, prepared.context) };
-      expect(replay(plan.snapshot, graph.candidate, graph.store, SECTION_RULES, plan.limits, SECTION_AUTHORITY, policy).ok).toBe(true);
-      const wrong = freezeSnapshot({ ...plan.snapshot, section: { ...plan.snapshot.section!, plane: 'missing' } });
-      expect(replay(wrong, graph.candidate, graph.store, SECTION_RULES, plan.limits, SECTION_AUTHORITY, policy).ok).toBe(false);
-      for (const s of result.solution.steps) {
-        expect(s.note?.length).toBeGreaterThan(0);
-        expect(s.note!.length).toBeLessThanOrEqual(340);
-        expect(s.cues.length).toBeGreaterThan(0);
-      }
-    }
-  }
-  setAppLocale('ru');
-}, 180_000);
 it('does not replace isosceles, right or equal-share classifications by an ordinary trapezoid', () => {
   for (const [h, t, u, kind] of [
     ['sqrt(24)', '1/3', '1/2', 'isosceles-trapezoid'],

@@ -3,7 +3,8 @@ import { application, candidate, fixtureAuthority, R, source, world } from '../c
 import { replay } from '../claim/replay';
 import { serializeProofDiagnostics } from './proofDiagnostics';
 import { PREFERENCES } from './preferences';
-import { retainRetiredLosses } from './refusals';
+import { parseRefusals, retainRetiredLosses } from './refusals';
+import refusalsJson from './bench-refusals.json' with { type: 'json' };
 import {
   BENCHMARK_REFERENCES,
   POINT_PLANE_ACCEPTANCE_REFERENCES,
@@ -620,6 +621,8 @@ describe('ordinary benchmark migrated reference enrollment', () => {
   // The opposite edges of the regular tetrahedron are enrolled for both of their source methods.
   const skewDistanceTask = 'school-tetrahedron-skew-distance';
   const enrolled = BENCHMARK_REFERENCES.filter((reference) => reference.acceptance);
+  // A pair the solver declares refused carries no acceptance gate.
+  const declaredRefused = new Set(parseRefusals(refusalsJson).map(({ task, method }) => caseKey({ task, method })));
 
   it('enrolls migrated plane distances and default-chapter success bounds while preserving unreviewed drafts', () => {
     expect(enrolled.map(caseKey).sort()).toEqual(
@@ -651,6 +654,7 @@ describe('ordinary benchmark migrated reference enrollment', () => {
         ...SOLVER_DEVELOPMENT_ACCEPTANCE_REFERENCES.map(({ task, method }) => [task, method]),
       ]
         .map(([task, method]) => caseKey({ task, method }))
+        .filter((key) => !declaredRefused.has(key))
         .sort(),
     );
     expect(BENCHMARK_REFERENCES).toHaveLength(TEACHER_REFERENCES.length);
@@ -660,7 +664,9 @@ describe('ordinary benchmark migrated reference enrollment', () => {
       expect(reference.validation.pedagogy).toBe('unreviewed');
       const preference = PREFERENCES.find((row) => caseKey(row) === caseKey(reference) && row.chapter === undefined && !('refused' in row));
       expect(acceptance).toEqual(
-        preference && 'maxSteps' in preference
+        declaredRefused.has(caseKey(reference))
+          ? undefined
+          : preference && 'maxSteps' in preference
           ? { basis: 'engineering-milestone', membership: 'calibration', maxSteps: preference.maxSteps }
           : POINT_PLANE_ACCEPTANCE_REFERENCES.some((row) => caseKey(row) === caseKey(reference)) ||
               (reference.task === skewDistanceTask && (reference.method === 'synthetic' || reference.method === 'volume')) ||

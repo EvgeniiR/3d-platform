@@ -43,13 +43,12 @@ describe('the actual figure promised by a step view', () => {
     ).toBe(true);
   });
 
-  it('reads the final trapezoid and its altitude in the section plane within the existing five stages', () => {
-    const { input, solution } = result('school-pyramid4-trapezoid-section', 'synthetic');
-    expect(solution.steps).toHaveLength(5);
+  it('reads the final measured quadrilateral section face-on, in the section plane', () => {
+    const { input, solution } = result('supplement1-box-a1d1k', 'synthetic');
     const step = solution.steps.at(-1)!;
     const view = step.view;
     expect(view?.trueShape).toBe(true);
-    if (!view?.trueShape) throw Error('The measured trapezoid needs a face-on view');
+    if (!view?.trueShape) throw Error('The measured section needs a face-on view');
     const [p, q, r] = input.slots.plane.map((point) => point.position);
     expect(vIsZero(vCross(view.direction, vCross(vSub(q, p), vSub(r, p))))).toBe(true);
     expect(step.cues.some((cue) => cue.kind === 'polygon' && cue.points.length === 4)).toBe(true);

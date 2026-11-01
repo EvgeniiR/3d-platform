@@ -21,6 +21,7 @@ import { sectionAreaFan, sectionAreaRectangle } from '../rules/sectionAreas';
 import { SOLID_RULES } from '../rules/solids';
 import { createMathTemplate } from './math';
 import { createSolidTemplate, solidFormulaProfile } from './solids';
+import { physicalRows } from '../claim/stepRows';
 
 const base: Square = ['A', 'B', 'C', 'D'];
 const context = { chapter: 'volumes' as const, method: 'synthetic' as const, allowBeyondSyllabus: false as const };
@@ -81,7 +82,9 @@ function fixture(kind = 'pyramid', side = '3', height = '5') {
   };
   const measured = (a: string, b: string) =>
     [...facts.values()].find(({ claim }) => claim.kind === 'length-sq' && claim.segment.includes(a) && claim.segment.includes(b))!.claim;
-  const membership = (point: string): Claim => ({ kind: 'in-plane', point, plane: 'base' });
+  // The figure names its base plane by its triple; the facts of the definitions carry that identity.
+  const basePlane = (snapshot.figure as { basePlane?: string } | undefined)?.basePlane ?? 'base';
+  const membership = (point: string): Claim => ({ kind: 'in-plane', point, plane: basePlane });
   const apex = pyramid ? 'S' : 'A1';
   for (const source of Object.keys(snapshot.sources)) add({ kind: 'source.admit', source });
   let areaApp: Application;
@@ -91,9 +94,13 @@ function fixture(kind = 'pyramid', side = '3', height = '5') {
     add({ kind: 'definition.regular-base', source: 'figure', cycle: base });
     add({ kind: 'regular.centre', cycle: base, centre: foot }, [{ kind: 'regular-polygon', cycle: base }, division]);
     const centre: Claim = { kind: 'polygon-centre', point: foot, cycle: base };
-    add({ kind: 'pyramid.height-direction', apex, centre: foot, base: 'base' }, [centre]);
-    add({ kind: 'pyramid.stated-height', apex, centre: foot, base: 'base' }, [centre]);
-    add({ kind: 'incidence.affine', point: foot, carrier: { kind: 'plane', plane: 'base' } }, [division, membership('A'), membership('C')]);
+    add({ kind: 'pyramid.height-direction', apex, centre: foot, base: basePlane }, [centre]);
+    add({ kind: 'pyramid.stated-height', apex, centre: foot, base: basePlane }, [centre]);
+    add({ kind: 'incidence.affine', point: foot, carrier: { kind: 'plane', plane: basePlane } }, [
+      division,
+      membership('A'),
+      membership('C'),
+    ]);
     areaApp = add({ kind: 'section.area-rectangle', cycle: base }, [
       { kind: 'square', cycle: base },
       measured('A', 'B'),
@@ -101,7 +108,7 @@ function fixture(kind = 'pyramid', side = '3', height = '5') {
     ]);
   } else {
     add({ kind: 'definition.box', source: 'figure' });
-    add({ kind: 'section.native-face', cycle: base, plane: 'base' });
+    add({ kind: 'section.native-face', cycle: base, plane: basePlane });
     const first = add({ kind: 'area.right-triangle', triangle: ['A', 'B', 'C'], rightVertex: 'B' }, [
       { kind: 'orthogonal-directions', first: ['A', 'B'], second: ['B', 'C'] },
       measured('A', 'B'),
@@ -125,10 +132,10 @@ function fixture(kind = 'pyramid', side = '3', height = '5') {
     );
   }
   const vertices = scene.points.map((point) => point.id);
-  const root = add({ kind: pyramid ? 'solid.pyramid-volume' : 'solid.prism-volume', vertices, base, basePlane: 'base', apex, foot }, [
+  const root = add({ kind: pyramid ? 'solid.pyramid-volume' : 'solid.prism-volume', vertices, base, basePlane: basePlane, apex, foot }, [
     areaApp.outputs[0],
     ...[...new Set([...base, foot])].map(membership),
-    { kind: 'line-perp-plane', line: [apex, foot].sort() as [string, string], plane: 'base' },
+    { kind: 'line-perp-plane', line: [apex, foot].sort() as [string, string], plane: basePlane },
     measured(apex, foot),
   ]);
   const reachable = new Set<string>();
@@ -171,7 +178,7 @@ describe('native whole-solid formula fragments', () => {
       expect(f.fragment.lines).toHaveLength(5);
       expect(f.fragment.lines.at(-1)).toBe(kind === 'cube' ? 'V=27' : kind === 'box' ? 'V=45' : 'V=15');
       expect(f.fragment.segments.length).toBeGreaterThan(4);
-      expect(f.fragment.planes).toEqual(['base']);
+      expect(f.fragment.planes).toEqual([(f.snapshot.figure as { basePlane?: string } | undefined)?.basePlane ?? 'base']);
       expect(f.fragment.uses).toEqual(
         expect.arrayContaining(
           f.actual.binding.kind === 'solid.prism-volume' || f.actual.binding.kind === 'solid.pyramid-volume'
@@ -198,7 +205,7 @@ describe('native whole-solid formula fragments', () => {
         setAppLocale(locale);
         const f = fixture('pyramid', side, height);
         if (locale === 'en') expect(`${f.fragment.title} ${f.fragment.notes.join(' ')}`).not.toMatch(/[А-Яа-яЁё]/);
-        const rows = f.fragment.lines.reduce((n, line) => n + line.split('\\\\').length, 0);
+        const rows = physicalRows(f.fragment.lines);
         expect(rows).toBeLessThanOrEqual(solidFormulaProfile(f.actual, new Map())!);
         expect(rows).toBeLessThanOrEqual(9);
         expect(f.fragment.notes.join(' ').length).toBeLessThanOrEqual(340);

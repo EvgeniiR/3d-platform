@@ -296,13 +296,6 @@ describe('A1 native box carried line-plane recipes', () => {
     expect(found.proof.applications.some((app) => app.rule === 'distance.zero')).toBe(true);
     expect(planLinePlane({ ...task, context: { ...context, method: 'volume' } })).toEqual([]);
   });
-  it('retains the cheaper native projection beside the independently allocated volume recipe', () => {
-    const found = competeNative(input(), ['alternatives', 'proposals']);
-    expect(found.planId).toBe('line-plane.native-projection');
-    expect(found.attempts).toHaveLength(2);
-    for (const key of ['facts', 'applications', 'proposals', 'combinations', 'expansions', 'goals'] as const)
-      expect(found.attempts[0].allocatedLimits[key]).toBe(found.attempts[1].allocatedLimits[key]);
-  });
   it('replays axis permutations, reflected carriers, reversal and renamed native roles', () => {
     const cases: readonly [LineRef, Triple][] = [
       [

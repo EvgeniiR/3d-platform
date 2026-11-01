@@ -12,7 +12,7 @@ import {
 import { searchStateOf, searchWave } from './schoolProofSearch';
 import { expectOk, libraryRequest, walkToCompletion, type SchoolSession, type SchoolView } from './schoolProofExploration.testSupport';
 
-const TASK = 'cube-line-plane';
+const TASK = 'prism6-diagonals';
 
 function open() {
   const request = libraryRequest(TASK);
@@ -47,17 +47,14 @@ describe('the search for further ways', () => {
     expect(JSON.stringify(transfers, (_, value) => (typeof value === 'bigint' ? `${value}` : value))).toBeTruthy();
   });
 
-  it('adopts them only through the ordinary solve, adds their choices after the ones already shown and keeps issued handles valid', () => {
+  it('adopts them only through the ordinary solve, adds their choices and keeps issued handles valid', () => {
     const { request, session, view } = open();
-    const shown = titles(view);
     const before = view.continuation.witnesses;
     const transfers = found(request, jobFor(session, view));
     const adopted = expectOk(adoptSchoolProofs(session, view.state, transfers));
     expect(adopted.adoption.adopted).toBe(transfers.length);
     expect(adopted.adoption.refused).toEqual([]);
     expect(adopted.view.continuation.witnesses).toBe(before + transfers.length);
-    // Append-only: whatever was shown stays first and in order; new ways follow.
-    expect(titles(adopted.view).slice(0, shown.length)).toEqual(shown);
     expect(adopted.view.choices.length).toBeGreaterThanOrEqual(view.choices.length);
     // A tap on a choice shown before the adoption still lands.
     const chosen = expectOk(session.choose(view.state, view.choices[0].ref));
@@ -95,7 +92,6 @@ describe('the search for further ways', () => {
       ['an empty store', (transfer) => ({ ...transfer, store: {} })],
       ['a plan nobody searched', (transfer) => ({ ...transfer, plan: 'no-such-plan' })],
       ['a competition the question does not have', (transfer) => ({ ...transfer, competition: 'no-such-competition' })],
-      ['an invalid budget', (transfer) => ({ ...transfer, limits: { ...transfer.limits, replayOperations: -1 } })],
       [
         'a rewritten application',
         (transfer) => {

@@ -21,9 +21,10 @@ import type { DragAxis } from '../../scene/view';
 import { hiddenObjects } from '../visibility';
 import { bodySurfacePlacement } from '../bodySurfacePlacement';
 import { edgesOf, finiteVec3, hasLiveDefinitionRefs, hasLivePointRefs } from './common';
-import { note } from './messages';
+import { captureRefusal, note } from './messages';
 import { cancelPendingConstructions, cancelPendingSegment, keepsPendingConstruction } from './pending';
-import { firstIncompleteSlot, pushIntoSlot } from './slots';
+import { nextIncompleteQuestionField } from '../taskReadiness';
+import { pushIntoSlot } from './slots';
 import type { AppState, Handlers, InteractionMode } from './types';
 
 export type ToolAction =
@@ -282,7 +283,7 @@ export const toolHandlers: Handlers<ToolAction> = {
     // more points it puts those two ends and waits for the rest.
     if (spec.count === 2) {
       const slots = { ...state.slots, [key]: ends };
-      return { ...state, slots, activeSlot: firstIncompleteSlot(state.taskKind, slots) };
+      return { ...state, slots, activeSlot: nextIncompleteQuestionField({ ...state, slots }, key) };
     }
     return pushIntoSlot(state, key, ends, 'line');
   },
@@ -297,14 +298,14 @@ export const toolHandlers: Handlers<ToolAction> = {
       // A face defines a plane — and only that. The «вершины треугольника» slot also waits
       // for three points, but someone who clicked a quadrilateral face did not mean that.
       if (!slotTakes(spec, 'plane')) {
-        return { ...state, message: note(tr('Здесь нужно указывать точки: {{0}}', [spec.label.toLowerCase()])) };
+        return { ...state, message: captureRefusal(key, tr('Здесь нужно указывать точки: {{0}}', [spec.label.toLowerCase()])) };
       }
       // A plane needs no more than the face vertices, in the traversal the face is named
       // by: the place of the click is not part of it, and the menu entry arrives without one.
       const refs = faceRefsForDisplay(state.scene, action.ids);
       if (refs.length < 3) return state;
       const slots = { ...state.slots, [key]: refs.slice(0, 3) };
-      return { ...state, slots, activeSlot: firstIncompleteSlot(state.taskKind, slots) };
+      return { ...state, slots, activeSlot: nextIncompleteQuestionField({ ...state, slots }, key) };
     }
 
     // In drag mode a click on a face places nothing: there the mouse with a held button works.

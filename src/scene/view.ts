@@ -44,7 +44,7 @@ export const PROJECTIONS: readonly Projection[] = ['perspective', 'parallel'];
  * it takes the press ahead of the figure's surfaces while "Fill surfaces" is on (D-073). Its
  * sides are ordinary `'segment'` targets.
  */
-export type PickKind = 'point' | 'segment' | 'circle' | 'section' | 'polyhedron' | 'face' | 'body';
+export type PickKind = 'point' | 'segment' | 'circle' | 'section' | 'polyhedron' | 'polyhedron-face' | 'face' | 'body';
 
 /**
  * How large the readable parts of a drawing are: the letters, the point markers, the

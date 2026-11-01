@@ -16,7 +16,7 @@ import { AddSubmit } from './addSubmit';
 
 type SectionMode = 'points' | 'parallel-line' | 'parallel-lines' | 'parallel-plane';
 
-const SECTION_MODES: { value: SectionMode; label: string; hint: string }[] = [
+const SECTION_MODES: { value: SectionMode; label: string; description?: string; hint: string }[] = [
   {
     value: 'points',
     label: tr('Через три точки'),
@@ -24,17 +24,20 @@ const SECTION_MODES: { value: SectionMode; label: string; hint: string }[] = [
   },
   {
     value: 'parallel-line',
-    label: tr('Через две точки параллельно прямой'),
+    label: tr('Через 2 точки ∥ прямой'),
+    description: tr('Через две точки параллельно прямой'),
     hint: tr('Прямая задаётся любыми двумя точками, её не нужно проводить на чертеже.'),
   },
   {
     value: 'parallel-lines',
-    label: tr('Через точку параллельно двум прямым'),
+    label: tr('Через точку ∥ двум прямым'),
+    description: tr('Через точку параллельно двум прямым'),
     hint: tr('Прямые не должны быть параллельны друг другу.'),
   },
   {
     value: 'parallel-plane',
-    label: tr('Через точку параллельно плоскости'),
+    label: tr('Через точку ∥ плоскости'),
+    description: tr('Через точку параллельно плоскости'),
     hint: tr('Плоскость — грань или уже построенное сечение.'),
   },
 ];
@@ -146,7 +149,7 @@ export function SectionForm({
   );
   const already = Boolean(plan?.ok && plan.existing);
   const reason = already ? tr('Такое сечение уже построено.') : typeof ref === 'string' ? ref : plan && !plan.ok ? plan.reason : null;
-  const modeHint = SECTION_MODES.find((option) => option.value === mode)?.hint;
+  const chosenMode = SECTION_MODES.find((option) => option.value === mode);
   // What the chosen way of naming a plane means is read on request, beside the choice itself.
   const modeHelp = useExplanation();
 
@@ -167,7 +170,10 @@ export function SectionForm({
           ariaLabel={tr('Как задана плоскость')}
         />
         <Explanation explanation={modeHelp}>
-          <p className="hint hint--tight">{modeHint}</p>
+          <p className="hint hint--tight">
+            {chosenMode?.description ? <>{chosenMode.description}. </> : null}
+            {chosenMode?.hint}
+          </p>
         </Explanation>
       </div>
       {bodies.length > 0 ? (

@@ -34,8 +34,8 @@ const LOOKS: readonly Action[] = [
   { type: 'set-presentation', key: 'centerView', value: 'net' },
   { type: 'set-presentation', key: 'centerView', value: 'projection' },
   { type: 'set-presentation', key: 'centerView', value: 'figure' },
-  { type: 'set-flag', key: 'grid', value: false },
-  { type: 'set-flag', key: 'axes', value: false },
+  { type: 'set-flag', key: 'grid', value: true },
+  { type: 'set-flag', key: 'axes', value: true },
   { type: 'set-presentation', key: 'flags', value: { labels: true, axes: true, grid: true, faces: false, coords: true, dashed: true } },
   { type: 'set-presentation', key: 'withFigure', value: false },
   { type: 'set-presentation', key: 'sceneMeasures', value: true },
@@ -70,6 +70,14 @@ function applyEdit(state: AppState, action: Action): AppState {
 }
 
 describe('meaningful work on a fresh board', () => {
+  it('starts with textbook drawing flags and preserves the prepared flags when reopening a lesson', () => {
+    const fresh = createInitialState();
+    expect(fresh.presentation.flags).toEqual({ labels: true, axes: false, grid: false, faces: true, coords: false, dashed: true });
+    const prepared = run(fresh, { type: 'set-flag', key: 'axes', value: true }, { type: 'set-flag', key: 'grid', value: true });
+    const reopened = reducer(createInitialState(), { type: 'apply-document', document: toDocumentState(prepared) });
+    expect(reopened.presentation.flags).toEqual(prepared.presentation.flags);
+  });
+
   it('a fresh board is not work, and looking at it in every way keeps it so', () => {
     let state = createInitialState();
     expect(meaningful(state)).toBe(false);

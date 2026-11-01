@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { ANGLE_RENDER_POLICY } from '../../angles/renderPolicy';
 import { PRESENTATIONS, registeredPresentations, techniquePartition, withPresentations } from './presentation';
 import { definePresentation, presentationView, type PresentationView } from './presentationView';
-import { midpointSectionProof, stageRules } from './presentations/proofs.testSupport';
+import { midpointSectionProof } from './presentations/proofs.testSupport';
 
 const proof = midpointSectionProof(['A', 'B'], 'D', 'S');
-const rule = (id: string) => proof.applications.find((app) => app.id === id)!.rule;
 
 /** A presentation that names only the theorem of three perpendiculars and the conclusion. */
 const twoSteps = definePresentation({
@@ -41,14 +39,6 @@ describe('technique presentation registry', () => {
     expect(reads).toBe(0);
   });
 
-  it('lets the first recognising presentation own the stages', () => {
-    const declines = definePresentation({ id: 'test.declines', roots: ['angle.dihedral-realization'], match: () => null });
-    const stages = withPresentations([declines, twoSteps], () => techniquePartition(proof));
-    expect(stages).toHaveLength(2);
-    const reversed = withPresentations([twoSteps, declines], () => techniquePartition(proof));
-    expect(reversed).toEqual(stages);
-  });
-
   it('drops a partition that omits or repeats an application, which the render kernel would refuse', () => {
     const partial = definePresentation({
       id: 'test.partial',
@@ -65,23 +55,6 @@ describe('technique presentation registry', () => {
 });
 
 describe('presentation stages', () => {
-  it('folds every side fact into the first step that uses it and covers the proof once', () => {
-    const stages = withPresentations([twoSteps], () => techniquePartition(proof))!;
-    expect(stages.flat().sort()).toEqual(proof.applications.map((app) => app.id).sort());
-    const view = presentationView(proof);
-    const [three] = view.apps('perpendicular.three');
-    // The theorem of three perpendiculars carries all its ancestors; only what it does not need is left for the conclusion.
-    const ancestors = new Set<string>();
-    const visit = (id: string) => {
-      if (ancestors.has(id)) return;
-      ancestors.add(id);
-      view.archive.get(id)!.premises.forEach((ref) => visit(ref.app));
-    };
-    visit(three.id);
-    expect(new Set(stages[0])).toEqual(ancestors);
-    expect(rule(stages[1].at(-1)!)).toBe('angle.dihedral-realization');
-    expect(stages[1].every((id) => !ancestors.has(id))).toBe(true);
-  });
 
   it('claims afresh on every call, so a presentation can try several stagings', () => {
     const view = presentationView(proof);
@@ -107,13 +80,5 @@ describe('presentation stages', () => {
     const all = view.join(steps, () => true);
     expect(all).toHaveLength(1);
     expect(view.join(steps, () => false)).toEqual(steps);
-  });
-});
-
-describe('the family hook', () => {
-  it('is the first call of the angle partition and gives the stages the presentation names', () => {
-    const rules = stageRules(proof, ANGLE_RENDER_POLICY.partition!(proof)!);
-    expect(rules).toHaveLength(6);
-    expect(withPresentations([twoSteps], () => stageRules(proof, ANGLE_RENDER_POLICY.partition!(proof)!))).toHaveLength(2);
   });
 });

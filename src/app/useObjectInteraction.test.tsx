@@ -5,8 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { computeFigure } from '../model/figure';
 import { resolveScene } from '../model/resolveScene';
 import type { SceneController } from '../ui/ScenePanel';
+import type { FigureRoute } from '../ui/figure/types';
 import { createInitialState, reducer, type Action, type AppState } from './store';
 import { useObjectInteraction } from './useObjectInteraction';
+import { collectingAction, multiObjectActions } from './multiObjectActions';
 import { useSelectionState } from './useSelectionState';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -17,13 +19,14 @@ type Probe = {
   columnShown: boolean[];
   dispatch: (action: Action) => void;
   state: AppState;
+  route: FigureRoute;
 };
 
 let root: Root;
 let host: HTMLDivElement;
 let probe: Probe;
 
-function Harness() {
+function Harness({ route = 'overview' }: { route?: FigureRoute }) {
   const [state, dispatch] = useReducer(reducer, undefined, createInitialState);
   const selection = useSelectionState(state.solved);
   const sceneController = useRef<SceneController | null>(null);
@@ -34,13 +37,15 @@ function Harness() {
     dispatch,
     faces,
     practice: false,
-    figureRoute: 'overview',
+    figureRoute: route,
     selectedObjects: selection.selectedObjects,
     setSelectedObjects: selection.setSelectedObjects,
     setCollectingActionId: selection.setCollectingActionId,
     setHoveredObject: selection.setHoveredObject,
     setSceneHoverPointId: selection.setSceneHoverPointId,
-    collecting: null,
+    collecting: selection.collectingActionId
+      ? collectingAction({ state, faces, projectionBase: null }, selection.collectingActionId, selection.selectedObjects)
+      : null,
     actionContext: { state, faces, projectionBase: null },
     planeFieldWaiting: false,
     crossingsOn: () => undefined,
@@ -48,7 +53,7 @@ function Harness() {
     showLeftColumn: (byPress) => probe.columnShown.push(byPress),
     cancelStatementPick: () => {},
   });
-  probe = { selection, interaction, dispatch, state, columnShown: probe?.columnShown ?? [] };
+  probe = { selection, interaction, dispatch, state, route, columnShown: probe?.columnShown ?? [] };
   return null;
 }
 
@@ -64,8 +69,8 @@ afterEach(async () => {
   host.remove();
 });
 
-async function mount(): Promise<string> {
-  await act(async () => root.render(<Harness />));
+async function mount(route: FigureRoute = 'overview'): Promise<string> {
+  await act(async () => root.render(<Harness route={route} />));
   const state = createInitialState();
   return state.scene.points[0].id;
 }
@@ -119,5 +124,72 @@ describe('selection and the object menu', () => {
     expect(probe.interaction.contextMenu).toMatchObject({ selection: target, source: 'scene', x: 10, y: 20 });
     await act(async () => probe.interaction.setContextMenu(null));
     expect(probe.interaction.contextMenu).toBeNull();
+  });
+});
+
+it('catalog inspection bypasses operand collection even when cancellation is batched with the pick', async () => {
+  const first = await mount();
+  await act(async () => probe.interaction.selectObject({ kind: 'point', id: first }));
+  const faces = computeFigure(probe.state.scene, resolveScene(probe.state.scene)).faces;
+  const section = multiObjectActions({ state: probe.state, faces, projectionBase: null }, probe.selection.selectedObjects).find(
+    (action) => action.id === 'section-points',
+  )!;
+  expect(section.effect.kind).toBe('collect');
+  await act(async () => probe.interaction.startCollecting(section));
+  const second = probe.state.scene.points[1].id;
+  await act(async () => probe.interaction.selectObject({ kind: 'point', id: second }, false));
+  const third = probe.state.scene.points[2].id;
+  await act(async () => {
+    probe.selection.setCollectingActionId(null);
+    probe.interaction.selectObject({ kind: 'point', id: third }, false, false, false);
+  });
+  expect(probe.state.scene.sections).toHaveLength(0);
+  expect(probe.selection.collectingActionId).toBeNull();
+  expect(probe.selection.selectedObjects).toEqual([{ kind: 'point', id: third }]);
+});
+
+describe.each(['add', 'editor'] as const)('created result with retained %s route', (route) => {
+  const createPoint = async () => {
+    await act(async () => probe.dispatch({ type: 'add-derived-point', def: { kind: 'coords', x: '1', y: '1', z: '1' }, reveal: true }));
+    return probe.state.created!;
+  };
+
+  it('keeps a visible form in place and never replays creation when inspection returns to it', async () => {
+    await mount(route);
+    const point = await createPoint();
+    expect(point.kind).toBe('point');
+    expect(probe.selection.selectedObjects).toEqual([]);
+    expect(probe.columnShown).toEqual([]);
+    await act(async () => probe.interaction.selectObject(point, false, false, false));
+    expect(probe.selection.selectedObjects).toEqual([point]);
+    await act(async () => probe.interaction.selectObject(null));
+    expect(probe.selection.selectedObjects).toEqual([]);
+    expect(probe.state.created).toBe(point);
+    expect(probe.route).toBe(route);
+    expect(probe.columnShown).toEqual([]);
+  });
+
+  it('selects a contextual construction result from its visible inspector and keeps the retained return route', async () => {
+    await mount(route);
+    const point = await createPoint();
+    await act(async () => probe.interaction.selectObject(point, false, false, false));
+    const faces = computeFigure(probe.state.scene, resolveScene(probe.state.scene)).faces;
+    const section = multiObjectActions({ state: probe.state, faces, projectionBase: null }, probe.selection.selectedObjects).find(
+      (action) => action.id === 'section-points',
+    )!;
+    expect(section.effect.kind).toBe('collect');
+    await act(async () => probe.interaction.startCollecting(section));
+    await act(async () => probe.interaction.nameCollectedObject({ kind: 'point', id: 'A' }));
+    expect(probe.selection.selectedObjects).toHaveLength(2);
+    await act(async () => probe.interaction.nameCollectedObject({ kind: 'point', id: 'B' }));
+    expect(probe.state.scene.sections).toHaveLength(1);
+    expect(probe.state.scene.sections[0].plane).toEqual(['M', 'A', 'B']);
+    expect(probe.selection.selectedObjects).toEqual([{ kind: 'section', id: probe.state.scene.sections[0].id }]);
+    expect(probe.selection.collectingActionId).toBeNull();
+    expect(probe.columnShown).toEqual([true]);
+    expect(probe.route).toBe(route);
+    await act(async () => probe.interaction.selectObject(null));
+    expect(probe.selection.selectedObjects).toEqual([]);
+    expect(probe.route).toBe(route);
   });
 });

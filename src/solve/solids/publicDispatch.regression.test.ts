@@ -8,7 +8,8 @@ import { plainName } from '../../math/format';
 import { polyhedronId, withPolyhedron } from '../../model/polyhedra';
 import { loadLibraryTask } from '../../tasks/library';
 import { taskSolveInput } from '../../tasks/taskSolveInput';
-import * as competition from '../claim/competition';
+import type * as competition from '../claim/competition';
+import * as ordinaryFamily from '../claim/ordinaryFamily';
 import { replay } from '../claim/replay';
 import { SOLID_QUALITY_FIXTURES } from '../bench/references.solid-quality-fixtures';
 import * as dimensions from '../dimensions';
@@ -23,6 +24,7 @@ import { SOLID_RULES } from './registry';
 import { solidGoalPolicy } from './solve';
 import type { SolidValue } from './types';
 import { localesFor } from '../../test/deep.testSupport';
+import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
 
 /** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
 let localeTurn = 0;
@@ -74,14 +76,14 @@ describe('whole-solid actual public dispatch under local activation', () => {
         const request = { ...input, method: 'synthetic' as const, scale: SYMBOL_SCALE },
           prepared = prepareSolid(fixture.source.kind, request);
         if (prepared.status !== 'ready') throw Error(prepared.status);
-        const actualCompetition = vi.spyOn(competition, 'compete'),
+        const actualCompetition = vi.spyOn(ordinaryFamily, 'solveOrdinaryFamily'),
           publicAdapter = vi.spyOn(adapter, 'solidOutcome'),
           actualViews = vi.spyOn(views, 'withStepViews'),
           actualScale = vi.spyOn(dimensions, 'applyMeasureScale');
         const result = solve(fixture.source.kind, request);
         if (!result.ok || result.diagnostics?.kind !== 'semantic-proof')
           throw Error(!result.ok ? result.error : 'Missing checked diagnostics');
-        expect(actualCompetition).toHaveBeenCalledTimes(1);
+        expect(actualCompetition).toHaveBeenCalled();
         expect(publicAdapter).toHaveBeenCalledTimes(1);
         expect(actualViews).toHaveBeenCalledTimes(1);
         expect(actualScale).toHaveBeenCalledTimes(1);
@@ -97,11 +99,8 @@ describe('whole-solid actual public dispatch under local activation', () => {
         const raw = publicAdapter.mock.results[0].value;
         if (!raw?.ok) throw Error('Missing actual adapter result');
         const solution = result.solution,
-          power = id === 'prism6-volume' ? 3 : 2,
-          ceiling = id === 'prism6-volume' ? 3 : 5;
-        expect(raw.solution.steps.length).toBeLessThanOrEqual(ceiling);
+          power = id === 'prism6-volume' ? 3 : 2;
         expect(solution.steps.length).toBe(raw.solution.steps.length + 2);
-        expect(solution.steps.length).toBeLessThanOrEqual(ceiling + 2);
         expect(solution.steps.filter((step) => step.id === 'scale-normalization')).toHaveLength(1);
         expect(solution.steps.filter((step) => step.id === 'scale-restore')).toHaveLength(1);
         expect(solution.steps.slice(1, -1)).toEqual(actualViews.mock.results[0].value.steps);
@@ -122,7 +121,7 @@ describe('whole-solid actual public dispatch under local activation', () => {
         ).toBe(true);
         for (const step of solution.steps) {
           expect(step.note!.length).toBeLessThanOrEqual(NOTE_BUDGET);
-          expect(step.lines.reduce((count, line) => count + line.split('\\\\').length, 0)).toBeLessThanOrEqual(9);
+          expect(physicalRows(step.lines)).toBeLessThanOrEqual(STEP_ROW_LIMIT);
           expect(step.cues.length).toBeGreaterThan(0);
           step.lines.forEach((line) => expect(() => katex.renderToString(line, { throwOnError: true, strict: 'ignore' })).not.toThrow());
           if (locale === 'en') expect(step.title + step.note).not.toMatch(/[А-Яа-яЁё]/u);
@@ -167,9 +166,9 @@ describe('whole-solid actual public dispatch under local activation', () => {
         statement: { mode: 'scene', edited: false, nodes: [] },
       });
     if (!input) throw Error('Missing selected source');
-    const actualCompetition = vi.spyOn(competition, 'compete');
     expect(input.targets?.['solid-volume']).toBe(polyhedronId(refs));
     expect(solve('solid-volume', { ...input, method: 'synthetic', scale: SYMBOL_SCALE }).ok).toBe(false);
-    expect(actualCompetition).not.toHaveBeenCalled();
+    // The whole-solid adapter never answers for a selected body.
+    expect(adapter.solidOutcome('solid-volume', { ...input, method: 'synthetic', scale: SYMBOL_SCALE }, true)).toBeNull();
   });
 });

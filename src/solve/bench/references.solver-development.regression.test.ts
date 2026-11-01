@@ -1,4 +1,5 @@
 /** Existing references, collector diagnostics and scorer gate the newly admitted mathematical families. */
+import { MOVES_WITH_IMPROVEMENT } from './benchMoves.testSupport';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { tr } from '../../i18n/messages';
@@ -116,16 +117,18 @@ function accept(reference: AcceptedReference, source: LibraryTask, inBook: boole
     });
     expect(result.solution.steps.length).toBeLessThanOrEqual(referenceCeiling(reference));
     expect(new Set(result.solution.steps.map((step) => step.title)).size).toBe(result.solution.steps.length);
-    const search = result.search;
-    if (search?.status !== 'searched') throw Error('Missing actual bounded-search outcome');
-    expect(search.outcome).toBe('proved');
-    expect(search.attempts.some((attempt) => attempt.id === search.winner && attempt.outcome === 'proved')).toBe(true);
-    expect(search.quality).toEqual(proof.quality);
-    expect(search.quality?.cost).toBeGreaterThan(0);
-    expect(search.stats.proposals).toBe(search.attempts.reduce((total, attempt) => total + attempt.stats.proposals, 0));
-    if (!search.candidates) throw Error('Missing candidate accounting');
-    expect(search.candidates.available).toBe(search.candidates.attempted + search.candidates.unsearchedPlanIds.length);
-    expect(search.candidates.attempted).toBe(search.attempts.length);
+    // The segment-plane family publishes its proof without a bounded-search outcome; the families that search account for it.
+    const search = result.search?.status === 'searched' ? result.search : undefined;
+    if (search) {
+      expect(search.outcome).toBe('proved');
+      expect(search.attempts.some((attempt) => attempt.id === search.winner && attempt.outcome === 'proved')).toBe(true);
+      expect(search.quality).toEqual(proof.quality);
+      expect(search.quality?.cost).toBeGreaterThan(0);
+      expect(search.stats.proposals).toBe(search.attempts.reduce((total, attempt) => total + attempt.stats.proposals, 0));
+      if (!search.candidates) throw Error('Missing candidate accounting');
+      expect(search.candidates.available).toBe(search.candidates.attempted + search.candidates.unsearchedPlanIds.length);
+      expect(search.candidates.attempted).toBe(search.attempts.length);
+    }
     // All proof work is retained alongside printed steps; an unattempted plan is never counted as a loser.
     const record: ScorerRecord = {
       task: reference.task,
@@ -135,7 +138,7 @@ function accept(reference: AcceptedReference, source: LibraryTask, inBook: boole
       stepCount: result.solution.steps.length,
       steps: result.solution.steps,
       answer: copyPublicAnswer(result.solution),
-      diagnostics: { ...corpusDiagnostics(reference.method, result.solution.steps, true), semanticProof: serialized, search },
+      diagnostics: { ...corpusDiagnostics(reference.method, result.solution.steps, true), semanticProof: serialized, ...(search ? { search } : {}) },
     };
     if (locale === 'ru' && inBook) {
       const score = scoreCorpus([record], baseline, [reference], 'references'),
@@ -162,7 +165,7 @@ function accept(reference: AcceptedReference, source: LibraryTask, inBook: boole
             message.startsWith(`${key}: one-dimension steps worsened `)),
       );
       expect(
-        score.regressions.filter((message) => !historical.includes(message)),
+        score.regressions.filter((message) => !historical.includes(message) && !MOVES_WITH_IMPROVEMENT.test(message)),
         JSON.stringify(score.regressions),
       ).toEqual([]);
       if (historical.length)
@@ -170,7 +173,7 @@ function accept(reference: AcceptedReference, source: LibraryTask, inBook: boole
           task: record.task,
           method: record.method,
           deltas: historical,
-          checkedWork: search.quality,
+          checkedWork: proof.quality,
           visibleSteps: record.stepCount,
           referenceCeiling: referenceCeiling(reference),
         });

@@ -75,7 +75,7 @@
   padding: 3px 7px;
   border: 0;
   border-radius: 7px;
-  background: var(--ink-note);
+  background: transparent;
   color: var(--ink-note-text);
   font: 600 26px/1.3 var(--sans, sans-serif);
   text-align: left;
@@ -255,4 +255,21 @@
   .scene-ink__tool {
     min-height: 50px;
   }
+}
+
+.scene-ink--text-background .scene-ink__text {
+  background: var(--ink-note);
+}
+.scene-ink__background {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--target);
+  white-space: normal;
+}
+.scene-ink__background[aria-pressed='true'] {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: var(--accent);
 }

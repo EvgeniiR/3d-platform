@@ -34,7 +34,10 @@ describe('perpendicularity public authoring and persisted preparation', () => {
 
   it('fills both line fields from drawing clicks in authored order', () => {
     let state = reducer(createInitialState(), { type: 'set-task-kind', kind: 'prove-lines-perpendicular' });
-    for (const id of ['B', 'A', 'C1', 'C']) state = reducer(state, { type: 'pick-point', id });
+    for (const id of ['B', 'A']) state = reducer(state, { type: 'pick-point', id });
+    expect(state.activeSlot).toBe('l2');
+    expect(state.slots.l2).toEqual([]);
+    for (const id of ['C1', 'C']) state = reducer(state, { type: 'pick-point', id });
     expect(state.slots).toEqual(cases[0][1]);
     expect(state.activeSlot).toBeNull();
     const input = assembleSolveInput(state);

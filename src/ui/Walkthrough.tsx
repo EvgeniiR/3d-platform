@@ -1,6 +1,6 @@
 import { tr } from '../i18n/messages';
 import { trRich } from './trRich';
-import { type CSSProperties, type ReactNode, useLayoutEffect, useRef } from 'react';
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { StatementReference } from '../app/document';
 import { lessonChangesText, type LessonChanges } from '../app/lessonChanges';
 import type { Action, AppState } from '../app/store';
@@ -12,7 +12,8 @@ import type { RouteCode } from '../solve/routes';
 import type { Solution, SolutionMethod, SolutionStep, SolveOutcome, StepPlane } from '../solve/types';
 import { getTaskSpec, usesBodyFormulas } from '../solve/types';
 import { statementParts } from '../tasks/statement';
-import { Button, Callout, Formula, Switch } from './atoms';
+import { statementNamesTaskField } from '../app/statementTokens';
+import { Button, Callout, Formula, Popover, Switch } from './atoms';
 import type { FullscreenControl } from './fullscreen';
 import { AnswerDefinitions } from './AnswerDefinitions';
 import { MethodChooser } from './MethodChooser';
@@ -20,6 +21,48 @@ import { SolutionStatus, type SolutionStatusProps } from './SolutionStatus';
 import { StatementView } from './StatementEditor';
 import { stepProgress } from './stepProgress';
 import './walkthrough.css';
+
+/** Only a canonical linked request can stand in for the solver's description of the question.
+ * Authored/library statements and kinds with proof-specific question text retain that description.
+ */
+function statementOwnsQuestion(state: AppState): boolean {
+  if (state.statement.mode !== 'scene' || state.statement.edited || state.statement.generator?.kind !== 'scene') return false;
+  if (!getTaskSpec(state.taskKind).slots.every((slot) => statementNamesTaskField(state, slot.key))) return false;
+  switch (state.taskKind) {
+    case 'angle-lines':
+    case 'angle-line-plane':
+    case 'angle-planes':
+    case 'dihedral-edge':
+    case 'distance-point-plane':
+    case 'distance-point-line':
+    case 'distance-skew-lines':
+    case 'segment-length':
+    case 'segment-ratio':
+    case 'lines-position':
+    case 'prove-lines-perpendicular':
+    case 'prove-line-plane-perpendicular':
+    case 'prove-planes-perpendicular':
+    case 'prove-lines-parallel':
+    case 'prove-line-plane-parallel':
+    case 'prove-planes-parallel':
+    case 'prove-lines-skew':
+    case 'prove-segments-concurrent':
+    case 'segment-plane-ratio':
+    case 'segment-plane-length':
+    case 'plane-equation':
+    case 'triangle-area':
+    case 'tetrahedron-volume':
+    case 'volume-ratio':
+    case 'construct-section':
+    case 'construct-parallel-line':
+    case 'construct-projection':
+    case 'construct-parallel-sections':
+    case 'section-kind':
+      return true;
+    default:
+      return false;
+  }
+}
 
 /**
  * The longest short name of a step's plane that «Вынести на плоскость …» writes out in full.
@@ -147,6 +190,7 @@ export function StepCaption({
 }
 
 export interface WalkthroughCardProps extends SolutionStatusProps {
+  visible?: boolean;
   methodsPending?: boolean;
   state: AppState;
   outcome: SolveOutcome | null;
@@ -221,7 +265,16 @@ export function WalkthroughCard({
   onReturnToExploration,
   followBlockedReason,
   dispatch,
+  visible = true,
 }: WalkthroughCardProps): ReactNode {
+  const [closeActions, setCloseActions] = useState(false);
+  useEffect(() => {
+    if (closeActions) setCloseActions(false);
+  }, [closeActions]);
+  const runHeaderAction = (action: () => void) => () => {
+    setCloseActions(true);
+    action();
+  };
   const steps = solution?.steps ?? [];
   const stepIds = steps.map((step) => step.id);
   const { total, revealed, waiting, allOpen, nextLabel, focus: index } = stepProgress(state, stepIds);
@@ -242,6 +295,16 @@ export function WalkthroughCard({
     pressed.current = opening;
     dispatch(action);
   };
+  const stepWhenHidden = useRef<string | null | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!visible) {
+      stepWhenHidden.current = state.activeStepId;
+      return;
+    }
+    // A tab return preserves its reading position unless the remote changed the focused step.
+    if (index >= 0 && stepWhenHidden.current !== state.activeStepId) listRef.current?.children[index]?.scrollIntoView({ block: 'nearest' });
+    stepWhenHidden.current = state.activeStepId;
+  }, [visible]);
   const openedBefore = useRef(revealed);
   const waitingBefore = useRef(waiting);
 
@@ -267,6 +330,7 @@ export function WalkthroughCard({
     return at >= 0 && at < revealed ? listRef.current?.children[at] : undefined;
   };
   const measurePlace = (): void => {
+    if (!visible) return;
     const row = anchorRow();
     const scroll = scrollRef.current;
     if (row && scroll && anchorId !== null && !(recalculated.current && placeRef.current && placeRef.current.id !== anchorId)) {
@@ -279,6 +343,7 @@ export function WalkthroughCard({
       recalculated.current = true;
     }
     const before = placeRef.current;
+    if (!visible) return;
     const row = anchorRow();
     const scroll = scrollRef.current;
     if (recalculated.current && before && row && scroll && before.id === anchorId) {
@@ -329,6 +394,7 @@ export function WalkthroughCard({
   const followOffered = state.exploring || (solution !== null && !state.hideAnswer);
   const current = index >= 0 ? steps[index] : null;
   const atQuestion = waiting && index === revealed - 1;
+  const hiddenAnswerInline = ready && solution !== null && refusal === null && state.hideAnswer && !state.exploring;
   const statement = statementParts(
     state,
     faces.map((face) => face.ids),
@@ -343,18 +409,30 @@ export function WalkthroughCard({
     >
       <header className="walkthrough__head">
         <h2 className="walkthrough__heading">{tr('Разбор')}</h2>
-        <div className="walkthrough__tools">
-          {onReturnToExploration ? <Button onClick={onReturnToExploration}>{tr('Вернуться к исследованию')}</Button> : null}
-          {fullscreen.available ? (
-            <Button onClick={fullscreen.toggle}>{fullscreen.active ? tr('Выйти из полноэкранного режима') : tr('Во весь экран')}</Button>
-          ) : null}
-          <Button onClick={onCollapse} title={tr('Убрать карточку: шаги останутся на нижней панели')}>
-            {tr('Свернуть')}
-          </Button>
-          <Button className="walkthrough__exit" onClick={onExit}>
-            {tr('Вернуться к задаче')}
-          </Button>
-        </div>
+        <Popover
+          size="md"
+          label={tr('Действия разбора')}
+          placement="below"
+          practiceTarget="walkthrough-actions"
+          closeRequested={!visible || closeActions}
+        >
+          <div className="walkthrough__tools">
+            {onReturnToExploration ? (
+              <Button onClick={runHeaderAction(onReturnToExploration)}>{tr('Вернуться к исследованию')}</Button>
+            ) : null}
+            {fullscreen.available ? (
+              <Button onClick={runHeaderAction(fullscreen.toggle)}>
+                {fullscreen.active ? tr('Выйти из полноэкранного режима') : tr('Во весь экран')}
+              </Button>
+            ) : null}
+            <Button onClick={runHeaderAction(onCollapse)} title={tr('Убрать карточку: шаги останутся на нижней панели')}>
+              {tr('Свернуть')}
+            </Button>
+            <Button className="walkthrough__exit" onClick={runHeaderAction(onExit)}>
+              {tr('Вернуться к задаче')}
+            </Button>
+          </div>
+        </Popover>
       </header>
 
       <div className="walkthrough__scroll" ref={scrollRef} onScroll={measurePlace} tabIndex={0} aria-label={tr('Решение')}>
@@ -367,7 +445,7 @@ export function WalkthroughCard({
           </Callout>
         ) : (
           <>
-            {solution ? <p className="solution__question">{solution.question}</p> : null}
+            {solution && !statementOwnsQuestion(state) ? <p className="solution__question">{solution.question}</p> : null}
             {solution && solution.warnings.length > 0 ? (
               <Callout kind="info">
                 {solution.warnings.map((warning) => (
@@ -497,7 +575,7 @@ export function WalkthroughCard({
         )}
       </div>
 
-      {ready && (solution || refusal !== null || state.exploring) ? (
+      {ready && !hiddenAnswerInline && (solution || refusal !== null || state.exploring) ? (
         <div className="walkthrough__answer">
           <div className="answer" aria-live="polite" data-practice-target="answer" data-testid="walkthrough-answer">
             <span className="answer__label">{tr('Ответ')}</span>
@@ -597,9 +675,16 @@ export function WalkthroughCard({
           </div>
           <div className="walkthrough__more-controls">
             {refusal === null ? (
-              <Button practiceTarget="answer-reveal" onClick={() => dispatch({ type: 'toggle-hide-answer' })}>
-                {state.hideAnswer ? tr('Показать ответ') : tr('Скрыть ответ')}
-              </Button>
+              <div className="walkthrough__answer-control">
+                {hiddenAnswerInline ? (
+                  <span className="answer answer--inline" aria-live="polite" data-practice-target="answer" data-testid="walkthrough-answer">
+                    <span className="answer__label">{tr('Ответ')}</span> <span className="answer__hidden">{tr('скрыт')}</span>
+                  </span>
+                ) : null}
+                <Button practiceTarget="answer-reveal" onClick={() => dispatch({ type: 'toggle-hide-answer' })}>
+                  {state.hideAnswer ? tr('Показать ответ') : tr('Скрыть ответ')}
+                </Button>
+              </div>
             ) : null}
             {!allOpen ? (
               <Button variant="ghost" onClick={() => turn({ type: 'reveal-all', stepIds }, true)}>

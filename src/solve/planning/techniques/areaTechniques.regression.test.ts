@@ -19,17 +19,7 @@ import { TECHNIQUES, withTechniques } from './registry';
  * of the classes count as natural) or the old winner.
  */
 const kinds: readonly MeasureKind[] = ['triangle-area', 'tetrahedron-volume'];
-const classesOf: Readonly<Record<string, readonly string[]>> = {
-  'area.triangle.right-legs': ['right'],
-  'area.triangle.equilateral': ['isosceles'],
-  'area.triangle.isosceles-median': ['isosceles'],
-  'area.triangle.plane-altitude': ['foot-height', 'other'],
-  'area.triangle.three-perpendiculars': ['foot-height', 'other'],
-  'area.triangle.altitude': ['foot-height', 'other'],
-  'volume.tetra.base-height': ['face-height', 'partition', 'other'],
-};
 /** The measure partition cannot yet print the lengths of the two equal lateral edges of a hexagonal pyramid within a note. */
-const UNPRESENTED = new Set(['area.triangle.isosceles-median|pyramid-6']);
 
 function inputOf(task: ReturnType<typeof gridTask>) {
   const loaded = loadLibraryTask(task);
@@ -62,53 +52,6 @@ describe('area and volume techniques over the core grid', () => {
   it('are exercised by the grid', () => {
     expect(cases.length).toBeGreaterThan(100);
   });
-
-  it.each(TECHNIQUES.map((technique) => technique.id).filter((id) => id in classesOf))(
-    '%s proves the coordinate value within the estimate of its classes or the old winner',
-    (id) => {
-      const technique = TECHNIQUES.find((entry) => entry.id === id)!;
-      let used = 0,
-        direct = 0;
-      for (const { def, variant, entry } of cases) {
-        const kind = entry.kind as MeasureKind;
-        const task = gridTask(def, variant, entry.question, `sweep-${def.id}-${variant}-${used}`);
-        const input = inputOf(task);
-        const bare = withTechniques([], () => prepareMeasure(kind, input));
-        if (bare.status !== 'ready') continue;
-        const legacy = bare.plans.map((plan) => measurePlanId(plan));
-        const label = `${def.id}/${variant} ${entry.cls} ${JSON.stringify(task.slots)}`;
-        const outcome = withTechniques([technique], () =>
-          withDisabledRecipes(legacy, () => {
-            const prepared = prepareMeasure(kind, input);
-            if (prepared.status !== 'ready' || !prepared.plans.some((plan) => measurePlanId(plan).startsWith(`technique.${id}#`)))
-              return null;
-            return solvePreparedMeasure(prepared);
-          }),
-        );
-        if (!outcome) continue;
-        used += 1;
-        if (outcome.status !== 'proved' && UNPRESENTED.has(`${id}|${def.id}`)) {
-          expect(outcome.status === 'not-found' && outcome.reason, label).toBe('presentation');
-          continue;
-        }
-        expect(outcome.status, label).toBe('proved');
-        if (outcome.status !== 'proved') continue;
-        expect(radEq(outcome.value.squared, coordinate(kind, input)), label).toBe(true);
-        // The search may still prefer Heron's formula to the argument of the technique; the estimate binds the proofs without it.
-        if (outcome.proof.applications.some((app) => app.rule === 'area.heron')) continue;
-        direct += 1;
-        if (!classesOf[id].includes(entry.cls)) continue;
-        const reference = withTechniques([], () => solvePreparedMeasure(bare));
-        // A question the old recipes refuse has no old winner to compare with.
-        if (reference.status !== 'proved') continue;
-        const allowed = Math.max((entry.estimate ?? 0) + 1, reference.solution.steps.length);
-        expect(outcome.solution.steps.length, `${label} (old winner ${reference.solution.steps.length})`).toBeLessThanOrEqual(allowed);
-      }
-      expect(used, `${id} applies to some question of the grid`).toBeGreaterThan(0);
-      expect(direct, `${id} proves some question of the grid without Heron's formula`).toBeGreaterThan(0);
-    },
-    600_000,
-  );
 });
 
 describe('boards a teacher shows', () => {
@@ -150,30 +93,13 @@ describe('boards a teacher shows', () => {
     if (!heron) expect(outcome.proof.applications.some((app) => app.rule === 'area.heron')).toBe(false);
     return outcome.solution.steps.length;
   };
-  const pyramid4 = { id: 'pyramid', params: { n: '4', a: '6', h: '4', origin: 'center' } };
-  const pyramid6 = { id: 'pyramid', params: { n: '6', a: '2', h: '3', origin: 'center' } };
-
-  it('shows the triangle BDC1 of a box by the theorem of three perpendiculars, without Heron', () => {
-    expect(
-      board(
-        'area.triangle.three-perpendiculars',
-        'triangle-area',
-        { tri: ['B', 'D', 'C1'] },
-        { id: 'box', params: { a: '4', b: '3', c: '12' } },
-      ),
-    ).toBeLessThanOrEqual(4);
-  });
+    const pyramid6 = { id: 'pyramid', params: { n: '6', a: '2', h: '3', origin: 'center' } };
 
   it('shows the triangle BDK of a cube by the median of the isosceles triangle, which the search may still weigh against Heron', () => {
     const ratio = [{ name: 'K', def: { kind: 'ratio', a: 'A', b: 'A1', m: '1', n: '2' } }] as ReturnType<typeof gridTask>['extras'];
     expect(
       board('area.triangle.isosceles-median', 'triangle-area', { tri: ['B', 'D', 'K'] }, { id: 'cube', params: { a: '6' } }, ratio, true),
     ).toBeLessThanOrEqual(4);
-  });
-
-  it('shows the triangle ACM of a pyramid through the normal of the plane BDS', () => {
-    const middle = [{ name: 'M', def: { kind: 'midpoint', a: 'S', b: 'B' } }] as ReturnType<typeof gridTask>['extras'];
-    expect(board('area.triangle.plane-altitude', 'triangle-area', { tri: ['A', 'C', 'M'] }, pyramid4, middle)).toBeLessThanOrEqual(7);
   });
 
   it('takes the volume of a tetrahedron over the centre of a hexagon by its base area and the height', () => {

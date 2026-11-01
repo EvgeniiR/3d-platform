@@ -414,6 +414,7 @@ export function PublicationDetails({
   onSignIn,
   onOpen,
   favorite,
+  discussionOnDemand = false,
 }: {
   publication: CatalogDetail;
   catalog: CatalogBackend | null;
@@ -423,7 +424,9 @@ export function PublicationDetails({
   onOpen: () => void;
   /** The private mark on this task, supplied by the window that owns the teacher's list. */
   favorite?: ReactNode;
+  discussionOnDemand?: boolean;
 }): ReactNode {
+  const [discussionOpen, setDiscussionOpen] = useState(!discussionOnDemand);
   return (
     <article className="catalog-detail">
       <div className="tasks-eyebrow">{trRich('Задача учителя · {{0}}', [getTaskSpec(publication.taskKind).title])}</div>
@@ -450,19 +453,20 @@ export function PublicationDetails({
       </div>
       <p className="hint">{tr('Правки в вашей копии не меняют задачу автора.')}</p>
       <p className="catalog-views">
-        {trRich('Просмотры: {{0}}{{1}}', [
+        {trRich('Открытия: {{0}}{{1}}', [
           publication.views.toLocaleString(appLocale()),
           <span>{tr('Открытия задачи; повторные открытия в одном браузере за день не добавляются.')}</span>,
         ])}
       </p>
-      <TaskDiscussion
+      {discussionOnDemand ? <Button ariaExpanded={discussionOpen} onClick={() => setDiscussionOpen(!discussionOpen)}>{tr('Оценки и обсуждение')}</Button> : null}
+      {discussionOpen ? <TaskDiscussion
         key={`publication:${publication.publicationId}`}
         target={{ source: 'publication', id: publication.publicationId }}
         catalog={catalog}
         signedIn={signedIn}
         online={online}
         onSignIn={onSignIn}
-      />
+      /> : null}
     </article>
   );
 }

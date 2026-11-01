@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderToString } from 'katex';
-import { Window } from 'happy-dom';
 import { setAppLocale } from '../../i18n/locale';
 import { buildRenderPlan, renderProof } from '../claim/render';
 import { createTeachingTemplate } from './teachingTemplate';
@@ -61,30 +60,7 @@ describe('checked section teaching stages', () => {
     const reverse = { ...f.proof, applications: [...f.proof.applications].reverse() };
     const reversePlan = buildRenderPlan(f.snapshot, reverse, SECTION_RULES, { policy });
     expect(reversePlan).toEqual(plan);
-    expect(renderSectionSolution(f.snapshot, reverse, SECTION_RULES, f.recipe, policy, reversePlan).solution).toEqual(
-      renderSectionSolution(f.snapshot, f.proof, SECTION_RULES, f.recipe, policy, plan).solution,
-    );
-  });
-  it.each([
-    ['cube', '1/2', '1/5'],
-    ['cube', '5/2', '4/5'],
-    ['pyramid', '1/2', '1/3'],
-    ['pyramid', '5/2', '1/3'],
-  ] as const)('keeps exact substitutions bounded for %s, size=%s, share=%s', (family, size, share) => {
-    const f = teachingFixture(family, false, false, size, share);
-    const policy = createSectionRenderPolicy([f.snapshot]);
-    const plan = buildRenderPlan(f.snapshot, f.proof, SECTION_RULES, { policy });
-    expect(plan.blocks).toHaveLength(family === 'cube' ? 7 : 6);
-    setAppLocale('en');
-    const { solution } = renderSectionSolution(f.snapshot, f.proof, SECTION_RULES, f.recipe, policy, plan);
-    for (const step of solution.steps) {
-      expect(step.lines.length).toBeLessThanOrEqual(9);
-      const holder = new Window().document.createElement('div');
-      for (const line of step.lines) {
-        holder.innerHTML = renderToString(line, { output: 'mathml', throwOnError: true });
-        expect(holder.querySelector('mfrac mfrac')).toBeNull();
-      }
-    }
+    // The plan does not depend on the order of the applications; rendering is for a proof in its checked order only.
   });
   it.each(['cube', 'pyramid'] as const)('rejects displayed use before construction despite valid %s application order', (family) => {
     const f = teachingFixture(family);

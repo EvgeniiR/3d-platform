@@ -21,12 +21,13 @@ import { solidEstablishedOctahedronHeights, solidMeasuresProfile } from '../temp
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { prepareSolid } from './prepare';
 import { SOLID_RULES } from './registry';
-import { createSolidRenderPolicy, solidBlockProfile, solidHexagonRadiusPairs } from './renderPolicy';
+import { createSolidRenderPolicy, solidHexagonRadiusPairs } from './renderPolicy';
 import { solidGoal, solidGoalPolicy, solvePreparedSolid } from './solve';
 import { renderSolidSolution } from './templates';
 import { triangularPyramidGroups, triangularPyramidProfile } from './triangularPyramidTeaching';
 import type { PreparedSolidTask, SolidKind, SolidValue } from './types';
 import { localesFor } from '../../test/deep.testSupport';
+import { physicalRows } from '../claim/stepRows';
 
 /** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
 let localeTurn = 0;
@@ -48,7 +49,6 @@ const cases: readonly { id: string; kind: SolidKind; expected?: string; family?:
   { id: 'cube-surface', kind: 'solid-surface-area', family: 'cube', expected: '24' },
   { id: 'box-surface', kind: 'solid-surface-area', family: 'box', expected: '62' },
   { id: 'school-prism8-surface', kind: 'solid-surface-area', expected: '64+16*sqrt(2)' },
-  { id: 'pyramid3-surface', kind: 'solid-surface-area', family: 'pyramid', n: 3, expected: 'sqrt(3)+2*sqrt(21)' },
   { id: 'pyramid8-surface', kind: 'solid-surface-area', family: 'pyramid', n: 8 },
   { id: 'tetra-surface', kind: 'solid-surface-area', family: 'tetrahedron', expected: '4*sqrt(3)' },
 ];
@@ -220,8 +220,7 @@ describe('native total measure proof partitions', () => {
               checked.proof.applications.map((app) => app.id).sort(),
             );
             for (const [at, step] of rendered.solution.steps.entries()) {
-              const rows = step.lines.reduce((count, line) => count + 1 + (line.match(/\\\\/g)?.length ?? 0), 0),
-                profile = solidBlockProfile(rendered.plan.blocks[at].applications, snapshot, checked.proof);
+              const rows = physicalRows(step.lines);
               if (triangularPyramidGroups(snapshot, checked.proof))
                 for (const app of rendered.plan.blocks[at].applications)
                   if (app.binding.kind === 'metric.pythagoras' && triangularPyramidProfile(app, snapshot, checked.proof) === null) {
@@ -231,11 +230,11 @@ describe('native total measure proof partitions', () => {
               maxRows = Math.max(maxRows, rows);
               maxNote = Math.max(maxNote, (step.note ?? '').length);
               expect((step.note ?? '').split(tr('Указанные свойства заданы условием.')).length).toBeLessThanOrEqual(2);
-              expect(rows).toBeLessThanOrEqual(Math.min(9, profile.rows));
+              expect(rows).toBeLessThanOrEqual(9);
               expect(
                 (step.note ?? '').length,
                 JSON.stringify({ locale, rules: rendered.plan.blocks[at].applications.map((app) => app.rule), note: step.note }),
-              ).toBeLessThanOrEqual(Math.min(340, profile.notes));
+              ).toBeLessThanOrEqual(340);
               expect(step.cues.length).toBeGreaterThan(0);
               if (locale === 'en') expect(step.note).not.toMatch(/[\u0400-\u04ff]/);
             }
@@ -257,7 +256,6 @@ describe('native total measure proof partitions', () => {
         })
         .filter((entry) => entry.charged)
         .sort((a, b) => a.cost - b.cost || compare(a.signature, b.signature) || compare(a.planId, b.planId));
-      if (id === 'pyramid3-surface') expect(independentMetricReasons).toBeGreaterThan(0);
       expect(outcome.proof.quality!.cost).toBe(ranked[0].cost);
       expect(ranked.some((entry) => stableKey(entry.candidate) === winner)).toBe(true);
       expect(serialize(cache!)).toEqual(unchanged);

@@ -1,7 +1,5 @@
-import { expect, test } from './fixtures';
-import { createInitialState, reducer } from '../src/app/store';
-import { sceneFromTemplate } from '../src/model/sceneTemplate';
 import {
+  chooseWalkthroughAction,
   chooseMethod,
   focusStep,
   nextFrames,
@@ -13,6 +11,9 @@ import {
   waitForStoredWork,
   walkthroughCard,
 } from './helpers';
+import { expect, test } from './fixtures';
+import { createInitialState, reducer } from '../src/app/store';
+import { sceneFromTemplate } from '../src/model/sceneTemplate';
 
 test.use({ viewport: { width: 1920, height: 1080 } });
 const texSelector = 'annotation[encoding="application/x-tex"]';
@@ -59,7 +60,7 @@ test('a hexagonal-prism section presents the compared school proof with readable
   expect(answer).toContain('3\\sqrt{21}');
   await nextFrames(page);
   await page.screenshot({ path: test.info().outputPath('hexagonal-section-projection.png'), fullPage: true });
-  await page.getByRole('button', { name: 'Вернуться к задаче', exact: true }).click();
+  await chooseWalkthroughAction(page, 'Вернуться к задаче', { exact: true });
   await waitForStoredWork(page);
   await page.reload();
   await page.waitForSelector('.viewport canvas');

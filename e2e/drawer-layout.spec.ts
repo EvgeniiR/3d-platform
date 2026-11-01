@@ -1,35 +1,32 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { drawerSettled, dragScene, nextFrames, pointLabelAnchors, steadyReading, useCoarsePointer } from './helpers';
-
-async function canvasBox(page: Page) {
-  return page.locator('.viewport canvas').boundingBox();
-}
+import { drawerSettled, dragScene, openWorkPanel, pointLabelAnchors, steadyReading, useCoarsePointer } from './helpers';
 
 async function expectHeaderReachable(page: Page) {
-  expect(
-    await page.locator('.center-tabs button').evaluateAll((buttons) =>
-      buttons
-        .filter((button) => {
-          const box = button.getBoundingClientRect();
-          return (
-            box.width > 0 &&
-            box.height > 0 &&
-            document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') !== button
-          );
-        })
-        .map((button) => button.textContent),
-    ),
-  ).toEqual([]);
+  // Representation tabs retain their labels and scroll horizontally on narrow screens.
+  for (const button of await page.locator('.center-tabs button').all()) {
+    await button.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() =>
+        button.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') === element;
+        }),
+      )
+      .toBe(true);
+  }
+  expect(await page.evaluate(() => scrollX)).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
 }
 
-for (const width of [390, 760, 900, 1366])
+for (const width of [390, 760, 899, 900, 1199, 1200, 1366])
   for (const locale of ['ru', 'en'])
     for (const coarse of [false, true]) {
       test.describe(`${width}px, ${locale}, ${coarse ? 'coarse' : 'mouse'}`, () => {
         test.use({ viewport: { width, height: 900 }, hasTouch: coarse });
-
-        test('overlay drawers preserve the canvas and a teacher camera through opening and resizing', async ({ page }) => {
+        test('retained authoring tabs preserve canvas and teacher camera; stacked panels leave drawing navigation reachable', async ({
+          page,
+        }) => {
           if (coarse) await useCoarsePointer(page);
           await page.goto(`/?lang=${locale}`);
           await expect(page.locator('.viewport canvas')).toBeVisible();
@@ -37,44 +34,39 @@ for (const width of [390, 760, 900, 1366])
           const welcome = page.getByRole('dialog', { name: locale === 'ru' ? 'Знакомство с площадкой' : 'Introduction to the platform' });
           if (await welcome.isVisible())
             await welcome.getByRole('button', { name: locale === 'ru' ? 'Пропустить' : 'Skip', exact: true }).click();
-          await dragScene(page, [0.15, 0.3], [0.3, 0.4]);
+          // Establish one layout before moving the camera; tab changes never reshape it.
+          await openWorkPanel(page, 'construction');
+          await dragScene(page, [0.75, 0.3], [0.85, 0.4]);
           const before = await steadyReading(page, () => pointLabelAnchors(page));
-          const bounds = await canvasBox(page);
+          expect(before).toHaveLength(8);
+          const bounds = await page.locator('.viewport canvas').boundingBox();
           const expectStable = async () => {
-            expect(await canvasBox(page)).toEqual(bounds);
+            expect(await page.locator('.viewport canvas').boundingBox()).toEqual(bounds);
             const current = await steadyReading(page, () => pointLabelAnchors(page));
             expect(current.map((point) => point.id)).toEqual(before.map((point) => point.id));
             expect(
               Math.max(...current.map((point, index) => Math.hypot(point.x - before[index].x, point.y - before[index].y))),
             ).toBeLessThan(0.5);
           };
-
-          for (const side of ['figure', 'task']) {
-            await page.locator(`.workspace__tabs button[aria-controls="column-${side}"]`).click();
-            const drawer = page.locator(side === 'figure' ? '.column--left' : '.column--right');
-            await drawerSettled(drawer);
+          for (const tab of ['construction', 'problem', 'construction'] as const) {
+            await openWorkPanel(page, tab);
+            await drawerSettled(page.locator('.work-panel'));
             await expectStable();
-            if (width >= 760) {
-              const header = (await page.locator('.center-tabs').boundingBox())!;
-              expect((await drawer.boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height);
-              await expectHeaderReachable(page);
+            await expect(page.locator('.workspace')).toHaveClass(width < 900 ? /workspace--work-stacked/ : /workspace--work-open/);
+            expect(await page.locator('.workspace').evaluate((node) => node.classList.contains('workspace--work-stacked'))).toBe(
+              width < 900,
+            );
+            const panel = (await page.locator('.work-panel').boundingBox())!;
+            if (width < 900) {
+              expect(panel.y).toBeGreaterThanOrEqual(bounds!.y + bounds!.height - 1);
+              await expect(page.getByRole('separator')).toHaveCount(0);
+            } else {
+              expect(panel.x).toBeGreaterThanOrEqual(bounds!.x + bounds!.width - 1);
+              await expect(page.getByRole('separator')).toBeVisible();
             }
-          }
-
-          if (width >= 760) {
-            const handle = page.getByTestId('panel-resize');
-            const box = (await handle.boundingBox())!;
-            const x = box.x + box.width / 2,
-              y = box.y + box.height / 2;
-            await page.mouse.move(x, y);
-            await page.mouse.down();
-            await page.mouse.move(x - 200, y, { steps: 8 });
-            await nextFrames(page, 4);
-            await expectStable();
-            await page.mouse.up();
-            await expectStable();
             await expectHeaderReachable(page);
           }
+          await expect(page.getByRole('button', { name: /^(Скрыть рабочую панель|Hide work panel)$/ })).toHaveCount(0);
         });
       });
     }

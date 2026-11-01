@@ -5,7 +5,7 @@ import { rat } from '../../math/rational';
 import { formatPlane, readPlaneRef } from '../../model/planeRef';
 import { tr } from '../../i18n/messages';
 import { regularPolygonLabel, schoolGoalTitle, schoolIntroduction, schoolRuleWeight, schoolTheoremLabel } from './schoolProofNames';
-import { angleFromValue } from '../helpers';
+import { angleFromValue, conversionLines } from '../helpers';
 import { sectionKindLabel } from '../templates/sectionShapes';
 import { polyhedronKindLabel } from '../../geometry/polyhedronKind';
 import { schoolArithmeticQuantityKey, scalarValue } from './arithmeticWork';
@@ -21,6 +21,7 @@ import type {
   SemanticReading,
 } from './semanticExplanationTypes';
 import type { AngleTarget, Claim, EvidenceRef, LineRef, RuleId } from './types';
+import { STEP_ROW_LIMIT, physicalRows } from './stepRows';
 
 export interface SemanticExplanationFragment {
   readonly lines: readonly string[];
@@ -46,6 +47,8 @@ export interface SemanticExplanationFragment {
   readonly introductions: readonly string[];
   /** The construction claims behind `introductions`, for a title when the step proves nothing else. */
   readonly introducedClaims: readonly Claim[];
+  /** The points the introductions announce, in the order of `introducedClaims`. */
+  readonly introducedPoints: readonly string[];
   /** An unsupported display never obtains completeness from its inference owner. */
   readonly obligations: readonly SemanticExplanationGap[];
 }
@@ -125,6 +128,52 @@ export function mainAssertions(node: SemanticExplanationNode, root?: EvidenceRef
   return node.assertions.filter((assertion) => !isBookkeepingAssertion(assertion, rules.get(assertion.evidence.app), root));
 }
 
+/** Qualitative roots expose their relational witnesses; metric roots retain their arithmetic operand/packing contract. */
+function supportingAssertionPlan(
+  checked: Pick<CheckedSemanticExplanation, 'nodes'>,
+  root?: EvidenceRef,
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const key = (ref: EvidenceRef) => stableKey([ref.app, ref.output]);
+  const rootKey = root ? key(root) : '';
+  const plan = new Map<string, ReadonlySet<string>>();
+  const assertions = checked.nodes.flatMap((entry) => entry.assertions);
+  if (root && assertions.find((entry) => key(entry.evidence) === rootKey)?.reading === 'predicate') {
+    const inferences = new Map(checked.nodes.flatMap((entry) => entry.inferences).map((entry) => [entry.owner, entry]));
+    const meaningful = new Set<Claim['kind']>([
+      'parallel-directions',
+      'orthogonal-directions',
+      'line-in-plane',
+      'line-perp-plane',
+      'line-plane-parallel',
+      'equal-length',
+      'equal-directed-segments',
+    ]);
+    // Nodes are checked in presentation order; one traversal assigns each hidden relationship to its first consumer.
+    const visited = new Set<string>();
+    for (const node of checked.nodes) {
+      const selected = new Set<string>();
+      const visit = (assertion: SemanticAssertion) => {
+        const id = key(assertion.evidence);
+        if (visited.has(id)) return;
+        visited.add(id);
+        const producer = inferences.get(assertion.evidence.app);
+        if (!isBookkeepingAssertion(assertion, producer, root)) return;
+        if (meaningful.has(assertion.claim.kind)) selected.add(id);
+        for (const premise of producer?.premises ?? []) visit(premise);
+      };
+      const visibleOwners = new Set(
+        node.assertions
+          .filter((entry) => !isBookkeepingAssertion(entry, inferences.get(entry.evidence.app), root))
+          .map((entry) => entry.evidence.app),
+      );
+      for (const inference of node.inferences)
+        if (visibleOwners.has(inference.owner)) for (const premise of inference.premises) visit(premise);
+      plan.set(node.id, selected);
+    }
+  }
+  return plan;
+}
+
 /** Render one checked mathematical paragraph; locale and allocated names do not alter its semantics. */
 export function renderSemanticExplanationNode(
   checked: CheckedSemanticExplanation,
@@ -169,6 +218,7 @@ function renderNodeRows(
   const node = checked.nodes.find((entry) => entry.id === nodeId);
   if (!node) throw Error('Semantic explanation renderer: unknown checked paragraph');
   const evidenceKey = (evidence: EvidenceRef) => stableKey([evidence.app, evidence.output]);
+  const supporting = supportingAssertionPlan(checked, rootEvidence).get(node.id) ?? new Set<string>();
   /** The angles the paragraphs speak of: the root one is φ, any other is named by its own points (cos ∠AMC), never by a letter. */
   const angles = new Map<string, string>();
   const angleTargets = new Map<string, AngleTarget>();
@@ -201,6 +251,20 @@ function renderNodeRows(
     }
   }
   const expressions = new Map(checked.expressions.map((expression) => [expression.id, expression]));
+  /** Whether a paragraph this one depends on already states an assertion over the same expression: its derivation is printed there. */
+  const derivedEarlier = (expression: number): boolean => {
+    const byId = new Map(checked.nodes.map((entry) => [entry.id, entry]));
+    const seen = new Set<string>();
+    const walk = (id: string): boolean => {
+      for (const dependency of byId.get(id)?.dependencies ?? []) {
+        if (seen.has(dependency)) continue;
+        seen.add(dependency);
+        if (byId.get(dependency)?.assertions.some((entry) => entry.expression === expression) || walk(dependency)) return true;
+      }
+      return false;
+    };
+    return walk(nodeId);
+  };
   const claims = checked.nodes.flatMap((entry) => [...entry.assertions, ...entry.inferences.flatMap((inference) => inference.premises)]);
   const byEvidence = new Map(claims.map((assertion) => [evidenceKey(assertion.evidence), assertion]));
   const quantities = new Map<string, Map<string, { assertion: SemanticAssertion; reading: SemanticReading }>>();
@@ -233,6 +297,9 @@ function renderNodeRows(
     string,
     { readonly index: number; readonly members: string[]; readonly carrier: string; readonly relation: string }
   >();
+  /** The rows a chain wider than a row continues on, keyed by the chain in one row. */
+  const splittable = new Map<string, readonly string[]>();
+  const equalAreas = new Map<string, { readonly index: number; readonly symbols: string[] }>();
   const commonComputations = new Map<
     string,
     { readonly index: number; readonly symbols: string[]; readonly tail: string; readonly roots: string[]; readonly rootValue?: string }
@@ -521,13 +588,13 @@ function renderNodeRows(
       case 'noncollinear':
         add(`${tex(c.triangle[2])}\\notin ${line([c.triangle[0], c.triangle[1]])}`);
         return;
+      // The foot of a perpendicular lies on the line or the plane and the segment to it is perpendicular to it; the perpendicular
+      // alone was already stated by the step that proved it.
       case 'foot-line':
-        tex(c.foot);
-        add(`${line([c.point, c.foot])}\\perp ${line(c.line)}`);
+        add(`${tex(c.foot)}\\in ${line(c.line)},\\quad ${line([c.point, c.foot])}\\perp ${line(c.line)}`);
         return;
       case 'foot-plane':
-        tex(c.foot);
-        add(`${line([c.point, c.foot])}\\perp ${plane(c.plane)}`);
+        add(`${tex(c.foot)}\\in ${plane(c.plane)},\\quad ${line([c.point, c.foot])}\\perp ${plane(c.plane)}`);
         return;
       case 'equal-plane-distances':
         add(`d(${tex(c.first)},${plane(c.plane)})=d(${tex(c.second)},${plane(c.plane)})`);
@@ -585,6 +652,8 @@ function renderNodeRows(
     readonly neutral?: '0' | '1';
     /** A number with a coefficient such as 2\sqrt{3}: a product, so a power of it needs brackets. */
     readonly coefficient?: true;
+    /** The letter whose square this is (a² for the squared length AB): its square is a⁴, not (a²)². */
+    readonly letterSquare?: string;
   }
   const termsOf = (view: ExpressionView) => view.terms ?? [{ tex: view.tex, summands: view.summands }];
   const atom = (tex: string): ExpressionView => ({ tex, precedence: 4, summands: 1 });
@@ -610,9 +679,11 @@ function renderNodeRows(
     (precedence === 3 && (value.coefficient || value.tex.includes('^') || value.tex.startsWith('\\dfrac')))
       ? `\\left(${value.tex}\\right)`
       : value.tex;
+  /** The divisor of a quotient: a number with a coefficient (2\sqrt{3}) is bracketed, or a:2\sqrt{3} reads as (a:2)\sqrt{3}. */
+  const divisor = (value: ExpressionView) => (value.coefficient ? `\\left(${value.tex}\\right)` : group(value, 2, true));
   const aliasNames = new Map<number, string>();
-  // An abbreviation is a letter of the lesson, not a serial number: t, u, v, w, then t₁, u₁, …
-  const ALIAS_LETTERS = ['t', 'u', 'v', 'w'];
+  // An abbreviation is a letter of the lesson, not a serial number: u, v, w, z, then u₁, v₁, … (t and q stay the parameter of a point on a line).
+  const ALIAS_LETTERS = ['u', 'v', 'w', 'z'];
   let aliasSerial = 0;
   // The position of a foot on its line is abbreviated by the ratio it is: the division of the line at the foot, not a letter.
   const footRatioName = (id: number): string | undefined => {
@@ -670,7 +741,20 @@ function renderNodeRows(
       while (reserved.has(plain) || reserved.has(displayName(plain)) || reserved.has(serial === 1 ? '\\ell' : `\\ell_{${serial - 1}}`));
       apothemSymbols.set(key, { tex: serial === 1 ? '\\ell' : `\\ell_{${serial - 1}}`, plain: displayName(plain) });
     }
+  /**
+   * The letters of the lengths and ratios a long formula is written in: the sides a, b, c of the Heron and median formulas, the
+   * ratios m, n of the Menelaus one. They are defined in a row before the formula and apply to it alone.
+   */
+  const usedLetters = new Set<string>();
+  let activeLetters: ReadonlyMap<string, { readonly letter: string; readonly square: boolean }> | undefined;
+  const leafView = (formatted: DisplayQuantity, mode: 'symbol' | 'substitution'): ExpressionView => {
+    if (mode !== 'symbol') return valueView(formatted.value);
+    const named = activeLetters?.get(formatted.symbol);
+    if (!named) return atom(formatted.symbol);
+    return named.square ? { ...atom(`${named.letter}^{2}`), letterSquare: named.letter } : atom(named.letter);
+  };
   const retainedAliases = new Set<number>();
+  const statedCosines = new Set<string>();
   const expressionView = (id: number, mode: 'symbol' | 'substitution', expanding?: number, active = new Set<number>()): ExpressionView => {
     const node = expressions.get(id);
     if (!node || active.has(id)) throw new UnsupportedDisplay('The scalar expression is unavailable or cyclic');
@@ -701,14 +785,12 @@ function renderNodeRows(
               : assertion.claim.kind.endsWith('-sq')
                 ? 'squared'
                 : 'scalar';
-        const formatted = quantity(assertion, reading);
-        return mode === 'symbol' ? atom(formatted.symbol) : valueView(formatted.value);
+        return leafView(quantity(assertion, reading), mode);
       }
       const candidates = quantities.get(node.quantity);
       if (candidates?.size === 1) {
         const claim = candidates.values().next().value!;
-        const formatted = quantity(claim.assertion, claim.reading);
-        return mode === 'symbol' ? atom(formatted.symbol) : valueView(formatted.value);
+        return leafView(quantity(claim.assertion, claim.reading), mode);
       }
       if (candidates && candidates.size > 1) throw new UnsupportedDisplay('The scalar operand requires its concrete producer');
       if (node.quantity.startsWith('constant:') && node.value) {
@@ -727,18 +809,46 @@ function renderNodeRows(
         stableKey(assertion.evidence) === stableKey(operand!.kind === 'quantity' ? operand!.evidence : null) &&
         assertion.claim.kind.endsWith('-sq')
       ) {
-        const formatted = quantity(assertion, 'positive-root');
-        if (mode === 'symbol') return atom(formatted.symbol);
-        return valueView(formatted.value);
+        return leafView(quantity(assertion, 'positive-root'), mode);
       }
     }
     // The positive root of the squared cosine of an acute angle is its cosine, written cos θ.
-    if (node.operation === 'root' && !retainedAliases.has(node.operands[0])) {
-      const operand = expressions.get(node.operands[0]);
+    const cosineOfRoot = (rootId: number, positive: boolean): { symbol: string; value: string } | undefined => {
+      const root = expressions.get(rootId);
+      if (root?.kind !== 'operation' || root.operation !== 'root' || retainedAliases.has(root.operands[0])) return undefined;
+      const operand = expressions.get(root.operands[0]);
       const stated =
         operand?.kind === 'quantity' && operand.evidence && !operand.source ? byEvidence.get(evidenceKey(operand.evidence)) : undefined;
-      if (stated?.claim.kind === 'angle' && stated.claim.value.cosSign > 0 && angles.has(evidenceKey(stated.evidence))) {
-        const cosine = quantity(stated, 'cosine');
+      return stated?.claim.kind === 'angle' &&
+        (positive ? stated.claim.value.cosSign > 0 : stated.claim.value.cosSign < 0) &&
+        angles.has(evidenceKey(stated.evidence))
+        ? quantity(stated, 'cosine')
+        : undefined;
+    };
+    if (node.operation === 'root') {
+      const cosine = cosineOfRoot(id, true);
+      if (cosine) return mode === 'symbol' ? atom(cosine.symbol) : valueView(cosine.value);
+    }
+    // The root of the squared cosine of an obtuse angle, taken with the sign −1, is the signed cosine itself: cos θ = −√2/2.
+    if (node.operation === 'multiply') {
+      const isMinusOne = (operandId: number): boolean => {
+        const constant = expressions.get(operandId);
+        return (
+          constant?.kind === 'quantity' &&
+          constant.quantity.startsWith('constant:') &&
+          !!constant.value &&
+          radToTex(constant.value) === '-1'
+        );
+      };
+      const [first, second] = node.operands;
+      const rootId = isMinusOne(second) ? first : isMinusOne(first) ? second : undefined;
+      const cosine = rootId === undefined ? undefined : cosineOfRoot(rootId, false);
+      if (cosine) {
+        // The signed value is stated once, before the first formula that reads it.
+        if (!statedCosines.has(cosine.symbol)) {
+          statedCosines.add(cosine.symbol);
+          add(`${cosine.symbol}=${cosine.value}`);
+        }
         return mode === 'symbol' ? atom(cosine.symbol) : valueView(cosine.value);
       }
     }
@@ -781,11 +891,20 @@ function renderNodeRows(
       case 'multiply':
         return binary(`${group(a, 2)}\\cdot ${group(b, 2)}`, 2);
       case 'divide':
-        // A sum over a product is a stacked fraction: it reads as one term, not as the sum it contains.
-        if (a.summands >= 2 && a.summands <= 4 && b.summands <= 2 && (a.precedence === 1 || a.precedence === 3))
+        // A sum over a product is a stacked fraction: it reads as one term, not as the sum it contains. A fraction never stands inside
+        // another: a numerator or a divisor that has one is written with the colon.
+        if (
+          a.summands >= 2 &&
+          a.summands <= (activeLetters ? 6 : 4) &&
+          b.summands <= 2 &&
+          (a.precedence === 1 || a.precedence === 3) &&
+          !a.tex.includes('\\dfrac') &&
+          !b.tex.includes('\\dfrac')
+        )
           return { tex: `\\dfrac{${a.tex}}{${b.tex}}`, precedence: 2, summands: 2 };
-        return binary(`${group(a, 2, true)}:${group(b, 2, true)}`, 2);
+        return binary(`${group(a, 2, true)}:${divisor(b)}`, 2);
       case 'square':
+        if (a.letterSquare) return { tex: `${a.letterSquare}^{4}`, precedence: 3, summands: 1 };
         return { tex: `${group(a, 3, true)}^2`, precedence: 3, summands: a.summands };
       case 'root':
         return { tex: `\\sqrt{${a.tex}}`, precedence: 3, summands: a.summands };
@@ -825,7 +944,14 @@ function renderNodeRows(
     }
     return rows.map((row) => row.text);
   };
-  const wide = (view: ExpressionView) => view.summands > 2 || visibleLength(view.tex) > 65;
+  /** The widest row of the board in characters; a longer chain of equalities continues on the next row. */
+  const ROW_WIDTH = 72;
+  // In letters the formula must fit a row; its substitution of numbers may run longer, since its fractions are read as one piece each.
+  // A short sum of up to four terms stays on one row; a longer one is wrapped between its terms.
+  const wide = (view: ExpressionView, substituted = false) =>
+    activeLetters
+      ? view.summands > 6 || visibleLength(view.tex) > (substituted ? 100 : 60)
+      : view.summands > 4 || (view.summands > 2 && visibleLength(view.tex) > 40) || visibleLength(view.tex) > 65;
   const wrappable = (root: number): boolean => {
     for (const mode of ['symbol', 'substitution'] as const) if (!wrapRows(expressionView(root, mode, root))) return false;
     return true;
@@ -845,12 +971,108 @@ function renderNodeRows(
     const lift = lifted(root);
     return !!lift && wrappable(lift.numerator);
   };
+  /** Whether the expression, written in the active letters, is a row of its own (or Heron's 16·S² over a divisor, its numerator is). */
+  const fitsInLetters = (root: number): boolean => {
+    if (!wide(expressionView(root, 'symbol')) && !wide(expressionView(root, 'substitution'), true)) return true;
+    const lift = lifted(root);
+    if (!lift) return false;
+    const numerals = expressionView(lift.numerator, 'substitution');
+    return !wide(expressionView(lift.numerator, 'symbol')) && (!wide(numerals, true) || !!wrapRows(numerals));
+  };
   const aligned = (lhs: string, rows: readonly string[], tail = '') =>
     `\\begin{aligned}${lhs}&=${rows.join('\\\\&\\quad')}${tail}\\end{aligned}`;
+  /** The measured quantity an expression leaf stands for, with the reading its operand is printed in. */
+  const leafAssertion = (leaf: Extract<CheckedSemanticExplanation['expressions'][number], { kind: 'quantity' }>) => {
+    if (leaf.source) return undefined;
+    if (leaf.evidence) {
+      const assertion = byEvidence.get(evidenceKey(leaf.evidence));
+      if (!assertion || stableKey(assertion.evidence) !== stableKey(leaf.evidence)) return undefined;
+      const reading: SemanticReading =
+        leaf.reading === 'positive-root'
+          ? 'positive-root'
+          : assertion.claim.kind === 'angle'
+            ? 'cos-squared'
+            : assertion.claim.kind.endsWith('-sq')
+              ? 'squared'
+              : 'scalar';
+      return { assertion, reading };
+    }
+    const candidates = quantities.get(leaf.quantity);
+    return candidates?.size === 1 ? candidates.values().next().value : undefined;
+  };
+  /**
+   * A formula too long for a row is written in letters: the squared lengths it is made of are a², b², c² and the ratios m, n.
+   * Returns the letters and the row that defines them, or undefined when a leaf has no letter or the formula has too many.
+   */
+  const letterize = (root: number): { readonly letters: NonNullable<typeof activeLetters>; readonly definition: string } | undefined => {
+    // A length is one letter whether the formula squares it or takes its root: a² and a stand for the same segment.
+    const lengths = new Map<string, { assertion: SemanticAssertion; variants: Map<string, boolean> }>(),
+      ratios = new Map<string, { assertion: SemanticAssertion; formatted: DisplayQuantity }>();
+    try {
+      for (const id of [root, ...descendants(root)]) {
+        const leaf = expressions.get(id);
+        if (leaf?.kind !== 'quantity' || leaf.quantity.startsWith('constant:')) continue;
+        const found = leafAssertion(leaf);
+        if (!found) return undefined;
+        const formatted = quantity(found.assertion, found.reading);
+        if (found.assertion.claim.kind === 'length-sq' && (found.reading === 'squared' || found.reading === 'positive-root')) {
+          const base = quantity(found.assertion, 'positive-root').symbol,
+            entry = lengths.get(base) ?? { assertion: found.assertion, variants: new Map<string, boolean>() };
+          entry.variants.set(formatted.symbol, found.reading === 'squared');
+          lengths.set(base, entry);
+        } else if (found.assertion.claim.kind === 'division' && found.reading === 'scalar')
+          ratios.set(formatted.symbol, { assertion: found.assertion, formatted });
+        else return undefined;
+      }
+    } catch (error) {
+      if (error instanceof UnsupportedDisplay) return undefined;
+      throw error;
+    }
+    if (lengths.size + ratios.size < 2 || lengths.size > 4 || ratios.size > 3) return undefined;
+    const taken = (letter: string) => reserved.has(letter) || reserved.has(displayName(letter)) || reserved.has(escapeName(letter));
+    // The sides are a, b, c, … unless a dimension of the figure already carries them; then x, y, z, w. A letter is not
+    // reused within one paragraph, so each definition row stays true for the rows after it.
+    const pick = (pools: readonly (readonly string[])[], count: number): string[] | undefined => {
+      for (const fresh of [true, false])
+        for (const pool of pools) {
+          const free = pool.filter((letter) => !taken(letter) && (!fresh || !usedLetters.has(letter)));
+          if (free.length >= count) return free.slice(0, count);
+        }
+      return undefined;
+    };
+    const lengthLetters = pick(
+        [
+          ['a', 'b', 'c', 'd', 'e', 'f'],
+          ['x', 'y', 'z', 'w'],
+        ],
+        lengths.size,
+      ),
+      ratioLetters = pick(
+        [
+          ['m', 'n', 'k'],
+          ['p', 'r', 's'],
+        ],
+        ratios.size,
+      );
+    if (!lengthLetters || !ratioLetters) return undefined;
+    for (const letter of [...lengthLetters, ...ratioLetters]) usedLetters.add(letter);
+    const letters = new Map<string, { readonly letter: string; readonly square: boolean }>(),
+      definitions: string[] = [];
+    [...lengths].forEach(([base, { variants }], at) => {
+      for (const [symbol, square] of variants) letters.set(symbol, { letter: lengthLetters[at], square });
+      definitions.push(`${lengthLetters[at]}=${base}`);
+    });
+    [...ratios].forEach(([symbol, { formatted }], at) => {
+      letters.set(symbol, { letter: ratioLetters[at], square: false });
+      definitions.push(`${ratioLetters[at]}=${formatted.symbol}=${formatted.value}`);
+    });
+    return { letters, definition: definitions.join(',\\ ') };
+  };
   const lowerExpression = (root: number): void => {
     for (;;) {
       const view = expressionView(root, 'symbol', root);
-      if (view.summands <= 2 && visibleLength(view.tex) <= 65) return;
+      if (!wide(view)) return;
+      if (activeLetters && fitsInLetters(root)) return;
       // A sum of products reads as one formula wrapped between its terms; an abbreviation is the last resort.
       if (liftable(root) || wrappable(root)) return;
       const candidates = descendants(root)
@@ -874,7 +1096,11 @@ function renderNodeRows(
       const symbol = aliasName(selected.id);
       const body = expressionView(selected.id, 'symbol', selected.id),
         substitution = expressionView(selected.id, 'substitution', selected.id),
-        rows = wide(body) || wide(substitution) ? [wrapRows(body), wrapRows(substitution)] : [];
+        // A sum that fits a row is written on one; only a longer one is laid out in rows.
+        fits =
+          visibleLength(`${symbol}=${body.tex}`) <= ROW_WIDTH &&
+          visibleLength(`${symbol}=${substitution.tex}=${radToTex(entry.value)}`) <= ROW_WIDTH,
+        rows = !fits && (wide(body) || wide(substitution)) ? [wrapRows(body), wrapRows(substitution)] : [];
       if (rows[0] && rows[1]) {
         add(aligned(symbol, rows[0]));
         add(aligned(symbol, rows[1], `=${radToTex(entry.value)}`));
@@ -923,7 +1149,74 @@ function renderNodeRows(
     if (!a || !b) return undefined;
     return entry.operation === 'multiply'
       ? { tex: `${group(a, 2)}\\cdot ${group(b, 2)}`, precedence: 2, summands: a.summands + b.summands - 1 }
-      : { tex: `${group(a, 2, true)}:${group(b, 2, true)}`, precedence: 2, summands: a.summands + b.summands - 1 };
+      : { tex: `${group(a, 2, true)}:${divisor(b)}`, precedence: 2, summands: a.summands + b.summands - 1 };
+  };
+  /**
+   * The non-negative root of an expression, read as the measure it is: cos² of an acute angle is the square of the cosine, so
+   * its row is cos ∠OHS = HO : √(SO² + HO²), the ratio a teacher writes, not cos² ∠OHS = HO² : (SO² + HO²). A product and a
+   * quotient of non-negative parts are the product and the quotient of their roots; a sum or a difference stays under the root.
+   */
+  const rootView = (id: number, mode: 'symbol' | 'substitution'): ExpressionView | undefined => {
+    const entry = expressions.get(id);
+    if (!entry || retainedAliases.has(id) || !entry.value || radSign(entry.value) < 0) return undefined;
+    if (entry.kind === 'quantity') {
+      if (entry.source) return undefined;
+      const stated = entry.evidence
+        ? byEvidence.get(evidenceKey(entry.evidence))
+        : (() => {
+            const candidates = quantities.get(entry.quantity);
+            return candidates?.size === 1 ? candidates.values().next().value!.assertion : undefined;
+          })();
+      if (stated) {
+        if (entry.evidence && stableKey(stated.evidence) !== stableKey(entry.evidence)) return undefined;
+        const claim = stated.claim;
+        if (claim.kind.endsWith('-sq')) {
+          const measure = quantity(stated, 'positive-root');
+          return mode === 'symbol' ? atom(measure.symbol) : valueView(measure.value);
+        }
+        if (claim.kind === 'angle' && claim.value.cosSign > 0) {
+          const cosine = quantity(stated, 'cosine');
+          return mode === 'symbol' ? atom(cosine.symbol) : valueView(cosine.value);
+        }
+        return undefined;
+      }
+      if (!entry.quantity.startsWith('constant:')) return undefined;
+      const root = radSqrt(entry.value);
+      return root ? valueView(radToTex(root)) : undefined;
+    }
+    const operands = entry.operands.map((operand) => expressions.get(operand));
+    if (entry.operation === 'square') {
+      const base = operands[0];
+      return base?.value && radSign(base.value) >= 0 ? expressionView(entry.operands[0], mode) : undefined;
+    }
+    if (
+      (entry.operation === 'multiply' || entry.operation === 'divide') &&
+      operands.every((operand) => operand?.value && radSign(operand.value) >= 0)
+    ) {
+      const [a, b] = entry.operands.map((operand) => rootView(operand, mode));
+      if (a && b)
+        return entry.operation === 'multiply'
+          ? { tex: `${group(a, 2)}\\cdot ${group(b, 2)}`, precedence: 2, summands: a.summands + b.summands - 1 }
+          : { tex: `${group(a, 2, true)}:${divisor(b)}`, precedence: 2, summands: a.summands + b.summands - 1 };
+    }
+    const whole = expressionView(id, mode);
+    return { tex: `\\sqrt{${whole.tex}}`, precedence: 3, summands: 1 };
+  };
+  /** The angle itself, after its cosine: φ = arccos(…), preceded by the signed cosine where the sign decides the angle. */
+  const angleConclusion = (assertion: SemanticAssertion): void => {
+    if (assertion.reading === 'angle' && assertion.claim.kind === 'angle') {
+      const magnitude = rootValue(assertion.claim.value.cosSquared);
+      const cosine =
+        assertion.claim.value.cosSign < 0
+          ? { exact: magnitude.exact && radNeg(magnitude.exact), tex: `-${magnitude.tex}`, approx: -magnitude.approx }
+          : magnitude;
+      const symbol = angleSymbol(evidenceKey(assertion.evidence))!;
+      // The sign is written only where it decides the angle (an obtuse one); an acute angle follows from its cosine directly.
+      if (assertion.claim.value.cosSign < 0) add(`\\cos${symbol}=${cosine.tex}`);
+      // The answer is written with the function that is simplest for its value; an angle found by its cosine reaches it here.
+      else if (isRootAngle(assertion.evidence)) for (const line of conversionLines('arccos', cosine)) add(line);
+      add(`${symbol}=${angleFromValue('arccos', cosine).tex}`);
+    }
   };
   // The answer rows of a measured square: the quantity is stated once, as a teacher writes it, not as a square and its root.
   const isRootSquare = (assertion: SemanticAssertion) =>
@@ -979,9 +1272,15 @@ function renderNodeRows(
       const names = pointNames(activeNaming);
       const conclusions = inference.conclusions
         .map((ref) => byEvidence.get(evidenceKey(ref)))
-        .filter((assertion): assertion is SemanticAssertion => !!assertion);
+        .filter((assertion): assertion is SemanticAssertion => !!assertion)
+        .filter(
+          (assertion, _, all) =>
+            !all.some((entry) => supporting.has(evidenceKey(entry.evidence))) ||
+            !isBookkeepingAssertion(assertion, inference, rootEvidence) ||
+            supporting.has(evidenceKey(assertion.evidence)),
+        );
       const goals = conclusions.map((assertion) => conciseGoal(assertion.claim, names));
-      const basis = theoremBasis(inference) ?? (inference.source ? tr('По условию') : undefined);
+      const basis = theoremBasis(inference) ?? (inference.source ? tr('по условию') : undefined);
       if (basis && goals.length && goals.every((goal): goal is string => !!goal)) {
         const ofKind = (quantity: boolean) => [
           ...new Set(
@@ -997,14 +1296,18 @@ function renderNodeRows(
           premises: inference.premises.map((premise) => premise.evidence),
           conclusions: inference.conclusions,
           basis,
-          ...(foundational.has(inference.binding.kind) ? { foundational: true as const } : {}),
+          ...(foundational.has(inference.binding.kind) && !conclusions.some((assertion) => supporting.has(evidenceKey(assertion.evidence)))
+            ? { foundational: true as const }
+            : {}),
           goals: [...new Set(goals)],
           facts: ofKind(false),
           quantities: ofKind(true),
-          bookkeeping: conclusions.every((assertion) => isBookkeepingAssertion(assertion, inference, rootEvidence)),
+          bookkeeping: conclusions.every(
+            (assertion) => !supporting.has(evidenceKey(assertion.evidence)) && isBookkeepingAssertion(assertion, inference, rootEvidence),
+          ),
           text: `${basis}: ${[...new Set(goals)].join('; ')}.`,
         });
-      } else if (inference.conclusions.length)
+      } else if (conclusions.length)
         obligations.push({
           kind: 'unsupported',
           node: nodeId,
@@ -1013,11 +1316,23 @@ function renderNodeRows(
         });
     }
     const ruleOf = new Map(node.inferences.map((inference) => [inference.owner, inference]));
-    for (const assertion of node.assertions.filter((entry) => entry.evidence.app === owner)) {
-      if (!showBookkeeping && isBookkeepingAssertion(assertion, ruleOf.get(owner), rootEvidence)) {
+    for (const stated of node.assertions.filter((entry) => entry.evidence.app === owner)) {
+      // An area derived in an earlier paragraph is not derived again where a later claim (the section equal to its triangle) carries it.
+      const assertion =
+        stated.expression !== undefined &&
+        /^(triangle-area|polygon-area|section-area)-sq$/.test(stated.claim.kind) &&
+        derivedEarlier(stated.expression)
+          ? { ...stated, expression: undefined }
+          : stated;
+      if (
+        !showBookkeeping &&
+        !supporting.has(evidenceKey(assertion.evidence)) &&
+        isBookkeepingAssertion(assertion, ruleOf.get(owner), rootEvidence)
+      ) {
         omitted = true;
         continue;
       }
+      activeLetters = undefined;
       if (assertion.claim.kind === 'angle' && sameAngle.has(evidenceKey(assertion.evidence)) && !isRootAngle(assertion.evidence)) continue;
       if (isRootSquare(assertion)) {
         const root = rootDisplay(assertion);
@@ -1049,6 +1364,24 @@ function renderNodeRows(
             const right = quantity(assertion, 'degrees');
             add(`${right.symbol}=${right.value}`);
             continue;
+          }
+          // An acute angle is stated by its cosine, not by the square of it: cos ∠OHS = HO : √(SO² + HO²) = √2/2.
+          if (
+            assertion.claim.kind === 'angle' &&
+            assertion.claim.value.cosSign > 0 &&
+            assertion.expression !== undefined &&
+            (assertion.reading === 'cos-squared' || assertion.reading === 'angle')
+          ) {
+            const cosine = quantity(assertion, 'cosine'),
+              symbolic = rootView(assertion.expression, 'symbol'),
+              substituted = rootView(assertion.expression, 'substitution');
+            if (symbolic && substituted) {
+              const equality = [cosine.symbol, symbolic.tex, substituted.tex, cosine.value];
+              for (let at = equality.length - 1; at > 0; at--) if (equality[at] === equality[at - 1]) equality.splice(at, 1);
+              add(equality.join('='));
+              angleConclusion(assertion);
+              continue;
+            }
           }
           const formatted = quantity(assertion);
           if (assertion.reading === 'surface-sum') {
@@ -1091,10 +1424,19 @@ function renderNodeRows(
             const measure = rootDisplay(assertion),
               symbolic = measureView(assertion.expression, 'symbol'),
               substituted = measureView(assertion.expression, 'substitution');
-            if (measure && symbolic && substituted && !wide(symbolic) && !wide(substituted)) {
-              const row = [...new Set([measure.symbol, symbolic.tex, substituted.tex, measure.value])].join('=');
+            if (measure && symbolic && substituted && !wide(symbolic) && !wide(substituted, true)) {
+              const tail = [...new Set([symbolic.tex, substituted.tex, measure.value])].filter((term) => term !== measure.symbol).join('=');
+              const row = `${measure.symbol}=${tail}`;
               if (visibleLength(row) <= 100) {
-                add(row);
+                // Equal areas (the faces of a prism) share a row as long as it fits: S₁ = S₂ = S₃ = S = 6.
+                const same = equalAreas.get(tail);
+                if (same && visibleLength(`${[...same.symbols, measure.symbol].join('=')}=${tail}`) <= ROW_WIDTH) {
+                  if (!same.symbols.includes(measure.symbol)) same.symbols.push(measure.symbol);
+                  lines[same.index] = `${same.symbols.join('=')}=${tail}`;
+                } else {
+                  equalAreas.set(tail, { index: lines.includes(row) ? lines.indexOf(row) : lines.length, symbols: [measure.symbol] });
+                  add(row);
+                }
                 continue;
               }
             }
@@ -1103,11 +1445,32 @@ function renderNodeRows(
           let written = false,
             rootStated = false;
           if (assertion.expression !== undefined) {
+            // A formula too long for a row is written in letters (a, b, c; m, n) defined in a row before it.
+            if (wide(expressionView(assertion.expression, 'symbol')) || wide(expressionView(assertion.expression, 'substitution'), true)) {
+              const offered = letterize(assertion.expression);
+              if (offered) {
+                activeLetters = offered.letters;
+                if (fitsInLetters(assertion.expression)) add(offered.definition);
+                else activeLetters = undefined;
+              }
+            }
             lowerExpression(assertion.expression);
             const symbolic = expressionView(assertion.expression, 'symbol'),
               substituted = expressionView(assertion.expression, 'substitution');
             const lift = lifted(assertion.expression);
-            if (wide(symbolic) || wide(substituted)) {
+            // Heron in letters: 16·S² = 2a²b² + 2b²c² + 2a²c² − a⁴ − b⁴ − c⁴, then the same in numbers, then S² itself.
+            const liftedViews =
+              activeLetters && lift && wide(symbolic)
+                ? ([expressionView(lift.numerator, 'symbol'), expressionView(lift.numerator, 'substitution')] as const)
+                : undefined;
+            if (liftedViews && lift) {
+              const lhs = `${lift.divisor}\\cdot ${formatted.symbol}`;
+              add(`${lhs}=${liftedViews[0].tex}`);
+              const rows = wide(liftedViews[1], true) ? wrapRows(liftedViews[1]) : undefined;
+              add(rows ? aligned(lhs, rows, `=${lift.total}`) : `${lhs}=${liftedViews[1].tex}=${lift.total}`);
+              add(`${formatted.symbol}=${lift.total}:${lift.divisor}=${formatted.value}`);
+              written = true;
+            } else if (wide(symbolic) || wide(substituted, true)) {
               if (lift && wrappable(lift.numerator)) {
                 const lhs = `${lift.divisor}\\cdot ${formatted.symbol}`;
                 add(aligned(lhs, wrapRows(expressionView(lift.numerator, 'symbol'))!));
@@ -1160,9 +1523,21 @@ function renderNodeRows(
                 assertion.claim.kind === 'directed-scale'
                   ? `${pointNames(activeNaming).vector(assertion.claim.first)}=${formatted.value}\\cdot ${pointNames(activeNaming).vector(assertion.claim.second)},\\quad `
                   : '';
-              const row = vectorEquality + equality.join('=') + (lengthRoot ? `,\\quad ${lengthRoot.symbol}=${lengthRoot.value}` : ''),
+              const suffix = lengthRoot ? `,\\quad ${lengthRoot.symbol}=${lengthRoot.value}` : '';
+              const row = vectorEquality + equality.join('=') + suffix,
                 existing = lines.indexOf(row),
                 index = existing < 0 ? lines.length : existing;
+              // A chain wider than a row continues on the next: the formula on its own, then the computation of its value.
+              // It stays one row when the step would otherwise pass the rows a step may print.
+              const split = !vectorEquality && equality.length >= 3 && visibleLength(row) > ROW_WIDTH;
+              if (split) {
+                const rest = [equality[0], ...equality.slice(2)];
+                const tail =
+                  visibleLength(rest.join('=') + suffix) > ROW_WIDTH && rest.length >= 3
+                    ? [`${rest[0]}=${rest[1]}`, `${rest[0]}=${rest.slice(2).join('=')}${suffix}`]
+                    : [rest.join('=') + suffix];
+                splittable.set(row, [`${equality[0]}=${equality[1]}`, ...tail]);
+              }
               add(row);
               if (commonKey)
                 commonComputations.set(commonKey, {
@@ -1185,22 +1560,27 @@ function renderNodeRows(
                   : `${root.symbol}=${root.value}`,
               );
           }
-          if (assertion.reading === 'angle' && assertion.claim.kind === 'angle') {
-            const magnitude = rootValue(assertion.claim.value.cosSquared);
-            const cosine =
-              assertion.claim.value.cosSign < 0
-                ? { exact: magnitude.exact && radNeg(magnitude.exact), tex: `-${magnitude.tex}`, approx: -magnitude.approx }
-                : magnitude;
-            const symbol = angleSymbol(evidenceKey(assertion.evidence))!;
-            // The sign is written only where it decides the angle (an obtuse one); an acute angle follows from cos² directly.
-            if (assertion.claim.value.cosSign < 0) add(`\\cos${symbol}=${cosine.tex}`);
-            add(`${symbol}=${angleFromValue('arccos', cosine).tex}`);
-          }
+          angleConclusion(assertion);
         }
       } catch (error) {
         if (!(error instanceof UnsupportedDisplay)) throw error;
         obligations.push({ kind: 'unsupported', node: nodeId, evidence: assertion.evidence, detail: error.message });
       }
+    }
+  }
+  // A packed paragraph may not own its hidden premise producer. Its checked relational witness still
+  // belongs on the board where the theorem first consumes it, rather than disappearing at that boundary.
+  activeNaming = naming;
+  const externalStart = lines.length;
+  for (const assertion of byEvidence.values()) {
+    if (!supporting.has(evidenceKey(assertion.evidence)) || node.owners.includes(assertion.evidence.app)) continue;
+    try {
+      predicate(assertion);
+      const goal = conciseGoal(assertion.claim, pointNames(activeNaming));
+      if (goal) notes.push(goal);
+    } catch (error) {
+      if (!(error instanceof UnsupportedDisplay)) throw error;
+      obligations.push({ kind: 'unsupported', node: nodeId, evidence: assertion.evidence, detail: error.message });
     }
   }
   const singleMemberships = new Map<string, { readonly index: number; readonly carriers: string[] }>();
@@ -1215,11 +1595,21 @@ function renderNodeRows(
       lines[row.index] = '';
     }
   }
+  if (lines.length > externalStart) lines.unshift(...lines.splice(externalStart));
   for (let index = lines.length - 1; index >= 0; index--) if (!lines[index]) lines.splice(index, 1);
+  let printed = physicalRows(lines);
+  for (let index = 0; index < lines.length; index++) {
+    const parts = splittable.get(lines[index]);
+    if (!parts || printed + parts.length - 1 > STEP_ROW_LIMIT) continue;
+    printed += parts.length - 1;
+    lines.splice(index, 1, ...parts);
+    index += parts.length - 1;
+  }
   if (!lines.length && notes.length && uses.size) add(`\\{${[...uses].map((id) => escapeName(naming.point(id).name)).join(',')}\\}`);
   // Each auxiliary point is announced in words where the paragraph defines it.
   const announcements: string[] = [],
-    introducedClaims: Claim[] = [];
+    introducedClaims: Claim[] = [],
+    introducedPoints: string[] = [];
   const goalNames = {
     points: (ids: readonly string[]) => pointNames(naming).plain(ids),
     plane: (id: string) => {
@@ -1238,6 +1628,7 @@ function renderNodeRows(
     if (claim) {
       announcements.push(schoolIntroduction(claim, introduction.point, goalNames));
       introducedClaims.push(claim);
+      introducedPoints.push(introduction.point);
     }
   }
   return {
@@ -1250,6 +1641,7 @@ function renderNodeRows(
       aliases,
       introductions: announcements,
       introducedClaims,
+      introducedPoints,
     },
     lines,
     omitted,

@@ -1,10 +1,11 @@
+import { openWorkPanel } from './helpers';
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { nextFrames, openTaskbookTask, waitForScene } from './helpers';
 
 /**
  * «Варианты задачи» is drawn above the columns: a print (the page laid out at the paper's width) and the
- * folding of the task column must neither close it nor bring it back unasked.
+ * navigation between work-panel tabs must neither close it nor bring it back unasked.
  */
 
 const PYRAMID = 'Правильная четырёхугольная пирамида: объём';
@@ -20,6 +21,7 @@ test.beforeEach(async ({ page }) => {
 
 test('a print leaves the dialog open, and a closed dialog does not come back with the task column', async ({ page }) => {
   await openTaskbookTask(page, PYRAMID);
+  await openWorkPanel(page, 'problem');
   await variantsButton(page).click();
   const dialog = dialogOf(page);
   await expect(dialog).toBeVisible();
@@ -35,24 +37,27 @@ test('a print leaves the dialog open, and a closed dialog does not come back wit
   await expect(dialog).toBeVisible();
   await expect(page.locator('.column--right')).toBeVisible();
 
-  // Closed, it stays closed when the column that holds its button is folded and opened again.
+  // Closed, it stays closed when its owning Problem tab is left and reopened.
   await dialog.locator('.modal__footer').getByRole('button', { name: 'Закрыть', exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await page.getByRole('button', { name: 'Скрыть колонку «Задача»' }).click();
+  await openWorkPanel(page, 'construction');
   await expect(page.locator('.column--right')).toBeHidden();
-  await page.getByRole('button', { name: '‹ Задача' }).click();
+  await openWorkPanel(page, 'problem');
   await expect(page.locator('.column--right')).toBeVisible();
   await expect(dialog).toHaveCount(0);
 });
 
 test('an open dialog does not depend on the task column being on screen', async ({ page }) => {
   await openTaskbookTask(page, PYRAMID);
+  await openWorkPanel(page, 'problem');
   await variantsButton(page).click();
   const dialog = dialogOf(page);
   await expect(dialog).toBeVisible();
-  // The column folds while the dialog is open (a narrow window does it): the dialog stays usable.
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(page.locator('.column--right')).not.toBeInViewport();
+  // The panel stacks below the drawing at a narrow width; the dialog stays usable.
+  await page.setViewportSize({ width: 800, height: 800 });
+  await expect(page.locator('.workspace')).toHaveClass(/workspace--work-stacked/);
+  await expect(dialog).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Задача', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('.modal__footer').getByRole('button', { name: 'Закрыть', exact: true })).toBeEnabled();
 });

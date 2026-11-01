@@ -1,4 +1,3 @@
-import { measurePlanId } from './measures/ruleDemands';
 import { finalizePresentation } from './claim/presentationFinalize';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SYMBOL_SCALE } from '../math/dimension';
@@ -109,7 +108,7 @@ function checkedMeasure(
 ): Extract<MeasureOutcome, { status: 'proved' }> {
   const task = measurePreparation.prepareMeasure(kind, source);
   if (task.status !== 'ready') throw Error(task.reason);
-  const { snapshot } = task.plans[0];
+  const snapshot = task.source!;
   const apps: Application[] = [];
   function apply(binding: RuleBinding, premises: readonly EvidenceRef[] = []): Application {
     const rule = MEASURE_RULES.find((value) => value.id === binding.kind)!;
@@ -169,7 +168,7 @@ function checkedMeasure(
     rendered: rendered.rendered,
     derivation: rendered.derivation,
     solution: rendered.solution,
-    planId: measurePlanId(task.plans[0]),
+    planId: 'ordinary.measure.v1',
     value: { squared: claim.value },
     attempts: [],
     stats,
@@ -234,7 +233,6 @@ describe('activated measure and skew public seams', () => {
         first: source.slots.l1.map((p) => p.id),
         second: source.slots.l2.map((p) => p.id),
       });
-      if (method === 'volume') expect(prepared.plans.every((p: { plan: { argument: string } }) => p.plan.argument === 'volume')).toBe(true);
     }
     expect(solve(kind, { ...source })).toEqual(outcome);
     expect(callsForMethod(run, method)).toHaveLength(1);

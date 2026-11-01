@@ -33,8 +33,9 @@ import { shiftAllowed } from '../sectionShift';
 import { planSectionPolyhedra } from '../sectionPolyhedra';
 import { builtRoundSection, builtSection, builtSectionPair } from './built';
 import { orphanedPoints, withoutPoints } from './common';
-import { note, undoable, undoableAs } from './messages';
-import { armSlot, firstIncompleteSlot, replacingTask, sectionSlotValue } from './slots';
+import { captureRefusal, note, undoable, undoableAs } from './messages';
+import { nextIncompleteQuestionField } from '../taskReadiness';
+import { armSlot, replacingTask, sectionSlotValue } from './slots';
 import type { AppState, Handlers } from './types';
 
 export type SectionAction =
@@ -274,7 +275,7 @@ export const sectionHandlers: Handlers<SectionAction> = {
       // The «Что сечём» field repeats what the object cuts: empty means a polyhedron —
       // exactly the same as the absence of `target` on the section itself.
       slots: {
-        ...(section.target === undefined ? {} : { target: [section.target] }),
+        target: section.target === undefined ? [] : [section.target],
         plane: sectionSlotValue(section),
       },
       activeSlot: null,
@@ -454,14 +455,14 @@ export const sectionHandlers: Handlers<SectionAction> = {
     const spec = getTaskSpec(state.taskKind).slots.find((s) => s.key === key);
     if (!spec) return state;
     if (!slotTakes(spec, 'plane')) {
-      return { ...state, message: note(tr('Здесь нужно указывать точки: {{0}}', [spec.label.toLowerCase()])) };
+      return { ...state, message: captureRefusal(key, tr('Здесь нужно указывать точки: {{0}}', [spec.label.toLowerCase()])) };
     }
-    if (sectionShifted(section)) return { ...state, message: note(SHIFTED_SECTION_TASK) };
-    if (section.form !== undefined && !spec.planeDefinitions) return { ...state, message: note(threePointPlaneOnly(spec)) };
+    if (sectionShifted(section)) return { ...state, message: captureRefusal(key, SHIFTED_SECTION_TASK) };
+    if (section.form !== undefined && !spec.planeDefinitions) return { ...state, message: captureRefusal(key, threePointPlaneOnly(spec)) };
     const value = sectionSlotValue(section);
     const slots = { ...state.slots, [key]: value };
-    const activeSlot = firstIncompleteSlot(state.taskKind, slots);
-    if (sameSlotValue(value, state.slots[key])) return armSlot({ ...state, message: null }, activeSlot);
-    return armSlot({ ...state, slots, solved: false, revealed: 0, activeStepId: null, message: null }, activeSlot);
+    const activeSlot = nextIncompleteQuestionField({ ...state, slots }, key);
+    if (sameSlotValue(value, state.slots[key])) return armSlot(state, activeSlot);
+    return armSlot({ ...state, slots, solved: false, revealed: 0, activeStepId: null }, activeSlot);
   },
 };

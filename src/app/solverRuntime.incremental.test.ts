@@ -7,7 +7,8 @@ import { createExplorationExecutor } from './explorationExecution';
 import { createSearchExecution } from './explorationSearchExecution';
 import { incrementalGeometryFixtures } from '../solve/planning/incrementalGeometryFixtures.testSupport';
 import { prepareAngle } from '../solve/angles/prepare';
-import { incrementalAngleSession } from '../solve/angles/incrementalSession';
+import { angleSessionRequest } from '../solve/angles/incrementalSession';
+import { ordinaryFamilySession } from '../solve/claim/ordinaryFamilySession';
 import { ANGLE_RULES } from '../solve/angles/registry';
 
 it.each(incrementalGeometryFixtures)(
@@ -46,8 +47,14 @@ it.each(incrementalGeometryFixtures)(
     expect(observation).toBeDefined();
     const task = prepareAngle('angle-planes', input);
     if (task.status !== 'ready') throw Error('No source frame');
-    const owner = incrementalAngleSession(task, { rules: ANGLE_RULES });
-    expect(owner.id).toBe(observation!.id);
+    // The published session is the default one, or the session of the order that admits every tool at once when the structure-first
+    // search proves nothing. A proof that beat the first one came from a rival session of the same question; the other ports then
+    // continue the default session of the source.
+    const request0 = angleSessionRequest(task, { rules: ANGLE_RULES });
+    const variants = [undefined, 0].map((structureFirst) =>
+      ordinaryFamilySession(structureFirst === undefined ? request0 : { ...request0, structureFirst }),
+    );
+    const owner = variants.find((candidate) => candidate.id === observation!.id) ?? variants[0];
     const beforeWorksheet = owner.diagnostics();
     const request = {
       key,
@@ -67,7 +74,7 @@ it.each(incrementalGeometryFixtures)(
     if (worksheet?.channel !== 'exploration' || worksheet.response.type !== 'view' || !worksheet.response.search)
       throw Error('No worksheet');
     expect(worksheet.response.view.argument).toBeDefined();
-    expect(owner.diagnostics().id).toBe(observation!.id);
+    expect(owner.diagnostics().id).toBe(owner.id);
     expect(owner.diagnostics().turns).toBe(beforeWorksheet.turns);
     const beforeSearch = owner.diagnostics();
     await runtime.handle({
@@ -81,7 +88,7 @@ it.each(incrementalGeometryFixtures)(
     timers.delete(first);
     first();
     const continued = owner.diagnostics();
-    expect(continued.id).toBe(observation!.id);
+    expect(continued.id).toBe(owner.id);
     expect(continued.turns).toBeGreaterThan(beforeSearch.turns);
     expect(continued.inference.checked).toBeGreaterThanOrEqual(beforeSearch.inference.checked);
     await runtime.handle({ type: 'command', port: 3, channel: 'search', locale: 'ru', command: { type: 'pause', key, epoch: 1, job: 1 } });
@@ -95,7 +102,7 @@ it.each(incrementalGeometryFixtures)(
     expect(owner.diagnostics().turns).toBeGreaterThan(continued.turns);
     await runtime.handle({ type: 'release', port: 3 });
     expect(timers.size).toBe(0);
-    expect(owner.diagnostics().id).toBe(observation!.id);
+    expect(owner.diagnostics().id).toBe(owner.id);
     runtime.dispose();
   },
 );

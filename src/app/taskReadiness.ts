@@ -1,6 +1,6 @@
 import { tr } from '../i18n/messages';
 import type { SolutionMethodOption } from '../solve/methods';
-import { getTaskSpec, slotFilled, slotIds, targetDefault, type SlotSpec } from '../solve/types';
+import { FIGURE_TARGET, getTaskSpec, slotFilled, slotIds, targetDefault, targetObjectOf, targetTakes, type SlotSpec } from '../solve/types';
 import type { AppState } from './store';
 
 /**
@@ -17,11 +17,37 @@ export function targetFieldValue(state: Pick<AppState, 'scene' | 'slots'>, field
   return slotIds(state.slots[field.key])[0] ?? (hasFigure ? (targetDefault(field) ?? '') : '');
 }
 
+/** Semantic completeness is shared by readiness and explicit remaining-field capture. */
+export function questionFieldFilled(state: Pick<AppState, 'scene' | 'slots'>, field: SlotSpec): boolean {
+  if (!field.target) return slotFilled(field, state.slots[field.key]);
+  const target = targetFieldValue(state, field);
+  if (!target) return false;
+  const object = targetObjectOf(target);
+  if (!targetTakes(field.target, object)) return false;
+  return target === FIGURE_TARGET
+    ? state.scene.points.some((point) => point.role === 'vertex')
+    : object === 'polyhedron'
+      ? state.scene.polyhedra.some((polyhedron) => polyhedron.id === target)
+      : state.scene.bodies.some((body) => body.id === target);
+}
+
+/** Continue one explicit request in specification order, wrapping once and skipping full fields. */
+export function nextIncompleteQuestionField(
+  state: Pick<AppState, 'scene' | 'slots' | 'taskKind'>,
+  after: string | null = null,
+): string | null {
+  const fields = getTaskSpec(state.taskKind).slots;
+  const start = after === null ? 0 : fields.findIndex((field) => field.key === after) + 1;
+  for (let offset = 0; offset < fields.length; offset += 1) {
+    const field = fields[(start + offset) % fields.length];
+    if (!questionFieldFilled(state, field)) return field.key;
+  }
+  return null;
+}
+
 /** Whether every field of the task holds what it needs: the one answer for the problem column and the walkthrough. */
 export function taskIsReady(state: Pick<AppState, 'scene' | 'slots' | 'taskKind'>): boolean {
-  return getTaskSpec(state.taskKind).slots.every((field) =>
-    field.target ? targetFieldValue(state, field) !== '' : slotFilled(field, state.slots[field.key]),
-  );
+  return nextIncompleteQuestionField(state) === null;
 }
 
 /**

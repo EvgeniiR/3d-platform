@@ -1,6 +1,6 @@
-import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
 import {
+  chooseDrawingTool,
+  armTaskField,
   chooseMethod,
   exitWalkthrough,
   clickScene,
@@ -10,6 +10,7 @@ import {
   libraryButton,
   libraryDialog,
   openTaskFields,
+  taskFieldToken,
   openWalkthrough,
   stepRows,
   waitForScene,
@@ -17,6 +18,8 @@ import {
   walkthroughCard,
   walkthroughEntry,
 } from './helpers';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /**
  * A proof task is posed the way every task is — pick the kind, point at the drawing — and the
@@ -29,27 +32,32 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-const slot = (page: Page, label: string) => page.locator('.slot').filter({ has: page.getByText(label, { exact: true }) });
-
 /** Where the named vertices are drawn, taken before the task's own capture takes the tool. */
 async function spotsOf(page: Page, names: readonly string[]): Promise<Record<string, [number, number]>> {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const spots: Record<string, [number, number]> = {};
   for (const name of names) spots[name] = await findPointSpot(page, name, { preferInterior: true });
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   return spots;
 }
 
 /** Picks the line by its two vertices and then the plane by three, the way a teacher points them out. */
 async function askLineAndPlane(page: Page, line: readonly string[], plane: readonly string[]): Promise<void> {
   const spots = await spotsOf(page, [...line, ...plane]);
+  await openTaskFields(page);
   await page.getByLabel('Что найти').selectOption('prove-line-plane-parallel');
-  await expect(page.locator('.capture-bar')).toBeVisible();
-  for (const name of [...line, ...plane]) await clickScene(page, spots[name]);
+  await expect(page.locator('.capture-bar')).toContainText('Прямая');
+  for (const [label, names] of [['Прямая', line], ['Плоскость', plane]] as const) {
+    await armTaskField(page, label);
+    for (const name of names) await clickScene(page, spots[name]);
+    if (label === 'Прямая') await expect(page.locator('.capture-bar')).toContainText('Плоскость');
+    else await expect(page.locator('.capture-bar')).toHaveCount(0);
+  }
   await openTaskFields(page);
 }
 
 test('the proofs are their own group of “What to find”, eight kinds', async ({ page }) => {
+  await openTaskFields(page);
   const group = page.getByLabel('Что найти').locator('optgroup[label="Доказательства"]');
   await expect(group.locator('option')).toHaveText([
     'Доказать: прямые перпендикулярны',
@@ -67,9 +75,13 @@ test('a line parallel to a plane: the claim is proved, the answer stays hidden u
   page,
 }) => {
   await askLineAndPlane(page, ['A', 'A1'], ['D', 'D1', 'C1']);
-  await expect(slot(page, 'Прямая').locator('.chip')).toHaveCount(2);
-  await expect(slot(page, 'Плоскость').locator('.chip')).toHaveCount(3);
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Прямая')).toHaveText('AA₁');
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Плоскость')).toHaveText('DD₁C₁');
 
+  await chooseMethod(page, 'coordinate');
+  await expectMethod(page, 'coordinate');
   await openWalkthrough(page);
   await expect(page.locator('.answer__hidden')).toBeVisible();
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
@@ -87,10 +99,12 @@ test('a line parallel to a plane: the claim is proved, the answer stays hidden u
   await expect(walkthroughCard(page)).toBeVisible();
   await expect(page.getByTestId('answer-words')).toHaveText('Прямая AA₁ параллельна плоскости DD₁C₁');
   await exitWalkthrough(page);
+  await openTaskFields(page);
   await expect(page.getByLabel('Что найти')).toHaveValue('prove-line-plane-parallel');
   await openTaskFields(page);
-  await expect(slot(page, 'Прямая').locator('.chip')).toHaveCount(2);
-  await expect(slot(page, 'Плоскость').locator('.chip')).toHaveCount(3);
+  await expect(taskFieldToken(page, 'Прямая')).toHaveText('AA₁');
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Плоскость')).toHaveText('DD₁C₁');
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
   await expect(page.locator('.answer__value')).toHaveCount(0);
 });
@@ -100,10 +114,10 @@ async function openTaskbookEntry(page: Page, title: string): Promise<void> {
   await libraryButton(page).click();
   const dialog = libraryDialog(page);
   await dialog.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Все задачи' }).click();
+  await dialog.getByRole('button', { name: 'Готовые задачи', exact: true }).click();
   await dialog.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
   await dialog.locator('.library-item').filter({ hasText: title }).click();
-  await dialog.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+  await dialog.getByRole('complementary', { name: 'Просмотр задачи' }).getByRole('button', { name: 'Открыть копию', exact: true }).click();
   const replacement = page.getByRole('dialog', { name: 'Открыть другую задачу?', exact: true });
   if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(dialog).toBeHidden();

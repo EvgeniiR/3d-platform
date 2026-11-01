@@ -78,7 +78,6 @@ export interface ViewMenuProps {
   dashedAvailable: boolean;
   closeRequested: boolean;
   onStandardView: (view: StandardView) => void;
-  onFit: () => void;
   onPreset: (flags: ViewportFlags) => void;
   dispatch: (action: Action) => void;
 }
@@ -122,12 +121,6 @@ export function ViewMenu(props: ViewMenuProps): ReactNode {
                   {view.label}
                 </Button>
               ))}
-              {/* Fitting answers the same question as "isometry" — how am I looking at the
-                  figure. No "+" and "−" beside it: the wheel and a pinch change the zoom, and at
-                  a board one press of "вписать" settles it. */}
-              <Button size="sm" onClick={props.onFit} title={tr('Показать фигуру целиком')}>
-                {tr('вписать')}
-              </Button>
             </div>
           </div>
         ) : null}
@@ -267,10 +260,6 @@ export function ViewMenu(props: ViewMenuProps): ReactNode {
               <Switch checked={flags.grid} onChange={(value) => dispatch({ type: 'set-flag', key: 'grid', value })} label={tr('Сетка')} />
             </div>
           ) : null}
-
-          {/* How the steps open is prepared with the lesson, like the size above. The option
-              adds no button to the lesson screen: «Следующий шаг» simply takes two presses per
-              step, and says which one comes next. */}
           <div className="display-settings__group">
             <ExplainedTitle title={tr('Решение')}>
               {tr('Сначала заголовок шага и подсказки на чертеже, вычисление — следующим нажатием.')}

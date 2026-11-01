@@ -1,5 +1,6 @@
 /** Small injected rule graphs isolate proof bookkeeping from the geometric rule registry. */
 import { parseExact } from '../../math/parse';
+import { renderSemanticProof } from './semanticPublication';
 import { v3int } from '../../math/vec3';
 import { applicationId, factKey, freezeSnapshot, stableKey } from './identity';
 import type {
@@ -89,3 +90,10 @@ export const fixtureAuthority: SourceAuthority = {
     );
   },
 };
+
+/** `renderProof` with the checked semantic explanation that ordinary publication requires (the fixtures' rules are real ones). */
+export const semanticRender = (...args: Parameters<typeof renderSemanticProof>) => renderSemanticProof(...args).rendered;
+
+/** A published step list whose displayed lines state no calculation, so that the printed-proof audit reports a content gap. */
+export const gapSteps = <S extends { readonly lines: readonly string[] }>(steps: readonly S[], gapped: boolean): S[] =>
+  gapped ? steps.map((step) => ({ ...step, lines: ['The distance follows from the data.'] })) : [...steps];

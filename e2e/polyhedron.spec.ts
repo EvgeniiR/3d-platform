@@ -1,7 +1,6 @@
-import { inspectorAction } from './helpers';
-import { type Locator, type Page } from '@playwright/test';
-import { expect, test } from './fixtures';
 import {
+  chooseDrawingTool,
+  inspectorAction,
   addPointByCoords,
   canvas,
   clickScene,
@@ -12,11 +11,14 @@ import {
   openObjectCatalog,
   pointCentres,
   openTaskFields,
+  taskFieldToken,
   waitForScene,
   waitForStoredWork,
   openAppearance,
   openWalkthrough,
 } from './helpers';
+import { type Locator, type Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /**
  * A polyhedron on chosen points, from the first press to a reload — through the browser.
@@ -153,7 +155,7 @@ test('hiding the polyhedron takes its sides away as a place to press', async ({ 
 });
 
 test('points that span no body are refused with the reason, and the request stays open', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   // The four corners of the base lie in one plane: four points, and no body.
   const base = ['A', 'B', 'C', 'D'];
   const spots = await pointCentres(page, base);
@@ -236,9 +238,10 @@ test('the kind, then the volume of the polyhedron are asked from its inspector a
 
   // “Classify this polyhedron” fills the task by itself; the answer is a sentence.
   await inspector(page).getByRole('button', { name: 'Определить вид этого многогранника' }).click();
+  await openTaskFields(page);
   await expect(page.getByLabel('Что найти')).toHaveValue('polyhedron-kind');
   await openTaskFields(page);
-  await expect(page.locator('.slot').filter({ has: page.getByText('Многогранник', { exact: true }) })).toContainText('многогранник ');
+  await expect(taskFieldToken(page, 'Многогранник')).toContainText('многогранник ');
   await openWalkthrough(page);
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
@@ -251,6 +254,7 @@ test('the kind, then the volume of the polyhedron are asked from its inspector a
   await waitForScene(page);
   await expect(page.getByTestId('answer-words')).toHaveText(/^Многогранник \S+ — правильный октаэдр$/);
   await exitWalkthrough(page);
+  await openTaskFields(page);
   await expect(page.getByLabel('Что найти')).toHaveValue('polyhedron-kind');
 
   // The volume: replacing a prepared task asks first, and then the answer is V = 36.
@@ -261,6 +265,7 @@ test('the kind, then the volume of the polyhedron are asked from its inspector a
   await expect(inspector(page).locator('.context-panel__head strong')).toContainText(/^Многогранник /);
   await inspector(page).getByRole('button', { name: 'Найти объём этого многогранника' }).click();
   await page.getByRole('button', { name: 'Заменить условие и данные' }).click();
+  await openTaskFields(page);
   await expect(page.getByLabel('Что найти')).toHaveValue('solid-volume');
   // Once the question is another one, the kind is a plain property of the body and is named.
   await expect(inspector(page).locator('.context-panel__head')).toContainText(/Правильный октаэдр /);

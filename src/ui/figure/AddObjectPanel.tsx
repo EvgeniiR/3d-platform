@@ -1,70 +1,130 @@
 import { tr } from '../../i18n/messages';
-/** The add route: a choice of the kind of object and the form of that kind. */
-
-import { type ReactNode, useState } from 'react';
-import { Button, Segmented } from '../atoms';
+/** Choose the mathematical result, then give only the operands it needs. */
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { Button } from '../atoms';
+import type { Action } from '../../app/store';
+import { CreatedObjectNotice } from './CreatedObjectNotice';
 import type { FigurePanelProps } from './types';
-import { AddSubmitTarget, AddSubmit } from './addSubmit';
 import { CircleForm } from './CircleForm';
 import { SectionForm } from './SectionForm';
 import { BodyForm } from './BodyForm';
 import { DerivedPointForm } from './DerivedPointForm';
+import '../authoring.css';
+
+const CONSTRUCTION_KINDS = [
+  { value: 'point', label: tr('Точка'), purpose: tr('Координаты, середина, отношение, центр или проекция') },
+  { value: 'segment', label: tr('Отрезок'), purpose: tr('Соединить две точки на чертеже') },
+  { value: 'circle', label: tr('Окружность'), purpose: tr('Вписанная в грань или описанная около грани') },
+  { value: 'section', label: tr('Сечение'), purpose: tr('Задать секущую плоскость и тело') },
+  { value: 'body', label: tr('Тело'), purpose: tr('Круглое тело или многогранник на точках') },
+] as const;
+type ConstructionKind = (typeof CONSTRUCTION_KINDS)[number]['value'];
 
 export function AddObjectPanel(props: FigurePanelProps): ReactNode {
-  const [kind, setKind] = useState<'point' | 'segment' | 'circle' | 'section' | 'body'>('point');
-  const [submitTarget, setSubmitTarget] = useState<HTMLDivElement | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const formDispatch = (action: Action) => {
+    setAttempt((current) => current + 1);
+    props.dispatch(
+      action.type === 'add-derived-point' || action.type === 'add-face-circle' || action.type === 'add-body'
+        ? { ...action, reveal: true }
+        : action,
+    );
+  };
+  const [kind, setKind] = useState<ConstructionKind | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const lastKind = useRef<ConstructionKind>('point');
+  const focusChange = useRef(false);
+  const chooseKind = (next: ConstructionKind | null) => {
+    focusChange.current = true;
+    if (next) lastKind.current = next;
+    setKind(next);
+  };
+  useLayoutEffect(() => {
+    if (!focusChange.current) return;
+    focusChange.current = false;
+    const target = kind ? heading.current : panel.current?.querySelector<HTMLButtonElement>(`[data-add-choice="${lastKind.current}"]`);
+    const scroll = panel.current?.closest<HTMLElement>('.column__scroll');
+    if (scroll && kind) scroll.scrollTop = 0;
+    else if (scroll && target) {
+      const box = target.getBoundingClientRect();
+      const view = scroll.getBoundingClientRect();
+      if (box.top < view.top) scroll.scrollTop -= view.top - box.top;
+      if (box.bottom > view.bottom) scroll.scrollTop += box.bottom - view.bottom;
+    }
+    target?.focus({ preventScroll: true });
+  }, [kind]);
   const startTool = (mode: 'points' | 'draw') => {
     props.dispatch({ type: 'set-mode', mode });
     props.onRoute('overview');
   };
+  const chosen = CONSTRUCTION_KINDS.find((option) => option.value === kind);
   return (
-    <AddSubmitTarget.Provider value={submitTarget}>
-      <div className="add-object-panel">
-        <Segmented
-          value={kind}
-          onChange={setKind}
-          ariaLabel={tr('Тип нового объекта')}
-          options={[
-            { value: 'point', label: tr('Точка') },
-            { value: 'segment', label: tr('Отрезок') },
-            { value: 'circle', label: tr('Окружность') },
-            { value: 'section', label: tr('Сечение') },
-            { value: 'body', label: tr('Тело') },
-          ]}
-        />
-        {kind === 'point' ? (
-          <>
-            <Button variant="ghost" className="btn--row" onClick={() => startTool('points')}>
-              {tr('Поставить точку на поверхности')}
-            </Button>
-            <DerivedPointForm
-              scene={props.state.scene}
-              resolved={props.resolved}
-              faces={props.faces}
-              scale={props.state.scale}
-              dispatch={props.dispatch}
-            />
-          </>
-        ) : kind === 'segment' ? (
-          <>
-            <p className="hint">{tr('Укажите два конца отрезка на чертеже: существующие точки или места на поверхности фигуры.')}</p>
-            <AddSubmit>
-              <Button variant="primary" onClick={() => startTool('draw')}>
-                {tr('Выбрать концы на чертеже')}
-              </Button>
-            </AddSubmit>
-          </>
-        ) : kind === 'circle' ? (
-          <CircleForm scene={props.state.scene} faces={props.faces} dispatch={props.dispatch} />
-        ) : kind === 'section' ? (
-          <SectionForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={props.dispatch} />
-        ) : (
-          <BodyForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={props.dispatch} />
-        )}
-        <div className="context-panel__footer add-object-panel__footer">
-          <div className="add-object-panel__submit" ref={setSubmitTarget} />
+    <div className="add-object-panel" ref={panel}>
+      {!chosen ? (
+        <div className="construction-chooser" aria-label={tr('Тип нового объекта')}>
+          <p className="hint hint--tight">{tr('Что нужно построить?')}</p>
+          {CONSTRUCTION_KINDS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className="construction-choice"
+              data-add-choice={option.value}
+              onClick={() => {
+                props.dispatch({ type: 'set-mode', mode: 'select' });
+                chooseKind(option.value);
+              }}
+            >
+              <span>
+                <strong>{option.label}</strong>
+                <small>{option.purpose}</small>
+              </span>
+              <span aria-hidden="true">→</span>
+            </button>
+          ))}
         </div>
+      ) : (
+        <>
+          <div className="construction-form__head">
+            <h3 ref={heading} tabIndex={-1}>
+              {chosen.label}
+            </h3>
+            <Button size="sm" variant="ghost" onClick={() => chooseKind(null)}>
+              {tr('Другое построение')}
+            </Button>
+          </div>
+        </>
+      )}
+      <CreatedObjectNotice state={props.state} faces={props.faces} attempt={attempt} onInspect={props.onSelect} focusFallback={heading} />
+      {/* Keep each form mounted while changing result, so an inspector or a second
+              visit does not erase a partly authored exact definition. */}
+      <div hidden={kind !== 'point'} inert={kind !== 'point'}>
+        <Button variant="ghost" className="btn--row" onClick={() => startTool('points')}>
+          {tr('Поставить точку на поверхности')}
+        </Button>
+        <DerivedPointForm
+          scene={props.state.scene}
+          resolved={props.resolved}
+          faces={props.faces}
+          scale={props.state.scale}
+          dispatch={formDispatch}
+        />
       </div>
-    </AddSubmitTarget.Provider>
+      <div hidden={kind !== 'segment'} inert={kind !== 'segment'}>
+        <p className="hint">{tr('Укажите два конца отрезка на чертеже: существующие точки или места на поверхности фигуры.')}</p>
+        <Button variant="primary" onClick={() => startTool('draw')}>
+          {tr('Выбрать концы на чертеже')}
+        </Button>
+      </div>
+      <div hidden={kind !== 'circle'} inert={kind !== 'circle'}>
+        <CircleForm scene={props.state.scene} faces={props.faces} dispatch={formDispatch} />
+      </div>
+      <div hidden={kind !== 'section'} inert={kind !== 'section'}>
+        <SectionForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} />
+      </div>
+      <div hidden={kind !== 'body'} inert={kind !== 'body'}>
+        <BodyForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} />
+      </div>
+    </div>
   );
 }

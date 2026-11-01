@@ -43,7 +43,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
   if (step === 1 && target !== 'endpoint')
     return {
       title: tr('Проведите диагональ грани'),
-      instruction: tr('Включите «Построить отрезок» слева от чертежа.'),
+      instruction: tr('Включите «Построить отрезок» над чертежом.'),
       purpose: tr('Затем укажем две вершины прямо на фигуре.'),
     };
   if (step === 1)
@@ -83,7 +83,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
         }
       : {
           title: tr('Отметьте середину ребра'),
-          instruction: tr('Нажмите выделенное ребро BB₁ на чертеже.'),
+          instruction: tr('Выберите BB₁ на чертеже или по имени.'),
           purpose: tr('Через эту точку пройдёт секущая плоскость. Слева откроются свойства выбранного объекта.'),
         };
   if (step === 4 && target !== 'endpoint')
@@ -108,7 +108,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
   if (step === 5)
     return {
       title: tr('Два отрезка проведены'),
-      instruction: tr('Нажмите «Разложить» слева от чертежа.'),
+      instruction: tr('Нажмите «Разложить» над чертежом.'),
       purpose: tr('Оба отрезка лежат на гранях и поедут вместе с ними: развёртка — это движение граней.'),
     };
   if (step === 6)
@@ -121,13 +121,13 @@ export function guidanceCopy(step: number, target: string, first: string | null,
     if (target === 'select-tool')
       return {
         title: tr('Вернитесь к выбору'),
-        instruction: tr('Нажмите «Выбрать» слева от чертежа.'),
+        instruction: tr('Нажмите «Выбрать» над чертежом.'),
         purpose: tr('Дальше объекты нужно выбирать, а не строить.'),
       };
     if (target === 'object')
       return {
         title: tr('Выберите {{0}}', [names.cut]),
-        instruction: tr('Нажмите {{0}} на чертеже.', [names.cut]),
+        instruction: tr('Выберите {{0}} на чертеже или по имени.', [names.cut]),
         purpose: tr('В свойствах объекта откроется раздел «Точки и проекции». Выберите построение, затем укажите вторую прямую.'),
       };
     if (target === 'intersect-lines')
@@ -181,13 +181,13 @@ export function guidanceCopy(step: number, target: string, first: string | null,
     if (target === 'select-tool')
       return {
         title: tr('Вернитесь к выбору'),
-        instruction: tr('Нажмите «Выбрать» слева от чертежа.'),
+        instruction: tr('Нажмите «Выбрать» над чертежом.'),
         purpose: tr('Сечение строится над выбранным объектом.'),
       };
     if (target === 'object')
       return {
         title: tr('Теперь само сечение'),
-        instruction: tr('Снова нажмите {{0}}.', [names.cut]),
+        instruction: tr('Выберите {{0}} на чертеже или по имени.', [names.cut]),
         purpose: tr(
           'Одна сторона сечения уже проведена, вторая лежит на следе. Площадке хватит прямой и точки, чтобы достроить остальное.',
         ),
@@ -274,7 +274,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
   if (step === PRACTICE_SOLVE)
     return {
       title: tr('Задача на доске'),
-      instruction: tr('Нажмите «Разбор решения» в колонке «Задача».'),
+      instruction: tr('На вкладке «Задача» нажмите «Разбор решения».'),
       purpose: tr('Площадка посчитает точно, по данным задачи. Ответ скрыт — пока вы не откроете его сами.'),
     };
   if (step === PRACTICE_SOLVE + 1)
@@ -298,11 +298,11 @@ export function guidanceCopy(step: number, target: string, first: string | null,
   if (target === 'library-open')
     return {
       title: tr('Перенесите задачу на доску'),
-      instruction: tr('Нажмите «Открыть задачу».'),
+      instruction: tr('Нажмите «Открыть копию».'),
       purpose: tr(
         'На доску ляжет ваша независимая копия: фигура, условие и данные задачи. Ответ останется скрытым, пока вы не раскроете его сами.',
       ),
-      tip: tr('Если на доске уже есть ваша работа, площадка спросит перед заменой: прежняя останется в разделе «Восстановление».'),
+      tip: tr('Если на доске уже есть ваша работа, площадка спросит перед заменой: прежняя останется в разделе «Недавние замены».'),
     };
   return {
     title: tr('Выберите готовую задачу'),

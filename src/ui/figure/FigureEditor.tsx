@@ -1,5 +1,4 @@
 import { tr } from '../../i18n/messages';
-import { trRich } from '../trRich';
 /** The figure editor route: the template, its dimensions and the vertex coordinates. */
 
 import { displayName } from '../../math/format';
@@ -17,7 +16,7 @@ import { ConfirmModal } from '../Modals';
 import type { FigurePanelProps } from './types';
 import { PanelDisclosure } from './panelParts';
 import { FigureEditedCallout, FigureIssueList } from './figureNotices';
-import { scaleSummary } from './LengthUnitRow';
+import { LengthUnitRow } from './LengthUnitRow';
 
 /**
  * The figure itself: the template, its dimensions and the vertex coordinates. What is built on
@@ -121,11 +120,7 @@ export function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispat
         title={roundTemplate ? tr('Параметры круглого тела') : tr('Многогранник')}
         // What the section does and what the chosen template is stay behind the "?"; only
         // the format of a number typed into the fields below is kept on screen.
-        explanation={[
-          tr('Выберите заготовку и задайте размеры — фигура перестроится сразу.'),
-          template?.note,
-          <>{trRich('Единица длины: «{{0}}». Изменить её можно в обзоре «Построения».', [scaleSummary(state.scale)])}</>,
-        ]}
+        explanation={[tr('Выберите заготовку и задайте размеры — фигура перестроится сразу.'), template?.note]}
       >
         <div className="figure-parameters">
           <Field label={tr('Заготовка')}>
@@ -145,9 +140,12 @@ export function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispat
           </Field>
 
           {givenSelectors.length > 0 ? <div className="figure-parameters__given">{givenSelectors.map(parameterField)}</div> : null}
+          <LengthUnitRow scale={state.scale} dispatch={dispatch} />
           {dimensions.length > 0 ? <div className="figure-parameters__values params">{dimensions.map(parameterField)}</div> : null}
           {coordinateChoices.length > 0 ? (
-            <div className="figure-parameters__coordinates">{coordinateChoices.map(parameterField)}</div>
+            <div className="figure-parameters__coordinates">
+              <PanelDisclosure title={tr('Расположение в координатах')}>{coordinateChoices.map(parameterField)}</PanelDisclosure>
+            </div>
           ) : null}
         </div>
 

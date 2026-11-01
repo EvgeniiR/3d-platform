@@ -36,6 +36,7 @@ describe('the step in focus across the card, the strip, the remote and the capti
     const solved = run(
       createInitialState(),
       { type: 'load-library-task', task: TASK },
+      { type: 'set-solution-method', method: 'coordinate' },
       { type: 'solve' },
       { type: 'enter-walkthrough', solve: true },
     );

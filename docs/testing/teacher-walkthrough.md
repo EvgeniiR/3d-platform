@@ -211,14 +211,14 @@ Prepare a solved lesson with a flat drawing in the Desktop profile.
 3. From this point onward, use touch/coarse-pointer actions only. Confirm that the initial
    board view has no unexpected authoring tool or data-capture mode; saved disclosure appears
    only after current-source and selected-proof validation (D-016, D-024).
-4. Open “Solution walkthrough” in the problem column if it has not restored. The card must sit
-   beside the drawing and the construction column must fold to its stub; a fresh solve or changed
+4. Open “Solution walkthrough” in the Problem tab if it has not restored. The Solution tab must show the card
+   beside the drawing; a fresh solve or changed
    method starts with the answer and steps hidden.
 5. Switch between the figure and the prepared flat drawing, use fit and the “View” list, and
    rotate or pan the drawing by touch.
-6. Reveal the answer step by step on the card, then fold the card: the canvas takes the whole
-   width once, the step remote and the caption stand in its place, and the remaining camera and
-   drawing controls stay reachable. Unfold it again at the same step.
+6. Reveal the answer step by step on the card, then visit Construction: its fixed context and the
+   drawing remote retain the current step, while the camera and drawing controls stay reachable.
+   Return to Solution at the same step and reading position.
 7. Draw an auxiliary segment during the walkthrough: the step and chosen answer disclosure must stay,
    and the card must say in words what was added. Return the drawing to the start of the
    walkthrough, undo that from the strip, and leave with the segment on the drawing: decide
@@ -229,7 +229,7 @@ Prepare a solved lesson with a flat drawing in the Desktop profile.
    survive, while transient tools and the old offer to remove what was built do not.
 
 Core screenshots: the prepared desktop lesson at the share/export handoff; the board with the
-card at a revealed step; the collapsed walkthrough with its remote and caption; board state
+card at a revealed step; Construction with its step context and remote; board state
 after exiting and reloading. Inspect touch-target spacing as well as the drawing.
 
 ### 6. Recover from mistakes
@@ -243,7 +243,9 @@ Perform each probe from a known good lesson, restoring it before the next probe:
    that the last valid figure remains usable and that the error stays visible after closing
    its editor.
 3. Start an unfinished segment or object-capture flow, cancel it with the visible route, and
-   confirm that the workspace returns to neutral selection.
+   confirm that the unfinished construction clears without changing settled objects; cancelling a
+   segment keeps the Segment tool active if it was chosen on the rail. Choose Select to return to
+   neutral selection.
 4. Delete a point on which a segment and a body or another construction depend. Read the
    confirmation before accepting, verify every named dependency, and restore the deletion
    using the local visible Undo action.
@@ -304,29 +306,27 @@ polyhedron on chosen points with its answer.
 
 ### 9. Choose a route and present a solution
 
-Goal: judge the one-line method block, the choice of trace construction and the presentation of
-its subsequent calculation, by mouse and then on the classroom board.
+Goal: judge authoring method rows, the compact Solution chooser, trace construction choices and
+their subsequent calculation, by mouse and then on the classroom board.
 
 1. Open “Cube: area of a section through C₁ and M parallel to BD₁” from “Supplement 1”, choose the
    trace method and open its solution walkthrough. The method line names the method and the route;
-   “Change ▾” opens the method list and, for tasks offering alternatives, the “Solution route” list.
+   the method control opens its choices, and “Other ways with this method” reveals the alternative route list.
 2. Go through the offered routes: the traces through diagonal sections BCD₁A₁, ABC₁D₁ and BDD₁B₁.
    Reveal all steps of each and read the drawing against the words: every trace and the prolonged
    edges must lie wholly inside the frame. Check the continuation label against the calculation
    after the construction; this task continues with coordinates.
 3. Open a task with an equation (a segment between two medians parallel to CM) and read the
    step that sets the unknown.
-4. Press “Solution walkthrough”: the step is large on the card, the drawing keeps the left; step
-   back, hide the answer. Fold the card and drive the steps from the strip's remote; the caption
-   over the drawing must not hide a vertex the step speaks about.
-5. Unfold the card and leave with “Back to the problem”.
+4. In Solution, step back and hide the answer; visit Construction and drive the steps from the strip's remote while its fixed context retains the current step.
+5. Return through “Open solution” at the same step and leave with “Back to the problem”.
 6. Turn a face to the front with “Make this the front face” and switch on the parallel
    projection from “View” → “More settings”.
 7. Repeat steps 4–5 on the classroom board profile with touch only, then switch to the dark
    theme and look at one step and one context menu.
 
 Look for: the first view of a prism or tetrahedron (no face seen edge-on); the frame keeping
-every far construction inside; the card and the drawers never standing over the drawing at 1366; the
+every far construction inside; Solution standing beside the drawing at 1366; the
 caption clear of vertices at 1366 and 1920 (the automatic frame reserves a band for it).
 
 Core screenshots: the diagonal-section route at its trace step; the walkthrough card on the board.

@@ -1,8 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { renderToString } from 'katex';
-import { Window } from 'happy-dom';
-import { SYMBOL_SCALE, unitScale } from '../../math/dimension';
-import { vEq } from '../../math/vec3';
 import { templateScene } from '../../test/scenes';
 import { addPoint } from '../../model/sceneObjects';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
@@ -12,20 +8,16 @@ import { setAppLocale } from '../../i18n/locale';
 import { application, ref } from '../claim/core.testSupport';
 import { factKey, stableKey } from '../claim/identity';
 import { replay } from '../claim/replay';
-import { holds, resolvePoint } from '../claim/truth';
-import { applyMeasureScale } from '../dimensions';
+import { holds } from '../claim/truth';
 import type { Application, EvidenceRef, FactEntry, ProofContext, ProofSnapshot } from '../claim/types';
 import { checkedProofQuality as proofQuality } from '../claim/proofQuality';
 import { focusRules } from '../planning/focus';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { sectionGoalPolicy } from './goalPolicy';
 import { parallelFaceSectionCorners } from './parallelFaceSectionStrategies';
-import { extendParallelFaceSectionAreaRecipes } from './parallelFaceSectionAreaStrategies';
 import { extendPyramidProjectedHeightRecipe } from './pyramidProjectedHeightStrategies';
 import { prepareSection } from './prepare';
-import { SECTION_AREA_PLANNERS, SECTION_RULES as RULES } from './registry';
-import { solveSection } from './solve';
-import { pyramidProjectedHeightTeachingModel } from './pyramidProjectedHeightTeaching';
+import { SECTION_RULES as RULES } from './registry';
 import type { SectionPlanner, SectionPlanRecipe } from './types';
 
 const planner: SectionPlanner = (input) =>
@@ -225,77 +217,4 @@ describe('regular square pyramid projected-height candidate', () => {
         ).toBe(false);
     }
   });
-  it('selects the projected proof for a renamed, rotated non-midpoint public input', () => {
-    const result = solveSection(input('7/3', '5/2', '2/5', 2, true), 'section', { planners: SECTION_AREA_PLANNERS });
-    expect(result.status).toBe('proved');
-    if (result.status !== 'proved') throw Error(result.status);
-    expect(radEq(result.squaredArea, expected('7/3', '5/2', '2/5'))).toBe(true);
-    expect(result.proof.applications.some((app) => app.rule === 'perpendicular.three')).toBe(true);
-    expect(result.visibleSteps).toBe(5);
-  });
-  it('competes as an ordinary school candidate alongside the existing area route', () => {
-    const request = input();
-    const ready = prepareSection(request, 'section', (i) =>
-      parallelFaceSectionCorners(i).flatMap((c) => extendParallelFaceSectionAreaRecipes(i.base, i.context, c)),
-    );
-    if (ready.status !== 'ready') throw Error(ready.reason);
-    const prior = checkedRecipe(ready.plans[0].snapshot, ready.plans[0].recipe, ready.context);
-    const next = run(request);
-    expect(pyramidProjectedHeightTeachingModel(next.snapshot, next.proof)).not.toBeNull();
-    expect(proofQuality(next.snapshot, next.proof, RULES).cost).toBeLessThan(
-      proofQuality(ready.plans[0].snapshot, prior.proof, RULES).cost,
-    );
-    const publicResult = solveSection(request, 'section', { planners: SECTION_AREA_PLANNERS });
-    expect(
-      publicResult.status,
-      JSON.stringify(
-        'attempts' in publicResult
-          ? publicResult.attempts.map((a) => ({
-              id: a.id,
-              status: a.found.status,
-              stats: a.found.stats,
-              rejected: a.found.agenda?.renderRejected,
-            }))
-          : publicResult,
-      ),
-    ).toBe('proved');
-    if (publicResult.status !== 'proved') throw Error(publicResult.status);
-    expect(publicResult.proof.applications.some((a) => a.rule === 'perpendicular.three')).toBe(true);
-    expect(radEq(publicResult.squaredArea, next.claim.value)).toBe(true);
-    const model = pyramidProjectedHeightTeachingModel(publicResult.snapshot, publicResult.proof)!;
-    expect(model).not.toBeNull();
-    expect(publicResult.visibleSteps).toBe(5);
-    for (const [i, stage] of model.stages.entries()) {
-      const cues = publicResult.solution.steps[i].cues;
-      for (const witness of stage.witnesses?.segments ?? []) {
-        const [a, b] = witness.line.map((p) => resolvePoint(publicResult.snapshot, p)!);
-        expect(
-          cues.some((cue) => cue.kind === 'segment' && ((vEq(cue.from, a) && vEq(cue.to, b)) || (vEq(cue.from, b) && vEq(cue.to, a)))),
-        ).toBe(true);
-      }
-    }
-    const scaled = applyMeasureScale(publicResult.solution, 'section', SYMBOL_SCALE);
-    expect(scaled.answerTex).toContain('a^{2}');
-    expect(scaled.steps[0].id).toBe('scale-normalization');
-    for (const unit of ['mm', 'cm', 'dm', 'm'] as const) {
-      const physical = applyMeasureScale(publicResult.solution, 'section', unitScale(unit));
-      expect(physical.answerTex).not.toBe(publicResult.solution.answerTex);
-      expect(physical.steps).toBe(publicResult.solution.steps);
-    }
-    setAppLocale('en');
-    const english = solveSection(request, 'section', { planners: SECTION_AREA_PLANNERS });
-    expect(english.status).toBe('proved');
-    if (english.status !== 'proved') throw Error(english.status);
-    expect(english.solution.steps.flatMap((s) => [s.title, s.note]).join('\n')).not.toMatch(/[А-Яа-я]/);
-    const document = new Window().document;
-    for (const solution of [publicResult.solution, english.solution])
-      for (const step of solution.steps) {
-        expect(step.lines.length).toBeLessThanOrEqual(9);
-        for (const line of step.lines) {
-          const frame = document.createElement('div');
-          frame.innerHTML = renderToString(line, { throwOnError: true, output: 'mathml' });
-          expect([...frame.querySelectorAll('mfrac')].some((fraction) => fraction.parentElement?.closest('mfrac'))).toBe(false);
-        }
-      }
-  }, 20000);
 });

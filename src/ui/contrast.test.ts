@@ -155,11 +155,11 @@ describe('text contrast — the platform as a whole', () => {
     expect(css).not.toContain('--text-faint');
   });
 
-  it('instructional text is never smaller than 13 px, and the whole scale grows for a coarse pointer', () => {
-    expect(/--fs-secondary:\s*13px/.test(css)).toBe(true);
+  it('instructional text is at least 14 px, and the whole scale grows for a coarse pointer', () => {
+    expect(/--fs-secondary:\s*14px/.test(css)).toBe(true);
     const coarse = /@media \(pointer: coarse\) \{\s*:root \{([^}]+)\}/.exec(css);
     expect(coarse).not.toBeNull();
-    expect(/--fs-secondary:\s*14px/.test(coarse![1])).toBe(true);
+    expect(/--fs-secondary:\s*16px/.test(coarse![1])).toBe(true);
   });
 
   it('the text of a solution step stands on tokens, at least 13 px, and the walkthrough card enlarges it', () => {

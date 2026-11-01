@@ -1,11 +1,14 @@
 import type { Page } from '@playwright/test';
 import type { SolverCommand, SolverResponse } from '../src/app/solverProtocol';
+import type { SolverRuntimeCommand, SolverRuntimeResponse } from '../src/app/solverRuntimeProtocol';
 import type { Solution } from '../src/solve/types';
 
 interface HeldMessage {
   id: number;
   key: string;
   type: SolverResponse['type'];
+  worker: number;
+  port?: number;
   methodLabels?: string[];
   solution?: Solution;
 }
@@ -13,7 +16,8 @@ interface WorkerMessages {
   hold: boolean;
   urls: string[];
   terminated: number[];
-  commands: { id: number; key: string; worker: number }[];
+  commands: { id: number; key: string; worker: number; port?: number }[];
+  released: { worker: number; port: number }[];
   messages: HeldMessage[];
   release(id: number): void;
   failCurrent(): void;
@@ -31,6 +35,7 @@ export async function controlWorkerMessages(page: Page, initiallyHeld = false): 
       urls: [],
       terminated: [],
       commands: [],
+      released: [],
       messages: [],
       release(id) {
         const ready = deliveries.filter((entry) => entry.message.id === id);
@@ -40,9 +45,8 @@ export async function controlWorkerMessages(page: Page, initiallyHeld = false): 
         }
       },
       failCurrent() {
-        // The exploration and variant workers are created beside the solver's and are not the one whose
-        // transport the probe breaks.
-        const worker = [...workers].reverse().find((candidate) => (candidate as unknown as { solver: boolean }).solver);
+        const current = messages.commands.at(-1);
+        const worker = current === undefined ? undefined : workers[current.worker];
         if (!worker?.onerror) throw new Error('No application worker error handler');
         // A deliberate transport-fault probe, kept separate from real-runtime measurements.
         worker.onerror.call(worker, new ErrorEvent('error', { message: 'Controlled solver transport fault' }));
@@ -53,23 +57,32 @@ export async function controlWorkerMessages(page: Page, initiallyHeld = false): 
       private listener: Worker['onmessage'] = null;
       private ordinal: number;
       private solver: boolean;
+      private runtime: boolean;
       constructor(url: string | URL, options?: WorkerOptions) {
         super(url, options);
         this.ordinal = workers.length;
         workers.push(this);
-        this.solver = /\/solverWorker-[^/]+\.js$/.test(String(url));
+        this.runtime = /\/solverRuntimeWorker-[^/]+\.js$/.test(String(url));
+        this.solver = this.runtime || /\/solverWorker-[^/]+\.js$/.test(String(url));
         if (this.solver) messages.urls.push(String(url));
-        this.addEventListener('message', (event: MessageEvent<SolverResponse>) => {
+        this.addEventListener('message', (event: MessageEvent<SolverResponse | SolverRuntimeResponse>) => {
           const listener = this.listener;
           if (!listener) return;
           if (!this.solver) {
             listener.call(this, event);
             return;
           }
-          const data = event.data;
+          const envelope = this.runtime ? (event.data as SolverRuntimeResponse) : undefined;
+          if (envelope && envelope.channel !== 'solver') {
+            listener.call(this, event);
+            return;
+          }
+          const data = envelope ? (envelope.response as SolverResponse) : (event.data as SolverResponse);
           const outcome = data.type === 'selected' || data.type === 'methods' ? data.outcome : undefined;
           const message: HeldMessage = {
             id: data.id,
+            worker: this.ordinal,
+            ...(envelope ? { port: envelope.port } : {}),
             key: data.key,
             type: data.type,
             ...(data.type === 'methods' ? { methodLabels: data.methods.map((method) => method.label) } : {}),
@@ -81,9 +94,21 @@ export async function controlWorkerMessages(page: Page, initiallyHeld = false): 
           else deliver();
         });
       }
-      override postMessage(command: SolverCommand) {
-        // Only the solver's commands are the subject of the probes; the other workers speak their own protocols.
-        if (this.solver) messages.commands.push({ id: command.id, key: command.request.key, worker: this.ordinal });
+      override postMessage(command: SolverCommand | SolverRuntimeCommand) {
+        if (this.runtime) {
+          const envelope = command as SolverRuntimeCommand;
+          if (envelope.type === 'release') messages.released.push({ worker: this.ordinal, port: envelope.port });
+          else if (envelope.channel === 'solver')
+            messages.commands.push({
+              id: envelope.command.id,
+              key: envelope.command.request.key,
+              worker: this.ordinal,
+              port: envelope.port,
+            });
+        } else if (this.solver) {
+          const dedicated = command as SolverCommand;
+          messages.commands.push({ id: dedicated.id, key: dedicated.request.key, worker: this.ordinal });
+        }
         super.postMessage(command);
       }
       override terminate() {

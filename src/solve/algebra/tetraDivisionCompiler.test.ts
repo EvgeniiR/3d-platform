@@ -1,5 +1,3 @@
-import { measurePlanId, measureRuleDemands } from '../measures/ruleDemands';
-import { writeFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { parseExact as q } from '../../math/parse';
@@ -12,16 +10,13 @@ import { auditPublishedSolution, finalizePresentation } from '../claim/presentat
 import { replay } from '../claim/replay';
 import { checkedTeachingQuality, scoreTeachingQuality, TEACHING_WEIGHTS } from '../claim/teachingQuality';
 import type { LineRef, ProofSnapshot } from '../claim/types';
-import { prepareMeasure } from '../measures/prepare';
 import { measureOutcome } from '../measures/publicAdapter';
 import { MEASURE_RULES } from '../measures/registry';
-import { solvePreparedMeasure } from '../measures/solve';
 import { renderMeasureSolution } from '../measures/templates';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import {
   compileTetraDivisionLength,
   reconstructTetraDivisionProof,
-  tetraDivisionLengthRecipe,
   TETRA_DIVISION_RULES,
 } from './tetraDivisionCompiler';
 import { certifyTetraDivisionLength, checkTetraGramCertificate } from './tetraGramCertificate';
@@ -214,61 +209,12 @@ describe('ordinary measure competition and public explanation', () => {
     }
     expect(stableKey(result)).toBe(before);
   });
-  it('explicitly compares a replayed and priced rival without enrolling it in default planning', () => {
-    const { scene, snapshot } = fixture(),
+  it('publishes the compiled proof of the public segment request with a clean displayed audit in both languages', () => {
+    const { scene } = fixture(),
       input = {
         ...assembleSolveInput({ scene, taskKind: 'segment-length', slots: { segment: [...target] } }),
         method: 'synthetic' as const,
-      },
-      task = prepareMeasure('segment-length', input);
-    if (task.status !== 'ready') throw Error(task.reason);
-    expect(task.plans.some((plan) => measurePlanId(plan) === 'measure.length.affine-gram')).toBe(false);
-    const recipe = tetraDivisionLengthRecipe(snapshot, target, task.context);
-    if (!recipe) throw Error('Missing compiled measure adapter');
-    const own = [{ recipe, snapshot }],
-      prior = task.plans;
-    expect(prior.length).toBeGreaterThan(0);
-    const old = solvePreparedMeasure({ ...task, plans: prior }),
-      added = solvePreparedMeasure({ ...task, plans: own }),
-      combined = solvePreparedMeasure({ ...task, plans: [...task.plans, ...own] });
-    for (const outcome of [old, added, combined]) {
-      expect(outcome.status, 'error' in outcome ? outcome.error : outcome.status).toBe('proved');
-      if (outcome.status !== 'proved') throw Error(outcome.status);
-      expect(outcome.value.squared).toEqual(q('169/4'));
-      expect(outcome.selection?.mode).toBe('base');
-      expect(outcome.selection?.unknownRules).toEqual([]);
-      expect(outcome.derivation.gaps).toEqual([]);
-    }
-    if (old.status !== 'proved' || added.status !== 'proved' || combined.status !== 'proved') throw Error('Missing comparison');
-    expect(combined.selection!.score).toBeLessThanOrEqual(old.selection!.score);
-    if (process.env.R5_REPORT)
-      writeFileSync(
-        process.env.R5_REPORT,
-        JSON.stringify(
-          {
-            base: '9f213cf53afcd79c92f5cb9484510174868545f4',
-            prior: {
-              plans: prior.map(measurePlanId),
-              score: old.selection!.score,
-              coverage: old.derivation.coverage,
-              demands: prior.map((plan) => measureRuleDemands(plan).length),
-              stats: old.stats,
-              lines: old.solution.steps.map((step) => step.lines),
-            },
-            compiled: {
-              score: added.selection!.score,
-              coverage: added.derivation.coverage,
-              steps: added.solution.steps.length,
-              demands: own.map(({ recipe }) => recipe.demands.length),
-              stats: added.stats,
-              lines: added.solution.steps.map((step) => step.lines),
-            },
-            combined: { plan: combined.planId, score: combined.selection!.score, selection: combined.selection, stats: combined.stats },
-          },
-          null,
-          2,
-        ),
-      );
+      };
     for (const locale of ['ru', 'en'] as const) {
       setAppLocale(locale);
       const outcome = measureOutcome('segment-length', input);

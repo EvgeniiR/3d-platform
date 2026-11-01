@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Highlights, hitKeyText, selectionKey, type HighlightHost, type HitKey } from './highlights';
+import type { SceneObjectSelection } from '../app/selection';
+import { polyhedronEdgeId } from '../model/polyhedra';
 import { SceneGroups } from './groups';
 import { LineKit } from './lineKit';
 import type { DashedLines } from './dashing';
@@ -34,7 +36,8 @@ const figure = {
   bodies: [],
 } as unknown as RenderFigure;
 
-function setup() {
+function setup(initialFigure: RenderFigure = figure) {
+  let currentFigure = initialFigure;
   const groups = new SceneGroups();
   const kit = new LineKit(() => ({ drawScale: 1, unit: 1, width: 800, height: 600 }));
   const selectedPoints: string[] = [];
@@ -42,14 +45,21 @@ function setup() {
     groups,
     kit,
     dashing: { outline: () => undefined } as unknown as DashedLines,
-    figure: () => figure,
+    figure: () => currentFigure,
     unit: () => 1,
     drawScale: () => 1,
     fillShown: () => true,
     lineSpan: (_segment, from, to) => [from, to],
     pointSelected: (id) => selectedPoints.includes(id),
   };
-  return { groups, highlights: new Highlights(host), selectedPoints };
+  return {
+    groups,
+    highlights: new Highlights(host),
+    selectedPoints,
+    setFigure: (next: RenderFigure) => {
+      currentFigure = next;
+    },
+  };
 }
 
 describe('Highlights', () => {
@@ -95,5 +105,64 @@ describe('Highlights', () => {
     const { highlights } = setup();
     expect(highlights.anchorOf({ kind: 'segment', id: 'topology-AB' })?.toArray()).toEqual([0.5, 0, 0]);
     expect(highlights.anchorOf({ kind: 'segment', id: 'missing' })).toBeNull();
+  });
+});
+
+const lifecycleFigure: RenderFigure = {
+  ...figure,
+  segments: [...figure.segments, { ...figure.segments[0], id: polyhedronEdgeId('p1', 'AB') }],
+  bodies: [{ id: 'b1', solid: { kind: 'sphere', center: [0, 0, 0], radius: 1 }, color: 0 }],
+};
+const emptyFigure: RenderFigure = { ...figure, points: [], segments: [], faces: [], circles: [], sections: [], bodies: [] };
+const lifecycleSelections: SceneObjectSelection[] = [
+  { kind: 'point', id: 'A' },
+  { kind: 'segment', id: 'topology-AB', pointIds: ['A', 'B'] },
+  { kind: 'face', ids: ['A', 'B', 'C'] },
+  { kind: 'circle', id: 'c1' },
+  { kind: 'section', id: 's1' },
+  { kind: 'polyhedron', id: 'p1' },
+  { kind: 'body', id: 'b1' },
+];
+
+describe('highlight render-object lifecycle', () => {
+  it.each(lifecycleSelections)('clears and restores $kind halos when its render object disappears', (selection) => {
+    const errors = vi.spyOn(console, 'error');
+    try {
+      const { groups, highlights, setFigure } = setup(lifecycleFigure);
+      const key = selectionKey(selection);
+      highlights.setSelection([selection]);
+      expect(groups.selection.children.length).toBeGreaterThan(0);
+      const previousSelection = [...groups.selection.children];
+      // Hiding, deletion and figure replacement all remove objects from the render record.
+      setFigure(emptyFigure);
+      highlights.rebuild();
+      expect(groups.selection.children).toHaveLength(0);
+      expect(previousSelection.every((part) => part.parent === null)).toBe(true);
+      expect(highlights.anchorOf(key)).toBeNull();
+      setFigure(lifecycleFigure);
+      highlights.rebuild();
+      expect(groups.selection.children.length).toBeGreaterThan(0);
+      highlights.setSelection([]);
+      highlights.setHovered(key);
+      expect(groups.hover.children.length).toBeGreaterThan(0);
+      const previousHover = [...groups.hover.children];
+      setFigure(emptyFigure);
+      highlights.rebuild();
+      expect(groups.hover.children).toHaveLength(0);
+      expect(previousHover.every((part) => part.parent === null)).toBe(true);
+      setFigure(lifecycleFigure);
+      highlights.rebuild();
+      expect(groups.hover.children.length).toBeGreaterThan(0);
+      // A reloaded hidden object can already be absent when selection or hover arrives.
+      const reloaded = setup(emptyFigure);
+      reloaded.highlights.setSelection([selection]);
+      reloaded.highlights.setSelection([]);
+      reloaded.highlights.setHovered(key);
+      expect(reloaded.groups.selection.children).toHaveLength(0);
+      expect(reloaded.groups.hover.children).toHaveLength(0);
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+    }
   });
 });

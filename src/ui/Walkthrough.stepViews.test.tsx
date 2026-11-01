@@ -17,16 +17,22 @@ import { run } from '../test/storeHarness';
 
 afterEach(cleanup);
 
-const DIHEDRAL = LIBRARY.find((task) => task.id === 'cube-dihedral-abc1')!;
+/** A solution with true-shape steps beside steps that have no view: the card offers a view only where the step has one. */
+const TRUE_SHAPE_TASK = LIBRARY.find((task) => task.id === 'cube-line-plane')!;
 
 const rows = (host: HTMLElement): HTMLElement[] => [...host.querySelectorAll<HTMLElement>('.steps > li')];
 const viewButtons = (host: HTMLElement): HTMLButtonElement[] => [...host.querySelectorAll<HTMLButtonElement>('.walkthrough__views button')];
 
 describe('a step viewpoint on the card', () => {
   it('stands under the step in focus only, and offers “View …” and “Show in a plane” there', async () => {
-    const solved = run(createInitialState(), { type: 'load-library-task', task: DIHEDRAL }, { type: 'solve' });
-    const solution = solutionOf(solved);
-    expect(solution.steps.some((step) => step.view?.trueShape)).toBe(true);
+    const solved = run(createInitialState(), { type: 'load-library-task', task: TRUE_SHAPE_TASK }, { type: 'solve' });
+    const realSolution = solutionOf(solved);
+    // The no-view branch is explicit UI data, independent of which steps a solver currently annotates.
+    const solution = {
+      ...realSolution,
+      steps: [...realSolution.steps, { ...realSolution.steps[0], id: 'fixture-without-view', view: undefined }],
+    };
+    expect(realSolution.steps.some((step) => step.view?.trueShape)).toBe(true);
     expect(solution.steps.some((step) => !step.view)).toBe(true);
     const all = run(solved, { type: 'reveal-all', stepIds: solution.steps.map((step) => step.id) });
 
@@ -34,6 +40,7 @@ describe('a step viewpoint on the card', () => {
       const look: SolutionStep[] = [];
       const flat: SolutionStep[] = [];
       const { host } = await renderCard(run(all, { type: 'set-active-step', id: step.id }), {
+        outcome: (outcome) => (outcome?.ok ? { ok: true, solution } : outcome),
         onLookAlong: (pressed) => look.push(pressed),
         onFlatten: (pressed) => flat.push(pressed),
       });
@@ -51,11 +58,9 @@ describe('a step viewpoint on the card', () => {
       }
       expect(shown[index].querySelector('.walkthrough__views')).not.toBeNull();
       expect(buttons[0].textContent).toBe(`Взглянуть ${step.view.along}`);
-      expect(buttons[0].textContent).toBe('Взглянуть вдоль ребра AB');
       if (step.view.trueShape) {
         // A short name is written on the press itself, and it is the press's name.
-        expect(step.view.plane.short).toBe('∠ при AB');
-        expect(buttons[1].textContent).toBe('Вынести на плоскость ∠ при AB');
+        expect(buttons[1].textContent).toBe(`Вынести на плоскость ${step.view.plane.short}`);
         expect(buttons[1].getAttribute('aria-label')).toBeNull();
         expect(buttons[1].title).toContain(step.view.plane.name);
       } else {
@@ -71,7 +76,7 @@ describe('a step viewpoint on the card', () => {
   });
 
   it('is for the last open step while the final drawing is chosen', async () => {
-    const solved = run(createInitialState(), { type: 'load-library-task', task: DIHEDRAL }, { type: 'solve' });
+    const solved = run(createInitialState(), { type: 'load-library-task', task: TRUE_SHAPE_TASK }, { type: 'solve' });
     const solution = solutionOf(solved);
     const ids = solution.steps.map((step) => step.id);
     const all = run(solved, { type: 'reveal-all', stepIds: ids });
@@ -83,10 +88,10 @@ describe('a step viewpoint on the card', () => {
   });
 
   it('keeps a long plane name off the press, in its accessible name and title', async () => {
-    const solved = run(createInitialState(), { type: 'load-library-task', task: DIHEDRAL }, { type: 'solve' });
+    const solved = run(createInitialState(), { type: 'load-library-task', task: TRUE_SHAPE_TASK }, { type: 'solve' });
     const solution = solutionOf(solved);
     const step = solution.steps.find((candidate) => candidate.view?.trueShape)!;
-    const long = 'линейный угол при ребре AB';
+    const long = 'очень длинное название плоскости для проверки';
     const state = run(
       solved,
       { type: 'reveal-all', stepIds: solution.steps.map((candidate) => candidate.id) },
@@ -121,7 +126,7 @@ describe('a step viewpoint on the card', () => {
   it('is there from the question stage of a two-press reveal on', async () => {
     const solved = run(
       createInitialState(),
-      { type: 'load-library-task', task: DIHEDRAL },
+      { type: 'load-library-task', task: TRUE_SHAPE_TASK },
       { type: 'set-presentation', key: 'stepReveal', value: 'question' },
       { type: 'solve' },
     );
@@ -136,7 +141,7 @@ describe('a step viewpoint on the card', () => {
     const { host } = await renderCard(state, { onLookAlong: () => undefined, onFlatten: () => undefined });
     const waiting = rows(host)[index];
     expect(waiting.querySelector<HTMLElement>('.step')!.dataset.stepStage).toBe('question');
-    expect(viewButtons(host).map((button) => button.textContent)).toContain('Взглянуть вдоль ребра AB');
+    expect(viewButtons(host).map((button) => button.textContent)).toContain(`Взглянуть ${solution.steps[index].view!.along}`);
     for (const row of rows(host).slice(0, index)) expect(row.querySelector('.walkthrough__views')).toBeNull();
   });
 });

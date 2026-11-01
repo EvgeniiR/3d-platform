@@ -17,7 +17,8 @@ import { createSceneStatement, statementText, statementWithTaskFieldMention } fr
 import { liveSelections, pairTask, type SceneObjectSelections } from '../selection';
 import { routeKey, type RouteCode } from '../../solve/routes';
 import { defaultMethodFor, KIND_METHODS } from '../../solve/methodSupport';
-import { armSlot, emptySlots, firstIncompleteSlot, firstSlotKey, pushIntoSlot, replacingTask, withOnlyBody } from './slots';
+import { nextIncompleteQuestionField } from '../taskReadiness';
+import { armSlot, emptySlots, pushIntoSlot, replacingTask, withOnlyBody } from './slots';
 import type { AppState, Handlers, PolyhedronTaskKind } from './types';
 
 export type TaskAction =
@@ -98,26 +99,24 @@ export const taskHandlers: Handlers<TaskAction> = {
   },
 
   'set-task-kind': (state, action) => {
-    const next = armSlot(
-      {
-        ...state,
-        taskKind: action.kind,
-        // Choosing a different question selects an argument that can answer its kind.
-        // Restoring a saved document keeps its explicit method in document.ts.
-        solutionMethod:
-          state.methodDefaulted || !KIND_METHODS[action.kind].includes(state.solutionMethod)
-            ? defaultMethodFor(action.kind)
-            : state.solutionMethod,
-        solutionRoute: undefined,
-        // The scene's only body is filled in by itself: there is nothing to choose from, and
-        // without a choice the walkthrough could not start and the column said «тело не выбрано» for a single body.
-        slots: withOnlyBody(emptySlots(action.kind), action.kind, state.scene),
-        solved: false,
-        revealed: 0,
-        activeStepId: null,
-      },
-      firstSlotKey(action.kind),
-    );
+    const changed: AppState = {
+      ...state,
+      taskKind: action.kind,
+      // Choosing a different question selects an argument that can answer its kind.
+      // Restoring a saved document keeps its explicit method in document.ts.
+      solutionMethod:
+        state.methodDefaulted || !KIND_METHODS[action.kind].includes(state.solutionMethod)
+          ? defaultMethodFor(action.kind)
+          : state.solutionMethod,
+      solutionRoute: undefined,
+      // The scene's only body is filled in by itself: there is nothing to choose from, and
+      // without a choice the walkthrough could not start and the column said «тело не выбрано» for a single body.
+      slots: withOnlyBody(emptySlots(action.kind), action.kind, state.scene),
+      solved: false,
+      revealed: 0,
+      activeStepId: null,
+    };
+    const next = armSlot(changed, nextIncompleteQuestionField(changed));
     return replacingTask(state, { ...next, statement: createSceneStatement(next, action.kind) });
   },
 
@@ -173,7 +172,7 @@ export const taskHandlers: Handlers<TaskAction> = {
         revealed: 0,
         activeStepId: null,
       },
-      action.key,
+      state.activeSlot === action.key ? action.key : null,
     );
   },
 
@@ -191,7 +190,11 @@ export const taskHandlers: Handlers<TaskAction> = {
             : state.scene.bodies.some((body) => body.id === action.value)));
     if (!liveTarget) return state;
     const held = slotIds(state.slots[action.key]);
-    if (held[0] === action.value || (action.value === '' && held.length === 0)) return state;
+    if (held[0] === action.value || (action.value === '' && held.length === 0)) {
+      return state.activeSlot === action.key && action.value !== ''
+        ? armSlot(state, nextIncompleteQuestionField(state, action.key))
+        : state;
+    }
     const slots = { ...state.slots, [action.key]: action.value ? [action.value] : [] };
     return armSlot(
       {
@@ -201,14 +204,14 @@ export const taskHandlers: Handlers<TaskAction> = {
         revealed: 0,
         activeStepId: null,
       },
-      firstIncompleteSlot(state.taskKind, slots),
+      state.activeSlot === action.key && action.value !== '' ? nextIncompleteQuestionField({ ...state, slots }, action.key) : null,
     );
   },
 
   'restart-slot': (state, action) => {
     if (!getTaskSpec(state.taskKind).slots.some((slot) => slot.key === action.key)) return state;
     if (!slotHasValue(state.slots[action.key])) {
-      return armSlot(state, action.key);
+      return armSlot(state, state.activeSlot === action.key ? action.key : null);
     }
     return armSlot(
       {
@@ -218,13 +221,13 @@ export const taskHandlers: Handlers<TaskAction> = {
         revealed: 0,
         activeStepId: null,
       },
-      action.key,
+      state.activeSlot === action.key ? action.key : null,
     );
   },
 
   'clear-slots': (state) => {
     if (!Object.values(state.slots).some(slotHasValue)) {
-      return armSlot(state, firstSlotKey(state.taskKind));
+      return armSlot(state, null);
     }
     return armSlot(
       {
@@ -234,7 +237,7 @@ export const taskHandlers: Handlers<TaskAction> = {
         revealed: 0,
         activeStepId: null,
       },
-      firstSlotKey(state.taskKind),
+      null,
     );
   },
 

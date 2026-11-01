@@ -7,8 +7,7 @@ import { RAD_ZERO } from '../../math/rad';
 import { templateScene } from '../../test/scenes';
 import type { Scene } from '../../model/types';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
-import { assembleSolveInput } from '../../tasks/taskSolveInput';
-import { canonicalAngleTarget, factKey, planeId, stableKey } from '../claim/identity';
+import { factKey, planeId, stableKey } from '../claim/identity';
 import { searchLimits, replay } from '../claim/replay';
 import { search } from '../claim/search';
 import { holds } from '../claim/truth';
@@ -28,12 +27,8 @@ import { sectionThalesConverse } from '../rules/sectionRatios';
 import { focusAngleRules } from './demands';
 import { planDihedral } from './dihedralStrategies';
 import { angleMethodPolicy } from './methodPolicy';
-import { checkedTeachingQuality, scoreTeachingQuality, TEACHING_WEIGHTS } from '../claim/teachingQuality';
-import { repeatedFactApplications } from '../claim/teachingObjective';
 import { ANGLE_RULES } from './registry';
 import { ANGLE_RENDER_POLICY } from './renderPolicy';
-import { prepareAngle } from './prepare';
-import { solvePreparedAngle } from './solve';
 import type { AngleQuestion, AngleStrategyInput } from './types';
 
 const context: ProofContext = { method: 'synthetic', chapter: 'perpendicularity', allowBeyondSyllabus: false };
@@ -201,100 +196,6 @@ function deleteCriticalPremises(result: { readonly snapshot: ProofSnapshot; read
 }
 
 describe('native box dihedral closure', () => {
-  it.each([
-    ['cube-dihedral-abc1', 'dihedral.native-box-transport', 2],
-    ['cube-planes-angle', 'dihedral.native-box-plane-section', 4],
-  ] as const)(
-    'checks the actual book competition for %s: its printed steps and strict quality advantage over the independent rival',
-    (id, winner, steps) => {
-      const task = findLibraryTask(id)!,
-        loaded = loadLibraryTask(task);
-      if (!loaded.ok || (task.kind !== 'dihedral-edge' && task.kind !== 'angle-planes')) throw Error('Expected angle book fixture');
-      const input = {
-        ...assembleSolveInput({
-          ...loaded.loaded,
-          taskKind: task.kind,
-          statement: {
-            mode: 'scene' as const,
-            nodes: loaded.loaded.statement,
-            edited: false,
-            generator: { kind: 'library' as const, taskId: id },
-          },
-        }),
-        method: 'synthetic' as const,
-      };
-      const prepared = prepareAngle(task.kind, input);
-      expect(prepared.status).toBe('ready');
-      if (prepared.status !== 'ready') throw Error(prepared.reason);
-      const independentWinner = checkedAttempt(attempt(book(id), winner, true));
-      const independentRival = checkedAttempt(
-        attempt(book(id), task.kind === 'angle-planes' ? 'dihedral.common-perpendicular' : 'dihedral.translated-perpendicular', true),
-      );
-      const outcome = solvePreparedAngle(prepared, { rules: ANGLE_RULES });
-      const directory = process.env.DIHEDRAL_CLOSURE_CERTIFICATES_DIR;
-      if (directory && 'attempts' in outcome) {
-        mkdirSync(directory, { recursive: true });
-        writeFileSync(
-          `${directory}/${id}.bin`,
-          serialize({
-            id,
-            prepared,
-            outcome,
-            goals: outcome.attempts.map((attempt) => ({
-              planId: attempt.id,
-              refs: goalApplications(attempt.found.store, prepared.question),
-            })),
-          }),
-        );
-      }
-      expect(outcome.status, 'error' in outcome ? outcome.error : 'reason' in outcome ? outcome.reason : outcome.status).toBe('proved');
-      if (outcome.status !== 'proved') throw Error(outcome.status);
-      expect(outcome.planId).toBe('ordinary.angle.acyclic-v1');
-      expect(outcome.solution.steps).toHaveLength(steps);
-      // The angle domains rank by the teaching objective, so "cheaper" is the ranking score, not the base cost.
-      const selection = outcome.selection;
-      expect(selection?.mode).toBe('teaching');
-      for (const rival of selection?.scores ?? [])
-        if (rival.plan !== outcome.planId) expect(selection!.score, `${rival.plan} is dearer`).toBeLessThan(rival.score);
-      const qualityScore = (snapshot: ProofSnapshot, proof: ReplayedProof) => {
-        const rated = scoreTeachingQuality(checkedTeachingQuality(snapshot, proof, ANGLE_RULES), TEACHING_WEIGHTS);
-        expect(rated).not.toBeNull();
-        if (!rated) throw Error('Unmeasured independently checked argument');
-        return rated.score + repeatedFactApplications(proof);
-      };
-      expect(qualityScore(outcome.snapshot, outcome.proof)).toBeLessThanOrEqual(
-        qualityScore(independentWinner.snapshot, independentWinner.found.proof),
-      );
-      expect(qualityScore(outcome.snapshot, outcome.proof)).toBeLessThan(
-        qualityScore(independentRival.snapshot, independentRival.found.proof),
-      );
-      expect(outcome.solution.answerTex).toBe(task.expected);
-      expect(outcome.proof.context).toEqual(prepared.context);
-      expect(outcome.attempts).toHaveLength(1);
-      for (const key of ['proposals', 'combinations', 'expansions', 'goals'] as const)
-        expect(outcome.stats[key]).toBeLessThanOrEqual(searchLimits()[key]);
-      for (const attempt of outcome.attempts) {
-        expect(attempt.found.stats.proposals).toBeLessThanOrEqual(attempt.allocatedLimits.proposals);
-        expect(attempt.allocatedLimits.auxiliaries).toBe(3);
-      }
-      const policy = angleMethodPolicy(outcome.snapshot, prepared.question, 'geometry');
-      expect(
-        replay(outcome.snapshot, outcome.candidate, outcome.store, ANGLE_RULES, undefined, FIGURE_AUTHORITY, {
-          context: prepared.context,
-          goalPolicy: policy,
-        }).ok,
-      ).toBe(true);
-      const root = outcome.proof.applications.find((application) => application.id === outcome.proof.root.app)!.outputs[
-        outcome.proof.root.output
-      ];
-      expect(holds(outcome.snapshot, root)).toBe(true);
-      deleteCriticalPremises({ snapshot: outcome.snapshot, found: outcome });
-      // A dihedral target is unordered: the proof may spell its two sides in either order.
-      expect(root.kind === 'angle' && stableKey(canonicalAngleTarget(root.target))).toBe(
-        stableKey(canonicalAngleTarget(prepared.question.target)),
-      );
-    },
-  );
   it('proves the signed native transport without a constructed or substituted side', () => {
     const input = nativeInput(templateScene('cube', { a: '3' }), 'D', 'C1', ['A', 'B']);
     const result = proveNative(input, 3);

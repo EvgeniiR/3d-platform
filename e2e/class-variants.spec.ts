@@ -1,7 +1,9 @@
+import { openWorkPanel } from './helpers';
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import {
   drawerSettled,
+  openStatementEditor,
   openTaskbookPreview,
   openTaskbookTask,
   waitForScene,
@@ -56,34 +58,15 @@ test('a teacher asks for variants and prints a card for each, then the answer ke
   await openTaskbookTask(page, PYRAMID);
   await expect(variantsButton(page)).toBeVisible();
   await expect(variantsButton(page)).toBeEnabled();
-  await variantsButton(page).hover();
-  await expect(variantsButton(page)).toHaveAttribute('title', 'Подобрать варианты этой задачи с другими числовыми данными.');
-  // The layout settles after the solution methods are discovered, so the rows are read until they agree.
-  const row = page.locator('.task-panel .solve-row');
-  await expect(row.getByRole('button', { name: 'Варианты задачи', exact: true })).toBeVisible();
-  const rects = async () => ({
-    box: await variantsButton(page).boundingBox(),
-    walkthrough: await row.getByRole('button', { name: 'Разбор решения', exact: true }).boundingBox(),
-    hint: await page.getByTestId('walkthrough-hint').boundingBox(),
-  });
-  await expect.poll(async () => (await rects()).box?.height ?? 0).toBeGreaterThanOrEqual(40);
-
-  // It stands in the action row at the bottom of the task column with the walkthrough and exploration
-  // buttons: beside them where the column is wide enough, on the next line where the three do not fit.
-  // The hint is on its own line under all of them.
-  await expect
-    .poll(async () => {
-      const { box, walkthrough, hint } = await rects();
-      const rowBox = await row.boundingBox();
-      if (!walkthrough || !box || !hint || !rowBox) return 'missing';
-      if (box.y < rowBox.y || box.y + box.height > rowBox.y + rowBox.height) return 'outside the row';
-      const level = Math.abs(walkthrough.y - box.y) < 2;
-      if (level && box.x <= walkthrough.x + walkthrough.width) return 'not beside';
-      if (!level && box.y < walkthrough.y + walkthrough.height) return 'overlaps the walkthrough button';
-      if (hint.y < box.y + box.height) return 'hint above the row';
-      return 'ok';
-    })
-    .toBe('ok');
+  // Variants have their own preparation control, outside the primary solution row.
+  const variants = page.locator('.task-variants');
+  await expect(variants.getByRole('button', { name: 'Варианты задачи', exact: true })).toBeVisible();
+  await expect(variants.locator('.hint')).toHaveCount(0);
+  await expect.poll(async () => (await variantsButton(page).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(40);
+  const panelBox = (await page.locator('.task-panel').boundingBox())!;
+  const buttonBox = (await variantsButton(page).boundingBox())!;
+  expect(buttonBox.x).toBeGreaterThanOrEqual(panelBox.x);
+  expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + 1);
 
   const dialog = await openDialog(page);
   await expect(countField(page)).toHaveValue('4');
@@ -167,42 +150,49 @@ test('the button is offered for a task with variants, in the problem column and 
   await expect(variantsButton(page)).toBeVisible();
 });
 
-test('in the task drawer of a narrow window the action row wraps inside the panel', async ({ page }) => {
+test('in the task drawer of a narrow window the variants control fits inside the panel', async ({ page }) => {
   await openTaskbookTask(page, PYRAMID);
   await page.setViewportSize({ width: 900, height: 900 });
-  await page.getByRole('button', { name: 'Задача', exact: true }).first().click();
+  await openWorkPanel(page, 'problem');
   await drawerSettled(page.locator('.column--right'));
-  const row = page.locator('.task-panel .solve-row');
-  await expect(row.getByRole('button', { name: 'Варианты задачи', exact: true })).toBeInViewport();
-  const panel = await page.locator('.task-panel').boundingBox();
-  for (const box of [
-    await row.getByRole('button', { name: 'Разбор решения', exact: true }).boundingBox(),
-    await row.getByRole('button', { name: 'Варианты задачи', exact: true }).boundingBox(),
-    await page.getByTestId('walkthrough-hint').boundingBox(),
-  ]) {
-    expect(box).toBeTruthy();
-    expect(box!.x).toBeGreaterThanOrEqual(panel!.x);
-    expect(box!.x + box!.width).toBeLessThanOrEqual(panel!.x + panel!.width + 1);
-  }
+  await variantsButton(page).scrollIntoViewIfNeeded();
+  await expect(variantsButton(page)).toBeInViewport();
+  const panel = (await page.locator('.task-panel').boundingBox())!;
+  const box = (await variantsButton(page).boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(panel.x);
+  expect(box.x + box.width).toBeLessThanOrEqual(panel.x + panel.width + 1);
+  expect(box.height).toBeGreaterThanOrEqual(40);
 });
 
-test('a task whose answer does not depend on the size keeps a disabled button with the reason', async ({ page }) => {
+test('a task whose answer does not depend on the size offers no variants control', async ({ page }) => {
   await openTaskbookTask(page, CUBE_ANGLE);
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', CUBE_ANGLE);
   await expect(walkthroughEntry(page)).toBeVisible();
+  await expect(variantsButton(page)).toHaveCount(0);
+  await expect(page.locator('.task-variants .hint')).toHaveCount(0);
+  await expect(dialogOf(page)).toHaveCount(0);
+});
+
+test('a complete task needing a linked condition retains a visible variants refusal', async ({ page }) => {
+  await openTaskbookTask(page, PYRAMID);
+  await expect(variantsButton(page)).toBeEnabled();
+  await openStatementEditor(page);
+  await page.locator('.statement-text-options summary').click();
+  await page.getByRole('button', { name: 'Обычный текст', exact: true }).click();
+  const flatten = page.getByRole('button', { name: 'Заменить связанный текст', exact: true });
+  if (await flatten.isVisible()) await flatten.click();
+  await expect(walkthroughEntry(page)).toBeEnabled();
   await expect(variantsButton(page)).toBeVisible();
   await expect(variantsButton(page)).toBeDisabled();
-  await variantsButton(page).hover();
-  await expect(variantsButton(page)).toHaveAttribute(
-    'title',
-    'У фигуры один размер, а искомая величина при изменении размера не меняется (угол, отношение): другие числа дали бы тот же ответ.',
+  await expect(page.locator('.task-variants .hint')).toHaveText(
+    'Условие набрано текстом: числа в нём не связаны с чертежом, и заменить их на другие нельзя.',
   );
   await expect(dialogOf(page)).toHaveCount(0);
 });
 
 test('the task book no longer offers other numbers', async ({ page }) => {
   const { preview } = await openTaskbookPreview(page, PYRAMID);
-  await expect(preview.getByRole('button', { name: 'Открыть задачу', exact: true })).toBeVisible();
+  await expect(preview.getByRole('button', { name: 'Открыть копию', exact: true })).toBeVisible();
   await expect(preview.getByText('Другие числа')).toHaveCount(0);
 });
 
@@ -219,6 +209,7 @@ test('a printed set is stored with the task: after a reload the dialog shows the
   await page.reload();
   // The reopened draft is the pyramid, not the starting cube `waitForScene` waits for.
   await page.waitForSelector('.viewport canvas');
+  await openWorkPanel(page, 'problem');
   await expect(variantsButton(page)).toBeVisible();
   const reopened = await openDialog(page);
   await expect(reopened.locator('.class-variant')).toHaveCount(4);

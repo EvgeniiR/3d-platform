@@ -82,6 +82,13 @@ export function buildHoverCues(input: {
 }): Cue[] {
   const { scene, hovered, hidden, geometry, circles, polyhedra, sections } = input;
   if (!hovered) return [];
+  if (hovered.kind === 'polyhedron-face') {
+    if (hidden.polyhedra.has(hovered.polyhedronId)) return [];
+    const face = polyhedra
+      .find((body) => body.id === hovered.polyhedronId)
+      ?.faces.find((face) => [...face.ids].sort().join('|') === [...hovered.ids].sort().join('|'));
+    return face ? [{ kind: 'polygon', points: face.positions, color: 'focus', filled: true }] : [];
+  }
   if (hiddenNow(scene, hovered, hidden)) return [];
   const positionOf = (id: string) => geometry.points.find((point) => point.id === id)?.position;
   if (hovered.kind === 'point') {

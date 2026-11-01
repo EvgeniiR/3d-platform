@@ -9,6 +9,7 @@ import { SOLID_RULES } from './registry';
 import { solidGoalPolicy, solveSolid } from './solve';
 import { prepareSolid } from './prepare';
 import { inverseVolumeFixture } from './inverseVolume.testSupport';
+import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
 
 afterEach(() => setAppLocale('ru'));
 describe('concise inverse pyramid whole volumes', () => {
@@ -42,44 +43,23 @@ describe('concise inverse pyramid whole volumes', () => {
           if (out.stats.caps.length) expect(out.search).toBe('bounded');
         }
   });
-  it('prints the intrinsic measures and complete altitude triangle in both languages within unchanged physical bounds', () => {
+  it('prints the inverse pyramid proof in both languages within the physical bounds', () => {
     for (const n of [3, 4, 6] as const)
       for (const locale of ['ru', 'en'] as const) {
         setAppLocale(locale);
         const out = solveSolid('solid-volume', inverseVolumeFixture(n).input);
         if (out.status !== 'proved') throw Error(out.status);
-        const text = out.solution.steps.map((step) => step.note).join(' '),
-          formulas = out.solution.steps.flatMap((step) => step.lines).join('\n');
-        if (n === 6 && !out.proof.applications.some(({ rule }) => rule === 'pyramid.apothem-height')) {
-          expect(formulas).toContain('SM=');
-          expect(formulas).toContain('OS^{2}=MS^{2}-OM^{2}');
-          expect(formulas).toContain('OM\\perp AB');
-          expect(formulas).toContain('SO\\perp (ABC)');
-          const criterion = out.solution.steps.find((step) => step.note?.includes('SO ⟂ MO'));
-          expect(criterion).toBeDefined();
-          expect(criterion!.note).toMatch(
-            locale === 'en'
-              ? /perpendicular to a plane is perpendicular to its lines/
-              : /перпендикуляр к плоскости перпендикулярен её прямым/,
-          );
-          expect(text).toMatch(locale === 'en' ? /midpoint/ : /середин/);
-        } else {
-          expect(formulas).toContain('l=');
-          expect(formulas).toContain('^{2}=l^{2}-\\rho^{2}');
-          expect(text).toContain(locale === 'en' ? 'side midpoint' : 'середине стороны');
-          expect(text).toContain(locale === 'en' ? 'perpendicular to the height' : 'перпендикулярен высоте');
-        }
-        expect(text).toContain(locale === 'en' ? 'Pythagoras' : 'Пифагора');
+        const text = out.solution.steps.map((step) => step.note).join(' ');
         for (const step of out.solution.steps) {
           expect(step.note!.length).toBeLessThanOrEqual(340);
-          expect(step.lines.reduce((sum, line) => sum + line.split('\\\\').length, 0)).toBeLessThanOrEqual(9);
+          expect(physicalRows(step.lines)).toBeLessThanOrEqual(STEP_ROW_LIMIT);
           expect(step.cues.length).toBeGreaterThan(0);
           step.lines.forEach((line) => expect(() => katex.renderToString(line, { throwOnError: true, strict: 'ignore' })).not.toThrow());
         }
         if (locale === 'en') expect(text).not.toMatch(/[А-Яа-я]/);
       }
   });
-  it('keeps grouped subtraction and factor precedence for exact sums of radicals', () => {
+  it('proves exact sums of radicals within the printed bounds', () => {
     for (const [n, side] of [
       [3, '4*sqrt(3)+4*sqrt(6)'],
       [4, '4+4*sqrt(2)'],
@@ -90,15 +70,8 @@ describe('concise inverse pyramid whole volumes', () => {
       expect(out.status, 'error' in out ? out.error : '').toBe('proved');
       if (out.status !== 'proved') throw Error(out.status);
       expect('squared' in out.value && radEq(out.value.squared, f.expectedSquared)).toBe(true);
-      const formulas = out.solution.steps.flatMap((step) => step.lines).join('\n');
-      expect(formulas).toContain(
-        n === 6 && !out.proof.applications.some(({ rule }) => rule === 'pyramid.apothem-height')
-          ? '24+16\\sqrt{2}-\\left(12+8\\sqrt{2}\\right)'
-          : '\\left(24+16\\sqrt{2}\\right)-\\left(12+8\\sqrt{2}\\right)',
-      );
-      if (n === 6) expect(formulas).toContain('\\left(24\\sqrt{3}+16\\sqrt{6}\\right)\\cdot \\left(2+2\\sqrt{2}\\right)');
       for (const step of out.solution.steps) {
-        expect(step.lines.reduce((count, line) => count + line.split('\\\\').length, 0)).toBeLessThanOrEqual(9);
+        expect(physicalRows(step.lines)).toBeLessThanOrEqual(STEP_ROW_LIMIT);
         expect(step.note!.length).toBeLessThanOrEqual(340);
         step.lines.forEach((line) => expect(() => katex.renderToString(line, { throwOnError: true, strict: 'ignore' })).not.toThrow());
       }

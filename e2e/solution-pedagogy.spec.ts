@@ -1,7 +1,6 @@
-import type { Locator, Page } from '@playwright/test';
-import { writeFile } from 'node:fs/promises';
-import { expect, test } from './fixtures';
 import {
+  chooseWalkthroughAction,
+  openWorkPanel,
   chooseMethod,
   libraryButton,
   libraryDialog,
@@ -12,6 +11,9 @@ import {
   waitForStoredWork,
   walkthroughEntry,
 } from './helpers';
+import type { Locator, Page } from '@playwright/test';
+import { writeFile } from 'node:fs/promises';
+import { expect, test } from './fixtures';
 
 async function press(target: Locator, touch: boolean): Promise<void> {
   if (touch) await target.tap();
@@ -42,7 +44,7 @@ async function openTask(page: Page, title: string, touch: boolean): Promise<void
   await press(libraryButton(page), touch);
   const library = libraryDialog(page);
   await press(library.getByRole('tab', { name: 'Задачник', exact: true }), touch);
-  await press(library.getByRole('button', { name: 'Все задачи' }), touch);
+  await press(library.getByRole('button', { name: 'Готовые задачи', exact: true }), touch);
   const task = library.locator('.library-item').filter({ hasText: title });
   while ((await task.count()) === 0) {
     const before = await library.locator('.library-item').count();
@@ -51,13 +53,12 @@ async function openTask(page: Page, title: string, touch: boolean): Promise<void
     await expect.poll(() => library.locator('.library-item').count()).toBeGreaterThan(before);
   }
   await press(task, touch);
-  await press(library.getByRole('button', { name: 'Открыть задачу', exact: true }), touch);
+  await press(library.getByRole('button', { name: 'Открыть копию', exact: true }), touch);
   const confirm = page.getByRole('dialog', { name: 'Открыть другую задачу?', exact: true });
   await expect.poll(async () => (await confirm.isVisible()) || !(await library.isVisible())).toBe(true);
   if (await confirm.isVisible()) await press(confirm.getByRole('button', { name: 'Открыть задачу', exact: true }), touch);
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', title);
-  const drawer = page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true });
-  if ((await drawer.isVisible()) && (await drawer.getAttribute('aria-expanded')) !== 'true') await press(drawer, touch);
+  await openWorkPanel(page, 'problem');
   await page.waitForSelector('.viewport canvas');
 }
 
@@ -89,7 +90,7 @@ for (const profile of [
       ]) {
         await openTask(page, title, profile.touch);
         // A task answered by body formulas alone has no choice to open; every other one has the line.
-        if (await page.getByRole('button', { name: /^Сменить/ }).isVisible()) await chooseMethod(page, method);
+        if (await page.getByRole('button', { name: /^Метод решения:/ }).isVisible()) await chooseMethod(page, method);
         else expect(method).toBe('coordinate');
         await press(walkthroughEntry(page), profile.touch);
         await press(page.getByRole('button', { name: 'Показать все шаги', exact: true }), profile.touch);
@@ -134,7 +135,7 @@ for (const profile of [
       await expect(page.locator('.scene-label--origin')).toBeHidden();
       await nextFrames(page);
       await page.screenshot({ path: testInfo.outputPath('review.png') });
-      await press(page.getByRole('button', { name: 'Вернуться к задаче', exact: true }), profile.touch);
+      await chooseWalkthroughAction(page, 'Вернуться к задаче', { exact: true, tap: profile.touch });
       await writeFile(testInfo.outputPath('page-diagnostics.json'), JSON.stringify({ consoleMessages, pageErrors }, null, 2));
       expect(pageErrors).toEqual([]);
     });
@@ -162,7 +163,7 @@ for (const profile of [
       ]) {
         await openTask(page, title, profile.touch);
         // A task answered by body formulas alone has no choice to open; every other one has the line.
-        if (await page.getByRole('button', { name: /^Сменить/ }).isVisible()) await chooseMethod(page, method);
+        if (await page.getByRole('button', { name: /^Метод решения:/ }).isVisible()) await chooseMethod(page, method);
         else expect(method).toBe('coordinate');
         await press(walkthroughEntry(page), profile.touch);
         await press(page.getByRole('button', { name: 'Показать все шаги', exact: true }), profile.touch);
@@ -204,7 +205,7 @@ for (const profile of [
       await expect(page.getByTestId('walkthrough')).toBeVisible();
       await nextFrames(page);
       await page.screenshot({ path: testInfo.outputPath('round-review.png') });
-      await press(page.getByRole('button', { name: 'Вернуться к задаче', exact: true }), profile.touch);
+      await chooseWalkthroughAction(page, 'Вернуться к задаче', { exact: true, tap: profile.touch });
       await writeFile(testInfo.outputPath('page-diagnostics.json'), JSON.stringify({ consoleMessages, pageErrors }, null, 2));
       expect(pageErrors).toEqual([]);
     });

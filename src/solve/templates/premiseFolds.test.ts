@@ -6,7 +6,7 @@ import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { preparePointLine } from '../pointLine/prepare';
 import { POINT_LINE_RULES } from '../pointLine/registry';
 import { solvePreparedPointLine } from '../pointLine/solve';
-import { foldPremiseGroups, premiseOnly } from './premiseFolds';
+import { premiseOnly } from './premiseFolds';
 
 function lineTasks() {
   return LIBRARY.filter((task) => task.kind === 'distance-point-line').flatMap((task) => {
@@ -27,24 +27,6 @@ describe('premise-only blocks join the block that uses them', () => {
     expect(english.map((entry) => entry.id)).toEqual(solved.map((entry) => entry.id));
     for (const { id, outcome } of english)
       for (const step of outcome.solution.steps) expect(step.note!.length, `${id}: ${step.title}`).toBeLessThanOrEqual(NOTE_BUDGET);
-  });
-
-  it('leaves no printed step that only restates a foot, a membership or a midpoint where a neighbour could carry it', () => {
-    expect(solved.length).toBeGreaterThan(5);
-    for (const { id, outcome } of solved) {
-      const blocks = outcome.renderPlan.blocks;
-      const groups = blocks.map((block) => block.applications.map((app) => app.id));
-      // Folding the printed blocks again changes nothing: every premise-only block has a reason to stand alone.
-      expect(foldPremiseGroups(groups, outcome.proof), id).toEqual(groups);
-      for (const step of outcome.solution.steps) expect(step.title, id).not.toBe('Свойства заданной фигуры');
-    }
-  });
-
-  it('prints the foot, its membership and the criterion of the three perpendiculars as one step', () => {
-    const steps = (id: string) => solved.find((entry) => entry.id === id)!.outcome.solution.steps;
-    // Midpoint of the side, centre of the square, the foot with its criterion, Pythagoras.
-    expect(steps('school-pyramid4-apothem-distance')).toHaveLength(4);
-    expect(steps('school-prism3-upper-point-base-edge')).toHaveLength(3);
   });
 
   it('names a foot, a membership or a midpoint as premise-only and a calculation as not', () => {

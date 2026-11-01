@@ -1,8 +1,16 @@
+import {
+  openWalkthroughActions,
+  chooseWalkthroughAction,
+  nextFrames,
+  openDocumentState,
+  waitForScene,
+  waitForStoredWork,
+  walkthroughCard,
+} from './helpers';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createInitialState, reducer } from '../src/app/store';
 import { sceneFromTemplate } from '../src/model/sceneTemplate';
-import { nextFrames, openDocumentState, waitForScene, waitForStoredWork, walkthroughCard } from './helpers';
 
 const texSelector = 'annotation[encoding="application/x-tex"]';
 const exactAnswer = '\\operatorname{arctg}\\left(\\dfrac{1}{2}\\right)';
@@ -117,7 +125,7 @@ for (const locale of ['ru', 'en'] as const) {
     await expect(card.locator(`.answer__value ${texSelector}`)).toContainText(exactAnswer);
     await page.screenshot({ path: test.info().outputPath(`authored-angle-${locale}.png`), fullPage: true });
 
-    await press(card.getByRole('button', { name: labels.back, exact: true }));
+    await chooseWalkthroughAction(page, labels.back, { exact: true, tap: test.info().project.name === 'board' });
     await press(page.getByRole('button', { name: labels.explore, exact: true }));
     const exploration = page.getByTestId('exploration');
     const written = exploration.locator('.exploration__steps > li');
@@ -135,7 +143,8 @@ for (const locale of ['ru', 'en'] as const) {
     await press(exploration.getByRole('button', { name: labels.adopt, exact: true }));
     await expect(card).toBeVisible({ timeout: 90_000 });
     await expect(card.locator('.answer__hidden')).toBeVisible();
-    await expect(card.getByRole('button', { name: labels.backToExploration, exact: true })).toBeVisible();
+    await expect((await openWalkthroughActions(page)).getByRole('button', { name: labels.backToExploration, exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
     await press(card.getByRole('button', { name: locale === 'ru' ? 'Показать все шаги' : 'Show all steps', exact: true }));
     await focusStep(page, 1);
     await press(card.getByRole('button', { name: labels.showAnswer, exact: true }));
@@ -148,7 +157,8 @@ for (const locale of ['ru', 'en'] as const) {
     await page.reload();
     await waitForScene(page, false, ['M', 'N', 'K']);
     await expect(card).toBeVisible({ timeout: 90_000 });
-    await expect(card.getByRole('button', { name: labels.backToExploration, exact: true })).toBeVisible({ timeout: 90_000 });
+    await expect((await openWalkthroughActions(page)).getByRole('button', { name: labels.backToExploration, exact: true })).toBeVisible({ timeout: 90_000 });
+    await page.keyboard.press('Escape');
     await expect(card.locator('.step__title')).toHaveText(titles);
     await expect(card.locator('.step.is-current')).toHaveCount(1);
     await expect(card.getByRole('button', { name: labels.hideAnswer, exact: true })).toBeVisible();

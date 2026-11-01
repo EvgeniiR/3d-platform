@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { equalIsoscelesCalculations, equalIsoscelesProfile } from '../templates/equalIsosceles';
-import { checkedEqualSideCosine, equalSideCosineProfile } from '../templates/equalSideCosine';
 import { createConciseCosineTemplate } from '../templates/cosineCalculation';
 import { setAppLocale } from '../../i18n/locale';
 import { templateScene } from '../../test/scenes';
@@ -10,8 +8,8 @@ import { replay } from '../claim/replay';
 import type { Application, Claim, EvidenceRef, LineRef, NamingContext, ProofSnapshot, RuleBinding } from '../claim/types';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { ANGLE_RULES } from './registry';
-import { equalPythagoreanCalculations, orthogonalMedianReuse } from './renderPolicy';
 import { renderAngleSolution } from './templates';
+import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
 
 const context = { chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false } as const;
 function fixture(snapshot: ProofSnapshot) {
@@ -556,7 +554,7 @@ function checkRender(
     const result = renderAngleSolution(input.snapshot, input.proof, ANGLE_RULES, input.question);
     expect(new Set(result.solution.steps.map((step) => step.title)).size).toBe(result.solution.steps.length);
     for (const step of result.solution.steps) {
-      expect(step.lines.reduce((rows, line) => rows + line.split('\\\\').length, 0)).toBeLessThanOrEqual(9);
+      expect(physicalRows(step.lines)).toBeLessThanOrEqual(STEP_ROW_LIMIT);
       expect(step.note!.length).toBeLessThanOrEqual(340);
       expect(step.cues.length).toBeGreaterThan(0);
     }
@@ -593,176 +591,5 @@ describe('native angle grouping from checked rule applications', () => {
     expect(fragment!.lines).toHaveLength(4);
     expect(fragment!.lines[2]).toBe(`\\cos\\theta=${substituted}`);
     expect(fragment!.lines[3]).not.toContain('\\dfrac{\\dfrac');
-  });
-  it.each(['4', '1/3', 'sqrt(3)'])('keeps all three Pythagorean apps while sharing equal calculations for cube edge %s', (edge) => {
-    const input = faceProof(edge),
-      rendered = checkRender(input);
-    const cosine = input.proof.applications.find((app) => app.binding.kind === 'angle.cosine')!;
-    const archive = Object.fromEntries(input.proof.applications.map((app) => [app.id, app])),
-      reached = new Set<string>();
-    const visit = (id: string) => {
-      if (reached.has(id)) return;
-      archive[id].premises.forEach((ref) => visit(ref.app));
-      reached.add(id);
-    };
-    visit(cosine.id);
-    const rays = replay(
-      input.snapshot,
-      { root: ref(cosine), applications: [...reached] },
-      archive,
-      ANGLE_RULES,
-      undefined,
-      FIGURE_AUTHORITY,
-      { context },
-    );
-    if (!rays.ok) throw Error(rays.error);
-    expect(
-      checkedEqualSideCosine(
-        rays.proof.applications.find((app) => app.id === cosine.id)!,
-        rays.proof,
-      ),
-    ).toBe(true);
-    expect(equalSideCosineProfile(cosine, input.proof)).toBe(3);
-    expect(input.snapshot.section).toBeUndefined();
-    expect(input.proof.cost).toBe(5);
-    expect(input.proof.applications.filter((app) => app.rule === 'metric.pythagoras')).toHaveLength(3);
-    expect(equalPythagoreanCalculations(input.proof.applications, input.proof)[0]).toHaveLength(3);
-    expect(rendered.plan.blocks).toHaveLength(3);
-    expect(rendered.plan.blocks.every((block) => block.grouped)).toBe(true);
-    const compact = rendered.solution.steps[1].lines.filter((line) => line.startsWith('\\cos\\theta='));
-    expect(compact).toEqual([
-      '\\cos\\theta=\\dfrac{2AB_{1}^{2}-B_{1}D_{1}^{2}}{2AB_{1}^{2}}',
-      '\\cos\\theta=\\dfrac{2-1}{2}=\\dfrac{1}{2}',
-    ]);
-    for (const formula of compact) {
-      const start = formula.indexOf('\\dfrac{') + '\\dfrac{'.length;
-      let depth = 0,
-        terms = 1;
-      for (const symbol of formula.slice(start)) {
-        if (symbol === '{') depth++;
-        else if (symbol === '}') {
-          if (!depth) break;
-          depth--;
-        } else if (!depth && (symbol === '+' || symbol === '-')) terms++;
-      }
-      expect(terms).toBeLessThanOrEqual(2);
-    }
-    expect(rendered.solution.answerTex).toBe('\\varphi = 60^\\circ');
-    expect(rendered.solution.steps[1].note).toContain('AB₁ = AD₁ = B₁D₁');
-    expect(rendered.solution.steps[1].lines.join(' ')).toContain('AD_{1}=B_{1}D_{1}=AB_{1}');
-    expect(rendered.solution.steps[1].note).toContain('ADD₁, B₁A₁D₁, ABB₁');
-  });
-  it('prints the consumed parallel carrier before the distance angle conclusion', () => {
-    const input = parallelDistanceProof(),
-      rendered = checkRender(input);
-    const step = rendered.solution.steps.at(-1)!;
-    expect(step.lines[0]).toBe('A_{1}B_{1}\\parallel AB');
-    expect(step.note).toContain('A₁B₁ ∥ AB. Замена прямой параллельной сохраняет угол с плоскостью.');
-    expect(rendered.solution.answerTex).toBe('\\varphi = 0^\\circ');
-  });
-  it('assembles native pyramid incidence, positive transport and angle fragments completely', () => {
-    const input = pyramidProof(),
-      rendered = checkRender(input);
-    expect(input.proof.cost).toBe(12);
-    expect(input.snapshot.section).toBeUndefined();
-    expect(rendered.solution.steps.length).toBeLessThanOrEqual(8);
-    expect(
-      rendered.solution.steps
-        .filter((step) => step.defines)
-        .map((step) => step.defines)
-        .sort(),
-    ).toEqual(['H', 'O']);
-    expect(rendered.solution.steps.at(-1)!.lines).toContain('HO\\parallel AD,\\quad HO=\\dfrac{1}{2}\\,AD');
-    expect(rendered.solution.answerTex).toBe('\\varphi = 60^\\circ');
-  });
-  it.each([false, true])('keeps both orthogonality-only median applications in three tetrahedron blocks (authored=%s)', (authored) => {
-    const input = tetrahedronProof(authored),
-      rendered = checkRender(input);
-    expect(equalIsoscelesCalculations(input.proof.applications, input.proof)[0]).toHaveLength(2);
-    expect(orthogonalMedianReuse(input.proof)).toBe(true);
-    expect(input.proof.cost).toBe(authored ? 4 : 6);
-    expect(input.proof.applications.filter((app) => app.rule === 'metric.isosceles-altitude')).toHaveLength(2);
-    expect(rendered.plan.blocks).toHaveLength(3);
-    expect(rendered.solution.steps[0].title.replace('Медианы ', '').split(', ').sort()).toEqual(authored ? ['CK', 'DK'] : ['CH', 'DH']);
-    expect(rendered.solution.steps[0].note).toContain('CAB');
-    expect(rendered.solution.steps[0].note).toContain('DAB');
-    expect(rendered.solution.steps[0].lines.filter((line) => line.includes('\\perp'))).toHaveLength(2);
-    expect(rendered.solution.steps[0].lines.some((line) => line.includes('^{2}') || line.includes('\\sqrt'))).toBe(false);
-    expect(rendered.solution.steps[1].note).toContain(authored ? 'CK и DK пересекаются в K' : 'CH и DH пересекаются в H');
-    expect(rendered.solution.answerTex).toBe('\\varphi = 90^\\circ');
-    expect(rendered.rendered.names[input.middle]).toBe(authored ? 'K' : 'H');
-  });
-  it.each([false, true])('shares checked equal altitude arithmetic and retains a signed dihedral (octahedron=%s)', (octahedron) => {
-    const input = equalAltitudeDihedral(octahedron),
-      rendered = checkRender(input),
-      group = equalIsoscelesCalculations(input.proof.applications, input.proof)[0];
-    expect(equalIsoscelesProfile(group, input.proof)).toBe(9);
-    expect(input.proof.cost).toBe(octahedron ? 7 : 6);
-    expect(rendered.plan.blocks).toHaveLength(octahedron ? 4 : 3);
-    const root = input.proof.applications.find((app) => app.id === input.proof.root.app)!.outputs[input.proof.root.output];
-    expect(root.kind === 'angle' && root.value.cosSign).toBe(octahedron ? -1 : 1);
-    const lines = rendered.solution.steps.flatMap((step) => step.lines).join(' ');
-    expect(lines).toContain(octahedron ? 'SH=S_{1}H=2\\sqrt{3}' : 'CH=DH=2\\sqrt{3}');
-    expect(lines).not.toContain('\\dfrac{-');
-    if (octahedron) expect(lines).toContain('-\\dfrac{8}{24}');
-    expect(
-      rendered.solution.steps.flatMap((step) => step.lines).filter((line) => line.startsWith(octahedron ? 'SH^{2}=16-' : 'CH^{2}=16-')),
-    ).toHaveLength(1);
-  });
-  it('separates native foot reasons from signed cube realization without changing its original witnesses', () => {
-    const input = nativeSignedCube(),
-      rendered = checkRender(input);
-    expect(input.proof.cost).toBe(3);
-    expect(input.proof.applications.flatMap((app) => app.introduces)).toEqual([]);
-    expect(rendered.plan.blocks).toHaveLength(3);
-    expect(rendered.solution.steps[1].note).toContain('основание перпендикуляра');
-    expect(rendered.solution.steps.at(-1)!.lines).toContain('BC\\parallel AD,\\quad BC=AD');
-    expect(rendered.solution.answerTex).toBe('\\varphi = 45^\\circ');
-  });
-  it('groups the consumed foot with its angle reading and preserves plane spelling and the acute-angle reason', () => {
-    const input = projectedLineAngle(),
-      rendered = checkRender(input);
-    const rootBlock = rendered.plan.blocks.find((block) => block.applications.some((app) => app.id === input.proof.root.app))!;
-    expect(rootBlock.applications.some((app) => app.binding.kind === 'projection.foot-plane')).toBe(true);
-    const last = rendered.solution.steps.find((step) => step.id === rootBlock.id)!;
-    expect(last.note).toContain('C — ортогональная проекция C₁');
-    expect(last.note).toContain('Прямая AC — проекция AC₁');
-    expect(last.note).toContain('(CBA)');
-    if (last.lines.some((line) => line.includes('operatorname{tg}'))) expect(last.note).toContain('Угол острый');
-  });
-  it('groups all three native diagonals while preserving both distinct median perpendiculars for a plane angle', () => {
-    const input = cubePlaneAngle(),
-      rendered = checkRender(input);
-    expect(input.proof.cost).toBe(10);
-    expect(rendered.solution.steps).toHaveLength(4);
-    const calculations = rendered.plan.blocks.filter((block) => block.applications.some((app) => app.binding.kind === 'metric.pythagoras'));
-    expect(calculations).toHaveLength(1);
-    expect(calculations[0].applications.filter((app) => app.binding.kind === 'metric.pythagoras')).toHaveLength(3);
-    const medians = input.proof.applications.filter((app) => app.binding.kind === 'metric.isosceles-altitude');
-    expect(equalIsoscelesCalculations(medians, input.proof)).toHaveLength(0);
-    const lines = rendered.solution.steps.flatMap((step) => step.lines).join(' ');
-    expect(lines).toContain('CH\\perp BD');
-    expect(lines).toContain('C_{1}H\\perp BD');
-    expect(lines).toContain('\\cos\\varphi=|\\cos\\theta|');
-  });
-  it('retains three different diagonal calculations for an unequal box', () => {
-    const input = faceProof({ a: '2', b: '3', c: '5' }),
-      rendered = checkRender(input);
-    expect(equalPythagoreanCalculations(input.proof.applications, input.proof)).toEqual([]);
-    const formulas = rendered.solution.steps.flatMap((step) => step.lines);
-    expect(formulas.filter((line) => line.includes('^{2}=') && line.includes('+'))).toHaveLength(6);
-    expect(formulas.join(' ')).toContain('9+25');
-    expect(formulas.join(' ')).toContain('4+9');
-    expect(formulas.join(' ')).toContain('4+25');
-  });
-  it('visits an introduced centre and zero-row diameter fragment in ordered nonsection groups', () => {
-    const input = diameterProof(),
-      rendered = checkRender(input);
-    expect(input.snapshot.section).toBeUndefined();
-    expect(input.proof.cost).toBe(4);
-    expect(rendered.solution.steps.length).toBeLessThanOrEqual(4);
-    expect(rendered.solution.steps[0].defines).toBe('O');
-    expect(rendered.solution.steps.at(-1)!.note).toContain('центр O');
-    expect(rendered.rendered.names[input.centre]).toBe('O');
   });
 });

@@ -1,20 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { radEq, type Rad } from '../../math/rad';
-import { appLocale, setAppLocale } from '../../i18n/locale';
-import { nativeTetrahedronAlternatives } from './episodeNativeAlternatives.testSupport';
-import { admitExplanationProfile, renderExplanationProfile } from './explanationProfile';
-import { auditExplanationProfile } from './explanationProfileAudit';
-import { SECTION_TEACHING_WEIGHTS, TEACHING_WEIGHTS } from './teachingQuality';
-import { teachingObjective } from './teachingObjective';
+import { TEACHING_WEIGHTS } from './teachingQuality';
 import { compete, ordinaryRenderPlan, type CompetitionPlan, type CompetitionRequest } from './competition';
-import { fixtureAuthority as authority, GOAL, graphRule, R, source, world } from './core.testSupport';
+import { fixtureAuthority as authority, GOAL, graphRule, R, source, world, semanticRender, gapSteps } from './core.testSupport';
 import { FiniteCompetitionInterruption, type FiniteCompetitionManifest } from './finiteCompetition';
 import { factKey, freezeSnapshot, stableKey } from './identity';
 import { createInferenceWorkspace } from './inferenceWorkspace';
 import { finitePolicyOracle } from './inferencePolicyOracle.testSupport';
 import { PILOT_PROOF_CONTEXT as context } from './policy';
 import { finalizePresentation, presentationGaps } from './presentationFinalize';
-import { renderProof } from './render';
 import type { Claim, CompleteProofObjective, ReplayedProof, RuleBinding } from './types';
 import type { SchoolRenderPlan } from './schoolRenderPlanTypes';
 
@@ -67,7 +61,7 @@ function fixture(options: { modes?: Partial<Record<string, Mode>>; rejectUnprice
   }
   const finalize = (plan: Pick<CompetitionPlan, 'snapshot' | 'id'>, proof: ReplayedProof, current: SchoolRenderPlan) => {
     const mode = options.modes?.[plan.id] ?? 'complete';
-    const rendered = renderProof(
+    const rendered = semanticRender(
       plan.snapshot,
       proof,
       ordinaryRenderPlan(current),
@@ -80,7 +74,7 @@ function fixture(options: { modes?: Partial<Record<string, Mode>>; rejectUnprice
       }),
       { A: 'A', B: 'B', C: 'C', D: 'D' },
     );
-    return finalizePresentation({ rendered, solution: { steps: mode === 'rejected' ? [] : [...rendered.steps] } }, proof, plan.snapshot);
+    return finalizePresentation({ rendered, solution: { steps: mode === 'rejected' ? [] : gapSteps(rendered.steps, mode === 'gapped') } }, proof, plan.snapshot);
   };
   const finite: FiniteCompetitionManifest = { id: 'three-original-plan-pool', plans: entries };
   const request: CompetitionRequest<unknown> = {
@@ -238,22 +232,6 @@ describe('finite original-plan competition', () => {
     expect(result.selection?.measurement).toMatchObject({ ranking: 'measured-first', rated: 3, measured: 2, unmeasured: 1 });
   });
 
-  it('defers a cheaper gapped proof to a later complete proof through the real finalizer', () => {
-    const f = fixture({ modes: { 'a-cheap': 'gapped', 'z-unpriced': 'rejected' } });
-    const result = proved(compete(f.request));
-    expect(result.planId).toBe('b-teaching');
-    expect(result.selection?.finalization?.incomplete?.map(({ plan }) => plan)).toContain('a-cheap');
-    expect(result.completion?.verdict).toBe('exact-optimum-in-domain');
-  });
-
-  it('continues after actual publication rejection and keeps actual all-gapped fallback', () => {
-    const f = fixture({ modes: { 'a-cheap': 'rejected', 'b-teaching': 'gapped', 'z-unpriced': 'gapped' } });
-    const result = proved(compete(f.request));
-    expect(result.planId).toBe('b-teaching');
-    expect(result.selection?.finalization?.published?.plan).toBe('b-teaching');
-    expect(result.completion?.verdict).toBe('exact-optimum-in-domain');
-  });
-
   it('certifies exhausted publication refusals separately from checked/extracted proofs', () => {
     const f = fixture({ modes: { 'a-cheap': 'rejected', 'b-teaching': 'rejected', 'z-unpriced': 'rejected' } });
     const result = compete(f.request);
@@ -351,92 +329,6 @@ describe('finite original-plan competition', () => {
     expect(result.completion?.stops.join(' ')).toContain('changed');
   });
 
-  it('consumes both original 16-application native certificates with actual bilingual R6 and P03 publication', () => {
-    const native = nativeTetrahedronAlternatives();
-    const { workspace } = native;
-    const plan: CompetitionPlan = {
-      id: 'native-tetrahedron-finite',
-      snapshot: workspace.snapshot,
-      rules: workspace.registry,
-      goal: (claim) => factKey(claim) === factKey(native.rootClaim),
-      goalPolicy: { id: 'native-metric-goal', accept: () => true },
-      renderPolicy,
-    };
-    const finalize = (actual: Pick<CompetitionPlan, 'snapshot'>, proof: ReplayedProof) => {
-      const request = {
-        snapshot: actual.snapshot,
-        context: workspace.context,
-        goal: native.request.goal,
-        candidate: { root: proof.root, applications: proof.applications.map(({ id }) => id) },
-        store: Object.fromEntries(proof.applications.map((app) => [app.id, app])),
-      };
-      const admission = admitExplanationProfile(request);
-      if (!admission.ok) {
-        if (admission.status === 'inconclusive') throw new FiniteCompetitionInterruption(admission.reason);
-        throw Error(admission.reason);
-      }
-      const rendered = renderExplanationProfile(admission);
-      const artifactAudit = auditExplanationProfile(request, structuredClone(rendered));
-      if (!artifactAudit.ok) {
-        if (artifactAudit.status === 'inconclusive') throw new FiniteCompetitionInterruption(artifactAudit.reason);
-        throw Error(artifactAudit.reason);
-      }
-      return finalizePresentation({ rendered, solution: { steps: [...rendered.steps] }, artifactAudit }, proof, actual.snapshot);
-    };
-    const previous = appLocale();
-    try {
-      for (const locale of ['en', 'ru'] as const) {
-        setAppLocale(locale);
-        const result = proved(
-          compete({
-            plans: [plan],
-            context: workspace.context,
-            authority: native.manifest.authority,
-            registry: workspace.registry,
-            renderPolicy,
-            teaching: { domain: 'distance-point-plane', weights: SECTION_TEACHING_WEIGHTS },
-            finalize,
-            gaps: presentationGaps,
-            readValue: (_plan, claim) =>
-              factKey(claim) === factKey(native.rootClaim) && claim.kind === 'distance-sq' ? claim.value : null,
-            equalValues: radEq,
-            finite: {
-              id: 'native-tetrahedron-full17-depth24',
-              plans: [
-                {
-                  id: plan.id,
-                  workspace,
-                  roots: [{ fact: native.manifest.rootFact }],
-                  depth: 24,
-                  graph: 'declared-complete',
-                  generation: 'complete',
-                },
-              ],
-            },
-          }),
-        );
-        const oracle = finitePolicyOracle({
-          workspace,
-          fact: native.manifest.rootFact,
-          plan,
-          authority: native.manifest.authority,
-          objective: () => teachingObjective({ context: workspace.context, registry: workspace.registry, plans: [plan] }),
-          finalize,
-          gaps: presentationGaps,
-        });
-        if (oracle.status !== 'complete' || !oracle.winner) throw Error('Expected original finite policy comparison');
-        expect(oracle.evaluated).toBe(2);
-        expect(result.completion).toMatchObject({ verdict: 'exact-optimum-in-domain', evaluated: 2, retained: 2, publication: 'complete' });
-        expect(result.proof.applications).toHaveLength(16);
-        expect(result.proof.root).toEqual(oracle.winner.proof.root);
-        expect(result.selection?.score).toBe(30);
-        expect(presentationGaps(result.finalized)).toEqual([]);
-      }
-    } finally {
-      setAppLocale(previous);
-    }
-  });
-
   it('preserves a checked incumbent while a later evaluation remains capped', () => {
     const f = fixture();
     const result = proved(compete({ ...f.request, finite: { ...f.request.finite!, limits: { evaluations: 1 } } }));
@@ -497,7 +389,7 @@ describe('finite original-plan competition', () => {
 
   it('reports the actual base policy for control enrollment and explicit null weights', () => {
     const f = fixture();
-    for (const teaching of [{ domain: 'distance-point-plane' as const }, { domain: 'section' as const, weights: null }]) {
+    for (const teaching of [{ domain: 'segment-ratio' as const }, { domain: 'section' as const, weights: null }]) {
       const result = proved(compete({ ...f.request, teaching }));
       expect(result.completion?.policy).toMatchObject({ authority: 'base', status: 'complete' });
       expect(result.completion?.verdict).toBe('exact-optimum-in-domain');

@@ -21,7 +21,7 @@ export function WorkspaceNotices({
   state: AppState;
   practice: boolean;
   departureFailed: boolean;
-  /** Opens the library on its «Восстановление» (Recovery) card. */
+  /** Opens My problems at Recent replacements. */
   openRecovery: () => void;
   solutionProgressNotice?: string | null;
 }): ReactNode {
@@ -72,7 +72,7 @@ export function WorkspaceNotices({
         <div className="storage-warning storage-warning--actions" role="status" aria-live="polite">
           <span className="storage-warning__text">
             {tr(
-              'Черновик записан более новой версией площадки и здесь не открывается. Он отложен — заберите его файлом. Позже он ждёт в «Библиотеке» → «Восстановление».',
+              'Черновик записан более новой версией площадки и здесь не открывается. Он отложен — заберите его файлом. Позже он ждёт в «Библиотеке» → «Мои задачи» → «Файлы для восстановления».',
             )}
           </span>
           <span className="storage-warning__actions">
@@ -89,11 +89,11 @@ export function WorkspaceNotices({
         <div className="storage-warning storage-warning--actions storage-warning--note" role="status" aria-live="polite">
           <span className="storage-warning__text">
             {tr(
-              'Доска открыта чистой. Прежняя работа сохранена в «Библиотека» → «Сохранённые задачи» → «Восстановление», оттуда её можно открыть.',
+              'Доска открыта чистой. Прежняя работа сохранена в «Библиотека» → «Мои задачи» → «Недавние замены», оттуда её можно открыть.',
             )}
           </span>
           <span className="storage-warning__actions">
-            <Button onClick={openRecovery}>{tr('Открыть «Восстановление»')}</Button>
+            <Button onClick={openRecovery}>{tr('Открыть «Недавние замены»')}</Button>
             <Button variant="ghost" onClick={dismissCleanStartBoard}>
               {tr('Скрыть')}
             </Button>
@@ -104,7 +104,7 @@ export function WorkspaceNotices({
         <div className="storage-warning storage-warning--actions storage-warning--note" role="status" aria-live="polite">
           <span className="storage-warning__text">
             {tr(
-              'Черновик изменён на другом устройстве. Открытая работа осталась на месте, а другая версия сохранена в «Библиотека» → «Сохранённые задачи» → «Восстановление».',
+              'Черновик изменён на другом устройстве. Открытая работа осталась на месте, а другая версия сохранена в «Библиотека» → «Мои задачи» → «Недавние замены».',
             )}
           </span>
           <span className="storage-warning__actions">

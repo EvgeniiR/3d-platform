@@ -5,14 +5,8 @@ import { parseExact } from '../../math/parse';
 import { createFigureSnapshot } from '../rules/figureSources';
 import { appendStructuralPolygonAngles } from './polygonAngleDemands';
 import { MetricSpine } from './metricDemands';
-import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { resolvePoint } from '../claim/truth';
 import { freezeSnapshot } from '../claim/identity';
-import { solveSection } from '../sections/solve';
-import { withCompetitionScope } from '../claim/competitionScope';
-import { replay } from '../claim/replay';
-import { SECTION_AUTHORITY } from '../rules/sectionSources';
-import { SECTION_RULES } from '../sections/registry';
 
 describe('targeted structural length demands', () => {
   it('uses the common-share theorem before a median, across scales, names and reversed carriers', () => {
@@ -65,51 +59,6 @@ describe('targeted structural length demands', () => {
     expect(spine.demands.filter((d) => d.binding.kind === 'metric.pythagoras')).toHaveLength(2);
     expect(spine.ensureLength('B', 'D')).toBe(true);
     expect(spine.demands.filter((d) => d.binding.kind === 'metric.pythagoras')).toHaveLength(2);
-  });
-  it('checks six directed interior angles and shared diagonal work for the midpoint hexagon', () => {
-    for (const size of ['1/3', '4']) {
-      let scene = templateScene('cube', { a: size });
-      for (const [name, a, b] of [
-        ['M', 'A', 'B'],
-        ['N', 'B', 'C'],
-        ['K', 'C', 'C1'],
-      ])
-        scene = addPoint(scene, { name, role: 'aux', def: { kind: 'midpoint', a, b } }).scene;
-      const input = {
-        ...assembleSolveInput({ scene, taskKind: 'section-kind', slots: { plane: ['M', 'N', 'K'] } }),
-        method: 'synthetic' as const,
-      };
-      const result = withCompetitionScope(
-        {
-          id: 'structural-midpoint-hexagon',
-          accept: (_owner, _snapshot, proof) =>
-            proof.applications.filter(({ rule }) => rule === 'angle.scaled-rays').length === 6 &&
-            proof.applications.some(({ rule }) => rule === 'metric.congruent-right-triangles'),
-        },
-        () => solveSection(input, 'section-kind', { planners: [] }),
-      );
-      expect(result.status).toBe('proved');
-      if (result.status !== 'proved') throw Error(result.status);
-      expect(result.proof.applications.filter(({ rule }) => rule === 'angle.scaled-rays')).toHaveLength(6);
-      expect(result.proof.applications.filter(({ rule }) => rule === 'metric.pythagoras')).toHaveLength(2);
-      expect(result.proof.applications.some(({ rule }) => rule === 'metric.congruent-right-triangles')).toBe(true);
-      expect(
-        replay(result.snapshot, result.candidate, result.store, SECTION_RULES, undefined, SECTION_AUTHORITY, {
-          context: result.proof.context,
-        }).ok,
-      ).toBe(true);
-      expect(
-        replay(
-          result.snapshot,
-          result.candidate,
-          result.store,
-          SECTION_RULES.filter(({ id }) => id !== 'angle.scaled-rays'),
-          undefined,
-          SECTION_AUTHORITY,
-          { context: result.proof.context },
-        ).ok,
-      ).toBe(false);
-    }
   });
   it('does not infer regularity for an equilateral hexagon with unequal interior angles', () => {
     const base = createFigureSnapshot(templateScene('cube', { a: '4' }), [], {}, {})!;

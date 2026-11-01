@@ -1,6 +1,11 @@
-import { type Locator, type Page } from '@playwright/test';
-import { expect, test } from './fixtures';
 import {
+  openWalkthroughActions,
+  chooseWalkthroughAction,
+  chooseDrawingTool,
+  clickScene,
+  pointCentres,
+  expectDrawingToolState,
+  openWorkPanel,
   chooseMethod,
   exitWalkthrough,
   expectOpenedTask,
@@ -8,12 +13,15 @@ import {
   libraryDialog,
   nextFrames,
   openTaskFields,
+  fillTaskField,
   openViewMenu,
   openWalkthrough,
   pointLabelAnchors,
   waitForScene,
   walkthroughCard,
 } from './helpers';
+import { type Locator, type Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /**
  * The solution walkthrough (D-099): the drawing keeps the left of the workspace, the right side
@@ -28,25 +36,21 @@ const counter = (page: Page): Locator => card(page).locator('.walkthrough__count
 
 async function fillAngleLines(page: Page): Promise<void> {
   await openTaskFields(page);
-  const first = page.getByLabel('Добавить точку: Первая прямая');
-  await first.selectOption({ label: 'A' });
-  await first.selectOption({ label: 'B' });
-  const second = page.getByLabel('Добавить точку: Вторая прямая');
-  await second.selectOption({ label: 'A' });
-  await second.selectOption({ label: 'C' });
+  await fillTaskField(page, 'Первая прямая', ['A', 'C']);
+  await fillTaskField(page, 'Вторая прямая', ['B', 'C1']);
 }
 
 async function openLibraryTask(page: Page, title: string): Promise<void> {
   await libraryButton(page).click();
   const library = libraryDialog(page);
   await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await library.getByRole('button', { name: 'Все задачи' }).click();
+  await library.getByRole('button', { name: 'Готовые задачи', exact: true }).click();
   await library.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
   await library
     .locator('.library-item')
     .filter({ has: page.getByText(title, { exact: true }) })
     .click();
-  await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+  await library.getByRole('complementary', { name: 'Просмотр задачи' }).getByRole('button', { name: 'Открыть копию', exact: true }).click();
   await expectOpenedTask(page, title);
   await page.waitForSelector('.viewport canvas');
   await nextFrames(page);
@@ -57,47 +61,42 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-test('the entry puts the construction column to its stub and the card in place of the problem, and the way back restores both', async ({
-  page,
-}) => {
+test('entry opens Solution in the retained panel and exit returns to the canonical problem', async ({ page }) => {
   await fillAngleLines(page);
-  await expect(page.locator('.column--left')).toBeInViewport();
-  await expect(page.locator('.column--right')).toBeInViewport();
+  await expect(page.locator('.column--left')).toBeHidden();
+  await expect(page.locator('.column--right')).toBeVisible();
   await expect(card(page)).toHaveCount(0);
-
   await openWalkthrough(page);
-  await expect(page.locator('.column--left')).not.toBeInViewport();
-  await expect(page.locator('.column-stub--left')).toBeVisible();
-  await expect(page.locator('.column--right')).not.toBeInViewport();
-  await expect(page.locator('.column-stub--right')).not.toBeVisible();
-  // The whole workspace stays: the top bar, the rail and the drawing's header.
-  await expect(page.locator('.topbar')).toBeVisible();
-  await expect(page.locator('.toolrail').getByRole('button')).not.toHaveCount(0);
-  // The step is on the card: neither the strip's remote nor the caption over the drawing.
+  await expect(page.getByRole('tab', { name: 'Решение', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.column--left')).toBeHidden();
+  await expect(page.locator('.column--right')).toBeHidden();
+  for (const surface of ['.topbar', '.toolrail', '.center-tabs']) await expect(page.locator(surface)).toBeVisible();
   await expect(page.locator('.step-remote')).toHaveCount(0);
   await expect(page.getByTestId('step-caption')).toHaveCount(0);
-  // The drawing keeps about three fifths of the workspace.
   const workspace = (await page.locator('.workspace').boundingBox())!;
   const centre = (await page.locator('.column--center').boundingBox())!;
+  const reading = (await page.locator('.work-panel').boundingBox())!;
+  expect(reading.width).toBeGreaterThanOrEqual(520);
+  expect(reading.width).toBeLessThanOrEqual(640);
   expect(centre.width / workspace.width).toBeGreaterThan(0.5);
-  expect(centre.width / workspace.width).toBeLessThan(0.7);
   await expect(page.locator('.center-status')).toContainText('Разбор решения: шаг 0 из');
-
   await exitWalkthrough(page);
-  await expect(page.locator('.column--left')).toBeInViewport();
-  await expect(page.locator('.column--right')).toBeInViewport();
+  await expect(page.getByRole('tab', { name: 'Задача', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Решение', exact: true })).toHaveCount(0);
+  await expect(page.locator('.column--right')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Разбор решения', exact: true })).toBeEnabled();
   await expect(page.getByLabel('Что найти')).toHaveValue('angle-lines');
 });
 
-test('the way back puts the construction column as it stood before the walkthrough', async ({ page }) => {
+test('Construction retains its route while Solution is opened and closed', async ({ page }) => {
   await fillAngleLines(page);
-  await page.getByRole('button', { name: 'Скрыть колонку «Построение»' }).click();
-  await expect(page.locator('.column--left')).not.toBeInViewport();
+  await openWorkPanel(page, 'construction');
+  const before = await page.locator('.column--left [data-figure-route]:visible').getAttribute('data-figure-route');
   await openWalkthrough(page);
   await exitWalkthrough(page);
-  await expect(page.locator('.column--left')).not.toBeInViewport();
-  await expect(page.locator('.column--right')).toBeInViewport();
+  await expect(page.locator('.column--left')).toBeHidden();
+  await openWorkPanel(page, 'construction');
+  await expect(page.locator('.column--left [data-figure-route]:visible')).toHaveAttribute('data-figure-route', before!);
 });
 
 test('next and back walk the steps the card counts, and back is the exact inverse of next', async ({ page }) => {
@@ -185,13 +184,16 @@ test('every control of the card is at least 40 px, and the step is written large
   for (let press = 0; press < 3; press += 1) await next(page).click();
   await card(page).getByRole('button', { name: 'Показать ответ', exact: true }).click();
 
-  const buttons = await card(page).locator('.walkthrough__head, .walkthrough__nav').getByRole('button').all();
+  const actions = await openWalkthroughActions(page);
+  const buttons = await card(page).locator('.walkthrough__head, .walkthrough__nav').or(actions).getByRole('button').all();
   expect(buttons.length).toBeGreaterThanOrEqual(6);
   for (const button of buttons) {
     const box = (await button.boundingBox())!;
     expect(box.height, (await button.textContent()) ?? '').toBeGreaterThanOrEqual(39.5);
     expect(box.width, (await button.textContent()) ?? '').toBeGreaterThanOrEqual(39.5);
   }
+  await page.keyboard.press('Escape');
+  await expect(card(page).locator('.walkthrough__head .popover__button')).toBeFocused();
   const title = await card(page)
     .locator('.step.is-current .step__title')
     .evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
@@ -223,10 +225,10 @@ test('a change of the method hides the answer and the steps, and the method line
   for (let press = 0; press < 2; press += 1) await next(page).click();
   await card(page).getByRole('button', { name: 'Показать ответ', exact: true }).click();
   await expect(card(page).locator('.answer__value')).toBeVisible();
-  await expect(card(page).locator('.method-line')).toContainText('Координатно-векторный');
-
-  await chooseMethod(page, 'synthetic');
   await expect(card(page).locator('.method-line')).toContainText('Геометрический');
+
+  await chooseMethod(page, 'coordinate');
+  await expect(card(page).locator('.method-line')).toContainText('Координатно-векторный');
   // Computed again, hidden: no step is open and the answer is not shown.
   await expect(card(page).locator('.steps')).toHaveCount(0);
   await expect(card(page).locator('.answer__hidden')).toBeVisible();
@@ -254,19 +256,21 @@ test('leaving the walkthrough leaves no active area where the card stood', async
   expect(hits.every((hit) => hit === 'ok')).toBe(true);
 });
 
-test('the walkthrough leaves the construction at hand: the column opens from its stub and the digits choose tools', async ({ page }) => {
+test('Construction retains the current step and the drawing tool keys during an explanation', async ({ page }) => {
   await fillAngleLines(page);
   await openWalkthrough(page);
   await expect(page.locator('.column--left')).not.toBeInViewport();
-  await page.locator('.column-stub--left').click();
+  await openWorkPanel(page, 'construction');
   await expect(page.locator('.column--left')).toBeInViewport();
-  await expect(card(page)).toBeVisible();
+  await expect(card(page)).toBeHidden();
+  await expect(page.locator('.work-panel__step-context')).toBeVisible();
+  await expect(page.locator('.step-remote')).toBeVisible();
   // The tool keys work as outside the walkthrough.
   await page.locator('.viewport canvas').focus();
   await page.keyboard.press('2');
-  await expect(page.locator('.toolrail').getByRole('button', { name: /^Поставить точку/ })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, /^Поставить точку/, true);
   await page.keyboard.press('1');
-  await expect(page.locator('.toolrail').getByRole('button', { name: /^Выбрать/ })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, /^Выбрать/, true);
 });
 
 test('folding the card leaves the remote and the caption, and the card comes back at the same step', async ({ page }) => {
@@ -274,8 +278,8 @@ test('folding the card leaves the remote and the caption, and the card comes bac
   await openWalkthrough(page);
   await next(page).click();
   await next(page).click();
-  await card(page).getByRole('button', { name: 'Свернуть', exact: true }).click();
-  await expect(card(page)).toHaveCount(0);
+  await chooseWalkthroughAction(page, 'Свернуть', { exact: true });
+  await expect(card(page)).toBeHidden();
   const remote = page.locator('.step-remote');
   await expect(remote).toBeVisible();
   await expect(remote.getByText(/^шаг 2 из \d+$/)).toBeVisible();
@@ -283,7 +287,8 @@ test('folding the card leaves the remote and the caption, and the card comes bac
   // The drawing takes the whole width again.
   const workspace = (await page.locator('.workspace').boundingBox())!;
   const centre = (await page.locator('.column--center').boundingBox())!;
-  expect(centre.width / workspace.width).toBeGreaterThan(0.7);
+  // The panel stays open on Construction with the step context, so the drawing keeps the other two thirds.
+  expect(centre.width / workspace.width).toBeGreaterThan(0.6);
 
   await remote.getByRole('button', { name: 'Развернуть разбор', exact: true }).click();
   await expect(card(page)).toBeVisible();
@@ -297,7 +302,7 @@ test.describe('a long step', () => {
   test('scrolls inside its card, never the page, and the camera is fitted once and kept by stepping', async ({ page }) => {
     await openLibraryTask(page, 'Куб: сечение через точки на AB, AA₁ и C₁D₁');
     // The problem is a drawer at this width; the long last step this test needs is the coordinate method's.
-    await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true }).click();
+    await openWorkPanel(page, 'problem');
     await chooseMethod(page, 'coordinate');
 
     const canvasBox = async () => (await page.locator('.viewport canvas').boundingBox())!;
@@ -316,7 +321,8 @@ test.describe('a long step', () => {
     const wide = await canvasBox();
     await openWalkthrough(page);
     const narrow = await canvasBox();
-    expect(narrow.width).toBeLessThan(wide.width * 0.8);
+    expect(narrow.width).toBeLessThan(wide.width);
+    expect((await page.locator('.work-panel').boundingBox())!.width).toBeGreaterThanOrEqual(520);
     // Fitted for the new canvas on entering: the whole figure stands inside it.
     await inside();
 
@@ -353,7 +359,8 @@ test.describe('a long step', () => {
     // Leaving fits it once more for the wide canvas.
     await exitWalkthrough(page);
     await nextFrames(page, 6);
-    expect((await canvasBox()).width).toBeGreaterThan(narrow.width * 1.2);
+    expect((await canvasBox()).width).toBeGreaterThan(narrow.width);
+    expect((await canvasBox()).width).toBeCloseTo(wide.width, 0);
     await inside();
   });
 });
@@ -369,11 +376,54 @@ test('the «Вид» list closes on a press on the drawing and never stays open 
   await expect(list).toHaveCount(0);
   // Entering with the keyboard, which a press does not close, leaves it shut as well.
   await openViewMenu(page);
-  await page.getByRole('button', { name: 'Разбор решения', exact: true }).focus();
+  const entry = page.getByRole('button', { name: 'Разбор решения', exact: true });
+  await expect(entry).toBeEnabled();
+  await entry.focus();
   await page.keyboard.press('Enter');
   await expect(card(page)).toBeVisible();
   await expect(list).toHaveCount(0);
   await openViewMenu(page);
   await exitWalkthrough(page);
   await expect(list).toHaveCount(0);
+});
+
+test('ordinary selection and an auxiliary construction retain Solution, camera and deliberate disclosure', async ({ page }) => {
+  await fillAngleLines(page);
+  await openWalkthrough(page);
+  await next(page).click();
+  await card(page).getByRole('button', { name: 'Показать ответ', exact: true }).click();
+  const reading = await card(page).boundingBox();
+  const drawing = await page.locator('.viewport canvas').boundingBox();
+  const count = await counter(page).textContent();
+  const answer = await card(page).locator('.answer__value').textContent();
+  const anchors = await pointLabelAnchors(page);
+  const a = anchors.find((point) => point.id === 'A')!;
+  const c1 = anchors.find((point) => point.id === 'C1')!;
+  expect(a).toBeDefined();
+  expect(c1).toBeDefined();
+  await page.mouse.click(drawing!.x + a.x, drawing!.y + a.y);
+  await expect(page.getByRole('tab', { name: 'Решение', exact: true })).toHaveAttribute('aria-selected', 'true');
+  expect(await card(page).boundingBox()).toEqual(reading);
+  expect(await page.locator('.viewport canvas').boundingBox()).toEqual(drawing);
+  await expect(counter(page)).toHaveText(count!);
+  await expect(card(page).locator('.answer__value')).toHaveText(answer!);
+  // The vertices are pressed where the scene places them, not at their labels, which stand beside them.
+  const spots = await pointCentres(page, ['A', 'C1']);
+  await chooseDrawingTool(page, 'Построить отрезок — строить отрезки', { exact: true });
+  for (const spot of spots) await clickScene(page, spot);
+  await expect(page.getByRole('tab', { name: 'Решение', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(counter(page)).toHaveText(count!);
+  await expect(card(page).locator('.answer__value')).toHaveText(answer!);
+  expect(await page.locator('.viewport canvas').boundingBox()).toEqual(drawing);
+  await expect(card(page).getByTestId('lesson-changes')).toContainText('AC₁');
+  await openWorkPanel(page, 'construction');
+  await expect(page.locator('.work-panel__step-context')).toContainText('Шаг 1 из');
+  await expect(page.locator('.step-remote')).toBeVisible();
+  await expect(page.getByTestId('strip-answer')).toHaveCount(0);
+  await page.locator('.work-panel__step-context').getByRole('button', { name: 'Открыть решение', exact: true }).click();
+  await expect(counter(page)).toHaveText(count!);
+  await expect(card(page).locator('.answer__value')).toHaveText(answer!);
+  await page.locator('.topbar__history').getByRole('button', { name: 'Отменить', exact: true }).click();
+  await expect(card(page).getByTestId('lesson-changes')).toHaveCount(0);
+  await expect(counter(page)).toHaveText(count!);
 });

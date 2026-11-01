@@ -317,7 +317,7 @@ describe('real angle and point-line semantic finishing', () => {
   });
 
   it('retains the active point-plane certificate shape through the shared proof helper', () => {
-    const { kind, input } = fixture('school-pyramid4-far-vertex-face-distance');
+    const { kind, input } = fixture('school-pyramid4-centre-face-distance');
     const search = vi.spyOn(pointPlane, 'solvePreparedPointPlane');
     const result = solve(kind, input);
     expect(result.ok).toBe(true);

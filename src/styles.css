@@ -115,8 +115,8 @@
   color-scheme: light;
   /* The type-size scale. Instructional text is never smaller than --fs-secondary: it is read
      from a teaching distance, not at arm's length. */
-  --fs-body: 14px;
-  --fs-secondary: 13px;
+  --fs-body: 15px;
+  --fs-secondary: 14px;
   /* A section heading inside a panel: the panel has this, the body and the secondary
      style, and no fourth size. */
   --fs-heading: 15px;
@@ -137,8 +137,13 @@
      and every machine has its own system font, so the allowance is taken with a margin. */
   --rail: 96px;
   /* The visible height of a control. */
-  --control-h: 32px;
-  --control-h-sm: 26px;
+  --control-h: 40px;
+  --control-h-sm: 40px;
+  /* Shared one-row document and guided-work headers include the compact status line. */
+  --compact-header-padding-inline: 8px;
+  --compact-header-padding-block: 6px;
+  --compact-header-status-line-height: 1.3;
+  --compact-header-content-height: calc(var(--control-h) + var(--fs-caption) * var(--compact-header-status-line-height));
   --icon-visual: 22px;
   --radius: 10px;
   --radius-sm: 6px;
@@ -163,6 +168,7 @@
    */
   --z-scene-labels: 1;
   --z-canvas-overlay: 2;
+  --z-drawing-controls: 3;
   --z-flat-unavailable: 3;
   --z-capture-bar: 4;
   --z-center-status: 5;
@@ -274,15 +280,15 @@
 /* The board and the tablet are read from a distance: the whole type scale becomes larger. */
 @media (pointer: coarse) {
   :root {
-    --fs-body: 15px;
-    --fs-secondary: 14px;
-    --fs-heading: 16px;
+    --fs-body: 18px;
+    --fs-secondary: 16px;
+    --fs-heading: 18px;
     --fs-caption: 13px;
     --fs-micro: 12px;
     --target: 48px;
     --rail: 104px;
-    --control-h: 44px;
-    --control-h-sm: 40px;
+    --control-h: 48px;
+    --control-h-sm: 48px;
     --icon-visual: 32px;
   }
 }
@@ -478,8 +484,7 @@ kbd {
   display: none;
 }
 
-/* "More": the rarely used commands of the document and of the device. On a wide bar it hangs
-   under its button; the narrow bar below lets it flow in the bar instead. */
+/* "More" hangs below its button on a wide bar; compact composition anchors it to the full header. */
 .topbar__disclosure {
   position: relative;
 }
@@ -610,46 +615,6 @@ kbd {
  * rules below only use the insets and do not recompute them. While there is no overlay
  * drawer, the insets are zero and shift nothing.
  */
-.workspace {
-  --col-left: 348px;
-  /* `--task-width` is the width the teacher gave the “Problem” panel with its handle
-     (`PanelResizeHandle`); it is set inline only for a remembered choice, so with none the
-     two defaults below are exactly the widths from before the handle. */
-  --col-right: var(--task-width, 430px);
-  --drawer-width: min(92vw, 460px);
-  --task-drawer-width: var(--drawer-width);
-  --drawer-left-inset: 0px;
-  --drawer-right-inset: 0px;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: var(--col-left) minmax(0, 1fr) var(--col-right);
-  gap: 12px;
-  padding: 12px;
-}
-
-/* Under 760 px the drawer is 92 % of the window and the handle is not offered. */
-@media (min-width: 760px) {
-  .workspace {
-    --task-drawer-width: var(--task-width, var(--drawer-width));
-  }
-}
-
-.workspace--left-closed {
-  --col-left: var(--target);
-}
-
-.workspace--right-closed {
-  --col-right: var(--target);
-}
-
-/* A collapsed column gives way to a vertical stub — of the same width. */
-.workspace--left-closed > .column--left,
-.workspace--right-closed > .column--right,
-.workspace--panel-left > .column-stub--left,
-.workspace--panel-right > .column-stub--right {
-  display: none;
-}
-
 .column {
   min-height: 0;
   min-width: 0;
@@ -893,7 +858,7 @@ kbd {
   overscroll-behavior: contain;
 }
 
-/* The query container is not the column itself but the canvas inside it (`.center-stage`):
+/* The query container is not the column itself but the canvas inside it (`.drawing-surface`):
    the tool rail eats the column's width, yet has no effect on whether two drawings fit
    side by side. */
 .column--center {
@@ -1089,6 +1054,7 @@ kbd {
 }
 
 .context-panel__head {
+  flex-wrap: wrap;
   position: sticky;
   top: 0;
   z-index: 3;
@@ -1101,6 +1067,9 @@ kbd {
 }
 
 .context-panel__head strong {
+  flex: 1;
+  min-width: 60px;
+  overflow-wrap: anywhere;
   font-size: var(--fs-heading);
   font-weight: 600;
 }
@@ -1119,7 +1088,7 @@ kbd {
  */
 .context-panel__head .btn {
   gap: 6px;
-  min-height: 40px;
+  min-height: var(--target);
 }
 
 .context-panel__back-icon {
@@ -1162,17 +1131,6 @@ kbd {
 
 .add-object-panel {
   flex: 1;
-}
-.add-object-panel__footer {
-  z-index: 4;
-  margin: auto -12px -12px;
-}
-.add-object-panel__submit {
-  width: 100%;
-}
-.add-object-panel__submit .btn--primary {
-  width: 100%;
-  min-height: var(--target);
 }
 .panel-disclosure > .btn--row {
   width: 100%;
@@ -1248,13 +1206,25 @@ kbd {
   gap: 6px;
 }
 
-/* «Оформление и видимость» is one folded row at the end of the object's own sections. */
-.appearance-disclosure {
+/* Colour, thickness and guarded visibility stay directly available. */
+.object-appearance {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--border);
+  gap: 8px;
+}
+
+.object-appearance > .action-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.object-appearance > .segment-inspector__fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.object-appearance .action-group > .object-action-entry > .btn {
+  min-height: var(--target);
 }
 
 /* The removals come last, behind a divider (the same idiom as the context menu). */
@@ -1364,28 +1334,6 @@ kbd {
   background: var(--panel-soft);
 }
 
-/*
- * Construction kinds stay readable in the narrow column; the final unpaired choice
- * spans the row.
- */
-.add-object-panel > .segmented {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-/* In a grid the "previous neighbour" is not the one on the left, so the dividers are drawn
-   by the cell's position, not by order in the markup. */
-.add-object-panel > .segmented > .segmented__item:nth-child(odd) {
-  border-left: none;
-}
-
-.add-object-panel > .segmented > .segmented__item:nth-child(even) {
-  border-left: 1px solid var(--border);
-}
-
-.add-object-panel > .segmented > .segmented__item:last-child:nth-child(odd) {
-  grid-column: 1 / -1;
-}
 .overview-add {
   width: 100%;
   min-height: var(--target);
@@ -1393,10 +1341,6 @@ kbd {
 .figure-elements > .btn--row {
   width: 100%;
   min-height: var(--target);
-}
-
-.add-object-panel > .segmented > .segmented__item:nth-child(n + 3) {
-  border-top: 1px solid var(--border);
 }
 
 /*
@@ -1903,6 +1847,7 @@ kbd {
   --statement-token-bg: var(--token-point);
   --statement-token-border: var(--token-point-border);
   display: inline-flex;
+  max-width: calc(100% - 6px);
   align-items: stretch;
   vertical-align: middle;
   margin: 2px 3px;
@@ -1988,12 +1933,18 @@ kbd {
 }
 
 .statement-token__value {
+  flex: 1 1 auto;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
   padding: 7px 9px;
   font-weight: 650;
 }
 
 .statement-token__remove {
-  width: 40px;
+  flex: 0 0 var(--target);
+  width: var(--target);
   border-left: 1px solid var(--statement-token-border);
   font-size: 20px;
 }
@@ -2058,6 +2009,49 @@ kbd {
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.statement-mode__actions {
+  display: flex;
+}
+
+.statement-mode__head {
+  gap: 4px 8px;
+}
+
+.statement-mode__head .statement-mode__actions {
+  margin-left: auto;
+}
+
+.statement-mode__actions .btn {
+  padding-inline: 8px;
+}
+
+.statement-editor__surface--reading {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: var(--fs-body);
+  line-height: 1.8;
+}
+
+.statement--plain-reading {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-body);
+  line-height: 1.8;
+}
+
+.task-variants {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 
 .statement-editor__surface:focus {
@@ -3008,18 +3002,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   border-top: 1px solid var(--border);
 }
 
-/* The legend is the section's heading; floating it takes it out of the border's edge and
-   into the section's own content. */
-.segment-inspector__fieldset legend {
-  float: left;
-  width: 100%;
-  margin: 0 0 4px;
-  padding: 0;
-  color: var(--text);
-  font-size: var(--fs-heading);
-  font-weight: 600;
-}
-
 /* “Translation” of a section. The slider is as tall as a touch target, since a
    browser draws no ::after on an input; the step buttons are at least a target wide, so
    their centres stand a whole target apart from the slider's ends. The row keeps its width
@@ -3323,170 +3305,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
  * The former single-row mode ribbon needed 1307 px and so wrapped onto two or three
  * lines on any screen: the surrounding chrome ate 345 px of the drawing's 683.
  */
-/*
- * The display strip: which drawing is in front of us and from which side to look at it.
- * Both questions are about one thing — the centre as a whole — so they stand together. The
- * height is set by the row and does not depend on whether it holds a “figure alongside”.
- *
- * The strip is sunk to the page background, and the selected tab is raised to the colour of
- * the drawing: the tab is not merely marked — it continues into the canvas, and "what is
- * selected" is read from the back desk by shape, not only by the colour of the label.
- */
-.center-tabs {
-  position: relative;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-height: calc(var(--target) + 10px);
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
-}
-
-/*
- * Neither tabs nor views shrink: a squeezed ribbon turned into illegible stubs that
- * could not be hit either. If the width runs out, the group wraps as a whole.
- */
-.center-tabs > * {
-  flex: none;
-}
-
-/* The tabs belong to the drawing, so they start above the canvas, not above the
-   free-standing tool rail. */
-.center-tabs__views {
-  position: relative;
-  z-index: 1;
-  margin-left: calc(var(--rail) - 8px);
-}
-
-.center-tabs__views .segmented {
-  height: 100%;
-  gap: 2px;
-  border: none;
-  border-radius: 0;
-  background: none;
-  overflow: visible;
-}
-
-.center-tabs__views .segmented__item {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-height: var(--target);
-  padding: 5px 8px;
-  border: 1px solid transparent;
-  border-bottom: none;
-  border-radius: var(--radius) var(--radius) 0 0;
-  font-size: 13.5px;
-  font-weight: 600;
-}
-
-/* The base segment divider is not needed for the tabs: their shape divides them. */
-.center-tabs__views .segmented__item + .segmented__item {
-  border-left: 1px solid transparent;
-}
-
-@media (hover: hover) {
-  .center-tabs__views .segmented__item:hover:not(.is-active) {
-    background: var(--panel-soft);
-    color: var(--text);
-  }
-}
-
-/*
- * The tabs answer for context, not for the main action, so there is no solid blue
- * fill here: the active tool stays the only such button around the canvas. The selected
- * tab is marked by a raised background and a line below.
- */
-.center-tabs__views .segmented__item.is-active {
-  background: var(--panel);
-  border-color: var(--border);
-  color: var(--accent-strong);
-  box-shadow: inset 0 -3px 0 var(--accent);
-}
-
-/* Under the strip stands the 3D scene — the tab takes its colour, not the white
-   of the flat drawing: otherwise a thin light stripe remains at the join. */
-.center-tabs--over-scene .segmented__item.is-active {
-  background: var(--scene-surface);
-}
-
-.center-tabs__views .segmented__icon {
-  display: block;
-  width: 18px;
-  height: 18px;
-  color: var(--text-decorative);
-}
-
-.center-tabs__views .segmented__item.is-active .segmented__icon {
-  color: var(--accent);
-}
-
-.center-tabs__views .segmented__icon svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-/*
- * The right side of the header: annotations and the “View” list. Not a choice of drawing but
- * what one does with it, so the group is pushed to the far edge and takes no part in the tabs'
- * fusion with the canvas.
- */
-.center-tabs__actions {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.center-tabs__actions .btn {
-  min-height: var(--target);
-}
-
-.center-tabs__notes {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/*
- * The tab fuses with the drawing only where the strip surely fits on one
- * line. If the view group wrapped, the line would drop below the second row, and the
- * "fused" tab would hang over a gap: in the narrow centre it therefore
- * stays ordinary, with an underline.
- */
-@container centercol (min-width: 840px) {
-  .center-tabs {
-    /* No padding below: the tab must reach the line to break it. */
-    padding-bottom: 0;
-    border-bottom: none;
-  }
-
-  /* The line separating the chrome from the drawing. A layer, not the strip's border: the active
-     tab cannot cover a border, but it can cover this layer. */
-  .center-tabs::after {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 1px;
-    background: var(--border);
-  }
-
-  .center-tabs__views {
-    align-self: stretch;
-  }
-
-  /* A tab of the drawing's colour, with no bottom border and an accent on top: it sits
-     on the strip's line and covers it with itself. */
-  .center-tabs__views .segmented__item.is-active {
-    box-shadow: inset 0 3px 0 var(--accent);
-  }
-}
-
 .center-body {
   flex: 1;
   min-height: 0;
@@ -3770,18 +3588,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /* ──────────────────────── tool rail ──────────────────────── */
-
-.toolrail {
-  flex: none;
-  width: var(--rail);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 4px;
-  border-right: 1px solid var(--border);
-  background: var(--panel-soft);
-  overflow-y: auto;
-}
 
 .tool {
   display: flex;
@@ -4620,10 +4426,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   margin: 0 0 8px;
 }
 
-/*
- * The choice of a method is one line the class can read, and the control that changes it
- * stands beside it as a full-size button.
- */
+/* The current method is the disclosure, so its label and action never wrap apart. */
 .solution-method--line {
   padding-top: 8px;
   gap: 8px;
@@ -4631,34 +4434,42 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 .method-line {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.method-line__text {
-  flex: 1 1 10em;
+.method-line__choice {
+  width: 100%;
+  min-height: var(--target);
+  justify-content: space-between;
+  text-align: left;
+  white-space: normal;
+}
+
+.method-line__choice strong {
   min-width: 0;
-  font-size: var(--fs-body);
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.method-line__copy {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-/* The name of a method is one phrase: it wraps as a whole, onto the next line, instead of
-   breaking at its hyphens. */
-.method-line__text strong {
-  display: inline-block;
-  max-width: 100%;
+.method-line__label {
+  color: var(--text-secondary);
+  font-weight: 400;
 }
 
-.method-line__label {
-  margin-right: 6px;
-  color: var(--text-secondary);
-  font-size: var(--fs-secondary);
+.method-line__choice > [aria-hidden] {
+  flex: none;
 }
 
 .method-line__route {
   color: var(--text-secondary);
+  font-size: var(--fs-secondary);
+  overflow-wrap: anywhere;
 }
 
 .route-choice {
@@ -5271,269 +5082,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   color: var(--text-secondary);
 }
 
-/* The tab ribbon for the slide-out panels: there is none on a desktop. */
-.workspace__tabs {
-  display: none;
-  align-items: center;
-  gap: 8px;
-}
-
-.workspace__tabs-label {
-  color: var(--text-decorative);
-  font-size: var(--fs-caption);
-  font-weight: 600;
-}
-
-.workspace__tabs button {
-  flex: 1;
-  min-height: var(--target);
-}
-
-/* ─────────────────────────── narrow screens ─────────────────────────── */
-
-/*
- * A laptop and a narrow screen: the centre stays in place and is seen first.
- *
- * The former layout turned the platform into a long page — the whole left column above
- * the scene, the problem somewhere around the two-thousandth pixel. Instead, the side columns
- * become slide-out drawers: they move off the edge but stay in the tree, so their
- * scroll and focus stay alive, and the scene is not unmounted together with the WebGL context.
- */
-@media (max-width: 1400px) {
-  /*
-   * `clip`, not `hidden`: a drawer that has moved off the edge stays in the tree and grows the
-   * scroll area. With `hidden` that area is scrollable, and the browser, when showing a
-   * just-pressed button inside the drawer, shifted the whole workspace to the left —
-   * the left edge with the panel button and the status row went off the screen. `clip` creates
-   * no scroll area at all, so there is nothing to shift.
-   */
-  .workspace {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-    overflow: clip;
-  }
-
-  .workspace__tabs {
-    display: flex;
-  }
-
-  .column--center {
-    grid-row: 2;
-  }
-
-  .workspace {
-    position: relative;
-  }
-
-  /* The panel takes the place under the tab ribbon, not over it: the button that closes
-     it must stay in view. The offset is counted from the edge of the workspace:
-     the margin, the ribbon height and the gap beneath it. */
-  .column--left,
-  .column--right {
-    position: absolute;
-    top: calc(12px + var(--target) + 12px);
-    bottom: calc(12px + var(--center-status-height));
-    z-index: var(--z-drawer);
-    width: var(--drawer-width);
-    box-shadow: var(--shadow);
-    transition: transform 0.16s ease;
-  }
-
-  .column--right {
-    width: var(--task-drawer-width);
-  }
-
-  .column--left {
-    left: 12px;
-    transform: translateX(calc(-100% - 14px));
-  }
-
-  .column--right {
-    right: 12px;
-    transform: translateX(calc(100% + 14px));
-  }
-
-  .workspace--panel-left .column--left,
-  .workspace--panel-right .column--right {
-    transform: none;
-  }
-
-  /*
-   * A pulled-out drawer eats from the drawing a strip of its width. On a phone the drawer
-   * takes the whole workspace, and there is nothing to preserve there.
-   */
-  @media (min-width: 760px) {
-    .workspace {
-      --drawing-header-inset: var(--drawing-header-extent, calc(var(--target) + 10px));
-    }
-
-    /* The drawing header stays above both overlay drawers. Its intrinsic height can
-       change with the window or language, but never with a drawer's open state or width. */
-    .column--left,
-    .column--right {
-      top: var(--drawing-header-bottom, calc(12px + var(--target) + 12px));
-    }
-
-    .workspace--panel-left {
-      --drawer-left-inset: calc(var(--drawer-width) + 20px);
-    }
-
-    .workspace--panel-right {
-      --drawer-right-inset: calc(var(--task-drawer-width) + 20px);
-    }
-
-    /* The task drawer comes over the right half of a pair, and the net, the projection or
-       the sketch stood there unseen, under it. The drawer leaves the drawing alone: a flat
-       drawing fits itself to the strip the drawer leaves (`drawerCover.ts`), and the figure
-       beside it comes back when the drawer closes. */
-    .workspace--panel-right .center-views--both > .scene-panel {
-      display: none;
-    }
-
-    /* The top corner groups (“Annotations” and the readout) keep to the strip the drawers leave. */
-    .workspace--panel-left .scene-panel .canvas-overlay--top {
-      padding-left: calc(8px + var(--drawer-left-inset));
-    }
-
-    .workspace--panel-right .scene-panel .canvas-overlay--top {
-      padding-right: calc(8px + var(--drawer-right-inset));
-    }
-  }
-
-  /* A closed column does not vanish here but slides past the edge: its content stays
-     mounted, so its scroll survives closing. It is `inert` while closed (App.tsx), so the
-     keyboard does not follow it off the screen. */
-  .workspace--left-closed > .column--left,
-  .workspace--right-closed > .column--right {
-    display: flex;
-  }
-
-  .column-stub {
-    display: none;
-  }
-
-  /*
-   * The task drawer hangs under its own tab in the “Panels” row, which names it and closes it,
-   * so a title row of its own repeated the tab and took 59 px of the panel's height (the guided
- * first drawing has no such tab, and keeps the row). The
-   * column's “Hide” stays for the keyboard: it is the first stop inside the drawer, and
-   * appears in the corner while it has focus. Unfocused it takes no presses, so the corner of
-   * the drawer is not an invisible active area.
-   */
-  .column--right.column--tabbed > .column__head {
-    position: absolute;
-    top: 0;
-    right: 0;
-    z-index: 1;
-    padding: 0;
-    border: 0;
-    background: none;
-    /* Its corner lies over the panel's own top-right control (“Edit”). */
-    pointer-events: none;
-  }
-
-  .column--right.column--tabbed > .column__head > span:first-child {
-    display: none;
-  }
-
-  .column--right.column--tabbed .column__collapse {
-    opacity: 0;
-    pointer-events: none;
-    background: var(--panel);
-    box-shadow: var(--shadow);
-  }
-
-  .column--right.column--tabbed .column__collapse:focus {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-
-/* ───────────────────── the solution walkthrough (D-099) ───────────────────── */
-
-/*
- * “Solution walkthrough”: the drawing keeps about three fifths of the workspace and the card
- * (`WalkthroughCard`) takes the problem column's place. Nothing is read-only: the top bar, the
- * drawing's header, the whole tool rail and the construction column all stay, and the
- * construction column is folded to its stub on entry.
- *
- * The problem column stays mounted and inert behind the card, so its scroll and its half-typed
- * statement survive; it is `display: none`, so it leaves no active area behind. Where the
- * shell is compact its drawer is hidden the same way and the card is a grid column beside the
- * drawing, under the “Panels” row; the left drawer still comes over the drawing from its tab.
- * A phone has no room for two columns: the card goes under the drawing.
- *
- * Folded, the card is not mounted at all and the drawing takes the whole width; the step
- * remote and the caption stand in its place (`StepRemote`, `StepCaption`).
- *
- * `--walkthrough-scale` is the chosen “View → Labels → Size” over the default one (1 by
- * default), so the default sizes are the designed ones: a title of 24 px, formulas of about
- * 28 px (KaTeX draws a formula at 1.21 of the size set here), a note of 22 px.
- */
-.workspace--explanation {
-  grid-template-columns: var(--col-left) minmax(0, 3fr) minmax(0, 2fr);
-}
-
-.workspace--explanation-collapsed {
-  grid-template-columns: var(--col-left) minmax(0, 1fr);
-}
-
-.workspace--explanation > .column--right,
-.workspace--explanation > .column-stub--right {
-  display: none;
-}
-
-@media (max-width: 1400px) {
-  .workspace--explanation {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  .workspace--explanation-collapsed {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .workspace--explanation > .workspace__tabs {
-    grid-column: 1 / -1;
-  }
-
-  .workspace--explanation > .column--center {
-    grid-row: 2;
-    grid-column: 1;
-  }
-}
-
-/* A phone has no room for two columns: the card goes under the drawing. */
-@media (max-width: 760px) {
-  .workspace--explanation {
-    grid-template-columns: minmax(0, 1fr);
-    /* The card holds the text, so it gets the larger share: the figure keeps two fifths. */
-    grid-template-rows: auto minmax(0, 2fr) minmax(0, 3fr);
-  }
-
-  .workspace--explanation-collapsed {
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  /*
-   * The construction drawer is an absolutely placed child of the grid, so naming a cell makes
-   * that cell its containing block (both lines named: an automatic one is the container's
-   * own edge). With the card under the drawing the drawing's strip of
-   * guidance is no longer the bottom of the window; the drawer ends above it, over the
-   * drawing, instead of covering it and starting a screen below it.
-   */
-  .workspace--explanation:not(.workspace--explanation-collapsed) > .column--left {
-    grid-column: 1 / 2;
-    grid-row: 2 / 3;
-    top: var(--drawing-header-inset, 0px);
-    bottom: var(--center-status-height);
-    left: 0;
-  }
-}
-
-/* A low window (a 1366 × 768 board) leaves the step above the answer little room: the answer
-   is written smaller there, and still larger than the page's own text. */
-
 /* Notebook: keep navigation, title, Save and work state together on the first row. */
 @media (max-width: 1850px) {
   .topbar {
@@ -5565,92 +5113,81 @@ body:has(.modal-backdrop) .storage-warning--actions {
     grid-column: 2 / -1;
   }
 }
-@media (max-width: 1000px) {
-  .topbar {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .topbar__navigation {
-    grid-column: 1 / -1;
-  }
-  .topbar__document {
-    grid-row: 2;
-    grid-column: 1 / -1;
-    border-left: 0;
-    padding-left: 0;
-  }
-  .topbar__history {
-    grid-row: 3;
-    grid-column: 1;
-  }
-  .topbar__workspace {
-    grid-row: 4;
-    grid-column: 1;
-    flex-wrap: wrap;
-  }
-}
-@media (max-width: 600px), (max-width: 1000px) and (pointer: coarse) {
-  .topbar {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    padding: 8px;
+/* A compact document bar leaves room to read a proof while keeping Save explicit. */
+@media (max-width: 1279px) {
+  .topbar--narrow {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
     gap: 8px;
+    padding: var(--compact-header-padding-block) var(--compact-header-padding-inline);
   }
-  .topbar__document {
+  .topbar--narrow .topbar__navigation {
+    grid-area: 1 / 1;
+  }
+  .topbar--narrow .topbar__document {
+    grid-area: 1 / 2;
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 4px;
+    min-width: 0;
+    min-height: var(--compact-header-content-height);
+    border: 0;
+    padding: 0;
+    gap: 0;
   }
-  .topbar__scene {
+  .topbar--narrow .topbar__scene {
     flex: auto;
     min-width: 0;
     max-width: none;
   }
-  .save-status {
-    min-width: 0;
+  .topbar--narrow .save-status {
     min-height: 0;
+    min-width: 0;
     flex-direction: row;
-    flex-wrap: wrap;
-    justify-content: flex-start;
-    gap: 0 6px;
-  }
-  .save-status__detail::before {
-    content: '· ';
-  }
-  .topbar__compact-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
     gap: 6px;
+    font-size: var(--fs-caption);
+    line-height: var(--compact-header-status-line-height);
   }
-  .topbar .btn {
-    padding-inline: 8px;
-  }
-  .topbar__compact-actions > .btn .button-icon {
+  .topbar--narrow .save-status__detail {
     display: none;
   }
-  .topbar__disclosure {
-    display: contents;
+  .topbar--narrow .topbar__compact-actions {
+    grid-area: 1 / 3;
+    display: flex;
+    gap: 4px;
+    align-items: center;
   }
-  .topbar__disclosure > .btn {
-    margin-left: auto;
+  .topbar--narrow .topbar__disclosure {
+    position: static;
+    display: block;
   }
-  /* The panel hangs over the workspace instead of pushing it down: a panel in the flow would
-     resize the drawing (and refit its camera) every time the teacher peeks into «Ещё». */
-  .topbar {
-    position: relative;
+  .topbar--narrow .topbar__issue {
+    grid-column: 1 / -1;
   }
-  .topbar__panel {
+  .topbar--narrow .topbar__panel {
     left: 8px;
     right: 8px;
     width: auto;
-    max-height: max(100px, calc(100dvh - var(--topbar-height, 62px) - 16px));
-  }
-  .topbar__panel .topbar__history {
-    width: 100%;
   }
 }
+@media (max-width: 600px) {
+  .topbar--narrow {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .topbar--narrow .topbar__document {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+  .topbar--narrow .topbar__navigation {
+    grid-area: 2 / 1;
+  }
+  .topbar--narrow .topbar__compact-actions {
+    grid-area: 2 / 2;
+    justify-content: flex-end;
+  }
+}
+
 @media (pointer: coarse) {
   .topbar .btn,
   .practice-topbar .btn,
@@ -5669,561 +5206,27 @@ body:has(.modal-backdrop) .storage-warning--actions {
     transition: none;
   }
 }
-.tasks-workspace {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  min-width: 0;
-  min-height: 0;
-  font-size: 14px;
-}
-.tasks-workspace button,
 .catalog-detail button,
 .catalog-profile button,
 .catalog-publish-form button,
 .catalog-publish-success button {
   min-height: 44px;
 }
-.tasks-workspace > .tasks-tabs,
-.tasks-workspace > .tasks-footer {
-  flex-shrink: 0;
-}
-/* Every section is a column: rails on top, one scrolling collection underneath. */
-.tasks-workspace > [role='tabpanel'] {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-/* The taskbook nests its toolbar and filters one level deeper, inside `.tasks-library__main`
-   beside the rail, so these two answer any depth; the other two panels keep them direct. */
-.tasks-workspace > [role='tabpanel'] .tasks-toolbar,
-.tasks-workspace > [role='tabpanel'] .tasks-filters,
-.tasks-workspace > [role='tabpanel'] > .tasks-tabs,
-.tasks-workspace > [role='tabpanel'] > .tasks-current,
-.tasks-workspace > [role='tabpanel'] > .tasks-publications-heading {
-  flex-shrink: 0;
-}
-/*
- * “Problem library”: a collections rail beside the toolbar, the filters, and the browser — three
- * physical columns in all, since `.tasks-browser` itself still splits into a card grid and
- * a preview. The rail is a sibling of `.tasks-library__main`, not of the toolbar it used to
- * sit above, so it spans the full height of the tab instead of just its top row.
- */
-.tasks-library {
-  display: flex;
-  gap: 20px;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-.tasks-library__main {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-.tasks-rail {
-  flex: 0 0 240px;
-  width: 240px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  overflow-y: auto;
-}
-.tasks-rail__heading {
-  margin: 4px 0 6px;
-  font-size: 12px;
-  font-weight: 650;
-  color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-}
-.tasks-rail__list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.tasks-rail__item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  min-height: 44px;
-  padding: 8px 12px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-}
-.tasks-rail__item[aria-current='true'] {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  color: var(--accent-strong);
-}
-.tasks-rail__label {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.tasks-rail__count {
-  flex-shrink: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 650;
-}
-.tasks-rail__item[aria-current='true'] .tasks-rail__count {
-  color: var(--accent-strong);
-}
-.tasks-rail__badge {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--warn-border);
-  background: var(--warn-soft);
-  color: var(--warn);
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  vertical-align: middle;
-}
-.tasks-rail__subtitle {
-  margin: 2px 0 0 12px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.4;
-}
-.tasks-rail__item--teachers {
-  flex-shrink: 0;
-}
-.tasks-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 4px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  margin: 12px 0 10px;
-}
-.tasks-tabs > button {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 40px;
-  padding: 8px 16px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-weight: 650;
-  cursor: pointer;
-}
-.tasks-tabs > button[aria-selected='true'] {
-  background: var(--panel);
-  color: var(--accent);
-  border-color: var(--border);
-  box-shadow: var(--shadow-sm);
-}
-.tasks-toolbar,
-.tasks-filters,
-.tasks-publications-heading,
 .catalog-open-actions,
 .catalog-profile__form,
-.task-votes,
-.tasks-card-secondary {
+.task-votes {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-}
-.tasks-publications-heading {
-  justify-content: space-between;
-  margin: 12px 0;
 }
 .catalog-profile__form {
   align-items: flex-end;
 }
-.tasks-card-secondary {
-  grid-column: 1 / -1;
-  padding-top: 10px;
-}
-.tasks-toolbar {
-  margin: 0 0 8px;
-}
-.tasks-filters {
-  margin: 0 0 12px;
-}
-.tasks-filters > select {
-  flex: 1 1 180px;
-  min-width: 0;
-}
-.tasks-search {
-  flex: 1 1 240px;
-  min-width: 0;
-}
-.tasks-search input {
-  width: 100%;
-}
-.tasks-kind,
-.tasks-sort {
-  max-width: 100%;
-}
-.tasks-workspace input,
-.tasks-workspace select,
 .catalog-profile input,
 .catalog-publish-form input {
   min-height: 44px;
-  font-size: 14px;
-}
-.tasks-browser {
-  display: grid;
-  /* The list takes whatever the dialog's own growth leaves — three or four card columns
-     at 1920 px — while the preview stays a readable column instead of growing with it. */
-  grid-template-columns: minmax(0, 1fr) minmax(360px, 440px);
-  gap: 20px;
-  flex: 1;
-  min-height: 0;
-  align-items: stretch;
-  overflow: hidden;
-}
-.tasks-browser__list,
-.tasks-detail {
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-}
-.tasks-browser__list {
-  padding-right: 4px;
-}
-.scenes-section {
-  margin-top: 24px;
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  padding-right: 4px;
-  flex: 1;
-}
-.tasks-detail {
-  display: flex;
-  flex-direction: column;
-  padding: 18px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel);
-}
-.tasks-detail > .btn {
-  align-self: flex-start;
-}
-.tasks-detail > .btn {
-  margin-bottom: 14px;
-}
-.tasks-preview-empty {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-height: 100%;
-  padding: 24px 14px;
-  text-align: center;
-  color: var(--text-secondary);
-  line-height: 1.6;
-}
-.tasks-preview-empty h3 {
-  font-size: 17px;
-  color: var(--text);
-  margin-top: 0;
-}
-/* The size of a collection is a caption over it, never a row of its own. */
-.scenes-section > .catalog-callout:first-child,
-.tasks-browser__list > section > .catalog-callout:first-child {
-  margin-top: 0;
-}
-.tasks-count {
-  margin: 0 0 8px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 650;
-}
-.tasks-more {
-  margin: 10px 0 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  text-align: center;
-}
-.tasks-sentinel {
-  height: 1px;
-}
-.tasks-results {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  align-items: stretch;
-  gap: 10px;
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-.tasks-results > li {
-  display: flex;
-  min-width: 0;
-}
-.tasks-publication-card {
-  flex-direction: column;
-  gap: 8px;
-}
-.tasks-result.library-item,
-.tasks-result {
-  position: relative;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
-  width: 100%;
-  padding: 13px 34px 13px 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel);
-  color: var(--text);
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-/* The whole card opens the preview, so the affordance is a mark, not a line of text. */
-.tasks-result::after {
-  content: '';
-  position: absolute;
-  right: 15px;
-  top: 17px;
-  width: 7px;
-  height: 7px;
-  border: 2px solid var(--accent);
-  border-left: 0;
-  border-bottom: 0;
-  transform: rotate(45deg);
-}
-.tasks-result[aria-pressed='true'] {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-}
-
-@media (hover: hover) {
-  .tasks-result:hover {
-    border-color: var(--accent-border);
-    background: var(--accent-soft);
-  }
-}
-.tasks-result strong {
-  font-size: 15px;
-  line-height: 1.35;
-}
-.tasks-eyebrow {
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.45;
-  font-weight: 600;
-}
-.tasks-excerpt {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.5;
-  margin: 0;
-}
-.tasks-card-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.5;
-}
-/* A group heading inside the list: the border between "favourites" and "the rest" in a flowing grid. */
-.tasks-group {
-  margin: 16px 0 8px;
-  font-size: 13px;
-  font-weight: 650;
-  color: var(--text-secondary);
-}
-.tasks-group:first-child {
-  margin-top: 0;
-}
-.tasks-mark {
-  color: var(--mark);
-  font-size: 15px;
-  line-height: 1;
-}
-/* In a button the icon and the label are separated by its own gap, in an eyebrow heading it is a margin. */
-.tasks-eyebrow > .tasks-mark {
-  margin-right: 5px;
-}
-/*
- * A marked card is visible both from the board and on a projector: the icon carries the meaning itself, the stripe
- * on the left only reinforces it. The mark does not rely on colour alone.
- */
-.tasks-result.is-favorite {
-  border-color: var(--mark-border);
-  box-shadow: inset 3px 0 0 var(--mark);
-}
-.tasks-transfer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-.tasks-transfer strong,
-.tasks-transfer p {
-  flex-basis: 100%;
-  margin: 0;
-}
-.tasks-transfer .btn + .btn {
-  margin-left: 0;
-}
-.tasks-current.current-work {
-  padding: 14px;
-  margin: 0 0 10px;
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  align-items: start;
-}
-.tasks-current strong {
-  font-size: 16px;
-  overflow-wrap: anywhere;
-}
-.tasks-current .scene-card__actions {
-  display: flex;
-  justify-content: flex-end;
-  max-width: 54%;
-}
-.tasks-current > div:first-child {
-  flex: 1;
-  min-width: 0;
-  gap: 5px;
-}
-.scene-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
-  align-items: start;
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.tasks-scene-card.scene-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  padding: 14px;
-  align-items: start;
-}
-.tasks-scene-card .scene-card__body {
-  gap: 6px;
-  overflow-wrap: anywhere;
-}
-.tasks-scene-card strong {
-  font-size: 15px;
-}
-.tasks-publication-card > .tasks-card-secondary {
-  padding: 0;
-}
-/* The mark stands on the card's last line, on the right, instead of in a row of its own
-   under it: that row cost a card a third of its height, and a notebook screen showed two
-   cards of the taskbook. It stays a labelled 40 px button beside the card, never inside
-   the card's own button. */
-.tasks-publication-card--starred {
-  position: relative;
-}
-/*
- * The star sits in the card's top-right corner, to the left of the chevron. It is a whole
- * target (--target square) with a small glyph in it, laid over the card's own button: the
- * two are siblings, never nested, and the star is above the card in stacking order, so a
- * press on it never opens the preview. The first lines of the card keep clear of it.
- */
-.favorite-star {
-  position: absolute;
-  top: 4px;
-  right: 30px;
-  z-index: 1;
-  width: var(--target);
-  height: var(--target);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 22px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  .favorite-star:hover {
-    background: var(--panel-soft);
-    color: var(--mark);
-  }
-}
-.favorite-star.is-marked {
-  color: var(--mark);
-}
-.tasks-publication-card--starred > .tasks-result > .tasks-eyebrow,
-.tasks-publication-card--starred > .tasks-result > strong {
-  padding-right: 46px;
-}
-.tasks-workspace .device-library {
-  border-top: 0;
-  padding-top: 0;
-}
-.tasks-empty {
-  border: 1px dashed var(--border-strong);
-  border-radius: 12px;
-  padding: 20px;
-  line-height: 1.6;
-  color: var(--text-secondary);
-}
-.tasks-empty h3 {
-  color: var(--text);
-  font-size: 17px;
-  margin-top: 0;
-}
-.tasks-footer {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  align-items: center;
-  flex-wrap: wrap;
-  border-top: 1px solid var(--border);
-  margin-top: 10px;
-  padding-top: 10px;
-}
-.tasks-footer > div {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.tasks-footer > span {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-.tasks-publications-heading p {
-  flex: 1 1 200px;
-  color: var(--text-secondary);
-  line-height: 1.55;
-  margin: 0;
+  font-size: var(--fs-body);
 }
 .catalog-detail h3 {
   font-size: 22px;
@@ -6365,153 +5368,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   border-radius: 5px;
   padding: 3px 6px;
 }
-/*
- * Below this, the dialog has no room for a 240 px standing column beside a card grid and
- * a preview: the rail turns into a horizontal row of tabs above the filters instead, in
- * the same document order it already had, so nothing about it needs to be told to move.
- */
-@media (max-width: 1140px) {
-  .tasks-library {
-    flex-direction: column;
-    /* A stacked rail is one more row competing for a short window's height than the
-       standing column ever was; the 20 px gap that separated two side-by-side columns
-       is not owed twice over between two stacked rows. */
-    gap: 8px;
-    overflow: visible;
-  }
-  .tasks-library__main {
-    min-height: 0;
-    overflow: hidden;
-  }
-  .tasks-rail {
-    flex: 0 0 auto;
-    width: auto;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    overflow: visible;
-  }
-  .tasks-rail__heading {
-    display: none;
-  }
-  .tasks-rail__group {
-    display: flex;
-  }
-  .tasks-rail__list {
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .tasks-rail__list > li {
-    display: flex;
-    flex-direction: column;
-  }
-  .tasks-rail__item {
-    width: auto;
-    min-height: 40px;
-  }
-  .tasks-rail__subtitle {
-    display: none;
-  }
-}
-/* At notebook width the preview does not need 440 px to be readable, and the 100 px it
-   gives back let the cards stand in two columns instead of one. */
-@media (min-width: 851px) and (max-width: 1500px) {
-  .tasks-browser {
-    grid-template-columns: minmax(0, 1fr) minmax(320px, 360px);
-  }
-  .tasks-results {
-    grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
-  }
-}
-/* A notebook screen: the dialog's own chrome is a third of its height. Trimming it leaves
-   the taskbook three cards in view instead of two. */
-@media (max-height: 820px) {
-  .tasks-workspace .tasks-footer {
-    margin-top: 6px;
-    padding-top: 6px;
-  }
-  .tasks-toolbar {
-    margin-bottom: 6px;
-  }
-  .tasks-filters {
-    margin-bottom: 8px;
-  }
-  .tasks-results {
-    gap: 8px;
-  }
-  .tasks-publication-card--starred > .tasks-result {
-    padding-top: 9px;
-    padding-bottom: 8px;
-    gap: 3px;
-  }
-  .favorite-star {
-    top: 0;
-  }
-  .tasks-result::after {
-    top: 13px;
-  }
-}
-@media (max-width: 850px) {
-  .tasks-browser {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .tasks-browser:not(.has-selection) .tasks-detail,
-  .tasks-browser.has-selection .tasks-browser__list {
-    display: none;
-  }
-  /*
-   * One narrow screen shows one thing: the collection, or the task chosen from it.
-   * With the list gone the search and filters steer nothing, and the statement, its
-   * discussion and “Open problem” need every pixel they were taking. By this width the
-   * rail (below) is already the horizontal strip of tabs, and it goes too — a rail a
-   * teacher cannot see the list of is not worth the row it stands on.
-   */
-  .tasks-workspace > [role='tabpanel']:has(.tasks-browser.has-selection) .tasks-toolbar,
-  .tasks-workspace > [role='tabpanel']:has(.tasks-browser.has-selection) .tasks-filters,
-  .tasks-workspace > [role='tabpanel']:has(.tasks-browser.has-selection) > .tasks-publications-heading {
-    display: none;
-  }
-  .tasks-library:has(.tasks-browser.has-selection) > .tasks-rail {
-    display: none;
-  }
-  .tasks-current.current-work {
-    flex-direction: column;
-  }
-  .tasks-current .scene-card__actions {
-    max-width: 100%;
-    justify-content: flex-start;
-  }
-  .tasks-tabs > button {
-    padding: 8px 10px;
-    font-size: 13px;
-  }
-  .tasks-scene-card.scene-card {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (max-width: 560px) {
-  .tasks-filters > select {
-    flex-basis: 100%;
-  }
-}
-@media (max-width: 480px) {
-  .tasks-footer > div {
-    width: 100%;
-  }
-  .tasks-footer > div > button {
-    flex: 1;
-  }
-  .tasks-detail {
-    padding: 14px;
-  }
-  .tasks-result.library-item,
-  .tasks-result {
-    padding: 13px 30px 13px 13px;
-  }
-}
-
 .app:has(> .catalog-source) {
   grid-template-rows: auto auto minmax(0, 1fr);
 }
@@ -6773,4 +5629,36 @@ body:has(.modal-backdrop) .storage-warning--actions {
   min-height: var(--target);
   width: auto;
   min-width: max(104px, var(--target));
+}
+
+/* A mouse desktop keeps the document and its frequent commands on one compact row. */
+@media (min-width: 1280px) and (max-width: 1850px) and (pointer: fine) {
+  .topbar {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    gap: 8px;
+    padding-block: 6px;
+  }
+  .topbar__navigation {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .topbar__document {
+    grid-column: 2;
+    grid-row: 1;
+    padding-left: 12px;
+  }
+  .topbar__scene {
+    min-width: 140px;
+    flex-basis: 200px;
+  }
+  .topbar__history {
+    grid-column: 3;
+    grid-row: 1;
+    border-left: 1px solid var(--border);
+    padding-left: 8px;
+  }
+  .topbar__workspace {
+    grid-column: 4;
+    grid-row: 1;
+  }
 }

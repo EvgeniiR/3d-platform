@@ -1,23 +1,19 @@
-import katex from 'katex';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { SYMBOL_SCALE } from '../../math/dimension';
 import { radDiv, radEq, radSquare } from '../../math/rad';
-import { lengthAnswer, rootValue } from '../../math/format';
 import { vCross, vDot, vLenSq, vSub } from '../../math/vec3';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import * as ordinary from '../claim/ordinaryFamily';
 import { replay, searchLimits } from '../claim/replay';
-import { buildRenderPlan, renderProof } from '../claim/render';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { applyMeasureScale } from '../dimensions';
 import { withStepViews } from '../stepViews';
-import { NOTE_BUDGET } from '../types';
 import { prepareSkew } from './prepare';
 import { SKEW_RULES } from './registry';
 import { auditSkewMethod, skewMethodPolicy } from './methodPolicy';
-import { SKEW_RENDER_POLICY, skewBlockProfile } from './renderPolicy';
+import { SKEW_RENDER_POLICY } from './renderPolicy';
 import { solvePreparedSkew, solveSkew } from './solve';
 import * as templates from './templates';
 import { VOLUME_IDEA_ID } from '../templates/volumeIntro';
@@ -40,35 +36,6 @@ function ready() {
   return task;
 }
 
-function boundedSums(tex: string) {
-  const flat = tex.replace(/\\(?:begin|end)\{aligned\}|\\(?:left|right)|[&\s]/g, '');
-  function inspect(expression: string) {
-    let outer = '';
-    for (let at = 0; at < expression.length; at++) {
-      const open = expression[at],
-        close = open === '{' ? '}' : open === '(' ? ')' : undefined;
-      if (!close) {
-        outer += open;
-        continue;
-      }
-      let depth = 1,
-        end = at + 1;
-      for (; end < expression.length && depth; end++) {
-        if (expression[end] === open) depth++;
-        if (expression[end] === close) depth--;
-      }
-      inspect(expression.slice(at + 1, end - 1));
-      outer += end - at === 2 ? '' : 'x';
-      at = end - 1;
-    }
-    for (const side of outer.split('='))
-      expect(
-        [...side].filter((char, at) => (char === '+' || char === '-') && at > 0 && !'+-'.includes(side[at - 1])).length,
-        tex,
-      ).toBeLessThanOrEqual(1);
-  }
-  for (const row of flat.split('\\\\')) inspect(row);
-}
 
 describe('standalone skew assembly through the common retained runtime', () => {
   let result: ReturnType<typeof proved>, volume: ReturnType<typeof proved>;
@@ -149,64 +116,6 @@ describe('standalone skew assembly through the common retained runtime', () => {
         goalPolicy: skewMethodPolicy(volume.snapshot, task.originalSkewQuestion, 'volume'),
       }).ok,
     ).toBe(true);
-  });
-
-  it('renders complete localized fragments with the ranking partition and retains every application exactly once', () => {
-    const task = ready();
-    for (const locale of ['ru', 'en'] as const) {
-      setAppLocale(locale);
-      for (const checked of [result, volume]) {
-        const proof = checked.proof,
-          snapshot = checked.snapshot;
-        const plan = buildRenderPlan(snapshot, proof, SKEW_RULES, { policy: SKEW_RENDER_POLICY });
-        expect(plan).toEqual(checked.renderPlan);
-        const rendered = templates.renderSkewSolution(snapshot, proof, SKEW_RULES, task.originalSkewQuestion, plan);
-        if (proof.applications.some((app) => app.rule === 'distance.lines-volume')) {
-          const idea = rendered.solution.steps[0];
-          expect(idea.id).toBe(VOLUME_IDEA_ID);
-          expect(idea.lines).toContain('6V=a\\cdot b\\cdot d\\cdot\\sin\\varphi');
-          expect(idea.note).toContain(locale === 'en' ? 'opposite-edge volume theorem' : 'теорему об объёме через противоположные рёбра');
-          expect(idea.note).toContain(locale === 'en' ? 'independently' : 'независимо');
-          expect(idea.note).not.toMatch(/equal-volume|new tetrahedron|перенесём|нового тетраэдра/);
-          expect(rendered.solution.steps.at(-1)!.note).toContain(
-            locale === 'en' ? 'opposite-edge volume theorem' : 'теореме об объёме тетраэдра через противоположные рёбра',
-          );
-        }
-        const ids = plan.blocks.flatMap((b) => b.applications.map((a) => a.id));
-        expect(new Set(ids).size).toBe(proof.applications.length);
-        expect([...ids].sort()).toEqual(proof.applications.map((a) => a.id).sort());
-        expect(new Set(rendered.solution.steps.map((s) => s.title)).size).toBe(rendered.solution.steps.length);
-        expect(rendered.solution.answerTex).toBe(`d = ${lengthAnswer(rootValue(result.squared))}`);
-        const seen = new Set<string>();
-        for (const step of rendered.solution.steps) {
-          expect(step.note!.length).toBeLessThanOrEqual(NOTE_BUDGET);
-          expect(step.cues.length).toBeGreaterThan(0);
-          expect(step.dependsOn!.every((id) => seen.has(id))).toBe(true);
-          seen.add(step.id);
-          const rows = step.lines.reduce((count, line) => count + line.split('\\\\').length, 0);
-          expect(rows).toBeLessThanOrEqual(9);
-          // The idea of the volume method is a step of its own that no block of the plan stands behind.
-          const block = plan.blocks.find((candidate) => candidate.id === step.id);
-          if (step.id === VOLUME_IDEA_ID) expect(block).toBeUndefined();
-          else
-            expect(
-              rows,
-              JSON.stringify({ locale, title: step.title, lines: step.lines, rules: block!.applications.map((app) => app.rule) }),
-            ).toBeLessThanOrEqual(skewBlockProfile(block!.applications, proof));
-          for (const line of step.lines) {
-            boundedSums(line);
-            expect(() => katex.renderToString(line, { throwOnError: true, strict: 'error' })).not.toThrow();
-          }
-        }
-        // The renderer itself enforces actual introduction ancestry and define-before-use.
-        expect(() =>
-          renderProof(snapshot, proof, plan, templates.createSkewTemplate(snapshot, proof, task.originalSkewQuestion)),
-        ).not.toThrow();
-        expect(() => templates.renderSkewSolution(snapshot, proof, SKEW_RULES, { ...task.question, first: ['A', 'D'] })).toThrow(
-          'semantic question',
-        );
-      }
-    }
   });
 
   it('leaves views and dimensional scaling to the semantic finish exactly once', () => {

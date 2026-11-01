@@ -1,14 +1,17 @@
-import { expect, test } from './fixtures';
-import { DOCUMENT_FORMAT, DOCUMENT_VERSION } from '../src/app/document';
 import {
+  chooseWalkthroughAction,
   inspectorAction,
   libraryButton,
   openObjectCatalog,
   openTaskFields,
+  openTaskField,
+  taskFieldToken,
   openWalkthrough,
   waitForScene,
   waitForStoredWork,
 } from './helpers';
+import { expect, test } from './fixtures';
+import { DOCUMENT_FORMAT, DOCUMENT_VERSION } from '../src/app/document';
 
 /** Public authoring route only: both exact halves, one undo, reload and ordinary measurement tasks. */
 test('a transverse section constructs both solid parts together and exposes their volumes and ratio', async ({ page }) => {
@@ -60,8 +63,9 @@ test('a transverse section constructs both solid parts together and exposes thei
     await openWalkthrough(page);
     await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
     await expect(page.locator('.answer__value annotation')).toHaveText(/^V = 32/);
-    await page.getByRole('button', { name: 'Вернуться к задаче', exact: true }).click();
+    await chooseWalkthroughAction(page, 'Вернуться к задаче', { exact: true });
   }
+  await openTaskFields(page);
   await page.getByLabel('Что найти', { exact: true }).selectOption('volume-ratio');
   // The volume task holds a filled body field, so changing the kind asks before it replaces the data.
   await page
@@ -69,12 +73,17 @@ test('a transverse section constructs both solid parts together and exposes thei
     .getByRole('button', { name: 'Заменить условие и данные', exact: true })
     .click();
   await openTaskFields(page);
-  const numerator = page.getByLabel('Тело в числителе', { exact: true });
-  const denominator = page.getByLabel('Тело в знаменателе', { exact: true });
-  const choices = numerator.locator('option[value^="polyhedron-"]');
-  await expect(choices).toHaveCount(2);
-  await numerator.selectOption((await choices.nth(0).getAttribute('value'))!);
-  await denominator.selectOption((await choices.nth(1).getAttribute('value'))!);
+  const numerator = await openTaskField(page, 'Тело в числителе');
+  const choices = numerator.getByRole('combobox').locator('option').filter({ hasText: /многогранник/i });
+  const names = (await choices.allTextContents()).filter((name) => !name.includes('фигуры'));
+  expect(names).toHaveLength(2);
+  await numerator.getByRole('combobox').selectOption({ label: names[0] });
+  const denominator = await openTaskField(page, 'Тело в знаменателе');
+  await denominator.getByRole('combobox').selectOption({ label: names[1] });
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Тело в числителе')).toHaveText(names[0]);
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Тело в знаменателе')).toHaveText(names[1]);
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   await expect(page.locator('.answer__value annotation')).toHaveText(/=1$/);

@@ -1,20 +1,23 @@
-import { expect, test } from './fixtures';
+import { ON_FACE_FREE, SHOWN_NAME_PATTERN, faceSpot, previewAt, sceneSwitch } from './helpers';
 import {
+  expectDrawingToolState,
+  openConstructionForm,
   clickScene,
   inspectorAction,
   openFigureEditor,
   openFigureRoute,
   openObjectCatalog,
   pointCentres,
-  SPOT,
   useCoarsePointer,
   waitForScene,
   waitForSavedDraft,
 } from './helpers';
+import { expect, test } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 
 async function inPanelViewport(page: Page, button: Locator, minimum: number): Promise<void> {
   const bounds = (await page.locator('.column--left .column__scroll').boundingBox())!;
+  expect((await page.locator('.topbar').boundingBox())!.y).toBeGreaterThanOrEqual(0);
   const box = (await button.boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(minimum);
   expect(box.y).toBeGreaterThanOrEqual(bounds.y);
@@ -39,24 +42,26 @@ for (const width of [1366, 1920])
         await openFigureRoute(page, 'add');
         const panel = page.locator('.add-object-panel');
         const press = async (button: Locator) => (touch ? button.tap() : button.click());
-        for (const [tab, submit] of [
-          ['Точка', 'Добавить точку'],
-          ['Окружность', 'Построить окружность'],
-          ['Сечение', 'Построить сечение'],
-          ['Тело', 'Построить тело'],
-          ['Точка', 'Добавить точку'],
-        ]) {
-          await press(panel.getByRole('button', { name: tab, exact: true }));
-          const button = panel.getByRole('button', { name: submit, exact: true });
-          await expect(panel.locator('.btn--primary')).toHaveCount(1);
+        for (const [kind, submit] of [
+          ['point', 'Добавить точку'],
+          ['circle', 'Построить окружность'],
+          ['section', 'Построить сечение'],
+          ['body', 'Построить тело'],
+          ['point', 'Добавить точку'],
+        ] as const) {
+          await openConstructionForm(page, kind);
+          const button = panel.getByRole('button', { name: submit, exact: true }).filter({ visible: true });
+          await expect(panel.locator('.btn--primary:visible')).toHaveCount(1);
           await expect(button).toBeDisabled();
+          // Long operands keep their own submit in the panel scroll.
+          if (kind === 'section' || kind === 'body') await button.scrollIntoViewIfNeeded();
           await inPanelViewport(page, button, touch ? 48 : 40);
         }
-        await press(panel.getByRole('button', { name: 'Отрезок', exact: true }));
+        await openConstructionForm(page, 'segment');
         const endpoints = panel.getByRole('button', { name: 'Выбрать концы на чертеже', exact: true });
         await expect(endpoints).toBeEnabled();
         await inPanelViewport(page, endpoints, touch ? 48 : 40);
-        await press(panel.getByRole('button', { name: 'Точка', exact: true }));
+        await openConstructionForm(page, 'point');
         await page.getByLabel('Первая точка', { exact: true }).selectOption({ label: 'A' });
         await page.getByLabel('Вторая точка', { exact: true }).selectOption({ label: 'B' });
         const submit = panel.getByRole('button', { name: 'Добавить точку', exact: true });
@@ -80,17 +85,27 @@ test('adding a segment and a surface point hands off to the drawing tools', asyn
   // Probing point positions changes the active tool; do it before starting the construction.
   const endpoints = await pointCentres(page, ['A', 'B1']);
   await openFigureRoute(page, 'add');
-  await page.locator('.add-object-panel').getByRole('button', { name: 'Отрезок', exact: true }).click();
+  await openConstructionForm(page, 'segment');
   await page.getByRole('button', { name: 'Выбрать концы на чертеже', exact: true }).click();
   await expect(page.locator('[data-figure-route="overview"]')).toBeVisible();
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Строить отрезки', true);
   for (const point of endpoints) await clickScene(page, point);
   await expect(page.locator('[data-catalog-group="drawn"] .object-row')).toHaveCount(1);
-  await openFigureRoute(page, 'add');
+  await openConstructionForm(page, 'point');
   await page.getByRole('button', { name: 'Поставить точку на поверхности', exact: true }).click();
   await expect(page.locator('[data-figure-route="overview"]')).toBeVisible();
-  await clickScene(page, SPOT.rightFace);
-  await expect(page.locator('[data-catalog-group="aux"] .object-row')).toHaveCount(1);
+  const characteristic = sceneSwitch(page, 'К характерным точкам');
+  if (await characteristic.locator('input').isChecked()) await characteristic.click();
+  await expect(characteristic.locator('input')).not.toBeChecked();
+  const onFace = await faceSpot(page);
+  // The ghost omits the face name; the committed definition below spells it out.
+  const freeFacePreview = new RegExp(String.raw`^-?\d+\.\d+ по ${SHOWN_NAME_PATTERN}, -?\d+\.\d+ по ${SHOWN_NAME_PATTERN}$`);
+  expect(await previewAt(page, onFace)).toMatch(freeFacePreview);
+  await clickScene(page, onFace);
+  const addedPoint = page.locator('[data-catalog-group="aux"] .object-row');
+  await expect(addedPoint).toHaveCount(1);
+  await expect(addedPoint).toBeVisible();
+  await expect(addedPoint.getByTestId('point-def')).toHaveText(ON_FACE_FREE);
   const group = page.locator('[data-catalog-group="drawn"]');
   await group.getByRole('button', { name: 'Линии 1' }).click();
   await expect(group.locator('.object-row')).toHaveCount(0);

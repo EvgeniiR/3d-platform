@@ -138,7 +138,8 @@
 /* One selection language across WebGL and both SVG views. The outline is kept
    non-scaling so a selected object remains obvious at every zoom level. */
 .net-face[data-selected='true'],
-.proj-face[data-selected='true'] {
+.proj-face[data-selected='true'],
+.proj-polyhedron-fill[data-selected='true'] {
   stroke: var(--accent);
   stroke-width: calc(4px * var(--flat-line, 1));
   stroke-opacity: 1;

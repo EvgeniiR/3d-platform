@@ -1,3 +1,4 @@
+import { canonicalTaskSlots, legacyTaskSlotSpellings } from '../tasks/taskSlots';
 import { encodeSolutionProgress } from './solutionProgressWire';
 /** Compatibility checks for durable intent; only the current solver/provider establishes facts. */
 import type { Scene } from '../model/types';
@@ -84,6 +85,10 @@ const canonicalQuestions = new WeakMap<Scene, string>();
 
 /** Locale, authored prose, camera, drawing style and disclosure cannot change the mathematical source. */
 export function solutionSourceFingerprint(state: SolutionProgressSource, scene = questionView(state)): string {
+  return fingerprintWithSlots(state, scene, canonicalTaskSlots(state.taskKind, state.slots));
+}
+
+function fingerprintWithSlots(state: SolutionProgressSource, scene: Scene, slots: SolutionProgressSource['slots']): string {
   const statement = state.statement;
   const naming =
     statement.mode === 'scene'
@@ -98,7 +103,7 @@ export function solutionSourceFingerprint(state: SolutionProgressSource, scene =
   return `sq1:${digest({
     scene: mathematicalScene,
     kind: state.taskKind,
-    slots: state.slots,
+    slots,
     scale: state.scale,
     curriculumSource,
     naming,
@@ -258,7 +263,9 @@ export function solutionProgressCompatibility(
     ].some((intent) => intent && !isStoredNativeExplorationProgress(intent) && !isStoredSchoolProofExplorationProgress(intent))
   )
     return 'unsupported';
-  return progress.basis === solutionSourceFingerprint(state, scene) ? 'ready' : 'stale';
+  return legacyTaskSlotSpellings(state.taskKind, state.slots).some((slots) => progress.basis === fingerprintWithSlots(state, scene, slots))
+    ? 'ready'
+    : 'stale';
 }
 
 /** A caller must focus the uniquely matched current goal before resolving a current issued choice. */

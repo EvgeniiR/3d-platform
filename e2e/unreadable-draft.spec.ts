@@ -99,7 +99,7 @@ test('an unreadable draft survives autosave and is exported as a file', async ({
   await expect(notice).toBeVisible();
   // The promise in the strip is checked verbatim: the former text sent to a section where this
   // record was not and could not be.
-  await expect(notice).toContainText('«Библиотеке» → «Восстановление»');
+  await expect(notice).toContainText('«Библиотеке» → «Мои задачи» → «Файлы для восстановления»');
   expect(await shelvedPayloads(page)).toEqual([plantedDraft()]);
 
   const download = page.waitForEvent('download');
@@ -117,7 +117,7 @@ test('an unreadable draft survives autosave and is exported as a file', async ({
   expect(await shelvedPayloads(page)).toEqual([plantedDraft()]);
 });
 
-test("an unreadable draft waits in “Recovery” and leaves only by the teacher's decision", async ({ page }) => {
+test("an unreadable draft waits in “Files needing recovery” and leaves only by the teacher's decision", async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Новый урок');
   await waitForSavedDraft(page, 'Новый урок');
   await page.reload();
@@ -127,14 +127,14 @@ test("an unreadable draft waits in “Recovery” and leaves only by the teacher
 
   await libraryButton(page).click();
   const library = libraryDialog(page);
-  await library.getByRole('tab', { name: 'Сохранённые задачи', exact: true }).click();
-  await library.getByRole('tab', { name: /Восстановление/ }).click();
-  await expect(library.getByRole('tab', { name: 'Восстановление · 1' })).toBeVisible();
-  const card = library.getByRole('tabpanel', { name: /Восстановление/ }).locator('.scene-card');
+  await library.getByRole('tab', { name: 'Мои задачи', exact: true }).click();
+  await library.getByRole('tab', { name: /Файлы для восстановления/ }).click();
+  await expect(library.getByRole('tab', { name: 'Файлы для восстановления · 1' })).toBeVisible();
+  const card = library.getByRole('tabpanel', { name: /Файлы для восстановления/ }).locator('.scene-card');
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('Непрочитанный черновик от');
   // Such a record cannot be opened: this version cannot parse it and will not guess.
-  await expect(card.getByRole('button', { name: 'Восстановить' })).toHaveCount(0);
+  await expect(card.getByRole('button', { name: 'Восстановить копию' })).toHaveCount(0);
 
   const download = page.waitForEvent('download');
   await card.getByRole('button', { name: 'Выгрузить файл' }).click();

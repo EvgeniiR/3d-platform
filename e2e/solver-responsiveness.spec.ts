@@ -55,8 +55,8 @@ test(
     const oldId = await page.evaluate(
       () => (window as unknown as WorkerWindow).solverWorkerMessages.messages.find((message) => message.type === 'selected')!.id,
     );
-    await walkthroughEntry(page).click();
-    await expect(page.locator('.task-panel').getByRole('status').filter({ hasText: 'Подготавливаем решение…' })).toBeVisible();
+    await expect(walkthroughEntry(page)).toBeDisabled();
+    await expect(page.locator('.task-panel')).toContainText('Проверяем доступные способы…');
     await expect(page.locator('.center-status')).not.toContainText('Выберите доступный метод');
     await expect(walkthroughCard(page)).toHaveCount(0);
     await expect(page.locator('.answer__value, .scene-label--cue')).toHaveCount(0);
@@ -65,7 +65,8 @@ test(
     const beforeView = await pointLabelAnchors(page);
     await chooseCameraView(page, 'сверху');
     await expect.poll(() => pointLabelAnchors(page)).not.toEqual(beforeView);
-    await expect(page.locator('.task-panel').getByRole('status').filter({ hasText: 'Подготавливаем решение…' })).toBeVisible();
+    await expect(walkthroughEntry(page)).toBeDisabled();
+    await expect(page.locator('.task-panel')).toContainText('Проверяем доступные способы…');
     await expect(page.locator('.center-status')).not.toContainText('Выберите доступный метод');
     await expect(page.locator('.viewport canvas')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('pending-explanation.png') });
@@ -94,8 +95,7 @@ test(
     const currentKey = (await selectedKeys(page)).at(-1)!;
     expect(currentKey).toBe(oldKey);
     expect(currentId).toBeGreaterThan(middleId);
-    await expect(walkthroughEntry(page)).toBeEnabled();
-    await walkthroughEntry(page).click();
+    await expect(walkthroughEntry(page)).toBeDisabled();
 
     // The first A has the same task key as the final A: only the generation can reject it.
     await page.evaluate((key) => (window as unknown as WorkerWindow).solverWorkerMessages.release(key), oldId);
@@ -103,10 +103,28 @@ test(
     await nextFrames(page);
     await expect(walkthroughCard(page)).toHaveCount(0);
     await expect(page.locator('.answer__value, .scene-label--cue')).toHaveCount(0);
-    await expect(page.locator('.task-panel').getByRole('status').filter({ hasText: 'Подготавливаем решение…' })).toBeVisible();
+    await expect(walkthroughEntry(page)).toBeDisabled();
+    await expect(page.locator('.task-panel')).toContainText('Проверяем доступные способы…');
 
-    await page.evaluate((key) => (window as unknown as WorkerWindow).solverWorkerMessages.release(key), currentId);
+    // Discovery must complete for this generation; releasing a proof alone cannot accept an opening intent.
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (id) =>
+            (window as unknown as WorkerWindow).solverWorkerMessages.messages.some(
+              (message) => message.id === id && message.type === 'methods',
+            ),
+          currentId,
+        ),
+      )
+      .toBe(true);
+    await page.evaluate((id) => (window as unknown as WorkerWindow).solverWorkerMessages.release(id), currentId);
+    await expect(walkthroughEntry(page)).toBeEnabled();
+    await expect(walkthroughCard(page)).toHaveCount(0);
+    await expect(page.locator('.answer__value, .scene-label--cue')).toHaveCount(0);
+    await walkthroughEntry(page).click();
     const card = walkthroughCard(page);
+    await expect(card).toHaveCount(1);
     await expect(card).toBeVisible();
     await expect(card.locator('.solution__question')).toContainText('AB₁');
     await expect(card.locator('.solution__question')).not.toContainText('BDC₁');
@@ -119,11 +137,25 @@ test(
     await nextFrames(page);
     await page.screenshot({ path: testInfo.outputPath('current-explanation.png') });
 
-    const workerUrls = await page.evaluate(() => (window as unknown as WorkerWindow).solverWorkerMessages.urls);
-    expect(workerUrls.length).toBeGreaterThanOrEqual(3);
-    const terminated = await page.evaluate(() => (window as unknown as WorkerWindow).solverWorkerMessages.terminated);
-    expect(new Set(terminated).size).toBeGreaterThanOrEqual(2);
-    expect(workerUrls.every((url) => /\/assets\/solverWorker-[^/]+\.js$/.test(url))).toBe(true);
+    // Ordinary geometry uses solver-channel leases; a physical owner may survive an A/B/A handoff.
+    const transport = await page.evaluate(() => {
+      const { urls, commands, released, messages } = (window as unknown as WorkerWindow).solverWorkerMessages;
+      return { urls, commands, released, messages: messages.map(({ id, worker, port }) => ({ id, worker, port })) };
+    });
+    expect(transport.urls.length).toBeGreaterThan(0);
+    expect(transport.urls.every((url) => /\/assets\/solverRuntimeWorker-[^/]+\.js$/.test(url))).toBe(true);
+    const generations = [oldId, middleId, currentId].map((id) => transport.commands.find((command) => command.id === id)!);
+    for (const generation of generations) {
+      expect(generation.port).toBeDefined();
+      expect(
+        transport.messages.some(({ id, worker, port }) => id === generation.id && worker === generation.worker && port === generation.port),
+      ).toBe(true);
+    }
+    for (const generation of generations.slice(0, 2)) {
+      expect(transport.released).toContainEqual({ worker: generation.worker, port: generation.port });
+    }
+    expect(new Set(generations.map(({ worker, port }) => `${worker}:${port}`)).size).toBe(3);
+    expect(transport.released).not.toContainEqual({ worker: generations[2].worker, port: generations[2].port });
     await waitForStoredWork(page);
     await page.reload();
     await waitForScene(page);
@@ -134,7 +166,7 @@ test(
     await expect(walkthroughCard(page).locator('.answer__value')).toBeVisible();
     await expect(walkthroughCard(page).locator('.steps > li').first()).toBeVisible();
 
-    // A new English worker must install its locale before importing static method metadata.
+    // The English runtime owner must install its locale before importing static method metadata.
     await (await languageSelect(page)).selectOption('en');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await waitForScene(page);
@@ -157,7 +189,7 @@ test(
 
 test('transport retry preserves the proof letters while the teacher adds a point during the failure', async ({ page }, testInfo) => {
   test.setTimeout(Math.max(test.info().timeout, 120_000));
-  const source = LIBRARY.find(({ id }) => id === 'school-pyramid4-far-vertex-face-distance')!;
+  const source = LIBRARY.find(({ id }) => id === 'cube-distance-skew')!;
   const loaded = loadLibraryTask(source);
   if (!loaded.ok) throw new Error(loaded.error);
   const otherwiseSuggested = suggestAuxName(loaded.loaded.scene);
@@ -200,5 +232,7 @@ test('transport retry preserves the proof letters while the teacher adds a point
   expect(retried.key).toBe(command.key);
   expect(retried.id).toBeGreaterThan(command.id);
   expect(retried.worker).not.toBe(command.worker);
+  const terminated = await page.evaluate(() => (window as unknown as WorkerWindow).solverWorkerMessages.terminated);
+  expect(terminated).toContain(command.worker);
   await page.screenshot({ path: testInfo.outputPath('retry-retained-proof-labels.png') });
 });

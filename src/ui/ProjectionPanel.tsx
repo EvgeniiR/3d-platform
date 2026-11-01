@@ -1,3 +1,4 @@
+import { useFlatLabelMetrics } from './flatLabelMetrics';
 import { tr } from '../i18n/messages';
 /**
  * The detached drawing — a flat projection of the figure next to the scene.
@@ -12,8 +13,8 @@ import { tr } from '../i18n/messages';
  * along the viewing direction, and the shared code takes it from there.
  */
 
-import { type CSSProperties, type ReactNode, useMemo, useRef } from 'react';
-import { bodyHitAt, hitAt, spaceToFlat, type Projection, type ProjectedPoint } from '../geometry/project';
+import { type CSSProperties, type ReactNode, useLayoutEffect, useMemo, useRef } from 'react';
+import { bodyHitAt, hitAt, polyhedronFaceHitAt, spaceToFlat, type Projection, type ProjectedPoint } from '../geometry/project';
 import type { Pt2, Vec } from '../geometry/vec';
 import type { ProjectionLabels } from '../model/projection';
 import { cssColor, PALETTE } from '../scene/palette';
@@ -27,7 +28,7 @@ import { findSegmentBetween, lineSelectionOf, toSvg } from './flatHitTest';
 import { useFlatDrawingInteraction, type FlatDrawingProps } from './useFlatDrawingInteraction';
 
 import { CUE_LABEL_SHARE, cueLabelCentre, type ProjectionOverlay } from './projectionCues';
-import { boxAround, labelBox, layoutProjectionLabels, type ProjectionLabel } from './projectionLabels';
+import { boxAround, labelLeader, layoutProjectionLabels, type ProjectionLabel } from './projectionLabels';
 
 export type { ProjectionOverlay };
 
@@ -136,7 +137,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   // The base or the figure changed — show the whole drawing: the frame of the previous one does
   // not apply to it.
   const view = useFlatView(svgRef, content);
-  const { box, fit } = view;
+  const { box, fit, remeasureInk } = view;
 
   /**
    * The unit of styling is the size of the whole drawing. On the net the labels are measured by
@@ -153,6 +154,8 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   // readable size on screen, and the fit is redone when that raises the font.
   const step = labelScaleFactor(props.labelScale);
   const font = useReadableFont(svgRef, view, unit * 0.042 * step, 0.66);
+  const labelMetrics = useFlatLabelMetrics(svgRef);
+  useLayoutEffect(() => remeasureInk(), [labelMetrics, remeasureInk]);
 
   /**
    * Points that landed in one place on the drawing. The projection merges them inevitably —
@@ -246,14 +249,6 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   );
 
   const sectionAreas = useMemo(() => projection.sections.map((section) => ({ id: section.id, corners: section.at })), [projection]);
-  // The fill of a polyhedron on points is one region per face that selects the whole object; without
-  // "Fill surfaces" there is no fill and so no region (D-073).
-  const polyhedronAreas = useMemo(
-    () =>
-      props.filled ? projection.polyhedra.flatMap((polyhedron) => polyhedron.faces.map((corners) => ({ id: polyhedron.id, corners }))) : [],
-    [projection, props.filled],
-  );
-
   const interaction = useFlatDrawingInteraction(svgRef, view, props, {
     kind: 'projection',
     active: projection.faces.length > 0 || projection.bodies.length > 0,
@@ -263,7 +258,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     circleSpaceToFlat: (_id, space) => spaceToFlat(projection, space),
     sectionStrokes,
     sectionAreas,
-    polyhedronAreas,
+    polyhedronTargetAt: (spot) => (props.filled ? polyhedronFaceHitAt(projection, spot) : null),
     segmentCandidates: (source) => {
       // A continued line's ends are the ends of its dashes: a point is placed along the whole
       // of what is drawn, and a share past the end reaches the model exactly as it does from
@@ -410,6 +405,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
             at: [spot[0] + font * 0.34, spot[1] - font * 0.34],
             size: font,
             anchor: 'start',
+            target: spot,
           };
         })
       : []),
@@ -455,13 +451,22 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   const obstacles = [
     ...marks.map((point) => boxAround([toSvg(point.at)], font * (point.role === 'vertex' ? 0.26 : 0.3))),
     ...corners.filter((corner) => corner.right).map((corner) => boxAround(rightAnglePoints(corner, mark), font * 0.25)),
-    ...props.overlay.flatMap((shape) => {
-      if (shape.kind !== 'label') return [];
-      const size = font * CUE_LABEL_SHARE;
-      return [labelBox({ id: shape.id, text: shape.text, at: toSvg(cueLabelCentre(shape, size)), size, anchor: 'middle' })];
-    }),
   ];
-  const placed = layoutProjectionLabels(words, obstacles, font);
+  const cueWords: ProjectionLabel[] = props.overlay.flatMap((shape) =>
+    shape.kind === 'label'
+      ? [
+          {
+            id: `cue-${shape.id}`,
+            text: shape.text,
+            at: toSvg(cueLabelCentre(shape, font * CUE_LABEL_SHARE)),
+            size: font * CUE_LABEL_SHARE,
+            anchor: 'middle' as const,
+            target: toSvg(shape.at),
+          },
+        ]
+      : [],
+  );
+  const placed = layoutProjectionLabels([...words, ...cueWords], obstacles, font, labelMetrics);
   const wordAt = (id: string, fallback: Pt2): Pt2 => placed.get(id) ?? fallback;
 
   return (
@@ -507,11 +512,20 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           {/* A polyhedron on points is a body: its faces are translucent, and the sides drawn over them are its edges. */}
           <g data-testid="projection-polyhedra">
             {(props.filled ? projection.polyhedra : []).flatMap((polyhedron) =>
-              polyhedron.faces.map((corners, index) => (
+              polyhedron.faces.map((face, index) => (
                 <polygon
                   key={`${polyhedron.id}:${index}`}
                   className="proj-polyhedron-fill"
-                  points={corners.map((p) => toSvg(p).join(',')).join(' ')}
+                  data-polyhedron-face={polyhedron.id}
+                  data-front={face.front}
+                  data-face-ids={face.ids.join('|')}
+                  data-selected={selectedObjects.some(
+                    (selection) =>
+                      selection.kind === 'polyhedron-face' &&
+                      selection.polyhedronId === polyhedron.id &&
+                      [...selection.ids].sort().join('|') === [...face.ids].sort().join('|'),
+                  )}
+                  points={face.at.map((p) => toSvg(p).join(',')).join(' ')}
                   fill={cssColor(polyhedron.fill ?? PALETTE.face)}
                 />
               )),
@@ -885,6 +899,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                   key={corner.id}
                   className="proj-angle"
                   data-testid="projection-angle"
+                  data-flat-label={`angle-${corner.id}`}
                   x={text[0]}
                   y={text[1]}
                   fontSize={font * 0.66}
@@ -898,6 +913,27 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
             })}
           </g>
 
+          <g pointerEvents="none" aria-hidden="true">
+            {[...words, ...cueWords].map((word) => {
+              const at = wordAt(word.id, word.at);
+              const leader = labelLeader(word, at, font, labelMetrics);
+              return leader ? (
+                <line
+                  key={word.id}
+                  x1={leader[0][0]}
+                  y1={leader[0][1]}
+                  x2={leader[1][0]}
+                  y2={leader[1][1]}
+                  stroke={cssColor(PALETTE.edge)}
+                  strokeWidth={font * 0.035}
+                  strokeOpacity={0.55}
+                  strokeDasharray={`${font * 0.12} ${font * 0.1}`}
+                  data-testid="flat-label-leader"
+                />
+              ) : null;
+            })}
+          </g>
+
           {lengthTexts.length > 0 ? (
             <g>
               {lengthTexts.map((length) => {
@@ -907,6 +943,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                     key={`len-${length.key}`}
                     className="proj-length"
                     data-testid="projection-length"
+                    data-flat-label={`len-${length.key}`}
                     x={at[0]}
                     y={at[1]}
                     fontSize={font * 0.72}
@@ -937,6 +974,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                     />
                     <text
                       className="proj-length"
+                      data-flat-label={`measure-${measure.key}`}
                       x={middle[0]}
                       y={middle[1]}
                       fontSize={font * 0.72}
@@ -978,6 +1016,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                     <text
                       className="proj-name"
                       data-testid="projection-name"
+                      data-flat-label={`name-${mark.id}`}
                       x={nameAt[0]}
                       y={nameAt[1]}
                       fontSize={font}
@@ -991,6 +1030,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                     <text
                       className="proj-height"
                       data-testid="projection-height"
+                      data-flat-label={`height-${mark.id}`}
                       x={heightAt[0]}
                       y={heightAt[1]}
                       fontSize={font * 0.66}
@@ -1011,12 +1051,13 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
             {props.overlay.map((shape) => {
               if (shape.kind !== 'label') return null;
               const size = font * CUE_LABEL_SHARE;
-              const spot = toSvg(cueLabelCentre(shape, size));
+              const spot = wordAt(`cue-${shape.id}`, toSvg(cueLabelCentre(shape, size)));
               return (
                 <text
                   key={shape.id}
                   className="proj-cue-label"
                   data-testid="projection-cue-label"
+                  data-flat-label={`cue-${shape.id}`}
                   x={spot[0]}
                   y={spot[1]}
                   fontSize={size}

@@ -34,6 +34,7 @@ async function renderPanel(
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   if (!host) {
     host = document.createElement('div');
+    host.className = 'column__scroll';
     document.body.append(host);
     root = createRoot(host);
   }
@@ -101,8 +102,8 @@ describe('figure parameters as the teacher states them', () => {
     );
     expect(selector?.value).toBe('face-diagonal');
     const overview = await renderPanel(state, 'overview');
-    expect(overview.querySelector('.overview-card__summary')?.textContent).toContain('диагональ грани');
-    expect(overview.querySelector('.overview-card__summary')?.textContent).not.toContain('длина ребра');
+    expect(overview.querySelector('.figure-summary__facts')?.textContent).toContain('диагональ грани');
+    expect(overview.querySelector('.figure-summary__facts')?.textContent).not.toContain('длина ребра');
     expect(overview.querySelector('.figure-parameters__given')).toBeNull();
   });
 
@@ -110,7 +111,13 @@ describe('figure parameters as the teacher states them', () => {
     const state = reducer(createInitialState(), { type: 'set-template', id: 'pyramid' });
     const editor = await renderPanel(state);
     const groups = [...editor.querySelector('.figure-parameters')!.children].map((node) => node.className);
-    expect(groups).toEqual(['field', 'figure-parameters__given', 'figure-parameters__values params', 'figure-parameters__coordinates']);
+    expect(groups).toEqual([
+      'field',
+      'figure-parameters__given',
+      'overview-unit',
+      'figure-parameters__values params',
+      'figure-parameters__coordinates',
+    ]);
     expect(editor.querySelector('.figure-parameters__coordinates select')?.getAttribute('aria-label')).toBe('Начало координат');
   });
 
@@ -140,9 +147,9 @@ describe('figure parameters as the teacher states them', () => {
     expect(projection?.selectedOptions[0].textContent).toContain('XB');
     expect(projection?.selectedOptions[0].textContent).not.toContain('AB');
     const overview = await renderPanel(state, 'overview');
-    const summary = overview.querySelector('.overview-card__summary')?.textContent;
-    expect(summary).toContain('XB 4');
-    expect(summary).toContain('XC 3');
+    const summary = overview.querySelector('.figure-summary__facts')?.textContent;
+    expect(summary).toContain('XB4');
+    expect(summary).toContain('XC3');
     expect(summary).toMatch(/вершина Y проектируется в/i);
     expect(summary).toContain('середину XB');
   });
@@ -155,9 +162,9 @@ describe('figure parameters as the teacher states them', () => {
     const editor = await renderPanel(state);
     expect(input(editor, 'AlphaBeta').value).toBe('4');
     const overview = await renderPanel(state, 'overview');
-    const summary = overview.querySelector('.overview-card__summary')?.textContent;
-    expect(summary).toContain('AlphaBeta 4');
-    expect(summary).toContain('AlphaD 3');
+    const summary = overview.querySelector('.figure-summary__facts')?.textContent;
+    expect(summary).toContain('AlphaBeta4');
+    expect(summary).toContain('AlphaD3');
     expect(summary).not.toContain('alpha');
   });
 
@@ -172,8 +179,8 @@ describe('figure parameters as the teacher states them', () => {
     expect(input(editor, 'XB').value).toBe('4');
     expect(editor.querySelector('input[aria-label="AC₁"]')).toBeNull();
     const overview = await renderPanel(state, 'overview');
-    expect(overview.querySelector('.overview-card__summary')?.textContent).toContain('XC₁');
-    expect(overview.querySelector('.overview-card__summary')?.textContent).not.toContain('sqrt(');
+    expect(overview.querySelector('.figure-summary__facts')?.textContent).toContain('XC₁');
+    expect(overview.querySelector('.figure-summary__facts')?.textContent).not.toContain('sqrt(');
   });
 
   it('associates malformed and nonpositive drafts with their own field while keeping the built figure', async () => {
@@ -223,8 +230,8 @@ describe('figure parameters as the teacher states them', () => {
     const editor = await renderPanel(state);
     expect(input(editor, 'Диагональ грани').value).toBe('sqrt(');
     const overview = await renderPanel(state, 'overview');
-    const summary = overview.querySelector('.overview-card__summary')?.textContent;
-    expect(summary).toContain('длина ребра 4');
+    const summary = overview.querySelector('.figure-summary__facts')?.textContent;
+    expect(summary).toContain('длина ребра4');
     expect(summary).not.toContain('диагональ грани');
   });
 
@@ -272,7 +279,9 @@ describe('numeric radius recovery', () => {
   it('explains an incomplete expression and prevents Enter from constructing a body', async () => {
     const dispatched: Action[] = [];
     const panel = await renderPanel(createInitialState(), 'add', dispatched);
-    const bodyTab = [...panel.querySelectorAll<HTMLButtonElement>('.segmented__item')].find((node) => node.textContent === 'Тело');
+    const bodyTab = [...panel.querySelectorAll<HTMLButtonElement>('.construction-choice')].find(
+      (node) => node.querySelector('strong')?.textContent === 'Тело',
+    );
     expect(bodyTab).toBeDefined();
     await act(async () => bodyTab!.click());
     const anchors = [...panel.querySelectorAll<HTMLSelectElement>('select')].filter((node) =>
@@ -418,22 +427,34 @@ describe('progressive disclosure in the construction panel', () => {
     expect(input(panel, 'x вершины A').getAttribute('aria-invalid')).toBe('true');
   });
 
-  it('moves each form submit into the shared footer without retaining another form action', async () => {
+  it('puts the only visible submit after its own operands and retains drafts across result choices', async () => {
     const panel = await renderPanel(createInitialState(), 'add');
-    for (const [tab, label] of [
+    expect(panel.querySelectorAll('.construction-choice')).toHaveLength(5);
+    for (const [kind, label] of [
       ['Точка', 'Добавить точку'],
       ['Окружность', 'Построить окружность'],
       ['Сечение', 'Построить сечение'],
       ['Тело', 'Построить тело'],
       ['Точка', 'Добавить точку'],
     ]) {
-      const button = [...panel.querySelectorAll<HTMLButtonElement>('.segmented button')].find((node) => node.textContent === tab)!;
-      await act(async () => button.click());
-      const submit = panel.querySelector<HTMLButtonElement>('.add-object-panel__submit .btn--primary');
-      expect(submit?.textContent).toBe(label);
-      expect(submit?.disabled).toBe(true);
-      expect(panel.querySelectorAll('.btn--primary')).toHaveLength(1);
+      const another = [...panel.querySelectorAll<HTMLButtonElement>('button')].find((node) => node.textContent === 'Другое построение');
+      if (another) await act(async () => another.click());
+      const choice = [...panel.querySelectorAll<HTMLButtonElement>('.construction-choice')].find(
+        (node) => node.querySelector('strong')?.textContent === kind,
+      )!;
+      panel.scrollTop = 200;
+      await act(async () => choice.click());
+      expect(panel.scrollTop).toBe(0);
+      expect(document.activeElement).toBe(panel.querySelector('.construction-form__head h3'));
+      const submits = [...panel.querySelectorAll<HTMLButtonElement>('.construction-form__submit .btn--primary')].filter(
+        (node) => !node.closest('[hidden]'),
+      );
+      expect(submits).toHaveLength(1);
+      expect(submits[0].textContent).toBe(label);
+      expect(submits[0].disabled).toBe(true);
+      expect(submits[0].closest('.derived-form')).not.toBeNull();
     }
+    expect(panel.querySelector('.add-object-panel__footer')).toBeNull();
   });
 });
 
@@ -450,8 +471,39 @@ describe('volume givens in the figure editor', () => {
       expect(input(editor, label).value).toBe('64');
       expect(editor.querySelector('input[aria-label="Длина ребра"]')).toBeNull();
       const overview = await renderPanel(state, 'overview');
-      expect(overview.querySelector('.overview-card__summary')?.textContent).toContain(shown);
-      expect(overview.querySelector('.overview-card__summary')?.textContent).not.toContain('длина ребра');
+      expect(overview.querySelector('.figure-summary__facts')?.textContent).toContain(shown);
+      expect(overview.querySelector('.figure-summary__facts')?.textContent).not.toContain('длина ребра');
     }
+  });
+});
+
+describe('retained construction drafts', () => {
+  it('keeps an unfinished coordinate form while another object is inspected', async () => {
+    const state = createInitialState();
+    let panel = await renderPanel(state, 'add');
+    await act(async () =>
+      [...panel.querySelectorAll<HTMLButtonElement>('.construction-choice')]
+        .find((node) => node.querySelector('strong')?.textContent === 'Точка')!
+        .click(),
+    );
+    const kind = panel.querySelector<HTMLSelectElement>('select[aria-label="Способ задания точки"]')!;
+    await act(async () => {
+      kind.value = 'coords';
+      kind.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const field = panel.querySelector<HTMLInputElement>('input[aria-label*="Координата"]')!;
+    expect(field).not.toBeNull();
+    await typeInto(field, 'sqrt(');
+    expect(field.closest('.field')?.querySelector('.field__label')?.textContent).toBe('x');
+    const errorId = field.getAttribute('aria-describedby');
+    expect(errorId).toBeTruthy();
+    expect(document.getElementById(errorId!)?.textContent).not.toBe('');
+    panel = await renderPanel(state, 'add', [], state.scene.points[0].id);
+    expect(panel.contains(field)).toBe(true);
+    expect(field.closest('[hidden]')).not.toBeNull();
+    panel = await renderPanel(state, 'add');
+    expect(panel.contains(field)).toBe(true);
+    expect(field.value).toBe('sqrt(');
+    expect(field.closest('[hidden]')).toBeNull();
   });
 });

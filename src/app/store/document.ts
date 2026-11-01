@@ -21,7 +21,7 @@ import { EMPTY_HISTORY } from '../history';
 import { note } from './messages';
 import { defaultModeFor, modeForView } from './modes';
 import { hasProvisionalConstructionPoint } from './pending';
-import { emptySlots, firstIncompleteSlot } from './slots';
+import { emptySlots } from './slots';
 import { settledTransientState } from './transactions';
 import { defaultMethodFor } from '../../solve/methodSupport';
 import type { AppState, Handlers } from './types';
@@ -230,7 +230,7 @@ export const documentHandlers: Handlers<DocumentAction> = {
       classVariants: null,
       solutionProgress: null,
       slots,
-      activeSlot: firstIncompleteSlot(action.task.kind, slots),
+      activeSlot: null,
       statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false, generator: { kind: 'library', taskId: action.task.id } },
       scale: PLAIN_SCALE,
       provenance: { source: 'library', templateId: action.task.template.id, libraryTaskId: action.task.id },

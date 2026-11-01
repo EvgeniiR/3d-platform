@@ -9,6 +9,7 @@ import {
   openMoreViewSettings,
   openViewMenu,
   openWalkthrough,
+  openWorkPanel,
   waitForScene,
 } from './helpers';
 import { illegibleText } from './legibility';
@@ -78,8 +79,10 @@ for (const theme of ['light', 'dark'] as const) {
     await legible(page, 'welcome', '.modal');
     await welcome.getByRole('button', { name: 'Пропустить', exact: true }).click();
     await waitForScene(page, false);
-    // The first board: the statement linked to the figure, with its empty fields.
-    await legible(page, 'board');
+    await legible(page, 'construction');
+    await openWorkPanel(page, 'problem');
+    // Canonical question fields and the linked statement share the Problem panel.
+    await legible(page, 'problem');
     await openMore(page);
     await legible(page, 'More menu', '.topbar__panel');
     await closeMore(page);
@@ -87,7 +90,7 @@ for (const theme of ['light', 'dark'] as const) {
     await libraryButton(page).click();
     const library = libraryDialog(page);
     await library.getByText('Куб: M — середина CC', { exact: false }).first().click();
-    const open = library.getByRole('button', { name: 'Открыть задачу' }).first();
+    const open = library.getByRole('button', { name: 'Открыть копию', exact: true }).first();
     await expect(open).toBeVisible();
     await legible(page, 'library', '.modal');
     await open.click();
@@ -113,9 +116,8 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.locator(drawing)).toBeVisible();
       await legible(page, tab);
     }
-    // The walkthrough folds the construction column; the sketch's tools stand in it.
-    const construction = page.locator('.column-stub--left');
-    if (await construction.isVisible()) await construction.click();
+    // The sketch's authoring tools are reached through the same visible Construction tab.
+    await openWorkPanel(page, 'construction');
     // A ready sketch puts the pencil on the paper.
     await page.getByRole('button', { name: 'Готовые схемы', exact: true }).click();
     await page.locator('.sketch-preset-item').first().click();

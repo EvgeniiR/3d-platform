@@ -7,6 +7,7 @@ import { contractibleTeachingGroup, localTeachingClosure } from '../claim/teachi
 import type { Application, Claim, LineRef, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { shortLengthTransfer } from '../templates/lengthTransfer';
 import type { TeachingRow, TeachingStage } from './teachingModel';
+import { STEP_ROW_LIMIT } from '../claim/stepRows';
 
 export function metricTraceTeachingStages(snapshot: ProofSnapshot, proof: ReplayedProof, assigned: Set<string>): TeachingStage[] {
   if (snapshot.id !== proof.snapshot) return [];
@@ -129,12 +130,12 @@ export function metricTraceTeachingStages(snapshot: ProofSnapshot, proof: Replay
       note =
         'В двух прямоугольных треугольниках соответствующие катеты равны. Треугольники равны по двум катетам, поэтому их гипотенузы равны; переносим уже вычисленную длину.';
     } else continue;
-    if (!rows.length || rows.length > 9) continue;
+    if (!rows.length || rows.length > STEP_ROW_LIMIT) continue;
     ids.forEach((id) => assigned.add(id));
     const priorIndex = stages.findIndex(
       (stage) =>
         stage.title === title &&
-        stage.rows.length + rows.length <= 9 &&
+        stage.rows.length + rows.length <= STEP_ROW_LIMIT &&
         relatedTeachingGroups(
           proof,
           stage.applications.map((id) => archive.get(id)!),

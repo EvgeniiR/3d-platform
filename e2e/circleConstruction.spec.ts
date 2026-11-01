@@ -1,6 +1,5 @@
-import { type Locator, type Page } from '@playwright/test';
-import { expect, test } from './fixtures';
 import {
+  chooseDrawingTool,
   chooseCameraView,
   clickScene,
   dragScene,
@@ -15,6 +14,8 @@ import {
   waitForStoredWork,
   openAppearance,
 } from './helpers';
+import { type Locator, type Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /** The name a document keeps, from the name a person reads: «B₁» is written «B1». */
 function documentName(shown: string): string {
@@ -201,7 +202,7 @@ for (const [tab, circleId, zoomIn] of [
     test.setTimeout(Math.max(test.info().timeout, 60_000));
     await buildCircle(page, 'face-circumcircle');
     await page.getByRole('button', { name: tab, exact: true }).click();
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     const circle = page.getByTestId(circleId);
     await expect(circle).toHaveCount(1);
     await zoomDrawing(page);
@@ -222,7 +223,7 @@ for (const [tab, circleId, zoomIn] of [
   test(`a chord uses new circle endpoints and survives reload on ${tab}`, async ({ page }) => {
     await buildCircle(page, 'face-circumcircle');
     await page.getByRole('button', { name: tab, exact: true }).click();
-    await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+    await chooseDrawingTool(page, 'Строить отрезки');
     const circle = page.getByTestId(circleId);
     await zoomDrawing(page);
     for (const degrees of [0, 120]) {
@@ -249,7 +250,7 @@ test('hidden circles stop accepting contour clicks and deleting a circle names i
   await buildCircle(page, 'face-circumcircle');
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   const circle = page.getByTestId('projection-circle');
-  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await chooseDrawingTool(page, 'Строить отрезки');
   for (const degrees of [0, 120]) {
     const at = await contourAt(circle, degrees);
     await page.mouse.click(at.x, at.y);
@@ -268,7 +269,7 @@ test('hidden circles stop accepting contour clicks and deleting a circle names i
   await inspector.getByRole('button', { name: /^Скрыть/ }).click();
   await expect(circle).toHaveCount(0);
   await openObjectCatalog(page);
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   const hiddenAt = await projection.evaluate((element, point) => {
     const svg = element as SVGSVGElement;
     const at = new DOMPoint(point.x, point.y).matrixTransform(svg.getScreenCTM()!);
@@ -305,22 +306,19 @@ for (const camera of ['default', 'top', 'oblique'] as const)
     test.setTimeout(Math.max(test.info().timeout, 60_000));
     await buildCircle(page, 'face-circumcircle');
     await page.getByRole('button', { name: 'Проекция', exact: true }).click();
-    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    await chooseDrawingTool(page, 'Поставить точку');
     const at = await contourAt(page.getByTestId('projection-circle'), 0);
     await page.mouse.click(at.x, at.y);
     await expect(pointDefs(page)).toHaveCount(2);
     const name = (await page.getByTestId('point-row').last().locator('strong').textContent())!;
     await page.getByRole('group', { name: 'Какой чертёж показывать' }).getByRole('button', { name: 'Фигура', exact: true }).click();
-    await page
-      .locator('.toolrail')
-      .getByRole('button', { name: /^Выбрать —/ })
-      .click();
+    await chooseDrawingTool(page, /^Выбрать —/);
     if (camera === 'top') await chooseCameraView(page, 'сверху');
     if (camera === 'oblique') await dragScene(page, [0.5, 0.3], [0.63, 0.37]);
     await page.getByTestId('point-row').last().click();
     const coordinates = page.getByTestId('measure-row');
     const original = await coordinates.allTextContents();
-    await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+    await chooseDrawingTool(page, 'Двигать точки');
     await sceneSwitch(page, 'К характерным точкам').click();
     let changedDirections = 0;
     // Sweep actual directions and camera views. Returning to the same exact position
@@ -365,10 +363,10 @@ for (const [through, expectedPoints] of [
     const ends = through === 'diagonal' ? [face[0], face[2]] : [face[0], face[1]];
     const [from, to] = await pointCentres(page, ends);
     if (through === 'diagonal') {
-      await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+      await chooseDrawingTool(page, 'Строить отрезки');
       await clickScene(page, from);
       await clickScene(page, to);
-      await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+      await chooseDrawingTool(page, 'Выбор объектов');
     }
 
     await intersectCircleWithLine(page, along(from, to, through === 'diagonal' ? DIAGONAL_SHARE : SIDE_SHARE));
@@ -489,7 +487,7 @@ for (const first of ['contacts', 'intersection'] as const) {
 test('a circle point offers an antipode and their diameter reuses both endpoints as intersections', async ({ page }) => {
   await buildCircle(page, 'face-circumcircle');
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   const at = await contourAt(page.getByTestId('projection-circle'), 0);
   await page.mouse.click(at.x, at.y);
   await expect(pointDefs(page)).toHaveCount(2);
@@ -508,11 +506,11 @@ test('a circle point offers an antipode and their diameter reuses both endpoints
 
   // The line in question has to be on the drawing: it is drawn between both ends of the
   // diameter, and that line is what the circle is then named together with.
-  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await chooseDrawingTool(page, 'Строить отрезки');
   for (const id of diameter) {
     await page.getByTestId('projection').locator(`[data-point-id="${id}"]`).click({ force: true });
   }
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
 
   const inspector = await inspectCircle(page);
   await (await intersectionButton(inspector)).click();

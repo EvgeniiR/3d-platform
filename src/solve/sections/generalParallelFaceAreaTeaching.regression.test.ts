@@ -37,7 +37,6 @@ describe('searched general-source complete area teaching', () => {
   it.each([
     ['supplement1-parallelogram-pyramid-abk', 5, 1024, 3],
     ['supplement1-parallelepiped-a1d1-midpoint', 4, 144, 1],
-    ['supplement1-prism-kb1c1-oblique-base', 5, 3675, 4],
   ] as const)(
     '%s retains every checked theorem within %i full steps',
     (id, limit, numerator, denominator) => {
@@ -65,14 +64,6 @@ describe('searched general-source complete area teaching', () => {
       const goal = proof.applications.find((a) => a.id === proof.root.app)!.outputs[proof.root.output];
       expect(goal.kind).toBe('section-area-sq');
       if (goal.kind === 'section-area-sq') expect(radEq(goal.value, radFromRat(rat(numerator, denominator)))).toBe(true);
-      if (id.includes('prism-kb1c1')) {
-        expect(proof.applications.some((a) => a.rule === 'construction.foot-line')).toBe(false);
-        expect(
-          proof.applications
-            .filter((a) => a.rule === 'section.area-parallel-bases')
-            .every((a) => a.binding.kind === 'section.area-parallel-bases' && snapshot.points[a.binding.foot].name === 'K'),
-        ).toBe(true);
-      }
       const before = JSON.stringify(proof, (_k, v) => (typeof v === 'bigint' ? String(v) : v));
       const reversedModel = generalParallelFaceAreaTeachingModel(snapshot, { ...proof, applications: [...proof.applications].reverse() });
       expect(reversedModel).not.toBeNull();

@@ -1,6 +1,6 @@
-import { type Page } from '@playwright/test';
-import { expect, test } from './fixtures';
 import {
+  openMethodChoice,
+  openWorkPanel,
   chooseCameraView,
   chooseMethod,
   dragScene,
@@ -10,15 +10,17 @@ import {
   openLibraryTaskWithMethod,
   openTaskbookTask,
   openWalkthrough,
+  openStatementEditor,
   pointLabelAnchors,
   steadyReading,
   useCoarsePointer,
   waitForScene,
 } from './helpers';
+import { type Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /**
- * The problem drawer on a notebook screen: what it leaves of the drawing, how tall its chrome
- * is, and the one line the method choice is — in the column and on the walkthrough's card (D-091).
+ * The retained authoring/reading panel: method choice, keyboard access, camera and step context (D-091).
  */
 
 const CUBE = 'Куб: сечение через середины рёбер';
@@ -30,30 +32,27 @@ async function start(page: Page, width: number, height: number): Promise<void> {
   await waitForScene(page);
 }
 
-/** The drawer is opened by its tab, which names it and closes it. */
+/** Navigate through the visible retained Problem tab. */
 async function openDrawer(page: Page): Promise<void> {
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true }).click();
-  await expect(page.locator('.workspace')).toHaveClass(/workspace--panel-right/);
-  await expect.poll(async () => (await page.locator('.column--right').boundingBox())!.x).toBeLessThan(width(page));
+  await openWorkPanel(page, 'problem');
+  await expect(page.locator('#work-problem')).toBeVisible();
+  await drawerSettled(page.locator('.work-panel'));
   await nextFrames(page);
 }
-const width = (page: Page): number => page.viewportSize()!.width;
 
-const methodLine = (page: Page) => page.locator('.method-line');
-const change = (page: Page) => page.getByRole('button', { name: /^Сменить/ });
-
-test('the method is one line before and after solving, and “Change” opens the choice in place', async ({ page }) => {
+test('authoring and Solution keep the selected method visible and expose alternatives explicitly', async ({ page }) => {
   await start(page, 1366, 768);
   await openTaskbookTask(page, CUBE);
   await openDrawer(page);
-  // The section opens with the trace method; this check reads the one-line choice of the coordinate one.
   await chooseMethod(page, 'coordinate');
-  // The choice is one line from the start: the method, and a button that opens the list.
-  await expect(methodLine(page)).toContainText(/Метод решения:\s*Координатно-векторный/);
-  await expect(page.getByRole('group', { name: 'Метод решения', exact: true })).toHaveCount(0);
-  const before = (await page.locator('.solution-method').boundingBox())!.height;
-  expect(before).toBeLessThanOrEqual(64);
-  expect((await change(page).boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  // Authoring names the selected method; its explicit change action exposes scopes before Solution.
+  await expect(page.locator('#work-problem .method-line__choice')).toHaveAttribute('aria-expanded', 'false');
+  const authoring = await openMethodChoice(page);
+  await expect(authoring).toBeVisible();
+  await expect(authoring.locator('input[type="radio"]:checked')).toHaveAttribute('value', 'coordinate');
+  await expect(authoring.locator('.method-option')).toHaveCount(4);
+  for (const option of await authoring.locator('.method-option').all())
+    expect((await option.boundingBox())!.height).toBeGreaterThanOrEqual(40);
 
   const card = await openWalkthrough(page);
   // On the card the same line stands: the method and the way to change it.
@@ -62,7 +61,7 @@ test('the method is one line before and after solving, and “Change” opens th
   expect(line!.height).toBeLessThanOrEqual(64);
 
   // Opened, the choice is one radio per method, each with what it does — said once.
-  const open = card.getByRole('button', { name: /^Сменить/ });
+  const open = card.getByRole('button', { name: /^Метод решения:/ });
   await open.click();
   await expect(open).toHaveAttribute('aria-expanded', 'true');
   const group = card.getByRole('group', { name: 'Метод решения', exact: true });
@@ -88,48 +87,46 @@ test('the reason a method is unavailable is said once, and its row points at it'
   await start(page, 1366, 768);
   await openLibraryTaskWithMethod(page, 'Куб: уравнение плоскости BDC₁', 'synthetic');
   await openDrawer(page);
-  const reason = page.locator('.solution-method__reason');
+  const reason = page.locator('#work-problem .solution-method__reason');
   await expect(reason).toHaveCount(1);
   const text = (await reason.textContent())!.trim();
-  await change(page).click();
-  // The chosen method's row says “reason above” instead of repeating it, and cannot be pressed again.
-  const chosen = page.locator('.method-option').filter({ has: page.locator('input[value="synthetic"]') });
+  // The selected refusal stays in the summary even while the choice is closed.
+  await expect(page.locator('#work-problem .method-option')).toHaveCount(0);
+  await openMethodChoice(page);
+  // The chosen method's row points at the existing reason and cannot be pressed again.
+  const chosen = page.locator('#work-problem .method-option').filter({ has: page.locator('input[value="synthetic"]') });
   await expect(chosen).toContainText('Не подходит — причина выше.');
   await expect(chosen).not.toContainText(text);
   await expect(chosen.locator('input')).toBeDisabled();
   // A method that does fit is a radio that can be chosen.
-  await expect(page.locator('.method-option input[value="coordinate"]')).toBeEnabled();
+  await expect(page.locator('#work-problem .method-option input[value="coordinate"]')).toBeEnabled();
 });
 
 test('a refusal of the volume method names the trace method where it answers', async ({ page }) => {
   await start(page, 1366, 768);
   await openLibraryTaskWithMethod(page, CUBE, 'volume');
   await openDrawer(page);
-  await expect(page.locator('.solution-method__reason')).toContainText('метод следов');
+  await expect(page.locator('#work-problem .solution-method__reason')).toContainText('метод следов');
 });
 
-test('the drawer has no title row of its own: the tab names it, and the keyboard still closes it', async ({ page }) => {
+test('persistent work tabs keep their panel visible and support keyboard navigation', async ({ page }) => {
   await start(page, 1366, 768);
   await openTaskbookTask(page, CUBE);
   await openDrawer(page);
-  const aside = (await page.locator('.column--right').boundingBox())!;
-  const scroll = (await page.locator('.column--right .column__scroll').boundingBox())!;
-  expect(scroll.y - aside.y).toBeLessThanOrEqual(2);
-  await expect(page.locator('.column--right .column__head > span').first()).toBeHidden();
-  const collapse = page.getByRole('button', { name: 'Скрыть колонку «Задача»', exact: true });
-  // Unfocused it is neither seen nor a place a press can land.
-  expect(await collapse.evaluate((button) => getComputedStyle(button).pointerEvents)).toBe('none');
-  await collapse.focus();
-  expect(await collapse.evaluate((button) => getComputedStyle(button).opacity)).toBe('1');
+  const navigation = page.locator('.work-panel__navigation');
+  const problem = navigation.getByRole('tab', { name: 'Задача', exact: true });
+  await expect(problem).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('button', { name: /^(Скрыть рабочую панель|Показать панель)$/ })).toHaveCount(0);
+  const construction = navigation.getByRole('tab', { name: 'Построение', exact: true });
+  await construction.focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.workspace')).toHaveClass(/workspace--right-closed/);
-  await expect(page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true })).toBeFocused();
-
-  // A wide screen has no tab row over the column: its title row stays.
+  await expect(page.locator('#work-construction')).toBeVisible();
+  await expect(page.locator('#work-problem')).toHaveAttribute('inert', '');
   await page.setViewportSize({ width: 1680, height: 1000 });
-  await nextFrames(page);
-  await page.locator('.column-stub--right').click();
-  await expect(page.locator('.column--right .column__head > span').first()).toBeVisible();
+  await problem.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#work-problem')).toBeVisible();
+  await expect(problem).toHaveAttribute('aria-selected', 'true');
 });
 
 test('the status strip sends the teacher to the walkthrough, and speaks of the step once it is open', async ({ page }) => {
@@ -145,9 +142,8 @@ test('the status strip sends the teacher to the walkthrough, and speaks of the s
 });
 
 /**
- * The fit of the scene stands the figure in what the open drawer leaves. Swept over window
- * sizes and over figures of different shape: every vertex label anchor lies left of the
- * drawer. The geometry of the fit over viewing directions is swept in `frame.test.ts`.
+ * Fit keeps every projected vertex inside the canvas beside the adjacent authoring panel;
+ * window sizes and different figures cover the range. Viewing directions are swept in `frame.test.ts`.
  */
 for (const [w, h] of [
   [1366, 768],
@@ -155,19 +151,19 @@ for (const [w, h] of [
   [1100, 700],
 ] as const) {
   for (const title of [CUBE, PRISM]) {
-    test(`“fit” stands the figure left of the open drawer at ${w}×${h}: ${title}`, async ({ page }) => {
+    test(`“fit” keeps the whole figure in the drawing area beside the work panel at ${w}×${h}: ${title}`, async ({ page }) => {
       await start(page, w, h);
       await openTaskbookTask(page, title);
       await openDrawer(page);
       await chooseCameraView(page, 'вписать');
       await nextFrames(page, 4);
       const canvas = (await page.locator('.viewport canvas').boundingBox())!;
-      const drawer = (await page.locator('.column--right').boundingBox())!;
-      const edge = drawer.x - canvas.x;
+      const panel = (await page.locator('.work-panel').boundingBox())!;
+      expect(panel.x).toBeGreaterThanOrEqual(canvas.x + canvas.width - 1);
       const anchors = await pointLabelAnchors(page);
       expect(anchors.length).toBeGreaterThanOrEqual(6);
       for (const anchor of anchors) {
-        expect(anchor.x, anchor.id).toBeLessThan(edge - 4);
+        expect(anchor.x, anchor.id).toBeLessThan(canvas.width - 4);
         expect(anchor.x, anchor.id).toBeGreaterThan(0);
         expect(anchor.y, anchor.id).toBeGreaterThan(0);
         expect(anchor.y, anchor.id).toBeLessThan(canvas.height);
@@ -185,56 +181,63 @@ function expectNear(actual: { id: string; x: number; y: number }[], expected: { 
   });
 }
 
-const tab = (page: Page) => page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true });
-
-test('an untouched frame follows the drawer: opening it stands the figure left of it, closing it frames the whole canvas', async ({
-  page,
-}) => {
-  await start(page, 1366, 768);
+test('the stacked panel leaves the figure clear and switching tabs preserves its frame', async ({ page }) => {
+  await start(page, 899, 900);
   await openTaskbookTask(page, CUBE);
-  const whole = await pointLabelAnchors(page);
   await openDrawer(page);
-  await nextFrames(page, 4);
+  await chooseCameraView(page, 'вписать');
+  const whole = await steadyReading(page, () => pointLabelAnchors(page));
+  expect(whole.length).toBeGreaterThan(0);
   const canvas = (await page.locator('.viewport canvas').boundingBox())!;
-  const edge = (await page.locator('.column--right').boundingBox())!.x - canvas.x;
-  const beside = await pointLabelAnchors(page);
-  expect(Math.max(...beside.map((anchor) => anchor.x))).toBeLessThan(edge - 4);
-  expect(beside).not.toEqual(whole);
-  await tab(page).click();
-  await expect(page.locator('.workspace')).toHaveClass(/workspace--right-closed/);
-  await nextFrames(page, 4);
-  expect(await pointLabelAnchors(page)).toEqual(whole);
+  const panel = (await page.locator('.work-panel').boundingBox())!;
+  expect(panel.y).toBeGreaterThanOrEqual(canvas.y + canvas.height);
+  for (const anchor of whole) {
+    expect(anchor.x).toBeGreaterThan(0);
+    expect(anchor.x).toBeLessThan(canvas.width);
+    expect(anchor.y).toBeGreaterThan(0);
+    expect(anchor.y).toBeLessThan(canvas.height);
+  }
+  await openWorkPanel(page, 'construction');
+  expectNear(await steadyReading(page, () => pointLabelAnchors(page)), whole);
+  await openDrawer(page);
+  expectNear(await steadyReading(page, () => pointLabelAnchors(page)), whole);
 });
 
-test('once the teacher has turned the camera, opening and closing a drawer never moves it', async ({ page }) => {
-  await start(page, 1366, 768);
+test('once the teacher turns the camera, changing work tabs never moves it', async ({ page }) => {
+  await start(page, 899, 900);
   await openTaskbookTask(page, CUBE);
-  await dragScene(page, [0.15, 0.3], [0.3, 0.4]);
-  // The turn glides to a stop; the reading is taken once it has.
+  await openDrawer(page);
+  await dragScene(page, [0.65, 0.3], [0.8, 0.4]);
   const turned = await steadyReading(page, () => pointLabelAnchors(page), 'the camera after the turn');
-  await openDrawer(page);
-  await nextFrames(page, 4);
-  expectNear(await pointLabelAnchors(page), turned);
-  await tab(page).click();
-  await expect(page.locator('.workspace')).toHaveClass(/workspace--right-closed/);
-  await nextFrames(page, 4);
-  await openDrawer(page);
-  await nextFrames(page, 4);
-  expectNear(await pointLabelAnchors(page), turned);
+  for (const tab of ['construction', 'problem', 'construction'] as const) {
+    await openWorkPanel(page, tab);
+    expectNear(await steadyReading(page, () => pointLabelAnchors(page)), turned);
+  }
 });
 
-test('the construction drawer clears the drawing header at the stacked walkthrough boundary', async ({ page }) => {
+test('the stacked Construction panel clears drawing chrome and keeps current-step context above its scroll', async ({ page }) => {
   await useCoarsePointer(page);
   await start(page, 760, 900);
   await openTaskbookTask(page, CUBE);
   await openDrawer(page);
-  await openWalkthrough(page);
+  const card = await openWalkthrough(page);
+  await card.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
+  const title = (await card.locator('.step.is-current .step__title').textContent())!;
   const before = await page.locator('.viewport canvas').boundingBox();
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).click();
+  await openWorkPanel(page, 'construction');
   const drawer = page.locator('.column--left');
   await drawerSettled(drawer);
-  const header = (await page.locator('.center-tabs').boundingBox())!;
-  expect((await drawer.boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height);
+  const header = (await page.locator('.toolrail').boundingBox())!;
+  expect((await page.locator('.work-panel').boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
+  const context = page.locator('.work-panel__step-context');
+  await expect(context).toContainText(title);
+  await expect(context).toContainText('Шаг 1 из');
+  const contextBefore = await context.boundingBox();
+  await drawer.locator('.column__scroll').evaluate((element) => element.scrollTo(0, element.scrollHeight));
+  expect(await context.boundingBox()).toEqual(contextBefore);
+  await context.getByRole('button', { name: 'Открыть решение', exact: true }).click();
+  await expect(card).toBeVisible();
+  await expect(card.locator('.step.is-current .step__title')).toHaveText(title);
   expect(await page.locator('.viewport canvas').boundingBox()).toEqual(before);
   await page.locator('.center-tabs [data-practice-target="view-menu"]').click();
 });
@@ -254,14 +257,15 @@ test('the step in focus is written larger on the card than in a row, and never b
   const row = await size('.steps > li:not(.is-current) .step__title');
   const focused = await size('.step.is-current .step__title');
   const note = await size('.step__note');
-  // Instructional text is never below the 13 px floor of the scale; the step read from the class is larger.
-  expect(row).toBeGreaterThanOrEqual(13);
-  expect(note).toBeGreaterThanOrEqual(13);
+  const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+  // Step titles retain the body scale; the current mathematical explanation is larger.
+  expect(row).toBeGreaterThanOrEqual(coarse ? 18 : 15);
+  expect(note).toBeGreaterThanOrEqual(coarse ? 18 : 15);
   expect(focused).toBeGreaterThan(row);
   expect(note).toBeGreaterThan(row);
   await expect(card.locator('.method-line')).toBeVisible();
   await expect(card.getByRole('group', { name: 'Метод решения', exact: true })).toHaveCount(0);
-  expect((await card.getByRole('button', { name: /^Сменить/ }).boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  expect((await card.getByRole('button', { name: /^Метод решения:/ }).boundingBox())!.height).toBeGreaterThanOrEqual(40);
 });
 
 // Each entry opens on a method that answers it: the geometric one answers none of these.
@@ -295,7 +299,8 @@ test('on the card a fine pointer sets the statement objects at the height of the
   await start(page, 1366, 768);
   await openTaskbookTask(page, CUBE);
   await openDrawer(page);
-  const token = page.locator('.statement-token__value').first();
+  await openStatementEditor(page);
+  const token = page.locator('#work-problem .statement-token__value').first();
   const editing = (await token.boundingBox())!.height;
   expect(editing).toBeGreaterThanOrEqual(40);
   const card = await openWalkthrough(page);
@@ -305,11 +310,11 @@ test('on the card a fine pointer sets the statement objects at the height of the
   }
   // Back to the task, the editor brings the full size back.
   await exitWalkthrough(page);
-  await expect(page.locator('.workspace')).toHaveClass(/workspace--panel-right/);
-  expect((await page.locator('.statement-token__value').first().boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  await expect(page.locator('#work-problem')).toBeVisible();
+  expect((await page.locator('#work-problem .statement-token__value').first().boundingBox())!.height).toBeGreaterThanOrEqual(40);
 });
 
-test('the notes button remains reachable above the open drawer', async ({ page }) => {
+test('the notes button remains reachable beside the adjacent authoring panel', async ({ page }) => {
   await start(page, 1366, 768);
   await openTaskbookTask(page, CUBE);
   await openDrawer(page);
@@ -317,7 +322,7 @@ test('the notes button remains reachable above the open drawer', async ({ page }
   const button = page.getByRole('button', { name: 'Пометки', exact: true });
   const notes = (await button.boundingBox())!;
   const drawer = (await page.locator('.column--right').boundingBox())!;
-  expect(notes.y + notes.height).toBeLessThanOrEqual(drawer.y);
+  expect(notes.x + notes.width).toBeLessThanOrEqual(drawer.x + 1);
   expect(
     await button.evaluate((element) => {
       const box = element.getBoundingClientRect();

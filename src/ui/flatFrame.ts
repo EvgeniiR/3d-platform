@@ -35,14 +35,16 @@
  * An overlay drawer changes what «the canvas» means. On a narrow screen a side column comes
  * over the drawing without resizing it, and a fit into the whole pane would leave half of a
  * step's triangle under the drawer. So a fit takes the part of the canvas the drawers leave
- * (`drawerCover`): the middle of that strip is the middle of the drawing, and the drawing
+ * (`sceneCover`): the middle of that strip is the middle of the drawing, and the drawing
  * fits the strip's width. The canvas box itself does not change, so opening or closing a
  * drawer does not refit by itself — as with the scene's camera — and the next fit, a press
- * of “fit” or a new drawing, takes the drawers as they are then.
+ * of “fit” or a new drawing, takes the drawers as they are then. A folded walkthrough
+ * caption also reserves its bottom band; its appearance, wrapping and removal refit only
+ * a frame that has not been moved by hand.
  */
 
 import { useCallback, useLayoutEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import { drawerCover, NO_COVER, type SideCover } from './drawerCover';
+import { sceneCover, NO_COVER, type SideCover } from './drawerCover';
 
 /** The drawing's frame — what goes into the `viewBox` of its SVG. */
 export interface ViewBox {
@@ -89,16 +91,14 @@ export function visibleStrip(width: number, cover: SideCover): { left: number; w
  * centred.
  *
  * `centre` is the middle of the geometry in drawing coordinates: it becomes the middle of the
- * canvas. `ink` is everything drawn together with the labels; only its size is taken from
- * there. `stage` is the canvas size in screen points, `controls` the rectangles of the
+ * canvas. `ink` is the bounds of everything drawn, including labels, relative to that
+ * geometry centre. `stage` is the canvas size in screen points, `controls` the rectangles of the
  * floating groups, measured from the canvas corner.
  *
- * The buttons stand at the corners, not in a continuous strip, so room for them is not always
- * set aside: first the drawing is fitted into the canvas with the usual margin, and the strip
- * grows only when a button really covered the drawing. It grows on both sides at once —
- * otherwise the safe area would slide off the middle of the canvas and drag the drawing with
- * it. The walk is finite: each button adds at most one step, and after its step the drawing
- * is already moved away from it.
+ * The buttons stand at the corners, not in a continuous strip. At a given scale the
+ * drawing's four edges are linear functions of that scale. Each control therefore excludes
+ * one open interval of scales; the largest scale outside those intervals fits without
+ * shrinking into a full-height band just because one label touches a corner control.
  *
  * `cover` is what an overlay drawer takes of the canvas's width from each edge: the
  * drawing is then fitted into the strip that remains (`visibleStrip`), centred on its
@@ -114,15 +114,25 @@ export function fitFrame(
 ): ViewBox {
   const reach = reachAbout(centre, ink);
   const strip = visibleStrip(stage.width, cover);
-  let side = { x: MARGIN, y: MARGIN };
-  let frame = frameAbout(centre, reach, stage, side, strip);
-  for (let pass = 0; pass <= controls.length; pass += 1) {
-    const grown = clearOfControls(side, inkOnStage(ink, frame, stage), stage, controls);
-    if (!grown) break;
-    side = grown;
-    frame = frameAbout(centre, reach, stage, side, strip);
+  const vertical = visibleStrip(stage.height, { left: 0, right: cover.bottom ?? 0 });
+  const safeW = Math.max(strip.width - 2 * MARGIN, strip.width * 0.25);
+  const safeH = Math.max(vertical.width - 2 * MARGIN, vertical.width * 0.25);
+  let scale = Math.min(safeW / (2 * reach.x), safeH / (2 * reach.y));
+  const middle = { x: strip.left + strip.width / 2, y: vertical.width / 2 };
+  const forbidden = controls
+    .filter((control) => control.right > control.left && control.bottom > control.top)
+    .map((control) => coveredScales(centre, ink, middle, control))
+    .filter((interval): interval is { from: number; to: number } => interval !== null)
+    .sort((a, b) => b.from - a.from);
+  // Descending lower endpoints make this finite: after crossing an interval's lower
+  // edge, every later candidate stays below it and can never enter that interval again.
+  for (const interval of forbidden) {
+    if (scale > interval.from && scale < interval.to) scale = interval.from;
   }
-  return frame;
+  // A control over the geometry's centre can leave no positive clear scale. Keep a
+  // small drawing in that overcrowded pane rather than returning an empty frame.
+  if (scale <= 0) scale = Math.min((strip.width * 0.25) / (2 * reach.x), (vertical.width * 0.25) / (2 * reach.y));
+  return { x: centre.x - middle.x / scale, y: centre.y - middle.y / scale, w: stage.width / scale, h: stage.height / scale };
 }
 
 /** Where the drawing will land on the canvas if shown with this frame. */
@@ -149,46 +159,33 @@ function reachAbout(centre: { x: number; y: number }, ink: ViewBox): { x: number
 }
 
 /**
- * A frame around the centre: the whole canvas, equal margins on both sides. The centre stands at
- * the middle of `strip` — the canvas, or the part of it a drawer leaves — and the reach
- * fits the strip's width.
+ * Scales at which the ink overlaps a control's rectangle and its eight-pixel clearance.
+ * Each overlap condition is a strict linear inequality in scale, so their intersection
+ * is one open interval. Its endpoints are allowed: touching the clearance keeps the ink
+ * separated from the actual control, without a pixel tolerance or an iterative search.
  */
-function frameAbout(
+function coveredScales(
   centre: { x: number; y: number },
-  reach: { x: number; y: number },
-  stage: { width: number; height: number },
-  side: { x: number; y: number },
-  strip: { left: number; width: number } = { left: 0, width: stage.width },
-): ViewBox {
-  // The margins do not eat the whole canvas: there can be more buttons than room for them — in
-  // a narrow window both strips together are taller than the canvas — and then it is better to
-  // show the drawing smaller than not to show it at all.
-  const safeW = Math.max(strip.width - 2 * side.x, strip.width * 0.25);
-  const safeH = Math.max(stage.height - 2 * side.y, stage.height * 0.25);
-  const scale = Math.min(safeW / (2 * reach.x), safeH / (2 * reach.y));
-  const w = stage.width / scale;
-  const h = stage.height / scale;
-  // The frame covers the whole canvas and repeats its proportions, so `meet` adds nothing of its
-  // own, and the middle of the strip falls exactly on the centre of the drawing.
-  const middle = strip.left + strip.width / 2;
-  return { x: centre.x - middle / scale, y: centre.y - h / 2, w, h };
-}
-
-/** The margins that move the drawing away from the buttons that covered it. Nothing covered — null. */
-function clearOfControls(
-  side: { x: number; y: number },
-  ink: StageRect,
-  stage: { height: number },
-  controls: readonly FloatingControl[],
-): { x: number; y: number } | null {
-  let grown = side;
-  for (const control of controls) {
-    if (ink.right <= control.left || ink.left >= control.right) continue;
-    if (ink.bottom <= control.top || ink.top >= control.bottom) continue;
-    const needed = control.side === 'top' ? control.bottom + MARGIN : stage.height - control.top + MARGIN;
-    if (needed > grown.y) grown = { ...grown, y: needed };
+  ink: ViewBox,
+  middle: { x: number; y: number },
+  control: StageRect,
+): { from: number; to: number } | null {
+  let from = 0;
+  let to = Infinity;
+  const conditions = [
+    [middle.x - control.left + MARGIN, ink.x + ink.w - centre.x],
+    [control.right + MARGIN - middle.x, centre.x - ink.x],
+    [middle.y - control.top + MARGIN, ink.y + ink.h - centre.y],
+    [control.bottom + MARGIN - middle.y, centre.y - ink.y],
+  ];
+  for (const [constant, slope] of conditions) {
+    // constant + slope * scale > 0 means these two edges overlap.
+    if (slope === 0) {
+      if (constant <= 0) return null;
+    } else if (slope > 0) from = Math.max(from, -constant / slope);
+    else to = Math.min(to, -constant / slope);
   }
-  return grown === side ? null : grown;
+  return to > from ? { from, to } : null;
 }
 
 /**
@@ -258,11 +255,16 @@ export interface FlatView {
   fit: () => void;
   /** The frame the last fit set, kept after the frame is moved by hand: the text size is read from it. */
   fitted: ViewBox | null;
+  /** Identity of geometry and available screen space, independent of font and measured ink. */
+  layout: object | null;
   /**
    * The drawn text changed size, so the drawing is measured again; a frame set by hand stays.
-   * `useReadableFont` calls it.
+   * `useReadableFont` calls it. Returns false at the refit bound so the font retains its
+   * last measured size.
    */
-  remeasure: (key: number) => void;
+  remeasure: (key: number) => boolean;
+  /** Label placement changed at the same font size; invalidate ink without resetting a manual frame. */
+  remeasureInk: () => void;
 }
 
 /**
@@ -273,12 +275,24 @@ export interface FlatView {
  * drawing, and it is shown whole: the earlier scale belonged to the earlier figure.
  */
 export function useFlatView(svgRef: RefObject<SVGSVGElement | null>, content: ViewBox | null): FlatView {
-  const [box, setBox] = useState<ViewBox | null>(content);
-  /** The frame set by the last fit: it shows whether the frame has been touched since. */
-  const fitted = useRef<ViewBox | null>(null);
+  const [box, setShownBox] = useState<ViewBox | null>(content);
+  // Ownership is explicit: several internal layout effects can update the fitted frame
+  // before React commits it. Comparing the rendered and fitted numbers in that interval
+  // would mistake an automatic refit for a manual gesture and bypass its iteration bound.
+  const manual = useRef(false);
+  const shownBox = useRef(box);
+  shownBox.current = box;
+  const setBox = useCallback<Dispatch<SetStateAction<ViewBox | null>>>((update) => {
+    const current = shownBox.current;
+    const next = typeof update === 'function' ? update(current) : update;
+    if (sameBox(current, next)) return;
+    manual.current = true;
+    shownBox.current = next;
+    setShownBox(next);
+  }, []);
+  /** The last fitted frame supplies text size independently of a later manual frame. */
   const [fittedBox, setFittedBox] = useState<ViewBox | null>(null);
-  const shown = useRef<ViewBox | null>(box);
-  shown.current = box;
+  const [layout, setLayout] = useState<{ content: ViewBox; signature: string } | null>(null);
   /**
    * The measurement of the drawing is a property of the drawing itself, not of the current
    * frame, so it is made once per drawing. Measuring anew on every fit means getting a slightly
@@ -295,21 +309,26 @@ export function useFlatView(svgRef: RefObject<SVGSVGElement | null>, content: Vi
     const svg = svgRef.current;
     const stage = svg?.getBoundingClientRect();
     if (!content || !svg || !stage || stage.width <= 1 || stage.height <= 1) {
-      fitted.current = content;
       setFittedBox(content);
-      setBox(content);
+      shownBox.current = content;
+      setShownBox(content);
       return;
     }
     if (measured.current.of !== content || measured.current.key !== textKey.current) {
       measured.current = { of: content, ink: inkOf(svg, content), key: textKey.current };
     }
-    const frame = fitFrame(centreOf(content), measured.current.ink ?? content, stage, floatingControls(svg), drawerCover(svg));
-    fitted.current = frame;
+    const controls = floatingControls(svg);
+    const cover = sceneCover(svg);
+    const signature = JSON.stringify([stage.width, stage.height, controls, cover]);
+    setLayout((current) => (current?.content === content && current.signature === signature ? current : { content, signature }));
+    const frame = fitFrame(centreOf(content), measured.current.ink ?? content, stage, controls, cover);
     setFittedBox(frame);
-    setBox(frame);
+    shownBox.current = frame;
+    setShownBox(frame);
   }, [content, svgRef]);
 
   const fit = useCallback(() => {
+    manual.current = false;
     textRefits.current = 0;
     place();
   }, [place]);
@@ -325,28 +344,62 @@ export function useFlatView(svgRef: RefObject<SVGSVGElement | null>, content: Vi
   useLayoutEffect(() => {
     const svg = svgRef.current;
     if (!svg || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      if (sameBox(shown.current, fitted.current)) fit();
-    });
+    const refit = (): void => {
+      if (!manual.current) fit();
+    };
+    const observer = new ResizeObserver(refit);
     observer.observe(svg);
-    return () => observer.disconnect();
+    const workspace = svg.closest('.workspace');
+    let caption: Element | null = null;
+    const watchCaption = (): void => {
+      const next = workspace?.querySelector('.step-caption') ?? null;
+      if (next === caption) return;
+      if (caption) observer.unobserve(caption);
+      caption = next;
+      if (caption) observer.observe(caption);
+      refit();
+    };
+    watchCaption();
+    // A caption is outside the SVG and can appear without resizing it. Observe its
+    // lifetime separately; its wrapping and content changes are covered by ResizeObserver.
+    const mutations = workspace && typeof MutationObserver !== 'undefined' ? new MutationObserver(watchCaption) : null;
+    if (workspace) mutations?.observe(workspace, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      mutations?.disconnect();
+    };
   }, [fit, svgRef]);
 
   // Each refit runs inside the layout pass the font change started, so React counts the chain
   // as nested updates and abandons the panel past its limit. The chain is cut well before that,
-  // and the last frame may be a few percent off the fit of the text it ends with.
+  // and the font keeps the last size actually measured when that bound is reached.
   const remeasure = useCallback(
     (key: number) => {
-      if (textKey.current === key) return;
+      if (textKey.current === key) return true;
+      const automatic = !manual.current;
+      if (automatic && textRefits.current >= MAX_TEXT_REFITS) return false;
       textKey.current = key;
-      if (!sameBox(shown.current, fitted.current) || textRefits.current >= MAX_TEXT_REFITS) return;
-      textRefits.current += 1;
-      place();
+      if (automatic) {
+        textRefits.current += 1;
+        place();
+      }
+      return true;
     },
     [place],
   );
 
-  return { box, setBox, fit, fitted: fittedBox, remeasure };
+  const [inkRevision, setInkRevision] = useState(0);
+  const remeasureInk = useCallback(() => {
+    measured.current.of = null;
+    setInkRevision((revision) => revision + 1);
+  }, []);
+  // Label metrics can arrive in the same layout pass as a font refit. Measure
+  // on the next commit, when its finished placement and frame are both in the DOM.
+  useLayoutEffect(() => {
+    if (inkRevision > 0 && !manual.current) place();
+  }, [inkRevision, place]);
+
+  return { box, setBox, fit, fitted: fittedBox, layout, remeasure, remeasureInk };
 }
 
 /**
@@ -422,17 +475,29 @@ export function readableFont(font: number, ratio: number, screenScale: number | 
  * controls. So each change of the font — quantised to a percent, so that the pass settles —
  * measures the drawing again and fits it again, unless the frame was set by hand. The passes feed
  * each other — larger text, a larger frame, a smaller scale, larger text — so both the raise
- * (`MAX_FONT_RAISE`) and the number of refits (`MAX_TEXT_REFITS`) are bounded.
+ * (`MAX_FONT_RAISE`) and the number of refits (`MAX_TEXT_REFITS`) are bounded. At that bound,
+ * keep the last font whose ink was measured, so another Fit restores exactly the same frame.
+ * Changed geometry, available screen space or designed font releases that size for the new layout.
  */
 export function useReadableFont(svgRef: RefObject<SVGSVGElement | null>, view: FlatView, designed: number, ratio: number): number {
   // The scale of the fitted frame, not of the one shown: a fit made after a zoom by hand has to
   // see the same text as the fit before it, or the same drawing would be fitted differently
   // from one press of «вписать» to the next.
   const screenScale = useScreenScale(svgRef, view.fitted);
-  const font = readableFont(designed, ratio, screenScale);
+  const acceptedFont = useRef(designed);
+  const [frozen, setFrozen] = useState<{ font: number; at: object | null; designed: number; ratio: number } | null>(null);
+  const frozenHere = frozen && frozen.at === view.layout && frozen.designed === designed && frozen.ratio === ratio;
+  const candidate = readableFont(designed, ratio, screenScale);
+  // Quantise the rendered font as well as its measurement key. Otherwise a metric
+  // observer can keep refitting slightly different glyphs inside the same key forever.
+  const rounded = Math.exp(Math.ceil(Math.log(candidate) * 100) / 100);
+  const font = frozenHere ? frozen.font : Math.max(designed, Math.min(rounded, designed * MAX_FONT_RAISE));
   const key = font > 0 ? Math.round(Math.log(font) * 100) : 0;
   const { remeasure } = view;
   // The labels are in the layout with the new size by the time this runs, so the measure sees them.
-  useLayoutEffect(() => remeasure(key), [remeasure, key]);
+  useLayoutEffect(() => {
+    if (remeasure(key)) acceptedFont.current = font;
+    else if (!frozenHere) setFrozen({ font: acceptedFont.current, at: view.layout, designed, ratio });
+  }, [remeasure, key, font, frozenHere, view.layout, designed, ratio]);
   return font;
 }

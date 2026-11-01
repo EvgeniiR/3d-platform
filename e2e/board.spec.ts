@@ -1,9 +1,12 @@
-import { type Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { pickRadiusPx } from '../src/input/gesture';
+import { faceSpots, pointCentres } from './helpers';
 import {
-  SPOT,
+  chooseWalkthroughAction,
+  chooseDrawingTool,
+  expectDrawingToolState,
   canvas,
   chooseMethod,
+  closeDisplayMenu,
   displaySwitch,
   expectMethod,
   findPointSpot,
@@ -12,9 +15,15 @@ import {
   nextFrames,
   openCircleForm,
   openFigureEditor,
+  openFigureRoute,
+  openMoreViewSettings,
   openObjectCatalog,
+  openTaskFields,
+  openViewMenu,
+  openWorkPanel,
   openWalkthrough,
   pointDefs,
+  taskFieldToken,
   touchDrag,
   touchFinger,
   touchTap,
@@ -24,6 +33,8 @@ import {
   waitForStoredWork,
   walkthroughEntry,
 } from './helpers';
+import { type Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /**
  * The platform is used from an interactive board and without a keyboard, so exactly that
@@ -38,18 +49,25 @@ async function dragByFinger(page: Page, from: { x: number; y: number }, dx: numb
 }
 
 test.beforeEach(async ({ page }) => {
+  await useCoarsePointer(page);
   await page.goto('/');
   await waitForScene(page);
+  expect(
+    await page.evaluate(() => ({
+      coarse: matchMedia('(pointer: coarse)').matches,
+      noHover: matchMedia('(hover: none)').matches,
+      touch: navigator.maxTouchPoints > 0,
+    })),
+  ).toEqual({ coarse: true, noHover: true, touch: true });
   await openFigureEditor(page);
 });
 
 test('the left column starts as a compact overview', async ({ page }) => {
-  // “Back” is labelled by the place it returns to, so it is taken by its position in the header.
-  await page.locator('.column--left .context-panel__head .btn').first().click();
+  await openFigureRoute(page, 'overview');
   const overview = page.locator('.column--left .figure-overview');
   await expect(page.locator('.column--left [data-figure-route]').first()).toHaveAttribute('data-figure-route', 'overview');
-  // Two cards, the figure and its constructions; the unit is a row under them, and the
-  // tools stay in the rail rather than repeating in a quick-start card.
+  // Figure and construction summaries stay compact; dimensions and the unit belong to
+  // the figure editor, and drawing tools keep their labeled horizontal controls.
   await expect(overview.locator('.overview-card')).toHaveCount(2);
   await expect(overview).toContainText('Объекты и построения');
   await expect(overview).not.toContainText('Быстрый старт');
@@ -60,7 +78,9 @@ test('the left column starts as a compact overview', async ({ page }) => {
   // Ordinary selection is the primary entry to contextual actions.
   await expect(overview).toContainText('Пока ничего не построено');
   await expect(overview).toContainText('выберите точку, ребро или грань на чертеже');
-  await expect(overview.getByRole('combobox', { name: 'Единица длины' })).toBeVisible();
+  await expect(overview.getByRole('combobox', { name: 'Единица длины' })).toHaveCount(0);
+  await overview.getByRole('button', { name: 'Изменить фигуру', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Единица длины' })).toBeVisible();
 });
 
 test('the toggle shows the coordinates at every point', async ({ page }) => {
@@ -80,7 +100,7 @@ test('hovering shows the coordinates in the corner of the scene', async ({ page 
   const readout = page.getByTestId('point-readout');
   await expect(readout).toBeHidden();
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Перенести точку — двигать точки', { exact: true });
   await findPointSpot(page, 'A');
 
   await expect(readout).toContainText('A');
@@ -88,7 +108,7 @@ test('hovering shows the coordinates in the corner of the scene', async ({ page 
 });
 
 test('a point can be grabbed with a finger, and the coordinates stay visible after release', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Перенести точку — двигать точки', { exact: true });
   await page.getByRole('button', { name: 'вверх и вниз' }).click();
 
   const spot = await findPointSpot(page, 'A');
@@ -105,7 +125,7 @@ test('a point can be grabbed with a finger, and the coordinates stay visible aft
 });
 
 test('a finger picks up a vertex even when it misses it by a dozen and a half pixels', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Перенести точку — двигать точки', { exact: true });
   const spot = await findPointSpot(page, 'A');
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('The scene canvas is not drawn');
@@ -121,7 +141,7 @@ test('a finger picks up a vertex even when it misses it by a dozen and a half pi
 });
 
 test('a finger dragged past the canvas edge does not cause an abrupt jump', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Перенести точку — двигать точки', { exact: true });
   const spot = await findPointSpot(page, 'A');
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('The scene canvas is not drawn');
@@ -141,7 +161,7 @@ test('a finger dragged past the canvas edge does not cause an abrupt jump', asyn
 });
 
 test('a finger tap on a face places a point even though the finger trembles', { tag: '@smoke' }, async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await openObjectCatalog(page);
 
   const box = await canvas(page).boundingBox();
@@ -156,7 +176,7 @@ test('a finger tap on a face places a point even though the finger trembles', { 
 });
 
 test('undo and redo work with on-screen buttons', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Перенести точку — двигать точки', { exact: true });
   const undo = page.getByRole('button', { name: 'Отменить' });
   const redo = page.getByRole('button', { name: 'Вернуть' });
   await expect(undo).toBeDisabled();
@@ -190,14 +210,22 @@ test('the first visit and a reload both give a neutral workspace', { tag: '@smok
     else await page.reload();
     await waitForScene(page);
     // The tool is “Select”: a click on the drawing inspects an object, and does not build.
-    await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }), stage).toHaveAttribute('aria-pressed', 'true');
+    await expectDrawingToolState(page, 'Выбрать — выбор объектов', true, { exact: true });
     await expect(page.getByRole('button', { name: 'Пометки', exact: true }), stage).toBeVisible();
     await expect(page.locator('.scene-ink'), stage).toHaveCount(0);
     // Nobody awaits anything from the teacher: neither a pick of task data nor a repair of the figure.
     await expect(page.locator('.capture-bar'), stage).toHaveCount(0);
+    const view = await openViewMenu(page);
+    await openMoreViewSettings(page);
+    for (const label of ['Оси', 'Сетка']) {
+      await expect(view.locator('label.switch').filter({ hasText: label }).locator('input'), stage).not.toBeChecked();
+    }
+    await closeDisplayMenu(page);
     await expect(page.locator('.center-status'), stage).not.toContainText('Ошибка');
     await expect(page.locator('.center-status'), stage).not.toContainText('Вершин');
-    // The left column is an overview, not an editor and not a list.
+    await expect(page.getByRole('tab', { name: 'Построение', exact: true }), stage).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#work-problem'), stage).toBeHidden();
+    // The construction panel opens at its overview.
     await expect(page.locator('.column--left [data-figure-route]').first(), stage).toHaveAttribute('data-figure-route', 'overview');
     // And the solution is not shown before it is asked for.
     await expect(page.locator('.answer__value'), stage).toHaveCount(0);
@@ -205,9 +233,8 @@ test('the first visit and a reload both give a neutral workspace', { tag: '@smok
     await expect(page.locator('.step'), stage).toHaveCount(0);
     await expect(walkthroughEntry(page), stage).toBeDisabled();
     const variants = page.getByRole('button', { name: 'Варианты задачи', exact: true });
-    await expect(variants, stage).toBeVisible();
-    await expect(variants, stage).toBeDisabled();
-    await expect(variants, stage).toHaveAttribute('title', 'Заполните все данные задачи, чтобы подобрать варианты.');
+    await expect(variants, stage).toHaveCount(0);
+    await expect(page.locator('.task-variants .hint'), stage).toHaveCount(0);
   }
 });
 
@@ -221,9 +248,9 @@ test('the first visit and a reload both give a neutral workspace', { tag: '@smok
 
 /** Where a vertex stands on the canvas: the scene answers by itself, in the move mode. */
 async function vertexAt(page: Page, name: string): Promise<{ x: number; y: number }> {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Перенести точку — двигать точки', { exact: true });
   const spot = await findPointSpot(page, name);
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбрать — выбор объектов', { exact: true });
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('The scene canvas is not drawn');
   return { x: box.x + box.width * spot[0], y: box.y + box.height * spot[1] };
@@ -239,11 +266,11 @@ async function vertexAt(page: Page, name: string): Promise<{ x: number; y: numbe
  */
 test('an action over several objects is started and finished by finger alone', async ({ page }) => {
   await useCoarsePointer(page);
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Перенести точку — двигать точки', { exact: true });
   const a = await findPointSpot(page, 'A');
   const b = await findPointSpot(page, 'B');
   const b1 = await findPointSpot(page, 'B1');
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбрать — выбор объектов', { exact: true });
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('Scene canvas has no bounds');
   const at = (one: readonly [number, number], two: readonly [number, number]) => ({
@@ -275,10 +302,22 @@ test('an action over several objects is started and finished by finger alone', a
 
   await tap(at(b, b1));
   // Naming the last object runs the action itself — there is no second press to find.
+  await openWorkPanel(page, 'construction');
   const several = page.locator('.column--left [data-inspects="several"]');
   await expect(several.locator('.several-inspector__objects li')).toHaveCount(2);
   await expect(page.locator('.capture-bar')).toHaveCount(0);
-  await expect(page.locator('.slot__count')).toHaveText(['2/2', '2/2']);
+  await openTaskFields(page);
+  for (const [label, names, prose] of [
+    ['Первая прямая', ['A', 'B'], 'AB'],
+    ['Вторая прямая', ['B', 'B₁'], 'BB₁'],
+  ] as const) {
+    const field = page.locator('.question-field:visible').filter({ has: page.getByText(label, { exact: true }) });
+    await expect(field.locator('.chip')).toHaveCount(names.length);
+    for (const name of names) {
+      await expect(field.getByRole('button', { name: `Убрать точку ${name} из поля «${label}»`, exact: true })).toBeVisible();
+    }
+    await expect(taskFieldToken(page, label)).toHaveText(prose);
+  }
 });
 
 const objectMenu = (page: Page) => page.getByRole('menu', { name: 'Действия с объектом' });
@@ -328,10 +367,25 @@ test('a moved finger rotates the scene and does not open the menu', async ({ pag
 });
 
 test('a menu item chosen by touch takes effect', async ({ page }) => {
-  const box = await canvas(page).boundingBox();
-  if (!box) throw new Error('The scene canvas is not drawn');
-  // The left face, away from the vertices, the edge midpoints and the projections of far edges.
-  const at = { x: box.x + box.width * SPOT.faceFree[0], y: box.y + box.height * SPOT.faceFree[1] };
+  // A finger searches a wider neighbourhood than the mouse used for hover previews.
+  // Choose a real face interior clear of every projected cube edge, including dashed ones.
+  const vertices = await pointCentres(page, ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1']);
+  await chooseDrawingTool(page, 'Поставить точку');
+  const candidates = await faceSpots(page);
+  const box = (await canvas(page).boundingBox())!;
+  const edges = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
+  const clearance = ([x, y]: readonly number[]) => Math.min(...edges.map(([i, j]) => {
+    const [ax, ay] = vertices[i], [bx, by] = vertices[j];
+    const dx = (bx - ax) * box.width, dy = (by - ay) * box.height;
+    const px = (x - ax) * box.width, py = (y - ay) * box.height;
+    const along = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy)));
+    return Math.hypot(px - along * dx, py - along * dy);
+  }));
+  candidates.sort((a, b) => clearance(b) - clearance(a));
+  expect(candidates.length).toBeGreaterThan(0);
+  expect(clearance(candidates[0]), 'the face interior lies outside the finger edge-picking radius').toBeGreaterThan(pickRadiusPx('touch'));
+  const at = { x: box.x + box.width * candidates[0][0], y: box.y + box.height * candidates[0][1] };
+  await chooseDrawingTool(page, 'Выбрать — выбор объектов', { exact: true });
 
   const finger = await touchFinger(page);
   await finger.down(at);
@@ -344,7 +398,7 @@ test('a menu item chosen by touch takes effect', async ({ page }) => {
   await expect(menu).toHaveCount(0);
 
   // The tool did not change, and exactly one point appeared.
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Выбрать — выбор объектов', true, { exact: true });
   await openObjectCatalog(page);
   await expect(pointDefs(page)).toHaveCount(1);
 });
@@ -360,9 +414,9 @@ test('Tasks starts with useful content and resumes the whole prepared board afte
   const title = await firstTask.locator('.library-item__title').innerText();
   await firstTask.tap();
   await expect(page.getByLabel('Название задачи')).toHaveValue('');
-  await dialog.getByRole('button', { name: 'Открыть задачу', exact: true }).tap();
+  await dialog.getByRole('button', { name: 'Открыть копию', exact: true }).tap();
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Выбрать — выбор объектов', true, { exact: true });
   await expect(page.locator('.capture-bar')).toHaveCount(0);
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await expect(page.getByLabel('Название задачи')).toHaveValue('');
@@ -373,11 +427,11 @@ test('Tasks starts with useful content and resumes the whole prepared board afte
   await waitForScene(page);
   await expect(page.getByLabel('Название задачи')).toHaveValue('');
   await expect(page.getByLabel('Название задачи')).toHaveAttribute('placeholder', title);
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Выбрать — выбор объектов', true, { exact: true });
   await expect(page.locator('.capture-bar')).toHaveCount(0);
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await libraryButton(page).tap();
-  await expect(dialog.getByRole('tab', { name: 'Сохранённые задачи', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.getByRole('tab', { name: 'Мои задачи', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(dialog.locator('.current-work')).toContainText(title);
   await dialog.getByRole('button', { name: 'Продолжить работу', exact: true }).tap();
   await expect(dialog).toHaveCount(0);
@@ -396,7 +450,7 @@ test('first welcome, skip, and reload leave the whole board neutral', async ({ p
   await page.reload();
   await waitForScene(page, false);
   await expect(welcome).toHaveCount(0);
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Выбрать — выбор объектов', true, { exact: true });
   await expect(page.locator('.capture-bar')).toHaveCount(0);
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await expect(page.locator('.column--left [data-figure-route]').first()).toHaveAttribute('data-figure-route', 'overview');
@@ -448,7 +502,7 @@ test('circle tools are usable by touch and resume without an active construction
   await expect(pointDefs(page)).toHaveCount(5);
   await expect(page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row')).toHaveCount(4);
   await page.getByRole('button', { name: 'Проекция', exact: true }).tap();
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).tap();
+  await chooseDrawingTool(page, 'Поставить точку', { tap: true });
   const at = await page.getByTestId('projection-circle').evaluate((element) => {
     const ellipse = element as SVGGraphicsElement;
     const attr = (name: string) => Number(ellipse.getAttribute(name));
@@ -464,7 +518,7 @@ test('circle tools are usable by touch and resume without an active construction
   await expect(page.locator('.save-status__detail')).toHaveText('на устройстве');
   await page.reload();
   await waitForScene(page);
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Выбрать — выбор объектов', true, { exact: true });
   await expect(page.locator('.capture-bar')).toHaveCount(0);
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await expect(page.getByTestId('projection-circle')).toHaveCount(1);
@@ -483,9 +537,9 @@ test(
     await libraryButton(page).tap();
     const library = libraryDialog(page);
     await library.getByRole('tab', { name: 'Задачник', exact: true }).tap();
-    await library.getByRole('button', { name: 'Все задачи' }).tap();
+    await library.getByRole('button', { name: 'Готовые задачи', exact: true }).tap();
     await library.locator('.library-item').filter({ hasText: 'Куб: расстояние от A до плоскости BDC₁' }).tap();
-    await library.getByRole('button', { name: 'Открыть задачу', exact: true }).tap();
+    await library.getByRole('button', { name: 'Открыть копию', exact: true }).tap();
     await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute(
       'placeholder',
       'Куб: расстояние от A до плоскости BDC₁',
@@ -507,7 +561,7 @@ test(
     await reopened.getByRole('button', { name: 'Показать ответ', exact: true }).tap();
     await expect(reopened.getByRole('checkbox', { name: 'Следить за ответом', exact: true })).toBeEnabled();
     const methods = reopened.getByRole('group', { name: 'Метод решения', exact: true });
-    const change = reopened.getByRole('button', { name: /^Сменить/ });
+    const change = reopened.getByRole('button', { name: /^Метод решения:/ });
     expect((await change.boundingBox())!.height).toBeGreaterThanOrEqual(40);
     await change.tap();
     for (const row of await reopened.locator('.method-option').all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(40);
@@ -520,7 +574,7 @@ test(
     await expect(reopened.getByRole('button', { name: 'Показать первый шаг', exact: true })).toBeVisible();
     await reopened.getByRole('button', { name: 'Показать первый шаг', exact: true }).tap();
     await expect(reopened.locator('.step')).toHaveCount(1);
-    await reopened.getByRole('button', { name: 'Вернуться к задаче', exact: true }).tap();
+    await chooseWalkthroughAction(page, 'Вернуться к задаче', { exact: true, tap: true });
     await waitForStoredWork(page);
     await page.reload();
     await waitForScene(page);
@@ -528,7 +582,7 @@ test(
     await expect(page.locator('.answer__value')).toHaveCount(0);
     await expect(page.locator('.step')).toHaveCount(0);
     await expect(page.locator('.capture-bar')).toHaveCount(0);
-    await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+    await expectDrawingToolState(page, 'Выбрать — выбор объектов', true, { exact: true });
     const resumed = await openWalkthrough(page, { tap: true });
     await expect(resumed.locator('.step')).toHaveCount(1);
     await expect(resumed.locator('.answer__value')).toHaveCount(0);

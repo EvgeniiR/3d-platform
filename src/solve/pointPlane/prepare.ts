@@ -2,7 +2,7 @@
 import { planeFromPoints } from '../../geometry/section';
 import { immutable, planeId } from '../claim/identity';
 import type { OrdinaryFamilyTask } from '../claim/ordinaryFamily';
-import type { ProofContext, ProofSnapshot, Triple } from '../claim/types';
+import type { Triple } from '../claim/types';
 import { ordinaryPointPlaneInput } from '../planning/pointPlaneInput';
 import { admitOrdinaryDistanceSource, type OrdinaryDistanceSource } from '../planning/ordinaryDistanceSource';
 import type { SolveInput } from '../types';
@@ -22,12 +22,6 @@ export type PointPlanePreparation =
       readonly status: 'outside-framework';
       readonly reason: PointPlaneScopeReason;
       readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
-      readonly pending?: {
-        readonly point: string;
-        readonly plane: string;
-        readonly snapshot: ProofSnapshot;
-        readonly context: ProofContext;
-      };
     }
   | { readonly status: 'invalid-input'; readonly reason: PointPlaneInputReason }
   | { readonly status: 'unsupported-method'; readonly reason: 'pyramid-height-volume' };

@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { templateScene } from '../../test/scenes';
 import { escapeName } from '../../math/format';
+import { findLibraryTask } from '../../tasks/library';
+import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { repeatedCooutputAngle } from '../argumentSelection/repeatedCooutputAngle.testSupport';
 import { captureArgument, reconstructArgument } from '../argumentSelection/reconstruct';
@@ -103,6 +105,66 @@ describe('ordinary semantic publication and retained independent rechecking', ()
     }
     expect(identities[1]).toBe(identities[0]);
   });
+
+  it('prints the checked parallel witness and its plane containment under renaming and plane reordering', () => {
+    for (const renamed of [false, true]) {
+      const original = templateScene('box', { a: '4', b: '3', c: '5' });
+      const scene = renamed ? { ...original, points: original.points.map((point) => ({ ...point, name: `Z${point.name}` })) } : original;
+      for (const plane of [
+        ['D', 'D1', 'C1'],
+        ['C1', 'D1', 'D'],
+      ]) {
+        const input = {
+          ...assembleSolveInput({ scene, taskKind: 'prove-line-plane-parallel', slots: { line: ['A', 'A1'], plane } }),
+          method: 'synthetic' as const,
+        };
+        for (const locale of ['ru', 'en'] as const) {
+          setAppLocale(locale);
+          const result = solve('prove-line-plane-parallel', input);
+          if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked parallelism proof');
+          expect(result.solution.steps).toHaveLength(1);
+          const step = result.solution.steps[0];
+          // The independently checked witness is CC1; the display must not substitute another parallel edge.
+          const names = result.diagnostics.names!;
+          const line = (ids: string[]) => ids.map((id) => escapeName(names[id])).join('');
+          expect(step.lines).toContain(`\\overrightarrow{${line(['A', 'A1'])}}\\parallel \\overrightarrow{${line(['C', 'C1'])}}`);
+          expect(step.lines.some((row) => row.startsWith(`${line(['C', 'C1'])}\\subset`))).toBe(true);
+          expect(step.note).toContain('∥');
+          expect(step.note).toContain('⊂');
+          expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
+          // Preserve the corpus answer independently of the added supporting rows.
+          if (!renamed && plane[0] === 'D') expect(result.solution.answerTex).toBe('AA_{1}\\parallel (DD_{1}C_{1})');
+          if (renamed) expect(step.lines.join(' ')).toContain('Z');
+        }
+      }
+    }
+  });
+
+  it.each([
+    ['school-prism6-long-diagonal-section', 'synthetic'],
+    ['school-tetrahedron-half-edge-height', 'volume'],
+  ] as const)(
+    'preserves metric publication packing through capture and bilingual reconstruction for %s/%s',
+    (id, method) => {
+      const task = findLibraryTask(id)!;
+      if (task.kind !== 'section' && task.kind !== 'distance-point-plane') throw Error('Wrong metric fixture');
+      const input = { ...libraryInput(task).input, method };
+      const result = solve(task.kind, input);
+      if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing metric proof');
+      const captured = captureArgument(task.kind, input, result, createArgumentOperation());
+      if (captured.status !== 'ready') throw Error(captured.reason);
+      const ids = result.solution.steps.map((step) => step.id);
+      for (const locale of ['ru', 'en'] as const) {
+        setAppLocale(locale);
+        const restored = reconstructArgument(task.kind, input, captured.intent, createArgumentOperation());
+        if (restored.status !== 'published') throw Error(restored.reason);
+        expect(restored.solution.steps.map((step) => step.id)).toEqual(ids);
+        expect(restored.solution.answerTex.split('\\approx')[0]).toBe(result.solution.answerTex.split('\\approx')[0]);
+        expect(auditPublishedSolution(restored.solution, restored.diagnostics).gaps).toEqual([]);
+      }
+    },
+    60_000,
+  );
 
   it('retains unmet semantic obligations through selection and uses the existing complete-rival and known-gap fallback policy', () => {
     const { published } = repeatedCooutputAngle();

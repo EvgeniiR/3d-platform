@@ -51,7 +51,7 @@ import {
   type SceneVisibility,
   type Span,
 } from './sceneVisibility';
-import { outwardNormal } from './visible';
+import { outwardNormal, frontFaces } from './visible';
 import { add, centroid, cross, dot, EPS, reject, scale, sub, unit, type Frame, type Pt2, type Vec } from './vec';
 
 /**
@@ -277,7 +277,7 @@ export interface Projection {
   shells: readonly PolyhedronShell[];
   bodyIds: readonly string[];
   /** The polyhedra on points as flat regions: every face, in the drawing's frame, with its fill. */
-  polyhedra: { id: string; faces: Pt2[][]; fill: number | undefined }[];
+  polyhedra: { id: string; faces: { ids: string[]; at: Pt2[]; front: boolean; depth: number }[]; fill: number | undefined }[];
   /** The index of the base face in `faces`, if the drawing is built relative to a face. */
   baseFace: number | null;
   /** The radius of the sphere around the figure in space — the scene's own measure of size, from which cue marks are capped. */
@@ -537,11 +537,19 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
     solids,
     shells,
     bodyIds,
-    polyhedra: shells.map((shell) => ({
-      id: shell.id,
-      faces: shell.faces.map((face) => face.corners.map(flat)),
-      fill: shell.fill,
-    })),
+    polyhedra: shells.map((shell) => {
+      const front = frontFaces(shell.faces, shell.centre, { kind: 'parallel', direction: view });
+      return {
+        id: shell.id,
+        faces: shell.faces.map((face, index) => ({
+          ids: [...face.ids],
+          at: face.corners.map(flat),
+          front: front[index],
+          depth: dot(sub(centroid(face.corners), frame.origin), view),
+        })),
+        fill: shell.fill,
+      };
+    }),
     baseFace: setup.baseFace,
     radius: boxRadius(
       figureBox(
@@ -851,7 +859,7 @@ export function flatToSpace(projection: Projection, at: Pt2): Vec {
 }
 
 /** Whether a point lies inside a face — computed in the face's own plane. */
-function insideFace(face: ProjectedFace, at: Vec): boolean {
+function insideFace(face: Pick<ProjectedFace, 'normal' | 'corners'>, at: Vec): boolean {
   const normal = face.normal;
   if (!normal || face.corners.length < 3) return false;
   const ex = unit(reject(sub(face.corners[1], face.corners[0]), normal));
@@ -891,6 +899,24 @@ export function hitAt(projection: Projection, at: Pt2): { ids: string[]; at: Vec
   }
 
   return best ? { ids: best.ids, at: best.at } : null;
+}
+
+/** Secondary bodies occupy their own displayed layer; ray depth chooses a face inside that layer. */
+export function polyhedronFaceHitAt(projection: Projection, at: Pt2): { id: string; ids: string[]; depth: number } | null {
+  const from = flatToSpace(projection, at);
+  let best: { id: string; ids: string[]; depth: number } | null = null;
+  for (const body of projection.shells)
+    for (const face of body.faces) {
+      const normal = outwardNormal(face.corners, body.centre);
+      if (!normal) continue;
+      const slope = dot(projection.view, normal);
+      if (slope >= -EPS) continue;
+      const depth = dot(sub(face.corners[0], from), normal) / slope;
+      const hit = add(from, scale(projection.view, depth));
+      if ((!best || depth < best.depth) && insideFace({ normal, corners: face.corners }, hit))
+        best = { id: body.id, ids: [...face.ids], depth };
+    }
+  return best;
 }
 
 /**

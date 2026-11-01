@@ -29,7 +29,7 @@ export const LIBRARY_LEVELS: { id: LibraryLevel; label: string }[] = [
   { id: 'exam', label: tr('Повышенный уровень') },
 ];
 /**
- * The taskbook's collections, in the order the rail shows them. A task without a stored
+ * The taskbook's collections, in the order the collection filter shows them. A task without a stored
  * `collection` belongs to `core` (D-021: the document holds a code, not a language-bound
  * label — the label is chosen here, at display time).
  */

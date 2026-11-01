@@ -143,6 +143,7 @@ export interface ScenePanelProps {
   onHoverPoint: (id: string | null) => void;
   onPickSegment: (ids: [string, string], at: [number, number, number], additive: boolean, polyhedronId?: string) => void;
   onPickPolyhedron: (id: string, additive: boolean) => void;
+  onPickPolyhedronFace?: (id: string, ids: string[], additive: boolean) => void;
   onPickCircle: (id: string, at: [number, number, number], additive: boolean) => void;
   onPickSection: (id: string, additive: boolean) => void;
   onPickFace: (ids: string[], hit: FacePickHit, additive: boolean) => void;
@@ -191,7 +192,7 @@ const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
   pan: [],
   // A section is selected, not built upon: it appears here and nowhere else. Its outline
   // takes a click like a line; its fill competes with the faces below by depth.
-  select: ['point', 'segment', 'circle', 'section', 'polyhedron', 'body', 'face'],
+  select: ['point', 'segment', 'circle', 'section', 'polyhedron-face', 'polyhedron', 'body', 'face'],
   // Existing points and straight lines keep priority at shared locations. A circle
   // contour precedes the face beneath it, including beyond the face polygon.
   points: ['point', 'segment', 'circle', 'face', 'body'],
@@ -265,6 +266,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       onPickCircle: (id, at, additive) => latest.current.onPickCircle(id, at, additive),
       onPickSection: (id, additive) => latest.current.onPickSection(id, additive),
       onPickPolyhedron: (id, additive) => latest.current.onPickPolyhedron(id, additive),
+      onPickPolyhedronFace: (id, ids, additive) => latest.current.onPickPolyhedronFace?.(id, ids, additive),
       onPickFace: (ids, hit, additive) => latest.current.onPickFace(ids, hit, additive),
       onPickBody: (id, hit, additive) => latest.current.onPickBody(id, hit, additive),
       onPickNothing: () => latest.current.onPickNothing(),

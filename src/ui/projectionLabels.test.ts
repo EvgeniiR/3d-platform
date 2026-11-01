@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { FlatLabelMetric } from './flatLabelMetrics';
 import type { Pt2 } from '../geometry/vec';
 import type { Box } from '../scene/labelPlacement';
-import { boxAround, labelBox, layoutProjectionLabels, type ProjectionLabel } from './projectionLabels';
+import { boxAround, labelBox, layoutProjectionLabels, uniqueFlatMarks, type ProjectionLabel } from './projectionLabels';
 
 /**
  * The words of the detached drawing, laid out as the panel lays them: a name up and to the right
@@ -79,7 +80,7 @@ function square(side: number, font: number, mark: number, origin: Pt2 = [0, 0]) 
 function laid(labels: readonly ProjectionLabel[], obstacles: readonly Box[], font: number) {
   const placed = layoutProjectionLabels(labels, obstacles, font);
   const result = labels.map((label) => moved(label, placed.get(label.id)!));
-  return { result, boxes: result.map(labelBox) };
+  return { result, boxes: result.map((label) => labelBox(label)) };
 }
 
 function expectClear(labels: readonly ProjectionLabel[], obstacles: readonly Box[], font: number, where: string): void {
@@ -95,10 +96,95 @@ function expectClear(labels: readonly ProjectionLabel[], obstacles: readonly Box
 }
 
 describe('the words of the projection', () => {
+  it('merges coincident copies on folds without merging cut copies or distinct points', () => {
+    for (const scale of [0.001, 0.1, 1, 1000]) {
+      for (const drift of [-1e-14, 0, 1e-14]) {
+        const marks = [
+          { id: 'S', at: [0, 0] as Pt2 },
+          { id: 'S', at: [drift * scale, -drift * scale] as Pt2 },
+          { id: 'S', at: [scale, 0] as Pt2 },
+          { id: 'another', at: [0, 0] as Pt2 },
+        ];
+        expect(uniqueFlatMarks(marks)).toEqual([marks[0], marks[2], marks[3]]);
+      }
+    }
+  });
+
+  it('places every caption when the normal local search is completely occupied', () => {
+    for (const font of [0.01, 0.2, 1]) {
+      for (const count of [10, 40, 80]) {
+        const labels: ProjectionLabel[] = Array.from({ length: count }, (_, index) => ({
+          id: `crowded-${index}`,
+          text: 'B₁D₁ = 4√2',
+          at: [0, 0],
+          size: font,
+          anchor: 'middle',
+        }));
+        const obstacles = [
+          boxAround([
+            [-font * 50, -font * 50],
+            [font * 50, font * 50],
+          ]),
+        ];
+        expectClear(labels, obstacles, font, `${count} captions, font ${font}`);
+      }
+    }
+  });
+
+  it('keeps every label clear in the captured tall-pyramid layout across font sizes', () => {
+    // Actual default anchors from the tall a=2, h=4 pyramid, including the coincident face
+    // copies that exhausted the original finite search. Deduplication is a separate contract.
+    const input: readonly [string, number, number, 'start' | 'middle'][] = [
+      ['A', 4.071236166328, -2.243650631615, 'start'],
+      ['A', 4.071236166328, -2.243650631615, 'start'],
+      ['A', 4.071236166328, -2.243650631615, 'start'],
+      ['B', 6.014886797943, -2.715055152406, 'start'],
+      ['B', 2.761779164131, -3.755378900649, 'start'],
+      ['B', 2.761779164131, -3.755378900649, 'start'],
+      ['C', 6.486291318734, -0.771404520791, 'start'],
+      ['C', 0.90526012546, -4.499245191761, 'start'],
+      ['C', 4.071236166328, 1.643650631615, 'start'],
+      ['D', 4.542640687119, -0.3, 'start'],
+      ['D', 4.542640687119, -0.3, 'start'],
+      ['D', 4.542640687119, -0.3, 'start'],
+      ['S', 0.3, -0.3, 'start'],
+      ['S', 0.3, -0.3, 'start'],
+      ['S', 0.3, -0.3, 'start'],
+      ['S', 0.3, -0.3, 'start'],
+      ['M', 5.278763742531, -1.507527576203, 'start'],
+      ['N', 5.043061482136, -2.479352892011, 'start'],
+      ['N', 3.41650766523, -2.999514766132, 'start'],
+      ['2', 5.214466002927, -0.235702260396, 'middle'],
+      ['2', 5.950589058339, -1.443229836599, 'middle'],
+      ['2', 4.743061482136, -2.179352892011, 'middle'],
+      ['2', 4.006938426724, -0.971825315808, 'middle'],
+      ['2', 3.11650766523, -2.699514766132, 'middle'],
+      ['3√2', 1.230889582065, -1.727689450325, 'middle'],
+      ['3√2', 1.885618083164, -0.971825315808, 'middle'],
+      ['3√2', 2.12132034356, 0.0, 'middle'],
+      ['2', 1.533519644796, -3.827312046205, 'middle'],
+      ['3√2', 0.30263006273, -2.099622595881, 'middle'],
+      ['2', 4.006938426724, 0.971825315808, 'middle'],
+      ['3√2', 1.885618083164, 0.971825315808, 'middle'],
+      ['√17', 1.558253832615, -1.349757383066, 'middle'],
+    ];
+    for (const font of [0.2, 0.4, 0.8, 1, 1.2]) {
+      const labels = input.map(([text, x, y, anchor], index): ProjectionLabel => ({
+        id: `pyramid-${index}`,
+        text,
+        anchor,
+        size: font * (anchor === 'start' ? 1 : 0.72),
+        at: anchor === 'start' ? [x - 0.3 + font * 0.3, y + 0.3 - font * 0.3] : [x, y],
+      }));
+      const obstacles = input.filter((row) => row[3] === 'start').map(([, x, y]) => boxAround([[x - 0.3, y + 0.3]], font * 0.26));
+      expectClear(labels, obstacles, font, `tall pyramid font ${font}`);
+    }
+  });
+
   it('stay where the drawing puts them when nothing is in their way', () => {
     const font = 0.3;
     const labels: ProjectionLabel[] = [
-      { id: 'name', text: 'A', at: [1 + font * 0.34, 1 - font * 0.34], size: font, anchor: 'start' },
+      { id: 'name', text: 'A', at: [1 + font * 0.6, 1 - font * 0.6], size: font, anchor: 'start' },
       {
         id: 'length',
         text: '4',
@@ -112,8 +198,81 @@ describe('the words of the projection', () => {
       },
     ];
     const placed = layoutProjectionLabels(labels, [boxAround([[1, 1]], font * 0.26)], font);
-    expect(placed.get('name')).toEqual([1 + font * 0.34, 1 - font * 0.34]);
+    expect(placed.get('name')).toEqual([1 + font * 0.6, 1 - font * 0.6]);
     expect(placed.get('length')).toEqual([5, 5]);
+  });
+
+  it('uses the actual mixed-notation glyph bounds and rejects metrics for changed text or font', () => {
+    for (const font of [0.08, 0.2, 0.4, 0.8]) {
+      const labels: ProjectionLabel[] = [
+        { id: 'side', text: 'B₁D₁', at: [0, 0], size: font, anchor: 'middle' },
+        { id: 'angle', text: '∠B₁AD₁', at: [0, -font], size: font, anchor: 'middle' },
+      ];
+      const metrics = new Map<string, FlatLabelMetric>(
+        labels.map((label) => [
+          label.id,
+          {
+            text: label.text,
+            size: font,
+            box: { left: -font * 2.5, top: -font * 1.1, width: font * 5, height: font * 1.6 },
+          },
+        ]),
+      );
+      const placed = layoutProjectionLabels(labels, [], font, metrics);
+      const boxes = labels.map((label) => labelBox({ ...label, at: placed.get(label.id)! }, metrics));
+      expect(overlap(boxes[0], boxes[1])).toBe(false);
+      expect(labelBox(labels[0], metrics).height).toBeCloseTo(font * 1.6);
+      expect(labelBox({ ...labels[0], text: 'changed' }, metrics)).toEqual(labelBox({ ...labels[0], text: 'changed' }));
+      expect(labelBox({ ...labels[0], size: font * 2 }, metrics)).toEqual(labelBox({ ...labels[0], size: font * 2 }));
+    }
+  });
+
+  it('keeps the same relative layout at every geometry scale', () => {
+    const base = square(4, 0.4, 0.25);
+    const reference = layoutProjectionLabels(base.labels, base.obstacles, 0.4);
+    for (const scale of [0.001, 0.03, 1, 30, 1000]) {
+      const labels = base.labels.map((label): ProjectionLabel => ({
+        ...label,
+        size: label.size * scale,
+        at: [label.at[0] * scale, label.at[1] * scale],
+        along: label.along?.map((point) => [point[0] * scale, point[1] * scale]) as ProjectionLabel['along'],
+      }));
+      const obstacles = base.obstacles.map((box) => ({
+        left: box.left * scale,
+        top: box.top * scale,
+        width: box.width * scale,
+        height: box.height * scale,
+      }));
+      const placed = layoutProjectionLabels(labels, obstacles, 0.4 * scale);
+      for (const label of labels) {
+        expect(placed.get(label.id)![0] / scale).toBeCloseTo(reference.get(label.id)![0], 10);
+        expect(placed.get(label.id)![1] / scale).toBeCloseTo(reference.get(label.id)![1], 10);
+      }
+      expectClear(labels, obstacles, 0.4 * scale, `scale ${scale}`);
+    }
+  });
+
+  it('separates crowded apex names, exact lengths and movable solution cues', () => {
+    for (const font of [0.08, 0.2, 0.4, 0.8]) {
+      for (let angle = 0; angle < Math.PI * 2; angle += Math.PI / 12) {
+        const along: readonly [Pt2, Pt2] = [
+          [-Math.cos(angle), -Math.sin(angle)],
+          [Math.cos(angle), Math.sin(angle)],
+        ];
+        const labels: ProjectionLabel[] = [
+          { id: 'apex', text: 'S', at: [font * 0.3, -font * 0.3], size: font, anchor: 'start' },
+          ...['3√2', '4', '√17', 'AD₁'].map((text, i): ProjectionLabel => ({
+            id: `word-${i}`,
+            text,
+            at: [0, font * i * 0.15],
+            size: font * 0.9,
+            anchor: 'middle',
+            along,
+          })),
+        ];
+        expectClear(labels, [boxAround([[0, 0]], font * 0.26)], font, `apex font ${font}, angle ${angle}`);
+      }
+    }
   });
 
   it('keep a cube corner’s height off its right-angle mark, whatever the size of the letters and the mark', () => {

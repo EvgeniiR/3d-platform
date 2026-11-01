@@ -1,6 +1,8 @@
-import { type Page } from '@playwright/test';
-import { expect, test } from './fixtures';
 import {
+  chooseDrawingTool,
+  chooseWalkthroughAction,
+  drawingTools,
+  openTaskFields,
   canvas,
   chooseTaughtValue,
   libraryDialog,
@@ -13,6 +15,8 @@ import {
   waitForScene,
   waitForStoredWork,
 } from './helpers';
+import { type Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { buildSection, expectCardFits, targetPoint } from './practiceRoute';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
@@ -35,9 +39,7 @@ async function chooseFigure(page: Page, touch = false) {
 async function drawDiagonal(page: Page, touch = false) {
   await chooseFigure(page, touch);
   await expectCardFits(page);
-  const draw = page.locator('.tool[aria-label^="Построить отрезок"]');
-  if (touch) await draw.tap();
-  else await draw.click();
+  await chooseDrawingTool(page, /^Построить отрезок/, { tap: touch });
   await targetPoint(page, touch, 'p:A');
   await expect(page.locator('.practice-callout')).toContainText('Первый конец отмечен');
   await targetPoint(page, touch, 'p:B1');
@@ -53,10 +55,10 @@ async function openLibraryTask(page: Page, touch = false): Promise<{ title: stri
   const kind = (await card.locator('.tasks-eyebrow').innerText()).split('·')[0].trim();
   if (touch) await card.tap();
   else await card.click();
-  await expect(library(page).locator('.practice-window-note')).toContainText('Нажмите «Открыть задачу»');
+  await expect(library(page).locator('.practice-window-note')).toContainText('Нажмите «Открыть копию»');
   // One cue at a time: the marked cards give way to the ring on the action.
   await expect(library(page).locator('.tasks-browser__list')).not.toHaveClass(/practice-region/);
-  await click(page, 'Открыть задачу', touch);
+  await click(page, 'Открыть копию', touch);
   await expect(guide(page)).toHaveAttribute('data-phase', '19');
   return { title, kind };
 }
@@ -229,6 +231,7 @@ for (const width of [1280, 1920]) {
     await expect(page.locator('.practice-target,.practice-unavailable,.practice-point-target')).toHaveCount(0);
     await expect(page.locator('.column--right')).toHaveCount(1);
     await expect(page.getByLabel('Название задачи')).toHaveAttribute('placeholder', chosen.title);
+    await openTaskFields(page);
     await expect(page.getByLabel('Что найти').locator('option:checked')).toHaveText(chosen.kind);
     await click(page, 'Вид');
     await openMoreViewSettings(page);
@@ -276,9 +279,9 @@ test('the coach replaces unrelated task controls and keeps the actual drawing ac
   await chooseFigure(page);
   await expect(page.locator('.column--right')).toHaveCount(0);
   await expect(page.getByText('Формула и метод', { exact: true })).toHaveCount(0);
-  const pointTool = page.locator('.tool[aria-label^="Поставить точку"]');
+  const pointTool = (await drawingTools(page)).locator('.tool[aria-label^="Поставить точку"]');
   await expect(pointTool).toHaveAttribute('inert', '');
-  await page.locator('.tool[aria-label^="Построить отрезок"]').click();
+  await chooseDrawingTool(page, /^Построить отрезок/);
   await targetPoint(page);
   await expect(page.locator('.practice-callout')).toContainText('Первый конец отмечен');
   await click(page, 'Справка');
@@ -321,8 +324,7 @@ test('a step offering a list marks the one option it accepts and clears the mark
   );
   await template.selectOption('box');
   await expect(page.locator('option[data-practice-wanted]')).toHaveCount(0);
-  const draw = page.locator('.tool[aria-label^="Построить отрезок"]');
-  await draw.click();
+  await chooseDrawingTool(page, /^Построить отрезок/);
   await targetPoint(page);
   await targetPoint(page);
   await buildSection(page);
@@ -366,19 +368,20 @@ test('the taskbook chapter opens ready exercises and keeps its detours closed', 
   await expect(page.locator('.practice-callout')).toHaveCount(0);
   await expect(page.locator('.practice-window-note')).toHaveCount(1);
   await expect(library(page).locator('.tasks-tabs > button[aria-selected="true"]')).toHaveText('Задачник');
-  await expect(library(page).locator('.tasks-rail__item[aria-current="true"]')).toContainText('Все задачи');
+  await expect(library(page).locator('.tasks-source button[aria-pressed="true"]')).toContainText('Готовые задачи');
   await expect(library(page).locator('.tasks-tabs > button[aria-selected="true"]')).not.toHaveAttribute('inert', '');
   for (const away of [
     '.tasks-tabs > button[aria-selected="false"]',
-    '.tasks-rail__item:not([aria-current="true"])',
+    '.tasks-source button[aria-pressed="false"]',
     '.tasks-footer button',
+    '.modal__header-actions button',
   ]) {
     const closed = library(page).locator(away);
     expect(await closed.count()).toBeGreaterThan(0);
     for (const control of await closed.all()) await expect(control).toHaveAttribute('inert', '');
   }
   // Closing the collection without a choice returns the chapter to its own opening action.
-  await library(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await library(page).getByRole('button', { name: 'К чертежу', exact: true }).click();
   await expect(page.locator('.practice-callout')).toHaveAttribute('data-subaction', '18:library:');
   await expect(page.locator('.practice-callout')).toContainText('Нажмите «Библиотека»');
   await expect(opener).toHaveClass(/practice-target/);
@@ -391,6 +394,7 @@ test('the taskbook chapter opens ready exercises and keeps its detours closed', 
   await expect(page.locator('.column--right')).toHaveCount(1);
   await click(page, 'Продолжить работу с этой задачей');
   await expect(page.getByLabel('Название задачи')).toHaveAttribute('placeholder', chosen.title);
+  await openTaskFields(page);
   await expect(page.getByLabel('Что найти').locator('option:checked')).toHaveText(chosen.kind);
 });
 test('a teacher with work of their own can take the chosen exercise through the ordinary question', async ({ page }) => {
@@ -418,12 +422,13 @@ test('a teacher with work of their own can take the chosen exercise through the 
   await click(page, 'Взять эту задачу в работу');
   await page.getByRole('dialog', { name: 'Открыть другую задачу?' }).getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(page.getByLabel('Название задачи')).toHaveAttribute('placeholder', chosen.title);
+  await openTaskFields(page);
   await expect(page.getByLabel('Что найти').locator('option:checked')).toHaveText(chosen.kind);
   // The replaced lesson waits where the platform's own dialog promised it would.
   await click(page, 'Библиотека');
   const library = libraryDialog(page);
-  await library.getByRole('tab', { name: 'Сохранённые задачи', exact: true }).click();
-  await library.getByRole('tab', { name: /Восстановление/ }).click();
+  await library.getByRole('tab', { name: 'Мои задачи', exact: true }).click();
+  await library.getByRole('tab', { name: /^Недавние замены/ }).click();
   await expect(library.locator('.scenes-section')).toContainText('Урок до знакомства');
 });
 test('completion action keeps every word inside its compact button', async ({ page }) => {
@@ -529,6 +534,17 @@ test.describe('coarse touch interface practice', () => {
     // The lesson's own list belongs to the step that teaches a value; no step, no list.
     await expect(page.locator('.taught-select')).toHaveCount(0);
   });
+  test('named object choices keep the section lesson on its actual construction steps', async ({ page }) => {
+    await useCoarsePointer(page);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await start(page);
+    await drawDiagonal(page, true);
+    // Exercise the explicit alternative even when a verified ring is available.
+    // Endpoints and the second line of the intersection still use native ring-centre taps.
+    await buildSection(page, true, 'name');
+    await expect(guide(page)).toHaveAttribute('data-phase', '10');
+    await expect(page.locator('.capture-bar')).toHaveCount(0);
+  });
   /**
    * The defect this replaces: a system-drawn list carries neither the colour of an option
    * nor a legible refusal, so on a tablet the taught value was unmarked and the values the
@@ -606,7 +622,7 @@ test.describe('coarse touch interface practice', () => {
     await useCoarsePointer(page);
     await start(page);
     await chooseFigure(page, true);
-    await page.locator('.tool[aria-label^="Построить отрезок"]').tap();
+    await chooseDrawingTool(page, /^Построить отрезок/, { tap: true });
     const view = canvas(page);
     const box = (await view.boundingBox())!;
     for (const pending of [false, true]) {
@@ -723,7 +739,7 @@ test('completion reference routes keep the finished example ready for ordinary w
   }
   await click(page, 'Продолжить работу с этой задачей');
   await expect(page.locator('.practice-target,.practice-unavailable')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Задача', exact: true })).toBeEnabled();
+  await expect(page.getByRole('tab', { name: 'Задача', exact: true })).toBeEnabled();
 });
 
 test('the lesson ends inside the solution walkthrough, which stays open with its answer', async ({ page }) => {
@@ -750,7 +766,7 @@ test('the lesson ends inside the solution walkthrough, which stays open with its
   await expect(strip.getByRole('button', { name: 'Начать заново' })).toBeVisible();
   // The solution is still free to be read, left and entered again.
   await click(page, '‹ Шаг назад');
-  await click(page, 'Вернуться к задаче');
+  await chooseWalkthroughAction(page, 'Вернуться к задаче', { exact: true });
   await expect(walkthrough).toHaveCount(0);
   await click(page, 'Разбор решения');
   await expect(walkthrough).toBeVisible();

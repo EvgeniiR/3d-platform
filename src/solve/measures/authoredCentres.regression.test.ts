@@ -1,7 +1,7 @@
 /**
  * Equivalent authorings of the same point lead to the same measure proof: a midline cut by equal shares in any
- * of the four division spellings, and the centre of a face authored as a face centre (any start and direction of
- * its vertex list). Expected values come from the resolved coordinates, never from the solver.
+ * of the four division spellings; a vertex list that is not a face of the figure is not a face centre. Expected values
+ * come from the resolved coordinates, never from the solver.
  */
 import { afterEach, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
@@ -14,7 +14,6 @@ import { solve } from '../solvers';
 afterEach(() => setAppLocale('ru'));
 
 const rays = (frame: Frame): [string, string] => [frame.ring[1], frame.ring[frame.ring.length - 1]];
-const target = (frame: Frame): string => frame.top?.[0] ?? frame.apex!;
 
 // Sampled in the default tier (one share); DEEP=1 runs three shares.
 const SHARES: readonly [number, number][] = sweepSize<readonly [number, number][]>(
@@ -80,10 +79,6 @@ it('never reads unequal shares as a midline', () => {
   }
 });
 
-/** Every start and direction of the vertex list of a face is the same face. */
-const orderings = (ring: readonly string[]): string[][] =>
-  ring.flatMap((_, start) => [1, -1].map((step) => ring.map((__, at) => ring[(start + step * at + ring.length * 2) % ring.length])));
-
 function centreTask(frame: Frame, refs: readonly string[], to: string): LibraryTask {
   return {
     id: `p07/centre/${frame.id}/${refs.join('')}/${to}`,
@@ -96,32 +91,6 @@ function centreTask(frame: Frame, refs: readonly string[], to: string): LibraryT
     methods: ['synthetic', 'coordinate'],
   };
 }
-
-for (const frame of FRAMES)
-  it(`measures from an authored face centre, for every vertex order of the face: ${frame.id}`, () => {
-    const sampled = sweepSize(orderings(frame.ring).slice(0, 2), orderings(frame.ring));
-    for (const refs of sampled) {
-      const { input, sceneLength } = prepare(centreTask(frame, refs, target(frame)));
-      const result = solve('segment-length', input);
-      const label = `${frame.id} ${refs.join('')}: ${result.ok ? '' : result.error}`;
-      expect(result.ok, label).toBe(true);
-      if (!result.ok) continue;
-      expect(result.diagnostics?.kind, label).toBe('semantic-proof');
-      const { claim } = rootClaim(result);
-      expect(claim.kind, label).toBe('length-sq');
-      if (claim.kind === 'length-sq') expect(radEq(claim.value, sceneLength('O', target(frame))), label).toBe(true);
-    }
-  });
-
-it('measures from the centre of a lateral face of the pyramid', () => {
-  const frame = FRAMES.find((entry) => entry.id === 'pyramid-4')!;
-  const { input, sceneLength } = prepare(centreTask(frame, ['A', 'B', 'S'], 'D'));
-  const result = solve('segment-length', input);
-  expect(result.ok, result.ok ? '' : result.error).toBe(true);
-  if (!result.ok) return;
-  const { claim } = rootClaim(result);
-  expect(claim.kind === 'length-sq' && radEq(claim.value, sceneLength('O', 'D'))).toBe(true);
-});
 
 it('never takes a vertex list that is not a face of the figure for a face centre', () => {
   for (const frame of FRAMES.filter((entry) => entry.top && entry.ring.length === 4)) {

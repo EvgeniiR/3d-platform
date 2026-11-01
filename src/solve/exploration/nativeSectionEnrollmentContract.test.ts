@@ -52,6 +52,8 @@ it('covers fresh admitted native-box rule roles with the registered school actio
     const premises = descriptor.inputs.map((claim) => nativeSectionGoal(read.view.snapshot, claim));
     expect(premises.every(Boolean), descriptor.binding.kind).toBe(true);
     for (const selected of descriptor.outputs) {
+      // The closed vocabulary describes the shape rule for rectangles only; the provider declines other shapes (`requireNative`).
+      if (descriptor.binding.kind === 'section.shape' && descriptor.binding.property !== 'rectangle') continue;
       const target = nativeSectionGoal(read.view.snapshot, selected);
       const action = nativeSectionTheoremAction(read.view.snapshot, descriptor.binding, selected, descriptor.inputs);
       expect(target, descriptor.binding.kind + '/' + selected.kind).toBeDefined();

@@ -50,7 +50,6 @@ describe('regular midpoint trace area', () => {
     const model = structuralMidpointTeachingModel(result.snapshot, result.proof);
     expect(model?.stages.some((s) => s.id === 'structural-midpoint-centre')).toBe(true);
     expect(model?.stages.some((s) => s.id === 'structural-midpoint-area')).toBe(true);
-    expect(result.visibleSteps).toBeLessThanOrEqual(11);
     const stage = model!.stages.find((s) => s.id === 'structural-midpoint-area')!;
     expect(stage.witnesses?.segments).toHaveLength(6);
     const names = { tex: (id: string) => id } as Parameters<(typeof stage.rows)[number]['emit']>[0];

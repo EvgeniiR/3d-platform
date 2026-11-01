@@ -55,10 +55,10 @@ describe('authored task collection', () => {
     );
     for (const step of result.solution.steps) {
       expect(step.lines.length).toBeGreaterThan(0);
-      // Formulas must contain no Cyrillic: the KaTeX fonts do not have it.
-      for (const line of step.lines) expect(line).not.toMatch(/[А-Яа-яЁё]/);
+      // A formula contains no Cyrillic outside a \text group: the math fonts of KaTeX do not have it, its text font does.
+      for (const line of step.lines) expect(line.replace(/\\text\{[^{}]*\}/g, '')).not.toMatch(/[А-Яа-яЁё]/);
     }
-    expect(result.solution.answerTex).not.toMatch(/[А-Яа-яЁё]/);
+    expect(result.solution.answerTex.replace(/\\text\{[^{}]*\}/g, '')).not.toMatch(/[А-Яа-яЁё]/);
 
     if (task.expected) {
       // Qualitative decisions are independent of certificate notation and traversal order.

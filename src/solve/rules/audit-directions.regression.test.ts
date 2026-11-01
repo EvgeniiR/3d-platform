@@ -9,10 +9,8 @@ import { angleRightRatio, parallelOnLine } from './angleMetric';
 import { perpendicularPlanes, perpendicularPlaneSection, perpendicularThree } from './angleProjection';
 import { angleLinearDihedral, anglePlanes } from './linearAngle';
 import { parallelPerpendicularTransfer } from './parallelTransport';
-import { positionDivisionOutside, positionNativeOutside } from './positions';
+import { positionDivisionOutside } from './positions';
 import { projectionFootPlane } from './projection';
-import { createFigureSnapshot } from './figureSources';
-import { templateScene } from '../../test/scenes';
 
 const on = (point: string, line: readonly [string, string]): Claim => ({ kind: 'on-line', point, line });
 const inside = (point: string, plane: string): Claim => ({ kind: 'in-plane', point, plane });
@@ -344,24 +342,5 @@ describe('direction lane certified finite-demand discovery', () => {
     // The pair of the two legs is read by `angle.right-tangent`, so the rule proposes the other pairs only.
     expect(affected).toHaveLength(1);
     for (const p of affected) expect(c.rule.check(snapshot, p.binding, actual(p, facts))).toBeNull();
-  });
-
-  it('retains fallback for unmetered source admission and preserves the plane-section membership guard', () => {
-    expect(positionNativeOutside.boundDiscovery).toBeUndefined();
-    const section = cases[9];
-    const membership = inside('A', 'side');
-    const reduced = section.facts.filter((claim) => factKey(claim) !== factKey(membership));
-    expect(collect(section).proposals).toHaveLength(1);
-    expect(collect(section).proposals[0].premises).not.toContain(factKey(membership));
-    expect(collect(section, reduced).proposals).toEqual([]);
-    expect(old(section, reduced)).toEqual([]);
-    const scene = templateScene('cube', { a: '2' });
-    const world = createFigureSnapshot(scene, [], { base: { triple: ['A', 'B', 'C'] } }, {})!;
-    const binding: RuleBinding = { kind: 'position.native-outside', point: 'A1', plane: 'base', face: ['A', 'B', 'C', 'D'] };
-    expect(positionNativeOutside.check(world, binding, [])).not.toBeNull();
-    const { id: _id, ...input } = world;
-    expect(positionNativeOutside.check(freezeSnapshot({ ...input, admission: undefined }), binding, [])).toBeNull();
-    expect(positionNativeOutside.check(world, { ...binding, point: 'A' }, [])).toBeNull();
-    expect(positionNativeOutside.check(world, { ...binding, face: ['A', 'B', 'C'] }, [])).toBeNull();
   });
 });

@@ -16,8 +16,6 @@ import { MEASURE_RULES } from './registry';
 import type { Scene } from '../../model/types';
 import type { MeasureKind } from './types';
 import type { RuleRegistry } from '../claim/types';
-import * as sourcePrograms from '../planning/metricSourcePrerequisites';
-import * as sourceDomains from '../planning/structure/metricSourceCapabilities';
 afterEach(() => vi.restoreAllMocks());
 function prepare(scene: Scene, kind: MeasureKind, points: string[]) {
   vi.spyOn(strategies, 'planMeasure').mockReturnValue([]);
@@ -32,9 +30,6 @@ function prepare(scene: Scene, kind: MeasureKind, points: string[]) {
     ),
   );
   if (task.status !== 'ready') throw Error(task.reason);
-  expect(task.plans).toHaveLength(1);
-  expect(task.plans[0].goalGraph!.seeds).toEqual([]);
-  expect(task.generation?.some((stage) => stage.id === 'metric-source-domain')).toBe(true);
   return task;
 }
 it.each([
@@ -75,7 +70,7 @@ it.each([['triangle-area', ['A', 'B', 'O'], '3']] as [MeasureKind, string[], str
     if (result.status !== 'proved') throw Error(result.status);
     expect(result.value.squared).toEqual(parseExact(squared));
     for (const rule of ['regular.centre', 'regular.radius'])
-      expect(task.plans[0].goalGraph!.alternatives.some((row) => row.binding.kind === rule)).toBe(true);
+      expect(result.proof.applications.some((app) => app.rule === rule)).toBe(true);
     expect(result.proof.applications.some((app) => app.outputs.some((claim) => claim.kind === 'division' && claim.point === 'O'))).toBe(
       true,
     );
@@ -120,27 +115,6 @@ it('keeps a checked missing-leg continuation when inverse-dimension producers ar
       goalPolicy: measureGoalPolicy(result.snapshot, task.question),
     }).ok,
   ).toBe(true);
-});
-it.each(['domain', 'catalogue'] as const)('keeps %s interruption separate from final graph enumeration', (phase) => {
-  if (phase === 'domain') {
-    const original = sourceDomains.metricSourceCapabilities;
-    vi.spyOn(sourceDomains, 'metricSourceCapabilities').mockImplementation((snapshot) => original(snapshot, { work: 0 }));
-  } else {
-    const original = sourcePrograms.metricSourcePrerequisites;
-    vi.spyOn(sourcePrograms, 'metricSourcePrerequisites').mockImplementationOnce((snapshot, context, rules, _limits, normals) =>
-      original(snapshot, context, rules, { work: 0, outputs: 0 }, normals),
-    );
-  }
-  const task = prepare(templateScene('box', { definition: 'space-diagonal', a: '3', b: '4', spaceDiagonal: '13' }), 'triangle-area', [
-    'A',
-    'B',
-    'C1',
-  ]);
-  expect(task.generation).toContainEqual(expect.objectContaining({ id: `metric-source-${phase}`, capHit: true }));
-  expect(task.plans[0].goalGraph!.enumeration).toBe('complete');
-  const result = solvePreparedMeasure(task);
-  expect(result.status).not.toBe('proved');
-  expect('solution' in result).toBe(false);
 });
 it('does not promote coordinate-normal observations when the original perpendicularity checkers refuse', () => {
   const task = prepare(templateScene('prism', { n: '6', a: '2', h: '5' }), 'tetrahedron-volume', ['A', 'B', 'D', 'A1']);

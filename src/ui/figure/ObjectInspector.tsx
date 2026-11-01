@@ -3,6 +3,7 @@ import { tr } from '../../i18n/messages';
 
 import { type ReactNode, useMemo, useState } from 'react';
 import { axialSectionOf, transverseSectionOf } from '../../app/sectionConstructions';
+import { hideableRef, namedByStatement } from '../../app/visibility';
 import { pointName } from '../../model/sceneNames';
 import type { Measurement } from '../../model/measures';
 import { Callout, Explanation, useExplanation } from '../atoms';
@@ -11,19 +12,20 @@ import type { SceneObjectSelection } from '../../app/selection';
 import { actionGroup, describeSelection, objectActions, runObjectAction, type ObjectAction } from '../../app/objectActions';
 import { catalogGroups, selectionKindLine } from '../../app/catalogGroups';
 import type { FigurePanelProps } from './types';
-import { ContextPanelHeader, MeasureReveal } from './panelParts';
-import { ObjectActionButtons, AppearanceDisclosure, ACTION_GROUP_ORDER } from './ActionButtons';
+import { ContextPanelHeader, InspectorMeasurementContext } from './panelParts';
+import { ObjectActionButtons, AppearanceBlock, ACTION_GROUP_ORDER, inspectorActionGroup } from './ActionButtons';
 import { inspectEdge, inspectSegment } from './LineInspectors';
 import { inspectSection } from './SectionInspector';
 import type { InspectorContext } from './inspectorContext';
 import { inspectPoint } from './PointInspector';
-import { inspectFace, inspectCircle, inspectPolyhedron, inspectBody } from './ShapeInspectors';
+import { inspectFace, inspectPolyhedronFace, inspectCircle, inspectPolyhedron, inspectBody } from './ShapeInspectors';
 
 export function ObjectInspector(
   props: FigurePanelProps & {
     selection: SceneObjectSelection;
     backLabel: string;
     onBack: () => void;
+    navigation?: ReactNode;
   },
 ): ReactNode {
   const { state, selection, backLabel, onBack, dispatch } = props;
@@ -66,21 +68,28 @@ export function ObjectInspector(
     }
     runObjectAction(action.effect, dispatch, action.repeatable);
   };
-  // Group presentation by mathematical result; the context menu keeps the original action order.
-  const main = (
-    <ObjectActionButtons
-      grouped
-      taughtAction={props.taughtAction}
-      actions={actions.filter((action) => (ACTION_GROUP_ORDER as readonly string[]).includes(actionGroup(action)))}
-      armedActionId={props.collectingActionId}
-      onRun={run}
-    />
+  // Frequent constructions precede appearance; the remaining groups follow it.
+  const mainAction = (action: ObjectAction): boolean => inspectorActionGroup(action) === 'construct';
+  const actionButtons = (items: readonly ObjectAction[]): ReactNode => (
+    <ObjectActionButtons grouped taughtAction={props.taughtAction} actions={items} armedActionId={props.collectingActionId} onRun={run} />
+  );
+  const main = actionButtons(actions.filter(mainAction));
+  const furtherActions = actionButtons(
+    actions.filter((action) => !mainAction(action) && (ACTION_GROUP_ORDER as readonly string[]).includes(actionGroup(action))),
   );
   const appearanceActions = actions.filter((action) => actionGroup(action) === 'appearance');
-  const appearance = (style?: ReactNode): ReactNode => (
-    <AppearanceDisclosure actions={appearanceActions} armedActionId={props.collectingActionId} onRun={run}>
+  const hideable = hideableRef(scene, selection);
+  const forcedVisible = Boolean(hideable && selection.kind !== 'section' && namedByStatement(state, hideable));
+  const appearance = (style?: ReactNode, secondary?: ReactNode): ReactNode => (
+    <AppearanceBlock
+      forcedVisible={forcedVisible}
+      secondary={secondary}
+      actions={appearanceActions}
+      armedActionId={props.collectingActionId}
+      onRun={run}
+    >
       {style}
-    </AppearanceDisclosure>
+    </AppearanceBlock>
   );
   const removalActions = actions.filter((action) => actionGroup(action) === 'remove');
   const removals =
@@ -157,16 +166,16 @@ export function ObjectInspector(
         backLabel={backLabel}
         onBack={onBack}
         focusTitle
+        navigation={props.navigation}
         help={helpShown ? help : undefined}
         subtitle={selection.kind === 'section' ? undefined : kindLine}
-        extra={
-          measure.length > 0 || reserveMeasureSlot ? <MeasureReveal measurements={measure} reserveWhenEmpty={reserveMeasureSlot} /> : null
-        }
       />
-      <div className="object-inspector__body">
-        {helpShown ? <Explanation explanation={help}>{objectNote ? <p className="hint">{objectNote}</p> : null}</Explanation> : null}
-        {body}
-      </div>
+      <InspectorMeasurementContext value={{ measurements: measure, reserveWhenEmpty: reserveMeasureSlot }}>
+        <div className="object-inspector__body">
+          {helpShown ? <Explanation explanation={help}>{objectNote ? <p className="hint">{objectNote}</p> : null}</Explanation> : null}
+          {body}
+        </div>
+      </InspectorMeasurementContext>
     </div>
   );
 
@@ -174,6 +183,7 @@ export function ObjectInspector(
     props,
     scene,
     main,
+    furtherActions,
     appearance,
     removals,
     title,
@@ -189,6 +199,8 @@ export function ObjectInspector(
       return inspectSegment(ctx, selection);
     case 'point':
       return inspectPoint(ctx, selection);
+    case 'polyhedron-face':
+      return inspectPolyhedronFace(ctx, selection);
     case 'face':
       return inspectFace(ctx, selection);
     case 'circle':

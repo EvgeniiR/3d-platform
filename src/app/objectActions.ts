@@ -1,5 +1,6 @@
 import { planSectionPolyhedra } from './sectionPolyhedra';
 import { tr } from '../i18n/messages';
+import { polyhedronFaceName } from './polyhedronFaces';
 /**
  * What can be done to the object the teacher has in front of them.
  *
@@ -60,8 +61,9 @@ import { sameProjectionBase, type ProjectionBase } from '../geometry/project';
 import type { FigureFace } from '../model/figure';
 import type { EdgeStyleOverride, PointDef, Scene, SceneBody } from '../model/types';
 import type { ScenePickHit } from '../scene/renderFigure';
-import { getTaskSpec, slotFilled, slotIds } from '../solve/types';
+import { getTaskSpec, slotIds } from '../solve/types';
 import type { StatementReference } from './document';
+import { questionFieldFilled } from './taskReadiness';
 import { fillSlotActions, slotAcceptsReference } from './slotFill';
 import { operandKind, type OperandKind, type SceneObjectSelection } from './selection';
 import { edgeLine, lineLabel, lineNoun, MISSING_LINE_NOUN, type LineFacts } from './segmentNames';
@@ -310,6 +312,10 @@ export function selectionDescription(
       const line = edgeLine(selection.pointIds, edgeStyleOf(scene, selection.key));
       return { label: lineLabel(scene, line), gender: lineNoun(line).gender };
     }
+    case 'polyhedron-face': {
+      const label = polyhedronFaceName(scene, selection);
+      return label ? { label, gender: 'feminine' } : null;
+    }
     case 'face': {
       const face = findFace(faces, selection.ids);
       if (!face) return null;
@@ -441,6 +447,17 @@ function listObjectActions(context: ObjectActionContext, selection: SceneObjectS
         return segmentActions(context, selection.id, place);
       case 'edge':
         return edgeActions(scene, selection.key, selection.pointIds, place);
+      case 'polyhedron-face':
+        if (!scene.polyhedra.some((body) => body.id === selection.polyhedronId)) return [];
+        return [
+          {
+            id: 'polyhedron-face-parent',
+            group: 'view',
+            label: tr('Свойства многогранника'),
+            effect: { kind: 'select', selection: { kind: 'polyhedron', id: selection.polyhedronId } },
+            menu: true,
+          },
+        ];
       case 'face':
         return faceActions(context, selection.ids, place);
       case 'circle':
@@ -1499,7 +1516,7 @@ function statementActions(state: AppState, selection: SceneObjectSelection): Obj
   const reference = statementReferenceFor(selection);
   if (!reference) return [];
   const open = getTaskSpec(state.taskKind).slots.filter(
-    (slot) => slotAcceptsReference(slot, reference) && !slotFilled(slot, state.slots[slot.key]),
+    (slot) => slotAcceptsReference(slot, reference) && !questionFieldFilled(state, slot),
   );
   const waitingFirst = [...open.filter((slot) => slot.key === state.activeSlot), ...open.filter((slot) => slot.key !== state.activeSlot)];
   return waitingFirst.flatMap((slot) => {
@@ -1542,6 +1559,7 @@ function statementReferenceFor(selection: SceneObjectSelection): StatementRefere
       return { kind: 'polyhedron', polyhedronId: selection.id };
     case 'circle':
     case 'section':
+    case 'polyhedron-face':
       return null;
   }
 }

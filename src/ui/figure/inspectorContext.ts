@@ -12,14 +12,16 @@ export interface InspectorContext {
   scene: Scene;
   /** The grouped action buttons of the selected object. */
   main: ReactNode;
-  /** The appearance disclosure around what is passed in (the palette, the arrow). */
-  appearance: (style?: ReactNode) => ReactNode;
+  /** The less frequent construction, task and view groups precede appearance. */
+  furtherActions: ReactNode;
+  /** The visible appearance block with the palette and optional line direction. */
+  appearance: (style?: ReactNode, secondary?: ReactNode) => ReactNode;
   /** The destructive actions, or nothing. */
   removals: ReactNode;
   title: string;
   nameOf: (id: string) => string;
   positionOf: (id: string) => V3 | null;
-  /** The panel around a body: header, confirmation, the "?" and the measurements under the name. */
+  /** The panel around a body: header, confirmation, the "?" and the guarded measurements after mathematical commands. */
   shell: (heading: string, body: ReactNode, measure?: readonly Measurement[], reserveMeasureSlot?: boolean) => ReactNode;
   /** What an object that vanished from the scene shows. */
   unavailable: ReactNode;

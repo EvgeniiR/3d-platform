@@ -801,8 +801,10 @@ export function Popover({
   wide = false,
   placement = 'above',
   practiceTarget,
+  size = 'sm',
 }: {
   label: ReactNode;
+  size?: 'sm' | 'md';
   title?: string;
   children: ReactNode;
   closeRequested?: boolean;
@@ -871,10 +873,27 @@ export function Popover({
 
   useEffect(() => {
     if (!closeRequested) return;
-    if (host.current?.contains(document.activeElement) || panel.current?.contains(document.activeElement))
+    if (
+      !host.current?.closest('[hidden], [inert]') &&
+      (host.current?.contains(document.activeElement) || panel.current?.contains(document.activeElement))
+    )
       host.current?.querySelector<HTMLButtonElement>('.popover__button')?.focus();
     setOpen(false);
   }, [closeRequested]);
+
+  useLayoutEffect(() => {
+    if (!open || !host.current) return;
+    const owner = host.current;
+    const dismissUnavailable = () => {
+      if (owner.closest('[hidden], [inert]')) setOpen(false);
+    };
+    dismissUnavailable();
+    const observer = new MutationObserver(dismissUnavailable);
+    for (let ancestor: HTMLElement | null = owner; ancestor; ancestor = ancestor.parentElement) {
+      observer.observe(ancestor, { attributes: true, attributeFilter: ['hidden', 'inert'] });
+    }
+    return () => observer.disconnect();
+  }, [open]);
 
   useLayoutEffect(() => {
     if (!open) return undefined;
@@ -967,7 +986,7 @@ export function Popover({
     <div className="popover" ref={host}>
       <button
         type="button"
-        className={`btn hit-target btn--sm popover__button${open ? ' is-active' : ''}`}
+        className={`btn hit-target${size === 'sm' ? ' btn--sm' : ''} popover__button${open ? ' is-active' : ''}`}
         data-practice-target={practiceTarget}
         onClick={(event) => {
           keyboardEntry.current = !open && event.detail === 0;

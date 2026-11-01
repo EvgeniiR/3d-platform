@@ -12,6 +12,7 @@ import { Callout, Segmented } from '../atoms';
 import type { SceneObjectSelection } from '../../app/selection';
 import { defaultEdgeArrowEnd, edgeLine, lineHeading, lineLabel, lineNoun, type LineFacts } from '../../app/segmentNames';
 import { ObjectStyleEditor } from './ObjectStyleEditor';
+import { PanelDisclosure } from './panelParts';
 import type { InspectorContext } from './inspectorContext';
 
 /**
@@ -54,23 +55,24 @@ function VectorChoice({
   onChange: (arrow: boolean) => void;
 }): ReactNode {
   return (
-    <div className="segment-inspector__field">
-      <span className="segment-inspector__label">{tr('Вектор')}</span>
-      <Segmented
-        value={arrow ? 'arrow' : 'none'}
-        onChange={(value) => {
-          if ((value === 'arrow') !== arrow) onChange(value === 'arrow');
-        }}
-        options={[
-          { value: 'none', label: straight },
-          { value: 'arrow', label: tr('Вектор {{0}} → {{1}}', [from, to]) },
-        ]}
-      />
-      {/* The same sentence «Продолжить прямую» carries the other way round. A press that
+    <PanelDisclosure title={tr('Вектор')}>
+      <div className="segment-inspector__field">
+        <Segmented
+          value={arrow ? 'arrow' : 'none'}
+          onChange={(value) => {
+            if ((value === 'arrow') !== arrow) onChange(value === 'arrow');
+          }}
+          options={[
+            { value: 'none', label: straight },
+            { value: 'arrow', label: tr('Вектор {{0}} → {{1}}', [from, to]) },
+          ]}
+        />
+        {/* The same sentence «Продолжить прямую» carries the other way round. A press that
           takes the dashes away has to say so before it is pressed: points may be standing
           on them, and the button's own left half is named «Прямая AC» until it is. */}
-      {extended && !arrow ? <p className="hint hint--tight">{tr('Стрелка снимет продолжение: вектор за свой конец не идёт.')}</p> : null}
-    </div>
+        {extended && !arrow ? <p className="hint hint--tight">{tr('Стрелка снимет продолжение: вектор за свой конец не идёт.')}</p> : null}
+      </div>
+    </PanelDisclosure>
   );
 }
 
@@ -82,6 +84,7 @@ function SegmentInspector({
   actions,
   appearance,
   dangerActions,
+  furtherActions,
   dispatch,
 }: {
   segment: Segment;
@@ -90,10 +93,11 @@ function SegmentInspector({
   nameOf: (id: string) => string;
   /** The segment's ordinary actions; `objectActions` decides what they are. */
   actions: ReactNode;
-  /** The appearance disclosure around what is passed in: the palette and the arrow. */
-  appearance: (style: ReactNode) => ReactNode;
+  /** The visible appearance section with the palette and the arrow. */
+  appearance: (style: ReactNode, secondary?: ReactNode) => ReactNode;
   /** Destructive actions: here too they stand last. */
   dangerActions: ReactNode;
+  furtherActions: ReactNode;
   dispatch: (action: Action) => void;
 }): ReactNode {
   return (
@@ -107,22 +111,22 @@ function SegmentInspector({
           a visible result, and the same thing under the right button, on a drawn line and
           on an edge alike. What stays is what a single press cannot say: the palette, a
           choice among many, and the direction of the arrow. */}
+      {furtherActions}
       {appearance(
         <ObjectStyleEditor
           current={segment.color ?? 'default'}
           label={lineLabel(scene, segment)}
           colorOf={(color) => segmentColor(segment.kind, color)}
           onColor={(color) => dispatch({ type: 'set-segment-color', id: segment.id, color })}
-        >
-          <VectorChoice
-            straight={lineHeading(scene, { ...segment, arrow: false })}
-            from={nameOf(segment.a)}
-            to={nameOf(segment.b)}
-            arrow={Boolean(segment.arrow)}
-            extended={Boolean(segment.extend)}
-            onChange={() => dispatch({ type: 'toggle-segment-arrow', id: segment.id })}
-          />
-        </ObjectStyleEditor>,
+        />,
+        <VectorChoice
+          straight={lineHeading(scene, { ...segment, arrow: false })}
+          from={nameOf(segment.a)}
+          to={nameOf(segment.b)}
+          arrow={Boolean(segment.arrow)}
+          extended={Boolean(segment.extend)}
+          onChange={() => dispatch({ type: 'toggle-segment-arrow', id: segment.id })}
+        />,
       )}
 
       <div className="segment-inspector__actions">
@@ -137,7 +141,7 @@ function SegmentInspector({
 }
 
 export function inspectEdge(ctx: InspectorContext, selection: Extract<SceneObjectSelection, { kind: 'edge' }>): ReactNode {
-  const { props, scene, main, appearance, title, shell, nameOf, positionOf, unavailable } = ctx;
+  const { props, scene, main, furtherActions, appearance, title, shell, nameOf, positionOf, unavailable } = ctx;
   const { state, dispatch } = props;
   const [a, b] = faceRefsForDisplay(scene, selection.pointIds);
   if (!props.edges.has(selection.key)) return unavailable;
@@ -164,22 +168,22 @@ export function inspectEdge(ctx: InspectorContext, selection: Extract<SceneObjec
       {/* Thickness and the continuation moved into the actions: one gesture with a
             visible result. What stays here is what a single press cannot say — the
             palette, a choice among many, and the direction of the arrow. */}
+      {furtherActions}
       {appearance(
         <ObjectStyleEditor
           current={style?.color ?? 'default'}
           label={lineLabel(scene, line)}
           colorOf={(color) => segmentColor('edge', color)}
           onColor={(color) => dispatch({ type: 'set-edge-color', key: selection.key, color })}
-        >
-          <VectorChoice
-            straight={lineHeading(scene, { ...line, arrow: false })}
-            from={nameOf(tail)}
-            to={nameOf(head)}
-            arrow={Boolean(line.arrow)}
-            extended={Boolean(line.extend)}
-            onChange={(arrow) => dispatch({ type: 'set-edge-arrow', key: selection.key, to: arrow ? head : null })}
-          />
-        </ObjectStyleEditor>,
+        />,
+        <VectorChoice
+          straight={lineHeading(scene, { ...line, arrow: false })}
+          from={nameOf(tail)}
+          to={nameOf(head)}
+          arrow={Boolean(line.arrow)}
+          extended={Boolean(line.extend)}
+          onChange={(arrow) => dispatch({ type: 'set-edge-arrow', key: selection.key, to: arrow ? head : null })}
+        />,
       )}
     </>,
     from && to ? segmentMeasures(from, to, state.scale) : [],
@@ -187,7 +191,7 @@ export function inspectEdge(ctx: InspectorContext, selection: Extract<SceneObjec
 }
 
 export function inspectSegment(ctx: InspectorContext, selection: Extract<SceneObjectSelection, { kind: 'segment' }>): ReactNode {
-  const { scene, main, appearance, removals, title, shell, nameOf, positionOf, unavailable } = ctx;
+  const { scene, main, furtherActions, appearance, removals, title, shell, nameOf, positionOf, unavailable } = ctx;
   const { props } = ctx;
   const { state, dispatch } = props;
   const segment = scene.segments.find((candidate) => candidate.id === selection.id);
@@ -202,6 +206,7 @@ export function inspectSegment(ctx: InspectorContext, selection: Extract<SceneOb
       nameOf={nameOf}
       actions={main}
       appearance={appearance}
+      furtherActions={furtherActions}
       dangerActions={removals}
       dispatch={dispatch}
     />,

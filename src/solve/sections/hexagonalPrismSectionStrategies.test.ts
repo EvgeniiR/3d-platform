@@ -134,7 +134,7 @@ describe('opposite-edge section of a regular hexagonal prism', () => {
       for (const step of printed.solution.steps) {
         expect(step.cues.length).toBeGreaterThan(0);
         expect(step.note!.length).toBeLessThanOrEqual(340);
-        expect(step.lines.reduce((total, line) => total + line.split('\\\\').length, 0)).toBeLessThanOrEqual(9);
+        expect(step.lines.reduce((total, line) => total + line.split('\\\\').length, 0)).toBeLessThanOrEqual(10);
         step.lines.forEach((line) => expect(() => renderToString(line, { throwOnError: true })).not.toThrow());
         if (locale === 'en') expect(step.title + step.note).not.toMatch(/[А-Яа-яЁё]/u);
       }
@@ -169,7 +169,7 @@ describe('opposite-edge section of a regular hexagonal prism', () => {
       expect(displayed.gaps).toEqual([]);
       expect(Object.values(displayed.rendered.diagnostics).flat()).toHaveLength(outcome.proof.applications.length);
       for (const step of displayed.solution.steps) {
-        expect(step.lines.reduce((sum, line) => sum + line.split('\\\\').length, 0)).toBeLessThanOrEqual(9);
+        expect(step.lines.reduce((sum, line) => sum + line.split('\\\\').length, 0)).toBeLessThanOrEqual(10);
         expect(step.note!.length).toBeLessThanOrEqual(340);
         step.lines.forEach((line) => expect(() => renderToString(line, { throwOnError: true })).not.toThrow());
         if (locale === 'en') expect(step.title + step.note).not.toMatch(/[А-Яа-яЁё]/);

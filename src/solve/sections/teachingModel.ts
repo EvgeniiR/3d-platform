@@ -13,7 +13,7 @@ import { radToTex, rootValue } from '../../math/format';
 import { RAD_ONE, radAdd, radDiv, radEq, radSquare, radSqrt, radSub, type Rad } from '../../math/rad';
 import { colonDivisorTex, quotientSubstitutionTex } from '../helpers';
 import { factKey } from '../claim/identity';
-import { buildRenderPlan } from '../claim/render';
+import { buildRenderPlan, semanticApplicationOrder } from '../claim/render';
 import { SECTION_RULES } from './registry';
 import type { Application, Claim, LineRef, ProofSnapshot, RenderBlock, ReplayedProof, RuleBinding } from '../claim/types';
 import { sectionCapability } from '../rules/sectionSources';
@@ -755,7 +755,7 @@ export function sectionTeachingModel(snapshot: ProofSnapshot, proof: ReplayedPro
   const root = proof.applications.find((a) => a.id === proof.root.app);
   if (root?.rule !== 'section.area-goal' || snapshot.id !== proof.snapshot) return null;
   try {
-    proof = { ...proof, applications: [...proof.applications].sort((a, b) => a.id.localeCompare(b.id)) };
+    proof = { ...proof, applications: [...proof.applications].sort(semanticApplicationOrder(snapshot, proof)) };
     const model =
       nativeSectionTeachingModel(snapshot, proof) ??
       prismAreaTeachingModel(snapshot, proof) ??

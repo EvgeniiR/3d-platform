@@ -2,12 +2,13 @@ import { variantSetPayloadSize } from './classVariantDocument';
 import { argumentSelectionKey } from '../solve/argumentSelection/codec';
 import { changeLocale, type AppLocale } from '../i18n/locale';
 import { tr } from '../i18n/messages';
-/** Assembly of the platform: three columns, shared state, autosave. */
+/** Assembly of the persistent drawing, work panel, shared state and autosave. */
 
 import { createPortal } from 'react-dom';
 import {
   practiceAllows,
   practiceListChoice,
+  practiceNamedChoice,
   practicePickAllowed,
   practiceStep,
   practiceTargetKey,
@@ -47,9 +48,10 @@ import { ScenePanel, type SceneController, type SceneReport } from '../ui/SceneP
 import { NotesToolbar, type NotesController } from '../ui/SceneInk';
 import { EMPTY_INK_SESSION, type InkSession } from '../ui/sceneInk';
 import { TaskPanel } from '../ui/TaskPanel';
+import { stepProgress } from '../ui/stepProgress';
 import { StepCaption, WalkthroughCard } from '../ui/Walkthrough';
 import { ToolRail } from '../ui/ToolRail';
-import { Button, Segmented } from '../ui/atoms';
+import { Button, Segmented, Switch } from '../ui/atoms';
 import { canRedo, canUndo, createInitialState, reducer, toDocumentState } from './store';
 import { mayShowWelcome } from './welcomeEntry';
 import { departScope } from './sessionHandoff';
@@ -66,7 +68,8 @@ import { useObjectInteraction } from './useObjectInteraction';
 import { useSelectionState } from './useSelectionState';
 import { useSketchSelection } from './useSketchSelection';
 import { useWorkspaceKeys } from './useWorkspaceKeys';
-import { useShellLayout } from './useShellLayout';
+import { isAuthoringField, isQuestionOperandAction } from './workspaceIntent';
+import { useShellLayout, type WorkPanelTab } from './useShellLayout';
 import { useStatementPick } from './useStatementPick';
 import { useUsageTelemetry } from './useUsageTelemetry';
 import { useDocumentSession, type AdoptedDocument, type PersistenceModal } from './useDocumentSession';
@@ -82,7 +85,7 @@ import type { ClassVariantsSet } from './document';
 import { accountPersistenceScope, type PersistenceScope } from './repository';
 import { useAuth, type AuthState } from '../auth/useAuth';
 import { type OperandKind, selectionMeasure } from './selection';
-import { runObjectAction, type ObjectActionContext } from './objectActions';
+import { describeSelection, runObjectAction, type ObjectActionContext } from './objectActions';
 import { collectingAction } from './multiObjectActions';
 import { selectionContextStatus } from './contextStatus';
 import { solveBodiesOf } from '../tasks/taskSolveInput';
@@ -98,6 +101,9 @@ import { ExplorationCard } from '../ui/exploration/ExplorationCard';
 import { ExplorationRemote } from '../ui/exploration/ExplorationRemote';
 import { explorationCues, explorationNowText, explorationStepCues } from '../ui/exploration/presentation';
 import { StatementView } from '../ui/StatementEditor';
+import { SelectionProperties } from '../ui/SelectionProperties';
+import { WorkPanelTabs } from '../ui/WorkPanelTabs';
+import '../ui/workspaceShell.css';
 import { statementParts } from '../tasks/statement';
 import { useProjectionModel } from './workspaceView/useProjectionModel';
 import { useCues } from './workspaceView/useCues';
@@ -460,19 +466,19 @@ function ScopedApp({
     setLeftOpen,
     rightOpen,
     setRightOpen,
-    drawerOpenedByPress,
-    setDrawerOpenedByPress,
+    panelTab,
+    panelOpen,
+    openPanel,
+    workPanelRef,
+    solutionToggleRef,
     taskPanelWidth,
     leftColumnRef,
     rightColumnRef,
     drawingHeaderRef,
     leftToggleRef,
     rightToggleRef,
-    leftStubRef,
     rightStubRef,
     showLeftColumn,
-    toggleLeftPanel,
-    toggleRightPanel,
     foldColumnsForExplanation,
   } = useShellLayout({
     hydrated,
@@ -514,6 +520,12 @@ function ScopedApp({
    * everybody: the card words the answer, the panel lights the button it names, the
    * drawing rings the object, and the same answer decides which press the drawing takes.
    */
+  useEffect(() => {
+    if (state.mode === 'select') return;
+    setCollectingActionId(null);
+    cancelStatementScenePick();
+    if (state.activeSlot !== null) dispatch({ type: 'set-active-slot', key: null });
+  }, [state.mode]);
   const lessonWait = practice ? practiceWait(state, lessonStep, { chosen: selectedObjects, collecting: collectingActionId }) : null;
   // An answer to a wrong press belongs to the press, and to nothing after it: the moment
   // the lesson wants something else, the card goes back to saying what that is.
@@ -612,7 +624,7 @@ function ScopedApp({
   // Which work the draft is written for: the document, not only its revision — see `workKey`.
 
   useEffect(() => {
-    if (!state.message || state.message.lasting) return undefined;
+    if (!state.message || state.message.lasting || state.message.questionCapture !== undefined) return undefined;
     const timer = setTimeout(() => dispatch({ type: 'set-message', message: null }), 4000);
     return () => clearTimeout(timer);
   }, [state.message]);
@@ -923,11 +935,17 @@ function ScopedApp({
    */
   const removalNotice = state.message?.undo && canUndo(state) && !sceneReport.unfolded && !sceneReport.freeze ? state.message : null;
 
-  const taskPanelHint = (action: string): string =>
-    rightOpen ? `${action} ${isolatedPanels ? tr('в панели «Задача»') : tr('в правой колонке')}` : tr('«Задача» → {{0}}', [action]);
+  const taskPanelHint = (action: string): string => (rightOpen ? `${action} ${tr('в панели «Задача»')}` : tr('«Задача» → {{0}}', [action]));
   // The card and the step remote read only the exact current explanation.
-  const cardShown = state.walkthrough === 'card';
-  const stepRemoteShown = state.walkthrough === 'collapsed';
+  const cardShown = state.walkthrough !== null;
+  const solutionVisible = panelOpen && panelTab === 'solution';
+  const stepRemoteShown = state.walkthrough !== null && !solutionVisible;
+  const explanationStep = readSolution
+    ? stepProgress(
+        state,
+        readSolution.steps.map((step) => step.id),
+      ).focus
+    : -1;
   // The step caption stands over the figure's bottom edge, so the automatic frame reserves
   // room for it (`sceneCover`): the key changes when it appears, goes or names another step,
   // whose title may wrap differently.
@@ -1017,6 +1035,7 @@ function ScopedApp({
     selectFlatObject,
     startCollecting,
     finishCollecting,
+    nameCollectedObject,
     clearSelectionOnMiss,
     openContextMenu,
     runMenuAction,
@@ -1070,11 +1089,32 @@ function ScopedApp({
     saveBlocked: persistenceModal !== null,
   });
 
+  const cancelIncompatibleCapture = (): void => {
+    setCollectingActionId(null);
+    cancelStatementScenePick();
+    if (state.activeSlot !== null) dispatch({ type: 'set-active-slot', key: null });
+  };
+  const navigatePanel = (tab: WorkPanelTab): void => {
+    if (tab === 'solution') {
+      setCollectingActionId(null);
+      cancelStatementScenePick();
+      if (state.activeSlot !== null) dispatch({ type: 'set-active-slot', key: null });
+    }
+    openPanel(tab);
+  };
+  const problemDispatch = (action: Parameters<typeof dispatch>[0]): void => {
+    if (isQuestionOperandAction(action)) {
+      setCollectingActionId(null);
+      cancelStatementScenePick();
+    } else if (action.type !== 'set-message') cancelIncompatibleCapture();
+    dispatch(action);
+  };
+
   const inspectNameConflict = (id: string): void => {
     setCollectingActionId(null);
     setSelectedObjects([{ kind: 'point', id }]);
     if (focusView === 'sketch') dispatch({ type: 'set-presentation', key: 'centerView', value: 'figure' });
-    showLeftColumn(true);
+    showLeftColumn(false);
   };
 
   /**
@@ -1084,11 +1124,11 @@ function ScopedApp({
    * the solver refuses is refused where the teacher pressed (the problem column shows the
    * reason, as for any refusal) and the walkthrough only ever opens over a solution. Entering
    * leaves nothing half done on the drawing — a started request, a waiting field, a chosen
-   * object, an open menu — puts the construction column away to its stub (the whole tool rail
-   * stays; nothing in the walkthrough is read-only) and remembers whether it was open.
+   * object, an open menu — and opens Solution beside the editable drawing.
    */
   const openWalkthrough = (): void => {
     if (savedProgress.restoring) return;
+    navigatePanel('solution');
     if (state.walkthrough === null) prepareExplanation();
   };
   const prepareExplanationSurface = (): void => {
@@ -1099,7 +1139,6 @@ function ScopedApp({
     abandonSketchRelationPick();
     setCollectingActionId(null);
     setHoveredObject(null);
-    setFigureRoute('overview');
     setContextMenu(null);
     foldColumnsForExplanation();
     cancelStatementScenePick();
@@ -1415,352 +1454,544 @@ function ScopedApp({
         className={[
           'workspace',
           practice ? 'workspace--practice' : '',
-          practice && (compactShell || lessonTaskColumn) ? 'workspace--practice-row' : '',
-          leftOpen ? 'workspace--panel-left' : 'workspace--left-closed',
-          rightOpen ? 'workspace--panel-right' : 'workspace--right-closed',
-          state.walkthrough !== null ? 'workspace--walkthrough' : '',
-          state.walkthrough !== null || explorationOpen ? 'workspace--explanation' : '',
-          explorationOpen ? 'workspace--exploration' : '',
-          state.walkthrough === 'collapsed' ? 'workspace--walkthrough-collapsed' : '',
-          state.walkthrough === 'collapsed' || (explorationOpen && explorationCollapsed) ? 'workspace--explanation-collapsed' : '',
+          practice ? 'workspace--practice-row' : '',
+          'workspace--single-panel',
+          panelOpen ? 'workspace--work-open' : 'workspace--work-closed',
+          compactShell ? 'workspace--work-stacked' : '',
+          panelTab === 'solution' ? 'workspace--solution-reading' : '',
+          state.walkthrough !== null || explorationOpen ? 'workspace--has-explanation' : '',
         ].join(' ')}
         style={taskPanelWidth.style}
         // How many cues of the shown step the drawings carry: none outside the walkthrough (D-099).
         data-solution-cues={cues.length}
       >
-        {/* On a narrow screen the columns become slide-out ones, and this strip opens them.
-            On a wide one it is absent: there the columns stand side by side, and «‹» collapses them. */}
-        <div className="workspace__tabs">
-          <span className="workspace__tabs-label">{tr('Панели')}</span>
-          <Button
-            buttonRef={leftToggleRef}
-            active={leftOpen}
-            disabled={Boolean(sketchRelationPick)}
-            onClick={toggleLeftPanel}
-            ariaExpanded={leftOpen}
-            ariaControls="column-figure"
-          >
-            {tr('Построение')}
-          </Button>
-          {!practice && state.walkthrough === null && !explorationOpen ? (
-            <Button
-              buttonRef={rightToggleRef}
-              active={rightOpen}
+        <aside ref={workPanelRef} className="work-panel" aria-label={tr('Рабочая панель')} inert={!panelOpen}>
+          <div className="work-panel__navigation">
+            <WorkPanelTabs
+              value={panelTab}
+              onChange={navigatePanel}
+              constructionRef={leftToggleRef}
+              problemRef={rightToggleRef}
+              solutionRef={solutionToggleRef}
+              solutionAvailable={cardShown || explorationOpen || opening || panelTab === 'solution'}
               disabled={Boolean(sketchRelationPick)}
-              onClick={toggleRightPanel}
-              ariaExpanded={rightOpen}
-              ariaControls="column-task"
-            >
-              {tr('Задача')}
-            </Button>
-          ) : null}
-        </div>
-
-        {/* On a narrow screen the column stays in the tree and only
-            slides past the edge, so its scroll and mounted content survive; closed, it is
-            inert, so nobody tabs into what nobody can see. */}
-        <aside ref={leftColumnRef} className="column column--left" id="column-figure" inert={!leftOpen}>
-          <div className="column__head">
-            {sketchPaired ? (
-              <Segmented
-                value={state.sketchFocus}
-                onChange={(focus) => dispatch({ type: 'set-sketch-focus', focus })}
-                ariaLabel={tr('Какую панель показывать слева')}
-                options={[
-                  // Disabled while a plane is being chosen for a line: that «Готово» (Done) button and
-                  // the list of clicks live in the sketch inspector, and taking the column away from
-                  // the figure in the middle of this choice would leave it without an interface.
-                  { value: 'sketch', label: tr('Набросок'), disabled: Boolean(sketchRelationPick) },
-                  { value: 'figure', label: tr('Построение'), disabled: Boolean(sketchRelationPick) },
-                ]}
-              />
-            ) : (
-              <span>{focusView === 'sketch' ? tr('Набросок') : tr('Построение')}</span>
-            )}
-            <button
-              type="button"
-              className="column__collapse hit-target"
-              onClick={() => {
-                setDrawerOpenedByPress(false);
-                setLeftOpen(false);
-              }}
-              aria-label={focusView === 'sketch' ? tr('Скрыть колонку «Набросок»') : tr('Скрыть колонку «Построение»')}
-            >
-              <span aria-hidden="true">‹</span>
-              <span className="column__collapse-label">{tr('Скрыть')}</span>
-            </button>
-          </div>
-          <div className="column__scroll">
-            {focusView === 'sketch' ? (
-              <SketchInspector
-                sketch={state.scene.sketch}
-                selection={sketchSelection}
-                selections={sketchSelections}
-                onSelect={chooseSketchObject}
-                onSelectionsChange={setSketchSelections}
-                brand={<AppBrand />}
-                onStartRelationPick={startSketchRelationPick}
-                onObjectPickerDone={focusSketchCanvas}
-                dispatch={dispatch}
-              />
-            ) : (
-              <FigurePanel
-                introduction={null}
-                taughtAction={lessonTarget}
-                taughtTemplate={taughtChoice?.control === 'template' ? taughtChoice.value : undefined}
-                state={state}
-                resolved={resolved}
-                circles={circles}
-                polyhedra={polyhedra}
-                sections={sections}
-                bodies={bodies}
-                figureAnalysis={geometry.analysis}
-                faces={geometry.faces}
-                projectionBase={standingBase}
-                sceneShown={withFigure}
-                onTurnToFace={(ids) => sceneController.current?.turnToFace(ids)}
-                edges={topologyEdges}
-                selections={selectedObjects}
-                onSelect={(selection) => selectObject(selection)}
-                collectingActionId={collectingActionId}
-                onCollect={startCollecting}
-                onHover={setHoveredObject}
-                route={figureRoute}
-                onRoute={setFigureRoute}
-                dispatch={dispatch}
-              />
-            )}
-          </div>
-        </aside>
-        <button
-          ref={leftStubRef}
-          type="button"
-          className="column-stub column-stub--left hit-target"
-          onClick={() => {
-            setDrawerOpenedByPress(false);
-            setLeftOpen(true);
-          }}
-          title={focusView === 'sketch' ? tr('Показать колонку «Набросок»') : tr('Показать колонку «Построение»')}
-        >
-          {focusView === 'sketch' ? tr('Набросок') : tr('Построение')} ›
-        </button>
-
-        <section className="column column--center">
-          {/*
-            One strip for two questions about the presentation: which drawing is in front of us and
-            from which side to look at it. Both concern the centre as a whole, so they stand
-            together instead of being scattered over the column and the top panel.
-          */}
-          {/* The selected tab merges with what is drawn right under it, and under the strip
-              there is either a volumetric scene or a white flat drawing — hence the modifier.
-              The scene always comes first in the centre, if it is on screen at all, so the
-              condition is exactly `withFigure`. */}
-          <CenterTabs
-            headerRef={drawingHeaderRef}
-            state={state}
-            dispatch={dispatch}
-            practice={Boolean(practice)}
-            withFigure={withFigure}
-            pairAvailable={pairAvailable}
-            sceneNotesEditing={sceneNotes.editing}
-            onToggleNotes={() => (sceneNotes.editing ? closeSceneNotes() : sceneController.current?.openNotes())}
-            dashedAvailable={geometry.analysis.capabilities.visibility}
-            closeViewMenu={Boolean(practice && lessonStep >= PRACTICE_TASKBOOK)}
-            controller={sceneController}
-            onPreset={applyDisplayPreset}
-          />
-
-          <div className="center-body">
-            {/* The tool is one for both drawings: on the net points are placed by the same modes
-                as on the figure. */}
-            <ToolRail
-              view={focusView}
-              mode={state.mode}
-              onModeChange={(mode) => {
-                if (sketchRelationPick) cancelSketchRelationPick('none');
-                dispatch({ type: 'set-mode', mode });
-              }}
-              folded={sceneReport.folded}
-              onToggleFold={() => sceneController.current?.toggleFold()}
-              foldAvailable={foldAvailable}
-              moveDisabled={moveDisabled}
-              notesToolbar={sceneNotes.editing ? <NotesToolbar session={sceneNotes} controller={sceneNotesController} /> : undefined}
             />
-
-            <div className="center-stage">
-              {/* Over the drawing, never in front of a press: the layer is inert. It stays away from
-              the notes' own tools, which take that corner, and from a drawer, whose panel already
-              shows the step in full. */}
-              {stepRemoteShown && readSolution && !sceneNotes.editing ? <StepCaption state={state} solution={readSolution} /> : null}
-              <div className={`center-views center-views--${layout}`}>
-                {/* Visible only when the centre lacks the width for two drawings at once. */}
-                <p className="center-views__note">{tr('Фигура рядом не помещается — она вернётся на широком экране.')}</p>
-                {withFigure ? (
-                  <ScenePanel
-                    active={active}
-                    drawers={`${leftOpen}|${rightOpen}|${state.walkthrough}|${explorationOpen}|${captionKey}|${rightOpen && isolatedPanels ? taskPanelWidth.width : 0}`}
-                    panelWidth={rightOpen && !isolatedPanels ? taskPanelWidth.width : 0}
-                    followDrawers={!drawerOpenedByPress}
-                    layout={
-                      explorationOpen ? (explorationCollapsed ? 'exploration-collapsed' : 'exploration') : (state.walkthrough ?? 'full')
-                    }
-                    controller={sceneController}
-                    onReport={setSceneReport}
-                    notes={sceneNotes}
-                    onNotesChange={setSceneNotes}
-                    notesController={sceneNotesController}
-                    onOpenNotes={(frame) => {
-                      dispatch({ type: 'set-mode', mode: 'select' });
-                      dispatch({ type: 'set-active-slot', key: null });
-                      cancelStatementScenePick();
-                      setCollectingActionId(null);
-                      setSceneNotes((current) => ({
-                        ...current,
-                        frame: current.frame ?? frame,
-                        visible: true,
-                        editing: true,
-                        tool: 'pencil',
-                      }));
-                    }}
-                    figure={figure}
-                    foldPlan={foldPlan}
-                    cues={sceneCues}
-                    stepCues={cues}
-                    framingCues={framingCues}
-                    framingSteps={framingSteps}
-                    revealedCues={revealedCues}
-                    selection={selection}
-                    practiceTarget={lessonWait && (lessonWait.kind === 'point' || lessonWait.kind === 'line') ? lessonWait : null}
-                    allowPracticePick={
-                      practice
-                        ? (hit) => practicePickAllowed(state, lessonStep, { chosen: selectedObjects, collecting: collectingActionId }, hit)
-                        : undefined
-                    }
-                    onPracticeMiss={() => {
-                      if (practice) setPracticeHint(guidanceMiss(state, lessonStep, lessonWait));
-                    }}
-                    onStopPracticeCapture={practice && collectingActionId ? () => setCollectingActionId(null) : null}
-                    selectedObjects={selectedObjects}
-                    wantedOperands={wantedOperands}
-                    measure={sceneMeasure}
-                    flags={state.presentation.flags}
-                    labelScale={state.presentation.labelScale}
-                    projection={state.presentation.projection}
-                    refitToken={state.refitToken}
-                    mode={state.mode}
-                    referencePickActive={statementPickActive}
-                    bodyPickActive={bodyTargetPickActive}
-                    taskPickActive={taskPickActive}
-                    planePickActive={planeFieldWaiting}
-                    draggable={draggable}
-                    dragAxis={state.dragAxis}
-                    onDragAxisChange={(axis) => dispatch({ type: 'set-drag-axis', axis })}
-                    awaitingSegmentEnd={state.mode === 'draw' && state.pendingSegmentStart !== null}
-                    faceSnap={state.faceSnap}
-                    onFaceSnapChange={(value) => dispatch({ type: 'set-face-snap', value })}
-                    dashedAvailable={geometry.analysis.capabilities.visibility}
-                    scale={state.scale}
-                    {...scenePicks}
-                    onHoverPoint={setSceneHoverPointId}
-                    segmentStart={state.mode === 'draw' ? state.pendingSegmentStart : null}
-                    onPreviewFace={previewFace}
-                    onPreviewCircle={previewCircle}
-                    onPreviewSegment={previewSegment}
-                    onPreviewBody={previewBody}
-                    onDragStart={handleDragStart}
-                    onDragMove={handleDragMove}
-                    onDragEnd={handleDragEnd}
-                    onDragCancel={handleDragCancel}
-                    onFinishSegmentAt={(x, y, z) => dispatch({ type: 'finish-segment-at', x, y, z })}
-                    onCancelSegment={() => dispatch({ type: 'cancel-segment' })}
-                    onFlagChange={(key, value) => dispatch({ type: 'set-flag', key, value })}
+          </div>
+          <div
+            className="work-panel__body"
+            id="work-construction"
+            role="tabpanel"
+            aria-labelledby="work-tab-construction"
+            hidden={!leftOpen}
+            inert={!leftOpen}
+          >
+            <aside ref={leftColumnRef} className="column column--left" id="column-figure" inert={!leftOpen}>
+              <div className="column__head construction-panel__head">
+                {sketchPaired ? (
+                  <Segmented
+                    value={state.sketchFocus}
+                    onChange={(focus) => dispatch({ type: 'set-sketch-focus', focus })}
+                    ariaLabel={tr('Какую панель показывать слева')}
+                    options={[
+                      // Disabled while a plane is being chosen for a line: that «Готово» (Done) button and
+                      // the list of clicks live in the sketch inspector, and taking the column away from
+                      // the figure in the middle of this choice would leave it without an interface.
+                      { value: 'sketch', label: tr('Набросок'), disabled: Boolean(sketchRelationPick) },
+                      { value: 'figure', label: tr('Построение'), disabled: Boolean(sketchRelationPick) },
+                    ]}
                   />
-                ) : null}
-
-                {flatPanel && withFigure && !flatAvailable ? (
-                  <p className="flat-unavailable" role="status">
-                    {flatUnavailableMessage}
-                  </p>
-                ) : null}
-
-                {flatPanel === 'net' && (flatAvailable || !withFigure) ? (
-                  <NetPanel
-                    {...flatDrawing}
-                    unfolding={unfolding}
-                    solidNets={solidNetSheet.nets}
-                    bodyPoints={netBodyPoints}
-                    solidWarnings={solidNetSheet.warnings}
-                    hoveredObject={hoveredObject}
-                    focusedPointIds={statementFlatFocus.pointIds}
-                    focusedLineIds={statementFlatFocus.lineIds}
-                    focusedFaceIds={statementFlatFocus.faceIds}
-                    focusedBodyId={statementFlatFocus.bodyId}
-                    focusFigure={statementFlatFocus.figure}
-                    showLengths={state.presentation.netLengths}
-                    onPickBody={(id, position) => {
-                      const geometry = bodies.find((body) => body.id === id)?.geometry;
-                      const placement = geometry ? bodyNetToPointDef(id, geometry, position, { snap: state.faceSnap }) : null;
-                      if (placement) dispatch({ type: 'pick-body-surface', ...placement });
-                    }}
-                    onLengthsChange={(value) => dispatch({ type: 'set-presentation', key: 'netLengths', value: value })}
-                  />
-                ) : null}
-
-                {flatPanel === 'projection' && (flatAvailable || !withFigure) ? (
-                  <ProjectionPanel
-                    {...flatDrawing}
-                    projection={projection}
-                    baseKey={baseKey}
-                    baseOptions={baseOptions}
-                    taughtBase={taughtChoice?.control === 'projection-base' ? taughtChoice.value : undefined}
-                    onBaseChange={(value) => {
-                      if (!value.startsWith(STEP_PLANE_KEY))
-                        dispatch({ type: 'set-presentation', key: 'projectionBase', value: parseBaseKey(value) });
-                    }}
-                    labels={projectionText}
-                    styles={flatStyles(figure.segments, [...figure.circles, ...figure.sections, ...figure.bodies])}
-                    bodyLabels={projectionBodyLabels}
-                    overlay={projectionOverlay}
-                    showLengths={state.presentation.projectionLengths}
-                    showHeights={state.presentation.projectionHeights}
-                    dashed={state.presentation.flags.dashed}
-                    filled={state.presentation.flags.faces}
-                    onLengthsChange={(value) => dispatch({ type: 'set-presentation', key: 'projectionLengths', value: value })}
-                    onHeightsChange={(value) => dispatch({ type: 'set-presentation', key: 'projectionHeights', value: value })}
-                    onPickBody={(id, at) => {
-                      if (state.mode !== 'points' && state.mode !== 'draw') return;
-                      const geometry = bodies.find((body) => body.id === id)?.geometry;
-                      const def = geometry ? bodyClickToPointDef(id, geometry, [...at], undefined, { snap: state.faceSnap }) : null;
-                      if (def) dispatch({ type: 'pick-body-surface', def, at: [...at] });
-                    }}
-                  />
-                ) : null}
-
-                {flatPanel === 'sketch' ? (
-                  <SketchPanel
+                ) : (
+                  <span>{focusView === 'sketch' ? tr('Набросок') : tr('Построение')}</span>
+                )}
+              </div>
+              {state.walkthrough !== null || explorationOpen ? (
+                <div className="work-panel__step-context" role="status">
+                  <strong>
+                    {readSolution && explanationStep >= 0
+                      ? tr('Шаг {{0}} из {{1}}: {{2}}', [
+                          explanationStep + 1,
+                          readSolution.steps.length,
+                          readSolution.steps[explanationStep].title,
+                        ])
+                      : (explorationHint?.message ?? tr('Шаги и ответ скрыты'))}
+                  </strong>
+                  <Button variant="ghost" onClick={() => navigatePanel('solution')}>
+                    {tr('Открыть решение')}
+                  </Button>
+                </div>
+              ) : null}
+              <div
+                className="column__scroll"
+                onFocusCapture={(event) => {
+                  if (isAuthoringField(event.target)) cancelIncompatibleCapture();
+                }}
+              >
+                {focusView === 'sketch' ? (
+                  <SketchInspector
                     sketch={state.scene.sketch}
-                    mode={state.mode}
                     selection={sketchSelection}
                     selections={sketchSelections}
                     onSelect={chooseSketchObject}
                     onSelectionsChange={setSketchSelections}
-                    lineStart={state.mode === 'draw' ? state.pendingSketchLineStart : null}
-                    drawKind={state.sketchDrawKind}
-                    onDrawKindChange={(kind) => dispatch({ type: 'set-sketch-draw-kind', kind })}
-                    anglePicks={state.mode === 'angle' || state.mode === 'pan' ? state.pendingSketchAnglePointIds : []}
-                    anchorSnap={state.sketchAnchorSnap}
-                    onAnchorSnapChange={(value) => dispatch({ type: 'set-sketch-anchor-snap', value })}
-                    gridSnap={state.sketchGridSnap}
-                    onGridSnapChange={(value) => dispatch({ type: 'set-sketch-grid-snap', value })}
-                    dragging={state.dragging}
-                    relationPick={sketchRelationPick}
-                    onRelationBlobPick={pickSketchRelationBlob}
-                    onRelationPickFinish={finishSketchRelationPick}
-                    onRelationPickCancel={() => cancelSketchRelationPick('trigger')}
-                    onRevealInspector={revealSketchInspector}
-                    dispatch={dispatch}
+                    brand={<AppBrand />}
+                    onStartRelationPick={startSketchRelationPick}
+                    onObjectPickerDone={focusSketchCanvas}
+                    dispatch={(action) => {
+                      cancelIncompatibleCapture();
+                      dispatch(action);
+                    }}
                   />
+                ) : (
+                  <FigurePanel
+                    introduction={null}
+                    taughtAction={lessonTarget}
+                    taughtTemplate={taughtChoice?.control === 'template' ? taughtChoice.value : undefined}
+                    state={state}
+                    resolved={resolved}
+                    circles={circles}
+                    polyhedra={polyhedra}
+                    sections={sections}
+                    bodies={bodies}
+                    figureAnalysis={geometry.analysis}
+                    faces={geometry.faces}
+                    projectionBase={standingBase}
+                    sceneShown={withFigure}
+                    onTurnToFace={(ids) => sceneController.current?.turnToFace(ids)}
+                    edges={topologyEdges}
+                    selections={selectedObjects}
+                    onSelect={(selection) => {
+                      setCollectingActionId(null);
+                      selectObject(selection, false, false, false);
+                    }}
+                    collectingActionId={collectingActionId}
+                    onCollect={startCollecting}
+                    onCollectOperand={nameCollectedObject}
+                    onCancelCollect={() => setCollectingActionId(null)}
+                    onFinishCollect={finishCollecting}
+                    onHover={setHoveredObject}
+                    route={figureRoute}
+                    onRoute={(route) => {
+                      if (route === 'add' || route === 'editor') cancelIncompatibleCapture();
+                      setFigureRoute(route);
+                    }}
+                    dispatch={(action) => {
+                      cancelIncompatibleCapture();
+                      dispatch(action);
+                    }}
+                  />
+                )}
+              </div>
+            </aside>
+          </div>
+          <div
+            className="work-panel__body"
+            id="work-problem"
+            role="tabpanel"
+            aria-labelledby="work-tab-problem"
+            hidden={!rightOpen}
+            inert={!rightOpen}
+          >
+            {!practice || lessonTaskColumn ? (
+              <aside
+                ref={rightColumnRef}
+                className={`column column--right${practice ? '' : ' column--tabbed'}`}
+                id="column-task"
+                aria-label={tr('Задача')}
+                inert={!rightOpen}
+              >
+                <div
+                  className="column__scroll"
+                  onFocusCapture={(event) => {
+                    if (isAuthoringField(event.target)) cancelIncompatibleCapture();
+                  }}
+                >
+                  <TaskPanel
+                    state={state}
+                    classVariantsSource={solutionSource}
+                    points={points}
+                    outcome={outcome}
+                    methodOptions={methodOptions}
+                    methodsPending={methodsPending}
+                    computationPending={computationPending}
+                    computationError={computationError}
+                    solutionNameConflict={solutionNameConflict}
+                    onInspectNameConflict={inspectNameConflict}
+                    onRetryComputation={retryComputation}
+                    opening={opening || savedProgress.restoring}
+                    progressNotice={savedProgress.notice}
+                    progressRestoring={savedProgress.restoring}
+                    onRetrySavedProgress={savedProgress.retryable ? savedProgress.retry : undefined}
+                    onDiscardSavedProgress={savedProgress.discard}
+                    onAutomaticSolution={savedProgress.automatic}
+                    solveBlocked={isSectionTask(state.taskKind) && sectionTarget === FIGURE_TARGET ? sectionBlocked : null}
+                    faces={geometry.faces}
+                    resolved={resolved}
+                    bodies={solveBodies}
+                    polyhedra={solvePolyhedra}
+                    sceneHoverPointId={sceneHoverPointId}
+                    onStatementReferenceFocus={setStatementReference}
+                    statementPickActive={statementPickActive}
+                    pickedStatementReference={pickedStatementReference}
+                    onStartStatementPick={() => {
+                      setCollectingActionId(null);
+                      dispatch({ type: 'set-active-slot', key: null });
+                      setPickedStatementReference(null);
+                      setStatementPickActive(true);
+                    }}
+                    onCancelStatementPick={() => {
+                      cancelStatementScenePick();
+                    }}
+                    onOpenWalkthrough={openWalkthrough}
+                    onOpenExploration={practice ? undefined : openExploration}
+                    explorationDisabled={savedProgress.restoring || exploration.checking || exploration.status === 'unsupported'}
+                    explorationHint={
+                      !taskReady
+                        ? undefined
+                        : exploration.checking
+                          ? tr('Проверяем доступные способы…')
+                          : exploration.status === 'unsupported'
+                            ? exploration.unsupported === 'method'
+                              ? tr('Для исследования выберите геометрический метод.')
+                              : tr('Для этих данных исследование пока недоступно.')
+                            : tr('Класс выбирает способы, решение записывается по шагам')
+                    }
+                    onOpenClassVariants={() => setClassVariantsOpen(true)}
+                    dispatch={problemDispatch}
+                  />
+                </div>
+              </aside>
+            ) : null}
+          </div>
+          <div
+            className="work-panel__body"
+            id="work-solution"
+            role="tabpanel"
+            aria-labelledby="work-tab-solution"
+            hidden={!solutionVisible}
+            inert={!solutionVisible}
+          >
+            {explorationOpen ? (
+              <ExplorationCard
+                scale={labelScaleFactor(state.presentation.labelScale) / labelScaleFactor('normal')}
+                collapsed={false}
+                onCollapse={() => openPanel('construction')}
+                statement={
+                  <StatementView
+                    parts={statementParts(
+                      state,
+                      geometry.faces.map((face) => face.ids),
+                    )}
+                    activePointId={sceneHoverPointId}
+                    onFocus={setStatementReference}
+                  />
+                }
+                snapshot={exploration}
+                onClose={() => {
+                  focusExplorationEntry.current = true;
+                  setExplorationOpen(false);
+                }}
+                onFocus={exploration.focus}
+                onChoose={exploration.choose}
+                onForced={exploration.forced}
+                onStepBack={exploration.stepBack}
+                onPreview={setExplorationPreview}
+                onBacktrack={exploration.backtrack}
+                onComplete={exploration.complete}
+                onStopSearch={exploration.stopSearch}
+                onResumeSearch={exploration.resumeSearch}
+                onCancel={exploration.cancel}
+                onRetry={exploration.retry}
+                onPresent={presentExploration}
+                onResume={exploration.resumePrefix}
+              />
+            ) : null}
+            {cardShown && !explorationOpen ? (
+              <WalkthroughCard
+                visible={solutionVisible}
+                state={state}
+                outcome={outcome}
+                solution={readSolution}
+                methodOptions={methodOptions}
+                methodsPending={methodsPending}
+                computationPending={computationPending || (savedProgress.restoring && !savedProgress.notice)}
+                computationError={savedProgress.notice ?? computationError}
+                solutionNameConflict={solutionNameConflict}
+                onInspectNameConflict={inspectNameConflict}
+                onRetryComputation={savedProgress.retryable ? savedProgress.retry : retryComputation}
+                ready={taskReady}
+                faces={geometry.faces}
+                sceneHoverPointId={sceneHoverPointId}
+                changes={changes}
+                fullscreen={fullscreen}
+                onStatementReferenceFocus={setStatementReference}
+                // The guided first drawing walks a fixed route and has no step views in it.
+                onLookAlong={practice ? undefined : lookAlong}
+                onFlatten={practice ? undefined : flatten}
+                onMethod={(method) => dispatch({ type: 'set-solution-method', method })}
+                onAutomaticSolution={savedProgress.automatic}
+                onRoute={(route) => dispatch({ type: 'set-solution-route', route })}
+                onCollapse={() => openPanel('construction')}
+                onExit={() => dispatch({ type: 'exit-walkthrough' })}
+                onReturnToStart={() => dispatch({ type: 'return-to-walkthrough-start' })}
+                followBlockedReason={
+                  selectedExploration && selectedExploration.key === solverRequest?.key
+                    ? tr(
+                        'Для выбранного пути автоматическое обновление недоступно. Изменение данных начнёт новый разбор со скрытыми шагами и ответом.',
+                      )
+                    : undefined
+                }
+                onReturnToExploration={
+                  !practice && state.solutionProgress?.exploration && exploration.view && exploration.status !== 'unsupported'
+                    ? openExploration
+                    : undefined
+                }
+                dispatch={dispatch}
+              />
+            ) : null}
+            {!cardShown && !explorationOpen && panelTab === 'solution' ? (
+              <section className="work-panel__solution-status" aria-live="polite">
+                <h2>{tr('Разбор решения')}</h2>
+                <p>
+                  {opening || computationPending || methodsPending || savedProgress.restoring
+                    ? tr('Готовим решение…')
+                    : (computationError ?? savedProgress.notice ?? tr('Вернитесь к задаче, чтобы проверить данные и метод решения.'))}
+                </p>
+                <Button onClick={() => openPanel('problem')}>{tr('Вернуться к задаче')}</Button>
+              </section>
+            ) : null}
+          </div>
+          {!compactShell ? (
+            <PanelResizeHandle
+              width={taskPanelWidth.width}
+              min={taskPanelWidth.min}
+              max={taskPanelWidth.max}
+              onCommit={taskPanelWidth.commit}
+              side="right"
+            />
+          ) : null}
+        </aside>
+        <section className="column column--center">
+          <div className="center-body">
+            {/* The tool is one for both drawings: on the net points are placed by the same modes
+                as on the figure. */}
+
+            <div className="center-stage">
+              <CenterTabs
+                headerRef={drawingHeaderRef}
+                state={state}
+                dispatch={dispatch}
+                practice={Boolean(practice)}
+                withFigure={withFigure}
+                sceneNotesEditing={sceneNotes.editing}
+                onToggleNotes={() => (sceneNotes.editing ? closeSceneNotes() : sceneController.current?.openNotes())}
+                dashedAvailable={geometry.analysis.capabilities.visibility}
+                closeViewMenu={Boolean(practice && lessonStep >= PRACTICE_TASKBOOK)}
+                controller={sceneController}
+                onPreset={applyDisplayPreset}
+              />
+              <div className="drawing-tools">
+                {state.presentation.centerView !== 'figure' && pairAvailable ? (
+                  <div className="drawing-tools__pair">
+                    <Switch
+                      checked={state.presentation.withFigure}
+                      onChange={(value) => dispatch({ type: 'set-presentation', key: 'withFigure', value })}
+                      label={tr('фигура рядом')}
+                      title={tr('Показывать объёмную фигуру рядом с плоским чертежом')}
+                    />
+                  </div>
                 ) : null}
+                <ToolRail
+                  view={focusView}
+                  mode={state.mode}
+                  onModeChange={(mode) => {
+                    if (sketchRelationPick) cancelSketchRelationPick('none');
+                    setCollectingActionId(null);
+                    cancelStatementScenePick();
+                    dispatch({ type: 'set-active-slot', key: null });
+                    dispatch({ type: 'set-mode', mode });
+                  }}
+                  folded={sceneReport.folded}
+                  onToggleFold={() => sceneController.current?.toggleFold()}
+                  foldAvailable={foldAvailable}
+                  moveDisabled={moveDisabled}
+                  notesToolbar={sceneNotes.editing ? <NotesToolbar session={sceneNotes} controller={sceneNotesController} /> : undefined}
+                />
+              </div>
+
+              <div className="drawing-surface">
+                {/* Over the drawing, never in front of a press: the layer is inert. It stays away from
+                the notes' own tools, which take that corner, and from a drawer, whose panel already
+                shows the step in full. */}
+                {stepRemoteShown && readSolution && !sceneNotes.editing ? <StepCaption state={state} solution={readSolution} /> : null}
+                <div className={`center-views center-views--${layout}`}>
+                  {/* Visible only when the centre lacks the width for two drawings at once. */}
+                  <p className="center-views__note">{tr('Фигура рядом не помещается — она вернётся на широком экране.')}</p>
+                  {withFigure ? (
+                    <ScenePanel
+                      active={active}
+                      drawers={`${panelOpen}|${panelTab === 'solution'}|${captionKey}|${taskPanelWidth.width}`}
+                      panelWidth={panelOpen && !compactShell ? taskPanelWidth.width : 0}
+                      followDrawers={!captureRequest && !state.dragging && !sceneReport.dragging}
+                      layout={solutionVisible && (explorationOpen || state.walkthrough !== null) ? 'card' : 'full'}
+                      controller={sceneController}
+                      onReport={setSceneReport}
+                      notes={sceneNotes}
+                      onNotesChange={setSceneNotes}
+                      notesController={sceneNotesController}
+                      onOpenNotes={(frame) => {
+                        dispatch({ type: 'set-mode', mode: 'select' });
+                        dispatch({ type: 'set-active-slot', key: null });
+                        cancelStatementScenePick();
+                        setCollectingActionId(null);
+                        setSceneNotes((current) => ({
+                          ...current,
+                          frame: current.frame ?? frame,
+                          visible: true,
+                          editing: true,
+                          tool: 'pencil',
+                        }));
+                      }}
+                      figure={figure}
+                      foldPlan={foldPlan}
+                      cues={sceneCues}
+                      stepCues={cues}
+                      framingCues={framingCues}
+                      framingSteps={framingSteps}
+                      revealedCues={revealedCues}
+                      selection={selection}
+                      practiceTarget={lessonWait && (lessonWait.kind === 'point' || lessonWait.kind === 'line') ? lessonWait : null}
+                      allowPracticePick={
+                        practice
+                          ? (hit) =>
+                              practicePickAllowed(state, lessonStep, { chosen: selectedObjects, collecting: collectingActionId }, hit)
+                          : undefined
+                      }
+                      onPracticeMiss={() => {
+                        if (practice) setPracticeHint(guidanceMiss(state, lessonStep, lessonWait));
+                      }}
+                      onStopPracticeCapture={practice && collectingActionId ? () => setCollectingActionId(null) : null}
+                      selectedObjects={selectedObjects}
+                      wantedOperands={wantedOperands}
+                      measure={sceneMeasure}
+                      flags={state.presentation.flags}
+                      labelScale={state.presentation.labelScale}
+                      projection={state.presentation.projection}
+                      refitToken={state.refitToken}
+                      mode={state.mode}
+                      referencePickActive={statementPickActive}
+                      bodyPickActive={bodyTargetPickActive}
+                      taskPickActive={taskPickActive}
+                      planePickActive={planeFieldWaiting}
+                      draggable={draggable}
+                      dragAxis={state.dragAxis}
+                      onDragAxisChange={(axis) => dispatch({ type: 'set-drag-axis', axis })}
+                      awaitingSegmentEnd={state.mode === 'draw' && state.pendingSegmentStart !== null}
+                      faceSnap={state.faceSnap}
+                      onFaceSnapChange={(value) => dispatch({ type: 'set-face-snap', value })}
+                      dashedAvailable={geometry.analysis.capabilities.visibility}
+                      scale={state.scale}
+                      {...scenePicks}
+                      onHoverPoint={setSceneHoverPointId}
+                      segmentStart={state.mode === 'draw' ? state.pendingSegmentStart : null}
+                      onPreviewFace={previewFace}
+                      onPreviewCircle={previewCircle}
+                      onPreviewSegment={previewSegment}
+                      onPreviewBody={previewBody}
+                      onDragStart={handleDragStart}
+                      onDragMove={handleDragMove}
+                      onDragEnd={handleDragEnd}
+                      onDragCancel={handleDragCancel}
+                      onFinishSegmentAt={(x, y, z) => dispatch({ type: 'finish-segment-at', x, y, z })}
+                      onCancelSegment={() => dispatch({ type: 'cancel-segment' })}
+                      onFlagChange={(key, value) => dispatch({ type: 'set-flag', key, value })}
+                    />
+                  ) : null}
+
+                  {flatPanel && withFigure && !flatAvailable ? (
+                    <p className="flat-unavailable" role="status">
+                      {flatUnavailableMessage}
+                    </p>
+                  ) : null}
+
+                  {flatPanel === 'net' && (flatAvailable || !withFigure) ? (
+                    <NetPanel
+                      {...flatDrawing}
+                      unfolding={unfolding}
+                      solidNets={solidNetSheet.nets}
+                      bodyPoints={netBodyPoints}
+                      solidWarnings={solidNetSheet.warnings}
+                      hoveredObject={hoveredObject}
+                      focusedPointIds={statementFlatFocus.pointIds}
+                      focusedLineIds={statementFlatFocus.lineIds}
+                      focusedFaceIds={statementFlatFocus.faceIds}
+                      focusedBodyId={statementFlatFocus.bodyId}
+                      focusFigure={statementFlatFocus.figure}
+                      showLengths={state.presentation.netLengths}
+                      onPickBody={(id, position) => {
+                        const geometry = bodies.find((body) => body.id === id)?.geometry;
+                        const placement = geometry ? bodyNetToPointDef(id, geometry, position, { snap: state.faceSnap }) : null;
+                        if (placement) dispatch({ type: 'pick-body-surface', ...placement });
+                      }}
+                      onLengthsChange={(value) => dispatch({ type: 'set-presentation', key: 'netLengths', value: value })}
+                    />
+                  ) : null}
+
+                  {flatPanel === 'projection' && (flatAvailable || !withFigure) ? (
+                    <ProjectionPanel
+                      {...flatDrawing}
+                      projection={projection}
+                      baseKey={baseKey}
+                      baseOptions={baseOptions}
+                      taughtBase={taughtChoice?.control === 'projection-base' ? taughtChoice.value : undefined}
+                      onBaseChange={(value) => {
+                        if (!value.startsWith(STEP_PLANE_KEY))
+                          dispatch({ type: 'set-presentation', key: 'projectionBase', value: parseBaseKey(value) });
+                      }}
+                      labels={projectionText}
+                      styles={flatStyles(figure.segments, [...figure.circles, ...figure.sections, ...figure.bodies])}
+                      bodyLabels={projectionBodyLabels}
+                      overlay={projectionOverlay}
+                      showLengths={state.presentation.projectionLengths}
+                      showHeights={state.presentation.projectionHeights}
+                      dashed={state.presentation.flags.dashed}
+                      filled={state.presentation.flags.faces}
+                      onLengthsChange={(value) => dispatch({ type: 'set-presentation', key: 'projectionLengths', value: value })}
+                      onHeightsChange={(value) => dispatch({ type: 'set-presentation', key: 'projectionHeights', value: value })}
+                      onPickBody={(id, at) => {
+                        if (state.mode !== 'points' && state.mode !== 'draw') return;
+                        const geometry = bodies.find((body) => body.id === id)?.geometry;
+                        const def = geometry ? bodyClickToPointDef(id, geometry, [...at], undefined, { snap: state.faceSnap }) : null;
+                        if (def) dispatch({ type: 'pick-body-surface', def, at: [...at] });
+                      }}
+                    />
+                  ) : null}
+
+                  {flatPanel === 'sketch' ? (
+                    <SketchPanel
+                      sketch={state.scene.sketch}
+                      mode={state.mode}
+                      selection={sketchSelection}
+                      selections={sketchSelections}
+                      onSelect={chooseSketchObject}
+                      onSelectionsChange={setSketchSelections}
+                      lineStart={state.mode === 'draw' ? state.pendingSketchLineStart : null}
+                      drawKind={state.sketchDrawKind}
+                      onDrawKindChange={(kind) => dispatch({ type: 'set-sketch-draw-kind', kind })}
+                      anglePicks={state.mode === 'angle' || state.mode === 'pan' ? state.pendingSketchAnglePointIds : []}
+                      anchorSnap={state.sketchAnchorSnap}
+                      onAnchorSnapChange={(value) => dispatch({ type: 'set-sketch-anchor-snap', value })}
+                      gridSnap={state.sketchGridSnap}
+                      onGridSnapChange={(value) => dispatch({ type: 'set-sketch-grid-snap', value })}
+                      dragging={state.dragging}
+                      relationPick={sketchRelationPick}
+                      onRelationBlobPick={pickSketchRelationBlob}
+                      onRelationPickFinish={finishSketchRelationPick}
+                      onRelationPickCancel={() => cancelSketchRelationPick('trigger')}
+                      onRevealInspector={revealSketchInspector}
+                      dispatch={dispatch}
+                    />
+                  ) : null}
+                </div>
               </div>
             </div>
 
@@ -1771,13 +2002,31 @@ function ScopedApp({
                 drag would shift the canvas, and the point would slip from under the finger.
               */}
             <CenterStatus
+              selectionAction={
+                <SelectionProperties
+                  selectedLabel={
+                    focusView === 'sketch'
+                      ? sketchSelection
+                        ? tr('Выбранный объект наброска')
+                        : null
+                      : selectedObjects.length > 1
+                        ? tr('Выбрано объектов: {{0}}', [selectedObjects.length])
+                        : selectedObject
+                          ? describeSelection(state.scene, geometry.faces, selectedObject, state)
+                          : null
+                  }
+                  onInspect={() => (focusView === 'sketch' ? revealSketchInspector() : openPanel('construction'))}
+                />
+              }
+              remoteVisible={stepRemoteShown}
+              onOpenSolution={() => navigatePanel('solution')}
               explanationHint={explorationHint}
               explanationRemote={
-                explorationOpen && explorationCollapsed ? (
+                explorationOpen && !solutionVisible ? (
                   <ExplorationRemote
                     view={exploration.view}
                     expandRef={explorationExpandRef}
-                    onExpand={() => setExplorationCollapsed(false)}
+                    onExpand={() => navigatePanel('solution')}
                     onClose={() => {
                       focusExplorationEntry.current = true;
                       setExplorationOpen(false);
@@ -1824,6 +2073,11 @@ function ScopedApp({
             wait={lessonWait}
             active={active}
             feedback={practiceHint}
+            namedChoice={practiceNamedChoice(state, lessonStep, { chosen: selectedObjects, collecting: collectingActionId })}
+            onChooseNamed={() => {
+              const choice = practiceNamedChoice(state, lessonStep, { chosen: selectedObjects, collecting: collectingActionId });
+              if (choice) selectObject(choice.selection);
+            }}
             controls={practice}
             root={appRoot}
             revealFigure={(open) => {
@@ -1836,192 +2090,12 @@ function ScopedApp({
             }}
             revealTask={(open) => {
               if (!open || state.walkthrough !== null || explorationOpen) return;
-              setRightOpen(true);
-              if (compactShell) setLeftOpen(false);
+              openPanel('problem');
             }}
             onHelp={(topic) => {
               if (topic) helpSession.selectTopic(topic);
               setHelpOpen(true);
             }}
-          />
-        ) : null}
-        {!practice || lessonTaskColumn ? (
-          <aside
-            ref={rightColumnRef}
-            className={`column column--right${practice ? '' : ' column--tabbed'}`}
-            id="column-task"
-            aria-label={tr('Задача')}
-            inert={!rightOpen || state.walkthrough !== null || explorationOpen}
-          >
-            <div className="column__head">
-              <span>{tr('Задача')}</span>
-              <button
-                type="button"
-                className="column__collapse hit-target"
-                onClick={() => {
-                  setRightOpen(false);
-                  setStatementPickActive(false);
-                  setPickedStatementReference(null);
-                }}
-                aria-label={tr('Скрыть колонку «Задача»')}
-              >
-                <span className="column__collapse-label">{tr('Скрыть')}</span>
-                <span aria-hidden="true">›</span>
-              </button>
-            </div>
-            <div className="column__scroll">
-              <TaskPanel
-                state={state}
-                classVariantsSource={solutionSource}
-                points={points}
-                outcome={outcome}
-                methodOptions={methodOptions}
-                methodsPending={methodsPending}
-                computationPending={computationPending}
-                computationError={computationError}
-                solutionNameConflict={solutionNameConflict}
-                onInspectNameConflict={inspectNameConflict}
-                onRetryComputation={retryComputation}
-                opening={opening || savedProgress.restoring}
-                progressNotice={savedProgress.notice}
-                progressRestoring={savedProgress.restoring}
-                onRetrySavedProgress={savedProgress.retryable ? savedProgress.retry : undefined}
-                onDiscardSavedProgress={savedProgress.discard}
-                onAutomaticSolution={savedProgress.automatic}
-                solveBlocked={isSectionTask(state.taskKind) && sectionTarget === FIGURE_TARGET ? sectionBlocked : null}
-                faces={geometry.faces}
-                resolved={resolved}
-                bodies={solveBodies}
-                polyhedra={solvePolyhedra}
-                sceneHoverPointId={sceneHoverPointId}
-                onStatementReferenceFocus={setStatementReference}
-                statementPickActive={statementPickActive}
-                pickedStatementReference={pickedStatementReference}
-                onStartStatementPick={() => {
-                  setPickedStatementReference(null);
-                  setStatementPickActive(true);
-                }}
-                onCancelStatementPick={() => {
-                  cancelStatementScenePick();
-                }}
-                onOpenWalkthrough={openWalkthrough}
-                onOpenExploration={practice ? undefined : openExploration}
-                explorationDisabled={savedProgress.restoring || exploration.checking || exploration.status === 'unsupported'}
-                explorationHint={
-                  !taskReady
-                    ? undefined
-                    : exploration.checking
-                      ? tr('Проверяем доступные способы…')
-                      : exploration.status === 'unsupported'
-                        ? exploration.unsupported === 'method'
-                          ? tr('Для исследования выберите геометрический метод.')
-                          : tr('Для этих данных исследование пока недоступно.')
-                        : tr('Класс выбирает способы, решение записывается по шагам')
-                }
-                onOpenClassVariants={() => setClassVariantsOpen(true)}
-                dispatch={dispatch}
-              />
-            </div>
-            {/* Not in the lesson (its panel is the guide's, at a fixed place) and not while
-                the panel is closed: a closed drawer is inert, and the strip must not stay a
-                press area on the drawing. */}
-            {rightOpen && !practice && state.walkthrough === null && !explorationOpen ? (
-              <PanelResizeHandle
-                width={taskPanelWidth.width}
-                min={taskPanelWidth.min}
-                max={taskPanelWidth.max}
-                onCommit={taskPanelWidth.commit}
-              />
-            ) : null}
-          </aside>
-        ) : null}
-        <button
-          ref={rightStubRef}
-          type="button"
-          className="column-stub column-stub--right hit-target"
-          onClick={() => {
-            setDrawerOpenedByPress(false);
-            setRightOpen(true);
-          }}
-          title={tr('Показать колонку «Задача»')}
-        >
-          {tr('‹ Задача')}
-        </button>
-        {explorationOpen ? (
-          <ExplorationCard
-            scale={labelScaleFactor(state.presentation.labelScale) / labelScaleFactor('normal')}
-            collapsed={explorationCollapsed}
-            onCollapse={() => setExplorationCollapsed(true)}
-            statement={
-              <StatementView
-                parts={statementParts(
-                  state,
-                  geometry.faces.map((face) => face.ids),
-                )}
-                activePointId={sceneHoverPointId}
-                onFocus={setStatementReference}
-              />
-            }
-            snapshot={exploration}
-            onClose={() => {
-              focusExplorationEntry.current = true;
-              setExplorationOpen(false);
-            }}
-            onFocus={exploration.focus}
-            onChoose={exploration.choose}
-            onForced={exploration.forced}
-            onStepBack={exploration.stepBack}
-            onPreview={setExplorationPreview}
-            onBacktrack={exploration.backtrack}
-            onComplete={exploration.complete}
-            onStopSearch={exploration.stopSearch}
-            onResumeSearch={exploration.resumeSearch}
-            onCancel={exploration.cancel}
-            onRetry={exploration.retry}
-            onPresent={presentExploration}
-            onResume={exploration.resumePrefix}
-          />
-        ) : null}
-        {cardShown && !explorationOpen ? (
-          <WalkthroughCard
-            state={state}
-            outcome={outcome}
-            solution={readSolution}
-            methodOptions={methodOptions}
-            methodsPending={methodsPending}
-            computationPending={computationPending || (savedProgress.restoring && !savedProgress.notice)}
-            computationError={savedProgress.notice ?? computationError}
-            solutionNameConflict={solutionNameConflict}
-            onInspectNameConflict={inspectNameConflict}
-            onRetryComputation={savedProgress.retryable ? savedProgress.retry : retryComputation}
-            ready={taskReady}
-            faces={geometry.faces}
-            sceneHoverPointId={sceneHoverPointId}
-            changes={changes}
-            fullscreen={fullscreen}
-            onStatementReferenceFocus={setStatementReference}
-            // The guided first drawing walks a fixed route and has no step views in it.
-            onLookAlong={practice ? undefined : lookAlong}
-            onFlatten={practice ? undefined : flatten}
-            onMethod={(method) => dispatch({ type: 'set-solution-method', method })}
-            onAutomaticSolution={savedProgress.automatic}
-            onRoute={(route) => dispatch({ type: 'set-solution-route', route })}
-            onCollapse={() => dispatch({ type: 'set-walkthrough-view', view: 'collapsed' })}
-            onExit={() => dispatch({ type: 'exit-walkthrough' })}
-            onReturnToStart={() => dispatch({ type: 'return-to-walkthrough-start' })}
-            followBlockedReason={
-              selectedExploration && selectedExploration.key === solverRequest?.key
-                ? tr(
-                    'Для выбранного пути автоматическое обновление недоступно. Изменение данных начнёт новый разбор со скрытыми шагами и ответом.',
-                  )
-                : undefined
-            }
-            onReturnToExploration={
-              !practice && state.solutionProgress?.exploration && exploration.view && exploration.status !== 'unsupported'
-                ? openExploration
-                : undefined
-            }
-            dispatch={dispatch}
           />
         ) : null}
       </main>
@@ -2097,6 +2171,10 @@ function ScopedApp({
             }
             const next = reducer(state, { type: 'load-library-task', task });
             requestDocument(toDocumentState(next));
+          }}
+          onNew={() => {
+            setPersistenceModal(null);
+            startNewTask();
           }}
           onImport={() => fileInputRef.current?.click()}
           onExport={() => setPersistenceModal({ kind: 'export' })}

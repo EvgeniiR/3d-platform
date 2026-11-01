@@ -16,7 +16,7 @@ import type { SketchInspectorProps } from './types';
  * the rail one hand's width to the right — and spelled some of it under names the buttons
  * do not carry, so the prose taught a vocabulary the interface then failed to answer to.
  * The pointer at the rail is not lost with them: `App.tsx`'s status line under the canvas
- * already says «Выберите инструмент в рельсе слева от чертежа» for exactly the state in
+ * already says «Выберите инструмент на панели инструментов над чертежом» for exactly the state in
  * which nothing is chosen, and it says so where the teacher's eyes already are.
  *
  * What could not be cut is the one sentence separating a sketch from an exact drawing.

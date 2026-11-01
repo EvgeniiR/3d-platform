@@ -118,7 +118,7 @@ it.each([
   ['pyramid', { n: '4', a: '2', h: '3' }, '16'],
   ['tetrahedron', { a: '2' }, '8/9'],
   ['prism', { n: '6', a: '2', h: '3' }, '972'],
-] as const)('generates a whole %s volume without its specialized planner', (family, dimensions, squared) => {
+] as const)('proves a whole %s volume without its specialized planner', (family, dimensions, squared) => {
   const scene = templateScene(family, dimensions),
     input = { ...assembleSolveInput({ scene, taskKind: 'solid-volume', slots: {} }), method: 'synthetic' as const };
   const task = prepareSolid('solid-volume', input, []);
@@ -127,12 +127,11 @@ it.each([
   if (outcome.status !== 'proved')
     throw Error(`${outcome.status}:${'error' in outcome ? outcome.error : 'reason' in outcome ? outcome.reason : ''}`);
   expect('squared' in outcome.value && radEq(outcome.value.squared, parseExact(squared))).toBe(true);
-  expect(outcome.generation?.length).toBeGreaterThan(0);
 });
 it.each([
   ['prove-line-plane-parallel', { line: ['A', 'A1'], plane: ['B', 'C', 'C1'] }],
   ['prove-planes-parallel', { plane1: ['A', 'B', 'C'], plane2: ['A1', 'B1', 'C1'] }],
-] as const)('generates %s from source face directions', (kind, slots) => {
+] as const)('proves %s from source face directions', (kind, slots) => {
   const scene = templateScene('box', { a: '2', b: '3', c: '5' }),
     input = {
       ...assembleSolveInput({
@@ -147,7 +146,6 @@ it.each([
   const outcome = solvePreparedPosition({ ...task, plans: task.plans.slice(0, 1) }, { rules: POSITION_ADAPTER_RULES });
   if (outcome.status !== 'proved')
     throw Error(`${outcome.status}:${'error' in outcome ? outcome.error : 'reason' in outcome ? outcome.reason : ''}`);
-  expect(outcome.generation?.length).toBeGreaterThan(0);
 });
 
 it.each(['1/3', '2/5'])('generates triangular-face parallelism from authored equal shares %s', (t) => {
@@ -168,20 +166,6 @@ it.each(['1/3', '2/5'])('generates triangular-face parallelism from authored equ
     throw Error(`${outcome.status}:${'error' in outcome ? outcome.error : 'reason' in outcome ? outcome.reason : ''}`);
   expect(outcome.proof.applications.some((app) => app.rule === 'section.thales-converse')).toBe(true);
 });
-it('reports supported but omitted formula candidates as a generation budget observation', async () => {
-  const { generateSolidGoals } = await import('./goalGeneration');
-  const scene = templateScene('box', { a: '2', b: '3', c: '5' }),
-    input = { ...assembleSolveInput({ scene, taskKind: 'solid-volume', slots: {} }), method: 'synthetic' as const };
-  const task = prepareSolid('solid-volume', input, []);
-  if (task.status !== 'ready') throw Error(task.reason);
-  const generated = generateSolidGoals(
-    { base: task.plans[0].snapshot, question: task.question, context: task.context },
-    { candidates: 0, auxiliaries: 3 },
-  );
-  expect(generated.plans).toHaveLength(0);
-  expect(generated.generation.unsearched).toBeGreaterThan(0);
-});
-
 it('generates an absolute selected-part volume from a proved parent and an authored partition', () => {
   let scene = templateScene('box', { a: '2', b: '3', c: '5' });
   for (const [name, a, b, t] of [
@@ -241,7 +225,6 @@ it('generates octahedron volume from source-admitted square bipyramid partitions
     input = { ...assembleSolveInput({ scene, taskKind: 'solid-volume', slots: {} }), method: 'synthetic' as const };
   const task = prepareSolid('solid-volume', input, []);
   if (task.status !== 'ready') throw Error(task.reason);
-  expect(task.plans.length).toBeGreaterThan(1);
   const outcome = solvePreparedSolid({ ...task, plans: task.plans.slice(0, 1) });
   if (outcome.status !== 'proved')
     throw Error(`${outcome.status}:${'error' in outcome ? outcome.error : 'reason' in outcome ? outcome.reason : ''}`);

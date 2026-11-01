@@ -143,16 +143,9 @@ export function useObjectInteraction({
    */
   useEffect(() => {
     if (!state.created) return;
-    /*
-     * Except where the teacher is standing in a form.
-     *
-     * A selection covers the column whatever route it is on, so handing one over inside
-     * «+ Добавить» would close the form after every press — and a form for building
-     * objects by name is the place a teacher builds several in a row. The form answers for
-     * itself in place («Такое сечение уже построено»), which is the thing the handover
-     * exists to replace for a request started on the drawing.
-     */
-    if (figureRoute === 'add' || figureRoute === 'editor') return;
+    // A retained Add/editor route can sit behind an inspector. Only the visible form
+    // keeps completion in place; an inspector construction hands over to its result.
+    if ((figureRoute === 'add' || figureRoute === 'editor') && selectedObjects.length === 0) return;
     const live = liveSelections([state.created], state.scene, faces);
     if (live.length === 0) return;
     setSelectedObjects(live);
@@ -166,11 +159,11 @@ export function useObjectInteraction({
     if (!practice) showLeftColumn(true);
   }, [state.created]);
 
-  const selectObject = (selection: SceneObjectSelection | null, revealInspector = true, additive = false): void => {
+  const selectObject = (selection: SceneObjectSelection | null, revealInspector = true, additive = false, collectOperand = true): void => {
     if (!selection) {
       setSelectedObjects([]);
       setCollectingActionId(null);
-    } else if (collecting) {
+    } else if (collecting && collectOperand) {
       if (!nameCollectedObject(selection)) return;
     } else {
       setSelectedObjects((current) => updateSelections(current, selection, additive));
@@ -351,7 +344,10 @@ export function useObjectInteraction({
     }
     switch (action.effect.command) {
       case 'properties':
-        if (contextMenu?.selection) selectObject(contextMenu.selection);
+        if (contextMenu?.selection) {
+          selectObject(contextMenu.selection, false);
+          showLeftColumn(false);
+        }
         return;
       case 'fit-view':
         sceneController.current?.fitView();
@@ -379,6 +375,7 @@ export function useObjectInteraction({
     selectFlatObject,
     startCollecting,
     finishCollecting,
+    nameCollectedObject,
     clearSelectionOnMiss,
     openContextMenu,
     runMenuAction,

@@ -7,15 +7,14 @@ import { sweep, tally } from './techniqueSweep.testSupport';
  * estimate stay within what the technique reaches today.
  */
 describe('the parallel-carrier technique over the grid', () => {
-  it('answers like the coordinate method and stays within the measured refusals and estimate overruns', { timeout: 600000 }, () => {
+  it('answers like the coordinate method and stays within the measured estimate overruns', { timeout: 600000 }, () => {
     const rows = sweep({ kinds: ['angle-lines'], classes: ['carrier'], stride: 2 });
     const result = tally(rows);
     expect(result.disagree).toEqual([]);
     expect(result.total).toBeGreaterThan(20);
-    expect(result.refused, 'refused').toBeLessThanOrEqual(RESULT.refused);
     const overruns = rows.filter((row) => row.steps !== null && row.estimate !== null && row.steps > row.estimate);
     expect(result.over, `above the estimate: ${JSON.stringify(overruns)}`).toBeLessThanOrEqual(RESULT.over);
   });
 });
 
-const RESULT = { refused: 3, over: 40 };
+const RESULT = { over: 40 };

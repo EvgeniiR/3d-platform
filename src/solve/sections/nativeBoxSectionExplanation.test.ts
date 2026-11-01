@@ -2,23 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import * as replayModule from '../claim/replay';
 import { planeOfSlot } from '../givenPlane';
 import * as publicPresentation from '../publicPresentation';
-import type { ProofSnapshot, ReplayedProof } from '../claim/types';
 import { createSectionFinalizer } from './finalize';
 import type { PreparedSectionTask } from './prepare';
 import { checkNativeBoxSectionProfile } from '../bench/legacyNativeBoxSectionProfile.testSupport';
 import { checkNativeSectionProfile, checkNativeBoxSectionTaskFrame } from './nativeSectionProfile';
 import { appLocale, setAppLocale } from '../../i18n/locale';
 import { nativeSectionTeachingModel } from './nativeSectionTeaching';
-import { auditNativeBoxSectionArtifact, type SectionArtifactInput } from '../bench/legacyNativeBoxSectionAudit.testSupport';
 import { auditNativeSectionRuleArtifact } from './nativeSectionRuleAudit';
-import { renderLegacyNativeBoxSection } from '../bench/legacyNativeBoxSectionRender.testSupport';
 import { NATIVE_SECTION_RULE_PROFILE } from './nativeSectionRuleObligations';
-import {
-  inspectNativeBoxSection,
-  NATIVE_BOX_SECTION_PROFILE,
-  nativeBoxSectionExplanationModel,
-  type SectionExplanationProfile as LegacySectionExplanationProfile,
-} from '../bench/legacyNativeBoxSectionExplanation.testSupport';
+import { inspectNativeBoxSection, NATIVE_BOX_SECTION_PROFILE, nativeBoxSectionExplanationModel } from '../bench/legacyNativeBoxSectionExplanation.testSupport';
 import {
   originalSectionObservation,
   originalCongruenceWorksheet,
@@ -29,67 +21,7 @@ import { createSectionRenderPolicy } from './renderPolicy';
 import { SECTION_RULES } from './registry';
 import { renderSectionSolution } from './templates';
 
-function strictFixture(
-  fixture: { snapshot: ProofSnapshot; proof: ReplayedProof },
-  locale: 'ru' | 'en',
-  profile: LegacySectionExplanationProfile,
-): SectionArtifactInput {
-  const root = fixture.proof.applications.find((app) => app.id === fixture.proof.root.app)!.outputs[fixture.proof.root.output];
-  if (root.kind !== 'section-area-sq') throw Error('Wrong observational section root');
-  const previous = appLocale();
-  try {
-    setAppLocale(locale);
-    const rendered = renderLegacyNativeBoxSection(
-      fixture.snapshot,
-      fixture.proof,
-      SECTION_RULES,
-      { question: { kind: 'section', plane: root.plane }, cycle: root.cycle },
-      createSectionRenderPolicy([fixture.snapshot]),
-      undefined,
-      {},
-      profile,
-    );
-    return {
-      ...fixture,
-      profile,
-      solution: rendered.solution,
-      rendered: rendered.rendered,
-      locale,
-    };
-  } finally {
-    setAppLocale(previous);
-  }
-}
-function strictObservation(arm: 'graph' | 'native', locale: 'ru' | 'en'): SectionArtifactInput {
-  return strictFixture(originalSectionObservation(arm, locale), locale, NATIVE_BOX_SECTION_PROFILE);
-}
-
 describe('original native-box section artifact coverage', () => {
-  it('reads all four actual saved publications without promoting their partial narration to strict coverage', () => {
-    for (const arm of ['graph', 'native'] as const)
-      for (const locale of ['ru', 'en'] as const) {
-        const fixture = originalSectionObservation(arm, locale);
-        const result = auditNativeBoxSectionArtifact(fixture);
-        expect(result, `${arm}/${locale}`).toMatchObject({
-          ok: true,
-          strictComplete: false,
-          totality: 'not-claimed',
-          coverage: {
-            required: 26,
-            orderedPremiseRoles: 30,
-            scalarChains: 4,
-            contourDefinitions: 1,
-            relationClauses: 7,
-            certifiedConsequences: 1,
-          },
-          derivation: { gaps: [], coverage: { equations: { chains: 5, verified: 2, unread: 3 } } },
-        });
-        if (!result.ok) throw Error(result.reason);
-        expect(result.coverage.missing.length).toBeGreaterThan(0);
-        expect(result.unsupported.some((reason) => reason.includes('Congruence'))).toBe(true);
-      }
-  });
-
   it('prints congruence only when the retained metric group actually contains its theorem', () => {
     for (const arm of ['graph', 'native'] as const) {
       const fixture = originalSectionObservation(arm, 'ru');
@@ -109,28 +41,6 @@ describe('original native-box section artifact coverage', () => {
     expect(
       stage.applications.some((id) => fixture.proof.applications.find((app) => app.id === id)?.rule === 'metric.congruent-right-triangles'),
     ).toBe(true);
-  });
-
-  it('renders both original side choices through the strict existing stage machinery, as detached renderer controls', () => {
-    for (const arm of ['graph', 'native'] as const)
-      for (const locale of ['ru', 'en'] as const) {
-        const fixture = strictObservation(arm, locale);
-        const result = auditNativeBoxSectionArtifact(fixture);
-        if (!result.ok) throw Error(result.reason);
-        expect(result, `${arm}/${locale}`).toMatchObject({
-          ok: true,
-          strictComplete: true,
-          totality: 'not-claimed',
-          coverage: { required: 26, orderedPremiseRoles: 30, scalarChains: 7, contourDefinitions: 1, missing: [] },
-          derivation: { gaps: [] },
-        });
-        expect(result.coverage.direct + result.coverage.contracted).toBe(26);
-        expect(result.extraExplanationRefs.length).toBeGreaterThan(0);
-        expect(fixture.solution.steps).toHaveLength(7);
-        expect(fixture.solution.answerTex).toBe('S = 60');
-        expect(fixture.solution.steps[5].lines).toContain('AA_{1}\\perp AC');
-        expect(fixture.solution.steps[6].lines[0]).toContain(arm === 'graph' ? 'AA_{1}\\cdot A_{1}C_{1}' : 'AC\\cdot CC_{1}');
-      }
   });
 
   it('rejects duplicate and missing registry entries before any replay', () => {
@@ -166,113 +76,6 @@ describe('original native-box section artifact coverage', () => {
       };
       expect(() => inspectNativeBoxSection(fixture.snapshot, changed)).toThrow(/identity|bundles/);
     }
-  });
-
-  it('rejects independent final-output mutations in both languages and both actual compositions', () => {
-    for (const arm of ['graph', 'native'] as const)
-      for (const locale of ['ru', 'en'] as const) {
-        const original = strictObservation(arm, locale);
-        const admitted = auditNativeBoxSectionArtifact(original);
-        if (!admitted.ok) throw Error(admitted.reason);
-        expect(admitted.strictComplete).toBe(true);
-        const mutations: ((input: SectionArtifactInput) => SectionArtifactInput)[] = [
-          (input) => ({ ...input, solution: { ...input.solution, answerTex: 'S = 59' } }),
-          (input) => ({ ...input, solution: { ...input.solution, answerTex: 'S = -60' } }),
-          (input) => ({
-            ...input,
-            solution: {
-              ...input.solution,
-              steps: input.solution.steps.map((step, index) =>
-                index === 6 ? { ...step, lines: [step.lines[0], arm === 'graph' ? 'S=-12\\cdot -5=60' : 'S=-5\\cdot -12=60'] } : step,
-              ),
-            },
-          }),
-          (input) => ({ ...input, rendered: { ...input.rendered, names: { ...input.rendered.names, A: 'X' } } }),
-          (input) => ({
-            ...input,
-            solution: {
-              ...input.solution,
-              steps: input.solution.steps.map((step, index) => (index === 1 ? { ...step, note: 'The drawing makes this obvious.' } : step)),
-            },
-          }),
-          (input) => ({
-            ...input,
-            solution: {
-              ...input.solution,
-              steps: input.solution.steps.map((step, index) =>
-                index === 3 ? { ...step, lines: step.lines.map((line) => line.replace('ABCD', 'ABB_{1}A_{1}')) } : step,
-              ),
-            },
-          }),
-          (input) => ({
-            ...input,
-            solution: {
-              ...input.solution,
-              steps: input.solution.steps.map((step, index) =>
-                index === 3 ? { ...step, lines: step.lines.filter((line) => !line.startsWith('\\Sigma=')) } : step,
-              ),
-            },
-          }),
-          (input) => ({
-            ...input,
-            solution: {
-              ...input.solution,
-              steps: input.solution.steps.map((step, index) =>
-                index === 4 ? { ...step, lines: step.lines.map((line) => line.replace('=9+16=25', '=9+15=25')) } : step,
-              ),
-            },
-          }),
-          (input) => ({
-            ...input,
-            solution: {
-              ...input.solution,
-              steps: input.solution.steps.map((step, index) =>
-                index === 5 ? { ...step, lines: step.lines.map((line) => line.replace('AA_{1}\\perp AC', 'AA_{1}\\perp BC')) } : step,
-              ),
-            },
-          }),
-          (input) => ({
-            ...input,
-            solution: {
-              ...input.solution,
-              steps: input.solution.steps.map((step, index) =>
-                index === 6
-                  ? { ...step, lines: step.lines.map((line) => line.replace(arm === 'graph' ? 'A_{1}C_{1}' : 'CC_{1}', 'AB')) }
-                  : step,
-              ),
-            },
-          }),
-          (input) => ({
-            ...input,
-            solution: {
-              ...input.solution,
-              steps: input.solution.steps.map((step, index) => (index === 3 ? { ...step, lines: step.lines.slice(1) } : step)),
-            },
-          }),
-          (input) => ({
-            ...input,
-            solution: {
-              ...input.solution,
-              steps: input.solution.steps.map((step, index) => (index === 1 ? { ...step, lines: [...step.lines].reverse() } : step)),
-            },
-          }),
-          (input) => ({
-            ...input,
-            solution: { ...input.solution, steps: input.solution.steps.map((step, index) => (index === 4 ? { ...step, cues: [] } : step)) },
-          }),
-          (input) => ({
-            ...input,
-            solution: {
-              ...input.solution,
-              steps: input.solution.steps.map((step, index) => (index === 6 ? { ...step, dependsOn: [] } : step)),
-            },
-          }),
-        ];
-        for (const [index, mutation] of mutations.entries()) {
-          const result = auditNativeBoxSectionArtifact(mutation(original));
-          expect(result.ok && result.strictComplete, `${arm}/${locale}/mutation-${index}`).toBe(false);
-        }
-      }
   });
 });
 

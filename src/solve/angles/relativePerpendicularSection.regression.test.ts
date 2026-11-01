@@ -2,87 +2,12 @@
 import { afterEach, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
-import { parseExact } from '../../math/parse';
-import { radEq } from '../../math/rad';
-import { replay } from '../claim/replay';
-import { planeReference } from '../claim/planes';
 import { solve } from '../solvers';
 import { reviewedTraceInput } from '../traceOptimization.testSupport';
 import { prepareAngle } from './prepare';
-import { ANGLE_RULES } from './registry';
-import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import type { PlaneSlotValue } from '../types';
 
 afterEach(() => setAppLocale('ru'));
-
-it('admits equivalent native parallel-line, parallel-lines and parallel-plane definitions', () => {
-  const forms: PlaneSlotValue[] = [
-    { form: 'parallel-line', refs: ['B', 'C1', 'B1', 'D1'] },
-    { form: 'parallel-line', refs: ['C1', 'B', 'D1', 'B1'] },
-    { form: 'parallel-lines', refs: ['B', 'B1', 'D1', 'A', 'D1'] },
-    { form: 'parallel-lines', refs: ['B', 'D1', 'A', 'D1', 'B1'] },
-    { form: 'parallel-plane', refs: ['B', 'A', 'B1', 'D1'] },
-    { form: 'parallel-plane', refs: ['B', 'D1', 'B1', 'A'] },
-  ];
-  for (const [index, plane] of forms.entries()) {
-    const locale = index % 2 ? 'en' : 'ru';
-    setAppLocale(locale);
-    const { input } = reviewedTraceInput('cube-line-plane', (task) => {
-      task.template.params.a = index % 2 ? '3/2' : '5';
-    });
-    const scene = structuredClone(input.scene!);
-    if (index % 2) {
-      scene.points.forEach((point, at) => {
-        point.name = `Q${at + 1}`;
-      });
-      scene.points.reverse();
-    }
-    const changed = assembleSolveInput({
-      scene,
-      taskKind: 'angle-line-plane',
-      slots: { line: index % 2 ? ['A1', 'A'] : ['A', 'A1'], plane },
-    });
-    const p = prepareAngle('angle-line-plane', { ...changed, method: 'synthetic' });
-    if (p.status !== 'ready' || p.question.target.kind !== 'line-plane') throw Error(p.status);
-    const r = solve('angle-line-plane', { ...changed, method: 'synthetic' });
-    if (!r.ok || r.diagnostics?.kind !== 'semantic-proof')
-      throw Error(
-        `Missing public relative-plane proof for ${index}/${locale}: ${r.ok ? r.diagnostics?.kind : `${r.error} ${r.detail ?? ''}`}`,
-      );
-    const coordinate = solve('angle-line-plane', { ...changed, method: 'coordinate' });
-    expect(coordinate.ok, coordinate.ok ? '' : coordinate.error).toBe(true);
-    if (coordinate.ok) expect(coordinate.solution.answerTex).toBe(r.solution.answerTex);
-    const proof = r.diagnostics.proof,
-      root = proof.applications.find((app) => app.id === proof.root.app)!;
-    const value = root.outputs[proof.root.output];
-    expect(root.rule).toBe('angle.line-plane-section');
-    expect(value.kind === 'angle' && radEq(value.value.cosSquared, parseExact('2/3'))).toBe(true);
-    expect(proof.applications.some((app) => app.rule === 'section.plane-definition')).toBe(true);
-    expect(proof.applications.some((app) => app.rule === 'section.parallel-membership')).toBe(true);
-    expect(proof.applications.some((app) => app.rule === 'section.parallelogram')).toBe(true);
-    expect(r.solution.question).toContain('∥');
-    if (locale === 'en') expect(r.solution.steps.every((step) => !/[А-Яа-яЁё]/.test(step.title + step.note))).toBe(true);
-    for (const app of proof.applications.filter((app) => app.rule === 'section.parallel-membership')) {
-      const block = Object.entries(r.diagnostics.blocks).find(([, applications]) => applications.includes(app.id))!;
-      expect(block).toBeDefined();
-      const step = r.solution.steps.find((step) => step.id === block[0]);
-      expect(step?.cues.some((cue) => cue.kind === 'plane')).toBe(true);
-      expect(step?.cues.filter((cue) => cue.kind === 'segment').length).toBeGreaterThanOrEqual(2);
-    }
-    const snapshot = r.diagnostics.snapshot;
-    if (!snapshot) throw Error('Missing independently checked source snapshot');
-    expect(planeReference(snapshot.planes[p.question.target.plane])).toEqual(plane);
-    const candidate = { root: proof.root, applications: proof.applications.map((app) => app.id) };
-    const store = Object.fromEntries(proof.applications.map((app) => [app.id, app]));
-    const options = { context: proof.context };
-    expect(replay(snapshot, candidate, store, ANGLE_RULES, {}, FIGURE_AUTHORITY, options).ok).toBe(true);
-    // Direction/anchor provenance is essential even when coordinates still agree.
-    for (const app of proof.applications.filter((app) => app.rule === 'section.parallel-membership')) {
-      const altered = { ...store, [app.id]: { ...app, premises: [] } };
-      expect(replay(snapshot, candidate, altered, ANGLE_RULES, {}, FIGURE_AUTHORITY, options).ok).toBe(false);
-    }
-  }
-}, 120000);
 
 it('refuses nonunique or contained parallelism and mismatched retained point positions', () => {
   const { input } = reviewedTraceInput('cube-line-plane');

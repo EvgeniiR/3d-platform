@@ -62,6 +62,21 @@ async function press(key: string, shiftKey = false) {
 }
 
 describe('Popover keyboard route', () => {
+  it.each(['hidden', 'inert'])('closes a portal when its retained owner becomes %s without returning focus into it', async (attribute) => {
+    await render();
+    await open();
+    await act(async () => {
+      const owner = host.querySelector('.workspace')!;
+      await new Promise<void>((resolve) => {
+        const delivery = new MutationObserver(() => { delivery.disconnect(); resolve(); });
+        delivery.observe(owner, { attributes: true });
+        owner.setAttribute(attribute, '');
+      });
+    });
+    expect(menu()).toBeNull();
+    expect(active()).not.toBe(trigger());
+  });
+
   it('enters the first enabled visible control, including when preceding targets are gated', async () => {
     await render(
       <>

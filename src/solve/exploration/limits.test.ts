@@ -27,9 +27,9 @@ it.each([-1, 1.5, 49, Infinity, NaN])('refuses a malformed or above-profile gene
   expect(probeSchoolProofExploration(request).supported).toBe(false);
 });
 
-it('keeps the native three-witness profile independent of the generic ceiling', () => {
+it('keeps the native witness profile independent of the generic ceiling', () => {
   const request = libraryRequest('cube-line-plane');
-  expect(admittedNativeExplorationLimits(request)).toMatchObject({ witnesses: 3, macros: 64, states: 385 });
-  expect(() => admittedNativeExplorationLimits({ ...request, options: { limits: { witnesses: 4 } } })).toThrow('Invalid exploration limit');
+  expect(admittedNativeExplorationLimits(request)).toMatchObject({ jobs: 8, witnesses: 4, macros: 64, states: 513 });
+  expect(() => admittedNativeExplorationLimits({ ...request, options: { limits: { witnesses: 5 } } })).toThrow('Invalid exploration limit');
   expect(admittedNativeExplorationLimits({ ...request, options: { limits: { witnesses: 2 } } }).states).toBe(257);
 });

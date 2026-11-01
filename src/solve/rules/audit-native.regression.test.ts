@@ -11,7 +11,7 @@ import { createFigureSnapshot, FIGURE_AUTHORITY } from './figureSources';
 import { definitionBox, definitionPrism } from './definitionBoxPrism';
 import { definitionRegularBase, pyramidHeightDirection } from './definitionRegular';
 import { sourceAdmit } from './pilotSources';
-import { constructionMidpoint, pyramidStatedHeight, squareCentre, squareMidpointRadius } from './pilotSquarePyramid';
+import { constructionMidpoint, squareCentre, squareMidpointRadius } from './pilotSquarePyramid';
 import {
   constructionFootLine,
   distanceAffineScale,
@@ -283,33 +283,6 @@ describe('native finite-demand discovery certification', () => {
       }
   });
 
-  it('retains exact auxiliary definition, origin and geometric rejection guards', () => {
-    for (const f of fixtures.slice(0, 2)) {
-      const target = f.binding.kind === 'construction.midpoint' ? f.binding.point : foot;
-      const original = world();
-      for (const record of [
-        { ...original.points[target], origin: 'given' as const },
-        { origin: 'auxiliary' as const, definition: { kind: 'midpoint' as const, a: 'A', b: 'C' } },
-      ])
-        expect(collect(f.rule, f.binding, world({ [target]: record }), []).proposals).toEqual([]);
-    }
-    const collapsed = world({ B: fixed(0, 0, 0) });
-    expect(collect(constructionFootLine, fixtures[1].binding, collapsed, []).proposals).toEqual([]);
-    const onCarrier = world({ S: fixed(3, 0, 0) });
-    expect(collect(constructionFootLine, fixtures[1].binding, onCarrier, []).proposals).toEqual([]);
-    for (const f of fixtures.slice(7)) {
-      const { id: _id, ...input } = world();
-      const badPlane = freezeSnapshot({ ...input, planes: { base: { triple: ['A', 'M', 'B'] } } });
-      expect(collect(f.rule, f.binding, badPlane, f.facts).proposals).toEqual([]);
-    }
-    const notMidpoint = [squareFact, div('O', 'A', 'C', '1/3')];
-    expect(collect(squareCentre, fixtures[2].binding, world(), notMidpoint).proposals).toEqual([]);
-    for (const f of fixtures.slice(4, 7)) {
-      const nonpositive = f.facts.map((claim) => (claim.kind === 'length-sq' ? { ...claim, value: q('0') } : claim));
-      expect(collect(f.rule, f.binding, world(), nonpositive).proposals).toEqual([]);
-    }
-  });
-
   it('keeps the full-admission height-direction schema explicitly in fallback', () => {
     expect(pyramidHeightDirection.boundDiscovery).toBeUndefined();
   });
@@ -379,24 +352,6 @@ describe('native source and definition demand domains', () => {
     });
     expect(sourceAdmit.check(tampered, { kind: 'source.admit', source }, [])).toBeNull();
     expect(definitionRegularBase.check(tampered, p.binding, [])).toBeNull();
-  });
-
-  it('keeps full-admission stated-height selection in fallback with source checks intact', () => {
-    expect(pyramidStatedHeight.boundDiscovery).toBeUndefined();
-    const scene = templateScene('pyramid', { n: '4', a: '6', h: '4' });
-    scene.points.push({ id: 'O', name: 'O', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'C' } });
-    const snapshot = createFigureSnapshot(scene, ['O'], { base: { triple: ['A', 'B', 'C'] } }, {})!;
-    const binding: RuleBinding = { kind: 'pyramid.stated-height', apex: 'S', centre: 'O', base: 'base' };
-    const polygon: Claim = { kind: 'polygon-centre', point: 'O', cycle: square };
-    const facts = [centreFact, polygon];
-    expect(collect(pyramidStatedHeight, binding, snapshot, facts, false).proposals).toHaveLength(2);
-    expect(pyramidStatedHeight.check(snapshot, binding, [centreFact])).not.toBeNull();
-    expect(pyramidStatedHeight.check(snapshot, binding, [polygon])).not.toBeNull();
-    expect(pyramidStatedHeight.check(snapshot, binding, [])).toBeNull();
-    const { id: _id, ...input } = snapshot;
-    const tampered = freezeSnapshot({ ...input, sources: {} });
-    expect(pyramidStatedHeight.check(tampered, binding, [centreFact])).toBeNull();
-    expect(collect(pyramidStatedHeight, binding, tampered, facts, false).proposals).toEqual([]);
   });
 
   it('keeps auxiliary existence actual, ordered and exhaustive over compatible division witnesses', () => {

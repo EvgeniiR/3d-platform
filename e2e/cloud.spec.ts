@@ -335,7 +335,7 @@ test('a uid change switches the namespace without a foreign library or draft; th
   await tasks.getByRole('tab', { name: /На устройстве/ }).click();
   // The transfer is one-way: the original stays on the device.
   await expect(deviceCards).toHaveCount(1);
-  await tasks.getByRole('button', { name: 'Закрыть' }).click();
+  await tasks.getByRole('button', { name: 'К чертежу' }).click();
 
   await page.getByLabel('Название задачи').fill('Черновик Алисы');
   await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
@@ -383,9 +383,10 @@ test('a draft changed on another device is offered explicitly and opens through 
   await expect(notice).toHaveCount(0);
   await libraryButton(page).click();
   const library = libraryDialog(page);
-  await library.getByRole('tab', { name: /Восстановление/ }).click();
+  await library.getByRole('tab', { name: 'Мои задачи', exact: true }).click();
+  await library.getByRole('tab', { name: /Недавние замены/ }).click();
   await expect(library.locator('.scene-card').filter({ hasText: 'Работа в школе' })).toHaveCount(1);
-  await library.getByRole('button', { name: 'Закрыть' }).click();
+  await library.getByRole('button', { name: 'К чертежу' }).click();
 
   // A newer cloud draft is announced again; the notice then points to the newest version.
   await page.evaluate((uid) => {
@@ -408,7 +409,8 @@ test('a draft changed on another device is offered explicitly and opens through 
 
   await libraryButton(page).click();
   const recovery = libraryDialog(page);
-  await recovery.getByRole('tab', { name: /Восстановление/ }).click();
+  await recovery.getByRole('tab', { name: 'Мои задачи', exact: true }).click();
+  await recovery.getByRole('tab', { name: /Недавние замены/ }).click();
   await expect(recovery.locator('.scene-card').filter({ hasText: 'Работа дома' })).toHaveCount(1);
 });
 

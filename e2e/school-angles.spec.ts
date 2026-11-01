@@ -38,10 +38,10 @@ for (const profile of ['desktop', 'touch-board'] as const) {
         await libraryButton(page).click();
         const library = libraryDialog(page);
         await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
-        await library.getByRole('button', { name: 'Все задачи' }).click();
+        await library.getByRole('button', { name: 'Готовые задачи', exact: true }).click();
         if (label === 'obtuse-dihedral') await library.getByLabel('Фигура в задачнике', { exact: true }).selectOption('octahedron');
         await library.locator('.library-item').filter({ hasText: title }).click();
-        await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+        await library.getByRole('button', { name: 'Открыть копию', exact: true }).click();
         // The task arrives after its own writes to the store, and it brings a solution method
         // with it: a method chosen before it lands is overwritten by the one the task carries,
         // and the steps that follow are then the other method's. The name is the task saying

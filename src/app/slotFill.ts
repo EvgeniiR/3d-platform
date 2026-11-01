@@ -75,11 +75,20 @@ export function fillSlotActions(spec: SlotSpec, reference: StatementReference): 
         { type: 'pick-face', ids: [...reference.refs] },
       ];
     case 'body':
-      return [{ type: 'set-slot-target', key: spec.key, value: reference.bodyId }];
+      return [
+        { type: 'set-active-slot', key: spec.key },
+        { type: 'set-slot-target', key: spec.key, value: reference.bodyId },
+      ];
     case 'polyhedron':
-      return [{ type: 'set-slot-target', key: spec.key, value: reference.polyhedronId }];
+      return [
+        { type: 'set-active-slot', key: spec.key },
+        { type: 'set-slot-target', key: spec.key, value: reference.polyhedronId },
+      ];
     case 'figure':
-      return [{ type: 'set-slot-target', key: spec.key, value: FIGURE_TARGET }];
+      return [
+        { type: 'set-active-slot', key: spec.key },
+        { type: 'set-slot-target', key: spec.key, value: FIGURE_TARGET },
+      ];
     case 'parameter':
     case 'taskField':
       return null;

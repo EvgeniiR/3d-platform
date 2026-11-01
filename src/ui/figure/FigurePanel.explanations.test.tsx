@@ -31,7 +31,12 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-async function renderFaceInspector(state: AppState, taughtAction?: string): Promise<HTMLElement> {
+async function renderFaceInspector(
+  state: AppState,
+  taughtAction?: string,
+  kind: 'face' | 'point' | 'edge' = 'face',
+  dispatched: Action[] = [],
+): Promise<HTMLElement> {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   container = document.createElement('div');
   document.body.append(container);
@@ -39,7 +44,6 @@ async function renderFaceInspector(state: AppState, taughtAction?: string): Prom
   const resolved = resolveScene(state.scene);
   const geometry = computeFigure(state.scene, resolved);
   const face = geometry.faces[0];
-  const dispatched: Action[] = [];
   await act(async () => {
     root!.render(
       <FigurePanel
@@ -55,7 +59,13 @@ async function renderFaceInspector(state: AppState, taughtAction?: string): Prom
         projectionBase={null}
         sceneShown
         edges={topologyEdgeKeys(geometry.faces)}
-        selections={[{ kind: 'face', ids: [...face.ids] }]}
+        selections={[
+          kind === 'point'
+            ? { kind: 'point', id: state.scene.points[0].id }
+            : kind === 'edge'
+              ? { kind: 'edge', pointIds: [face.ids[0], face.ids[1]], key: [face.ids[0], face.ids[1]].sort().join('|') }
+              : { kind: 'face', ids: [...face.ids] },
+        ]}
         onSelect={() => undefined}
         onHover={() => undefined}
         route="overview"
@@ -111,7 +121,7 @@ describe('a face inspector', () => {
     expect(group.querySelector('[data-practice-target="reflect-plane"]')).not.toBeNull();
   });
 
-  it('draws the sections in order, with appearance behind its disclosure and removals last', async () => {
+  it('keeps mathematical groups before a closed appearance summary', async () => {
     const inspector = await renderFaceInspector(createInitialState());
     const order = [...inspector.querySelectorAll('[data-action-group]')].map((node) => node.getAttribute('data-action-group'));
     expect(order[0]).toBe('construct');
@@ -119,12 +129,47 @@ describe('a face inspector', () => {
     for (const toggle of inspector.querySelectorAll('.action-list .panel-disclosure > button')) {
       expect(toggle.getAttribute('aria-expanded')).toBe('false');
     }
-    const disclosure = inspector.querySelector<HTMLButtonElement>('.appearance-disclosure > button');
-    expect(disclosure?.textContent).toBe('Оформление и видимость');
-    expect(disclosure!.getAttribute('aria-expanded')).toBe('false');
-    expect(inspector.querySelector('.segment-colors'), 'the palette is folded away').toBeNull();
-    await act(async () => disclosure!.click());
-    expect(inspector.querySelector('.segment-colors')).not.toBeNull();
+    const appearance = inspector.querySelector('.object-appearance');
+    expect(appearance?.getAttribute('aria-label')).toBe('Оформление и видимость');
+    expect(appearance?.querySelector('h4')).toBeNull();
+    expect(inspector.querySelector('[data-action-group="construct"] h4')).toBeNull();
+    expect(appearance?.querySelector('.segment-colors')).not.toBeNull();
+    expect(appearance?.querySelector('.object-appearance__toggle')?.getAttribute('aria-expanded')).toBe('false');
+    expect(appearance?.querySelector('.segment-colors')?.closest('[hidden]')).not.toBeNull();
+    expect(appearance?.querySelector('.object-appearance__swatch')).not.toBeNull();
+    expect(appearance?.querySelector('.object-appearance__summary')?.textContent).toContain('обычный');
+    expect(appearance?.querySelector('.segment-color[aria-pressed="true"]')).not.toBeNull();
+  });
+
+  it('keeps point editing before the directly available three-point section without duplicating the action', async () => {
+    const inspector = await renderFaceInspector(createInitialState(), undefined, 'point');
+    const section = inspector.querySelector('[data-practice-target="section-points"]');
+    expect(section).not.toBeNull();
+    expect(section?.closest('[data-action-group]')?.getAttribute('data-action-group')).toBe('construct');
+    expect(section?.closest('.panel-disclosure')).toBeNull();
+    expect(inspector.querySelectorAll('[data-practice-target="section-points"]')).toHaveLength(1);
+    const name = inspector.querySelector('input');
+    expect(name!.compareDocumentPosition(section!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('opens edge appearance and invokes the shared thickness command', async () => {
+    const dispatched: Action[] = [];
+    const inspector = await renderFaceInspector(createInitialState(), undefined, 'edge', dispatched);
+    const appearance = inspector.querySelector('.object-appearance');
+    await act(async () => appearance!.querySelector<HTMLButtonElement>('.object-appearance__toggle')!.click());
+    expect(appearance?.querySelector('.segment-colors')).not.toBeNull();
+    const thickness = appearance?.querySelector<HTMLButtonElement>('[data-practice-target="bold"]');
+    expect(thickness).not.toBeNull();
+    expect(thickness?.closest('[hidden]')).toBeNull();
+    const palette = appearance!.querySelector('.segment-colors')!;
+    const vector = [...appearance!.querySelectorAll('button')].find((button) => button.textContent === 'Вектор')!;
+    const continuation = appearance!.querySelector('[data-practice-target="extend"]')!;
+    expect(palette.compareDocumentPosition(thickness!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(thickness!.compareDocumentPosition(continuation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(continuation.compareDocumentPosition(vector) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(vector.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => thickness!.click());
+    expect(dispatched).toContainEqual(expect.objectContaining({ type: 'toggle-edge-bold' }));
   });
 
   it('draws the actions as one quiet list: ghost rows, no outlined button per action', async () => {

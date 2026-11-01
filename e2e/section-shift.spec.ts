@@ -1,3 +1,4 @@
+import { openConstructionForm } from './helpers';
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { openFigureRoute, openObjectCatalog, touchFinger, useCoarsePointer, waitForScene, waitForStoredWork } from './helpers';
@@ -36,7 +37,7 @@ test.beforeEach(async ({ page }) => {
 /** The cube's section through B, D and A₁, built by the form, and its inspector open beside the projection. */
 async function cutAndInspect(page: Page): Promise<void> {
   await openFigureRoute(page, 'add');
-  await page.locator('.add-object-panel').getByRole('button', { name: 'Сечение', exact: true }).click();
+  await openConstructionForm(page, 'section');
   await page.getByLabel('1-я точка секущей плоскости').selectOption('B');
   await page.getByLabel('2-я точка секущей плоскости').selectOption('D');
   await page.getByLabel('3-я точка секущей плоскости').selectOption('A1');

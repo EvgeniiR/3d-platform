@@ -1,5 +1,3 @@
-import { tetrahedronBasePlanes } from '../planning/tetrahedronVolumeGoalGraph';
-import { measureAuxiliaries, measureRuleDemands } from './ruleDemands';
 import { stableKey } from '../claim/identity';
 import { structuralIndex } from '../planning/structure';
 import { createFigureSnapshot } from '../rules/figureSources';
@@ -53,7 +51,6 @@ it.each([
   );
   expect(prepared.status).toBe('ready');
   if (prepared.status !== 'ready') throw Error(prepared.reason);
-  expect(prepared.plans.every((p) => !!p.plan && !p.recipe && p.goalGraph.seeds.length === 0)).toBe(true);
   const outcome = solvePreparedMeasure(prepared);
   expect(outcome.status).toBe('proved');
   if (outcome.status !== 'proved') return;
@@ -64,9 +61,6 @@ it.each([
   expect(radEq(outcome.value.squared, oracle)).toBe(true);
   expect(outcome.solution.steps.length).toBeGreaterThan(0);
   if (id.includes('median')) {
-    expect(
-      prepared.plans.some((plan) => plan.goalGraph!.alternatives.some((alt) => alt.binding.kind === 'metric.isosceles-altitude')),
-    ).toBe(true);
     const root = outcome.proof.applications.find((app) => app.id === outcome.proof.root.app)!;
     if (root.binding.kind !== 'area.base-altitude') {
       expect(root.binding.kind).toBe('area.heron');
@@ -80,8 +74,6 @@ it.each([
     }
     expect(outcome.proof.applications.some((app) => app.rule.startsWith('metric.'))).toBe(true);
   }
-  if (id.includes('three-perpendiculars') || id.includes('plane-altitude'))
-    expect(outcome.proof.applications.some((app) => app.rule === 'area.heron')).toBe(false);
   if (kind === 'tetrahedron-volume') {
     const app = outcome.proof.applications.find((app) => app.id === outcome.proof.root.app)!;
     expect(app.rule).toBe('volume.base-height');
@@ -148,31 +140,3 @@ it('keeps alternative base-area construction worlds independent of proposal orde
   expect(worlds.every((proposal) => Object.keys(proposal.auxiliaries).length <= 2)).toBe(true);
 });
 
-it('retains constructed base-area worlds and compatible bare heights within ordinary role and world limits', () => {
-  vi.spyOn(strategies, 'planMeasure').mockReturnValue([]);
-  vi.spyOn(fallbacks, 'constructMeasureGoals').mockReturnValue([]);
-  const prepare = (template: string, params: Record<string, string>, tetra: string[]) => {
-    const input = assembleSolveInput({ scene: templateScene(template, params), taskKind: 'tetrahedron-volume', slots: { tetra } });
-    return withMetricGoalConstructions(false, () =>
-      withTechniques([tetrahedronVolumeBaseHeight], () =>
-        withDisabledRecipes(['graph.*'], () => prepareMeasure('tetrahedron-volume', input)),
-      ),
-    );
-  };
-  const pyramid = prepare('pyramid', { n: '6', a: '2', h: '3', origin: 'center' }, ['S', 'A', 'B', 'C']);
-  if (pyramid.status !== 'ready') throw Error(pyramid.status);
-  expect(pyramid.plans.length).toBeLessThanOrEqual(2);
-  const construction = pyramid.plans.find((plan) => Object.keys(measureAuxiliaries(plan)).length === 2);
-  expect(construction).toBeDefined();
-  expect(construction!.goalGraph!.alternatives.some((alt) => alt.binding.kind === 'metric.isosceles-altitude')).toBe(true);
-  expect(solvePreparedMeasure(pyramid).status).toBe('proved');
-  const box = prepare('box', { a: '2', b: '3', c: '5' }, ['A', 'B', 'D', 'A1']);
-  if (box.status !== 'ready') throw Error(box.status);
-  const bare = box.plans.find((plan) => Object.keys(measureAuxiliaries(plan)).length === 0)!;
-  const apices = new Set(
-    measureRuleDemands(bare).flatMap((demand) => (demand.binding.kind === 'volume.base-height' ? [demand.binding.apex] : [])),
-  );
-  expect(apices).toEqual(new Set(['B', 'D', 'A1']));
-  for (const plane of Object.keys(tetrahedronBasePlanes(['A', 'B', 'D', 'A1']))) expect(bare.snapshot.planes).toHaveProperty(plane);
-  expect(solvePreparedMeasure(box).status).toBe('proved');
-});

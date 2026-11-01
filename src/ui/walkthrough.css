@@ -57,7 +57,7 @@
 
 .walkthrough__tools {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 6px;
 }
 
@@ -301,4 +301,44 @@
   box-shadow:
     0 0 0 2px var(--panel-soft),
     0 0 0 4px var(--accent);
+}
+
+/* At narrow card widths the counter has its own line instead of being squeezed between commands. */
+@container walkthrough (max-width: 440px) {
+  .walkthrough__steps {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px 8px;
+  }
+
+  .walkthrough__progress {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .walkthrough__steps .btn {
+    min-width: 0;
+    white-space: normal;
+  }
+}
+
+.walkthrough__answer-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.walkthrough .answer--inline {
+  font-size: var(--fs-secondary);
+  border: 0;
+  padding: 0;
+  gap: 4px;
+}
+@media (max-height: 850px) {
+  .walkthrough__head {
+    padding-block: 4px;
+  }
+  .walkthrough__nav {
+    gap: 4px;
+    padding-block: 4px;
+  }
 }

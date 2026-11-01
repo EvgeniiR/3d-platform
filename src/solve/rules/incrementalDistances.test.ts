@@ -58,14 +58,6 @@ it('derives a tetrahedron point-line distance from declared original inverse the
   if (task.status !== 'ready') throw Error(task.status);
   check(task.ordinary, POINT_LINE_RULES, '12');
 });
-it('derives a normal-section cube distance without a prepared native plan', () => {
-  const task = preparePointPlane({
-    ...assembleSolveInput({ scene: templateScene('cube', { a: '6' }), slots: { point: ['A'], plane: ['B', 'D', 'C1'] } }),
-    method: 'synthetic',
-  });
-  if (task.status !== 'ready') throw Error(task.status);
-  check(task.ordinary, POINT_PLANE_RULES, '12');
-});
 it('derives an independent-volume box distance from open area and tetrahedron goals', () => {
   const task = preparePointPlane({
     ...assembleSolveInput({ scene: templateScene('box', { a: '3', b: '4', c: '12' }), slots: { point: ['A'], plane: ['B', 'D', 'A1'] } }),

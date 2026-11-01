@@ -1,7 +1,8 @@
-import { inspectorAction } from './helpers';
-import { type Page } from '@playwright/test';
-import { expect, test } from './fixtures';
 import {
+  chooseDrawingTool,
+  expectDrawingToolState,
+  openStatementEditor,
+  inspectorAction,
   canvas,
   clickScene,
   findPointSpot,
@@ -10,9 +11,11 @@ import {
   pointDefs,
   sceneSwitch,
   waitForScene,
-  openTaskFields,
+  openTaskField,
   openAppearance,
 } from './helpers';
+import { type Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /**
  * Points on segments: along a face diagonal, along a segment inside the figure, at an intersection
@@ -22,7 +25,7 @@ import {
 
 /** A segment between two vertices: two clicks in the construction mode. */
 async function drawSegment(page: Page, from: [number, number], to: [number, number]): Promise<void> {
-  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await chooseDrawingTool(page, 'Строить отрезки');
   await clickScene(page, from);
   await clickScene(page, to);
 }
@@ -42,7 +45,7 @@ test('a point is placed on a drawn diagonal, not on the face under it', async ({
   await drawSegment(page, a, b1);
   await expect(drawnRows(page)).toHaveCount(1);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   // The middle of the diagonal on screen: because of perspective the fraction may not come out exactly 1/2,
   // so we check the main thing — the point lay on the diagonal, not on the face under it.
   await clickScene(page, [(a[0] + b1[0]) / 2, (a[1] + b1[1]) / 2]);
@@ -58,7 +61,7 @@ test('a click at the intersection of diagonals gives the intersection point', as
   await drawSegment(page, b, a1);
   await expect(drawnRows(page)).toHaveCount(2);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await clickScene(page, [(a[0] + b1[0]) / 2, (a[1] + b1[1]) / 2]);
 
   // The diagonals of a face intersect at its centre — the platform must name this an intersection.
@@ -76,7 +79,7 @@ test('the extension is switched on by the segment action and a point is placed o
   await extend.click();
   await expect(page.getByRole('button', { name: 'Убрать продолжение' })).toHaveAttribute('aria-pressed', 'true');
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   // Beyond end C1 along the same line — outside the cube, on the dotted part. The dotted part is short (a tenth of
   // the diagonal), so the snapping to characteristic points, which reaches further than that, is switched off: it
   // would take the press for the vertex. The space diagonal is used because the line of a face diagonal continues
@@ -111,7 +114,7 @@ test('an edge is extended by an action, and a point is placed on the extension',
   await page.getByRole('button', { name: 'Продолжить прямую' }).click();
   await expect(heading).toHaveText('Прямая AA₁');
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   // Beyond vertex A₁ along the same line — that is already outside the cube, on the dashed part.
   await clickScene(page, [a1[0] + (a1[0] - a[0]) * 0.3, a1[1] + (a1[1] - a[1]) * 0.3]);
 
@@ -141,7 +144,7 @@ test('a segment and an edge build the point they meet at beyond their ends', asy
   const m = middle(b, b1);
   await drawSegment(page, a, m);
 
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   await clickScene(page, middle(a, m));
   await expect(page.locator('.column--left .object-inspector')).toHaveAttribute('data-inspects', 'segment');
   await (await inspectorAction(page, 'Построить точку пересечения с другой прямой…')).click();
@@ -171,12 +174,12 @@ test('a segment and an edge build the point they meet at beyond their ends', asy
 test('a point on a segment stays on it when a vertex is moved', async ({ page }) => {
   const [a, b1] = await pointCentres(page, ['A', 'B1']);
   await drawSegment(page, a, b1);
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await clickScene(page, [(a[0] + b1[0]) / 2, (a[1] + b1[1]) / 2]);
   const before = await pointDefs(page).first().textContent();
 
   // Drag a vertex: the point's definition does not change, only its place changes.
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const spot = await findPointSpot(page, 'A');
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('The scene canvas is not drawn');
@@ -197,19 +200,19 @@ test('a point on a segment stays on it when a vertex is moved', async ({ page })
  */
 test('Esc first cancels what was begun, then returns the workspace to its initial state', async ({ page }) => {
   const [a] = await pointCentres(page, ['A']);
-  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await chooseDrawingTool(page, 'Строить отрезки');
   await clickScene(page, a);
   await expect(page.locator('.center-status')).toContainText('Отрезок начат в');
 
   // The first press drops the begun segment but stays in the same tool.
   await page.keyboard.press('Escape');
   await expect(page.locator('.center-status')).not.toContainText('Отрезок начат в');
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Строить отрезки', true);
   await expect(drawnRows(page)).toHaveCount(0);
 
   // The second one — there is nothing to cancel any more: the “Select” tool and the overview in the left column.
   await page.keyboard.press('Escape');
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
+  await expectDrawingToolState(page, 'Выбор объектов', true);
   await expect(page.locator('.column--left [data-figure-route]').first()).toHaveAttribute('data-figure-route', 'overview');
 });
 
@@ -236,14 +239,8 @@ test('a reload does not switch on picking of task data, and Esc stops it', async
   await waitForScene(page);
   await expect(page.locator('.capture-bar')).toHaveCount(0);
 
-  // Waiting for data is switched on by an explicit action — a click on a slot row in the right column.
-  // The rows of task data are folded while the statement names every field.
-  await openTaskFields(page);
-  await page
-    .locator('.column--right')
-    .getByRole('button', { name: /Выбрать на чертеже/ })
-    .first()
-    .click();
+  // Clicking the field chip explicitly starts capture; reload never starts it.
+  await openTaskField(page, 'Первая прямая');
   await expect(page.locator('.capture-bar')).toBeVisible();
 
   await page.keyboard.press('Escape');
@@ -293,7 +290,7 @@ test('a segment drawn in the opposite direction is named the same on all surface
     .trim();
 
   // The strip under the drawing, for the same segment picked on the drawing itself.
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   const middle: [number, number] = [(c[0] + a[0]) / 2, (c[1] + a[1]) / 2];
   await clickScene(page, middle);
   await expect(page.locator('.center-status')).toContainText('Выбран отрезок');
@@ -410,6 +407,7 @@ test('an edge is named the same in the catalogue, in the heading and in the list
   expect(heading).toBe(titles[0]);
 
   // Every edge at once: the statement offers its own list of lines, built by the same rule.
+  await openStatementEditor(page);
   await page.getByRole('button', { name: 'Вставить объект' }).click();
   const offered = (await page.locator('.statement-picker__group[aria-label="Прямые"] button').allInnerTexts()).map((label) =>
     label.replace('Прямая ', '').trim(),

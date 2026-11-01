@@ -26,9 +26,12 @@ for (const profile of [
       expect(actualProfile.coarse).toBe(profile.touch);
       expect(actualProfile.noHover).toBe(profile.touch);
       expect(actualProfile.touchPoints > 0).toBe(profile.touch);
-      // The «Вид» button is in the drawing's header, which an open compact drawer covers: the
-      // route is checked with the drawers closed and the wide shell's column on view.
-      if (profile.width > 1400) await expect(page.locator('.column--right')).toBeVisible();
+      // Construction is the initial panel; compact screens leave it folded so the drawing
+      // header and its appearance control remain reachable through the native focus route.
+      await expect(page.locator('#work-tab-construction')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('#work-problem')).toBeHidden();
+      if (profile.width >= 900) await expect(page.locator('#work-construction')).toBeVisible();
+      else await expect(page.locator('#work-construction')).toBeHidden();
       await nextFrames(page);
       const trigger = viewMenuButton(page);
       const menu = page.locator('.popover__panel');

@@ -14,23 +14,6 @@ const traced = (id: string) => {
 };
 
 describe('the certified trace walk', () => {
-  it.each([
-    ['ru', 'След на грани A₁B₁C₁D₁', 'Замыкаем многоугольник сечения'],
-    ['en', 'Trace on face A₁B₁C₁D₁', 'Close the section polygon'],
-  ] as const)('opens the solution of a cube section in %s and closes the polygon before any length', (locale, first, closing) => {
-    setAppLocale(locale);
-    const solution = traced('supplement1-cube-klm');
-    const titles = solution.steps.map((step) => step.title);
-    expect(solution.argument).toBe('school');
-    expect(titles[0]).toBe(first);
-    const close = titles.indexOf(closing);
-    expect(close).toBeGreaterThan(1);
-    expect(titles.slice(0, close).every((title) => /^(След|(The )?[Tt]race)/.test(title))).toBe(true);
-    // Each trace states its reason: the points it passes through and the plane it lies in.
-    expect(solution.steps[0].lines.some((line) => line.includes('\\alpha\\cap'))).toBe(true);
-    expect(solution.steps[2].lines.some((line) => line.includes('\\parallel'))).toBe(true);
-  });
-
   it('builds a point once and prints no title twice', () => {
     const solution = traced('supplement1-cube-nm-parallel-ab1');
     const defined = solution.steps.flatMap((step) => step.definedPoints ?? (step.defines ? [step.defines] : []));

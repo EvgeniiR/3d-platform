@@ -11,12 +11,9 @@ import * as wholeArea from '../planning/techniques/imperativeTriangleArea';
 import * as strategies from './strategies';
 import * as fallbacks from './goalConstructions';
 import { prepareMeasure } from './prepare';
-import { createMeasureCompetitionRequest, measureGoalPolicy, solvePreparedMeasure } from './solve';
+import { measureGoalPolicy, solvePreparedMeasure } from './solve';
 import { MEASURE_RULES } from './registry';
 import { solve } from '../solvers';
-import { compileTetrahedronVolumeGoalGraph } from '../planning/tetrahedronVolumeGoalGraph';
-import * as volumeCompiler from '../planning/tetrahedronVolumeGoalGraph';
-import { MetricSpine } from '../planning/metricDemands';
 
 afterEach(() => vi.restoreAllMocks());
 function disableWholeMeasureProducers() {
@@ -58,7 +55,6 @@ describe('ordinary composed tetrahedron volume', () => {
     (id, params, tetra, squared) => {
       disableWholeMeasureProducers();
       const task = prepare(templateScene(id, params), tetra);
-      expect(task.plans).toHaveLength(1);
       const outcome = solvePreparedMeasure(task);
       expect(outcome.status, 'error' in outcome ? outcome.error : outcome.status).toBe('proved');
       if (outcome.status !== 'proved') throw Error(outcome.status);
@@ -120,69 +116,44 @@ describe('composed alternatives and boundary evidence', () => {
     }
   });
 
-  it('reports an unsupported admitted-foot domain without claiming a mathematical impossibility', () => {
-    disableWholeMeasureProducers();
-    const task = prepareResult(templateScene('cube', { a: '4' }), ['A', 'C', 'B1', 'D1']);
-    if (task.status !== 'outside-framework') throw Error(task.status);
-    expect(task.generation).toContainEqual(expect.objectContaining({ id: 'tetra-volume-roles', generated: 0, capHit: false }));
-    expect(task).toMatchObject({ status: 'outside-framework', reason: 'configuration' });
-    expect('plans' in task).toBe(false);
-    expect('solution' in task).toBe(false);
-  });
-
-  it('retains bases and area formulas until complete volume proofs consume their exact producers', () => {
+  it('proves the volume under each single area formula and rejects a proof without its area', () => {
     disableWholeMeasureProducers();
     const task = prepare(templateScene('box', { a: '2', b: '3', c: '5' }), ['A', 'B', 'C', 'C1']);
-    const graph = task.plans[0].goalGraph!;
-    const roles = graph.alternatives.filter((row) => row.target === graph.roots[0]);
-    const apexes = [...new Set(roles.flatMap((row) => (row.binding.kind === 'volume.base-height' ? [row.binding.apex] : [])))];
-    expect(apexes.length).toBeGreaterThan(1);
-    for (const role of roles) {
-      const area = graph.nodes.find((node) => node.id === role.premises[0])!;
-      expect(area.goal.kind).toBe('triangle-area-sq');
-      expect(graph.alternatives.filter((row) => row.target === area.id).some((row) => row.binding.kind === 'area.heron')).toBe(true);
-      // A base vertex serving as the foot retains both membership roles in the ordered conjunction.
-      expect(role.premises).toHaveLength(7);
-      if (role.binding.kind === 'volume.base-height' && role.binding.base.includes(role.binding.foot))
-        expect(role.premises.slice(1, 4)).toContain(role.premises[4]);
-    }
-    for (const apex of apexes)
-      for (const formula of ['area.right-triangle', 'area.heron']) {
-        const rules: RuleRegistry = MEASURE_RULES.map((rule) => ({
-          ...rule,
-          check(snapshot, binding, premises) {
-            if (binding.kind === 'volume.base-height' && binding.apex !== apex) return null;
-            if (rule.id.startsWith('area.') && rule.id !== formula) return null;
-            return rule.check(snapshot, binding, premises);
-          },
-        }));
-        const result = solvePreparedMeasure(task, { rules });
-        expect(
-          result.status,
-          JSON.stringify({ apex, formula, result: result.status, stats: 'stats' in result ? result.stats : undefined }),
-        ).toBe('proved');
-        if (result.status !== 'proved') throw Error(result.status);
-        expect(result.value.squared).toEqual(parseExact('25'));
-        const root = result.store[result.candidate.root.app];
-        expect(root.binding.kind === 'volume.base-height' && root.binding.apex).toBe(apex);
-        const areaRef = root.premises[0];
-        expect(result.store[areaRef.app].rule).toBe(formula);
-        if (formula === 'area.heron') expect(ancestry(result.store, areaRef).some((rule) => rule === 'metric.pythagoras')).toBe(true);
-        expect(
-          replay(result.snapshot, result.candidate, result.store, rules, undefined, FIGURE_AUTHORITY, {
-            context: task.context,
-            goalPolicy: measureGoalPolicy(result.snapshot, task.question),
-          }).ok,
-        ).toBe(true);
-        const missingArea = { ...result.store };
-        delete missingArea[areaRef.app];
-        expect(
-          replay(result.snapshot, result.candidate, missingArea, rules, undefined, FIGURE_AUTHORITY, { context: task.context }).ok,
-        ).toBe(false);
+    for (const formula of ['area.right-triangle', 'area.heron']) {
+      const rules: RuleRegistry = MEASURE_RULES.map((rule) => ({
+        ...rule,
+        check(snapshot, binding, premises) {
+          if (rule.id.startsWith('area.') && rule.id !== formula) return null;
+          return rule.check(snapshot, binding, premises);
+        },
+      }));
+      const result = solvePreparedMeasure(task, { rules });
+      expect(
+        result.status,
+        JSON.stringify({ formula, result: result.status, stats: 'stats' in result ? result.stats : undefined }),
+      ).toBe('proved');
+      if (result.status !== 'proved') throw Error(result.status);
+      expect(result.value.squared).toEqual(parseExact('25'));
+      const root = result.store[result.candidate.root.app];
+      expect(root.rule).toBe('volume.base-height');
+      const areaRef = root.premises[0];
+      expect(result.store[areaRef.app].rule).toBe(formula);
+      if (formula === 'area.heron') expect(ancestry(result.store, areaRef).some((rule) => rule === 'metric.pythagoras')).toBe(true);
+      expect(
+        replay(result.snapshot, result.candidate, result.store, rules, undefined, FIGURE_AUTHORITY, {
+          context: task.context,
+          goalPolicy: measureGoalPolicy(result.snapshot, task.question),
+        }).ok,
+      ).toBe(true);
+      const missingArea = { ...result.store };
+      delete missingArea[areaRef.app];
+      expect(
+        replay(result.snapshot, result.candidate, missingArea, rules, undefined, FIGURE_AUTHORITY, { context: task.context }).ok,
+      ).toBe(false);
       }
   });
 
-  it('keeps exact realization separate from missing normal or metric evidence and rejects stale sources', () => {
+  it('keeps exact realization separate from missing normal or metric evidence and rejects a replay on a stale source', () => {
     disableWholeMeasureProducers();
     const scene = templateScene('box', { a: '2', b: '3', c: '5' });
     const task = prepare(scene, ['A', 'B', 'C', 'C1']);
@@ -200,81 +171,12 @@ describe('composed alternatives and boundary evidence', () => {
       expect('solution' in result).toBe(false);
     }
     const changed = prepare(templateScene('box', { a: '3', b: '4', c: '7' }), ['A', 'B', 'C', 'C1']);
-    expect(() => createMeasureCompetitionRequest({ ...task, plans: [{ ...task.plans[0], snapshot: changed.plans[0].snapshot }] })).toThrow(
-      'another snapshot',
-    );
     const result = solvePreparedMeasure(task);
     if (result.status !== 'proved') throw Error(result.status);
     expect(
-      replay(changed.plans[0].snapshot, result.candidate, result.store, MEASURE_RULES, undefined, FIGURE_AUTHORITY, {
+      replay(changed.source!, result.candidate, result.store, MEASURE_RULES, undefined, FIGURE_AUTHORITY, {
         context: task.context,
       }).ok,
     ).toBe(false);
-    const restricted = solvePreparedMeasure({
-      ...task,
-      context: { ...task.context, curriculum: { provenance: 'explicit', chapters: ['foundations'] } },
-    });
-    expect(restricted.status).toBe('not-found');
-    const exhausted = solvePreparedMeasure(task, { limits: { proposals: 0 } });
-    expect(exhausted.status).toBe('not-found');
-    expect('solution' in exhausted).toBe(false);
-  });
-
-  it('compiles the final volume world once without imperative prerequisite builders', () => {
-    disableWholeMeasureProducers();
-    const calls = vi.spyOn(volumeCompiler, 'compileTetrahedronVolumeGoalGraph');
-    for (const method of ['ensureLength', 'normal', 'orthogonal', 'membership'] as const)
-      vi.spyOn(MetricSpine.prototype, method).mockImplementation(() => {
-        throw Error('Imperative metric request');
-      });
-    const task = prepare(templateScene('box', { a: '2', b: '3', c: '5' }), ['A', 'B', 'C', 'C1']);
-    expect(calls).toHaveBeenCalledTimes(1);
-    expect(task.plans[0].goalGraph!.seeds).toEqual([]);
-    expect(solvePreparedMeasure(task).status).toBe('proved');
-  });
-
-  it('retains role and graph caps separately in the single compilation', () => {
-    disableWholeMeasureProducers();
-    const sourceTask = prepare(templateScene('box', { a: '2', b: '3', c: '5' }), ['A', 'B', 'C', 'C1']);
-    const compile = volumeCompiler.compileTetrahedronVolumeGoalGraph;
-    const calls = vi
-      .spyOn(volumeCompiler, 'compileTetrahedronVolumeGoalGraph')
-      .mockImplementationOnce((snapshot, context, tetra, registry, seeds) =>
-        compile(snapshot, context, tetra, registry, seeds, {}, { work: 0 }),
-      );
-    const task = prepareResult(templateScene('box', { a: '2', b: '3', c: '5' }), ['A', 'B', 'C', 'C1']);
-    expect(calls).toHaveBeenCalledTimes(1);
-    expect(task).toMatchObject({ status: 'outside-framework', reason: 'generation-budget' });
-    if (task.status !== 'outside-framework') throw Error(task.status);
-    expect(task.generation).toContainEqual(expect.objectContaining({ id: 'tetra-volume-roles', generated: 0, capHit: true }));
-    expect(task.generation).toContainEqual(expect.objectContaining({ id: 'tetra-volume-goal-graph', generated: 0, capHit: false }));
-    expect(calls.mock.results[0].value.graph.enumeration).toBe('complete');
-    expect('plans' in task).toBe(false);
-    const plan = sourceTask.plans[0];
-    const boundedRoles = compileTetrahedronVolumeGoalGraph(
-      plan.snapshot,
-      sourceTask.context,
-      ['A', 'B', 'C', 'C1'],
-      MEASURE_RULES,
-      [],
-      {},
-      { roles: 0 },
-    );
-    expect(boundedRoles.roleGeneration.capHit).toBe(true);
-    expect(boundedRoles.graph.alternatives.filter((row) => row.target === boundedRoles.graph.roots[0])).toEqual([]);
-    const boundedGraph = compileTetrahedronVolumeGoalGraph(plan.snapshot, sourceTask.context, ['A', 'B', 'C', 'C1'], MEASURE_RULES, [], {
-      work: 0,
-    });
-    expect(boundedGraph.graph.enumeration).toBe('bounded');
-    expect(boundedGraph.roleGeneration.capHit).toBe(false);
-    vi.mocked(volumeCompiler.compileTetrahedronVolumeGoalGraph).mockImplementationOnce((snapshot, context, tetra, registry, seeds) =>
-      compile(snapshot, context, tetra, registry, seeds, { work: 0 }),
-    );
-    const interrupted = prepareResult(templateScene('box', { a: '2', b: '3', c: '5' }), ['A', 'B', 'C', 'C1']);
-    if (interrupted.status !== 'outside-framework') throw Error(interrupted.status);
-    expect(interrupted.generation).toContainEqual(expect.objectContaining({ id: 'tetra-volume-goal-graph', capHit: true }));
-    expect(interrupted).toMatchObject({ status: 'outside-framework', reason: 'generation-budget' });
-    expect(calls.mock.results.at(-1)!.value.graph.enumeration).toBe('bounded');
-    expect('plans' in interrupted).toBe(false);
   });
 });

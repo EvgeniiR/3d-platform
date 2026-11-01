@@ -31,7 +31,7 @@ vi.mock('./rules/pointPlaneRegistry', async (original) => {
 });
 
 function fixture(): SolveInput {
-  const task = LIBRARY.find((entry) => entry.id === 'school-pyramid4-far-vertex-face-distance')!;
+  const task = LIBRARY.find((entry) => entry.id === 'school-pyramid4-centre-face-distance')!;
   return { ...libraryInput(task).input, slots: { ...libraryInput(task).input.slots }, method: 'synthetic' };
 }
 

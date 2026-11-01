@@ -1,6 +1,5 @@
-import { type Page } from '@playwright/test';
-import { expect, test } from './fixtures';
 import {
+  chooseWalkthroughAction,
   canvas,
   chooseMethod,
   clickScene,
@@ -12,6 +11,8 @@ import {
   steadyReading,
   waitForScene,
 } from './helpers';
+import { type Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /**
  * What stands over the drawing, and what the frame does for it.
@@ -128,7 +129,7 @@ test.describe('the step caption of the folded walkthrough', () => {
       await waitForScene(page);
       await openTask(page, 'Куб: сечение через точки на A₁D₁, D₁C₁ и CD');
       const card = await openWalkthrough(page);
-      await card.getByRole('button', { name: 'Свернуть', exact: true }).click();
+      await chooseWalkthroughAction(page, 'Свернуть', { exact: true });
       await expect(card).toHaveCount(0);
       const remote = page.locator('.step-remote');
       await remote.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();

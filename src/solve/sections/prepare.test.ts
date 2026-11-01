@@ -86,13 +86,15 @@ describe('finite section preparation', () => {
     expect(SECTION_AUTHORITY.validate(ignored.plans[0].snapshot)).toBe(true);
   });
 
-  it('keeps M complete cycles and exact goal allowances separate from source midpoint and regularity claims', () => {
-    for (const [id, kind, count] of [
+  it.each([
       ['cube-section-hexagon', 'section', 3],
       ['school-tetrahedron-midpoint-square-section', 'section', 1],
       ['supplement1-hexprism-a1b1d', 'section', 2],
       ['supplement1-cube-kind-klm', 'section-kind', 3],
-    ] as const) {
+    ] as const)(
+    // One case per library entry: each prepares the section many times (mutated inventories), so the cases are timed apart.
+    'keeps M complete cycles and exact goal allowances separate from source midpoint and regularity claims: %s',
+    (id, kind, count) => {
       const input = {
         ...libraryInput(LIBRARY.find((task) => task.id === id)!).input,
         method: 'traces' as const,
@@ -141,8 +143,8 @@ describe('finite section preparation', () => {
         expect(prepareSection(input, 'section-kind', midpointInventoryFixture).status).toBe('ready');
       if (task.capability.orbit === 'tetrahedron-midpoint-square')
         expect(prepareSection(input, 'section-kind', midpointInventoryFixture).status).toBe('ready');
-    }
-  });
+    },
+  );
   it('prepares exactly the five F inventories while keeping noncorner anchors in the original plane', () => {
     for (const id of [
       'school-pyramid4-trapezoid-section',

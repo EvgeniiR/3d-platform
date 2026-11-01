@@ -1,3 +1,14 @@
+import {
+  chooseWalkthroughAction,
+  chooseMethod,
+  openWorkPanel,
+  forEachStep,
+  openDocumentState,
+  openWalkthrough,
+  showAllSteps,
+  waitForScene,
+  walkthroughEntry,
+} from './helpers';
 import katex from 'katex';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
@@ -7,7 +18,6 @@ import { solve } from '../src/solve/solvers';
 import type { SolutionMethod } from '../src/solve/types';
 import { LIBRARY } from '../src/tasks/library';
 import { FORMULA_FIT_LEAST } from '../src/ui/atoms';
-import { forEachStep, openDocumentState, openWalkthrough, showAllSteps, waitForScene, walkthroughCard, walkthroughEntry } from './helpers';
 
 /**
  * Every line of a proof fits the walkthrough card (D-099). A line wider than the card is drawn
@@ -46,8 +56,7 @@ const loaded = (id: string) => {
 
 /** The narrow shells keep the problem in a drawer: its tab opens it before the walkthrough can be entered. */
 async function openProblemDrawer(page: Page): Promise<void> {
-  const tab = page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true });
-  if ((await tab.isVisible()) && (await tab.getAttribute('aria-expanded')) !== 'true') await tab.click();
+  await openWorkPanel(page, 'problem');
 }
 
 const sliceLines = new Map<number, Map<string, string>>();
@@ -128,7 +137,8 @@ for (const size of SIZES) {
       for (const id of WIDE_TASKS) {
         await openDocumentState(page, loaded(id));
         await openProblemDrawer(page);
-        if (!(await walkthroughEntry(page).isEnabled())) continue;
+        await chooseMethod(page, 'coordinate');
+        await expect(walkthroughEntry(page), `${id}: coordinate method supplies a real walkthrough`).toBeEnabled();
         await openWalkthrough(page);
         await showAllSteps(page);
         await page.evaluate(async () => {
@@ -149,7 +159,7 @@ for (const size of SIZES) {
         });
         expect(measured, `${id}: formulas were measured`).toBeGreaterThan(3);
         expect(scrolling, id).toEqual([]);
-        await walkthroughCard(page).getByRole('button', { name: 'Вернуться к задаче', exact: true }).click();
+        await chooseWalkthroughAction(page, 'Вернуться к задаче', { exact: true });
       }
     });
   });

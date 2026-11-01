@@ -406,6 +406,7 @@ const PYTHAGOREAN = [
 /** Their search for eight variants takes 20 to 55 seconds, so the default tier leaves them to `DEEP=1`; the other eight stand for the rule. */
 const SLOW_PYTHAGOREAN = new Set(['school-prism3-skew-diagonals-angle', 'school-box-triangular-section']);
 
+let wholeChecked = 0;
 describe('the difficulty of the solution, not only of the answer', () => {
   it.each(PYTHAGOREAN.filter((id) => DEEP || !SLOW_PYTHAGOREAN.has(id)))(
     '%s keeps its whole intermediate values whole in every variant',
@@ -423,13 +424,17 @@ describe('the difficulty of the solution, not only of the answer', () => {
         if (!outcome.ok) throw new Error(outcome.error);
         checked += expectWholeValuesStayRational(original.stepLines, outcome.stepLines, `${id} ${JSON.stringify(variant.lengths)}`);
       }
-      // There is something to compare: the original has whole values on its lines.
-      if (variants.length > 0) expect(checked).toBeGreaterThan(0);
+      wholeChecked += checked;
     },
   );
 
-  it('gives a 3 × 4 × 12 box a whole space diagonal in every variant', async () => {
-    const state = variantFixture(LIBRARY.find((t) => t.id === 'school-box-diagonal-base')!);
+  // A proof that prints no whole value on a line compares nothing; the sweep as a whole must still have compared some.
+  it('compares whole values somewhere in the sweep', () => {
+    expect(wholeChecked).toBeGreaterThan(0);
+  });
+
+  it('gives a box a whole space diagonal in every variant', async () => {
+    const state = variantFixture(LIBRARY.find((t) => t.id === 'school-box-diagonal-edge')!);
     const result = await generateClassVariants(state, { count: 30 });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -438,7 +443,7 @@ describe('the difficulty of the solution, not only of the answer', () => {
   });
 
   it('looks beyond the first sweep for a figure with several lengths, and only then', async () => {
-    const state = variantFixture(LIBRARY.find((t) => t.id === 'school-box-diagonal-base')!);
+    const state = variantFixture(LIBRARY.find((t) => t.id === 'school-box-diagonal-edge')!);
     const result = await generateClassVariants(state, { count: 30 });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -462,17 +467,20 @@ describe('the difficulty of the solution, not only of the answer', () => {
   it('shows how much of the solutions it looked at', async () => {
     let compared = 0;
     let skipped = 0;
-    for (const id of SAMPLE) {
-      const result = await generateClassVariants(variantFixture(LIBRARY.find((t) => t.id === id)!), { count: sweepSize(4, 8) });
+    // The two cubes print no whole value to compare, so the box whose diagonal is whole joins the default sample.
+    for (const id of new Set([...SAMPLE, 'school-box-diagonal-edge'])) {
+      // The box needs a wider search to find its few variants with a whole space diagonal.
+      const count = id === 'school-box-diagonal-edge' ? 30 : sweepSize(4, 8);
+      const result = await generateClassVariants(variantFixture(LIBRARY.find((t) => t.id === id)!), { count });
       compared += result.stats.stepValuesCompared;
       skipped += result.stats.stepValuesSkipped;
     }
     expect(compared).toBeGreaterThan(0);
     // Lines it cannot align or read are counted, never judged: they stay a small part of what is looked at.
     expect(skipped / (compared + skipped)).toBeLessThan(0.3);
-    // The solution of the prism prints the whole lateral diagonals AB₁ = AC₁ = 10, which the gate holds the other prisms to.
-    const diagonal = await generateClassVariants(variantFixture(LIBRARY.find((t) => t.id === 'school-prism3-triangle-two-top-vertices')!), {
-      count: 4,
+    // The altitude of the box's space triangle prints whole sides, which the gate holds the variants to.
+    const diagonal = await generateClassVariants(variantFixture(LIBRARY.find((t) => t.id === 'school-box-altitude-space-triangle')!), {
+      count: 30,
     });
     expect(diagonal.stats.rejectedByStepGate).toBeGreaterThan(0);
   });
@@ -481,7 +489,7 @@ describe('the difficulty of the solution, not only of the answer', () => {
 describe('the lengths of the figure keep their aspect', () => {
   it('lets no two lengths of a box 3 × 4 × 12 drift further than 6 : 1', async () => {
     // The aspect is a property of the generator, read here on the cheapest task of this figure.
-    const result = await generateClassVariants(variantFixture(LIBRARY.find((t) => t.id === 'school-box-diagonal-base')!), {
+    const result = await generateClassVariants(variantFixture(LIBRARY.find((t) => t.id === 'school-box-diagonal-edge')!), {
       count: 30,
     });
     expect(result.ok).toBe(true);

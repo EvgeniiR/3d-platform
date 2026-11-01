@@ -80,41 +80,6 @@ function outputFixture(extra: Claim) {
 }
 
 describe('one finite outer competition session', () => {
-  it('keeps legacy24 unchanged and reaches a later complete explanation only through the named wide profile', () => {
-    const legacy = sessionFixture();
-    expect(legacy.legacy().status).toBe('invalid-input');
-    const conservative = sessionFixture(25, { gapsUntilLast: true });
-    const limited = drain(createFiniteCompetitionSession(conservative.request, conservative.catalogue(), { profile: 'conservative-v1' }));
-    expect(limited.status).toBe('proved');
-    expect(limited.outerCompletion).toMatchObject({
-      verdict: 'bounded-best-found',
-      extraction: 'incomplete',
-      publication: 'incomplete',
-      progress: { inventory: 25, openings: 24, evaluated: 24, retained: 24, scheduleAllowance: 24 },
-    });
-    expect(limited.outerCompletion.progress.coverage.at(-1)).toMatchObject({
-      id: 'plan-024',
-      status: 'unopened',
-      reason: 'schedule-allowance',
-    });
-    const expanded = sessionFixture(25, { gapsUntilLast: true });
-    expect(expanded.snapshots.map((snapshot) => snapshot.constructors?.entries.length)).toEqual([0, 1]);
-    const result = drain(createFiniteCompetitionSession(expanded.request, expanded.catalogue(), wide));
-    expect(result.status).toBe('proved');
-    if (result.status !== 'proved') throw Error(result.status);
-    expect(result.planId).toBe('plan-024');
-    expect(result.selection?.finalization?.incomplete).toHaveLength(24);
-    expect(result.outerCompletion).toMatchObject({
-      verdict: 'exact-optimum-in-declared-catalogue',
-      scope: 'declared-catalogue',
-      policy: { authority: 'enrolled-teaching', status: 'complete' },
-      progress: { inventory: 25, openings: 25, evaluated: 25, retained: 25 },
-    });
-    expect(new Set(result.outerCompletion.progress.coverage.map(({ contextGroup }) => contextGroup)).size).toBe(2);
-    const lastAttempt = result.attempts.at(-1)!;
-    expect(result.proof).not.toBe(lastAttempt.found.status === 'proved' ? lastAttempt.found.proof : undefined);
-  });
-
   it.each([1, 2, 7, 64])('preserves the active child and cumulative work across supplies and resident pages (supply=%i)', (supply) => {
     const f = sessionFixture(25, { gapsUntilLast: true });
     const result = drain(createFiniteCompetitionSession(f.request, f.catalogue(), { ...wide, pageSize: 1 }), supply);

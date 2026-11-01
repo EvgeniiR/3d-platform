@@ -1,5 +1,14 @@
 import { expect, test } from './fixtures';
-import { copyShareLink, openCircleForm, openObjectCatalog, pointDefs, SHOWN_NAME_PATTERN, waitForScene } from './helpers';
+import {
+  copyShareLink,
+  nextFrames,
+  openCircleForm,
+  openObjectCatalog,
+  pointDefs,
+  SHOWN_NAME_PATTERN,
+  waitForSavedDraft,
+  waitForScene,
+} from './helpers';
 
 /**
  * A face's circle on all three drawings.
@@ -88,4 +97,33 @@ test('a circle survives a link and opens for the recipient', async ({ page }) =>
   await openObjectCatalog(page);
   await expect(page.getByTestId('circle-def')).toHaveText(before);
   await expect(page.locator('.coords__error')).toHaveCount(0);
+});
+
+test('a hidden face circle can be inspected after reload without a renderer error', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  page.on('pageerror', (error) => errors.push(error.message));
+  await buildCircle(page, 'face-incircle');
+  await openObjectCatalog(page);
+  const row = page.locator('.object-row-line').filter({ has: page.getByTestId('circle-def') });
+  await row.getByTestId('visibility-toggle').click();
+  await expect(row).toContainText('не на чертеже');
+  await waitForSavedDraft(page, '"hidden":true');
+  await page.reload();
+  await waitForScene(page);
+  await openObjectCatalog(page);
+  await expect(row).toContainText('не на чертеже');
+  // Catalogue focus previews an object even when its saved hiding flag removes its render record.
+  const circleButton = row.locator('.object-row');
+  await circleButton.focus();
+  await nextFrames(page);
+  await circleButton.click();
+  await nextFrames(page);
+  await openObjectCatalog(page);
+  await row.getByTestId('visibility-toggle').click();
+  await expect(row).not.toContainText('не на чертеже');
+  await nextFrames(page);
+  expect(errors).toEqual([]);
 });

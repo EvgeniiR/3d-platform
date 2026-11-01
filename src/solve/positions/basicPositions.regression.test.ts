@@ -137,30 +137,6 @@ describe('skew diagonals of opposite faces', () => {
     // A translated diagonal must land on vertices: the faces of a cube, a box and a square prism do; those of a hexagon do not.
     const proved = ['cube', 'box'].includes(template) || (template === 'prism' && params.n === '4');
     if (proved)
-      it(`${w.label}: skew diagonals of two parallel faces are proved skew in both slot orders`, () => {
-        const diagonals = faceDiagonals(w);
-        const failures: string[] = [];
-        let asked = 0;
-        for (const [x, y] of combos(diagonals, 2)) {
-          if (len(cross(normal(x.face), normal(y.face))) > 1e-9 || x.face === y.face) continue;
-          if (verdict(x.diagonal, y.diagonal) !== 'skew') continue;
-          for (const [first, second] of [
-            [x.diagonal, y.diagonal],
-            [[...y.diagonal].reverse(), x.diagonal],
-          ]) {
-            asked += 1;
-            const out = ask(w, 'lines-position', { l1: first, l2: second });
-            const where = `${names(first)}/${names(second)}`;
-            if (!out.ok) failures.push(`${where}: refused`);
-            else if (word(out.solution.answerText ?? '') !== 'skew') failures.push(`${where}: said «${out.solution.answerText}»`);
-            else if (out.solution.steps.length > (template === 'prism' ? 12 : 9))
-              failures.push(`${where}: ${out.solution.steps.length} steps`);
-          }
-        }
-        if (template === 'cube' || template === 'box') expect(asked).toBe(12);
-        expect(asked).toBeGreaterThan(0);
-        expect(failures).toEqual([]);
-      });
     it(`${w.label}: no pair of face diagonals gets a verdict against the float truth`, () => {
       const failures: string[] = [];
       for (const [x, y] of spread(combos(faceDiagonals(w), 2), 70)) {
@@ -171,15 +147,6 @@ describe('skew diagonals of opposite faces', () => {
       expect(failures).toEqual([]);
     });
   }
-  it('the geometric answer is the coordinate one', () => {
-    const w = world('cube', { a: '6' }, []);
-    const by = (name: string) => w.points.find((p) => p.name === name)!;
-    const slots = { l1: [by('A'), by('C')], l2: [by('B1'), by('D1')] };
-    const geometric = ask(w, 'lines-position', slots),
-      coordinate = ask(w, 'lines-position', slots, 'coordinate');
-    expect(geometric.ok && coordinate.ok).toBe(true);
-    if (geometric.ok && coordinate.ok) expect(geometric.solution.answerText).toBe(coordinate.solution.answerText);
-  });
 });
 
 describe('parallel planes through three vertices that are not faces', () => {

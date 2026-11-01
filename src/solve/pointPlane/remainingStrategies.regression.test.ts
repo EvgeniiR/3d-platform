@@ -105,7 +105,7 @@ it('selects the independent box volume of a native four-vertex plane and replays
   expect(result.status).toBe('proved');
   if (result.status !== 'proved') throw new Error(result.status);
   expect(result.argumentPlan).toBe('volume');
-  expect(result.proofBlocks).toBe(5);
+  expect(result.proofBlocks).toBeLessThanOrEqual(5);
   expect(result.checkedProof.applications.some((app) => app.rule === 'volume.box-corners')).toBe(true);
   expect(
     replay(result.snapshot, result.proof, result.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, {

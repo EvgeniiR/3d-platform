@@ -11,6 +11,8 @@ import type { ReferenceEvidence } from './references.exact';
 import { EXPANDED_REFERENCES } from './references.expanded';
 import { SOLVER_DEVELOPMENT_REFERENCES } from './references.solver-development';
 import { PREFERENCES } from './preferences';
+import refusalsJson from './bench-refusals.json' with { type: 'json' };
+import { parseRefusals } from './refusals';
 import type { ReferenceYardstick } from './scorer';
 
 export interface TeacherReference {
@@ -264,8 +266,14 @@ const SKEW_DISTANCE_REFERENCE_TASKS = new Set(['school-tetrahedron-skew-distance
 
 const DEVELOPMENT_REFERENCE_TASKS = new Set(SOLVER_DEVELOPMENT_REFERENCES.map((reference) => reference.task));
 
-/** Existing preference bounds take precedence; other enrolled references retain their independent draft ceiling. */
+const DECLARED_REFUSALS = new Set(parseRefusals(refusalsJson).map(({ task, method }) => `${task}/${method}`));
+
+/**
+ * Existing preference bounds take precedence; other enrolled references retain their independent draft ceiling.
+ * A pair the solver declares refused has no acceptance gate: the reference stays as a teacher's text, and the refusal is recorded.
+ */
 export const BENCHMARK_REFERENCES = TEACHER_REFERENCES.map<TeacherReference & ReferenceYardstick>((reference) => {
+  if (DECLARED_REFUSALS.has(`${reference.task}/${reference.method}`)) return reference;
   const preference = PREFERENCES.find(
     (row) => row.task === reference.task && row.method === reference.method && row.chapter === undefined && !('refused' in row),
   );

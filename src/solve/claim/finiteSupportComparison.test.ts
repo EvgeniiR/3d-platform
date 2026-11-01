@@ -3,7 +3,7 @@ import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { EXPLANATION_PROFILE_RULES } from './explanationProfile';
 import { explanationProfileFixture } from './explanationProfile.testSupport';
 import { ordinaryRenderPlan, type CompetitionPlan } from './competition';
-import { fixtureAuthority as authority, GOAL, graphRule, R, source, world, X } from './core.testSupport';
+import { fixtureAuthority as authority, GOAL, graphRule, R, source, world, X, semanticRender, gapSteps } from './core.testSupport';
 import { factKey, freezeSnapshot, stableKey } from './identity';
 import type { InferenceEdge, InferenceSupportRef } from './inferenceExtraction';
 import { createInferenceWorkspace } from './inferenceWorkspace';
@@ -11,7 +11,6 @@ import { finitePolicyOracle, FiniteOracleInterruption, type FiniteSupportDomain 
 import { compareFiniteSupportPolicies, priceRawSupportOccurrences } from './finiteSupportComparison.testSupport';
 import { PILOT_PROOF_CONTEXT as context } from './policy';
 import { finalizePresentation, presentationGaps } from './presentationFinalize';
-import { renderProof } from './render';
 import { teachingObjective } from './teachingObjective';
 import type { CompleteProofObjective, ReplayedProof, RuleBinding } from './types';
 
@@ -51,7 +50,7 @@ function fixture(renderRejected = false, gapped = false, rejected = false, omitB
     authority,
     fact: workspace.fact(factKey(GOAL))!,
     finalize(current: Pick<CompetitionPlan, 'snapshot'>, proof: ReplayedProof, renderPlan: Parameters<typeof ordinaryRenderPlan>[0]) {
-      const rendered = renderProof(
+      const rendered = semanticRender(
         current.snapshot,
         proof,
         ordinaryRenderPlan(renderPlan),
@@ -65,7 +64,7 @@ function fixture(renderRejected = false, gapped = false, rejected = false, omitB
         { A: 'A', B: 'B', C: 'C', D: 'D' },
       );
       return finalizePresentation(
-        { rendered, solution: { steps: rejected && rootRule(proof) === a.kind ? [] : [...rendered.steps] } },
+        { rendered, solution: { steps: rejected && rootRule(proof) === a.kind ? [] : gapSteps(rendered.steps, gapped && rootRule(proof) === a.kind) } },
         proof,
         current.snapshot,
       );
@@ -299,7 +298,7 @@ describe('finite raw-tree and full/restricted current-policy comparison', () => 
       fact: workspace.fact(factKey(rootClaim))!,
       objective: () => teachingObjective({ context, registry: workspace.registry, plans: [plan] }),
       finalize(current: Pick<CompetitionPlan, 'snapshot'>, proof: ReplayedProof, renderPlan: Parameters<typeof ordinaryRenderPlan>[0]) {
-        const rendered = renderProof(
+        const rendered = semanticRender(
           current.snapshot,
           proof,
           ordinaryRenderPlan(renderPlan),

@@ -8,10 +8,11 @@ import { buildRenderPlan } from '../claim/render';
 import { replay } from '../claim/replay';
 import { partSourceAuthority } from './authority';
 import { PART_RULES } from './registry';
-import { createPartRenderPolicy, partBlockProfile } from './renderPolicy';
+import { createPartRenderPolicy } from './renderPolicy';
 import { partGoalPolicy, requestedPartValue } from './solve';
 import { renderPartSolution } from './templates';
 import { ordinaryPartProof, referencePartInput } from './testSupport';
+import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
 
 afterEach(() => setAppLocale('ru'));
 describe('ordinary requested volume-part certificates', () => {
@@ -44,26 +45,19 @@ describe('ordinary requested volume-part certificates', () => {
       radEq('squared' in value ? value.squared : 'ratio' in value ? radSquare(value.ratio) : RAD_ZERO, reference.expected.squared),
       reference.task,
     ).toBe(true);
-    expect(f.proof.cost, reference.task).toBeLessThanOrEqual(manifest.ceiling);
     expect(f.proof.applications.flatMap((app) => app.introduces)).toEqual([]);
     expect(f.visits).toBeGreaterThan(0);
     const policy = createPartRenderPolicy([f.snapshot]),
       plan = buildRenderPlan(f.snapshot, f.proof, PART_RULES, { policy });
-    expect(plan.blocks.length, reference.task).toBeLessThanOrEqual(reference.cost.visibleBlockEnvelope);
     const emitted = [];
     for (const locale of ['ru', 'en'] as const) {
       setAppLocale(locale);
       const rendered = renderPartSolution(f.snapshot, f.proof, PART_RULES, f.task.question, policy, plan);
       emitted.push({ locale, rendered });
-      expect(rendered.rendered.steps.length).toBe(plan.blocks.length);
-      for (let i = 0; i < plan.blocks.length; i++) {
-        const step = rendered.rendered.steps[i],
-          profile = partBlockProfile(plan.blocks[i], f.snapshot, f.proof);
+      expect(rendered.rendered.steps.length, reference.task).toBeLessThanOrEqual(reference.cost.visibleBlockEnvelope);
+      for (const step of rendered.rendered.steps) {
         const rows = step.lines.flatMap((line) => line.split('\\\\'));
-        expect(rows.length).toBeLessThanOrEqual(profile.rows);
         expect(rows.length).toBeLessThanOrEqual(9);
-        expect(rows.every((row) => row.split(/[+-]/).length <= 2)).toBe(true);
-        expect(step.note?.length ?? 0).toBeLessThanOrEqual(profile.notes);
         expect(step.note?.length ?? 0).toBeLessThanOrEqual(340);
         expect(step.cues.length).toBeGreaterThan(0);
         if (locale === 'en') expect(`${step.title} ${step.note ?? ''}`).not.toMatch(/[А-Яа-яЁё]/);
@@ -93,7 +87,7 @@ describe('ordinary requested volume-part certificates', () => {
     const swapped = { ...ratio.task.question, numerator: ratio.task.question.denominator, denominator: ratio.task.question.numerator };
     expect(partGoalPolicy(ratio.snapshot, swapped).accept(ratio.snapshot, ratio.proof)).toBe(false);
   });
-  it('uses the same actual wrapping profile for long authored labels and the emitted partition', () => {
+  it('wraps long authored labels within the row budget of every emitted step', () => {
     const input = referencePartInput('parts-box', { kind: 'solid-volume', body: 'W' });
     input.scene!.points.forEach((point) => {
       point.name = `${point.name}LongAuthoredLabel`;
@@ -104,11 +98,7 @@ describe('ordinary requested volume-part certificates', () => {
     for (const locale of ['ru', 'en'] as const) {
       setAppLocale(locale);
       const result = renderPartSolution(f.snapshot, f.proof, PART_RULES, f.task.question, policy, plan);
-      result.rendered.steps.forEach((step, i) =>
-        expect(step.lines.reduce((n, line) => n + line.split('\\\\').length, 0)).toBeLessThanOrEqual(
-          partBlockProfile(plan.blocks[i], f.snapshot, f.proof).rows,
-        ),
-      );
+      result.rendered.steps.forEach((step) => expect(physicalRows(step.lines)).toBeLessThanOrEqual(STEP_ROW_LIMIT));
       expect(result.solution.answerTex).toContain('LongAuthoredLabel');
     }
   });

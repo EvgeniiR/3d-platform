@@ -1,5 +1,5 @@
 .school-task-meta {
-  font-size: 12px;
+  font-size: var(--fs-secondary);
   line-height: 1.45;
   color: var(--text-secondary);
 }
@@ -7,16 +7,13 @@
   font-weight: 650;
   color: var(--text);
 }
-/* A chip on a card from a collection other than the core one — “Supplement 1” and so on. */
+/* Collection metadata stays secondary to the title and statement. */
 .tasks-collection-chip {
   display: inline-block;
   margin-left: 6px;
-  padding: 1px 7px;
-  border: 1px solid var(--accent-border);
-  border-radius: 999px;
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 650;
+  color: var(--text-secondary);
+  font-size: inherit;
+  font-weight: 400;
   vertical-align: middle;
 }
 /*
@@ -68,73 +65,6 @@
 }
 .school-task-details p {
   margin: 8px 0;
-  font-size: 13px;
+  font-size: var(--fs-secondary);
   line-height: 1.55;
-}
-
-/*
- * The article scrolls in its own area; the actions are an ordinary block below it, sized
- * to its own content and never shrunk. Nothing is ever allowed to render under or behind
- * “Open problem” — a sticky bar over the scrolling text used to do exactly that, and on
- * anything short of a tall monitor (a 1366×768 or 1024×768 laptop, or even a 1920×1080 one
- * once the figure preview joined the statement) it covered the tail of the statement, or
- * of the discussion below the actions, with the actions bar's own opaque background.
- *
- * The overall column (`.tasks-detail.tasks-detail--school`) therefore does not scroll at
- * all: it overrides the ordinary `.tasks-detail` auto-scroll from `styles.css`, because
- * that shared rule is what the other preview panel (a teacher's published task) still
- * uses, and this one does not want it. “Back to the list” and the actions keep their natural
- * height (`flex-shrink: 0`); the article between them takes whatever is left
- * (`flex: 1 1 auto; min-height: 0`) and scrolls only that.
- */
-.tasks-detail.tasks-detail--school {
-  display: flex;
-  flex-direction: column;
-  /* Trimmed from the base panel's 18 px and this column's own former 12 px gap: every
-     pixel here is one the article gets back on a short window, where “Back to the list”
-     and the actions already claim a fixed share of not very much height. */
-  padding: 8px 18px;
-  gap: 6px;
-  overflow: hidden;
-  min-height: 0;
-}
-.tasks-detail.tasks-detail--school > .btn {
-  flex-shrink: 0;
-  margin: 0;
-}
-.school-task-preview {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  /* A line at the scroll edge is never left looking sliced: the last 16 px fade out, so
-     whatever the edge crosses reads as running on below, and the padding of the same height
-     keeps the very end of the content clear of the fade once scrolled all the way down.
-     (The mask uses only the alpha of its colour, so a token stands in for «any opaque».) */
-  padding-bottom: 16px;
-  -webkit-mask-image: linear-gradient(to bottom, var(--text) calc(100% - 16px), transparent);
-  mask-image: linear-gradient(to bottom, var(--text) calc(100% - 16px), transparent);
-}
-.school-task-preview__actions {
-  flex-shrink: 0;
-  display: grid;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-  background: var(--panel);
-}
-.school-task-preview__actions > .btn {
-  min-height: 44px;
-  width: 100%;
-}
-.school-task-preview__row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.school-task-preview__row > .btn {
-  flex: 1 1 150px;
-  min-height: 44px;
-}
-.school-task-preview__actions > .hint {
-  margin: 0;
 }

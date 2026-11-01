@@ -110,7 +110,7 @@ describe('generic school-proof exploration', () => {
   }
 
   it('lets a choice be taken back and another one be followed', async () => {
-    const request = libraryRequest('cube-line-plane');
+    const request = libraryRequest('prism6-diagonals');
     const { session, view: root } = openSession(request);
     const job = expectOk(schoolProofSearchJob(session, root.state));
     let adopted = 0;
@@ -135,13 +135,13 @@ describe('generic school-proof exploration', () => {
     expect(back.choices.map((choice) => choice.kind)).toEqual(view.choices.map((choice) => choice.kind));
     const other = expectOk(session.choose(back.state, back.choices[1].ref));
     const done = walkToCompletion(session, other);
-    expect(answerKey(expectOk(session.complete(done.state)).solution)).toBe(answerKey(ordinary('cube-line-plane').solution));
+    expect(answerKey(expectOk(session.complete(done.state)).solution)).toBe(answerKey(ordinary('prism6-diagonals').solution));
   });
 
   it('continues a partly performed path with a searched, re-checked witness or none', async () => {
     let discoveries = 0,
       adoptedProofs = 0;
-    for (const taskId of ['cube-line-plane', 'cube-distance-point-plane']) {
+    for (const taskId of ['prism6-diagonals', 'cube-distance-point-plane']) {
       const request = libraryRequest(taskId);
       const { session, view } = openSession(request);
       const chosen = expectOk(session.choose(view.state, view.choices[0].ref));
@@ -208,14 +208,11 @@ describe('generic school-proof exploration', () => {
       });
       expect(probeSchoolProofExploration({ ...base(), kind: 'volume-ratio', input: { ...base().input } }).supported).toBe(true);
     });
-    it('declines a question outside the synthetic method, a method change and a question the pool does not retain', () => {
+    it('declines a question outside the synthetic method and a method change', () => {
       expect(createSolutionExploration({ ...base(), constraints: { method: 'coordinate' } })).toEqual({
         status: 'unsupported',
         reason: 'method',
       });
-      const classification = libraryRequest('supplement1-cube-polyhedron-kind-face-centres');
-      expect(probeSchoolProofExploration(classification).supported).toBe(true);
-      expect(createSolutionExploration(classification)).toEqual({ status: 'unsupported', reason: 'input' });
     });
     it('also admits a cube or box section question, which the app offers to the native entry first', () => {
       const section = libraryRequest('cube-section-triangle');

@@ -5,21 +5,9 @@ import { compete, type CompetitionCertificate, type CompetitionResult } from '..
 import { scopedByIdentity } from '../claim/competitionScope';
 import type { PresentationRecord } from '../claim/presentationFinalize';
 import { factKey, stableKey } from '../claim/identity';
-import type {
-  ObjectivePlan,
-  ProofSnapshot,
-  ReplayedProof,
-  Claim,
-  Cycle,
-  RenderedProof,
-  RuleRegistry,
-  SearchLimits,
-  SectionKindValue,
-} from '../claim/types';
+import type { ProofSnapshot, ReplayedProof, Claim, Cycle, RenderedProof, RuleRegistry, SearchLimits, SectionKindValue } from '../claim/types';
 import { focusRules } from '../planning/focus';
-import type { CompiledGoalGraph } from '../planning/goalGraph';
 import { goalGraphRules } from '../planning/goalGraphRules';
-import { ownedSectionAreaConsumer } from './ownedAreaGoalProgram';
 import { searchLimits } from '../claim/replay';
 import { sectionSearchPriority, sectionSearchApproach } from './searchPriority';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
@@ -44,8 +32,6 @@ export interface SectionSolveOptions {
   readonly rules?: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
   readonly candidateBudget?: number;
-  /** Explicit restricted-language experiment for one admitted section construction context. */
-  readonly goalGraph?: CompiledGoalGraph;
 }
 export interface SectionInputOptions extends SectionSolveOptions {
   readonly planners: SectionPlanner | readonly SectionPlanner[];
@@ -143,14 +129,7 @@ function competeSection<V>(
   if (admission === 'definitions') return { status: 'invalid-input', reason: admission };
   if (admission === 'configuration') return { status: 'outside-framework', reason: admission };
   const registry = options.rules ?? SECTION_RULES;
-  const goalGraph = options.goalGraph;
-  const owned = ownedSectionAreaConsumer(goalGraph, task);
-  if (
-    owned &&
-    (Reflect.ownKeys(options).some((key) => key !== 'goalGraph') || readValue !== owned.projectValue || registry !== SECTION_RULES)
-  )
-    return { status: 'outside-framework', reason: 'configuration' };
-  const policy = owned?.policy ?? createSectionRenderPolicy(task.plans.map((plan) => plan.snapshot));
+  const policy = createSectionRenderPolicy(task.plans.map((plan) => plan.snapshot));
   if (
     task.plans.some((plan) => {
       const graph = plan.goalGraph;
@@ -175,42 +154,6 @@ function competeSection<V>(
     })
   )
     return { status: 'outside-framework', reason: 'configuration' };
-  if (goalGraph) {
-    const { graph } = goalGraph;
-    const only = task.plans[0];
-    const root = graph.nodes.find((node) => node.id === graph.roots[0])?.goal;
-    if (
-      task.question.kind !== 'section' ||
-      task.plans.length !== 1 ||
-      graph.snapshot !== only.snapshot.id ||
-      goalGraph.snapshot.id !== only.snapshot.id ||
-      stableKey(graph.context) !== stableKey(task.context) ||
-      graph.publisher.goalPolicy !== (owned?.goalPolicy ?? sectionGoalPolicy(only.snapshot, task.context)).id ||
-      graph.publisher.presentation !== policy.id ||
-      stableKey(graph.constructors) !== stableKey(only.snapshot.constructors ?? null) ||
-      graph.roots.length > 1 ||
-      (!root && graph.enumeration !== 'bounded') ||
-      (root &&
-        (root.kind !== 'section-area-sq' ||
-          root.plane !== task.question.plane ||
-          factKey({ kind: 'section-boundary', plane: root.plane, cycle: root.cycle }) !== cycleKey(only.recipe))) ||
-      goalGraph.registry.some((captured) => {
-        const original = registry.find((rule) => rule.id === captured.id);
-        return (
-          !original ||
-          original.check !== captured.check ||
-          original.propose !== captured.propose ||
-          original.backward !== captured.backward ||
-          original.boundDiscovery?.version !== captured.boundDiscovery?.version ||
-          original.boundDiscovery?.propose !== captured.boundDiscovery?.propose ||
-          stableKey([original.revision, original.family, original.chapter, original.cost, original.print]) !==
-            stableKey([captured.revision, captured.family, captured.chapter, captured.cost, captured.print])
-        );
-      }) ||
-      graph.seeds.some((seed) => !only.recipe.demands.some((demand) => stableKey(seed) === stableKey(demand)))
-    )
-      return { status: 'outside-framework', reason: 'configuration' };
-  }
   const inventory = Math.max(...task.plans.map((p) => p.snapshot.section!.goalCorners.length));
   const defaults = searchLimits();
   // Reserve a complete ordinary search allowance for the first candidate of each
@@ -223,21 +166,20 @@ function competeSection<V>(
     goals: defaults.goals * techniques,
   };
   const planning = new Map<string, NonNullable<import('../claim/types').SearchExecution['planning']>>();
-  const finalizeCandidate = owned?.finalize ?? createSectionFinalizer(task, registry, policy);
+  const finalizeCandidate = createSectionFinalizer(task, registry, policy);
   const runCompetition = () =>
     compete<V>({
       // Section rivals keep the measured-first coverage fallback (D-100): within the polyhedral section library every candidate
       // is measured, and a configuration outside it is answered as before rather than by a pool-wide control fallback.
       teaching: {
         domain: task.question.kind,
-        weights: owned ? undefined : options.teachingWeights,
+        weights: options.teachingWeights,
         incomplete: 'measured-first',
-        admits:
-          !owned && options.admits
-            ? (plan, proof) => options.admits!(plan.snapshot, task.plans.find((item) => item.recipe.id === plan.id)!.recipe, proof)
-            : undefined,
+        admits: options.admits
+          ? (plan, proof) => options.admits!(plan.snapshot, task.plans.find((item) => item.recipe.id === plan.id)!.recipe, proof)
+          : undefined,
       },
-      observeCandidates: owned ? undefined : options.observeCandidates,
+      observeCandidates: options.observeCandidates,
       plans: task.plans.map(({ recipe, snapshot, origin, goalGraph: metricGraph }) => ({
         id: recipe.id,
         searchClass: sectionSearchClass(recipe),
@@ -245,14 +187,9 @@ function competeSection<V>(
         searchApproach: scopedByIdentity('section-approach', recipe, () => sectionSearchApproach(recipe, snapshot)),
         searchPriority: sectionSearchPriority(recipe, registry),
         snapshot,
-        ...(goalGraph ? { requiredChapters: goalGraph.graph.publisher.requiredChapters } : {}),
         rules: metricGraph
           ? goalGraphRules({ graph: metricGraph, snapshot, registry }, { gated: true })
-          : goalGraph
-            ? owned
-              ? owned.acquire()
-              : goalGraphRules(goalGraph)
-            : scopedByIdentity('section-rules', recipe, () =>
+          : scopedByIdentity('section-rules', recipe, () =>
                 focusRules(snapshot, recipe.demands, registry, recipe.ruleIds, {
                   gated: true,
                   backward: task.question.kind === 'section',
@@ -299,37 +236,30 @@ function competeSection<V>(
         // Equal facts can have different shared ancestors; compare deferred producers as well.
         producers: 'first-then-all',
         goal: (claim) => readValue(recipe, claim) !== null,
-        goalPolicy: owned?.goalPolicy ?? sectionGoalPolicy(snapshot, task.context),
-        ...(!owned && !goalGraph
-          ? {
-              adoptSnapshot: (adopted: ProofSnapshot) => ({
-                goalPolicy: sectionGoalPolicy(adopted, task.context),
-                renderPolicy: createSectionRenderPolicy([adopted]),
-              }),
-            }
-          : {}),
+        goalPolicy: sectionGoalPolicy(snapshot, task.context),
+        adoptSnapshot: (adopted: ProofSnapshot) => ({
+          goalPolicy: sectionGoalPolicy(adopted, task.context),
+          renderPolicy: createSectionRenderPolicy([adopted]),
+        }),
       })),
       context: task.context,
       authority: SECTION_AUTHORITY,
       registry,
       renderPolicy: policy,
-      candidateBudget: owned ? undefined : options.candidateBudget,
+      candidateBudget: options.candidateBudget,
       limits: {
         ...sharedWork,
-        ...(!owned && options.limits),
-        auxiliaries: !owned ? (options.limits?.auxiliaries ?? DEFAULT_SECTION_AUXILIARIES) : DEFAULT_SECTION_AUXILIARIES,
-        goalCorners: !owned ? Math.min(options.limits?.goalCorners ?? inventory, inventory) : inventory,
+        ...options.limits,
+        auxiliaries: options.limits?.auxiliaries ?? DEFAULT_SECTION_AUXILIARIES,
+        goalCorners: Math.min(options.limits?.goalCorners ?? inventory, inventory),
       },
-      readValue: owned
-        ? (owned.readValue as (plan: ObjectivePlan, claim: Claim) => V | null)
-        : (plan, claim) => readValue(task.plans.find((p) => p.recipe.id === plan.id)!.recipe, claim),
+      readValue: (plan, claim) => readValue(task.plans.find((p) => p.recipe.id === plan.id)!.recipe, claim),
       equalValues,
       finalize: finalizeCandidate,
       gaps: (finalized) => (finalized as SectionFinalization).gaps,
     });
-  const searched = owned ? owned.run(runCompetition) : runCompetition();
+  const searched = runCompetition();
   const incomplete =
-    goalGraph?.graph.enumeration === 'bounded' ||
     task.plans.some((plan) => plan.goalGraph?.enumeration === 'bounded') ||
     task.generation?.some((stage) => stage.capHit) ||
     [...planning.values()].some((stage) => stage.capHit);

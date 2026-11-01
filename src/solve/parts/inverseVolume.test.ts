@@ -15,6 +15,7 @@ import { preparePartSource } from './prepare';
 import { PART_RULES } from './registry';
 import { partGoalPolicy, solvePartVolume } from './solve';
 import type { PartSolveInput } from './types';
+import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
 
 const roles: PartRole[] = ['whole', 'small', 'remainder'];
 function fixture(a = '6', h = '4', t = '1/2', reverse = false, renamed = false) {
@@ -126,22 +127,14 @@ describe('selected square-pyramid volumes from the original apothem', () => {
       expect(defined).toHaveLength(1);
       for (const step of out.solution.steps) {
         expect(step.note!.length).toBeLessThanOrEqual(340);
-        expect(step.lines.reduce((count, line) => count + line.split('\\\\').length, 0)).toBeLessThanOrEqual(9);
+        expect(physicalRows(step.lines)).toBeLessThanOrEqual(STEP_ROW_LIMIT);
         expect(step.cues.length).toBeGreaterThan(0);
         step.lines.forEach((line) => expect(() => katex.renderToString(line, { throwOnError: true, strict: 'ignore' })).not.toThrow());
       }
       if (locale === 'en') expect(out.solution.steps.map((step) => step.note).join(' ')).not.toMatch(/[А-Яа-я]/);
     }
   });
-  it('keeps the native square and strict common-share boundaries', () => {
-    for (const n of [3, 6] as const) {
-      const f = inverseVolumeFixture(n);
-      const refs = f.scene.points.map((point) => point.id),
-        scene = withPolyhedron(f.scene, refs);
-      expect(
-        preparePartSource('solid-volume', { scene, slots: {}, method: 'synthetic', targetSlots: { body: polyhedronId(refs) } }).status,
-      ).toBe('outside-framework');
-    }
+  it('keeps the strict common-share boundary', () => {
     for (const t of ['0', '1', '-1/3', '4/3', '1/3']) {
       const f = fixture();
       f.scene.points.find((point) => point.id === 'F')!.def = { kind: 'on-line', a: 'S', b: 'B', t };

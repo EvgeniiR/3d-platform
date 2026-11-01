@@ -20,11 +20,19 @@ function setup(hit: PickedHit | null) {
             calls.push(`${name}:${JSON.stringify(args)}`);
           },
   });
+  const orders: (readonly string[])[] = [];
   const hovered: { value: unknown } = { value: null };
   const host = {
     element,
     callbacks,
-    picker: { pick: () => hit },
+    picker: {
+      pick: (_event: unknown, kinds: readonly string[]) => {
+        orders.push(kinds);
+        if (hit?.kind === 'polyhedron-face' && !kinds.includes('polyhedron-face'))
+          return { kind: 'polyhedron', id: hit.polyhedronId, at: hit.at };
+        return hit;
+      },
+    },
     highlights: {
       get hovered() {
         return hovered.value;
@@ -62,7 +70,7 @@ function setup(hit: PickedHit | null) {
         ...init,
       }),
     );
-  return { controller, calls, press, hovered };
+  return { controller, calls, press, hovered, orders };
 }
 
 afterEach(() => {
@@ -117,6 +125,24 @@ describe('PointerController', () => {
     vi.advanceTimersByTime(LONG_PRESS_MS + 10);
     expect(mouse.calls.filter((call) => call.startsWith('onContextObject'))).toEqual([]);
     mouse.controller.dispose();
+  });
+
+  it('keeps ordinary face context selection separate from whole-body captures', () => {
+    for (const ordinary of [true, false]) {
+      const { controller, press, calls, orders } = setup({
+        kind: 'polyhedron-face',
+        polyhedronId: 'inner',
+        pointIds: ['P', 'Q', 'R', 'T'],
+        at: [1, 1, 2],
+      });
+      controller.setPickOrder(ordinary ? ['polyhedron-face', 'polyhedron', 'face'] : ['point', 'segment', 'polyhedron', 'face']);
+      press('contextmenu', { button: 2 });
+      expect(orders.at(-1)!.includes('polyhedron-face')).toBe(ordinary);
+      expect(calls.find((call) => call.startsWith('onContextObject'))).toContain(
+        ordinary ? '"kind":"polyhedron-face","polyhedronId":"inner"' : '"kind":"polyhedron","id":"inner"',
+      );
+      controller.dispose();
+    }
   });
 
   it('cancels a long press that the finger walked away from', () => {

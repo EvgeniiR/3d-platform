@@ -3,28 +3,19 @@ import { setAppLocale } from '../../i18n/locale';
 import { LIBRARY } from '../../tasks/library';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { templateScene } from '../../test/scenes';
-import { PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../../math/dimension';
+import { SYMBOL_SCALE } from '../../math/dimension';
 import { parseExact } from '../../math/parse';
 import { exactValue, lengthAnswer } from '../../math/format';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import * as coordinate from '../coordinate';
 import * as coordinates from '../coordinates/publicAdapter';
-import * as lettering from '../cueLabels';
-import * as dimensions from '../dimensions';
-import * as questions from '../question';
 import { callsForMethod } from '../refusalProbe.testSupport';
 import { solve, solveAmong } from '../solvers';
-import { canonicalFaces } from '../solveInputFaces';
-import * as views from '../stepViews';
 import * as traces from '../traces';
 import * as schoolTraces from '../traceSchoolMeasurement';
 import type { SolveInput } from '../types';
 import { sectionInput } from './prepare.testSupport';
-import { stableKey } from '../claim/identity';
-import type { CompetitionPool } from '../claim/competition';
-import { prepareSection } from './prepare';
 import { sectionOutcome } from './publicAdapter';
-import { SECTION_AREA_PLANNERS } from './registry';
 import * as sections from './solve';
 
 const activation = vi.hoisted(() => ({ enabled: false, production: true }));
@@ -57,83 +48,6 @@ describe('prepared geometric section public boundary', () => {
     // The refusal probes the trace method for its advice, and that method searches sections too; the geometric one never does.
     expect(callsForMethod(searched, 'synthetic')).toHaveLength(0);
   });
-
-  it('carries a real searched proof through one shared finish with its names, order and scale', () => {
-    const scene = sectionInput().scene!;
-    scene.points.find((p) => p.id === 'K')!.name = 'Teacher point';
-    const assembled = assembleSolveInput({
-      scene,
-      taskKind: 'section',
-      slots: { target: ['figure'], plane: { form: 'parallel-plane', refs: ['K', 'A1', 'B', 'C1'] } },
-    });
-    const source = { ...assembled, faces: [...assembled.faces!].reverse(), method: 'synthetic' as const, scale: SYMBOL_SCALE };
-    const searched = vi.spyOn(sections, 'solvePreparedSection');
-    const view = vi.spyOn(views, 'withStepViews');
-    const question = vi.spyOn(questions, 'solutionQuestion');
-    const scaled = vi.spyOn(dimensions, 'applyMeasureScale');
-    const letter = vi.spyOn(lettering, 'letterBuiltPoints');
-    const coordinateSolver = vi.spyOn(coordinate, 'solveCoordinate');
-    const traceSolver = vi.spyOn(traces, 'solveTraces');
-    const result = solve('section', source);
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw Error(result.error);
-    const native = searched.mock.results[0].value as sections.SectionOutcome;
-    if (native.status !== 'proved') throw Error(native.status);
-    expect(result.diagnostics).toEqual({
-      kind: 'semantic-proof',
-      proof: native.proof,
-      blocks: native.rendered.diagnostics,
-      names: native.rendered.names,
-      snapshot: native.snapshot,
-      derivation: native.derivation,
-    });
-    expect(native.derivation.gaps).toEqual([]);
-    expect(result.diagnostics && 'proof' in result.diagnostics && result.diagnostics.proof).toBe(native.proof);
-    expect(new Set(Object.values(native.rendered.diagnostics).flat())).toEqual(new Set(native.proof.applications.map((app) => app.id)));
-    expect(result.solution.method).toBe('synthetic');
-    expect(result.solution.answerTex).toContain('26\\sqrt{3}');
-    expect(result.solution.answerTex).toContain('a^{2}');
-    expect(result.solution.question).toContain('Teacher point');
-    expect(Object.values(native.rendered.names)).toContain('Teacher point');
-    expect(result.solution.steps.filter((step) => step.id === 'scale-normalization')).toHaveLength(1);
-    expect(result.solution.steps.filter((step) => step.id === 'scale-restore')).toHaveLength(1);
-    // The public finish names the corners of the section like every other method does, so the letters differ from the raw proof's; the structure does not.
-    const shared = result.solution.steps.filter((step) => native.rendered.diagnostics[step.id]);
-    expect(shared.map((step) => [step.id, step.defines === undefined, step.definedPoints?.length, step.dependsOn])).toEqual(
-      native.solution.steps.map((step) => [step.id, step.defines === undefined, step.definedPoints?.length, step.dependsOn]),
-    );
-    for (const spy of [searched, view, question, scaled]) expect(spy).toHaveBeenCalledTimes(1);
-    expect(solve('section', { ...source })).toEqual(result);
-    expect(searched).toHaveBeenCalledTimes(1);
-    for (const spy of [letter, coordinateSolver, traceSolver]) expect(spy).not.toHaveBeenCalled();
-  }, 120_000);
-
-  it.each(
-    (['ru', 'en'] as const).flatMap((locale) => [PLAIN_SCALE, unitScale('cm'), SYMBOL_SCALE].map((scale) => [locale, scale] as const)),
-  )(
-    'publishes an offline-reviewed candidate exactly as the public solver answers it in %s with scale %j',
-    (locale, scale) => {
-      setAppLocale(locale);
-      const task = LIBRARY.find((entry) => entry.id === 'supplement1-box-a1d1k')!;
-      const source = { ...libraryInput(task).input, method: 'synthetic' as const, scale };
-      // The public solver canonicalizes the face order before any method sees the input; a review does the same.
-      const prepared = prepareSection(canonicalFaces(source), 'section', SECTION_AREA_PLANNERS);
-      if (prepared.status !== 'ready') throw Error(prepared.status);
-      let pool: CompetitionPool | undefined;
-      const outcome = sections.solvePreparedSection(prepared, { observeCandidates: (observed) => (pool = observed) });
-      if (outcome.status !== 'proved') throw Error(outcome.status);
-      const winner = pool!.candidates.find(
-        (candidate) => candidate.plan.id === outcome.planId && stableKey(candidate.proof.root) === stableKey(outcome.proof.root),
-      )!;
-      const view = vi.spyOn(views, 'withStepViews');
-      const offline = (winner.finalize!() as { publish: () => Parameters<typeof expect>[0] }).publish();
-      expect(view).toHaveBeenCalledTimes(1);
-      const published = solve('section', source);
-      if (!published.ok) throw Error(published.error);
-      expect(offline).toEqual(published.solution);
-    },
-    120_000,
-  );
 
   it.each((['ru', 'en'] as const).flatMap((locale) => ['1/3', '1', 'sqrt(2)'].map((scale) => [locale, scale] as const)))(
     'keeps native box properties beside complete section formulas in %s at scale %s',

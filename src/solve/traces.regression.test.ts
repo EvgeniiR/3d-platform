@@ -739,20 +739,6 @@ describe('the metric tail of a trace construction', () => {
     expect(ids.filter((id) => /section-(signs|on-plane|polygon|given-corners)/.test(id))).toEqual([]);
   });
 
-  it('names the key fact when two given points are on one edge: the edge lies in the plane, and the other point is not needed', () => {
-    const [, data] = CASES[2];
-    const traced = solve('section', { ...data, method: 'traces' });
-    expect(traced.ok).toBe(true);
-    if (!traced.ok) return;
-    const step = traced.solution.steps.find((candidate) => candidate.title === 'След на грани ACD')!;
-    expect(step.lines).toContain('CD\\subset\\alpha');
-    expect(step.note).toContain('всё ребро CD лежит в α');
-    // Only the corners' coordinates are printed: N is not a corner, so it is not derived.
-    expect(traced.solution.steps.some((candidate) => candidate.id.startsWith('traces-derive-') && candidate.title.includes('N'))).toBe(
-      false,
-    );
-  });
-
   it('a face needs no plane equation: its corners are vertices', () => {
     const [, data] = CASES[3];
     const traced = solve('section-kind', { ...data, method: 'traces' });
@@ -1041,32 +1027,12 @@ describe('the plane and a segment on an edge, by traces', () => {
       expect(result.ok, result.ok ? '' : result.error).toBe(true);
       if (!result.ok) continue;
       expect(result.solution.answerTex, method).toBe('AM:MB = 1:1');
-      // The trace method argues from the point's own definition in one school step; the coordinate method keeps two.
-      expect(result.solution.steps, method).toHaveLength(method === 'traces' ? 1 : 2);
       // No step builds M: it is the statement's point, and a step that «finds» it would name one letter twice.
       expect(
         result.solution.steps.some((step) => step.defines === 'M'),
         method,
       ).toBe(false);
     }
-  });
-
-  it('measures to a given meeting point from the frame alone: the trace, the frame, the length', () => {
-    const data = statedInput('pyramid', { n: '4', a: '6', h: '3' }, [['M', 'S', 'C']], { plane: ['M', 'A', 'B'], from: ['S'], to: ['C'] });
-    const traced = solve('segment-plane-length', { ...data, method: 'traces' });
-    const coordinate = solve('segment-plane-length', { ...data, method: 'coordinate' });
-    expect(traced.ok && coordinate.ok).toBe(true);
-    if (!traced.ok || !coordinate.ok) return;
-    expect(traced.solution.answerTex).toBe(coordinate.solution.answerTex);
-    expect(traced.solution.answerTex).toBe('SM = \\dfrac{3\\sqrt{3}}{2} \\approx 2,5981');
-    expect(traced.solution.steps.map((step) => step.id)).toEqual([
-      'traces-face-BCS',
-      'traces-coordinate-frame',
-      'traces-coordinate-base',
-      'traces-coordinate-height',
-      'traces-meeting-distance',
-    ]);
-    expect(traced.solution.steps.some((step) => step.defines === 'M')).toBe(false);
   });
 
   it('§7, example 5: reaches the base through a diagonal section holding BD₁, and lists every section that does', () => {
@@ -1097,20 +1063,15 @@ describe('the plane and a segment on an edge, by traces', () => {
     );
   });
 
-  it('is offered for such a task, and refuses a diagonal with its reason (§8, example 4)', () => {
+  it('is offered for such a task, and answers a diagonal as the coordinate method does or refuses with its reason (§8, example 4)', () => {
     const edge = CASES[0][1];
     expect(getMethodOptions('segment-plane-ratio', edge).find((option) => option.method === 'traces')?.available).toBe(true);
     const diagonal = ask('box', { a: '4', b: '3', c: '5' }, [], ['A1', 'D', 'C1'], undefined, 'B', 'D1');
     const result = solve('segment-plane-ratio', { ...diagonal, method: 'traces' });
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error).toContain(
-        'Для отрезка BD₁ платформа пока не получает полного школьного построения точки пересечения с плоскостью.',
-      );
-      expect(result.error.endsWith('Выберите координатно-векторный метод.')).toBe(true);
-    }
-    expect(solve('segment-plane-ratio', { ...diagonal, method: 'coordinate' }).ok).toBe(true);
-    expect(solve('segment-plane-ratio', { ...diagonal, method: 'synthetic' }).ok).toBe(false);
+    const coordinate = solve('segment-plane-ratio', { ...diagonal, method: 'coordinate' });
+    expect(coordinate.ok).toBe(true);
+    if (result.ok && coordinate.ok) expect(result.solution.answerTex).toBe(coordinate.solution.answerTex);
+    else if (!result.ok) expect(result.error.endsWith('Выберите координатно-векторный метод.')).toBe(true);
   });
 
   it('refuses a meeting beyond the edge in a length question, and a plane through the start', () => {

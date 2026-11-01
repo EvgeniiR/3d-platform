@@ -6,7 +6,7 @@ import { radMul, radSquare } from '../../math/rad';
 import { rootValue } from '../../math/format';
 import { v3 } from '../../math/vec3';
 import { freezeSnapshot, stableKey } from '../claim/identity';
-import { checkPrintedProof } from '../claim/presentationFinalize';
+import { inspectPrintedProof } from '../claim/presentationFinalize';
 import type { Claim, LineRef } from '../claim/types';
 import type { SolutionStep } from '../types';
 import { sectionScaleLength } from '../rules/sectionRatios';
@@ -14,6 +14,7 @@ import { consumedSlots } from './math';
 import { fragmentFixture } from './dihedralRealization.testSupport';
 import { shortLengthTransfer } from './lengthTransfer';
 import { createSectionRatiosTemplate, sectionRatiosProfile } from './sectionRatios';
+import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
 
 afterEach(() => setAppLocale('ru'));
 function fixture(factor: string, source: string, reverse: 'none' | 'target' | 'source' | 'both' = 'none', wide = false) {
@@ -92,7 +93,7 @@ it.each([
       cues: fragment.segments.map(([a, b]) => ({ kind: 'segment', from: f.proof.points[a], to: f.proof.points[b], color: 'a' })),
     };
     expect(
-      checkPrintedProof(
+      inspectPrintedProof(
         f.proof,
         { solution: { steps: [step] }, rendered: { names: f.names, diagnostics: { transfer: f.proof.applications.map((app) => app.id) } } },
         f.snapshot,
@@ -113,5 +114,5 @@ it.each([
   const fragment = createSectionRatiosTemplate(f.snapshot, f.proof, f.math)(f.root, f.context)!;
   expect(fragment.lines.join('\n')).toContain('k^2');
   expect(sectionRatiosProfile(f.root, consumedSlots(f.proof), f.snapshot, f.proof)).toBe(9);
-  expect(fragment.lines.flatMap((line) => line.split('\\\\')).length).toBeLessThanOrEqual(9);
+  expect(physicalRows(fragment.lines)).toBeLessThanOrEqual(STEP_ROW_LIMIT);
 });

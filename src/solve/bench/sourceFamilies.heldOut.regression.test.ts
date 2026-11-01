@@ -247,11 +247,13 @@ function checkSection(
         shown = upTo.find((step) => step.lines.includes(row));
       if (shown) expect(shown.note).toContain(english ? 'points lie on one line' : 'точки лежат на одной прямой');
       else
+        // or the point appears on a line of its own card (the transfer is then stated by that card's construction).
         expect(
-          upTo.some((step) =>
-            step.note?.includes(
-              english ? 'line containment and parallel translation preserve' : 'принадлежность прямых и параллельный перенос сохраняют',
-            ),
+          upTo.some(
+            (step) =>
+              step.note?.includes(
+                english ? 'line containment and parallel translation preserve' : 'принадлежность прямых и параллельный перенос сохраняют',
+              ) || step.lines.some((text) => text.includes(escapeName(names[other]))),
           ),
           row,
         ).toBe(true);
@@ -274,7 +276,8 @@ function checkSection(
   const adapter = sectionOutcome(kind, input, true);
   expect(adapter?.ok).toBe(true);
   // The public answer prints the approximation of an area after the exact value, and names a classification the way every method does.
-  if (adapter?.ok && outcome.kind === 'section') expect(adapter.solution.answerTex.split(' \\approx ')[0]).toBe(outcome.solution.answerTex);
+  if (adapter?.ok && outcome.kind === 'section')
+    expect(adapter.solution.answerTex.split(' \\approx ')[0]).toBe(outcome.solution.answerTex.split(' \\approx ')[0]);
   if (adapter?.ok && outcome.kind === 'section-kind') expect(adapter.solution.answerText).toContain(sectionKindLabel(outcome.sectionKind));
   expect(SECTION_ACTIVATION_ENABLED).toBe(true);
 }

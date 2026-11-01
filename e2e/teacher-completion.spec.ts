@@ -1,9 +1,8 @@
-import { mkdirSync } from 'node:fs';
-import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
-import { createInitialState, reducer, toDocumentState, type AppState } from '../src/app/store';
-import { LIBRARY } from '../src/tasks/library';
 import {
+  chooseDrawingTool,
+  expectDrawingToolState,
+  openWorkPanel,
+  openTaskFields,
   canvas,
   findPointSpot,
   libraryButton,
@@ -17,6 +16,11 @@ import {
   waitForScene,
   waitForStoredWork,
 } from './helpers';
+import { mkdirSync } from 'node:fs';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { createInitialState, reducer, toDocumentState, type AppState } from '../src/app/store';
+import { LIBRARY } from '../src/tasks/library';
 
 const evidence = '.runs/walkthrough/2026-09-13-school-methods-ui/iteration-four';
 async function capture(page: Page, name: string) {
@@ -46,6 +50,7 @@ for (const template of ['cylinder', 'cone'] as const) {
     await waitForScene(page);
     await openFigureEditor(page);
     await page.getByLabel('Заготовка фигуры').selectOption(template);
+    await openTaskFields(page);
     await page.getByLabel('Что найти', { exact: true }).selectOption('solid-volume');
     await openObjectCatalog(page);
     const name = template === 'cylinder' ? 'O₁' : 'S';
@@ -73,7 +78,7 @@ for (const template of ['cylinder', 'cone'] as const) {
       })
       .toBeLessThanOrEqual(1921);
     await capture(page, `${template}-coordinate-givens`);
-    await page.locator('.column-stub--left').tap();
+    await openWorkPanel(page, 'construction');
     await expect(page.locator('.figure-overview')).not.toContainText('без вершин');
     if (template === 'cone') await capture(page, 'cone-construction-overview');
   });
@@ -96,6 +101,7 @@ test('an incomplete generated body condition has a direct editing route', async 
   await page.goto('/');
   await waitForScene(page);
   await importLesson(page, state);
+  await openTaskFields(page);
   await expect(page.getByText('Условие нужно дополнить', { exact: true })).toBeVisible();
   await capture(page, 'dependent-axis-warning');
   await page.getByRole('button', { name: 'Дополнить условие', exact: true }).tap();
@@ -112,18 +118,14 @@ test('an incomplete generated body condition has a direct editing route', async 
 test('contextual segment cancellation returns to selection while the toolbar stays persistent', async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
-  await page
-    .locator('.toolrail')
-    .getByRole('button', { name: /^Перенести точку/ })
-    .click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const spot = await findPointSpot(page, 'A');
-  const select = page.locator('.toolrail').getByRole('button', { name: /^Выбрать —/ });
-  await select.click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   const box = (await canvas(page).boundingBox())!;
   await page.mouse.click(box.x + box.width * spot[0], box.y + box.height * spot[1], { button: 'right' });
   await page.getByRole('menuitem', { name: 'Начать отрезок отсюда', exact: true }).click();
-  await page.locator('.segment-end').getByRole('button', { name: 'отменить', exact: true }).click();
-  await expect(select).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.segment-end').getByRole('button', { name: 'Отменить начатый отрезок', exact: true }).click();
+  await expectDrawingToolState(page, 'Выбор объектов', true);
   await capture(page, 'context-segment-cancelled');
   await page.getByRole('button', { name: 'Начать отрезок отсюда', exact: true }).click();
   const segmentEnd = page.locator('.segment-end');
@@ -138,12 +140,11 @@ test('contextual segment cancellation returns to selection while the toolbar sta
   await page.getByLabel('Координата y второго конца отрезка').fill('2');
   await page.getByLabel('Координата z второго конца отрезка').fill('3');
   await page.locator('.segment-end').getByRole('button', { name: 'провести', exact: true }).click();
-  await expect(select).toHaveAttribute('aria-pressed', 'true');
-  const draw = page.locator('.toolrail').getByRole('button', { name: /Построить отрезок/ });
-  await draw.click();
+  await expectDrawingToolState(page, 'Выбор объектов', true);
+  await chooseDrawingTool(page, 'Строить отрезки');
   await page.getByRole('button', { name: 'Начать отрезок отсюда', exact: true }).click();
-  await page.locator('.segment-end').getByRole('button', { name: 'отменить', exact: true }).click();
-  await expect(draw).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.segment-end').getByRole('button', { name: 'Отменить начатый отрезок', exact: true }).click();
+  await expectDrawingToolState(page, 'Строить отрезки', true);
   await capture(page, 'persistent-segment-cancelled');
 });
 

@@ -37,7 +37,10 @@ afterEach(() => {
 });
 
 /** The panel as `App` feeds it: every derived input computed from the state alone. */
-async function renderOverview(state: AppState, { dispatched = [] as Action[], selected = [] as unknown[] } = {}): Promise<HTMLElement> {
+async function renderOverview(
+  state: AppState,
+  { dispatched = [] as Action[], selected = [] as unknown[], route = 'overview' as 'overview' | 'editor' } = {},
+): Promise<HTMLElement> {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   if (root) act(() => root!.unmount());
   container?.remove();
@@ -62,13 +65,13 @@ async function renderOverview(state: AppState, { dispatched = [] as Action[], se
         selections={[]}
         onSelect={(selection) => selected.push(selection)}
         onHover={() => undefined}
-        route="overview"
+        route={route}
         onRoute={() => undefined}
         dispatch={(action) => dispatched.push(action)}
       />,
     );
   });
-  const overview = container.querySelector<HTMLElement>('[data-figure-route="overview"]');
+  const overview = container.querySelector<HTMLElement>(`[data-figure-route="${route}"]`);
   expect(overview).not.toBeNull();
   return overview!;
 }
@@ -114,7 +117,8 @@ describe('the figure summary', () => {
     const overview = await renderOverview(reducer(createInitialState(), { type: 'set-template', id: 'pyramid' }));
     const summary = overview.textContent ?? '';
     // The summary opens with the side count, and it is named: not «Изменить4 · …».
-    expect(summary).toContain('Изменить фигурусторон в основании 4 · ');
+    expect(summary).toContain('сторон в основании4');
+    expect(overview.querySelector('.figure-summary__parameters dt')?.textContent).toBe('сторон в основании');
   });
 });
 
@@ -137,24 +141,19 @@ describe('“Construction” overview on a clean board', () => {
     expect(names).toEqual(expect.arrayContaining(['Изменить фигуру', 'Добавить построение']));
   });
 
-  it('ends with the length unit as a row, not as a card or a named region', async () => {
+  it('shows the shared length unit in the figure summary and edits it beside dimensions', async () => {
     const overview = await renderOverview(createInitialState());
-    const select = unitSelect(overview);
-    expect(select).not.toBeNull();
-    expect(select!.value).toBe('plain');
-    // Last in the column, outside every card.
-    expect(overview.lastElementChild?.classList.contains('overview-unit')).toBe(true);
-    expect(select!.closest('.overview-card')).toBeNull();
-    // Only the figure and the scene remain cards; the unit has no heading or eyebrow.
+    expect(unitSelect(overview)).toBeNull();
+    expect(overview.querySelector('.overview-card__unit')?.textContent).toBe('Без единицы измерения');
     expect(overview.querySelectorAll('.overview-card')).toHaveLength(2);
-    expect(overview.textContent).not.toContain('Величина размеров');
-    // “Unitless” needs no advert: Help explains the choice.
-    expect(overview.querySelector('.overview-unit .hint')).toBeNull();
+    const editor = await renderOverview(createInitialState(), { route: 'editor' });
+    expect(unitSelect(editor)?.value).toBe('plain');
+    expect(unitSelect(editor)?.closest('.figure-parameters')).not.toBeNull();
   });
 
   it('changes the document scale from that row', async () => {
     const dispatched: Action[] = [];
-    const overview = await renderOverview(createInitialState(), { dispatched });
+    const overview = await renderOverview(createInitialState(), { dispatched, route: 'editor' });
     const select = unitSelect(overview)!;
     await act(async () => {
       select.value = 'unit:cm';
@@ -164,11 +163,11 @@ describe('“Construction” overview on a clean board', () => {
   });
 
   it('explains a chosen unit and the scale a on request, from the row\'s "?"', async () => {
-    const cm = await renderOverview(withScale(unitScale('cm')));
+    const cm = await renderOverview(withScale(unitScale('cm')), { route: 'editor' });
     // Closed by default: the explanation is read on request, the unit itself is not.
     expect(cm.querySelector('.overview-unit')?.textContent).not.toContain('Ответ получит см');
     expect(await unitTextWithExplanation(cm)).toContain('Ответ получит см');
-    const symbol = await renderOverview(withScale(SYMBOL_SCALE));
+    const symbol = await renderOverview(withScale(SYMBOL_SCALE), { route: 'editor' });
     expect(await unitTextWithExplanation(symbol)).toContain('коэффициенты при a');
   });
 
@@ -314,11 +313,30 @@ describe('the overview describes the figure that is built', () => {
       // The figure kept its last valid size, and the text typed is refused in words.
       expect(typed.templateError, refused).not.toBeNull();
       const overview = await renderOverview(typed);
-      const summary = overview.querySelector('.overview-card__summary')?.textContent ?? '';
-      expect(summary, refused).toContain('длина ребра 4');
+      const summary = overview.querySelector('.figure-summary__facts')?.textContent ?? '';
+      expect(summary, refused).toContain('длина ребра4');
       expect(summary, refused).not.toContain(refused);
-      expect(summary, refused).toContain('грани: 6');
+      expect(summary, refused).toContain('Грани 6');
       expect(overview.textContent, refused).toContain(typed.templateError!);
     }
   });
+});
+
+it('describes a hidden construction forced visible by the statement as drawn and keeps its reason', async () => {
+  const withPoint = reducer(createInitialState(), { type: 'add-derived-point', def: { kind: 'midpoint', a: 'A', b: 'B' } });
+  const point = withPoint.scene.points.find((point) => point.role === 'aux')!;
+  const hidden = reducer(withPoint, { type: 'set-object-hidden', object: { kind: 'point', id: point.id }, hidden: true });
+  const named = {
+    ...hidden,
+    statement: {
+      mode: 'scene' as const,
+      edited: true,
+      nodes: [{ id: 'named-point', kind: 'reference' as const, reference: { kind: 'point' as const, pointId: point.id } }],
+    },
+  };
+  const overview = await renderOverview(named);
+  const row = overview.querySelector('[data-testid="point-row"]')!;
+  expect(row.textContent).not.toContain('не на чертеже');
+  expect(row.textContent).toContain('потому нарисован');
+  expect(row.closest('[data-hidden="true"]')).toBeNull();
 });

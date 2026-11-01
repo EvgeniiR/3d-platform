@@ -1,5 +1,15 @@
+import type { Locator, Page } from '@playwright/test';
+import { openWorkPanel } from './helpers';
 import { expect, test } from './fixtures';
 import { openFigureEditor, openFigureRoute, openPointForm, useCoarsePointer, waitForScene, waitForStoredWork } from './helpers';
+
+async function readStatement(page: Page, check: (statement: Locator) => Promise<void>): Promise<void> {
+  await openWorkPanel(page, 'problem');
+  const statement = page.getByRole('textbox', { name: 'Условие, связанное с фигурой', exact: true });
+  await expect(statement).toBeVisible();
+  await check(statement);
+  await openWorkPanel(page, 'construction');
+}
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -38,9 +48,9 @@ test('a cube diagonal is the only given dimension and survives undo, reload, and
   ).toBeVisible();
 
   await openFigureRoute(page, 'overview');
-  const summary = page.locator('.overview-card__summary').first();
+  const summary = page.locator('.figure-summary__facts').first();
   await expect(summary).toContainText('диагональ грани');
-  await expect(summary).toContainText('диагональ грани 6*sqrt(2)');
+  await expect(summary.locator('dd')).toContainText('6*sqrt(2)');
   await expect(page.locator('[data-catalog-group="aux"] .object-row')).toHaveCount(1);
 
   await waitForStoredWork(page);
@@ -106,25 +116,30 @@ test('a triangular prism keeps only its three stated base sides and recovers fro
   const thirdSide = page.getByLabel('BC', { exact: true });
   await expect(thirdSide).toHaveValue('5');
   await expect(page.getByLabel('∠BAC', { exact: true })).toHaveCount(0);
-  const statement = page.getByRole('textbox', { name: 'Условие, связанное с фигурой', exact: true });
-  await expect(statement).toContainText(/AB\s*=\s*3/);
-  await expect(statement).toContainText(/AC\s*=\s*4/);
-  await expect(statement).toContainText(/BC\s*=\s*5/);
-  await expect(statement).not.toContainText('∠BAC');
+  await readStatement(page, async (statement) => {
+    await expect(statement).toContainText(/AB\s*=\s*3/);
+    await expect(statement).toContainText(/AC\s*=\s*4/);
+    await expect(statement).toContainText(/BC\s*=\s*5/);
+    await expect(statement).not.toContainText('∠BAC');
+  });
 
   await thirdSide.fill('7');
   await expect(page.locator('.column--left .callout--error')).toContainText('строгим неравенствам треугольника');
   await expect(thirdSide).not.toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByLabel('x вершины C', { exact: true })).toHaveValue('0');
   await expect(page.getByLabel('y вершины C', { exact: true })).toHaveValue('4');
-  await expect(statement).toContainText(/BC\s*=\s*5/);
+  await readStatement(page, async (statement) => {
+    await expect(statement).toContainText(/BC\s*=\s*5/);
+  });
   await thirdSide.fill('5');
   await expect(page.locator('.column--left .callout--error')).toHaveCount(0);
 
   await waitForStoredWork(page);
   await page.reload();
   await expect(page.locator('.viewport canvas')).toBeVisible();
-  await expect(statement).toContainText(/BC\s*=\s*5/);
+  await readStatement(page, async (statement) => {
+    await expect(statement).toContainText(/BC\s*=\s*5/);
+  });
   await openFigureEditor(page);
   await expect(page.getByLabel('Основание задано', { exact: true })).toHaveValue('sss');
   await expect(thirdSide).toHaveValue('5');
@@ -147,12 +162,13 @@ test('renamed vertices stay visible in parameter labels and projection givens af
   await expect(page.getByLabel('∠BXC', { exact: true })).toHaveCount(0);
   await page.getByLabel('Положение верхней вершины задано', { exact: true }).selectOption('lateral-edge');
   await expect(page.getByLabel('XY', { exact: true })).toBeVisible();
-  const statement = page.getByRole('textbox', { name: 'Условие, связанное с фигурой', exact: true });
-  await expect(statement).toContainText(/XB\s*=/);
-  await expect(statement).toContainText(/XC\s*=/);
-  await expect(statement).toContainText(/XY\s*=/);
-  await expect(statement).toContainText('вершина Y проектируется в середину XB');
-  await expect(statement).not.toContainText(/\bAB\s*=/);
+  await readStatement(page, async (statement) => {
+    await expect(statement).toContainText(/XB\s*=/);
+    await expect(statement).toContainText(/XC\s*=/);
+    await expect(statement).toContainText(/XY\s*=/);
+    await expect(statement).toContainText('вершина Y проектируется в середину XB');
+    await expect(statement).not.toContainText(/\bAB\s*=/);
+  });
   await waitForStoredWork(page);
   await page.reload();
   await expect(page.locator('.viewport canvas')).toBeVisible();
@@ -160,7 +176,9 @@ test('renamed vertices stay visible in parameter labels and projection givens af
   await expect(page.getByLabel('XB', { exact: true })).toHaveValue('4');
   await expect(page.getByLabel('XY', { exact: true })).toBeVisible();
   await expect(projection.locator('option:checked')).toContainText('XB');
-  await expect(statement).toContainText('вершина Y проектируется в середину XB');
+  await readStatement(page, async (statement) => {
+    await expect(statement).toContainText('вершина Y проектируется в середину XB');
+  });
 });
 
 test('repairing a refused prism height confirms a pending side-count change before removing constructions', async ({ page }) => {
@@ -210,25 +228,30 @@ test('six tetrahedron edges replace the apex projection givens and recover from 
   await expect(page.getByLabel('Вершина D проектируется в', { exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Положение верхней вершины задано', { exact: true })).toHaveCount(0);
   await expect(page.getByLabel('z вершины D', { exact: true })).toHaveValue('2');
-  const statement = page.getByRole('textbox', { name: 'Условие, связанное с фигурой', exact: true });
-  await expect(statement).toContainText(/AD\s*=\s*2/);
-  await expect(statement).toContainText('BD');
-  await expect(statement).toContainText('CD');
-  await expect(statement).not.toContainText(/высота|проектируется|∠BAC/i);
+  await readStatement(page, async (statement) => {
+    await expect(statement).toContainText(/AD\s*=\s*2/);
+    await expect(statement).toContainText('BD');
+    await expect(statement).toContainText('CD');
+    await expect(statement).not.toContainText(/высота|проектируется|∠BAC/i);
+  });
 
   const edge = page.getByLabel('AD', { exact: true });
   await edge.fill('1/10');
   await expect(page.locator('.column--left .callout--error')).toBeVisible();
   await expect(edge).not.toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByLabel('z вершины D', { exact: true })).toHaveValue('2');
-  await expect(statement).toContainText(/AD\s*=\s*2/);
+  await readStatement(page, async (statement) => {
+    await expect(statement).toContainText(/AD\s*=\s*2/);
+  });
   await edge.fill('2');
   await expect(page.locator('.column--left .callout--error')).toHaveCount(0);
 
   await waitForStoredWork(page);
   await page.reload();
   await expect(page.locator('.viewport canvas')).toBeVisible();
-  await expect(statement).toContainText(/AD\s*=\s*2/);
+  await readStatement(page, async (statement) => {
+    await expect(statement).toContainText(/AD\s*=\s*2/);
+  });
   await openFigureEditor(page);
   await expect(page.getByLabel('Тетраэдр задан', { exact: true })).toHaveValue('six-edges');
   await expect(page.getByLabel('z вершины D', { exact: true })).toHaveValue('2');
@@ -245,9 +268,10 @@ test('a trapezoid prism changes between height, leg, and angle data with explici
   await expect(leg).toHaveValue(/^(?:√13|sqrt\(13\))$/);
   await expect(page.getByLabel('Высота трапеции', { exact: true })).toHaveCount(0);
   await expect(page.getByLabel('y вершины C', { exact: true })).toHaveValue('3');
-  const statement = page.getByRole('textbox', { name: 'Условие, связанное с фигурой', exact: true });
-  await expect(statement).toContainText(/AD\s*=\s*BC/);
-  await expect(statement).not.toContainText('высота трапеции');
+  await readStatement(page, async (statement) => {
+    await expect(statement).toContainText(/AD\s*=\s*BC/);
+    await expect(statement).not.toContainText('высота трапеции');
+  });
 
   await leg.fill('2');
   await expect(page.locator('.column--left .callout--error')).toContainText('больше половины разности оснований');
@@ -264,17 +288,23 @@ test('a trapezoid prism changes between height, leg, and angle data with explici
   await expect(angle).toHaveAttribute('aria-invalid', 'true');
   await expect(page.locator('.column--left .callout--error')).toContainText('Введите новые исходные данные');
   await expect(page.getByLabel('y вершины C', { exact: true })).toHaveValue('3');
-  await expect(statement).toContainText(/AD\s*=\s*BC/);
+  await readStatement(page, async (statement) => {
+    await expect(statement).toContainText(/AD\s*=\s*BC/);
+  });
   await angle.selectOption('45');
   await expect(page.locator('.column--left .callout--error')).toHaveCount(0);
   await expect(page.getByLabel('y вершины C', { exact: true })).toHaveValue('2');
-  await expect(statement).toContainText(/∠BAD\s*=\s*45°/);
-  await expect(statement).not.toContainText(/AD\s*=\s*BC/);
+  await readStatement(page, async (statement) => {
+    await expect(statement).toContainText(/∠BAD\s*=\s*45°/);
+    await expect(statement).not.toContainText(/AD\s*=\s*BC/);
+  });
 
   await waitForStoredWork(page);
   await page.reload();
   await expect(page.locator('.viewport canvas')).toBeVisible();
-  await expect(statement).toContainText(/∠BAD\s*=\s*45°/);
+  await readStatement(page, async (statement) => {
+    await expect(statement).toContainText(/∠BAD\s*=\s*45°/);
+  });
   await openFigureEditor(page);
   await expect(givens).toHaveValue('angle');
   await expect(angle).toHaveValue('45');
@@ -297,7 +327,7 @@ test.describe('touch parameter choices', () => {
     await expect(page.getByLabel('Длина ребра', { exact: true })).toHaveCount(0);
     expect((await diagonal.boundingBox())?.height).toBeGreaterThanOrEqual(48);
     await page.locator('.column--left .context-panel__head').getByRole('button', { name: 'К обзору', exact: true }).tap();
-    await expect(page.locator('.overview-card__summary').first()).toContainText('диагональ куба');
+    await expect(page.locator('.figure-summary__facts').first()).toContainText('диагональ куба');
   });
 });
 
@@ -315,13 +345,16 @@ test('a parallelogram diagonal defines an obtuse base and asks for an explicit u
   await diagonal.fill('3');
   await expect(page.getByLabel('x вершины D', { exact: true })).toHaveValue(/^[-−]2$/);
   await expect(page.getByLabel('y вершины D', { exact: true })).toHaveValue(/^(?:√5|sqrt\(5\))$/);
-  const statement = page.getByRole('textbox', { name: 'Условие, связанное с фигурой', exact: true });
-  await expect(statement).toContainText(/AC\s*=\s*3/);
-  await expect(statement).not.toContainText('∠BAD');
+  await readStatement(page, async (statement) => {
+    await expect(statement).toContainText(/AC\s*=\s*3/);
+    await expect(statement).not.toContainText('∠BAD');
+  });
   await diagonal.fill('1');
   await expect(page.locator('.column--left .callout--error')).toBeVisible();
   await expect(page.getByLabel('x вершины D', { exact: true })).toHaveValue(/^[-−]2$/);
-  await expect(statement).toContainText(/AC\s*=\s*3/);
+  await readStatement(page, async (statement) => {
+    await expect(statement).toContainText(/AC\s*=\s*3/);
+  });
   await diagonal.fill('3');
   await page.getByRole('textbox', { name: 'Имя вершины A', exact: true }).fill('X');
   await expect(page.getByLabel('XC', { exact: true })).toHaveValue('3');
@@ -336,10 +369,14 @@ test('a parallelogram diagonal defines an obtuse base and asks for an explicit u
   await expect(angle).toHaveValue('');
   await expect(angle).toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByLabel('x вершины D', { exact: true })).toHaveValue(/^[-−]2$/);
-  await expect(statement).toContainText(/XC\s*=\s*3/);
+  await readStatement(page, async (statement) => {
+    await expect(statement).toContainText(/XC\s*=\s*3/);
+  });
   await angle.selectOption('120');
   await expect(page.locator('.column--left .callout--error')).toHaveCount(0);
-  await expect(statement).toContainText(/∠BXD\s*=\s*120°/);
+  await readStatement(page, async (statement) => {
+    await expect(statement).toContainText(/∠BXD\s*=\s*120°/);
+  });
 });
 
 test('restoring a figure with a deleted native vertex never promotes an auxiliary point', async ({ page }) => {
@@ -376,7 +413,7 @@ test('restoring a figure with a deleted native vertex never promotes an auxiliar
 });
 
 test('a cube edge from volume uses cubic units, rejects an unsupported root, and survives history and reload', async ({ page }) => {
-  await openFigureRoute(page, 'overview');
+  await openFigureEditor(page);
   await page.getByLabel('Единица длины', { exact: true }).selectOption('unit:cm');
   await openFigureEditor(page);
   const definition = page.getByLabel('Фигура задана', { exact: true });
@@ -394,7 +431,7 @@ test('a cube edge from volume uses cubic units, rejects an unsupported root, and
   await expect(page.locator('.column--left .callout--error')).toContainText('точный кубический корень пока не поддерживается');
   await expect(page.getByLabel('x вершины B', { exact: true })).toHaveValue('5');
   await openFigureRoute(page, 'overview');
-  await expect(page.locator('.overview-card__summary').first()).toContainText('125 см³');
+  await expect(page.locator('.figure-summary__facts').first()).toContainText('125 см³');
   await waitForStoredWork(page);
   await page.reload();
   await waitForScene(page);

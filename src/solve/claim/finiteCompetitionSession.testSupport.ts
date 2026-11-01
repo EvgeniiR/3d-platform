@@ -1,13 +1,12 @@
 /** Trusted tiny bookkeeping fixture issuer; this is not a section/source importer. */
 import { radEq, type Rad } from '../../math/rad';
 import { compete, ordinaryRenderPlan, type CompetitionPlan, type CompetitionRequest } from './competition';
-import { fixtureAuthority, GOAL, graphRule, R, source, world } from './core.testSupport';
+import { fixtureAuthority, GOAL, graphRule, R, source, world, semanticRender, gapSteps } from './core.testSupport';
 import { createFinitePlanCatalogue, type FiniteCatalogueBinding } from './finitePlanCatalogue';
 import { auxiliaryId, factKey, freezeSnapshot } from './identity';
 import { createInferenceWorkspace } from './inferenceWorkspace';
 import { PILOT_PROOF_CONTEXT } from './policy';
 import { finalizePresentation, presentationGaps } from './presentationFinalize';
-import { renderProof } from './render';
 import { SECTION_TEACHING_WEIGHTS } from './teachingQuality';
 import { freezeConstructorCatalogue } from '../planning/constructorCatalogue';
 import type { PointRecord, RuleBinding } from './types';
@@ -114,7 +113,7 @@ export function sessionFixture(
     finalize(plan, proof, current) {
       finalizations++;
       const gapped = options.gapsUntilLast && plan.id !== plans.at(-1)!.id;
-      const rendered = renderProof(
+      const rendered = semanticRender(
         plan.snapshot,
         proof,
         ordinaryRenderPlan(current),
@@ -127,7 +126,7 @@ export function sessionFixture(
         }),
         { A: 'A', B: 'B', C: 'C', D: 'D' },
       );
-      return finalizePresentation({ rendered, solution: { steps: [...rendered.steps] } }, proof, plan.snapshot);
+      return finalizePresentation({ rendered, solution: { steps: gapSteps(rendered.steps, !!gapped) } }, proof, plan.snapshot);
     },
     gaps: presentationGaps,
   };

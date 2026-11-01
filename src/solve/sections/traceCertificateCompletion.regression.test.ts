@@ -17,7 +17,6 @@ import type { SectionTraceEvent } from './types';
 const registry = composeSectionRules(SECTION_RULES, PARALLEL_PROPERTY_RULES);
 const sourceIds = [
   'supplement1-cube-klm',
-  'supplement1-cube-parallel-bc1',
   'supplement1-prism-parallel-a1n-mb',
   'supplement1-cube-parallel-d1cek',
   'supplement1-tetrahedron-mnk',

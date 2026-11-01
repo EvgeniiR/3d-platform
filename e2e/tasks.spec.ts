@@ -8,7 +8,7 @@ const builtinTitle = 'Куб: угол между AC₁ и BD';
 const tasks = (page: Page) => libraryDialog(page);
 const preview = (page: Page) => tasks(page).getByRole('complementary', { name: 'Просмотр задачи' });
 
-async function openTasks(page: Page, section: 'Сохранённые задачи' | 'Задачник' | 'Мои публикации' = 'Задачник') {
+async function openTasks(page: Page, section: 'Мои задачи' | 'Задачник' | 'Мои публикации' = 'Задачник') {
   await libraryButton(page).click();
   await tasks(page).getByRole('tab', { name: section, exact: true }).click();
   return tasks(page);
@@ -81,7 +81,7 @@ async function publish(page: Page, title: string) {
 
 async function openBuiltinPreview(page: Page) {
   await openTasks(page);
-  await tasks(page).getByRole('button', { name: 'Все задачи' }).click();
+  await tasks(page).getByRole('button', { name: 'Готовые задачи', exact: true }).click();
   await tasks(page).locator('.library-item').filter({ hasText: builtinTitle }).click();
   await expect(preview(page).getByRole('heading', { name: builtinTitle, exact: true })).toBeVisible();
 }
@@ -94,9 +94,9 @@ test.beforeEach(async ({ page }) => {
 test('task previews and combined filters preserve the working board', async ({ page }) => {
   await page.getByLabel('Название задачи', { exact: true }).fill('Lesson already on the board');
   const dialog = await openTasks(page);
-  await dialog.getByRole('button', { name: 'Все задачи' }).click();
+  await dialog.getByRole('button', { name: 'Готовые задачи', exact: true }).click();
   await dialog.locator('.library-item').filter({ hasText: builtinTitle }).click();
-  await expect(preview(page).getByRole('button', { name: 'Открыть задачу', exact: true })).toBeVisible();
+  await expect(preview(page).getByRole('button', { name: 'Открыть копию', exact: true })).toBeVisible();
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue('Lesson already on the board');
   await expect(page.getByRole('dialog', { name: 'Открыть другую задачу?' })).toHaveCount(0);
   await expect(preview(page).locator('.answer__value')).toHaveCount(0);
@@ -112,11 +112,11 @@ test('task previews and combined filters preserve the working board', async ({ p
   await expect(dialog.getByText('Готовых задач по этому запросу нет.', { exact: false })).toBeVisible();
   await dialog.getByRole('button', { name: 'Сбросить отбор' }).click();
   expect(await dialog.locator('.library-item').count()).toBeGreaterThan(3);
-  const ownTab = dialog.getByRole('tab', { name: 'Сохранённые задачи', exact: true });
+  const ownTab = dialog.getByRole('tab', { name: 'Мои задачи', exact: true });
   await ownTab.focus();
   await ownTab.press('End');
   await expect(dialog.getByRole('tab', { name: 'Мои публикации', exact: true })).toBeFocused();
-  await dialog.getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await dialog.getByRole('button', { name: 'К чертежу', exact: true }).click();
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue('Lesson already on the board');
 });
 
@@ -132,17 +132,17 @@ test('imported lessons beyond the first page remain searchable after reload', as
     return envelopeDocument(document);
   });
   const archive = { format: 'stereometry-archive', version: 1, createdAt: new Date().toISOString(), scenes: documents, draft: null };
-  const dialog = await openTasks(page, 'Сохранённые задачи');
+  const dialog = await openTasks(page, 'Мои задачи');
   const chooser = page.waitForEvent('filechooser');
   await dialog.getByRole('button', { name: 'Открыть файл', exact: true }).click();
   await (await chooser).setFiles({ name: 'lessons.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
   await expect(page.locator('.toast')).toContainText('Импортировано задач: 65');
   for (const stage of ['initial', 'reload']) {
     if (stage === 'reload') {
-      await tasks(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
+      await tasks(page).getByRole('button', { name: 'К чертежу', exact: true }).click();
       await page.reload();
       await waitForScene(page);
-      await openTasks(page, 'Сохранённые задачи');
+      await openTasks(page, 'Мои задачи');
     }
     await tasks(page).getByLabel('Поиск по сохранённым задачам', { exact: true }).fill('Older lesson unique search');
     const result = tasks(page).locator('.scene-card');
@@ -164,7 +164,7 @@ test('public profile, publication withdrawal and known-address opening form one 
   await tasks(page).getByRole('tab', { name: 'Задачник', exact: true }).click();
   await tasks(page).getByRole('button', { name: 'Задачи учителей', exact: true }).click();
   await expect(tasks(page).locator('.tasks-publication-card')).toHaveCount(0);
-  await tasks(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await tasks(page).getByRole('button', { name: 'К чертежу', exact: true }).click();
   await setProfile(page, 'Новое публичное имя');
   await signOut(page);
   await page.goto(url);
@@ -172,13 +172,13 @@ test('public profile, publication withdrawal and known-address opening form one 
   const incoming = page.getByRole('dialog', { name: 'Задача из задачника', exact: true });
   await expect(incoming).toContainText('Новое публичное имя');
   await expect(incoming).toContainText('Снята с публикации');
-  await expect(incoming).toContainText('Просмотры: 0');
+  await expect(incoming).toContainText('Открытия: 0');
   await incoming.getByRole('button', { name: 'Открыть копию', exact: true }).click();
   const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
   if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue('Публичное сечение куба');
   await page.goto(url);
-  await expect(page.getByRole('dialog', { name: 'Задача из задачника', exact: true })).toContainText('Просмотры: 1');
+  await expect(page.getByRole('dialog', { name: 'Задача из задачника', exact: true })).toContainText('Открытия: 1');
   await page
     .getByRole('dialog', { name: 'Задача из задачника', exact: true })
     .getByRole('button', { name: 'Закрыть', exact: true })
@@ -199,7 +199,7 @@ for (const source of ['builtin', 'publication'] as const) {
     await setProfile(page, 'Автор комментария');
     if (source === 'publication') {
       await publish(page, 'Обсуждаемая задача');
-      await tasks(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
+      await tasks(page).getByRole('button', { name: 'К чертежу', exact: true }).click();
     }
     const openDiscussion = async () => {
       if (source === 'builtin') await openBuiltinPreview(page);
@@ -209,6 +209,7 @@ for (const source of ['builtin', 'publication'] as const) {
         await tasks(page).locator('.tasks-result').filter({ hasText: 'Обсуждаемая задача' }).click();
         await expect(preview(page).getByRole('heading', { name: 'Обсуждаемая задача', exact: true })).toBeVisible();
       }
+      await preview(page).getByRole('button', { name: 'Оценки и обсуждение', exact: true }).click();
     };
     await openDiscussion();
     const discussion = preview(page).getByRole('region', { name: 'Оценки и обсуждение' });
@@ -233,7 +234,7 @@ for (const source of ['builtin', 'publication'] as const) {
     await discussion.getByLabel('Ваш комментарий').fill('Комментарий для другого учителя');
     await discussion.getByRole('button', { name: 'Отправить комментарий', exact: true }).click();
     await expect(discussion.locator('.task-comment__text')).toHaveText('Комментарий для другого учителя');
-    await tasks(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
+    await tasks(page).getByRole('button', { name: 'К чертежу', exact: true }).click();
     await page.reload();
     await waitForScene(page);
     await signIn(page, 'comment-reader@example.test');
@@ -251,7 +252,7 @@ test('a task marked before signing in is offered to the account and then leads i
   await signIn(page, 'author@example.test');
   await setProfile(page, 'Автор задач');
   await publish(page, 'Сечение куба для урока');
-  await tasks(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await tasks(page).getByRole('button', { name: 'К чертежу', exact: true }).click();
   await signOut(page);
 
   const dialog = await openTasks(page);
@@ -262,7 +263,7 @@ test('a task marked before signing in is offered to the account and then leads i
   await expect(shared.locator('.tasks-result')).toHaveClass(/is-favorite/);
   await dialog.getByRole('button', { name: 'Только избранные', exact: true }).click();
   await expect(dialog.getByText('Отмеченные задачи учителей хранятся в аккаунте.')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await dialog.getByRole('button', { name: 'К чертежу', exact: true }).click();
 
   await signIn(page, 'teacher@example.test');
   await openTasks(page);
@@ -281,9 +282,9 @@ test('a delayed accepted open finishes before a newer publication hash is previe
   await signIn(page, 'navigation-author@example.test');
   await setProfile(page, 'Автор переходов');
   const first = await publish(page, 'Первая выбранная задача');
-  await tasks(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await tasks(page).getByRole('button', { name: 'К чертежу', exact: true }).click();
   const second = await publish(page, 'Следующая задача из ссылки');
-  await tasks(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await tasks(page).getByRole('button', { name: 'К чертежу', exact: true }).click();
   await signOut(page);
   await page.goto(first);
   await waitForScene(page);
@@ -310,7 +311,7 @@ test('sign-in from a public discussion returns to the same publication', async (
   await signIn(page, 'signin-author@example.test');
   await setProfile(page, 'Автор для обсуждения');
   const url = await publish(page, 'Задача для входа из обсуждения');
-  await tasks(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await tasks(page).getByRole('button', { name: 'К чертежу', exact: true }).click();
   await signOut(page);
   await page.goto(url);
   await waitForScene(page);
@@ -333,7 +334,7 @@ test('an accepted legacy share does not erase a newer catalog address', async ({
   await signIn(page, 'share-navigation@example.test');
   await setProfile(page, 'Автор ссылки');
   const next = await publish(page, 'Следующая публичная задача');
-  await tasks(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await tasks(page).getByRole('button', { name: 'К чертежу', exact: true }).click();
   await page.getByLabel('Название задачи', { exact: true }).fill('Сцена по прежней ссылке');
   await page.getByRole('button', { name: 'Поделиться', exact: true }).click();
   const sharing = page.getByRole('dialog', { name: 'Поделиться задачей', exact: true });
@@ -374,7 +375,7 @@ test.describe('Tasks on touch and narrow screens', () => {
       await libraryButton(page).tap();
       const dialog = tasks(page);
       await dialog.getByRole('tab', { name: 'Задачник', exact: true }).tap();
-      await dialog.getByRole('button', { name: 'Все задачи' }).tap();
+      await dialog.getByRole('button', { name: 'Готовые задачи', exact: true }).tap();
       await expect
         .poll(() => dialog.evaluate((element) => element.scrollWidth - element.clientWidth), { message: `Dialog overflow at ${width}px` })
         .toBeLessThanOrEqual(1);
@@ -384,16 +385,19 @@ test.describe('Tasks on touch and narrow screens', () => {
             label: element.getAttribute('aria-label') || element.textContent?.trim(),
             height: element.getBoundingClientRect().height,
           }))
-          .filter((item) => item.height < 40),
+          .filter((item) => item.height < 48),
       );
       expect(shortTargets, `Primary control sizes at ${width}px`).toEqual([]);
       await dialog.locator('.library-item').filter({ hasText: builtinTitle }).tap();
-      await expect(preview(page).getByRole('button', { name: 'Открыть задачу', exact: true })).toBeVisible();
-      await expect(preview(page).getByRole('button', { name: 'Назад к списку', exact: true })).toBeVisible();
+      await expect(preview(page).getByRole('button', { name: 'Открыть копию', exact: true })).toBeInViewport({ ratio: 1 });
+      const returnToResults = preview(page).getByRole('button', { name: width >= 1300 ? 'Закрыть просмотр' : 'Назад к результатам', exact: true });
+      await expect(returnToResults).toBeInViewport({ ratio: 1 });
+      if (width >= 1300) await expect(dialog.locator('.tasks-browser__list')).toBeVisible();
+      else await expect(dialog.locator('.tasks-browser__list')).toBeHidden();
       await expect.poll(() => dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
-      await preview(page).getByRole('button', { name: 'Назад к списку', exact: true }).tap();
+      await returnToResults.tap();
       await expect(dialog.getByRole('button', { name: 'Открыть файл', exact: true })).toBeVisible();
-      await dialog.getByRole('button', { name: 'Закрыть', exact: true }).tap();
+      await dialog.getByRole('button', { name: 'К чертежу', exact: true }).tap();
       await expect(page.locator('.capture-bar')).toHaveCount(0);
     }
   });

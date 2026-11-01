@@ -1,10 +1,11 @@
 import { tr } from '../../i18n/messages';
-/** The action buttons of an inspector: grouped by mathematical result, or a flat list, and the appearance disclosure. */
+/** The action buttons of an inspector: grouped by mathematical result, or a flat list, and the visible appearance controls. */
 
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, isValidElement, useContext, useId, useState } from 'react';
 import { Button, ExplainToggle, Explanation, useExplanation, type ExplanationState } from '../atoms';
+import { cssColor, SEGMENT_COLORS, segmentColor, type SegmentColor } from '../../scene/palette';
 import { actionGroup, type ObjectAction } from '../../app/objectActions';
-import { PanelDisclosure } from './panelParts';
+import { InspectorMeasurementContext, MeasureReveal, PanelDisclosure } from './panelParts';
 
 /** The words over the inspector's sections. The several-object heading is shared with the multi-object inspector. */
 const ACTION_GROUP_HEADINGS = {
@@ -18,6 +19,11 @@ const ACTION_GROUP_HEADINGS = {
 };
 export const ACTION_GROUP_ORDER = ['construct', 'points', 'lines', 'sections', 'bodies', 'find', 'view'] as const;
 const FOLDED_ACTION_GROUPS = new Set(['points', 'lines', 'sections', 'bodies']);
+
+/** Presentation only: the catalogue still owns every command and its guards. */
+export function inspectorActionGroup(action: ObjectAction): ActionGroupName {
+  return action.id === 'section-points' ? 'construct' : actionGroup(action);
+}
 
 function ActionEntry({
   action,
@@ -64,7 +70,7 @@ function ActionGroupSection({
   onRun,
 }: {
   group: ActionGroupName;
-  /** Absent for the appearance disclosure, whose button already names the section. */
+  /** Omitted where the controls or the enclosing disclosure already name the group. */
   heading: string | null;
   items: readonly ObjectAction[];
   armedActionId?: string | null;
@@ -149,13 +155,13 @@ export function ObjectActionButtons({
   return (
     <div className="action-list">
       {ACTION_GROUP_ORDER.map((group) => {
-        const items = actions.filter((action) => actionGroup(action) === group);
+        const items = actions.filter((action) => inspectorActionGroup(action) === group);
         if (items.length === 0) return null;
         const folded = FOLDED_ACTION_GROUPS.has(group);
         const section = (
           <ActionGroupSection
             group={group}
-            heading={folded ? null : ACTION_GROUP_HEADINGS[group]}
+            heading={folded || group === 'construct' ? null : ACTION_GROUP_HEADINGS[group]}
             items={items}
             armedActionId={armedActionId}
             onRun={onRun}
@@ -177,42 +183,79 @@ export function ObjectActionButtons({
   );
 }
 
-/**
- * «Оформление и видимость»: what only changes how the object looks — hiding it, its thickness,
- * the continuation and the arrow of a line — and the palette. Folded: it is prepared once and is
- * not what the teacher comes to an object for.
- */
-export function AppearanceDisclosure({
+/** A current-style summary opens appearance commands after mathematical work. */
+export function AppearanceBlock({
   actions,
   armedActionId,
   onRun,
   children,
+  secondary,
+  forcedVisible = false,
 }: {
+  forcedVisible?: boolean;
   actions: readonly ObjectAction[];
   armedActionId?: string | null;
   onRun: (action: ObjectAction) => void;
-  /** The palette and whatever else is chosen rather than pressed. */
   children?: ReactNode;
+  secondary?: ReactNode;
 }): ReactNode {
   const [open, setOpen] = useState(false);
-  const regionId = useId();
-  if (actions.length === 0 && !children) return null;
+  const region = useId();
+  const measurements = useContext(InspectorMeasurementContext);
+  const palette = isValidElement<{ current?: SegmentColor; colorOf?: (color: SegmentColor) => number }>(children) ? children.props : null;
+  const color = palette?.current;
+  const colorName = SEGMENT_COLORS.find((option) => option.key === color)?.label;
+  const shownState = actions.find((action) => action.id === 'hidden');
+  const bold = actions.find((action) => action.id === 'bold');
+  const summary = [
+    colorName,
+    bold ? (bold.active ? tr('Толстая линия') : tr('Обычная линия')) : null,
+    shownState ? (shownState.active && !forcedVisible ? tr('Не на чертеже') : tr('На чертеже')) : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  if (actions.length === 0 && !children && !secondary) return null;
+  const ordered = [...actions].sort((a, b) => {
+    const rank = (action: ObjectAction): number => (action.id === 'bold' ? 0 : action.id === 'hidden' ? 1 : 2);
+    return rank(a) - rank(b);
+  });
+  const direct = ordered.filter((action) => action.id === 'bold' || action.id === 'hidden');
+  const remaining = ordered.filter((action) => action.id !== 'bold' && action.id !== 'hidden');
   return (
-    <div className="appearance-disclosure">
-      <Button variant="ghost" className="btn--row" ariaExpanded={open} ariaControls={regionId} onClick={() => setOpen(!open)}>
-        {tr('Оформление и видимость')}
-      </Button>
-      <div id={regionId} hidden={!open}>
-        {open ? (
-          <>
-            {actions.length > 0 ? (
-              <ActionGroupSection group="appearance" heading={null} items={actions} armedActionId={armedActionId} onRun={onRun} />
-            ) : null}
-            {children}
-          </>
-        ) : null}
-      </div>
-    </div>
+    <>
+      <MeasureReveal {...measurements} />
+      <section className="object-appearance" aria-label={tr('Оформление и видимость')}>
+        <Button
+          variant="ghost"
+          className="object-appearance__toggle"
+          ariaExpanded={open}
+          ariaControls={region}
+          onClick={() => setOpen(!open)}
+        >
+          <span>{tr('Оформление')}</span>
+          {color ? (
+            <span
+              className="object-appearance__swatch"
+              style={{ background: cssColor((palette?.colorOf ?? ((chosen) => segmentColor('drawn', chosen)))(color)) }}
+              aria-hidden="true"
+            />
+          ) : null}
+          <span className="object-appearance__summary">{summary}</span>
+          <span aria-hidden="true">{open ? '▴' : '▾'}</span>
+        </Button>
+        {forcedVisible && shownState?.hint ? <p className="hint hint--tight object-appearance__reason">{shownState.hint}</p> : null}
+        <div id={region} className="object-appearance__body" hidden={!open}>
+          {children}
+          {direct.length > 0 ? (
+            <ActionGroupSection group="appearance" heading={null} items={direct} armedActionId={armedActionId} onRun={onRun} />
+          ) : null}
+          {remaining.length > 0 ? (
+            <ActionGroupSection group="appearance" heading={null} items={remaining} armedActionId={armedActionId} onRun={onRun} />
+          ) : null}
+          {secondary}
+        </div>
+      </section>
+    </>
   );
 }
 

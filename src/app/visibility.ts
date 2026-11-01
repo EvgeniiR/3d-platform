@@ -93,6 +93,7 @@ export function hideableRef(scene: Scene, selection: SceneObjectSelection): Hide
       return scene.bodies.some((body) => body.id === selection.id) ? { kind: 'body', id: selection.id } : null;
     case 'edge':
     case 'face':
+    case 'polyhedron-face':
       return null;
   }
 }

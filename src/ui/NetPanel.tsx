@@ -1,3 +1,5 @@
+import { useFlatLabelMetrics } from './flatLabelMetrics';
+import { boxAround, labelLeader, layoutProjectionLabels, uniqueFlatMarks, type ProjectionLabel } from './projectionLabels';
 import { tr } from '../i18n/messages';
 /**
  * The net of a polyhedron — a flat drawing next to the 3D scene.
@@ -12,7 +14,7 @@ import { tr } from '../i18n/messages';
  * the figure at once.
  */
 
-import { type CSSProperties, type ReactNode, useMemo, useRef } from 'react';
+import { type CSSProperties, type ReactNode, useLayoutEffect, useMemo, useRef } from 'react';
 import {
   faceAt,
   flatToSpace,
@@ -208,7 +210,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   // The figure changed — show the whole net. A scale set by hand is lost deliberately:
   // the net is a different one, and the old frame does not apply to it.
   const view = useFlatView(svgRef, content);
-  const { box, fit } = view;
+  const { box, fit, remeasureInk } = view;
 
   /**
    * The unit of styling is the mean edge length, not the size of the whole drawing: labels
@@ -239,6 +241,8 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   // readable size on screen, and the fit is redone when that raises the font.
   const step = labelScaleFactor(props.labelScale);
   const font = useReadableFont(svgRef, view, unit * 0.16 * step, 0.72);
+  const labelMetrics = useFlatLabelMetrics(svgRef);
+  useLayoutEffect(() => remeasureInk(), [labelMetrics, remeasureInk]);
 
   /**
    * The circles of faces. Unfolding a face is a motion, so a circle remains a circle of the
@@ -359,7 +363,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
       }),
     [props.bodyPoints, props.solidNets],
   );
-  const allMarks = useMemo(() => [...marks, ...bodyMarks], [marks, bodyMarks]);
+  const allMarks = useMemo(() => uniqueFlatMarks([...marks, ...bodyMarks]), [marks, bodyMarks]);
 
   const bodyDrawn = useMemo(() => {
     const points = new Map(props.bodyPoints.map((point) => [point.id, point]));
@@ -512,6 +516,59 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   const halo = font * 0.22;
   /** The line thickness is set in the styles, in screen pixels: the step enters there as a multiplier. */
   const lineStyle = { '--flat-line': String(step) } as CSSProperties;
+
+  const words: ProjectionLabel[] = [
+    ...(props.showLabels
+      ? allMarks.map((mark, index): ProjectionLabel => {
+          const spot = toSvg(mark.at);
+          return {
+            id: `name-${index}`,
+            text: mark.name,
+            at: [spot[0] + font * 0.3, spot[1] - font * 0.3],
+            size: font,
+            anchor: 'start',
+            target: spot,
+          };
+        })
+      : []),
+    ...(props.showLengths
+      ? lines.flatMap((line): ProjectionLabel[] => {
+          const text = props.lengthOf(line.ids[0], line.ids[1]);
+          const at = toSvg([(line.a[0] + line.b[0]) / 2, (line.a[1] + line.b[1]) / 2]);
+          return text
+            ? [{ id: `len-${key(at)}`, text, at, size: font * 0.72, anchor: 'middle', along: [toSvg(line.a), toSvg(line.b)] }]
+            : [];
+        })
+      : []),
+    ...(props.showLengths
+      ? drawnLengths.map((segment): ProjectionLabel => ({
+          id: `drawn-${segment.sourceId}`,
+          text: segment.text,
+          at: toSvg([(segment.a[0] + segment.b[0]) / 2, (segment.a[1] + segment.b[1]) / 2]),
+          size: font * 0.72,
+          anchor: 'middle',
+          along: [toSvg(segment.a), toSvg(segment.b)],
+        }))
+      : []),
+    ...(props.showLengths
+      ? props.solidNets.flatMap(({ id, net, labels }) =>
+          net.measures.map((measure): ProjectionLabel => ({
+            id: `solid-${id}-${measure.key}`,
+            text: labels[measure.key] ?? MEASURE_LABEL[measure.key],
+            at: toSvg(measure.at),
+            size: font * 0.72,
+            anchor: 'middle',
+          })),
+        )
+      : []),
+  ];
+  const placed = layoutProjectionLabels(
+    words,
+    allMarks.map((mark) => boxAround([toSvg(mark.at)], font * 0.26)),
+    font,
+    labelMetrics,
+  );
+  const wordAt = (id: string, fallback: Pt2): Pt2 => placed.get(id) ?? fallback;
 
   return (
     <div className="net-panel">
@@ -671,8 +728,9 @@ export function NetPanel(props: NetPanelProps): ReactNode {
                         key={`${id}-${measure.key}`}
                         className="net-length"
                         data-testid="net-solid-measure"
-                        x={toSvg(measure.at)[0]}
-                        y={toSvg(measure.at)[1]}
+                        data-flat-label={`solid-${id}-${measure.key}`}
+                        x={wordAt(`solid-${id}-${measure.key}`, toSvg(measure.at))[0]}
+                        y={wordAt(`solid-${id}-${measure.key}`, toSvg(measure.at))[1]}
                         fontSize={font * 0.72}
                         strokeWidth={halo}
                         textAnchor="middle"
@@ -738,6 +796,27 @@ export function NetPanel(props: NetPanelProps): ReactNode {
             ))}
           </g>
 
+          <g pointerEvents="none" aria-hidden="true">
+            {words.map((word) => {
+              const at = wordAt(word.id, word.at);
+              const leader = labelLeader(word, at, font, labelMetrics);
+              return leader ? (
+                <line
+                  key={word.id}
+                  x1={leader[0][0]}
+                  y1={leader[0][1]}
+                  x2={leader[1][0]}
+                  y2={leader[1][1]}
+                  stroke={cssColor(PALETTE.edge)}
+                  strokeWidth={font * 0.035}
+                  strokeOpacity={0.55}
+                  strokeDasharray={`${font * 0.12} ${font * 0.1}`}
+                  data-testid="flat-label-leader"
+                />
+              ) : null;
+            })}
+          </g>
+
           {props.showLengths ? (
             <g>
               {lines.map((line) => {
@@ -749,8 +828,9 @@ export function NetPanel(props: NetPanelProps): ReactNode {
                     key={`len-${key(middle)}`}
                     className="net-length"
                     data-testid="net-length"
-                    x={middle[0]}
-                    y={middle[1]}
+                    data-flat-label={`len-${key(middle)}`}
+                    x={wordAt(`len-${key(middle)}`, middle)[0]}
+                    y={wordAt(`len-${key(middle)}`, middle)[1]}
                     fontSize={font * 0.72}
                     strokeWidth={halo}
                     textAnchor="middle"
@@ -767,9 +847,10 @@ export function NetPanel(props: NetPanelProps): ReactNode {
                     key={`drawn-len-${segment.sourceId}`}
                     className="net-length"
                     data-testid="net-drawn-length"
+                    data-flat-label={`drawn-${segment.sourceId}`}
                     data-segment-id={segment.sourceId}
-                    x={middle[0]}
-                    y={middle[1]}
+                    x={wordAt(`drawn-${segment.sourceId}`, middle)[0]}
+                    y={wordAt(`drawn-${segment.sourceId}`, middle)[1]}
                     fontSize={font * 0.72}
                     strokeWidth={halo}
                     textAnchor="middle"
@@ -804,8 +885,9 @@ export function NetPanel(props: NetPanelProps): ReactNode {
                     <text
                       className="net-name"
                       data-testid="net-name"
-                      x={spot[0] + font * 0.3}
-                      y={spot[1] - font * 0.3}
+                      data-flat-label={`name-${index}`}
+                      x={wordAt(`name-${index}`, spot)[0]}
+                      y={wordAt(`name-${index}`, spot)[1]}
                       fontSize={font}
                       strokeWidth={halo}
                       fill={cssColor(mark.role === 'vertex' ? PALETTE.vertex : PALETTE.aux)}

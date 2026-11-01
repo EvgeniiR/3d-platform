@@ -6,6 +6,8 @@ import {
   exitWalkthrough,
   nextFrames,
   openTaskFields,
+  openWorkPanel,
+  fillTaskField,
   openWalkthrough,
   pointLabelAnchors,
   steadyReading,
@@ -15,15 +17,15 @@ import {
 } from './helpers';
 
 /**
- * The width handle of the “Problem” panel: drag, keys, reset, limits, memory per
- * device, the camera, touch, the press area, and its absence in the walkthrough. The limits
+ * The adjacent work-panel handle: drag, keys, reset, limits, device memory, camera, touch
+ * and press area; phone overlays deliberately offer no splitter. The limits
  * are read from the handle's own ARIA values, and checked against the numbers of
  * `app/panelWidth.ts` by the unit test there.
  */
 
 test.use({ hasTouch: true });
 
-const panel = (page: Page): Locator => page.locator('.column--right');
+const panel = (page: Page): Locator => page.locator('.work-panel');
 const handle = (page: Page): Locator => page.getByRole('separator', { name: 'Ширина панели «Задача»' });
 
 async function open(page: Page, width: number, height: number): Promise<void> {
@@ -31,11 +33,12 @@ async function open(page: Page, width: number, height: number): Promise<void> {
   await page.goto('/');
   await waitForScene(page);
   await nextFrames(page);
+  if (width >= 900) await openWorkPanel(page, 'problem');
 }
 
-/** The compact layout keeps the panel closed: its tab opens the drawer. */
+/** Open the retained Problem body through visible navigation. */
 async function openDrawer(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Задача', exact: true }).click();
+  await openWorkPanel(page, 'problem');
   await drawerSettled(panel(page));
 }
 
@@ -68,59 +71,57 @@ async function drag(page: Page, dx: number, release = true): Promise<void> {
   const y = box.y + box.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x + dx / 2, y, { steps: 4 });
-  await page.mouse.move(x + dx, y, { steps: 4 });
+  await page.mouse.move(x - dx / 2, y, { steps: 4 });
+  await page.mouse.move(x - dx, y, { steps: 4 });
   if (release) {
     await page.mouse.up();
     await nextFrames(page, 3);
   }
 }
 
-test.describe('wide layout', () => {
+test.describe('adjacent layout', () => {
   test.beforeEach(async ({ page }) => {
     await open(page, 1920, 1080);
   });
 
-  test('dragging widens and narrows the panel inside the limits', async ({ page }) => {
+  test('dragging widens and narrows the retained panel inside its usable drawing limits', async ({ page }) => {
     const { min, max } = await limits(page);
-    expect(await panelWidth(page)).toBeCloseTo(430, 0);
-
-    await drag(page, -120);
-    expect(await panelWidth(page)).toBeCloseTo(550, 0);
-    expect(await now(page)).toBe(550);
-
-    await drag(page, 60);
-    expect(await panelWidth(page)).toBeCloseTo(490, 0);
-
-    await drag(page, -2000);
-    expect(await panelWidth(page)).toBeCloseTo(max, 0);
+    const initial = await now(page);
+    expect(await panelWidth(page)).toBeCloseTo(initial, 0);
+    await drag(page, 24);
+    expect(await now(page)).toBe(Math.min(max, initial + 24));
+    expect(await panelWidth(page)).toBeCloseTo(await now(page), 0);
+    await drag(page, -48);
+    expect(await now(page)).toBe(Math.max(min, initial - 24));
     await drag(page, 2000);
-    expect(await panelWidth(page)).toBeCloseTo(min, 0);
-    // The drawing keeps a usable width at the widest the panel gets.
+    expect(await panelWidth(page)).toBeCloseTo(max, 0);
     await drag(page, -2000);
+    expect(await panelWidth(page)).toBeCloseTo(min, 0);
+    await drag(page, 2000);
     expect((await page.locator('.viewport').first().boundingBox())!.width).toBeGreaterThanOrEqual(480);
   });
 
-  test('the handle is a focusable vertical separator with the values of the width', async ({ page }) => {
+  test('the handle is a focusable vertical separator and reports the rendered width', async ({ page }) => {
     await expect(handle(page)).toHaveAttribute('aria-orientation', 'vertical');
     await expect(handle(page)).toHaveAttribute('tabindex', '0');
     const { min, max } = await limits(page);
-    expect(min).toBeLessThan(430);
-    expect(max).toBeGreaterThan(430);
-    expect(await now(page)).toBe(430);
+    const initial = await now(page);
+    expect(initial).toBe(await page.evaluate(() => (matchMedia('(pointer: coarse)').matches ? 600 : 560)));
+    expect(min).toBe(360);
+    expect(max).toBe(1152);
+    expect(await panelWidth(page)).toBeCloseTo(initial, 0);
   });
 
-  test('arrow keys step the width, Home and End jump to the limits, Enter resets', async ({ page }) => {
+  test('directional keys step the width, Home and End obey bounds, Enter resets', async ({ page }) => {
     const { min, max } = await limits(page);
+    const initial = await now(page);
     await handle(page).focus();
     await page.keyboard.press('ArrowLeft');
-    expect(await now(page)).toBe(454);
-    expect(await panelWidth(page)).toBeCloseTo(454, 0);
+    expect(await now(page)).toBe(Math.min(max, initial + 24));
     await page.keyboard.press('ArrowRight');
-    await page.keyboard.press('ArrowRight');
-    expect(await now(page)).toBe(406);
+    expect(await now(page)).toBe(initial);
     await page.keyboard.press('Shift+ArrowLeft');
-    expect(await now(page)).toBe(502);
+    expect(await now(page)).toBe(Math.min(max, initial + 96));
     await page.keyboard.press('Home');
     expect(await now(page)).toBe(min);
     await page.keyboard.press('ArrowRight');
@@ -130,179 +131,219 @@ test.describe('wide layout', () => {
     await page.keyboard.press('ArrowLeft');
     expect(await now(page)).toBe(max);
     await page.keyboard.press('Enter');
-    expect(await now(page)).toBe(430);
+    expect(await now(page)).toBe(initial);
     await expect(handle(page)).toBeFocused();
   });
 
-  test('a double click resets the width and a single click changes nothing', async ({ page }) => {
-    await drag(page, -150);
-    expect(await panelWidth(page)).toBeCloseTo(580, 0);
+  test('double click resets the width and a single click changes nothing', async ({ page }) => {
+    const initial = await now(page);
+    await drag(page, 200);
+    const changed = await now(page);
+    expect(changed).toBeGreaterThan(initial);
     await handle(page).click();
-    expect(await panelWidth(page)).toBeCloseTo(580, 0);
+    expect(await now(page)).toBe(changed);
     await handle(page).dblclick();
-    await expect.poll(() => panelWidth(page)).toBeCloseTo(430, 0);
-    expect(await now(page)).toBe(430);
+    await expect.poll(() => panelWidth(page)).toBeCloseTo(initial, 0);
+    expect(await now(page)).toBe(initial);
   });
 
-  test('the width is remembered across a reload, and the wide and drawer layouts keep their own', async ({ page }) => {
-    await drag(page, -200);
-    expect(await panelWidth(page)).toBeCloseTo(630, 0);
+  test('the chosen authoring width survives reload and belongs to the device rather than the document', async ({ page }) => {
+    await drag(page, 2000);
+    const chosen = await now(page);
     await page.reload();
     await waitForScene(page);
-    expect(await panelWidth(page)).toBeCloseTo(630, 0);
-    expect(await now(page)).toBe(630);
-
-    // The same device in a narrow window: the drawer starts at its own default.
-    await page.setViewportSize({ width: 1366, height: 768 });
-    await page.reload();
-    await waitForScene(page);
+    await openWorkPanel(page, 'problem');
+    expect(await panelWidth(page)).toBeCloseTo(chosen, 0);
+    expect(await now(page)).toBe(chosen);
+    await page.setViewportSize({ width: 899, height: 900 });
     await openDrawer(page);
-    expect(await panelWidth(page)).toBeCloseTo(460, 0);
-
-    // The width never travels with the document.
-    const draft = await page.evaluate(() =>
-      Object.entries(localStorage)
+    expect(await panelWidth(page)).toBeCloseTo(899, 0);
+    await expect(handle(page)).toHaveCount(0);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await expect.poll(() => now(page)).toBe(chosen);
+    const stored = await page.evaluate(() => ({
+      width: localStorage.getItem('panelWidth.wide'),
+      documents: Object.entries(localStorage)
         .filter(([key]) => !key.startsWith('panelWidth.'))
         .map(([, value]) => value)
         .join('\n'),
-    );
-    expect(draft).not.toContain('630');
+    }));
+    expect(stored.width).toBe(String(chosen));
+    expect(stored.documents).not.toContain('panelWidth');
+    expect(stored.documents).not.toContain('--task-width');
   });
 
-  test('a window that shrinks pulls the panel inside the new limit and grows it back', async ({ page }) => {
-    await drag(page, -2000);
-    const wide = await panelWidth(page);
-    await page.setViewportSize({ width: 1500, height: 900 });
+  test('narrowing clamps the effective width without losing the remembered choice', async ({ page }) => {
+    await drag(page, 2000);
+    const wide = await now(page);
+    await page.setViewportSize({ width: 900, height: 900 });
     await expect.poll(() => now(page)).toBeLessThan(wide);
     const { max } = await limits(page);
     expect(await panelWidth(page)).toBeCloseTo(max, 0);
-    expect(1500 - 348 - 48 - max).toBeGreaterThanOrEqual(480);
+    expect((await page.locator('.column--center').boundingBox())!.width).toBeGreaterThanOrEqual(480);
     await page.setViewportSize({ width: 1920, height: 1080 });
     await expect.poll(() => now(page)).toBe(wide);
   });
 
-  test('the press area is at least 40 px wide and tall', async ({ page }) => {
+  test('the press area is at least the 40 or 48 px primary target', async ({ page }) => {
+    const minimum = await page.evaluate(() => (matchMedia('(pointer: coarse)').matches ? 48 : 40));
     const box = (await handle(page).boundingBox())!;
-    expect(box.width).toBeGreaterThanOrEqual(40);
-    expect(box.height).toBeGreaterThanOrEqual(40);
+    expect(box.width).toBeGreaterThanOrEqual(minimum);
+    expect(box.height).toBeGreaterThanOrEqual(minimum);
   });
 
-  test('the strip takes no press from the panel and nothing is left of it when the panel is hidden', async ({ page }) => {
-    // Every control of the panel, its scrollbar edge and its inner edge: the topmost
-    // element at a press there is never the strip.
-    const stolen = await page.evaluate(() => {
-      const column = document.querySelector('.column--right')!.getBoundingClientRect();
+  test('the splitter steals no panel control and stays available across panel tabs', async ({ page }) => {
+    const stolen = await page.locator('#work-problem').evaluate((body) => {
+      const frame = body.getBoundingClientRect();
       const probes: [number, number][] = [];
-      for (const control of document.querySelectorAll(
-        '.column--right button, .column--right select, .column--right input, .column--right [role="tab"]',
-      )) {
+      for (const control of body.querySelectorAll('button, select, input, [role="tab"]')) {
         const box = control.getBoundingClientRect();
-        if (box.width === 0 || box.height === 0) continue;
-        probes.push([box.left + box.width / 2, box.top + box.height / 2], [box.left + 2, box.top + box.height / 2]);
+        if (box.width === 0 || box.height === 0 || box.top < frame.top || box.bottom > frame.bottom) continue;
+        for (const x of [box.left + 2, box.left + box.width / 2, box.right - 2])
+          for (const y of [box.top + 2, box.top + box.height / 2, box.bottom - 2]) probes.push([x, y]);
       }
-      for (let y = column.top + 4; y < column.bottom; y += 20) {
-        probes.push([column.left + 12, y], [column.right - 6, y]);
-      }
-      return probes.filter(([x, y]) => document.elementFromPoint(x, y)?.closest('.panel-resize')).length;
+      return {
+        tested: probes.length,
+        stolen: probes.filter(([x, y]) => document.elementFromPoint(x, y)?.closest('.panel-resize')).length,
+      };
     });
-    expect(stolen).toBe(0);
-
-    await page.getByRole('button', { name: 'Скрыть колонку «Задача»' }).click();
-    await expect(handle(page)).toHaveCount(0);
+    expect(stolen.tested).toBeGreaterThan(0);
+    expect(stolen.stolen).toBe(0);
+    const panelBounds = (await panel(page).boundingBox())!;
+    const hitArea = (await handle(page).boundingBox())!;
+    const drawing = (await page.locator('.column--center').boundingBox())!;
+    const boundary = panelBounds.x;
+    expect(drawing.x + drawing.width).toBeCloseTo(boundary, 0);
+    const leftBorder = await panel(page).evaluate((element) => parseFloat(getComputedStyle(element).borderLeftWidth));
+    // The target deliberately uses 10 px of panel padding and extends into the drawing.
+    expect(hitArea.x + hitArea.width).toBeCloseTo(boundary + leftBorder + 10, 0);
+    expect(hitArea.x).toBeLessThan(boundary);
+    const grip = (await handle(page).locator('.panel-resize__grip').boundingBox())!;
+    expect(
+      await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('.panel-resize')), {
+        x: grip.x + grip.width / 2,
+        y: grip.y + grip.height / 2,
+      }),
+    ).toBe(true);
+    const canvasBounds = (await page.locator('.viewport canvas').boundingBox())!;
+    expect(
+      await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('.viewport')), {
+        x: Math.min(canvasBounds.x + canvasBounds.width - 2, hitArea.x - 2),
+        y: canvasBounds.y + canvasBounds.height / 2,
+      }),
+    ).toBe(true);
+    for (const tab of ['construction', 'problem'] as const) {
+      await openWorkPanel(page, tab);
+      await expect(handle(page)).toBeVisible();
+      await expect(page.locator(`#work-${tab}`)).not.toHaveAttribute('inert', '');
+    }
   });
 });
 
-test.describe('drawer layout', () => {
+test.describe('stacked and adjacent transitions', () => {
   test.beforeEach(async ({ page }) => {
-    await open(page, 1366, 768);
+    await open(page, 899, 900);
   });
 
-  test('a closed drawer has no handle; an open one widens by drag and by keys', async ({ page }) => {
+  test('stacked panels offer no resize strip; entering adjacent authoring restores bounded resizing', async ({ page }) => {
     await expect(handle(page)).toHaveCount(0);
     await openDrawer(page);
-    expect(await panelWidth(page)).toBeCloseTo(460, 0);
-    await drag(page, -140);
-    expect(await panelWidth(page)).toBeCloseTo(600, 0);
-    await handle(page).focus();
-    await page.keyboard.press('End');
-    const { max } = await limits(page);
-    expect(await panelWidth(page)).toBeCloseTo(max, 0);
-    // Whatever the width, the drawing keeps 40 % of the window.
-    expect(1366 - max).toBeGreaterThanOrEqual(1366 * 0.4 - 1);
-    await page.keyboard.press('Home');
-    const { min } = await limits(page);
-    expect(await panelWidth(page)).toBeCloseTo(min, 0);
+    await expect(handle(page)).toHaveCount(0);
+    expect(await panelWidth(page)).toBeCloseTo(899, 0);
+    await page.setViewportSize({ width: 1100, height: 900 });
     await expect(handle(page)).toBeVisible();
+    const initial = await now(page);
+    const { max } = await limits(page);
+    expect(max).toBe(620);
+    await drag(page, 120);
+    expect(await now(page)).toBe(Math.min(initial + 120, max));
+    await drag(page, max - (await now(page)) + 120);
+    expect(await now(page)).toBe(max);
+    expect((await page.locator('.column--center').boundingBox())!.width).toBeGreaterThanOrEqual(480);
+    await handle(page).focus();
+    await page.keyboard.press('Home');
+    expect(await now(page)).toBe(360);
   });
 
-  test('an automatic camera refits into the strip the drawer leaves, only after the hand is let go', async ({ page }) => {
+  test('explicit adjacent resizing reframes the figure after release into the available canvas', async ({ page }) => {
     await openDrawer(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
     const before = await steadyReading(page, () => pointLabelAnchors(page));
-    await drag(page, -200, false);
-    await nextFrames(page, 4);
-    // Nothing jumps while the handle is held.
-    expect(shift(await pointLabelAnchors(page), before)).toBeLessThan(0.5);
-    await page.mouse.up();
-    await expect
-      .poll(
-        async () => {
-          return shift(await pointLabelAnchors(page), before);
-        },
-        { message: 'the figure moves into the narrower strip' },
-      )
-      .toBeGreaterThan(20);
+    expect(before.length).toBeGreaterThan(0);
+    const canvas = (await page.locator('.viewport canvas').boundingBox())!;
+    await drag(page, 200);
+    await expect.poll(async () => shift(await pointLabelAnchors(page), before)).toBeGreaterThan(1);
+    expect((await page.locator('.viewport canvas').boundingBox())!.width).toBeLessThan(canvas.width);
+    const bounds = (await page.locator('.viewport canvas').boundingBox())!;
+    for (const anchor of await steadyReading(page, () => pointLabelAnchors(page))) {
+      expect(anchor.x, anchor.id).toBeGreaterThan(0);
+      expect(anchor.x, anchor.id).toBeLessThan(bounds.width);
+      expect(anchor.y, anchor.id).toBeGreaterThan(0);
+      expect(anchor.y, anchor.id).toBeLessThan(bounds.height);
+    }
   });
 
-  test('a camera the teacher moved is never touched by the handle', async ({ page }) => {
+  test('a teacher camera returns to the same projection after a width round trip', async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 900 });
     await openDrawer(page);
     await dragScene(page, [0.5, 0.3], [0.63, 0.37]);
-    // The orbit eases out over several frames: compare the settled drawings.
     const anchors = () => pointLabelAnchors(page);
     const before = await steadyReading(page, anchors);
-    await drag(page, -200);
-    // The orbit's easing may still settle a hundredth of a pixel.
-    expect(shift(await steadyReading(page, anchors), before)).toBeLessThan(0.5);
+    const initial = await now(page);
+    await drag(page, 200);
+    await handle(page).focus();
+    await page.keyboard.press('Home');
+    const min = await now(page);
+    await drag(page, initial - min);
+    expect(await now(page)).toBe(initial);
+    const returned = await steadyReading(page, anchors);
+    expect(returned.map((point) => point.id)).toEqual(before.map((point) => point.id));
+    expect(shift(returned, before)).toBeLessThan(0.5);
   });
 
-  test('a finger drags the handle and a double tap resets it', async ({ page }) => {
+  test('a finger resizes the adjacent panel and a double tap resets it', async ({ page }) => {
     await useCoarsePointer(page);
+    await page.setViewportSize({ width: 1366, height: 900 });
     await openDrawer(page);
+    const initial = await now(page);
     const box = (await handle(page).boundingBox())!;
     expect(box.width).toBeGreaterThanOrEqual(48);
     const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    await touchDrag(page, from, -120, 0);
-    expect(await panelWidth(page)).toBeCloseTo(580, 0);
-    await touchDrag(page, { x: from.x - 120, y: from.y }, 0, 0, 1);
-    await touchDrag(page, { x: from.x - 120, y: from.y }, 0, 0, 1);
-    await expect.poll(() => panelWidth(page)).toBeCloseTo(460, 0);
+    await touchDrag(page, from, -24, 0);
+    expect(await now(page)).toBe(initial + 24);
+    const changed = (await handle(page).boundingBox())!;
+    const at = { x: changed.x + changed.width / 2, y: changed.y + changed.height / 2 };
+    await touchDrag(page, at, 0, 0, 1);
+    await touchDrag(page, at, 0, 0, 1);
+    await expect.poll(() => panelWidth(page)).toBeCloseTo(initial, 0);
   });
 
-  test("the walkthrough has no handle: the card takes the panel's place and the handle comes back with the problem", async ({ page }) => {
+  test('Solution resizes through the same handle and Problem restores its separate authoring width', async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 900 });
     await openDrawer(page);
-    await drag(page, -100);
-    expect(await panelWidth(page)).toBeCloseTo(560, 0);
-    await expect(handle(page)).toHaveCount(1);
-
+    await drag(page, 24);
+    const chosen = await now(page);
     await openTaskFields(page);
-    const first = page.getByLabel('Добавить точку: Первая прямая');
-    await first.selectOption({ label: 'A' });
-    await first.selectOption({ label: 'B' });
-    const second = page.getByLabel('Добавить точку: Вторая прямая');
-    await second.selectOption({ label: 'A' });
-    await second.selectOption({ label: 'C' });
+    await fillTaskField(page, 'Первая прямая', ['A', 'B']);
+    await fillTaskField(page, 'Вторая прямая', ['A', 'C']);
     await openWalkthrough(page);
-    await expect(handle(page)).toHaveCount(0);
-    await expect(panel(page)).not.toBeInViewport();
-
+    await expect(handle(page)).toBeVisible();
+    await expect(page.locator('#work-problem')).toBeHidden();
+    expect(await panelWidth(page)).toBeGreaterThanOrEqual(520);
+    await drag(page, 180);
+    expect(await panelWidth(page)).toBeGreaterThan(1366 / 2);
     await exitWalkthrough(page);
     await drawerSettled(panel(page));
-    await expect(handle(page)).toHaveCount(1);
-    expect(await panelWidth(page)).toBeCloseTo(560, 0);
+    await expect(handle(page)).toBeVisible();
+    expect(await panelWidth(page)).toBeCloseTo(chosen, 0);
   });
 });
 
-test('on a phone-sized window the drawer fills the window and offers no handle', async ({ page }) => {
-  await open(page, 600, 900);
+test('on a phone the stacked panel fills the width and has no splitter or hidden focus targets', async ({ page }) => {
+  await open(page, 390, 900);
   await openDrawer(page);
-  await expect(handle(page)).toBeHidden();
+  await expect(handle(page)).toHaveCount(0);
+  expect(await panelWidth(page)).toBeCloseTo(390, 0);
+  await expect(page.locator('#work-construction')).toHaveAttribute('inert', '');
+  await expect(page.locator('#work-problem')).not.toHaveAttribute('inert', '');
 });

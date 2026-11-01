@@ -31,7 +31,7 @@ describe('exploration outline', () => {
     expect(committed.children.map((child) => stableKey(chosen.outline!.nodes.find((node) => node.goal === child)!.quantity))).toEqual(
       requires,
     );
-    expect(chosen.outline!.nodes.slice(1).map((node) => node.status)).toEqual(['choose-method']);
+    expect(chosen.outline!.nodes.slice(1).map((node) => node.status)).toEqual(committed.children.map(() => 'choose-method'));
     expect(chosen.outline!.nodes[1].ways).toBe(chosen.choices.length);
 
     const done = walkToCompletion(session, chosen);
@@ -94,7 +94,7 @@ describe('exploration outline', () => {
   }, 120_000);
 
   it('marks a requirement known only once the path has established it', () => {
-    const { session, view } = openSession(libraryRequest('cube-section-hexagon'));
+    const { session, view } = openSession(libraryRequest('cube-line-plane'));
     const seenKinds = new Set<string>(),
       requirementStates = new Map<string, Set<boolean>>();
     walkToCompletion(

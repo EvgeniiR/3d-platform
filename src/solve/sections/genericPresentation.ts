@@ -6,6 +6,7 @@ import type { Application, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { sectionSemanticBlockNotes, sectionSemanticNoteKey } from '../templates/sectionSemantic';
 
 import type { TeachingStage } from './teachingModel';
+import { semanticApplicationOrder } from '../claim/render';
 
 type Group = Application[];
 function ancestryOf(proof: ReplayedProof, roots: readonly Application[]) {
@@ -101,14 +102,19 @@ export function genericSectionPartitions(
   phaseOwners?: ReadonlyMap<string, string>,
 ): readonly (readonly string[])[] {
   const archive = new Map(proof.applications.map((app) => [app.id, app]));
+  const byMeaning = semanticApplicationOrder(snapshot, proof);
   const ordered: Application[] = [],
     pending = new Set(archive.keys());
   while (pending.size) {
-    const ready = [...pending].filter((id) => archive.get(id)!.premises.every((ref) => !pending.has(ref.app))).sort();
+    // The frontier is ordered by meaning, not by id: an id is bound to its snapshot.
+    const ready = [...pending]
+      .filter((id) => archive.get(id)!.premises.every((ref) => !pending.has(ref.app)))
+      .map((id) => archive.get(id)!)
+      .sort(byMeaning);
     if (!ready.length) throw Error('Section presentation proof contains a dependency cycle');
-    for (const id of ready) {
-      ordered.push(archive.get(id)!);
-      pending.delete(id);
+    for (const app of ready) {
+      ordered.push(app);
+      pending.delete(app.id);
     }
   }
   const boundary = ancestryOf(

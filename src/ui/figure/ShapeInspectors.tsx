@@ -1,9 +1,11 @@
 import { tr } from '../../i18n/messages';
+import { selectedPolyhedronFace } from '../../app/polyhedronFaces';
+import { CoplanarFaceChoices, PolyhedronFaceChoices } from './FaceChoices';
 /** The inspectors of a face, a circle, a polyhedron on points and a round body. */
 
 import type { ReactNode } from 'react';
 import type { ResolvedPolyhedron } from '../../model/polyhedra';
-import { faceName } from '../../model/sceneNames';
+import { faceName, faceRefsForDisplay } from '../../model/sceneNames';
 import { canonicalFaceKey } from '../../model/sceneObjects';
 import { bodyWord, describeBody, describeCircle } from '../../model/sceneWording';
 import { bodyMeasures, circleMeasures, faceMeasures } from '../../model/measures';
@@ -13,6 +15,7 @@ import { Callout } from '../atoms';
 import type { SceneObjectSelection } from '../../app/selection';
 import { ObjectStyleEditor } from './ObjectStyleEditor';
 import type { InspectorContext } from './inspectorContext';
+import { MeasureReveal } from './panelParts';
 
 /** «Многогранник на выбранных точках: вершин 6, граней 8» — what the hull of the points came to. */
 function polyhedronFacts(found: ResolvedPolyhedron): string {
@@ -21,7 +24,7 @@ function polyhedronFacts(found: ResolvedPolyhedron): string {
 }
 
 export function inspectFace(ctx: InspectorContext, selection: Extract<SceneObjectSelection, { kind: 'face' }>): ReactNode {
-  const { props, scene, main, appearance, removals, title, shell, unavailable } = ctx;
+  const { props, scene, main, furtherActions, appearance, removals, title, shell, unavailable } = ctx;
   const { state, dispatch } = props;
   const face = props.faces.find((candidate) => [...candidate.ids].sort().join('|') === [...selection.ids].sort().join('|'));
   if (!face) return unavailable;
@@ -35,6 +38,8 @@ export function inspectFace(ctx: InspectorContext, selection: Extract<SceneObjec
             from the hull (D-030). «Обычный» (Normal) removes the fill and restores the general
             fill; the «Заливка поверхностей» (Fill surfaces) switch removes that too — there is
             nothing to paint when the drawing has no surface. */}
+      {furtherActions}
+      <CoplanarFaceChoices props={props} face={face} selection={selection} />
       {appearance(
         <ObjectStyleEditor
           current={painted?.color ?? 'default'}
@@ -54,8 +59,34 @@ export function inspectFace(ctx: InspectorContext, selection: Extract<SceneObjec
   );
 }
 
+export function inspectPolyhedronFace(
+  ctx: InspectorContext,
+  selection: Extract<SceneObjectSelection, { kind: 'polyhedron-face' }>,
+): ReactNode {
+  const { props, scene, title, shell, unavailable, furtherActions } = ctx;
+  const face = selectedPolyhedronFace(scene, selection, props.polyhedra);
+  if (!face) return unavailable;
+  const measurements = faceMeasures(face.positions, props.state.scale);
+  return shell(
+    title,
+    <>
+      <p className="definition-card">
+        {tr('Вершины: {{0}}', [
+          faceRefsForDisplay(scene, face.ids)
+            .map((id) => ctx.nameOf(id))
+            .join(', '),
+        ])}
+      </p>
+      <MeasureReveal measurements={measurements} />
+      {furtherActions}
+      <CoplanarFaceChoices props={props} face={face} selection={selection} />
+    </>,
+    measurements,
+  );
+}
+
 export function inspectCircle(ctx: InspectorContext, selection: Extract<SceneObjectSelection, { kind: 'circle' }>): ReactNode {
-  const { props, scene, main, appearance, removals, title, shell, unavailable } = ctx;
+  const { props, scene, main, furtherActions, appearance, removals, title, shell, unavailable } = ctx;
   const { state, dispatch } = props;
   const circle = scene.circles.find((candidate) => candidate.id === selection.id);
   const resolved = props.circles.find((candidate) => candidate.id === selection.id);
@@ -69,6 +100,7 @@ export function inspectCircle(ctx: InspectorContext, selection: Extract<SceneObj
       {main}
       {/* Thickness is an action, like the midpoint of an edge: one press with a
             visible result. Only the palette stays here. */}
+      {furtherActions}
       {appearance(
         <ObjectStyleEditor
           current={circle.color ?? 'default'}
@@ -83,7 +115,7 @@ export function inspectCircle(ctx: InspectorContext, selection: Extract<SceneObj
 }
 
 export function inspectPolyhedron(ctx: InspectorContext, selection: Extract<SceneObjectSelection, { kind: 'polyhedron' }>): ReactNode {
-  const { props, scene, main, appearance, removals, title, shell, unavailable } = ctx;
+  const { props, scene, main, furtherActions, appearance, removals, title, shell, unavailable } = ctx;
   const { dispatch } = props;
   const polyhedron = scene.polyhedra.find((candidate) => candidate.id === selection.id);
   const found = props.polyhedra.find((candidate) => candidate.id === selection.id);
@@ -94,8 +126,10 @@ export function inspectPolyhedron(ctx: InspectorContext, selection: Extract<Scen
     title,
     <>
       {found && found.error === null ? <p className="definition-card">{polyhedronFacts(found)}</p> : null}
+      <PolyhedronFaceChoices props={props} id={selection.id} />
       {found?.error ? <Callout kind="error">{found.error}</Callout> : null}
       {main}
+      {furtherActions}
       {appearance(
         <ObjectStyleEditor
           current={polyhedron.color ?? 'default'}
@@ -110,7 +144,7 @@ export function inspectPolyhedron(ctx: InspectorContext, selection: Extract<Scen
 }
 
 export function inspectBody(ctx: InspectorContext, selection: Extract<SceneObjectSelection, { kind: 'body' }>): ReactNode {
-  const { props, scene, main, appearance, removals, title, shell, unavailable } = ctx;
+  const { props, scene, main, furtherActions, appearance, removals, title, shell, unavailable } = ctx;
   const { state, dispatch } = props;
   const body = scene.bodies.find((candidate) => candidate.id === selection.id);
   const resolvedBody = props.bodies.find((candidate) => candidate.id === selection.id);
@@ -121,6 +155,7 @@ export function inspectBody(ctx: InspectorContext, selection: Extract<SceneObjec
       <strong>{describeBody(scene, body)}</strong>
       {resolvedBody?.error ? <Callout kind="error">{resolvedBody.error}</Callout> : null}
       {main}
+      {furtherActions}
       {appearance(
         <ObjectStyleEditor
           current={body.color ?? 'default'}

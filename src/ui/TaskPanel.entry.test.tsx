@@ -5,17 +5,17 @@
  * it cannot be pressed or what the press will do. The column never shows the solution itself.
  */
 
-import { act } from 'react';
+import { act, useReducer } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildSolveInput } from '../app/solveInput';
-import { createInitialState, type AppState } from '../app/store';
+import { createInitialState, reducer, type AppState, type Action } from '../app/store';
 import { computeFigure, toSolvePoints } from '../model/figure';
 import { resolveScene } from '../model/resolveScene';
 import { getMethodOptions } from '../solve/methods';
 import { solve } from '../solve/solvers';
 import { kindsAwaitingActivation } from '../solve/kindActivation';
-import { TASK_SPECS } from '../solve/types';
+import { getTaskSpec, TASK_SPECS } from '../solve/types';
 import { LIBRARY } from '../tasks/library';
 import { classVariantsRefusalText, type ClassVariantsRefusal } from '../tasks/classVariants';
 import { TaskPanel } from './TaskPanel';
@@ -36,7 +36,15 @@ const PRISM = LIBRARY.find((task) => task.id === 'school-prism3-quarter-edge')!;
 
 async function renderPanel(
   state: AppState,
-  options: { solveBlocked?: string | null; opened?: string[]; solutionNameConflict?: { id: string; name: string } } = {},
+  options: {
+    actions?: Action[];
+    live?: boolean;
+    solveBlocked?: string | null;
+    methodsPending?: boolean;
+    opened?: string[];
+    cancelled?: string[];
+    solutionNameConflict?: { id: string; name: string };
+  } = {},
 ): Promise<HTMLElement> {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   if (root) act(() => root!.unmount());
@@ -48,15 +56,17 @@ async function renderPanel(
   const figure = computeFigure(state.scene, resolved);
   const input = buildSolveInput(state);
   const outcome = state.solved ? solve(state.taskKind, { ...input, method: state.solutionMethod, scale: state.scale }) : null;
-  await act(async () => {
-    root!.render(
+  function Panel() {
+    const [current, update] = useReducer(reducer, state);
+    return (
       <TaskPanel
-        state={state}
+        state={options.live ? current : state}
         points={toSolvePoints(figure)}
         outcome={outcome}
         solutionNameConflict={options.solutionNameConflict}
         onInspectNameConflict={(id) => options.opened?.push(`point:${id}`)}
         methodOptions={getMethodOptions(state.taskKind, input)}
+        methodsPending={options.methodsPending}
         solveBlocked={options.solveBlocked ?? null}
         faces={figure.faces}
         resolved={resolved}
@@ -67,13 +77,17 @@ async function renderPanel(
         statementPickActive={false}
         pickedStatementReference={null}
         onStartStatementPick={() => undefined}
-        onCancelStatementPick={() => undefined}
+        onCancelStatementPick={() => options.cancelled?.push('statement')}
         onOpenWalkthrough={() => options.opened?.push('walkthrough')}
         onOpenClassVariants={() => options.opened?.push('variants')}
-        dispatch={() => undefined}
-      />,
+        dispatch={(action) => {
+          options.actions?.push(action);
+          if (options.live) update(action);
+        }}
+      />
     );
-  });
+  }
+  await act(async () => root!.render(<Panel />));
   return container;
 }
 
@@ -81,41 +95,37 @@ const entry = (host: HTMLElement): HTMLButtonElement =>
   [...host.querySelectorAll<HTMLButtonElement>('.solve-row button')].find((button) => button.textContent === 'Разбор решения')!;
 const hint = (host: HTMLElement): string => host.querySelector('[data-testid="walkthrough-hint"]')?.textContent ?? '';
 const variantsEntry = (host: HTMLElement): HTMLButtonElement =>
-  [...host.querySelectorAll<HTMLButtonElement>('.solve-row button')].find((button) => button.textContent === 'Варианты задачи')!;
+  [...host.querySelectorAll<HTMLButtonElement>('.task-variants button')].find((button) => button.textContent === 'Варианты задачи')!;
 
 describe('the entry into problem variants', () => {
   const loaded = () => run(createInitialState(), { type: 'load-library-task', task: PRISM });
 
-  it('stays visible and cannot open the dialog until all task data are filled', async () => {
+  it('omits variants until task data are complete and leaves one primary incomplete status', async () => {
     const opened: string[] = [];
-    // The statement and dimensions are valid; the missing task fields alone must block the press.
     const state = { ...loaded(), slots: {} };
-    const button = variantsEntry(await renderPanel(state, { opened }));
-    expect(button.disabled).toBe(true);
-    expect(button.title).toBe('Заполните все данные задачи, чтобы подобрать варианты.');
-    await act(async () => button.click());
+    const host = await renderPanel(state, { opened });
+    expect(host.querySelector('.task-variants')).toBeNull();
+    expect(hint(host)).toBe(
+      `Укажите данные: ${getTaskSpec(state.taskKind)
+        .slots.map((field) => field.label)
+        .join(', ')}.`,
+    );
     expect(opened).toEqual([]);
   });
 
   it.each([
-    { reason: 'no-template', change: (state) => ({ ...state, scene: { ...state.scene, template: null } }) },
     {
       reason: 'plain-statement',
       change: (state) => ({ ...state, statement: { mode: 'plain', text: 'Teacher-authored problem', edited: true } }),
     },
     { reason: 'no-stated-lengths', change: (state) => ({ ...state, statement: { mode: 'scene', nodes: [], edited: true } }) },
-    {
-      reason: 'scale-only',
-      change: () =>
-        run(createInitialState(), { type: 'load-library-task', task: LIBRARY.find((task) => task.id === 'cube-diagonals-perpendicular')! }),
-    },
   ] satisfies { reason: ClassVariantsRefusal; change: (state: AppState) => AppState }[])(
     'keeps the disabled button and explains $reason',
     async ({ reason, change }) => {
       const opened: string[] = [];
       const button = variantsEntry(await renderPanel(change(loaded()), { opened }));
       expect(button.disabled).toBe(true);
-      expect(button.title).toBe(classVariantsRefusalText(reason));
+      expect(button.parentElement?.querySelector('.hint')?.textContent).toBe(classVariantsRefusalText(reason));
       await act(async () => button.click());
       expect(opened).toEqual([]);
     },
@@ -125,7 +135,7 @@ describe('the entry into problem variants', () => {
     const opened: string[] = [];
     const button = variantsEntry(await renderPanel(loaded(), { opened }));
     expect(button.disabled).toBe(false);
-    expect(button.title).toBe('Подобрать варианты этой задачи с другими числовыми данными.');
+    expect(button.parentElement?.querySelector('.hint')).toBeNull();
     await act(async () => button.click());
     expect(opened).toEqual(['variants']);
   });
@@ -151,7 +161,7 @@ describe('the entry into the walkthrough', () => {
     expect(entry(host)).toBeDefined();
     expect(entry(host).classList.contains('btn--primary')).toBe(true);
     expect(entry(host).disabled).toBe(false);
-    expect(hint(host)).toBe('Ответ и шаги останутся скрытыми, пока вы их не откроете');
+    expect(hint(host)).toBe('');
     await act(async () => entry(host).click());
     expect(opened).toEqual(['walkthrough']);
     expect(host.textContent).not.toContain('Решить');
@@ -160,7 +170,7 @@ describe('the entry into the walkthrough', () => {
   it('is disabled, with the reason beside it, while the data are incomplete', async () => {
     const host = await renderPanel(createInitialState());
     expect(entry(host).disabled).toBe(true);
-    expect(hint(host)).toBe('Заполните все данные задачи.');
+    expect(hint(host)).toBe('Укажите данные: Первая прямая, Вторая прямая.');
   });
 
   it('is disabled with the reason a blocked surface gives', async () => {
@@ -190,8 +200,8 @@ describe('the entry into the walkthrough', () => {
     const host = await renderPanel(solved);
     expect(host.querySelector('.steps')).toBeNull();
     expect(host.querySelector('.answer')).toBeNull();
-    expect(host.textContent).not.toContain('Изменить');
-    // The task stays an authoring form, solved or not.
+    expect(host.querySelector('.task-edit')?.textContent).toBe('Изменить задачу');
+    // The task stays available for explicit editing, solved or not.
     expect(host.querySelector('.task-setup')).not.toBeNull();
   });
 });
@@ -204,4 +214,193 @@ describe('the kind chooser', () => {
     expect(values.filter((value) => awaiting.some((kind) => kind === value))).toEqual([]);
     expect(new Set(values)).toEqual(new Set(TASK_SPECS.map((spec) => spec.kind).filter((kind) => !awaiting.includes(kind))));
   });
+});
+
+describe('the readable task condition', () => {
+  it('keeps operand chips actionable and reveals prose, mode and removal controls explicitly', async () => {
+    const host = await renderPanel(createInitialState(), { live: true });
+    const surface = () => host.querySelector<HTMLElement>('.statement-editor__surface')!;
+    const edit = () => host.querySelector<HTMLButtonElement>('.statement-mode__actions button')!;
+    expect(surface().getAttribute('contenteditable')).toBe('false');
+    expect(host.querySelector('.statement-token__remove')).toBeNull();
+    expect(host.querySelector('.statement-editor__toolbar')).toBeNull();
+    expect(host.querySelector('.segmented')).toBeNull();
+    const prose = surface().textContent;
+    const chip = host.querySelector<HTMLButtonElement>('.statement-token--taskField button')!;
+    await act(async () => chip.click());
+    expect(host.querySelector('.question-operand-picker')).not.toBeNull();
+    await act(async () => edit().click());
+    expect(surface().getAttribute('contenteditable')).toBe('true');
+    expect(host.querySelector('.statement-token__remove')).not.toBeNull();
+    expect(host.querySelector('.statement-editor__toolbar')).not.toBeNull();
+    await act(async () => edit().click());
+    expect(surface().textContent).toBe(prose);
+    expect(host.querySelector('.statement-picker')).toBeNull();
+    expect(host.querySelector('.statement-token__remove')).toBeNull();
+  });
+
+  it('reads teacher-authored plain text verbatim and opens its editor explicitly', async () => {
+    const text = 'Teacher wording\nAB = 5.  Keep spacing.';
+    const host = await renderPanel({ ...createInitialState(), statement: { mode: 'plain', text, edited: true } });
+    expect(host.querySelector('.statement--plain-reading')?.textContent).toBe(text);
+    expect(host.querySelector('textarea')).toBeNull();
+    await act(async () => host.querySelector<HTMLButtonElement>('.statement-mode__actions button')!.click());
+    expect(host.querySelector('textarea')?.value).toBe(text);
+    expect(document.activeElement).toBe(host.querySelector('textarea'));
+  });
+});
+
+it('offers the same field clearing action from a readable operand picker', async () => {
+  const actions: Action[] = [];
+  const state = { ...createInitialState(), slots: { l1: ['A'] } };
+  const host = await renderPanel(state, { actions, live: true });
+  await act(async () => host.querySelector<HTMLButtonElement>('.statement-token--taskField button')!.click());
+  const clear = [...host.querySelectorAll<HTMLButtonElement>('.question-field button')].find(
+    (button) => button.getAttribute('aria-label') === 'Очистить поле «Первая прямая»',
+  );
+  expect(clear).toBeDefined();
+  await act(async () => clear!.click());
+  expect(actions).toContainEqual({ type: 'restart-slot', key: 'l1' });
+  expect(host.querySelector('.statement-editor__surface')?.getAttribute('contenteditable')).toBe('false');
+});
+
+it('accepts pasted prose only after the teacher enters wording editing', async () => {
+  const actions: Action[] = [];
+  const host = await renderPanel(createInitialState(), { actions });
+  const surface = host.querySelector<HTMLElement>('.statement-editor__surface')!;
+  const prose = surface.textContent;
+  const paste = () => {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: { getData: () => 'Teacher paste' } });
+    surface.dispatchEvent(event);
+  };
+  await act(async () => {
+    surface.querySelector<HTMLButtonElement>('button')!.focus();
+    paste();
+    surface.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'x' }));
+    surface.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'x' }));
+  });
+  expect(actions.filter((action) => action.type === 'set-scene-statement')).toEqual([]);
+  expect(surface.textContent).toBe(prose);
+  await act(async () => host.querySelector<HTMLButtonElement>('.statement-mode__actions button')!.click());
+  await act(async () => paste());
+  expect(actions).toContainEqual(
+    expect.objectContaining({
+      type: 'set-scene-statement',
+      nodes: expect.arrayContaining([expect.objectContaining({ kind: 'text', text: expect.stringContaining('Teacher paste') })]),
+    }),
+  );
+});
+
+it('leads with the readable statement and keeps wording editing in its heading', async () => {
+  const host = await renderPanel(createInitialState());
+  const heading = host.querySelector('.statement-mode__head')!;
+  expect(heading.querySelector('h3')?.textContent).toBe('Условие');
+  expect(heading.querySelector('.explain-toggle')).not.toBeNull();
+  const edit = heading.querySelector<HTMLButtonElement>('.statement-mode__actions button')!;
+  expect(edit.classList.contains('btn--default')).toBe(true);
+  const fields = host.querySelector('#task-data-slots')!;
+  expect(fields.querySelectorAll('[data-slot-key]')).toHaveLength(2);
+  expect(heading.compareDocumentPosition(fields) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect([...host.querySelectorAll('h3')].some((node) => node.textContent === 'Вопрос задачи')).toBe(true);
+  expect(host.querySelector('.statement-token--taskField')).not.toBeNull();
+});
+
+it('keeps omitted-field recovery directly visible and keeps section output outside the data form', async () => {
+  const missing = { ...createInitialState(), statement: { mode: 'scene' as const, nodes: [], edited: true } };
+  const host = await renderPanel(missing);
+  expect(host.querySelector('#task-data-slots')).not.toBeNull();
+  expect(host.querySelector('.slot__unnamed')?.textContent).toContain('Вернуть в условие');
+  const section = run(createInitialState(), { type: 'set-task-kind', kind: 'section' });
+  const filled = { ...section, slots: { ...section.slots, plane: ['A', 'B', 'C'] } };
+  const next = await renderPanel(filled);
+  expect(next.querySelector('#task-data-slots [data-slot-key="plane"]')).not.toBeNull();
+  expect(next.querySelector('[data-task-action="add-section"]')).not.toBeNull();
+});
+
+it('omits caret-only line breaks when reading while preserving authored newlines', async () => {
+  const state = createInitialState();
+  const host = await renderPanel({
+    ...state,
+    statement: {
+      mode: 'scene',
+      edited: true,
+      nodes: [
+        { id: 'before', kind: 'text', text: '' },
+        { id: 'figure', kind: 'reference', reference: { kind: 'figure' } },
+        { id: 'prose', kind: 'text', text: '\nTeacher wording\n' },
+        { id: 'after', kind: 'text', text: '' },
+      ],
+    },
+  });
+  const surface = host.querySelector('.statement-editor__surface')!;
+  expect(surface.querySelector('[data-caret-placeholder]')).toBeNull();
+  expect(surface.querySelectorAll('br')).toHaveLength(2);
+  await act(async () => host.querySelector<HTMLButtonElement>('.statement-mode__actions button')!.click());
+  expect(surface.querySelectorAll('[data-caret-placeholder]')).toHaveLength(2);
+});
+
+it('omits numerical variants when the semantic figure or answer cannot vary', async () => {
+  const loaded = run(createInitialState(), { type: 'load-library-task', task: PRISM });
+  const noTemplate = await renderPanel({ ...loaded, scene: { ...loaded.scene, template: null } });
+  expect(noTemplate.querySelector('.task-variants')).toBeNull();
+  const fixedAngle = await renderPanel(
+    run(createInitialState(), { type: 'load-library-task', task: LIBRARY.find((task) => task.id === 'cube-diagonals-perpendicular')! }),
+  );
+  expect(fixedAngle.querySelector('.task-variants')).toBeNull();
+});
+
+it('waits for method discovery before accepting a walkthrough opening intent', async () => {
+  const state = run(createInitialState(), { type: 'load-library-task', task: PRISM });
+  const opened: string[] = [];
+  const pending = await renderPanel(state, { opened, methodsPending: true });
+  expect(entry(pending).disabled).toBe(true);
+  expect(hint(pending)).toBe('Проверяем доступные способы…');
+  await act(async () => entry(pending).click());
+  expect(opened).toEqual([]);
+  const ready = await renderPanel(state, { opened, methodsPending: false });
+  expect(entry(ready).disabled).toBe(false);
+  await act(async () => entry(ready).click());
+  expect(opened).toEqual(['walkthrough']);
+});
+
+for (const spec of TASK_SPECS) {
+  it(`keeps every canonical ${spec.kind} field present with independent plain wording`, async () => {
+    const state = {
+      ...createInitialState(),
+      taskKind: spec.kind,
+      slots: {},
+      statement: { mode: 'plain' as const, text: 'Teacher authored text.  Keep spacing.', edited: true },
+    };
+    const host = await renderPanel(state);
+    expect([...host.querySelectorAll('[data-slot-key]')].map((node) => node.getAttribute('data-slot-key'))).toEqual(
+      spec.slots.map((field) => field.key),
+    );
+    expect(host.querySelector('.statement--plain-reading')?.textContent).toBe(state.statement.text);
+  });
+}
+
+it('opens a complete task for explicit editing and closes wording capture with keyboard focus restored', async () => {
+  const initial = { ...createInitialState(), slots: { l1: ['A', 'B'], l2: ['C', 'D'] } };
+  const cancelled: string[] = [];
+  const actions: Action[] = [];
+  const host = await renderPanel(initial, { live: true, cancelled, actions });
+  const slots = host.querySelector<HTMLElement>('#task-data-slots')!;
+  expect(slots.hidden).toBe(true);
+  expect(host.querySelector<HTMLElement>('.statement-mode__actions')!.hidden).toBe(true);
+  await act(async () => host.querySelector<HTMLButtonElement>('.task-edit')!.click());
+  expect(slots.hidden).toBe(false);
+  expect(actions).toEqual([]);
+  await act(async () => host.querySelector<HTMLButtonElement>('.statement-mode__actions button')!.click());
+  expect(host.querySelector('[contenteditable="true"]')).not.toBeNull();
+  const done = [...host.querySelectorAll<HTMLButtonElement>('.task-edit-footer button')].find((button) => button.textContent === 'Готово')!;
+  await act(async () => {
+    done.focus();
+    done.click();
+  });
+  expect(cancelled).toContain('statement');
+  expect(slots.hidden).toBe(true);
+  expect(host.querySelector('[contenteditable="true"]')).toBeNull();
+  expect(document.activeElement).toBe(host.querySelector('.task-edit'));
+  expect(actions.filter((action) => action.type === 'restart-slot' || action.type === 'set-scene-statement')).toEqual([]);
 });

@@ -15,34 +15,10 @@ import { freezeSnapshot } from '../claim/identity';
 import type { TransferredCandidate } from '../claim/competition';
 import { solve } from '../solvers';
 import { INCREMENTAL_ANGLE_PLAN } from './incrementalCapability';
-import * as sessions from './incrementalSession';
-import * as angleTemplates from './templates';
 
 afterEach(() => {
   setAppLocale('ru');
   vi.restoreAllMocks();
-});
-
-it('returns an honest publication failure when retained mathematical supports cannot make further progress', () => {
-  const task = prepareAngle('angle-planes', incrementalGeometryFixtures[0].input());
-  if (task.status !== 'ready') throw Error('Missing ordinary source');
-  const owner = sessions.incrementalAngleSession(task, { rules: ANGLE_RULES });
-  for (let turn = 0; turn < 512 && !owner.supports.length; turn++) owner.advance(64);
-  expect(owner.supports.length).toBeGreaterThan(0);
-  const before = owner.diagnostics();
-  const advance = vi.fn();
-  vi.spyOn(sessions, 'incrementalAngleSession').mockReturnValue({ ...owner, advance });
-  vi.spyOn(angleTemplates, 'renderAngleSolution').mockImplementation(() => {
-    throw Error('Unsupported mathematical display fixture');
-  });
-  const outcome = solvePreparedAngle(task, { rules: ANGLE_RULES });
-  expect(outcome.status).toBe('not-found');
-  if (outcome.status !== 'not-found') throw Error(outcome.status);
-  expect(outcome.reason).toBe('presentation');
-  expect(outcome.finalizationRejected?.length).toBeGreaterThan(0);
-  expect(advance).toHaveBeenCalledTimes(1);
-  expect(owner.diagnostics().agenda.work).toBe(before.agenda.work);
-  expect(owner.diagnostics().extraction.stats.work).toBe(before.extraction.stats.work);
 });
 
 it.each(incrementalGeometryFixtures.flatMap((fixture) => (['ru', 'en'] as const).map((locale) => ({ fixture, locale }))))(

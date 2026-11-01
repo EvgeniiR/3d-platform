@@ -197,12 +197,11 @@ describe('an incidence that needs a proof respects each method support boundary'
   const prism = figureOf('prism', { n: '6', baseMeasure: 'side', a: '2', h: '3', origin: 'vertex' }, [{ name: 'M', a: 'A', b: 'B' }]);
   const byName = (name: string) => prism.points.find((p) => displayName(p.name) === name)!;
 
-  it('answers a parallel line by coordinates and refuses the unsupported geometric proof', () => {
+  it('answers a parallel line by coordinates and by the geometric proof', () => {
     const slots = { line: names(byName('A₁'), byName('D₁')), plane: names(byName('A'), byName('C'), byName('M')) };
     const synthetic = solve('angle-line-plane', inputOf(prism, slots, 'synthetic'));
-    expect(synthetic.ok).toBe(false);
-    if (synthetic.ok) throw Error('This geometric incidence proof is not supported');
-    expect(synthetic.error).toContain('углу в обоснованном треугольнике');
+    expect(synthetic.ok, synthetic.ok ? '' : synthetic.error).toBe(true);
+    if (synthetic.ok) expect(synthetic.solution.answerTex).toBe('\\varphi = 0^\\circ');
     const coordinate = solve('angle-line-plane', inputOf(prism, slots, 'coordinate'));
     expect(coordinate.ok).toBe(true);
     if (coordinate.ok) {
@@ -242,10 +241,6 @@ describe('an incidence that needs a proof respects each method support boundary'
 
   it('a vertex in the plane of a face it does not define: d = 0 without a perpendicular of length zero', () => {
     const slots = { point: names(byName('C')), plane: names(byName('A'), byName('D'), byName('F')) };
-    const volume = solve('distance-point-plane', inputOf(prism, slots, 'volume'));
-    expect(volume.ok).toBe(false);
-    if (volume.ok) throw Error('This volume incidence proof is not supported');
-    expect(volume.error).toContain('независимо от искомой высоты');
     for (const method of ['coordinate', 'synthetic'] as const) {
       const result = solve('distance-point-plane', inputOf(prism, slots, method));
       expect(result.ok, `${method}: ${result.ok ? '' : result.error}`).toBe(true);

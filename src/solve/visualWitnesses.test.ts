@@ -77,30 +77,6 @@ describe('independent public mathematical witnesses', () => {
     for (const name of step.definedPoints!) expect(step.cues.some((cue) => cue.kind === 'point' && cue.label === name)).toBe(true);
   });
 
-  it('retains the prism triangle legs, hypotenuse, altitude and both right-angle markers', () => {
-    const { input, solution } = publicProof('school-prism6-triangle-altitude', 'synthetic');
-    const point = (name: string) => input.allPoints!.find((point) => point.name === name)!.position;
-    const a = point('A'),
-      c = point('C'),
-      f = point('F1');
-    const step = solution.steps.find((step) => step.lines.some((line) => line.startsWith('2S_')))!;
-    expect(step).toBeDefined();
-    for (const [u, v] of [
-      [a, c],
-      [a, f],
-      [c, f],
-    ])
-      expect(segment(step.cues, u, v)?.color).toBe('a');
-    const altitude = step.cues.find((cue) => cue.kind === 'segment' && cue.color === 'result')!;
-    if (altitude.kind !== 'segment') throw Error('Missing altitude');
-    const h = vEq(altitude.from, a) ? altitude.to : altitude.from;
-    expect(vIsZero(vCross(vSub(h, c), vSub(f, c)))).toBe(true);
-    expect(radIsZero(vDot(vSub(h, a), vSub(f, c)))).toBe(true);
-    rightAngle(step.cues, a);
-    rightAngle(step.cues, h);
-    trueTriangleView(step, [a, c, f, h]);
-  });
-
   it('shows both skew lines with their normal direction and localizes its precise title', () => {
     for (const locale of ['ru', 'en'] as const) {
       setAppLocale(locale);

@@ -1,6 +1,7 @@
-import { readFile } from 'node:fs/promises';
-import { expect, test } from './fixtures';
 import {
+  chooseDrawingTool,
+  openStatementEditor,
+  openWorkPanel,
   addPointByCoords,
   clickScene,
   closeDisplayMenu,
@@ -13,6 +14,7 @@ import {
   openFigureEditor,
   openObjectCatalog,
   openTaskFields,
+  fillTaskField,
   openWalkthrough,
   pointDefs,
   waitForSavedDraft,
@@ -20,6 +22,8 @@ import {
   waitForStoredWork,
   walkthroughCard,
 } from './helpers';
+import { readFile } from 'node:fs/promises';
+import { expect, test } from './fixtures';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -49,7 +53,7 @@ async function embeddedLink(page: import('@playwright/test').Page, title: string
 }
 
 async function createHiddenPoint(page: import('@playwright/test').Page): Promise<string> {
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+  await chooseDrawingTool(page, 'Поставить точку');
   await clickScene(page, await faceSpot(page));
   await openObjectCatalog(page);
   const row = page.getByTestId('point-row');
@@ -121,7 +125,7 @@ test('Ctrl/Cmd+S repeats the main save without a modal step for a named task', a
 
 /**
  * An empty shelf is not a greeting. A teacher who has saved nothing has nothing to meet on
- * «Сохранённые задачи», while the ready-made library sits behind a tab that says nothing about
+ * “My problems”, while the ready-made library sits behind a tab that says nothing about
  * itself — so the dialog opens on whichever tab actually holds something.
  */
 test('Tasks separates Saved scenes and Task book with top-level tabs', async ({ page }) => {
@@ -131,8 +135,8 @@ test('Tasks separates Saved scenes and Task book with top-level tabs', async ({ 
   await expect(dialog.locator('.library-item').first()).toBeVisible();
   await expect(dialog.getByText(/^Сейчас на доске/)).toHaveCount(0);
 
-  await dialog.getByRole('tab', { name: 'Сохранённые задачи' }).click();
-  await expect(dialog.getByRole('tab', { name: 'Сохранённые задачи' })).toHaveAttribute('aria-selected', 'true');
+  await dialog.getByRole('tab', { name: 'Мои задачи' }).click();
+  await expect(dialog.getByRole('tab', { name: 'Мои задачи' })).toHaveAttribute('aria-selected', 'true');
   await expect(dialog.getByText(/^Сейчас на доске/)).toBeVisible();
   await expect(dialog.locator('.library-item')).toHaveCount(0);
 });
@@ -143,7 +147,7 @@ test('Tasks opens Saved scenes when personal work exists', async ({ page }) => {
 
   await libraryButton(page).click();
   const dialog = libraryDialog(page);
-  await expect(dialog.getByRole('tab', { name: 'Сохранённые задачи' })).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.getByRole('tab', { name: 'Мои задачи' })).toHaveAttribute('aria-selected', 'true');
   await expect(dialog.getByText(/^Сейчас на доске/)).toBeVisible();
   await expect(dialog.locator('.scene-card').filter({ hasText: 'Урок про призму' })).toHaveCount(1);
 });
@@ -174,7 +178,7 @@ test('a fresh board that has only been looked at stays a fresh board, across a r
   const library = libraryDialog(page);
   await expect(library.getByRole('tab', { name: 'Задачник', exact: true })).toHaveAttribute('aria-selected', 'true');
   await library.locator('.library-item').first().click();
-  await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+  await library.getByRole('button', { name: 'Открыть копию', exact: true }).click();
   await expect(library).toHaveCount(0);
   await expect(page.getByRole('dialog', { name: 'Открыть другую задачу?' })).toHaveCount(0);
   await expect(page.getByLabel('Название задачи')).toHaveValue('');
@@ -182,7 +186,8 @@ test('a fresh board that has only been looked at stays a fresh board, across a r
 
   // Nothing was put aside, because there was nothing to put aside.
   await libraryButton(page).click();
-  await expect(library.getByRole('tab', { name: 'Восстановление · 0', exact: true })).toBeVisible();
+  await library.getByRole('tab', { name: 'Мои задачи', exact: true }).click();
+  await expect(library.getByRole('tab', { name: 'Недавние замены · 0', exact: true })).toBeVisible();
 });
 
 test('Save a copy creates a new documentId and does not delete the original scene', async ({ page }) => {
@@ -343,6 +348,8 @@ test('the offline build honestly chooses data in the address and disables online
 });
 
 test('an address that is too long is not offered for copying and suggests a file export', async ({ page }) => {
+  await openStatementEditor(page);
+  await page.locator('.statement-text-options summary').click();
   await page.getByRole('button', { name: 'Обычный текст' }).click();
   await page
     .getByRole('dialog', { name: 'Сделать условие обычным текстом?' })
@@ -386,7 +393,9 @@ test('prepared styling survives a link, and a new answer stays hidden', async ({
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   // The display toggles lie in the drawer above the scene — switch them while it is on screen.
   await (await displaySwitch(page, 'координаты')).click();
-  await (await displaySwitch(page, 'сетка')).click();
+  const grid = await displaySwitch(page, 'сетка');
+  if (await grid.locator('input').isChecked()) await grid.click();
+  await expect(grid.locator('input')).not.toBeChecked();
   // The open «Вид» list reaches over the drawing's header, where «фигура рядом»
   // lives: close it first, as a teacher would before pressing past it.
   await closeDisplayMenu(page);
@@ -406,7 +415,8 @@ test('prepared styling survives a link, and a new answer stays hidden', async ({
 
   // Waiting for the canvas is impossible: the figure beside is off — exactly what we check.
   await expect(recipient.getByTestId('projection')).toBeVisible();
-  await expect(recipient.locator('.column--left .overview-card__summary').first()).toContainText('вершины: 8');
+  await openWorkPanel(recipient, 'construction');
+  await expect(recipient.locator('.column--left .figure-summary__counts').first()).toContainText('Вершины 8');
   await expect(recipient.locator('.viewport canvas')).toHaveCount(0);
 
   // Bring the figure beside back — the scene's toggles must be in the same position.
@@ -416,14 +426,10 @@ test('prepared styling survives a link, and a new answer stays hidden', async ({
 
   // The visibility of the answer is not part of the document: any new calculation safely starts
   // with a hidden result.
-  // The rows of task data are folded while the statement names every field.
+  // Fill the mathematical fields directly in the linked statement.
   await openTaskFields(recipient);
-  const first = recipient.getByLabel('Добавить точку: Первая прямая');
-  await first.selectOption({ label: 'A' });
-  await first.selectOption({ label: 'B' });
-  const second = recipient.getByLabel('Добавить точку: Вторая прямая');
-  await second.selectOption({ label: 'A' });
-  await second.selectOption({ label: 'C' });
+  await fillTaskField(recipient, 'Первая прямая', ['A', 'B']);
+  await fillTaskField(recipient, 'Вторая прямая', ['A', 'C']);
   await openWalkthrough(recipient);
   await expect(recipient.getByText('скрыт', { exact: true })).toBeVisible();
   await expect(recipient.locator('.answer__value')).toHaveCount(0);
@@ -463,14 +469,10 @@ test('hidden construction survives an embedded link and an exported file', async
 });
 
 test('a changed task hides a previously opened answer again', async ({ page }) => {
-  // The rows of task data are folded while the statement names every field.
+  // Fill the mathematical fields directly in the linked statement.
   await openTaskFields(page);
-  const first = page.getByLabel('Добавить точку: Первая прямая');
-  await first.selectOption({ label: 'A' });
-  await first.selectOption({ label: 'B' });
-  const second = page.getByLabel('Добавить точку: Вторая прямая');
-  await second.selectOption({ label: 'A' });
-  await second.selectOption({ label: 'C' });
+  await fillTaskField(page, 'Первая прямая', ['A', 'B']);
+  await fillTaskField(page, 'Вторая прямая', ['A', 'C']);
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__value')).toBeVisible();
@@ -482,22 +484,22 @@ test('a changed task hides a previously opened answer again', async ({ page }) =
 
   // Another question starts again, hidden.
   await exitWalkthrough(page);
-  await page.getByRole('button', { name: 'Убрать точку B из поля «Первая прямая»' }).click();
-  await first.selectOption({ label: 'C' });
+  await openStatementEditor(page);
+  await page
+    .locator('.question-field[data-slot-key="l1"]')
+    .getByRole('button', { name: 'Очистить поле «Первая прямая»', exact: true })
+    .click();
+  await fillTaskField(page, 'Первая прямая', ['A', 'C']);
   await openWalkthrough(page);
   await expect(page.getByText('скрыт', { exact: true })).toBeVisible();
   await expect(page.locator('.answer__value')).toHaveCount(0);
 });
 
 test('a link hands over the lesson as the author left it and offers no separate toggle for the answer', async ({ page, browser }) => {
-  // The rows of task data are folded while the statement names every field.
+  // Fill the mathematical fields directly in the linked statement.
   await openTaskFields(page);
-  const first = page.getByLabel('Добавить точку: Первая прямая');
-  await first.selectOption({ label: 'A' });
-  await first.selectOption({ label: 'B' });
-  const second = page.getByLabel('Добавить точку: Вторая прямая');
-  await second.selectOption({ label: 'A' });
-  await second.selectOption({ label: 'C' });
+  await fillTaskField(page, 'Первая прямая', ['A', 'B']);
+  await fillTaskField(page, 'Вторая прямая', ['A', 'C']);
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__value')).toBeVisible();
@@ -536,12 +538,12 @@ test('work identity and Save emphasis survive autosave, width changes and named 
       await expect(topbar.locator('.save-status__line')).toHaveText(label);
       await expect(topbar.locator('.save-status__line')).toBeVisible();
       await expect(topbar.locator('.save-status__detail')).toHaveText('на устройстве');
-      await expect(topbar.locator('.save-status__detail')).toBeVisible();
-      if (width <= 600) await topbar.getByRole('button', { name: 'Ещё', exact: true }).click();
+      if (width >= 1280) await expect(topbar.locator('.save-status__detail')).toBeVisible();
+      else await expect(topbar.locator('.save-status__detail')).toBeHidden();
       const save = topbar.getByRole('button', { name: 'Сохранить', exact: true });
       if (accented) await expect(save).toHaveClass(/btn--primary/);
       else await expect(save).not.toHaveClass(/btn--primary/);
-      if (width <= 600) await topbar.getByRole('button', { name: 'Ещё', exact: true }).click();
+      await expect(save).toBeInViewport({ ratio: 1 });
     }
     await page.setViewportSize({ width: 1680, height: 1000 });
   };
@@ -576,9 +578,10 @@ test('a clean starting task automatically accepts the embedded copy, consumes th
   await expect.poll(() => recipient.evaluate(() => location.hash)).toBe('');
 
   await libraryButton(recipient).click();
-  // The shelf of replaced works is the «Восстановление» tab of the library; its count is zero.
-  await expect(recipient.getByRole('tab', { name: 'Восстановление · 0', exact: true })).toBeVisible();
-  await recipient.getByRole('button', { name: 'Закрыть' }).click();
+  // The shelf of replaced works is the “Recent replacements” tab of the library; its count is zero.
+  await libraryDialog(recipient).getByRole('tab', { name: 'Мои задачи', exact: true }).click();
+  await expect(recipient.getByRole('tab', { name: 'Недавние замены · 0', exact: true })).toBeVisible();
+  await libraryDialog(recipient).getByRole('button', { name: 'К чертежу' }).click();
 
   await recipient.reload();
   await waitForScene(recipient);
@@ -602,8 +605,9 @@ test('meaningful work stays until the decision, the confirmation shows both name
   await expect(page.getByLabel('Название задачи')).toHaveValue('Задача из ссылки');
   await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
   await libraryButton(page).click();
-  await page.getByRole('tab', { name: /Восстановление/ }).click();
-  await expect(page.getByRole('tabpanel', { name: /Восстановление/ })).toContainText('Текущая подготовка');
+  await libraryDialog(page).getByRole('tab', { name: 'Мои задачи', exact: true }).click();
+  await page.getByRole('tab', { name: /Недавние замены/ }).click();
+  await expect(page.getByRole('tabpanel', { name: /Недавние замены/ })).toContainText('Текущая подготовка');
 });
 
 /**
@@ -618,7 +622,7 @@ test('switching between two saved lessons leaves one recovery slot per lesson', 
   const library = () => libraryDialog(page);
   const openSaved = async (title: string) => {
     await libraryButton(page).click();
-    await library().getByRole('tab', { name: 'Сохранённые задачи', exact: true }).click();
+    await library().getByRole('tab', { name: 'Мои задачи', exact: true }).click();
     await library()
       .getByRole('tab', { name: /^Сохранённые · / })
       .click();
@@ -654,17 +658,17 @@ test('switching between two saved lessons leaves one recovery slot per lesson', 
   }
 
   await libraryButton(page).click();
-  await library().getByRole('tab', { name: 'Сохранённые задачи', exact: true }).click();
+  await library().getByRole('tab', { name: 'Мои задачи', exact: true }).click();
   await library()
-    .getByRole('tab', { name: /Восстановление/ })
+    .getByRole('tab', { name: /Недавние замены/ })
     .click();
   const shelved = library()
-    .getByRole('tabpanel', { name: /Восстановление/ })
+    .getByRole('tabpanel', { name: /Недавние замены/ })
     .locator('.scene-card');
   await expect(shelved).toHaveCount(2);
   await expect(shelved.filter({ hasText: 'Первый урок' })).toHaveCount(1);
   await expect(shelved.filter({ hasText: 'Второй урок' })).toHaveCount(1);
-  await expect(library().getByRole('tab', { name: 'Восстановление · 2' })).toBeVisible();
+  await expect(library().getByRole('tab', { name: 'Недавние замены · 2' })).toBeVisible();
 });
 
 test('a deliberate “Keep current work” keeps the work and consumes the hash', async ({ page }) => {
@@ -764,7 +768,7 @@ test('“New problem” asks about starting a task, not about opening a scene', 
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Открыть задачу' })).toHaveCount(0);
   // The sentence that makes a destructive action undoable has to survive the new wording.
-  await expect(dialog).toContainText('Восстановление');
+  await expect(dialog).toContainText('Недавние замены');
 
   await dialog.getByRole('button', { name: 'Оставить текущую работу' }).click();
   await expect(dialog).toHaveCount(0);
@@ -777,7 +781,8 @@ test('“New problem” asks about starting a task, not about opening a scene', 
   // And the promise the dialog made holds: the replaced work is in “Recent replacements”.
   await libraryButton(page).click();
   const scenes = libraryDialog(page);
-  await expect(scenes.getByRole('tab', { name: /Восстановление/ })).toBeVisible();
+  await scenes.getByRole('tab', { name: 'Мои задачи', exact: true }).click();
+  await expect(scenes.getByRole('tab', { name: /Недавние замены/ })).toBeVisible();
 });
 
 test('opening a saved scene keeps its own question', async ({ page }) => {

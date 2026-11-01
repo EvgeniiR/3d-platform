@@ -4,11 +4,13 @@ import { createSolutionExploration } from './index';
 import { expectOk, libraryRequest, openSearchedSession, openSession } from './schoolProofExploration.testSupport';
 
 const TASK = 'cube-line-plane';
+/** A task whose root offers more than one way, for the tests that need an alternative. */
+const TWO_WAYS = 'prism6-diagonals';
 
 describe('guided school-proof session lifecycle', () => {
   it('rejects forged, cross-session and stale handles and forbids an unrelated backtrack', () => {
-    const first = openSearchedSession(libraryRequest(TASK)),
-      second = openSession(libraryRequest(TASK));
+    const first = openSearchedSession(libraryRequest(TWO_WAYS)),
+      second = openSession(libraryRequest(TWO_WAYS));
     const choice = first.view.choices[0];
     expect(first.session.choose(first.view.state, second.view.choices[0].ref)).toEqual({ ok: false, reason: 'foreign-handle' });
     expect(first.session.choose(first.view.state, JSON.parse(JSON.stringify(choice.ref)))).toEqual({ ok: false, reason: 'foreign-handle' });
@@ -50,8 +52,4 @@ describe('guided school-proof session lifecycle', () => {
       reason: 'input',
     });
   });
-
-  it('admits a proof of more than 64 macros within the default budget', () => {
-    expect(openSession(libraryRequest('supplement1-cube-hexagon')).view.status).toBe('ready');
-  }, 120_000);
 });

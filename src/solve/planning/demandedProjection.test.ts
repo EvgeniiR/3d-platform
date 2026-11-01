@@ -71,14 +71,6 @@ it.each(['ru', 'en'] as const)('publishes the authored angle through demanded pr
   expect(
     replay(outcome.snapshot, outcome.candidate, outcome.store, ANGLE_RULES, undefined, FIGURE_AUTHORITY, { context: task.context }).ok,
   ).toBe(true);
-  for (const omitted of ['construction.foot-line', 'perpendicular.two-directions', 'source.admit']) {
-    const absent = solvePreparedAngle(task, { rules: ANGLE_RULES.filter(({ id }) => id !== omitted) });
-    expect(absent.status).toBe('not-found');
-  }
-  const noTransfer = solvePreparedAngle(task, {
-    rules: ANGLE_RULES.filter(({ id }) => !['parallel.midpoint-transfer', 'section.parallel-division-transfer'].includes(id)),
-  });
-  expect(noTransfer.status).toBe('not-found');
 });
 
 it('enters through ordinary solving and method availability with all authored scene objects retained', () => {

@@ -1,17 +1,21 @@
-import { inspectorAction, libraryButton } from './helpers';
-import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
 import {
+  chooseDrawingTool,
+  openConstructionForm,
+  inspectorAction,
+  libraryButton,
   clickScene,
   nextFrames,
   openFigureRoute,
   openObjectCatalog,
   openTaskFields,
+  taskFieldToken,
   pointCentres,
   waitForScene,
   waitForStoredWork,
   openWalkthrough,
 } from './helpers';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /**
  * The plane field of “Plane section” holding a plane given by parallelism (D-097).
@@ -59,8 +63,8 @@ async function openLesson(page: Page, document: object): Promise<void> {
   });
   const replacement = page.getByRole('dialog', { name: 'Открыть другую задачу?', exact: true });
   if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  await expect(page.locator('.statement-token--taskField').first()).toBeVisible();
   await openTaskFields(page);
+  await expect(page.locator('.statement-token--taskField').first()).toBeVisible();
 }
 
 const chips = (page: Page) => page.locator('.slot').filter({ hasText: FIELD }).locator('.chip');
@@ -180,7 +184,8 @@ test('a section through two points parallel to an edge is built on the drawing a
 
   await page.getByTestId('section-row').click();
   await objectInspector(page).getByRole('button', { name: 'Найти площадь этого сечения' }).click();
-  await expect(chips(page)).toContainText('(A, C₁ ∥ BB₁)');
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, FIELD)).toHaveText('(A, C₁ ∥ BB₁)');
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   // The cube's edge is 4, so the cut a × a√2 has the area 16√2.
@@ -193,8 +198,8 @@ test('the form builds the plane through a point parallel to a face', async ({ pa
   (document.scene.extraPoints as object[]).push({ name: 'O', def: { kind: 'midpoint', a: 'A', b: 'C1' } });
   await openLesson(page, document);
   await openFigureRoute(page, 'add');
-  await page.getByRole('button', { name: 'Сечение', exact: true }).click();
-  await page.getByLabel('Как задана плоскость', { exact: true }).selectOption({ label: 'Через точку параллельно плоскости' });
+  await openConstructionForm(page, 'section');
+  await page.getByLabel('Как задана плоскость', { exact: true }).selectOption({ label: 'Через точку ∥ плоскости' });
   await page.getByLabel('Точка секущей плоскости').selectOption({ label: 'A' });
   await page.getByLabel('Параллельна плоскости').selectOption({ label: 'грань ABCD' });
   // A plane through A parallel to the base is the base itself: a contact, refused in words.
@@ -212,12 +217,12 @@ test('the pair of parallel sections is built in one step, undone in one step, an
   const [a, c, b, c1] = await pointCentres(page, ['A', 'C', 'B', 'C1']);
   // Two skew face diagonals, AC and BC₁: the plane through either, parallel to the other,
   // cuts the cube in a triangle (ACD₁ and BC₁A₁).
-  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await chooseDrawingTool(page, 'Строить отрезки');
   await clickScene(page, a);
   await clickScene(page, c);
   await clickScene(page, b);
   await clickScene(page, c1);
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   await clickScene(page, middleOf(a, c));
   await (await inspectorAction(page, 'Построить пару параллельных сечений через эту и скрещивающуюся с ней прямую…')).click();
   await clickScene(page, middleOf(b, c1));

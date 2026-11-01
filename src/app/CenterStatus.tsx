@@ -2,8 +2,7 @@
 
 import type { Dispatch, ReactNode } from 'react';
 import { tr } from '../i18n/messages';
-import { Button, Formula } from '../ui/atoms';
-import { AnswerDefinitions } from '../ui/AnswerDefinitions';
+import { Button } from '../ui/atoms';
 import { StepRemote } from '../ui/Walkthrough';
 import { stepStatusText } from '../ui/stepProgress';
 import type { SceneReport } from '../ui/ScenePanel';
@@ -22,6 +21,7 @@ function sceneStatus(mode: string | null, content: ReactNode, kind: 'default' | 
 }
 
 export function CenterStatus({
+  selectionAction,
   state,
   dispatch,
   practice,
@@ -39,7 +39,10 @@ export function CenterStatus({
   onStopCapture,
   explanationHint,
   explanationRemote,
+  remoteVisible,
+  onOpenSolution,
 }: {
+  selectionAction?: ReactNode;
   state: AppState;
   dispatch: Dispatch<Action>;
   practice: boolean;
@@ -60,47 +63,38 @@ export function CenterStatus({
   /** Replaces task guidance without hiding scene, selection, or construction instructions. */
   explanationHint?: { mode: string; message: string };
   explanationRemote?: ReactNode;
+  remoteVisible?: boolean;
+  onOpenSolution?: () => void;
 }): ReactNode {
-  const cardShown = state.walkthrough === 'card';
-  const stepRemoteShown = state.walkthrough === 'collapsed';
-  // The folded walkthrough writes the answer in the strip, the one place it leaves for it.
+  const stepRemoteShown = remoteVisible ?? state.walkthrough === 'collapsed';
   const solvedStatus: ReactNode =
-    stepRemoteShown && readSolution ? (
-      state.hideAnswer ? (
-        tr('Решение готово · ответ скрыт')
-      ) : (
-        <span data-testid="strip-answer">
-          {tr('Ответ: ')}
-          {readSolution.answerText !== undefined ? `${readSolution.answerText} ` : null}
-          <Formula tex={readSolution.answerTex} />
-          <AnswerDefinitions
-            key={JSON.stringify([state.taskKind, state.solutionMethod, state.solutionRoute, readSolution.question])}
-            definitions={readSolution.answerDefinitions}
-            revision={readSolution}
-            preserveOpen={state.exploring}
-          />
-        </span>
-      )
-    ) : cardShown && readSolution ? (
-      stepStatusText(
-        state,
-        readSolution.steps.map((step) => step.id),
-      )
-    ) : (
-      tr('Решение готово — шаги и ответ в «Разборе решения»')
-    );
+    readSolution && state.walkthrough !== null
+      ? stepStatusText(
+          state,
+          readSolution.steps.map((step) => step.id),
+        )
+      : tr('Решение готово — шаги и ответ в «Разборе решения»');
 
   const statusLine: ReactNode =
     strip.taskFallback && explanationHint
       ? sceneStatus(explanationHint.mode, explanationHint.message)
       : sceneStatus(strip.mode, typeof strip.message === 'string' ? strip.message : solvedStatus, strip.kind);
+  const captureFeedback = [
+    ...new Set(
+      [
+        strip.kind === 'error' || strip.kind === 'warning' ? String(strip.message) : null,
+        removalNotice?.text ?? state.message?.text,
+        captureRequest?.message,
+      ].filter(Boolean),
+    ),
+  ].join(' · ');
   return (
     <div className="center-status">
       {captureRequest && !practice ? (
         <span className="capture-bar" role="status" aria-live="polite">
           <span className="capture-bar__copy">
             <strong>{captureRequest.title}</strong>
-            <span>{captureRequest.message}</span>
+            <span>{captureFeedback}</span>
           </span>
           {captureRequest.progress ? <span className="capture-bar__progress">{captureRequest.progress}</span> : null}
           {collecting && collectingAtLeast !== undefined && collectedCount >= collectingAtLeast ? (
@@ -187,16 +181,17 @@ export function CenterStatus({
         </span>
       ) : null}
 
-      {explanationRemote}
-      {stepRemoteShown ? (
+      {!captureRequest && !removalNotice ? explanationRemote : null}
+      {stepRemoteShown && !captureRequest && !removalNotice ? (
         <StepRemote
           state={state}
           solution={readSolution}
           dispatch={dispatch}
-          onExpand={() => dispatch({ type: 'set-walkthrough-view', view: 'card' })}
+          onExpand={onOpenSolution ?? (() => dispatch({ type: 'set-walkthrough-view', view: 'card' }))}
           onExit={() => dispatch({ type: 'exit-walkthrough' })}
         />
       ) : null}
+      {!captureRequest && !removalNotice && !exitOffer && !stepRemoteShown && !explanationRemote ? selectionAction : null}
     </div>
   );
 }

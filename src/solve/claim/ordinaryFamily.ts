@@ -1,7 +1,7 @@
 /** The same source-owned producer serves quick publication and subsequent research commands. */
 import { immutable } from './identity';
 import { createExtensibleInferenceWorkspace } from './inferenceWorkspace';
-import { buildSchoolRenderPlan } from './render';
+import { buildPublicationRenderPlan } from './render';
 import { replayOrdinaryAcyclicProgram, searchLimits } from './replay';
 import { ALLOWANCE_WORK_CEILING, activeSearchAllowance, withNarrowedAllowance } from './searchAllowance';
 import { DEFERRED_TOOL_RULES, toolClassOf, type GeneralToolClass } from './toolClasses';
@@ -292,14 +292,7 @@ function publishOrdinaryFamily<Value>(
         return;
       }
       try {
-        let renderPlan: ReturnType<typeof buildSchoolRenderPlan>;
-        try {
-          renderPlan = buildSchoolRenderPlan(forPlan.snapshot, proof, options.rules, { policy: forPlan.renderPolicy });
-        } catch {
-          // Optional teaching groups cannot remove a checked argument from the
-          // common language. The semantic publisher still checks every assertion.
-          renderPlan = buildSchoolRenderPlan(forPlan.snapshot, proof, options.rules);
-        }
+        const renderPlan = buildPublicationRenderPlan(forPlan.snapshot, proof, options.rules, forPlan.renderPolicy);
         into.push({ candidate, store, proof, renderPlan });
       } catch (error) {
         sink.push(String(error));

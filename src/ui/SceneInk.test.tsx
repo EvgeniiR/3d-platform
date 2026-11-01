@@ -110,3 +110,38 @@ it.each(['mouse', 'touch', 'pen'])('paints pencil and marker before release afte
     expect(host.querySelector(`[data-ink-kind="${tool}"]`)).toBeNull();
   }
 });
+
+it('switches the text background without committing or discarding the open text editor', async () => {
+  const controller: { current: NotesController | null } = { current: null };
+  function Harness() {
+    const [current, update] = useState<InkSession>({
+      ...EMPTY_INK_SESSION,
+      frame: { width: 800, height: 600 },
+      editing: true,
+      visible: true,
+      tool: 'text',
+    });
+    session = current;
+    return <SceneInk host={host} session={current} onChange={update} controller={controller} />;
+  }
+  await act(async () => root.render(<Harness />));
+  await paint();
+  await pointer('pointerdown', 'mouse', 180, 220);
+  await pointer('pointerup', 'mouse', 180, 220);
+  const input = host.querySelector('textarea')!;
+  expect(input).not.toBeNull();
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'Teacher note');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  for (const enabled of [true, false, true]) {
+    await act(async () => {
+      controller.current!.run({ kind: 'text-background', enabled });
+    });
+    expect(session.textBackground).toBe(enabled);
+    expect(host.querySelector('textarea')).toBe(input);
+    expect(input.value).toBe('Teacher note');
+    expect(session.history.present).toHaveLength(0);
+    expect(host.querySelector('.scene-ink--text-background') !== null).toBe(enabled);
+  }
+});

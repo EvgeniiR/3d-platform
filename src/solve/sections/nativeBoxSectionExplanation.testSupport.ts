@@ -1,5 +1,9 @@
 import { application, ref } from '../claim/core.testSupport';
-import { applicationId, factKey, immutable } from '../claim/identity';
+import { applicationId, factKey, freezeSnapshot, immutable } from '../claim/identity';
+import { replay } from '../claim/replay';
+import { freezeConstructorCatalogue } from '../planning/constructorCatalogue';
+import { SECTION_AUTHORITY } from '../rules/sectionSources';
+import { sectionGoalPolicy } from './goalPolicy';
 import { applicationCost } from '../claim/policy';
 import { sameLine } from './retainedTraceTeachingCore';
 import { SECTION_RULES } from './registry';
@@ -136,28 +140,67 @@ export function structuralSectionObservation() {
   };
 }
 
-/** A newly declared source-only test frame, not the recovered historical PreparedSectionTask. */
+/**
+ * A newly declared source-only test frame, not the recovered historical PreparedSectionTask. The saved snapshot and
+ * proof predate the lifecycle and initial selection of an admission, so both are re-derived on the snapshot that the
+ * admission of today builds: every saved application is checked again by its rule on that source.
+ */
 export function structuralSectionTask(): { task: PreparedSectionTask; proof: ReplayedProof } {
   const fixture = structuralSectionObservation();
-  const snapshot = fixture.snapshot;
-  const question = snapshot.admission!.question!;
+  const question = fixture.snapshot.admission!.question!;
   if (question.kind !== 'section') throw Error('Missing observational section request');
   const input = canonicalFaces({
-    ...assembleSolveInput({ scene: snapshot.admission!.scene, taskKind: 'section', slots: { plane: [...question.plane.refs] } }),
+    ...assembleSolveInput({ scene: fixture.snapshot.admission!.scene, taskKind: 'section', slots: { plane: [...question.plane.refs] } }),
     method: 'synthetic',
     scale: { kind: 'plain' },
   });
   const admitted = prepareSectionSource(input, 'section');
   if (admitted.status !== 'ready') throw Error('Current test source is not admitted');
+  const constructors = freezeConstructorCatalogue(admitted.base, {}, []);
+  if (!constructors.ok) throw Error(constructors.reason);
+  const { id: _id, ...base } = admitted.base;
+  const recipe: SectionPlanRecipe = { ...fixture.declaredRecipe, question: admitted.question };
+  const snapshot = freezeSnapshot({ ...base, planes: { ...recipe.planes, ...base.planes }, constructors: constructors.catalogue });
+  const originals = new Map(fixture.proof.applications.map((app) => [app.id, app]));
+  const rewritten = new Map<string, Application>();
+  const rebuild = (id: string): Application => {
+    const known = rewritten.get(id);
+    if (known) return known;
+    const app = originals.get(id)!;
+    const supports = app.premises.map((reference) => rebuild(reference.app));
+    const premises = supports.map((support, i) => ref(support, app.premises[i].output));
+    const rule = SECTION_RULES.find((candidate) => candidate.id === app.rule)!;
+    const checked = rule.check(
+      snapshot,
+      app.binding,
+      supports.map((support, i) => support.outputs[app.premises[i].output]),
+    );
+    if (!checked) throw Error(`Current source refused the saved application of ${app.rule}`);
+    const rebuilt = application(snapshot, app.binding, premises, checked.outputs, checked.introduces);
+    rewritten.set(id, rebuilt);
+    return rebuilt;
+  };
+  for (const app of fixture.proof.applications) rebuild(app.id);
+  const limits = { auxiliaries: 0, goalCorners: 0 };
+  const replayed = replay(
+    snapshot,
+    { root: ref(rewritten.get(fixture.proof.root.app)!, fixture.proof.root.output), applications: [...rewritten.values()].map((app) => app.id) },
+    Object.fromEntries([...rewritten.values()].map((app) => [app.id, app])),
+    SECTION_RULES,
+    limits,
+    SECTION_AUTHORITY,
+    { context: admitted.context, goalPolicy: sectionGoalPolicy(snapshot, admitted.context) },
+  );
+  if (!replayed.ok) throw Error(replayed.error);
   const task: PreparedSectionTask = immutable({
     status: 'ready',
     input,
     question: admitted.question,
     context: admitted.context,
     capability: admitted.capability,
-    plans: [{ recipe: fixture.declaredRecipe, snapshot, limits: { auxiliaries: 0, goalCorners: 0 } }],
+    plans: [{ recipe, snapshot, limits }],
   });
-  return { task, proof: fixture.proof };
+  return { task, proof: replayed.proof };
 }
 
 /** Reidentify all descendants so a negative tests a changed bundle, rather than a stale hash. */

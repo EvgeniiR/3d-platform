@@ -1,3 +1,4 @@
+import { openWorkPanel } from './helpers';
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { chooseMethod, openTaskbookTask, openWalkthrough, waitForScene, waitForStoredWork, walkthroughCard } from './helpers';
@@ -22,20 +23,24 @@ async function openTask(page: Page): Promise<void> {
 
 /** The task drawer is a toggle on a narrow window and always open on a wide one. */
 async function openPanel(page: Page): Promise<void> {
-  const toggle = page.getByRole('button', { name: 'Задача', exact: true });
-  if (await toggle.isVisible()) await toggle.click();
+  await openWorkPanel(page, 'problem');
   await expect(page.getByLabel('Название задачи', { exact: true })).toBeVisible();
 }
 
-const routeList = (page: Page) => page.getByLabel('Ход решения', { exact: true });
+const routeList = (page: Page) => page.getByLabel('Ход решения', { exact: true }).filter({ visible: true });
 
 async function solveAndOpenChoice(page: Page): Promise<void> {
   await openWalkthrough(page);
-  await page.getByRole('button', { name: /^Сменить/ }).click();
+  await page.getByRole('button', { name: /^Метод решения:/ }).click();
+  const routes = walkthroughCard(page).locator('.method-other-routes');
+  if ((await routes.getAttribute('open')) === null) await routes.locator('summary').click();
   await expect(routeList(page)).toBeVisible();
 }
 
 async function chooseSecond(page: Page): Promise<void> {
+  const routes = walkthroughCard(page).locator('.method-other-routes');
+  if ((await routes.getAttribute('open')) === null) await routes.locator('summary').click();
+  await expect(routeList(page)).toBeVisible();
   const option = routeList(page).locator('option').filter({ hasText: SECOND });
   await routeList(page).selectOption({ label: (await option.textContent())! });
 }
@@ -53,7 +58,9 @@ test('the route list sits inside the method disclosure, names the default and is
   // The line says the method and the route; the list is folded away with the rest of the choice.
   await expect(walkthroughCard(page).locator('.method-line')).toContainText(DEFAULT);
   await expect(routeList(page)).toHaveCount(0);
-  await page.getByRole('button', { name: /^Сменить/ }).click();
+  await page.getByRole('button', { name: /^Метод решения:/ }).click();
+  const routes = walkthroughCard(page).locator('.method-other-routes');
+  if ((await routes.getAttribute('open')) === null) await routes.locator('summary').click();
   await expect(routeList(page)).toBeVisible();
   expect((await routeList(page).boundingBox())!.height).toBeGreaterThanOrEqual(40);
   const labels = await routeList(page).locator('option').allTextContents();
@@ -61,25 +68,25 @@ test('the route list sits inside the method disclosure, names the default and is
   expect(labels[0]).toMatch(/ — по умолчанию$/);
   expect(labels.slice(1).some((label) => label.endsWith('по умолчанию'))).toBe(false);
   // What a route changes stands under its list; the list of methods does not mention routes.
-  await expect(page.locator('.method-body')).toContainText('Ответ тот же; меняются вспомогательные построения.');
-  await expect(page.locator('.method-options')).not.toContainText('диагональное сечение');
+  await expect(page.locator('.method-body:visible')).toContainText('Ответ тот же; меняются вспомогательные построения.');
+  await expect(page.locator('.method-options:visible')).not.toContainText('диагональное сечение');
 });
 
 test('switching to the other route shows its steps and the same answer, and resets the reveal', async ({ page }) => {
   await solveAndOpenChoice(page);
-  await page.getByRole('button', { name: /^Сменить/ }).click();
+  await page.getByRole('button', { name: /^Метод решения:/ }).click();
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   const answer = await page.locator('.answer__value').textContent();
   const first = await page.locator('.step__title').allTextContents();
 
-  await page.getByRole('button', { name: /^Сменить/ }).click();
+  await page.getByRole('button', { name: /^Метод решения:/ }).click();
   await chooseSecond(page);
   // The steps are hidden again, as after a method change.
   await expect(page.locator('.step')).toHaveCount(0);
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await expect(walkthroughCard(page).locator('.method-line')).toContainText('через диагональное сечение ABC₁D₁');
-  await page.getByRole('button', { name: /^Сменить/ }).click();
+  await page.getByRole('button', { name: /^Метод решения:/ }).click();
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
   const titles = await page.locator('.step__title').allTextContents();
   expect(titles[1]).toBe('След на диагональном сечении ABC₁D₁ параллелен BD₁');
@@ -97,7 +104,9 @@ test('the chosen route survives a reload; the default is stored as no choice', a
   await openPanel(page);
   await openWalkthrough(page);
   await expect(walkthroughCard(page).locator('.method-line')).toContainText('через диагональное сечение ABC₁D₁');
-  await page.getByRole('button', { name: /^Сменить/ }).click();
+  await page.getByRole('button', { name: /^Метод решения:/ }).click();
+  const routes = walkthroughCard(page).locator('.method-other-routes');
+  if ((await routes.getAttribute('open')) === null) await routes.locator('summary').click();
   await expect(routeList(page).locator('option:checked')).toHaveText(SECOND);
   // Back to the default: the line follows the cheapest route again.
   await routeList(page).selectOption({ index: 0 });
@@ -134,8 +143,10 @@ test('a stored route that no longer fits says so quietly beside the list and sho
   await waitForScene(page);
   await openPanel(page);
   await openWalkthrough(page);
-  await page.getByRole('button', { name: /^Сменить/ }).click();
-  await expect(page.locator('.route-choice__fallback')).toBeVisible();
+  await page.getByRole('button', { name: /^Метод решения:/ }).click();
+  await expect(walkthroughCard(page).locator('.route-choice__fallback')).toBeVisible();
+  const routes = walkthroughCard(page).locator('.method-other-routes');
+  if ((await routes.getAttribute('open')) === null) await routes.locator('summary').click();
   await expect(routeList(page).locator('option:checked')).toHaveText(/ — по умолчанию$/);
   // It is a note beside the list, never a callout in front of the class.
   await expect(page.locator('.callout').filter({ hasText: 'не подходит' })).toHaveCount(0);

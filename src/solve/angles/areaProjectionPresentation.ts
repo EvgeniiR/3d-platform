@@ -2,6 +2,7 @@
 import type { Application, ReplayedProof } from '../claim/types';
 import { noteEstimate } from '../planning/techniques/presentations/stepFit';
 import { NOTE_BUDGET } from '../types';
+import { STEP_ROW_LIMIT } from '../claim/stepRows';
 
 export function areaProjectionArgument(proof: ReplayedProof): boolean {
   return proof.applications.find((app) => app.id === proof.root.app)?.rule === 'angle.area-projection';
@@ -50,7 +51,7 @@ export function areaProjectionGroups(
       !group ||
       app.rule === 'inverse.box-edge' ||
       group.some((member) => member.rule === 'inverse.box-edge') ||
-      rowCount([...group, app]) > 9 ||
+      rowCount([...group, app]) > STEP_ROW_LIMIT ||
       noteEstimate([...group, app]) > NOTE_BUDGET ||
       group.flatMap((member) => member.introduces).length + app.introduces.length > 1
     ) {

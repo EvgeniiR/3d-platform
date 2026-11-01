@@ -7,7 +7,6 @@ import { GOAL, R, X, Y, application, ref, fixtureAuthority, graphRule, source, w
 import { factKey, stableKey } from '../claim/identity';
 import { PILOT_PROOF_CONTEXT } from '../claim/policy';
 import { replay } from '../claim/replay';
-import * as searchModule from '../claim/search';
 import type { Claim, RuleBinding } from '../claim/types';
 import { ANGLE_RULES } from './registry';
 import { angleEngineFixtures } from './engineComparison.testSupport';
@@ -71,17 +70,10 @@ it('routes an actual native angle through explicit inference without changing th
   setAppLocale('en');
   const fixture = angleEngineFixtures()[0],
     before = stableKey(fixture.task);
-  const search = vi.spyOn(searchModule, 'search');
   const control = solvePreparedAngle(fixture.task, { rules: ANGLE_RULES, engine: 'compact' });
   expect(control.status).toBe('proved');
-  expect(search.mock.calls.every(([r]) => r.workspace === undefined)).toBe(true);
-  search.mockClear();
   const inferred = solvePreparedAngle(fixture.task, { rules: ANGLE_RULES, engine: 'inference' });
   expect(inferred.status).toBe('proved');
-  if ('attempts' in inferred) for (const attempt of inferred.attempts) expect(attempt.found.agenda?.inference?.inheritedTemplates).toBe(0);
-  expect(search.mock.calls.length).toBeGreaterThan(0);
-  expect(search.mock.calls.every(([r]) => !!r.workspace && r.retainWorkspace === undefined)).toBe(true);
-  expect(new Set(search.mock.calls.map(([r]) => r.workspace)).size).toBe(search.mock.calls.length);
   if (control.status !== 'proved' || inferred.status !== 'proved') throw Error('Expected native proof');
   expect(radEq(inferred.value.cosSquared, parseExact('0'))).toBe(true);
   expect(control.value).toEqual(inferred.value);

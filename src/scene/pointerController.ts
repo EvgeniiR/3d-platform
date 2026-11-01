@@ -55,8 +55,9 @@ export interface PointerCallbacks {
   onPickSegment(pointIds: [string, string], at: [number, number, number], additive: boolean, polyhedronId?: string): void;
   onPickCircle(id: string, at: [number, number, number], additive: boolean): void;
   onPickSection(id: string, additive: boolean): void;
-  /** A press inside the fill of a polyhedron on points: the whole object. */
+  /** A body capture inside the fill of a polyhedron on points. */
   onPickPolyhedron(id: string, additive: boolean): void;
+  onPickPolyhedronFace?(id: string, ids: string[], additive: boolean): void;
   onPickFace(pointIds: string[], hit: FacePickHit, additive: boolean): void;
   /** A click on a round body: it can be inserted into the statement or into a task field. */
   onPickBody(id: string, hit: BodyPickHit, additive: boolean): void;
@@ -391,6 +392,7 @@ export class PointerController {
     else if (hit.kind === 'body') this.host.callbacks.onPickBody(hit.id, { at: hit.at }, additive);
     else if (hit.kind === 'circle') this.host.callbacks.onPickCircle(hit.id, hit.at, additive);
     else if (hit.kind === 'section') this.host.callbacks.onPickSection(hit.id, additive);
+    else if (hit.kind === 'polyhedron-face') this.host.callbacks.onPickPolyhedronFace?.(hit.polyhedronId, hit.pointIds, additive);
     else if (hit.kind === 'polyhedron') this.host.callbacks.onPickPolyhedron(hit.id, additive);
     else if (hit.kind === 'segment') {
       this.host.callbacks.onPickSegment(hit.pointIds as [string, string], hit.at, additive, polyhedronOfEdgeId(hit.segmentId) ?? undefined);
@@ -432,7 +434,10 @@ export class PointerController {
     selection: SceneObjectSelection | null;
     hit: ScenePickHit | null;
   } {
-    const hit = this.host.picker.pick(sample, ANY_PICK);
+    const hit = this.host.picker.pick(
+      sample,
+      this.pickOrder.includes('polyhedron-face') ? ANY_PICK : ANY_PICK.filter((kind) => kind !== 'polyhedron-face'),
+    );
     const selection: SceneObjectSelection | null = !hit
       ? null
       : hit.kind === 'point'
@@ -451,11 +456,13 @@ export class PointerController {
             ? { kind: 'circle', id: hit.id }
             : hit.kind === 'section'
               ? { kind: 'section', id: hit.id }
-              : hit.kind === 'polyhedron'
-                ? { kind: 'polyhedron', id: hit.id }
-                : hit.kind === 'body'
-                  ? { kind: 'body', id: hit.id }
-                  : { kind: 'face', ids: hit.pointIds };
+              : hit.kind === 'polyhedron-face'
+                ? { kind: 'polyhedron-face', polyhedronId: hit.polyhedronId, ids: [...hit.pointIds] }
+                : hit.kind === 'polyhedron'
+                  ? { kind: 'polyhedron', id: hit.id }
+                  : hit.kind === 'body'
+                    ? { kind: 'body', id: hit.id }
+                    : { kind: 'face', ids: hit.pointIds };
     // The context action keeps the same location as ordinary placement, including
     // circle contours outside a supporting face. An existing point needs only its ID.
     const place: ScenePickHit | null = !hit

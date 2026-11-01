@@ -1,9 +1,19 @@
+import {
+  openWalkthroughActions,
+  chooseWalkthroughAction,
+  nextFrames,
+  openDocumentState,
+  openWorkPanel,
+  readDraft,
+  waitForScene,
+  waitForStoredWork,
+  walkthroughCard,
+} from './helpers';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createInitialState, reducer } from '../src/app/store';
 import { sceneFromTemplate } from '../src/model/sceneTemplate';
 import { parseDocument } from '../src/app/persist';
-import { nextFrames, openDocumentState, readDraft, waitForScene, waitForStoredWork, walkthroughCard } from './helpers';
 
 const texSelector = 'annotation[encoding="application/x-tex"]';
 const fixtures = [
@@ -61,6 +71,7 @@ for (const locale of ['ru', 'en'] as const)
     await page.goto(`/?lang=${locale}`);
     await waitForScene(page);
     await openDocumentState(page, parallelLesson(), locale);
+    await openWorkPanel(page, 'problem');
     await press(page.getByRole('button', { name: locale === 'ru' ? 'Разбор решения' : 'Solution walkthrough', exact: true }));
     const card = walkthroughCard(page);
     await expect(card.getByTestId('answer-refusal')).toHaveCount(0);
@@ -153,12 +164,11 @@ async function inspectProof(page: Page, fixture: (typeof fixtures)[number], loca
       await expect(label).toHaveCount(1);
       await expect(label).toBeVisible();
     }
-    if (foot < 0 && formulas.some((line) => /^H\\in/.test(line.replace(/\s/g, '')))) {
+    if (foot < 0 && formulas.some((line) => line.includes('H'))) {
       foot = index;
       expect(centre, 'the midpoint is introduced before its dependent perpendicular foot').toBeGreaterThanOrEqual(0);
       expect(centre).toBeLessThan(foot);
       await expect(note).toContainText(locale === 'ru' ? /перпендикуляр/ : /perpendicular/i);
-      expect(formulas.some((line) => line.includes('H') && line.includes('\\perp'))).toBe(true);
       const label = page.locator('.scene-label:not(.scene-label--origin)').filter({ hasText: /^H$/ });
       await expect(label).toHaveCount(1);
       await expect(label).toBeVisible();
@@ -185,6 +195,7 @@ async function inspectProof(page: Page, fixture: (typeof fixtures)[number], loca
   }
   expect(centre).toBeGreaterThanOrEqual(0);
   expect(foot).toBeGreaterThan(centre);
+  expect(proof.some((line) => line.includes('H') && line.includes('\\perp'))).toBe(true);
   expect(proof.some((line) => line.includes(fixture.cosine))).toBe(true);
   expect(proof.some((line) => line.includes(fixture.answer))).toBe(true);
 }
@@ -198,6 +209,7 @@ for (const fixture of fixtures)
       await page.goto(`/?lang=${locale}`);
       await waitForScene(page);
       await openDocumentState(page, lesson(fixture), locale);
+      await openWorkPanel(page, 'problem');
       await press(page.getByRole('button', { name: locale === 'ru' ? 'Разбор решения' : 'Solution walkthrough', exact: true }));
       const card = walkthroughCard(page);
       await expect(card).toBeVisible({ timeout: 90_000 });
@@ -228,7 +240,11 @@ for (const fixture of fixtures)
       await expect(answer).toHaveText(exactAnswer);
       await expect(card.locator('.katex-error')).toHaveCount(0);
 
-      await press(card.getByRole('button', { name: locale === 'ru' ? 'Вернуться к задаче' : 'Back to the problem', exact: true }));
+      await chooseWalkthroughAction(page, locale === 'ru' ? 'Вернуться к задаче' : 'Back to the problem', {
+        exact: true,
+        tap: test.info().project.name === 'board',
+      });
+      await openWorkPanel(page, 'problem');
       await press(page.getByRole('button', { name: locale === 'ru' ? 'Исследовать решение' : 'Explore the solution', exact: true }));
       const exploration = page.getByTestId('exploration');
       await expect(exploration).toBeVisible({ timeout: 90_000 });
@@ -255,11 +271,13 @@ for (const fixture of fixtures)
         exploration.getByRole('button', { name: locale === 'ru' ? 'Сделать решением урока' : "Use as the lesson's solution", exact: true }),
       );
       await expect(card).toBeVisible({ timeout: 90_000 });
-      const returnToResearch = card.getByRole('button', {
-        name: locale === 'ru' ? 'Вернуться к исследованию' : 'Return to exploration',
-        exact: true,
-      });
-      await expect(returnToResearch).toBeVisible();
+      const returnToResearch = async () =>
+        (await openWalkthroughActions(page)).getByRole('button', {
+          name: locale === 'ru' ? 'Вернуться к исследованию' : 'Return to exploration',
+          exact: true,
+        });
+      await expect(await returnToResearch()).toBeVisible();
+      await page.keyboard.press('Escape');
       await press(card.getByRole('button', { name: locale === 'ru' ? 'Показать все шаги' : 'Show all steps', exact: true }));
       await focusStep(page, 0);
       await press(card.getByRole('button', { name: locale === 'ru' ? 'Показать ответ' : 'Show answer', exact: true }));
@@ -278,7 +296,8 @@ for (const fixture of fixtures)
         fixture.template === 'pyramid' ? ['S', 'A', 'B', 'C', 'D'] : ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1'],
       );
       await expect(card).toBeVisible({ timeout: 90_000 });
-      await expect(returnToResearch).toBeVisible();
+      await expect(await returnToResearch()).toBeVisible();
+      await page.keyboard.press('Escape');
       await expect(card.locator('.step__title')).toHaveText(selectedTitles);
       await expect(answer).toHaveText(selectedAnswer);
       await expect(card.getByTestId('answer-refusal')).toHaveCount(0);

@@ -8,27 +8,21 @@ import { cssColor, SEGMENT_COLORS, segmentColor, type SegmentColor } from '../..
  * The styling of an object is a palette and nothing else: a colour is chosen from many, and
  * with swatches side by side this is faster than with a list. The thickness moved out of here
  * into the actions — one press with a visible result, also available under the right button.
- *
- * `children` is for the one thing that is also chosen rather than pressed: the direction of a
- * vector. It stands in this same set of fields so that a line does not have two «Оформлений»
- * (stylings).
  */
 export function ObjectStyleEditor({
   current,
   label,
   colorOf = (color) => segmentColor('drawn', color),
   onColor,
-  children,
 }: {
   current: SegmentColor;
   label: string;
   colorOf?: (color: SegmentColor) => number;
   onColor: (color: SegmentColor) => void;
-  children?: ReactNode;
 }): ReactNode {
   return (
     <fieldset className="segment-inspector__fieldset">
-      {/* The disclosure around this fieldset already says «Оформление и видимость»: the legend is for the screen reader. */}
+      {/* The palette has a visible colour label; the fieldset legend is only for assistive technology. */}
       <legend className="sr-only">{tr('Оформление')}</legend>
       <div className="segment-inspector__field">
         <span className="segment-inspector__label">{tr('Цвет')}</span>
@@ -51,7 +45,6 @@ export function ObjectStyleEditor({
           {SEGMENT_COLORS.find((option) => option.key === current)?.label ?? tr('обычный')}
         </p>
       </div>
-      {children}
     </fieldset>
   );
 }

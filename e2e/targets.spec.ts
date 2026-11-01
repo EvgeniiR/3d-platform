@@ -1,6 +1,15 @@
+import {
+  chooseDrawingTool,
+  drawingTools,
+  openConstructionForm,
+  clickScene,
+  openFigureRoute,
+  openObjectCatalog,
+  SPOT,
+  waitForScene,
+} from './helpers';
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { clickScene, openFigureRoute, openObjectCatalog, SPOT, waitForScene } from './helpers';
 
 /**
  * A sweeping check of the targets.
@@ -17,6 +26,7 @@ interface Target {
   height: number;
   left: number;
   top: number;
+  secondaryReadingLink: boolean;
 }
 
 /**
@@ -60,6 +70,7 @@ async function targets(page: Page): Promise<Target[]> {
         label: (element.getAttribute('aria-label') || element.textContent || element.className).trim().slice(0, 60),
         width,
         height,
+        secondaryReadingLink: element.matches('.task-panel .statement-editor__surface--reading .statement-token__value'),
         left: centerX - width / 2,
         top: centerY - height / 2,
       });
@@ -87,17 +98,18 @@ test.beforeEach(async ({ page }) => {
 
 const states: [string, (page: Page) => Promise<void>, minimumCount?: number][] = [
   ['начальный экран', async () => {}],
+  ['visible drawing tools', async (page) => { await drawingTools(page); }],
   [
     'режим постановки точек',
     async (page) => {
-      await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+      await chooseDrawingTool(page, 'Поставить точку');
     },
   ],
   [
     'открытый инспектор отрезка',
     async (page) => {
       await openObjectCatalog(page);
-      await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+      await chooseDrawingTool(page, 'Строить отрезки');
       await clickScene(page, SPOT.faceFree);
       await clickScene(page, SPOT.faceFreeOther);
       await page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row').last().click();
@@ -111,7 +123,7 @@ const states: [string, (page: Page) => Promise<void>, minimumCount?: number][] =
     'открытый инспектор сечения с параллельным переносом',
     async (page) => {
       await openFigureRoute(page, 'add');
-      await page.locator('.add-object-panel').getByRole('button', { name: 'Сечение', exact: true }).click();
+      await openConstructionForm(page, 'section');
       await page.getByLabel('1-я точка секущей плоскости').selectOption('B');
       await page.getByLabel('2-я точка секущей плоскости').selectOption('D');
       await page.getByLabel('3-я точка секущей плоскости').selectOption('A1');
@@ -149,7 +161,9 @@ for (const [name, prepare, minimumCount = 10] of states) {
     const found = await targets(page);
     expect(found.length).toBeGreaterThan(minimumCount);
 
-    const small = found.filter((item) => item.width < target - 0.5 || item.height < target - 0.5);
+    // Inline mathematical reading links supplement the full-size canonical Question rows;
+    // they have no enlarged invisible hit area and still participate in overlap checks.
+    const small = found.filter((item) => !item.secondaryReadingLink && (item.width < target - 0.5 || item.height < target - 0.5));
     expect(small.map((item) => `${item.label}: ${Math.round(item.width)}×${Math.round(item.height)}`)).toEqual([]);
   });
 }

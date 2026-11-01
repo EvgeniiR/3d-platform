@@ -1,7 +1,18 @@
-import { inspectorAction } from './helpers';
+import {
+  chooseDrawingTool,
+  openTaskFields,
+  taskFieldToken,
+  inspectorAction,
+  SPOT,
+  canvas,
+  clickScene,
+  openObjectCatalog,
+  pointCentres,
+  pointDefs,
+  waitForScene,
+} from './helpers';
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { SPOT, canvas, clickScene, openObjectCatalog, pointCentres, pointDefs, waitForScene } from './helpers';
 
 /**
  * What a teacher does with one object *together with* another one — through the browser.
@@ -27,10 +38,10 @@ const middle = (one: readonly [number, number], two: readonly [number, number]):
 
 /** A segment between two places on the canvas: two clicks with the segment tool. */
 async function drawSegment(page: Page, from: [number, number], to: [number, number]): Promise<void> {
-  await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
+  await chooseDrawingTool(page, 'Строить отрезки');
   await clickScene(page, from);
   await clickScene(page, to);
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
 }
 
 const centerTab = (page: Page, name: string): Locator => page.locator('.center-tabs').getByRole('button', { name, exact: true });
@@ -412,5 +423,8 @@ test('a right press during a request names the object and opens no menu', async 
   await expect(captureBar(page)).toHaveCount(0);
   await expect(chosenObjects(page)).toHaveCount(2);
   // The question is asked of those very objects: both fields of the task are filled.
-  await expect(page.locator('.slot__count')).toHaveText(['2/2', '2/2']);
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Первая прямая')).toHaveText('AB');
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Вторая прямая')).toHaveText('BB₁');
 });

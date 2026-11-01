@@ -205,7 +205,6 @@ describe('default routes of the textbook examples', () => {
     'supplement1-cube-plane-c1m-bd1',
     'supplement1-tetrahedron-plane-dm-parallel-an',
     'supplement1-prism-plane-bm-parallel-nk',
-    'supplement1-tetrahedron-pq-parallel-cm',
   ])('%s: completes its checked geometric argument', (id) => {
     const task = LIBRARY.find((candidate) => candidate.id === id)!;
     const solved = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });

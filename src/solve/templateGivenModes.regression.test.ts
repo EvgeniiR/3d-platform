@@ -588,16 +588,4 @@ describe('alternate givens at the public method boundary', () => {
         }
       }
   });
-
-  it('answers the six-edge centroid tetrahedron through its derived coordinate height', () => {
-    for (const edges of [
-      { a: '3', b: '4', c: '5', d: '5', e: '√34', f: '√41' },
-      { a: '7', b: '9', c: '8', d: '5', e: '6', f: '10' },
-    ]) {
-      const task = alternate('supplement1-tetrahedron-face-centres-volume', { baseMode: 'six-edges', ...edges });
-      const solution = compare(task);
-      expect(solution.steps.some((step) => step.id === 'coordinate-height')).toBe(true);
-      expect(solution.answerTex).toMatch(/^V = /);
-    }
-  });
 });

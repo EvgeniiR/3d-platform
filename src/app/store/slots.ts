@@ -1,5 +1,7 @@
+import { canonicalTaskSlots } from '../../tasks/taskSlots';
 /** Task-field helpers: the empty fields of a task kind, arming a field, and pushing a picked object into one. */
 import { tr } from '../../i18n/messages';
+import { nextIncompleteQuestionField } from '../taskReadiness';
 import { hasMeaningfulTaskWork } from '../taskChange';
 
 import type { Scene, SceneSection } from '../../model/types';
@@ -18,17 +20,7 @@ import { undoableAs } from './messages';
 import type { AppState } from './types';
 
 export function emptySlots(kind: TaskKind): Record<string, SlotValue> {
-  const slots: Record<string, SlotValue> = {};
-  for (const slot of getTaskSpec(kind).slots) slots[slot.key] = [];
-  return slots;
-}
-
-export function firstSlotKey(kind: TaskKind): string | null {
-  return getTaskSpec(kind).slots.find((slot) => !slot.target)?.key ?? null;
-}
-
-export function firstIncompleteSlot(kind: TaskKind, slots: Record<string, SlotValue>): string | null {
-  return getTaskSpec(kind).slots.find((slot) => !slot.target && !slotFilled(slot, slots[slot.key]))?.key ?? null;
+  return canonicalTaskSlots(kind, {});
 }
 
 /** A live task field owns the next scene click, so it always arms Select with it. */
@@ -62,11 +54,8 @@ export function pushIntoSlot(state: AppState, key: string, ids: string[], role: 
     while (chosen.length > spec.count) chosen.shift();
   }
   const slots = { ...state.slots, [key]: chosen };
-  // When the slot is full, move on to the next unfilled one.
-  let activeSlot = state.activeSlot;
-  if (slotFilled(spec, chosen)) {
-    activeSlot = firstIncompleteSlot(state.taskKind, slots);
-  }
+  const activeSlot =
+    state.activeSlot !== key ? null : slotFilled(spec, chosen) ? nextIncompleteQuestionField({ ...state, slots }, key) : key;
   if (sameSlotValue(chosen, current) && activeSlot === state.activeSlot) return state;
   return armSlot({ ...state, slots, solved: false, revealed: 0, activeStepId: null }, activeSlot);
 }

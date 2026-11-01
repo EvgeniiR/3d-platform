@@ -1,6 +1,7 @@
-import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
 import {
+  chooseDrawingTool,
+  armTaskField,
+  openWorkPanel,
   chooseMethod,
   clickScene,
   exitWalkthrough,
@@ -9,9 +10,12 @@ import {
   libraryButton,
   openObjectCatalog,
   openTaskFields,
+  taskFieldToken,
   openWalkthrough,
   waitForScene,
 } from './helpers';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 /**
  * The construction tasks: the answer is the construction itself, and only the press
@@ -23,25 +27,30 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-const slot = (page: Page, label: string) => page.locator('.slot').filter({ has: page.getByText(label, { exact: true }) });
-
 /** Where the named vertices are drawn, taken before the task's own capture takes the tool. */
 async function spotsOf(page: Page, names: readonly string[]): Promise<Record<string, [number, number]>> {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const spots: Record<string, [number, number]> = {};
   for (const name of names) spots[name] = await findPointSpot(page, name, { preferInterior: true });
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  await chooseDrawingTool(page, 'Выбор объектов');
   return spots;
 }
 
 async function askTwoLines(page: Page, first: readonly [string, string], second: readonly [string, string]): Promise<void> {
   const spots = await spotsOf(page, [...first, ...second]);
-  await page.getByLabel('Что найти').selectOption('construct-parallel-sections');
-  await expect(page.locator('.capture-bar')).toBeVisible();
-  for (const name of [...first, ...second]) await clickScene(page, spots[name]);
   await openTaskFields(page);
-  await expect(slot(page, 'Первая прямая').locator('.chip')).toHaveCount(2);
-  await expect(slot(page, 'Вторая прямая').locator('.chip')).toHaveCount(2);
+  await page.getByLabel('Что найти').selectOption('construct-parallel-sections');
+  await expect(page.locator('.capture-bar')).toContainText('Первая прямая');
+  for (const [label, names] of [['Первая прямая', first], ['Вторая прямая', second]] as const) {
+    await armTaskField(page, label);
+    for (const name of names) await clickScene(page, spots[name]);
+    if (label === 'Первая прямая') await expect(page.locator('.capture-bar')).toContainText('Вторая прямая');
+    else await expect(page.locator('.capture-bar')).toHaveCount(0);
+  }
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Первая прямая')).toHaveText(first.join(''));
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Вторая прямая')).toHaveText(second.map((name) => name.replace('1', '₁')).join(''));
 }
 
 test('parallel sections through two lines: the answer names both, the press builds them in one step', async ({ page }) => {
@@ -72,6 +81,7 @@ test('parallel sections through two lines: the answer names both, the press buil
   await expect(press).toBeDisabled();
   await openObjectCatalog(page);
   await expect(page.getByTestId('section-row')).toHaveCount(2);
+  await openTaskFields(page);
   await expect(page.getByTestId('construction-from-task-hint')).toContainText('Уже на чертеже');
 
   // One step of history takes both away.
@@ -90,11 +100,13 @@ test('parallel sections through two lines that meet: the press says why it build
 
 test('a section as a task: the answer is the polygon built, and the press puts it on the drawing', async ({ page }) => {
   const spots = await spotsOf(page, ['B', 'D', 'A1']);
+  await openTaskFields(page);
   await page.getByLabel('Что найти').selectOption('construct-section');
+  await armTaskField(page, 'Секущая плоскость');
   await expect(page.locator('.capture-bar')).toBeVisible();
   for (const name of ['B', 'D', 'A1']) await clickScene(page, spots[name]);
   await openTaskFields(page);
-  await expect(slot(page, 'Секущая плоскость').locator('.chip')).toHaveCount(3);
+  await expect(taskFieldToken(page, 'Секущая плоскость')).toHaveText('BDA₁');
 
   await page.getByRole('button', { name: 'Построить сечение на чертеже' }).click();
   await expect(page.getByRole('button', { name: 'Построить сечение на чертеже' })).toBeDisabled();
@@ -104,24 +116,26 @@ test('a section as a task: the answer is the polygon built, and the press puts i
   await expect(page.getByTestId('answer-words')).toHaveText(/^Сечение [A-Z0-9₀-₉]+ — треугольник$/);
 });
 
-test("on a notebook screen the press hands the screen to the section's own column instead of opening both drawers", async ({ page }) => {
+test("on a notebook screen creating a section retains Problem and offers its inspector through Construction", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
-  const tabs = page.locator('.workspace__tabs');
-  await tabs.getByRole('button', { name: 'Задача', exact: true }).click();
+  await openWorkPanel(page, 'problem');
   const spots = await spotsOf(page, ['B', 'D', 'A1']);
+  await openTaskFields(page);
   await page.getByLabel('Что найти').selectOption('construct-section');
+  await armTaskField(page, 'Секущая плоскость');
   await expect(page.locator('.capture-bar')).toBeVisible();
   for (const name of ['B', 'D', 'A1']) await clickScene(page, spots[name]);
-  await expect(slot(page, 'Секущая плоскость').locator('.chip')).toHaveCount(3);
+  await openTaskFields(page);
+  await expect(taskFieldToken(page, 'Секущая плоскость')).toHaveText('BDA₁');
 
   await page.getByRole('button', { name: 'Построить сечение на чертеже' }).click();
-  // The new section's inspector takes the screen, as when a section is picked on the drawing:
-  // with the task drawer still open the drawing was left a strip the drawing tabs did not fit.
-  await expect(page.locator('.column--left')).toBeInViewport();
-  await expect(page.locator('.column--right')).not.toBeInViewport();
-  await expect(tabs.getByRole('button', { name: 'Задача', exact: true })).toHaveAttribute('aria-expanded', 'false');
-  // The task drawer is one press away, with the press already answered.
-  await tabs.getByRole('button', { name: 'Задача', exact: true }).click();
+  // Creating an object keeps the teacher's reading surface; inspection is an explicit destination.
+  await expect(page.getByRole('tab', { name: 'Задача', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.column--right')).toBeVisible();
+  await expect(page.locator('.column--left')).toBeHidden();
+  await openWorkPanel(page, 'construction');
+  await expect(page.locator('.object-inspector')).toHaveAttribute('data-inspects', 'section');
+  await openWorkPanel(page, 'problem');
   await expect(page.getByRole('button', { name: 'Построить сечение на чертеже' })).toBeDisabled();
 });
 
@@ -162,6 +176,7 @@ test('a line through a point: both methods answer alike, and the press draws the
     ),
     'S',
   );
+  await openTaskFields(page);
   await expect(page.getByLabel('Что найти')).toHaveValue('construct-parallel-line');
 
   const press = page.getByRole('button', { name: 'Построить прямую на чертеже' });
@@ -182,6 +197,7 @@ test('a line through a point: both methods answer alike, and the press draws the
   await press.click();
   await openObjectCatalog(page);
   await expect(drawn).toHaveCount(1);
+  await openTaskFields(page);
   await expect(press).toBeDisabled();
 
   await page.getByRole('group', { name: 'История изменений' }).getByRole('button', { name: 'Отменить', exact: true }).click();
@@ -216,5 +232,6 @@ test('a projection: the centre of a cube along AB onto a face lands in that face
   await expect(press).toBeEnabled();
   await press.click();
   await expect(press).toBeDisabled();
+  await openTaskFields(page);
   await expect(page.getByTestId('construction-from-task-hint')).toContainText('Уже на чертеже');
 });

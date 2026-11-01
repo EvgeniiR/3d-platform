@@ -1,6 +1,5 @@
-import { type Page, type TestInfo } from '@playwright/test';
-import { expect, test } from './fixtures';
 import {
+  chooseDrawingTool,
   canvas,
   findPointSpot,
   libraryButton,
@@ -13,6 +12,8 @@ import {
   waitForSavedDraft,
   waitForScene,
 } from './helpers';
+import { type Page, type TestInfo } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 test.use({ hasTouch: true });
 
@@ -197,7 +198,7 @@ test('notes remain visible through geometry edits and the passive overlay is cli
   await closeNotes(page, info);
 
   await openFigureEditor(page);
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const before = await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value));
   const spot = await findPointSpot(page, 'A');
   const box = await canvas(page).boundingBox();
@@ -237,7 +238,7 @@ test('touch and mouse return, hide, and show notes without a trailing reopen', a
 
 test('notes history is separate, clear is one reversible action, and eraser sweep is one undo', async ({ page }, info) => {
   await openFigureEditor(page);
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+  await chooseDrawingTool(page, 'Двигать точки');
   const documentBefore = await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value));
   const documentSpot = await findPointSpot(page, 'A');
   const documentCanvas = await canvas(page).boundingBox();

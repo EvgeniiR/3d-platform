@@ -28,7 +28,7 @@ test('a teacher opens a variant, reloads its chosen argument and explicitly retu
   await expect(walkthrough).toBeVisible();
   await expect(walkthrough.locator('.method-line__route')).toContainText('Выбранный ход решения');
   await expect(page.getByTestId('walkthrough-answer')).toContainText('скрыт');
-  await activate(walkthrough.getByRole('button', { name: /Сменить/ }));
+  await activate(walkthrough.getByRole('button', { name: /^Метод решения:/ }));
   await activate(walkthrough.getByRole('button', { name: 'Автоматический выбор хода', exact: true }));
   await expect(walkthrough).not.toContainText('Выбранный ход решения');
 });

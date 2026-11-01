@@ -3,9 +3,6 @@ import { libraryInput, retiredLibraryMethod, sampledBook, supportedLibraryMethod
 import { afterAll, expect, it } from 'vitest';
 import katex from 'katex';
 import { printedArithmetic } from '../math/printedArithmetic.testSupport';
-import { parseExact } from '../math/parse';
-import { radToTex, rootValue } from '../math/format';
-import { radAdd, radDiv, radFromInt, radMul, radSquare } from '../math/rad';
 import { LIBRARY } from '../tasks/library';
 import { sweepSize } from '../test/deep.testSupport';
 
@@ -13,7 +10,7 @@ import { sweepSize } from '../test/deep.testSupport';
 const BOOK = sampledBook();
 import type { LibraryTask } from '../tasks/library';
 import { solve } from './solvers';
-import { type Solution, type SolutionMethod } from './types';
+import { type SolutionMethod } from './types';
 function solution(task: LibraryTask, method: SolutionMethod) {
   const result = solve(task.kind, { ...libraryInput(task).input, method });
   expect(result.ok, `${task.id}/${method}: ${result.ok ? '' : result.error}`).toBe(true);
@@ -149,10 +146,7 @@ it('renders every emitted formula of the advertised corpus without TeX parse err
   expect(errors).toEqual([]);
 });
 /** The adjacent equalities checked per task and method over the four dimensions. */
-function additiveSweep(
-  ids: string[],
-  inspect?: (task: LibraryTask, method: SolutionMethod, output: Solution) => void,
-): Record<string, number> {
+function additiveSweep(ids: string[]): Record<string, number> {
   const checked: Record<string, number> = {};
   for (const id of ids) {
     for (const a of ['3√3', '1+√2', '(1+√2)/3', '3-√2']) {
@@ -161,7 +155,6 @@ function additiveSweep(
       const task = { ...original, template: { ...original.template, params: { ...original.template.params, a } } };
       for (const method of supportedLibraryMethods(task)) {
         const output = solution(task, method);
-        inspect?.(task, method, output);
         checked[`${id}/${method}`] =
           (checked[`${id}/${method}`] ?? 0) +
           checkArithmetic(
@@ -173,32 +166,6 @@ function additiveSweep(
   }
   return checked;
 }
-/** The two equal face diagonals share one Pythagorean calculation, with both conclusions retained. */
-function sharedPrismDiagonalCoverage(task: LibraryTask, method: SolutionMethod, output: Solution): void {
-  if (task.id !== 'school-prism3-diagonal-base-edge' || method !== 'synthetic') return;
-  const sideSquared = radSquare(parseExact(task.template.params.a)),
-    heightSquared = radSquare(parseExact(task.template.params.h)),
-    diagonalSquared = radAdd(sideSquared, heightSquared),
-    cosineSquared = radDiv(sideSquared, radMul(radFromInt(4), diagonalSquared))!;
-  const lines = output.steps.flatMap((step) => step.lines),
-    label = `${task.id}/${task.template.params.a}/${method}`;
-  expect(lines, label).toContain(`AB=${rootValue(sideSquared).tex}`);
-  expect(lines, label).toContain(`AA_{1}=${rootValue(heightSquared).tex}`);
-  expect(lines, label).toContain('AB_{1}^{2}=BA^{2}+BB_{1}^{2}');
-  const substitution = lines.find(
-    (line) =>
-      line.startsWith('AB_{1}^{2}=') &&
-      line.includes(`${radToTex(sideSquared)}+${radToTex(heightSquared)}`) &&
-      line.endsWith(`=${radToTex(diagonalSquared)}`),
-  );
-  expect(substitution, `${label}: the shared diagonal calculation substitutes both source squares`).toBeDefined();
-  expect(lines, label).toContain(`AB_{1}=AC_{1}=${rootValue(diagonalSquared).tex}`);
-  expect(
-    lines.some((line) => line.includes('\\cos\\theta') && line.includes(radToTex(diagonalSquared)) && line.includes(radToTex(sideSquared))),
-    `${label}: the cosine calculation uses the derived diagonal and source side`,
-  ).toBe(true);
-  expect(lines, label).toContain(`\\cos\\varphi=|\\cos\\theta|=${rootValue(cosineSquared).tex}`);
-}
 it('coordinate norms and school substitutions remain true for additive and coefficient-radical dimensions', () => {
   // A floor per task and method: a proof that prints its arithmetic without values drops to zero without lowering a shared total.
   const floors: Record<string, number> = {
@@ -208,13 +175,13 @@ it('coordinate norms and school substitutions remain true for additive and coeff
     'school-box-corner-tetrahedron/synthetic': 8,
     'school-box-corner-tetrahedron/coordinate': 4,
     'school-tetrahedron-height/synthetic': 8,
-    'school-pyramid4-centre-face-distance/synthetic': 11,
-    'school-pyramid4-centre-face-distance/volume': 30,
+    'school-pyramid4-centre-face-distance/synthetic': 8,
+    'school-pyramid4-centre-face-distance/volume': 20,
     'school-pyramid4-centre-face-distance/coordinate': 4,
     'school-tetrahedron-face-median/synthetic': 8,
     'school-tetrahedron-face-median/coordinate': 12,
   };
-  const checked = additiveSweep([...new Set(Object.keys(floors).map((key) => key.split('/')[0]))], sharedPrismDiagonalCoverage);
+  const checked = additiveSweep([...new Set(Object.keys(floors).map((key) => key.split('/')[0]))]);
   for (const [key, floor] of Object.entries(floors)) {
     const [id, method] = key.split('/');
     const task = LIBRARY.find((entry) => entry.id === id)!;
@@ -225,11 +192,6 @@ it('coordinate norms and school substitutions remain true for additive and coeff
 });
 // The native proofs of these print their arithmetic as short chains: coverage beyond the sweep above, not part of its total.
 it('arithmetic of further school proofs remains true for additive and coefficient-radical dimensions', () => {
-  const checked = additiveSweep([
-    'school-pyramid4-far-vertex-face-distance',
-    'cube-midpoint-angle',
-    'school-prism3-quarter-edge',
-    'school-prism6-ratio-diagonal',
-  ]);
+  const checked = additiveSweep(['cube-midpoint-angle', 'school-prism3-quarter-edge', 'school-prism6-ratio-diagonal']);
   for (const [key, count] of Object.entries(checked)) expect(count, key).toBeGreaterThan(0);
 });

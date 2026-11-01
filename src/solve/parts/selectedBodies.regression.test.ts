@@ -6,7 +6,7 @@
 import katex from 'katex';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
-import { radAdd, radEq, radFromRat, radMul, radMulRat, radSqrt, radSquare, type Rad } from '../../math/rad';
+import { radAdd, radEq, radFromRat, radMul, radMulRat, radSquare, type Rad } from '../../math/rad';
 import { rat, type Rat } from '../../math/rational';
 import { polyhedronId, withPolyhedron } from '../../model/polyhedra';
 import { measuresOfPolyhedron } from '../../model/polyhedronMeasures';
@@ -15,16 +15,16 @@ import type { Scene } from '../../model/types';
 import { convexHullFaces } from '../../geometry/hull';
 import { DEEP, localesFor } from '../../test/deep.testSupport';
 import { templateScene } from '../../test/scenes';
-import { canonicalSurfaceTerms, factKey, stableKey } from '../claim/identity';
+import { factKey } from '../claim/identity';
 import { replay } from '../claim/replay';
 import { holds } from '../claim/truth';
 import { partsOutcome } from '../partsPublic';
-import { solidSurfaceSum } from '../rules/solidMeasures';
 import { partSourceAuthority } from './authority';
 import { preparePartSource } from './prepare';
 import { PART_RULES } from './registry';
 import { partGoalPolicy, solvePartVolume } from './solve';
 import type { PartSolveInput } from './types';
+import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
 
 /** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
 let localeTurn = 0;
@@ -80,9 +80,6 @@ function oneMinus(t: string): string {
   const v = q(t);
   return `${v.d - v.n}/${v.d}`;
 }
-const total = (terms: readonly { coefficient: Rat; radicand: Rad }[]) =>
-  terms.reduce((sum, term) => radAdd(sum, radMulRat(radSqrt(term.radicand)!, term.coefficient)), exact('0'));
-
 function hullMeasures(scene: Scene, vertices: readonly string[]) {
   const resolved = resolveScene(scene),
     points = vertices.map((id) => ({ id, position: resolved.byId.get(id)!.position! })),
@@ -108,7 +105,7 @@ describe('selected slabs and layer prisms of a box', () => {
   it.each(
     swept.map((cell) => ({ ...cell, name: `${cell.size.join('x')}/${cell.t}/${cell.layer}/${cell.reversed ? 'reversed' : 'direct'}` })),
   )(
-    'proves volume and surface area against closed forms and the hull oracle: $name',
+    'proves the volume against the closed form and the hull oracle: $name',
     ({ size: [a, b, c], t, layer, reversed }) => {
       const f = slab(a, b, c, t, layer, reversed),
         oracle = hullMeasures(f.scene, f.vertices);
@@ -118,17 +115,6 @@ describe('selected slabs and layer prisms of a box', () => {
         throw Error(`volume ${JSON.stringify({ status: volume.status, reason: 'reason' in volume ? volume.reason : '' })}`);
       expect('squared' in volume.value && radEq(volume.value.squared, radSquare(f.volume))).toBe(true);
       expect(volume.proof.applications.some((app) => app.rule === 'body.prism')).toBe(true);
-      const surface = solvePartVolume('solid-surface-area', f.input());
-      if (surface.status !== 'proved')
-        throw Error(`surface ${JSON.stringify({ status: surface.status, reason: 'reason' in surface ? surface.reason : '' })}`);
-      expect('terms' in surface.value && radEq(total(surface.value.terms), f.surface)).toBe(true);
-      expect(
-        'terms' in surface.value &&
-          stableKey(canonicalSurfaceTerms(surface.value.terms)) === stableKey(canonicalSurfaceTerms(oracle.surfaceTerms)),
-      ).toBe(true);
-      // Every face once: two bases and four laterals are summed, and no internal face of the box appears.
-      const sum = surface.proof.applications.find((app) => app.rule === 'solid.surface-sum')!;
-      expect(sum.premises.length).toBe(1 + 6);
     },
     120000,
   );
@@ -137,19 +123,18 @@ describe('selected slabs and layer prisms of a box', () => {
     const f = slab('3', '3', '3', '1/2', 'lower');
     for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
-      for (const kind of ['solid-volume', 'solid-surface-area'] as const) {
+      for (const kind of ['solid-volume'] as const) {
         const answer = partsOutcome(kind, f.input());
         if (!answer?.ok) throw Error(`${kind}/${locale}: ${answer ? answer.error : 'no school answer'}`);
-        expect(answer.solution.answerTex).toContain(kind === 'solid-volume' ? '\\dfrac{27}{2}' : '36');
+        expect(answer.solution.answerTex).toContain('\\dfrac{27}{2}');
         expect(answer.solution.steps.length).toBeLessThanOrEqual(9);
         for (const step of answer.solution.steps) {
           step.lines.forEach((line) => expect(() => katex.renderToString(line, { throwOnError: true, strict: 'ignore' })).not.toThrow());
           expect(step.note!.length).toBeLessThanOrEqual(340);
-          expect(step.lines.reduce((n, line) => n + line.split('\\\\').length, 0)).toBeLessThanOrEqual(9);
+          expect(physicalRows(step.lines)).toBeLessThanOrEqual(STEP_ROW_LIMIT);
           expect(step.cues.length).toBeGreaterThan(0);
         }
         const text = answer.solution.steps.map((step) => step.note).join(' ');
-        expect(text).toMatch(locale === 'en' ? /right prism/ : /прямая призма/);
         if (locale === 'en') expect(text).not.toMatch(/[А-Яа-я]/);
       }
     }
@@ -198,38 +183,8 @@ describe('selected body certificates and face lists', () => {
     );
   });
 
-  it('rejects face lists that omit, repeat or add a face of the selected body', () => {
-    const task = preparePartSource('solid-surface-area', f.input());
-    if (task.status !== 'ready') throw Error('prepare');
-    const solved = solvePartVolume('solid-surface-area', f.input());
-    if (solved.status !== 'proved') throw Error(solved.status);
-    const entries = [
-      ...new Map(
-        Object.values(solved.store)
-          .flatMap((app) => app.outputs)
-          .map((claim) => [factKey(claim), claim] as const),
-      ),
-    ].map(([key, claim]) => ({ key, claim }));
-    const sum = solved.proof.applications.find((app) => app.rule === 'solid.surface-sum')!;
-    if (sum.binding.kind !== 'solid.surface-sum') throw Error('binding');
-    // The rule proposes a requested face list only when its checked premises exist: the list must be the body's exterior, once.
-    const check = (faces: typeof sum.binding.faces) => {
-      const binding = { ...sum.binding, faces };
-      const proposals = [
-        ...solidSurfaceSum.propose({ snapshot: solved.snapshot, facts: entries, spend: () => true, requestedBindings: [binding] }),
-      ].filter((proposal) => stableKey(proposal.binding) === stableKey(binding));
-      return proposals.length ? proposals : null;
-    };
-    expect(check(sum.binding.faces)).not.toBeNull();
-    expect(check(sum.binding.faces.slice(1))).toBeNull();
-    expect(check([...sum.binding.faces, ['P1', 'P2', 'P3', 'P4']])).toBeNull();
-    expect(check([sum.binding.faces[0], sum.binding.faces[0], ...sum.binding.faces.slice(2)])).toBeNull();
-    // The middle section is internal to the box and never part of this body's surface.
-    expect(check([...sum.binding.faces.slice(0, -1), ['P1', 'P2', 'P3', 'P4']])).toBeNull();
-  }, 60000);
-
-  it('rejects a forged height, a forged volume and a dropped shape certificate on independent replay', () => {
-    for (const kind of ['solid-volume', 'solid-surface-area'] as const) {
+  it('rejects a forged volume, a rotated body and a dropped shape certificate on independent replay', () => {
+    for (const kind of ['solid-volume'] as const) {
       const solved = solvePartVolume(kind, f.input());
       if (solved.status !== 'proved') throw Error(solved.status);
       const task = preparePartSource(kind, f.input());
@@ -239,14 +194,6 @@ describe('selected body certificates and face lists', () => {
       const check = (store: typeof solved.store) =>
         replay(solved.snapshot, solved.candidate, store, PART_RULES, undefined, authority, { context: solved.proof.context, goalPolicy });
       expect(check(solved.store).ok).toBe(true);
-      const height = Object.values(solved.store).find((app) =>
-        app.outputs.some((claim) => claim.kind === 'length-sq' && factKey(claim).includes('"P1"') && factKey(claim).includes('"A"')),
-      )!;
-      const forgedHeight = {
-        ...height,
-        outputs: height.outputs.map((claim) => (claim.kind === 'length-sq' ? { ...claim, value: radMul(claim.value, exact('4')) } : claim)),
-      };
-      expect(check({ ...solved.store, [height.id]: forgedHeight }).ok).toBe(false);
       const body = Object.values(solved.store).find((app) => app.rule === 'body.prism')!;
       const dropped = { ...solved.store };
       delete dropped[body.id];

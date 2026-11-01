@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { nativeProgressState } from '../src/app/solutionProgress.native.testSupport';
-import { openDocumentState, readDraft, waitForScene, waitForStoredWork } from './helpers';
+import { chooseWalkthroughAction, openDocumentState, openWorkPanel, readDraft, waitForScene, waitForStoredWork } from './helpers';
 
 const card = (page: Page) => page.getByTestId('exploration');
 /** The steps written down so far, in order. */
@@ -62,8 +62,10 @@ async function prepare(page: Page): Promise<void> {
   await openDocumentState(page, nativeProgressState(), 'en');
 }
 async function openExplorer(page: Page): Promise<void> {
+  await openWorkPanel(page, 'problem');
   await press(page.getByRole('button', { name: 'Explore the solution', exact: true }));
-  await expect(card(page).locator('.exploration__way')).toHaveCount(2, { timeout: 35_000 });
+  // The section-area family offers the rectangle formula, the triangle areas and a polygon partition.
+  await expect.poll(() => card(page).locator('.exploration__way').count(), { timeout: 35_000 }).toBeGreaterThanOrEqual(2);
 }
 /** Opens the first way when none is open, then presses its button. */
 async function advance(page: Page): Promise<void> {
@@ -117,13 +119,14 @@ test('reopens a freshly checked native selection and an independent active path,
   await complete(page);
   await reveal(page);
   await expect(walkthrough(page).getByTestId('walkthrough-answer').locator('.katex-mathml annotation')).toHaveText(/^S\s*=\s*25$/);
-  await press(walkthrough(page).getByRole('button', { name: 'Return to exploration', exact: true }));
+  await chooseWalkthroughAction(page, 'Return to exploration', { exact: true });
   await startOver(page);
   await expect(steps(page)).toHaveCount(0);
   await performFirst(page, 'fan');
   const prefix = await card(page).locator('.exploration__steps').textContent();
   const prefixSteps = await steps(page).count();
   await press(card(page).getByRole('button', { name: 'Back to the problem', exact: true }));
+  await openWorkPanel(page, 'problem');
   await press(page.getByRole('button', { name: 'Solution walkthrough', exact: true }));
   await expect(walkthrough(page).getByRole('button', { name: 'Hide answer', exact: true })).toBeVisible();
   await waitForStoredWork(page);
@@ -141,7 +144,7 @@ test('reopens a freshly checked native selection and an independent active path,
   await expect(walkthrough(page).getByRole('button', { name: 'Hide answer', exact: true })).toBeVisible({ timeout: 35_000 });
   await expect(walkthrough(page).locator('.step.is-current')).toHaveCount(1);
   await expect(walkthrough(page).getByTestId('walkthrough-answer').locator('.katex-mathml annotation')).toHaveText(/^S\s*=\s*25$/);
-  await press(walkthrough(page).getByRole('button', { name: 'Return to exploration', exact: true }));
+  await chooseWalkthroughAction(page, 'Return to exploration', { exact: true });
   await expect(steps(page)).toHaveCount(prefixSteps, { timeout: 35_000 });
   await expect(card(page).locator('.exploration__steps')).toHaveText(prefix!);
   await page.screenshot({ path: test.info().outputPath('native-restored-independent-prefix.png') });
@@ -160,9 +163,10 @@ test('cold recovery checks an ordinary selected walkthrough and native prefix be
 }) => {
   test.setTimeout(Math.max(test.info().timeout, 150_000));
   await prepare(page);
+  await openWorkPanel(page, 'problem');
   await press(page.getByRole('button', { name: 'Solution walkthrough', exact: true }));
   await reveal(page);
-  await press(walkthrough(page).getByRole('button', { name: 'Back to the problem', exact: true }));
+  await chooseWalkthroughAction(page, 'Back to the problem', { exact: true });
   await openExplorer(page);
   await performFirst(page, 'rectangle');
   const prefix = await card(page).locator('.exploration__steps').textContent();
@@ -178,6 +182,7 @@ test('cold recovery checks an ordinary selected walkthrough and native prefix be
   await expect(card(page).locator('.exploration__steps')).toHaveText(prefix!);
   await expect(card(page).locator('.exploration__pending')).toHaveCount(0);
   await press(card(page).getByRole('button', { name: 'Back to the problem', exact: true }));
+  await openWorkPanel(page, 'problem');
   await press(page.getByRole('button', { name: 'Solution walkthrough', exact: true }));
   await expect(walkthrough(page).getByRole('button', { name: 'Hide answer', exact: true })).toBeVisible();
   await expect(walkthrough(page).locator('.step.is-current')).toHaveCount(1);

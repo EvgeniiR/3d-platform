@@ -4,15 +4,16 @@ import { radSign } from '../../math/rad';
 import { lengthAnswer, rootValue, plainName } from '../../math/format';
 import { applicationId, factKey, immutable, stableKey } from '../claim/identity';
 import { replayAcyclicProgram, searchLimits } from '../claim/replay';
+import { valueFreeKey } from '../claim/valueFree';
 import { checkedProofQuality, proofSemanticSignature } from '../claim/proofQuality';
-import { buildRenderPlan } from '../claim/render';
+import { buildPublicationRenderPlan } from '../claim/render';
 import { auditPublishedSolution, retainedEvidence } from '../claim/presentationFinalize';
 import { INCREMENTAL_ANGLE_PLAN } from '../angles/incrementalCapability';
 import { activeCompetitionScope, withCompetitionScope } from '../claim/competitionScope';
 import type { TransferredCandidate } from '../claim/competition';
 import { presentPublicSolution } from '../publicPresentation';
 import { publicSolidAnswer } from '../solids/publish';
-import type { Application, ApplicationStore, Candidate, ReplayedProof, RuleBinding } from '../claim/types';
+import type { Application, ApplicationStore, Candidate, Claim, ReplayedProof, RuleBinding } from '../claim/types';
 import type { SemanticProofDiagnostics, Solution, SolveInput, SolveOutcome } from '../types';
 import { argumentIntentIdentity, parseArgumentIntent, validStoredBindingV2 } from './codec';
 import { restoredChoice, storedChoice } from './choices';
@@ -139,7 +140,8 @@ function checkedCandidate(
   }
   const rootApp = applications[intent.root.producer],
     rootClaim = rootApp?.outputs[intent.root.output];
-  if (!rootClaim || stableKey(outputRole(rootClaim)) !== stableKey(owner.goal)) throw new ArgumentSourceFailure('invalid', 'goal');
+  // The asked quantity, not the vertex order a rule happened to print it in: a tetrahedron's volume has no first vertex.
+  if (!rootClaim || valueFreeKey(rootClaim) !== valueFreeKey(owner.goal as Claim)) throw new ArgumentSourceFailure('invalid', 'goal');
   if (
     intent.profile === LEGACY_ARGUMENT_PROFILE &&
     intent.kind !== 'angle-planes' &&
@@ -211,7 +213,7 @@ function publish(
         : {}),
     },
     () => {
-      const plan = buildRenderPlan(owner.snapshot, proof, owner.rules, { policy: owner.renderPolicy });
+      const plan = buildPublicationRenderPlan(owner.snapshot, proof, owner.rules, owner.renderPolicy);
       return owner.publish(proof, plan);
     },
   );
@@ -276,9 +278,21 @@ export function reconstructArgument(kind: ArgumentKind, input: SolveInput, value
     return failure(error, operation);
   }
 }
-function selectedSolution(solution: Solution): Omit<Solution, 'routes'> {
+/**
+ * The solution as capture compares it: the selected route's text and numbers exactly, the drawing up to its order.
+ * A drawing lists its segments in the order of the proof's applications, whose ties are broken by snapshot-bound ids,
+ * and a flat view passes through whichever point of its plane comes first; neither is part of the argument.
+ */
+function selectedSolution(solution: Solution) {
   const { routes: _availability, ...selected } = solution;
-  return selected;
+  return {
+    ...selected,
+    steps: selected.steps.map((step) => ({
+      ...step,
+      cues: step.cues.map((cue) => stableKey(cue)).sort(),
+      ...(step.view?.trueShape ? { view: { ...step.view, plane: { name: step.view.plane.name, short: step.view.plane.short } } } : {}),
+    })),
+  };
 }
 export type CaptureArgumentResult =
   | {

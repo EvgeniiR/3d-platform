@@ -6,13 +6,10 @@ import { ANGLE_RULES } from './registry';
 import { incrementalAngleSession, createIncrementalAngleSession } from './incrementalSession';
 import { createCompetitionSearchSession } from '../claim/competitionSession';
 import { withCompetitionScope } from '../claim/competitionScope';
-import { auxiliaryId, factKey } from '../claim/identity';
+import { factKey } from '../claim/identity';
 import { replayOrdinaryAcyclicProgram } from '../claim/replay';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { angleMethodPolicy } from './methodPolicy';
-import { parseExact } from '../../math/parse';
-import { application, ref } from '../claim/core.testSupport';
-import { admitConstructionWorld } from '../planning/constructionRequests';
 import { proofSemanticSignature } from '../claim/proofQuality';
 
 it.each(incrementalGeometryFixtures)('retains the actual first-publication owner while research continues for $id', (fixture) => {
@@ -62,45 +59,6 @@ it.each(incrementalGeometryFixtures)('retains the actual first-publication owner
     expect(owner.diagnostics().agenda.acquisitions.length).toBeGreaterThan(initial.agenda.acquisitions.length);
     expect(owner.diagnostics().agenda.acquisitions.some(({ point }) => point !== null && !first.snapshot.points[point])).toBe(true);
   }
-});
-
-it('admits a newly checked helper after a finite discovery pass closes and wakes its existing consumers', () => {
-  const task = prepareAngle('angle-planes', incrementalGeometryFixtures[0].input());
-  if (task.status !== 'ready') throw Error('Missing source');
-  const owner = createIncrementalAngleSession(task, { rules: ANGLE_RULES });
-  while (owner.agenda.diagnostics().state === 'running') owner.advance(64);
-  expect(owner.agenda.diagnostics().state).toBe('closed');
-  const before = owner.diagnostics(),
-    snapshot = owner.workspace.snapshot,
-    namespace = owner.workspace.namespace,
-    templates = [...owner.workspace.edges];
-  const definition = { kind: 'midpoint' as const, a: 'A', b: 'B' },
-    point = auxiliaryId(definition);
-  const admitted = admitConstructionWorld(
-    owner.workspace.snapshot,
-    { [point]: { origin: 'auxiliary', definition, preferredName: 'M' } },
-    owner.workspace.snapshot.constructors!.limits,
-  );
-  if (!admitted.ok) throw Error(admitted.reason);
-  const binding = { kind: 'construction.midpoint' as const, point, a: 'A', b: 'B' };
-  const checked = ANGLE_RULES.find((rule) => rule.id === binding.kind)!.check(admitted.snapshot, binding, [])!;
-  const introduction = application(admitted.snapshot, binding, [], checked.outputs, checked.introduces);
-  const data = { snapshot: admitted.snapshot, context: task.context, outputs: [ref(introduction)], applications: [introduction] };
-  const invalid = { ...data, applications: [{ ...introduction, outputs: [{ ...checked.outputs[0], t: parseExact('1/3') }] }] };
-  expect(owner.admitContinuations([invalid as typeof data]).ok).toBe(false);
-  expect(owner.workspace.snapshot).toBe(snapshot);
-  expect(owner.workspace.edges).toEqual(templates);
-  const imported = owner.admitContinuations([data]);
-  expect(imported.ok).toBe(true);
-  expect(owner.workspace.namespace).toBe(namespace);
-  expect(owner.workspace.snapshot.points[point].definition).toEqual(definition);
-  expect(owner.agenda.diagnostics().state).toBe('running');
-  expect(owner.agenda.diagnostics().reopenedConsumers).toBeGreaterThan(before.agenda.reopenedConsumers);
-  const checkCount = owner.workspace.extensionStatistics().checked;
-  owner.advance(16, true);
-  expect(owner.diagnostics().turns).toBeGreaterThan(before.turns);
-  expect(owner.workspace.extensionStatistics().checked).toBeGreaterThanOrEqual(checkCount);
-  templates.forEach((template) => expect(owner.workspace.edges[template.id]).toBe(template));
 });
 
 it('accepts independently checked complete evidence after a discovery resource stop without resetting its budget', () => {

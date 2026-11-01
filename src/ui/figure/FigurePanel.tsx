@@ -15,7 +15,10 @@ import { tr } from '../../i18n/messages';
 import type { ReactNode } from 'react';
 import { selectionKey } from '../../app/selection';
 import type { FigurePanelProps, FigureRoute } from './types';
+import { ConstructionOperation } from './ConstructionOperation';
+import { ConstructionNavigator } from './ConstructionNavigator';
 import { ContextPanelHeader } from './panelParts';
+import { FigureSummary } from './FigureSummary';
 import { FigureOverview } from './FigureOverview';
 import { FigureEditor } from './FigureEditor';
 import { AddObjectPanel } from './AddObjectPanel';
@@ -57,58 +60,64 @@ const ROUTE_BACK_LABEL: Record<FigureRoute, string> = {
 export function FigurePanel(props: FigurePanelProps): ReactNode {
   const { selections, onSelect, route, onRoute: setRoute } = props;
   const selection = selections[0] ?? null;
-
-  // The selection overrides the route but does not replace it: «Назад» (Back) from the inspector
-  // names the place the object was selected from and returns exactly there.
-  if (selections.length > 1) {
-    return (
-      <SeveralObjectsInspector
-        {...props}
-        key={selections.map(selectionKey).join('+')}
-        selections={selections}
-        backLabel={ROUTE_BACK_LABEL[route]}
-        onBack={() => onSelect(null)}
-      />
-    );
-  }
-
-  if (selection) {
-    return (
-      <ObjectInspector
-        {...props}
-        key={selectionKey(selection)}
-        selection={selection}
-        backLabel={ROUTE_BACK_LABEL[route]}
-        onBack={() => onSelect(null)}
-      />
-    );
-  }
-
-  if (route === 'editor') {
-    return (
-      <div className="context-panel" data-figure-route="editor">
-        <ContextPanelHeader
-          title={tr('Редактор фигуры')}
-          backLabel={ROUTE_BACK_LABEL[PARENT_ROUTE.editor]}
-          onBack={() => setRoute('overview')}
-        />
-        <FigureEditor {...props} />
+  return (
+    <>
+      {selection || route !== 'overview' ? (
+        <div className="construction-figure-summary">
+          <FigureSummary
+            state={props.state}
+            faces={props.faces}
+            compact={selection !== null || route === 'add'}
+            onEdit={() => {
+              onSelect(null);
+              setRoute('editor');
+            }}
+          />
+        </div>
+      ) : null}
+      {props.collectingActionId ? <ConstructionOperation key={props.collectingActionId} {...props} /> : null}
+      <div hidden={selection !== null} inert={selection !== null}>
+        {route === 'editor' ? (
+          <div className="context-panel" data-figure-route="editor">
+            <ContextPanelHeader
+              title={tr('Редактор фигуры')}
+              backLabel={ROUTE_BACK_LABEL[PARENT_ROUTE.editor]}
+              onBack={() => setRoute('overview')}
+            />
+            <FigureEditor {...props} />
+          </div>
+        ) : route === 'add' ? (
+          <div className="context-panel" data-figure-route="add">
+            <ContextPanelHeader
+              title={tr('Добавить построение')}
+              backLabel={ROUTE_BACK_LABEL[PARENT_ROUTE.add]}
+              onBack={() => setRoute('overview')}
+            />
+            <AddObjectPanel {...props} />
+          </div>
+        ) : (
+          <FigureOverview {...props} />
+        )}
       </div>
-    );
-  }
-
-  if (route === 'add') {
-    return (
-      <div className="context-panel" data-figure-route="add">
-        <ContextPanelHeader
-          title={tr('Добавить построение')}
-          backLabel={ROUTE_BACK_LABEL[PARENT_ROUTE.add]}
-          onBack={() => setRoute('overview')}
+      {selections.length > 1 ? (
+        <SeveralObjectsInspector
+          {...props}
+          key={selections.map(selectionKey).join('+')}
+          selections={selections}
+          backLabel={ROUTE_BACK_LABEL[route]}
+          onBack={() => onSelect(null)}
+          navigation={<ConstructionNavigator {...props} />}
         />
-        <AddObjectPanel {...props} />
-      </div>
-    );
-  }
-
-  return <FigureOverview {...props} />;
+      ) : selection ? (
+        <ObjectInspector
+          {...props}
+          key={selectionKey(selection)}
+          selection={selection}
+          backLabel={ROUTE_BACK_LABEL[route]}
+          onBack={() => onSelect(null)}
+          navigation={<ConstructionNavigator {...props} />}
+        />
+      ) : null}
+    </>
+  );
 }

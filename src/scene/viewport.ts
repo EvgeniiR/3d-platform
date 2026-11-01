@@ -33,6 +33,7 @@ import { SceneGroups } from './groups';
 import { Highlights, selectionKey } from './highlights';
 import { PointerController, MOUSE_ROTATE_SPEED, type PointerCallbacks } from './pointerController';
 import { ScenePicker } from './picker';
+import { findPracticeSpot, type PracticeScreenPoint } from './practiceSpot';
 import { PreviewGhost } from './previewGhost';
 import { fanGeometry, solidMesh, solidPickerMesh, toTriple } from './meshes';
 import { LabelLayer } from './labelLayer';
@@ -93,6 +94,8 @@ export class Viewport {
   private lineFrame: ContinuationFrame = { centre: [0, 0, 0], radius: 1 };
   private practiceTarget: PracticeTarget | null = null;
   private practiceMarker: HTMLDivElement | null = null;
+  private practiceSpotCache: { key: string; point: PracticeScreenPoint | null } | null = null;
+  private pickRevision = 0;
   private readonly kit = new LineKit(() => ({
     drawScale: this.drawScale,
     unit: this.unit,
@@ -772,6 +775,7 @@ export class Viewport {
   }
 
   private rebuildFigure(): void {
+    this.pickRevision++;
     this.clear(this.groups.faces);
     this.clear(this.groups.sectionFill);
     this.clear(this.groups.edges);
@@ -804,8 +808,7 @@ export class Viewport {
     }
 
     // A polyhedron on points is drawn as a body: translucent faces in `groups.faces`, so that
-    // "Fill surfaces" and folding treat them like the figure's. The pickers are one region per
-    // face that selects the whole object; `picker.ts` lets them in only while the fill is shown.
+    // "Fill surfaces" and folding treat them like the figure's. The pickers retain each face and its owner; `picker.ts` lets them in only while the fill is shown.
     for (const polyhedron of this.figure.polyhedra) {
       for (const face of polyhedron.faces) {
         if (face.corners.length < 3) continue;
@@ -825,7 +828,7 @@ export class Viewport {
           ),
         );
         const area = new THREE.Mesh(geometry.clone(), new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }));
-        area.userData = { kind: 'polyhedron', id: polyhedron.id };
+        area.userData = { kind: 'polyhedron', id: polyhedron.id, ids: [...face.ids] };
         this.groups.pick.add(area);
       }
     }
@@ -1088,8 +1091,8 @@ export class Viewport {
     }
     const asked = this.practiceTarget;
     if (asked?.kind === 'point') add(asked.id, PALETTE.practice, 0.55, 4, 1.6, this.pointer.coarse);
-    // A lesson step that waits for a line lights the whole line: a teacher aims at the
-    // line itself, and the ring over its middle only says where the press is easiest.
+    // The whole line identifies the object; a ring is added only where the picker
+    // verifies a press. Named selection stays available when no location is verified.
     if (asked?.kind === 'line') {
       const from = this.positionOf(asked.a);
       const to = this.positionOf(asked.b);
@@ -1171,48 +1174,61 @@ export class Viewport {
     return point ? new THREE.Vector3(...point.xyz) : null;
   }
 
-  /**
-   * Where on a line the lesson's ring goes.
-   *
-   * The middle is the natural place and it is the wrong one wherever something else is
-   * drawn over it: at the lesson's own camera the middle of AM lands on the vertex D, and
-   * a press there is answered by the vertex — a point takes a press whatever else was
-   * asked for. A ring that cannot be pressed is worse than no ring, so the mark
-   * asks the picker itself and takes the first place along the line where a press would
-   * reach that line. The places tried run outwards from the middle, so it moves as little
-   * as it has to; with none of them free the middle stands, and the press is refused in
-   * words like any other miss.
-   */
-  private practiceSpot(target: PracticeTarget): THREE.Vector3 | null {
-    if (target.kind === 'point') return this.positionOf(target.id);
-    const from = this.positionOf(target.a);
-    const to = this.positionOf(target.b);
-    if (!from || !to) return null;
-    const middle = from.clone().lerp(to, 0.5);
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    const size = this.renderer.getSize(new THREE.Vector2());
+  /** A ring promises a real ordinary press, including the pointer's current priority. */
+  private practiceSpot(target: PracticeTarget): PracticeScreenPoint | null {
     const view = this.rig.view();
-    for (const share of [0.5, 0.38, 0.62, 0.26, 0.74, 0.16, 0.84]) {
-      const at = from.clone().lerp(to, share);
-      const projected = at.clone().project(view);
-      if (projected.z < -1 || projected.z > 1) continue;
-      const hit = this.picker.pick(
-        {
-          clientX: rect.left + ((projected.x + 1) * size.x) / 2,
-          clientY: rect.top + ((1 - projected.y) * size.y) / 2,
-          // The ring is placed for the hand that will press it: a finger carries a wider
-          // zone than a pointer, and a place free for one of them is not free for the other.
-          pointerType: this.pointer.coarse ? 'touch' : 'mouse',
-        },
-        this.pointer.pickOrder,
-      );
-      if (
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const screen = (world: THREE.Vector3): PracticeScreenPoint | null => {
+      const at = world.project(view);
+      return at.z < -1 || at.z > 1 ? null : [((at.x + 1) * rect.width) / 2, ((1 - at.y) * rect.height) / 2];
+    };
+    if (target.kind === 'point') {
+      const point = this.positionOf(target.id);
+      return point ? screen(point) : null;
+    }
+    const canvas = this.renderer.domElement;
+    const accepts = (at: PracticeScreenPoint): boolean => {
+      const clientX = rect.left + at[0];
+      const clientY = rect.top + at[1];
+      // The canvas, rather than a drawer or an overlay button, receives this press.
+      if (document.elementFromPoint(clientX, clientY) !== canvas) return false;
+      const hit = this.picker.pick({ clientX, clientY, pointerType: this.pointer.coarse ? 'touch' : 'mouse' }, this.pointer.pickOrder);
+      return (
         hit?.kind === 'segment' &&
         ((hit.pointIds[0] === target.a && hit.pointIds[1] === target.b) || (hit.pointIds[0] === target.b && hit.pointIds[1] === target.a))
-      )
-        return at;
+      );
+    };
+    const key = [
+      practiceKey(target),
+      this.pickRevision,
+      rect.left,
+      rect.top,
+      rect.width,
+      rect.height,
+      this.pointer.coarse,
+      this.pointer.pickOrder.join(','),
+      this.foldLayer.active,
+      this.flags.faces,
+      ...view.matrixWorld.elements,
+      ...view.projectionMatrix.elements,
+    ].join('|');
+    if (this.practiceSpotCache?.key === key) {
+      const cached = this.practiceSpotCache.point;
+      // An overlay may move without moving the camera. Never leave its cached ring active.
+      return cached && accepts(cached) ? cached : null;
     }
-    return middle;
+    let point: PracticeScreenPoint | null = null;
+    for (const segment of this.figure.segments) {
+      if (!((segment.aId === target.a && segment.bId === target.b) || (segment.bId === target.a && segment.aId === target.b))) continue;
+      const span = this.picker.segmentSpans.find((candidate) => candidate.id === segment.id);
+      if (!span) continue;
+      const from = screen(new THREE.Vector3(...span.a));
+      const to = screen(new THREE.Vector3(...span.b));
+      if (from && to) point = findPracticeSpot(from, to, rect.width, rect.height, accepts);
+      if (point) break;
+    }
+    this.practiceSpotCache = { key, point };
+    return point;
   }
 
   /** How much world a screen radius takes at the distance of this point. */
@@ -1285,6 +1301,9 @@ export class Viewport {
    */
   invalidate(): void {
     this.needsRender = true;
+    // Public scene updates and React commits include layout/overlay changes, even
+    // when they leave the camera alone. A new receiving area gets a fresh search.
+    this.practiceSpotCache = null;
   }
 
   /**
@@ -1337,13 +1356,11 @@ export class Viewport {
     this.labels.layout();
     if (this.practiceMarker && this.practiceTarget) {
       const asked = this.practiceTarget;
-      const world = this.practiceSpot(asked);
-      const at = world?.clone().project(view);
-      const size = this.renderer.getSize(new THREE.Vector2());
-      this.practiceMarker.hidden = !at || at.z < -1 || at.z > 1;
+      const at = this.practiceSpot(asked);
+      this.practiceMarker.hidden = !at;
       if (at) {
-        this.practiceMarker.style.left = `${((at.x + 1) * size.x) / 2}px`;
-        this.practiceMarker.style.top = `${((1 - at.y) * size.y) / 2}px`;
+        this.practiceMarker.style.left = `${at[0]}px`;
+        this.practiceMarker.style.top = `${at[1]}px`;
         this.practiceMarker.dataset.point = practiceKey(asked);
       }
     }

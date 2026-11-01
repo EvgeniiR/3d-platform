@@ -56,7 +56,7 @@ export function drawerCover(element: Element | null): SideCover {
 const CAPTION_AIR = 12;
 
 /**
- * What covers the figure's canvas: the open drawers, and the step caption of the folded walkthrough
+ * What covers a drawing's canvas: the open drawers, and the step caption of the folded walkthrough
  * standing over its bottom edge. The caption is a layer that takes no presses
  * (`.step-caption`), so it is not an inset of the workspace; it is read where it stands, and
  * only the part that overlaps this canvas counts — a caption centred over both drawings
@@ -68,7 +68,15 @@ export function sceneCover(element: Element | null): SideCover {
   if (!element || !caption) return sides;
   const box = element.getBoundingClientRect();
   const over = caption.getBoundingClientRect();
-  if (over.width <= 0 || over.height <= 0 || over.right <= box.left || over.left >= box.right) return sides;
+  if (
+    over.width <= 0 ||
+    over.height <= 0 ||
+    over.right <= box.left ||
+    over.left >= box.right ||
+    over.bottom <= box.top ||
+    over.top >= box.bottom
+  )
+    return sides;
   const bottom = Math.min(box.height, Math.max(0, box.bottom - over.top + CAPTION_AIR));
   return bottom > 0 ? { ...sides, bottom } : sides;
 }

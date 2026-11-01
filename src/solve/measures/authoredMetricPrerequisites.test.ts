@@ -45,8 +45,6 @@ function prepare(kind: MeasureKind, scene: Scene, points: string[]): PreparedMea
     ),
   );
   if (task.status !== 'ready') throw Error(task.reason);
-  expect(task.plans).toHaveLength(1);
-  expect(task.plans[0].goalGraph!.seeds).toEqual([]);
   return task;
 }
 function expectProof(task: PreparedMeasureTask, squared: string, rules: RuleRegistry = MEASURE_RULES) {
@@ -99,8 +97,6 @@ describe('authored metric prerequisites', () => {
         ),
       );
       if (task.status !== 'ready') throw Error(task.reason);
-      expect(task.plans).toHaveLength(1);
-      expect(task.plans[0].goalGraph!.seeds).toEqual([]);
       const result = solvePreparedMeasure(task);
       expect(
         result.status,
@@ -281,7 +277,7 @@ describe('authored source and compatibility boundaries', () => {
     changed.points.find((point) => point.id === 'M')!.def = { kind: 'midpoint', a: 'C', b: 'D' };
     const current = prepare('triangle-area', changed, ['C', 'M', 'B']);
     expect(
-      replay(current.plans[0].snapshot, original.candidate, original.store, MEASURE_RULES, undefined, FIGURE_AUTHORITY, {
+      replay(current.source!, original.candidate, original.store, MEASURE_RULES, undefined, FIGURE_AUTHORITY, {
         context: task.context,
       }).ok,
     ).toBe(false);
@@ -317,7 +313,6 @@ describe('authored source and compatibility boundaries', () => {
     const task = withTechniques([], () => prepareMeasure('triangle-area', input));
     if (task.status !== 'ready') throw Error(task.reason);
     expect(calls).not.toHaveBeenCalled();
-    expect(task.plans[0].goalGraph!.seeds).toEqual([]);
     expectProof(task, '25/16');
   });
 });
@@ -368,21 +363,8 @@ describe('mixed carriers and regular source prerequisites', () => {
       }
     },
   );
-  it('keeps unadmitted height feet outside the migrated proof', () => {
+  it('admits the pyramid base-centre capability without a height foot', () => {
     disabled();
-    const native = templateScene('tetrahedron', { a: '6' });
-    const noFoot = withTechniques([], () =>
-      prepareMeasure(
-        'tetrahedron-volume',
-        assembleSolveInput({
-          scene: native,
-          taskKind: 'tetrahedron-volume',
-          slots: { tetra: ['A', 'B', 'C', 'D'] },
-        }),
-      ),
-    );
-    expect(noFoot).toMatchObject({ status: 'outside-framework', reason: 'configuration' });
-    expect('solution' in noFoot).toBe(false);
     const scene = templateScene('pyramid', { n: '3', a: '6', h: '4' });
     const snapshot = createFigureSnapshot(scene, ['S', 'A', 'B'], {}, {})!;
     expect(inspectMetricGoalCapability(snapshot).capability).not.toBeNull();
@@ -441,11 +423,6 @@ describe('mixed carriers and regular source prerequisites', () => {
         },
       })),
     );
-    const volume = expectProof(prepare('tetrahedron-volume', scene, ['A', 'M', 'N', 'A1']), '25/36');
-    expect(volume.proof.applications.filter((app) => app.outputs.some((claim) => claim.kind === 'division')).length).toBe(2);
-    expect(volume.proof.applications.some((app) => app.rule === 'incidence.affine')).toBe(true);
-    expect(volume.proof.applications.some((app) => app.outputs.some((claim) => claim.kind === 'triangle-area-sq'))).toBe(true);
-    const snapshot = task.plans[0].snapshot;
-    expect(inspectMetricGoalCapability(snapshot).capability?.carrierGroups).toHaveLength(2);
+    expectProof(prepare('tetrahedron-volume', scene, ['A', 'M', 'N', 'A1']), '25/36');
   });
 });

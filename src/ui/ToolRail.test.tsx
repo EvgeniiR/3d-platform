@@ -37,7 +37,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-async function renderRail(view: CenterView, state: RailState): Promise<HTMLElement> {
+async function renderRail(view: CenterView, state: RailState, onToggleFold: () => void = () => undefined): Promise<HTMLElement> {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   if (root) act(() => root!.unmount());
   container?.remove();
@@ -51,7 +51,7 @@ async function renderRail(view: CenterView, state: RailState): Promise<HTMLEleme
         mode="select"
         onModeChange={() => undefined}
         folded={state.folded}
-        onToggleFold={() => undefined}
+        onToggleFold={onToggleFold}
         foldAvailable={state.foldAvailable}
         moveDisabled={state.moveDisabled}
       />,
@@ -138,4 +138,30 @@ describe('ToolRail in the walkthrough', () => {
       expect(railButtons(host).length, view).toBe(toolOrderFor(view).length);
     }
   });
+});
+
+describe('canonical fold availability', () => {
+  for (const view of ['figure', 'net'] as const) {
+    it(`offers the same fold command in ${view}, only when the visible figure can unfold`, async () => {
+      for (const foldAvailable of [false, true]) {
+        for (const folded of [false, true]) {
+          let calls = 0;
+          const host = await renderRail(view, { folded, foldAvailable, moveDisabled: false }, () => {
+            calls += 1;
+          });
+          const label = folded ? 'Сложить фигуру обратно' : 'Разложить фигуру на плоскость';
+          const command = railButtons(host).find((button) => accessibleName(button) === label);
+          if (foldAvailable) {
+            expect(command, `${view}/${folded}`).toBeDefined();
+            expect(command!.getAttribute('aria-pressed')).toBe(String(folded));
+            await act(async () => command!.click());
+            expect(calls).toBe(1);
+          } else {
+            expect(command).toBeUndefined();
+            expect(calls).toBe(0);
+          }
+        }
+      }
+    });
+  }
 });

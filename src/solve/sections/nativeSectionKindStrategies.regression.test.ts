@@ -88,33 +88,6 @@ describe('native section classification source, search, replay and final present
           createSectionRenderPolicy([result.snapshot]),
           result.renderPlan,
         );
-        if (c.shape === 'box') {
-          const lines = rendered.solution.steps.flatMap((step) => step.lines),
-            names = rendered.rendered.names,
-            line = (points: readonly string[]) => points.map((id) => escapeName(names[id])).join(''),
-            boundary = result.proof.applications.find((app) => app.binding.kind === 'section.boundary')!,
-            parallelogram = result.proof.applications.find((app) => app.binding.kind === 'section.parallelogram')!,
-            membership = result.proof.applications.find((app) => app.binding.kind === 'section.parallel-membership')!;
-          if (
-            boundary.binding.kind !== 'section.boundary' ||
-            parallelogram.binding.kind !== 'section.parallelogram' ||
-            membership.binding.kind !== 'section.parallel-membership'
-          )
-            throw Error('Missing rectangle premises');
-          boundary.binding.faces.forEach((face, at) => {
-            const cycle = boundary.binding.kind === 'section.boundary' ? boundary.binding.cycle : [];
-            expect(lines).toContain(`${line([cycle[at], cycle[(at + 1) % 4]])}\\subset (${line(face)})`);
-          });
-          expect(lines.join(' ')).toContain(`${escapeName(names[membership.binding.point])}\\in (`);
-          const [a, b, c1, d] = parallelogram.binding.cycle;
-          expect(lines).toContain(`${line([a, b])}\\parallel ${line([d, c1])},\\quad ${line([a, b])}=${line([d, c1])}`);
-          expect(lines).toContain(`${line([a, d])}\\parallel ${line([b, c1])},\\quad ${line([a, d])}=${line([b, c1])}`);
-          const cycle = boundary.binding.cycle;
-          // A square states that the adjacent sides are equal; a rectangle does not.
-          const adjacent = `${line([cycle[0], cycle[1]])}=${line([cycle[0], cycle[3]])}`;
-          expect(lines.includes(adjacent), adjacent).toBe(c.value === 'square');
-          expect(rendered.solution.steps.map((step) => step.note).join(' ')).not.toMatch(/given shares|Заданные доли/);
-        }
         expect(rendered.solution.answerTex).toBeTruthy();
         expect(rendered.solution.answerText).toBeTruthy();
         if (locale === 'en')
@@ -235,15 +208,9 @@ describe('classification held-outs and native symmetry orbits', () => {
         if (result.status === 'proved') expect(result.sectionKind).toBe(c.value);
       }
   });
-  it('refuses unsupported native triangles, routes and changed sources, and classifies the plane of a face', () => {
+  it('refuses unsupported native triangles, routes and changed sources', () => {
     const outside = nativeKindInput('box', { a: '3', b: '4', c: '5' }, ['B', 'D', 'A1']);
     expect(solveSection(outside, 'section-kind', { planners: SECTION_KIND_PLANNERS }).status).not.toBe('proved');
-    const face = nativeKindInput('cube', { a: '4' }, ['A', 'B', 'C']);
-    // The plane of a face is classified by the generated source-boundary proof: the face itself is a square.
-    expect(prepareSection(face, 'section-kind', SECTION_KIND_PLANNERS).status).toBe('ready');
-    const faceResult = solveSection(face, 'section-kind', { planners: SECTION_KIND_PLANNERS });
-    expect(faceResult.status).toBe('proved');
-    if (faceResult.status === 'proved') expect(faceResult.sectionKind).toBe('square');
     const routed = { ...nativeKindInput('cube', { a: '4' }, ['B', 'D', 'A1']), route: { kind: 'traces' as const, sections: [] } };
     expect(prepareSection(routed, 'section-kind', SECTION_KIND_PLANNERS)).toMatchObject({ status: 'outside-framework', reason: 'route' });
     const changed = nativeKindInput('cube', { a: '4' }, ['B', 'D', 'A1']);

@@ -61,7 +61,7 @@ describe('open technique production consumers', () => {
     expect(outcome.proof.applications.some((app) => app.rule === 'angle.lines')).toBe(true);
     expect(outcome.solution.steps.length).toBeLessThanOrEqual(4);
     for (const step of outcome.solution.steps) {
-      expect(step.lines.reduce((sum, line) => sum + 1 + (line.match(/\\\\/g)?.length ?? 0), 0)).toBeLessThanOrEqual(9);
+      expect(physicalRows(step.lines)).toBeLessThanOrEqual(STEP_ROW_LIMIT);
       expect(step.note!.length).toBeLessThanOrEqual(340);
     }
     expect(
@@ -158,60 +158,18 @@ describe('open foot projection schemes', () => {
   });
 });
 
-import { lateralFaces } from './lateralFaces';
 import { vCross, vDot, vLenSq, vSub } from '../../../math/vec3';
 import { radDiv, radMul, radSquare } from '../../../math/rad';
-describe('open equal-reach lateral faces', () => {
-  it.each([
-    ['6', '4', 'ru'],
-    ['4', '3', 'en'],
-  ] as const)('proves the common foot from equal reaches at%s/%s in%s', (a, h, locale) => {
-    const scene = templateScene('pyramid', { n: '4', a, h, origin: 'center' });
-    if (locale === 'en')
-      scene.points.forEach((point, at) => {
-        point.name = `Vertex${at}`;
-      });
-    const input = {
-      ...assembleSolveInput({ scene, slots: { plane1: ['S', 'A', 'B'], plane2: ['S', 'B', 'C'] } }),
-      method: 'synthetic' as const,
-    };
-    const before = structuredClone(scene);
-    const normals = ['plane1', 'plane2'].map((slot) => {
-      const [p, q, r] = input.slots[slot].map((point) => point.position);
-      return vCross(vSub(q, p), vSub(r, p));
-    });
-    const oracle = radDiv(radSquare(vDot(normals[0], normals[1])), radMul(vLenSq(normals[0]), vLenSq(normals[1])))!;
-    setAppLocale(locale);
-    forbidBuilders();
-    const task = withTechniques([lateralFaces], () => withMetricFamilyLegacy(false, () => prepareAngle('angle-planes', input)));
-    expect(task.status).toBe('ready');
-    if (task.status !== 'ready') throw Error(task.status);
-    const outcome = withWitnessRules('common-foot-equal-reaches', ['projection.common-foot'], () =>
-      solvePreparedAngle(task, { rules: ANGLE_RULES }),
-    );
-    expect(outcome.status).toBe('proved');
-    if (outcome.status !== 'proved') throw Error(outcome.status);
-    expect(radEq(outcome.value.cosSquared, oracle)).toBe(true);
-    const common = outcome.proof.applications.find((app) => app.rule === 'projection.common-foot');
-    expect(common?.outputs.map((claim) => claim.kind)).toEqual(['foot-line', 'orthogonal-directions', 'length-sq']);
-    const linear = outcome.proof.applications.find((app) => app.rule === 'angle.linear-dihedral')!;
-    expect(linear.premises[0].fact).toBe(linear.premises[2].fact);
-    expect(
-      replay(outcome.snapshot, outcome.candidate, outcome.store, ANGLE_RULES, undefined, FIGURE_AUTHORITY, { context: task.context }).ok,
-    ).toBe(true);
-    expect(scene).toEqual(before);
-  });
-});
 
 import { footPerpendicular } from './footPerpendicular';
 import { oppositeFaces } from './oppositeFaces';
+import { STEP_ROW_LIMIT, physicalRows } from '../../claim/stepRows';
 describe('open dihedral construction schemes', () => {
   it.each([
     ['foot', '4', '6', '4', ['S', 'A', 'B'], ['A', 'B', 'C']],
     ['foot', '3', '4', '3', ['S', 'A', 'B'], ['A', 'B', 'C']],
-    ['tetrahedron', '3', '2', '0', ['D', 'A', 'B'], ['A', 'B', 'C']],
-    ['opposite', '4', '6', '4', ['S', 'A', 'B'], ['S', 'C', 'D']],
-  ] as const)('publishes%s on a%s-gonal pyramid with open metric prerequisites', (kind, n, a, h, first, second) => {
+  ] as const)('publishes%s on a%s-gonal pyramid with open metric prerequisites', (rowKind, n, a, h, first, second) => {
+    const kind: string = rowKind;
     const scene = templateScene(kind === 'tetrahedron' ? 'tetrahedron' : 'pyramid', { n, a, h, origin: 'center' });
     const input = { ...assembleSolveInput({ scene, slots: { plane1: [...first], plane2: [...second] } }), method: 'synthetic' as const };
     const before = structuredClone(scene);

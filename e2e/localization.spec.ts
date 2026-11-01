@@ -1,6 +1,22 @@
+import {
+  chooseMethod,
+  openMethodChoice,
+  closeMore,
+  languageSelect,
+  nextFrames,
+  openFigureRoute,
+  openMore,
+  openStatementEditor,
+  openStep,
+  openTaskField,
+  openWorkPanel,
+  readDraft,
+  stepRows,
+  useCoarsePointer,
+  waitForSavedDraft,
+} from './helpers';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { closeMore, languageSelect, nextFrames, openStep, readDraft, stepRows, useCoarsePointer, waitForSavedDraft } from './helpers';
 import english from '../src/i18n/en.json' with { type: 'json' };
 
 test.use({ locale: 'en-GB' });
@@ -16,6 +32,7 @@ async function openEnglish(page: Page) {
   const welcome = page.getByRole('dialog', { name: t('Знакомство с площадкой'), exact: true });
   if (await welcome.isVisible()) await welcome.getByRole('button', { name: t('Пропустить'), exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await openWorkPanel(page, 'problem');
 }
 async function settled(page: Page) {
   await expect(page.getByLabel(/^(Language|Язык)$/)).toBeEnabled();
@@ -54,12 +71,14 @@ test('opens directly in English, including help and built-in problems, and resum
   await expect(library.locator('.library-item').first()).toBeVisible();
   await library.locator('.library-item').first().click();
   await expect(library.locator('.school-task-preview')).not.toContainText(/[А-Яа-яЁё]/);
-  await library.getByRole('button', { name: t('Открыть задачу'), exact: true }).click();
+  await library.getByRole('button', { name: t('Открыть копию'), exact: true }).click();
+  await openWorkPanel(page, 'problem');
   await settled(page);
   expect((await draftDocument(page)).statement.mode).toBe('generated');
   await page.reload();
   await expect(page.locator('.viewport canvas')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await openWorkPanel(page, 'problem');
   await expect(page.locator('.statement-editor__surface')).not.toContainText(/[А-Яа-яЁё]/);
   await page.getByRole('button', { name: t('Разбор решения'), exact: true }).click();
   await expect(page.locator('.solution__question')).toBeVisible();
@@ -71,23 +90,20 @@ test('opens directly in English, including help and built-in problems, and resum
 async function openEnglishTask(page: Page, ru: string): Promise<void> {
   await page.getByRole('button', { name: t('Библиотека'), exact: true }).click();
   const library = page.locator('.tasks-workspace');
-  await library.getByRole('button', { name: new RegExp(t('Все задачи')) }).click();
+  await library.getByRole('tab', { name: t('Задачник'), exact: true }).click();
+  await library.getByRole('button', { name: t('Готовые задачи'), exact: true }).click();
   const title = t(ru);
   await library.getByLabel(t('Поиск по задачнику')).fill(title);
   await library.locator('.library-item').filter({ hasText: title }).click();
-  await library.getByRole('button', { name: t('Открыть задачу'), exact: true }).click();
+  await library.getByRole('button', { name: t('Открыть копию'), exact: true }).click();
+  await openWorkPanel(page, 'problem');
 }
 
 test('the English coordinate method proves the intersection of a prism face diagonals', async ({ page }) => {
   await openEnglish(page);
   await openEnglishTask(page, 'Призма: диагонали боковой грани');
-  // The geometric argument does not answer this kind, so the coordinate one is chosen in the list.
-  await page.getByRole('button', { name: /^(Сменить|Change)/ }).click();
-  await page
-    .locator('.method-option')
-    .filter({ has: page.locator('input[value="coordinate"]') })
-    .locator('input')
-    .click();
+  // The geometric argument does not answer this kind, so choose coordinates from the visible authoring list.
+  await chooseMethod(page, 'coordinate');
   await page.getByRole('button', { name: t('Разбор решения'), exact: true }).click();
   await expect(page.locator('.solution__question')).toBeVisible();
   await page.getByRole('button', { name: t('Показать все шаги'), exact: true }).click();
@@ -111,7 +127,8 @@ test('the English problem library recognizes rectangular prism as a synonym for 
   await openEnglish(page);
   await page.getByRole('button', { name: t('Библиотека'), exact: true }).click();
   const library = page.locator('.tasks-workspace');
-  await library.getByRole('button', { name: new RegExp(t('Все задачи')) }).click();
+  await library.getByRole('tab', { name: t('Задачник'), exact: true }).click();
+  await library.getByRole('button', { name: t('Готовые задачи'), exact: true }).click();
   const search = library.getByLabel(t('Поиск по задачнику'));
   const results = library.locator('.library-item');
   await search.fill('cuboid');
@@ -122,7 +139,8 @@ test('the English problem library recognizes rectangular prism as a synonym for 
   await expect.poll(() => results.allTextContents()).toEqual(titles);
   await results.first().click();
   await expect(library.locator('.school-task-preview')).toContainText(/cuboid|rectangular prism/i);
-  await library.getByRole('button', { name: t('Открыть задачу'), exact: true }).click();
+  await library.getByRole('button', { name: t('Открыть копию'), exact: true }).click();
+  await openWorkPanel(page, 'problem');
   await expect(page.locator('.statement-editor__surface')).toContainText(/cuboid|rectangular prism/i);
   await page.getByRole('button', { name: t('Разбор решения'), exact: true }).click();
   await expect(page.locator('.solution__question')).toBeVisible();
@@ -137,13 +155,15 @@ for (const locale of ['ru', 'en'] as const) {
     if (await welcome.isVisible()) await welcome.getByRole('button', { name: label('Пропустить'), exact: true }).click();
     await page.getByRole('button', { name: label('Библиотека'), exact: true }).click();
     const library = page.locator('.tasks-workspace');
-    await library.getByRole('button', { name: new RegExp(label('Все задачи')) }).click();
+    await library.getByRole('tab', { name: label('Задачник'), exact: true }).click();
+    await library.getByRole('button', { name: label('Готовые задачи'), exact: true }).click();
     await library.getByLabel(label('Поиск по задачнику')).fill(label(title));
     await library
       .locator('.library-item')
       .filter({ hasText: label(title) })
       .click();
-    await library.getByRole('button', { name: label('Открыть задачу'), exact: true }).click();
+    await library.getByRole('button', { name: label('Открыть копию'), exact: true }).click();
+    await openWorkPanel(page, 'problem');
   }
 
   test(`given cylinder dimensions lead directly to its volume formula in ${locale}`, async ({ page }) => {
@@ -166,9 +186,9 @@ for (const locale of ['ru', 'en'] as const) {
     await page.setViewportSize({ width: 1920, height: 1080 });
     await useCoarsePointer(page);
     await openLocalizedProblem(page, 'Куб: сечение плоскостью BDA₁');
-    // What each method does is a line of its own row in the list behind «Change».
-    await page.getByRole('button', { name: /^(Сменить|Change)/ }).click();
-    const row = page.locator('.method-option').filter({ has: page.locator('input[value="traces"]') });
+    // The explicit method chooser explains the mathematical scope before solving.
+    await openMethodChoice(page);
+    const row = page.locator('.method-option:visible').filter({ has: page.locator('input[value="traces"]') });
     const description = row.locator('.method-option__copy small').first();
     await expect(description).toHaveText(locale === 'en' ? /^We build the section by traces/ : /^Сечение строим по следам/);
     // The area comes from plane-geometry formulas, and only without them from the found vertices' coordinates.
@@ -177,6 +197,7 @@ for (const locale of ['ru', 'en'] as const) {
         ? /by plane-geometry formulas or, where none applies, from the coordinates of the vertices found/
         : /по формулам планиметрии или, если их нет, по координатам найденных вершин/,
     );
+    await description.scrollIntoViewIfNeeded();
     // The start of the explanation must be readable above the fixed Solve strip on a board,
     // even when the rest of it continues below the fold.
     await expect
@@ -204,10 +225,13 @@ for (const locale of ['ru', 'en'] as const) {
 
 test('manual language choice preserves authored text, exact geometry and local undo history', async ({ page }) => {
   await openEnglish(page);
-  await page.getByRole('button', { name: t('Изменить фигуру'), exact: true }).click();
+  await openFigureRoute(page, 'editor');
   await page.getByLabel(t('Длина ребра'), { exact: true }).fill('6');
-  await page.getByRole('button', { name: new RegExp(t('К обзору')) }).click();
+  await page.getByRole('combobox', { name: t('Единица длины'), exact: true }).selectOption('unit:cm');
+  await openFigureRoute(page, 'overview');
   await page.getByLabel(t('Название задачи')).fill('Мой урок / My lesson');
+  await openStatementEditor(page);
+  await page.locator('.statement-text-options summary').click();
   await page.getByRole('button', { name: t('Обычный текст'), exact: true }).click();
   await page
     .getByRole('dialog')
@@ -223,18 +247,24 @@ test('manual language choice preserves authored text, exact geometry and local u
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
   await expect(page.locator('.viewport canvas')).toBeVisible();
   await expect(page.getByLabel('Название задачи')).toHaveValue('Мой урок / My lesson');
+  await openStatementEditor(page);
   await expect(page.getByLabel('Обычный текст условия')).toHaveValue(text);
   const reopened = await draftDocument(page);
   expect(reopened.scene).toEqual(original.scene);
+  expect(reopened.scale).toEqual({ kind: 'unit', unit: 'cm' });
+  expect(reopened.scale).toEqual(original.scale);
   expect(reopened.statement).toEqual(original.statement);
   expect(reopened.documentId).toBe(original.documentId);
   await page.getByRole('button', { name: 'Отменить', exact: true }).click();
+  await openStatementEditor(page);
   await expect(page.getByLabel('Обычный текст условия')).toHaveValue(previousText);
   await page.getByRole('button', { name: 'Вернуть', exact: true }).click();
+  await openStatementEditor(page);
   await expect(page.getByLabel('Обычный текст условия')).toHaveValue(text);
   await settled(page);
   await (await languageSelect(page)).selectOption('en');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await openStatementEditor(page);
   await expect(page.getByLabel(t('Обычный текст условия'))).toHaveValue(text);
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
@@ -262,25 +292,33 @@ test('English controls remain visible and usable across desktop and whiteboard w
     await page.setViewportSize({ width, height: 1080 });
     await nextFrames(page);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    // The language lives under «More» on every width; the bar itself keeps help in reach.
+    // Language and Help remain reachable through the visible top bar and its compact disclosure.
     await expect(page.getByRole('button', { name: t('Ещё'), exact: true })).toBeInViewport();
     const language = await languageSelect(page);
     await expect(language).toBeInViewport();
     const box = await language.boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(40);
     await closeMore(page);
-    await expect(page.getByRole('button', { name: t('Справка'), exact: true })).toBeInViewport();
+    const help = page.getByRole('button', { name: t('Справка'), exact: true });
+    if (!(await help.isVisible())) await openMore(page);
+    await expect(help).toBeInViewport();
+    expect((await help.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+    await closeMore(page);
   }
 });
 
 test('English exact solutions use decimal points for their numerical approximations', async ({ page }) => {
   await openEnglish(page);
   await page.getByLabel(t('Что найти'), { exact: true }).selectOption('distance-point-line');
-  await page.getByRole('button', { name: t('Показать поля'), exact: true }).click();
-  await page.getByLabel(t('Добавить точку: {{0}}').replace('{{0}}', t('Точка')), { exact: true }).selectOption('A');
-  const line = page.getByLabel(t('Добавить точку: {{0}}').replace('{{0}}', t('Прямая')), { exact: true });
-  await line.selectOption('B');
-  await line.selectOption('D');
+  for (const [field, names] of [
+    [t('Точка'), ['A']],
+    [t('Прямая'), ['B', 'D']],
+  ] as const) {
+    for (const name of names) {
+      const row = await openTaskField(page, field);
+      await row.getByRole('button', { name: t('Точка {{0}}').replace('{{0}}', name), exact: true }).click();
+    }
+  }
   await page.getByRole('button', { name: t('Разбор решения'), exact: true }).click();
   await page.getByRole('button', { name: t('Показать ответ'), exact: true }).click();
   await expect(page.locator('.answer__value')).toContainText('2.8284');

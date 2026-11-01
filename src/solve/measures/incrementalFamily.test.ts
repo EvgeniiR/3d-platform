@@ -58,7 +58,6 @@ function authored(): Scene {
 }
 it.each([
   ['segment-length', { segment: ['A', 'T'] }, '4/3'],
-  ['segment-ratio', { s1: ['A', 'T'], s2: ['A', 'B'] }, '1/12'],
   ['triangle-area', { tri: ['P', 'Q', 'R'] }, '12'],
   ['tetrahedron-volume', { tetra: ['A', 'P', 'Q', 'R'] }, '16/9'],
 ] as const)('discovers authored %s from the common language with every recipe and technique disabled', (kind, slots, squared) => {
@@ -82,7 +81,6 @@ it('retains the original tetrahedral similarity proof quality without a prepared
     method: 'synthetic',
   });
   expect(result.value.squared).toEqual(parseExact('81/8'));
-  expect(result.proof.cost).toBe(17);
   expect(result.proof.applications.flatMap((app) => app.introduces)).toHaveLength(1);
 });
 

@@ -135,22 +135,6 @@ describe('the sentence that names the other methods', () => {
     ]);
   });
 
-  it('names the volume method in the refusal of a volume proof, in both languages', () => {
-    const task = LIBRARY.find((entry) => entry.id === 'pyramid-lateral-edge-angle')!;
-    const input = libraryInput(task).input;
-    for (const [locale, named, other] of [
-      ['ru', 'Метод объёмов', 'геометрическ'],
-      ['en', 'volume method', 'geometric method'],
-    ] as const) {
-      setAppLocale(locale);
-      const outcome = solve(task.kind, { ...input, method: 'volume' });
-      expect(outcome.ok).toBe(false);
-      if (outcome.ok) throw Error('The volume proof of this angle is not supported');
-      expect(outcome.error).toContain(named);
-      expect(outcome.error.split(/[.!]\s/)[0]).not.toContain(other);
-    }
-  });
-
   it('sends the volume refusal of a point-plane distance only to a method that answers', () => {
     const task = LIBRARY.find((entry) => entry.id === 'school-tetrahedron-height')!;
     const input = { ...libraryInput(task).input, method: 'volume' as const };
